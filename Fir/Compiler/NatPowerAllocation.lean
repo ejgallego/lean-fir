@@ -157,7 +157,8 @@ theorem next_product {s u : MemoryState} {prior suffix : List Nat} {n bytes : Na
 Comparing the product to one power avoids rounding up once per exponent. -/
 private theorem aggregate_cost {x : Nat} (hx : 2 ≤ x) (es : List Nat) :
     let ns := es.map (x ^ ·)
-    8 * (ns.map naturalAllocationBytes).sum ≤ 320 * es.length + (x ^ es.sum).log2 := by
+    8 * (ns.map naturalAllocationBytes).sum ≤ 320 * es.length + (x ^ es.sum).log2 ∧
+    8 * (ns.map (fun n => payloadBytes (.natural n))).sum ≤ 64 * es.length + (x ^ es.sum).log2 := by
   induction es with
   | nil => simp
   | cons e es ih =>
@@ -175,8 +176,20 @@ private theorem aggregate_cost {x : Nat} (hx : 2 ≤ x) (es : List Nat) :
         have := limbs_bytes (x ^ e)
         unfold headerBytes naturalLimbBytes
         omega
-    rw [List.map_cons, List.map_cons, List.sum_cons, List.length_cons, List.sum_cons]
-    omega
+    have raw : payloadBytes (.natural (x ^ e)) ≤ 8 + (x ^ e).log2 / 8 := by
+      change 8 * (naturalLimbs (x ^ e)).length ≤ _
+      have := limbs_bytes (x ^ e)
+      omega
+    obtain ⟨obj, digits⟩ := ih
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    constructor <;> omega
+
+private theorem log_multiple {x y s k : Nat} (hx : 2 ≤ x) (hk : 0 < k)
+    (bound : s ≤ k * y) : (x ^ s).log2 < ((x ^ y).log2 + 1) * k := by
+  apply (Nat.log2_lt (Nat.ne_of_gt (Nat.pow_pos (by omega)))).2
+  refine Nat.lt_of_le_of_lt (Nat.pow_le_pow_right (by omega : 0 < x) bound) ?_
+  rw [Nat.mul_comm k, Nat.pow_mul, Nat.pow_mul]
+  exact Nat.pow_lt_pow_left Nat.lt_log2_self (by omega)
 
 open NatPowerCost
 
@@ -206,17 +219,29 @@ exponents is at most four times the exponent of the last product. -/
 theorem power_bytes {x y : Nat} (hx : 2 ≤ x) (hy : 0 < y) :
     ((powerRequests x y).map naturalAllocationBytes).sum ≤
       40 * (2 * y.log2 + 1) + (x ^ y).log2 / 2 := by
-  have pos (i : Nat) : x ^ i ≠ 0 := Nat.ne_of_gt (Nat.pow_pos (by omega))
-  have upper : x ^ (products 0 1 y).sum < 2 ^ (((x ^ y).log2 + 1) * 4) := by
-    refine Nat.lt_of_le_of_lt (Nat.pow_le_pow_right (by omega : 0 < x) (products_sum_le y hy)) ?_
-    rw [Nat.mul_comm 4, Nat.pow_mul, Nat.pow_mul]
-    exact Nat.pow_lt_pow_left Nat.lt_log2_self (by decide)
-  have log := (Nat.log2_lt (pos _)).2 upper
-  have cost := aggregate_cost hx (products 0 1 y)
+  have log := log_multiple hx (by decide : 0 < 4) (products_sum_le y hy)
+  have cost := (aggregate_cost hx (products 0 1 y)).1
   have length := products_length_le y hy
   unfold powerRequests
-  dsimp only at cost
   omega
+
+/-- Upper bounds on *simultaneously* live storage. The three values
+are the old accumulator, the old factor and the new product. In the raw
+bound even an immediate has a limb. No assumption of exact-size reuse
+or permission to overwrite a borrowed operand is needed for either sum.
+This is a size bound, not a proof of a packing algorithm. -/
+theorem power_live {x y : Nat} {p : Product} (hx : 2 ≤ x) (hy : 0 < y)
+    (heap : Impure.maxTaggedPayload < x ^ y) (mem : p ∈ schedule 0 1 y) :
+    let ns := p.live.map (x ^ ·)
+    (ns.map naturalAllocationBytes).sum ≤ 2 * charge (x ^ y) + 25 ∧
+    (ns.map (fun n => payloadBytes (.natural n))).sum + 71 ≤ 2 * charge (x ^ y) := by
+  have log := log_multiple hx (by decide : 0 < 2) (live_sum_le hy mem)
+  have length : p.live.length = 3 := rfl
+  have cost : charge (x ^ y) = 32 + (x ^ y).log2 / 8 + 16 := by
+    rw [charge, ite_eq_right (Nat.not_le_of_lt heap), objectBytes, headerBytes]
+  obtain ⟨objs, raw⟩ := aggregate_cost hx p.live
+  dsimp only
+  constructor <;> omega
 
 /-- A non-tagged source answer charged within the one MiB floor implies
 an exponent below 2^23, at most 45 products and a conservative cold
