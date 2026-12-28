@@ -8,12 +8,12 @@ for the store relation together with `AppState`: no application is in progress, 
 which one. A module without closures has no such globals, and there `AppState` says nothing.
 
 The host answers an ordinary call during an application, but no ordinary helper is right then. A compiled program
-never makes such a call. `idleEnv` refuses it, and `HostedIdle` is the statement that no hosted run notices.
+never makes such a call. `idleEnv` refuses it, and `idleRun_of_start` in `JointApplication` says that no hosted run
+notices.
 
 * `AppCells`: where the two globals are. `AppState.start`, `AppState.globalSet`: the state holds at the start, and
   the program keeps it when it writes a global of its own.
 * `JointOperations`: every operation of one linked module, for the run that observes and for the bounded run.
-* `HostedIdle`: the open fact about hosted runs. Only a module with closures needs it, in `JointApplication`.
 -/
 
 set_option autoImplicit false
@@ -230,37 +230,5 @@ theorem JointOperations.plain {K : ClosureEntry host} {before : FwModule} {art :
   · have op := (all g heap).2 j l imp q hit imported
     exact ⟨fun rel more run => (op.returns ⟨rel, trivial⟩ more run).imp_left
       fun ⟨b, t, after, rest⟩ => ⟨b, t, after.1, rest⟩, fun rel => op.traps ⟨rel, trivial⟩⟩
-
-/-! ## 4. The fact about hosted runs -/
-
-/-- **Not proved.** A hosted run of an accepted program calls an import other than the match and the projections of a
-closure only when no application is in progress. `s` is any state that the run reaches, and `l` is the import that
-it calls next.
-
-The lowering puts all projections directly behind the match, and the match counts them, so this should hold for
-every legal start. `Accepted` admits no closure, so here the statement says nothing yet. It is needed for the wide
-ownership check (`WideAccepted`, on the branch of the simulation), and the proof for that check replaces this
-definition. The laws of the source host are there for a proof by the simulation. A proof from the shape of the
-code can ignore them. -/
-def HostedIdle : Prop :=
-  ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
-    {tgt : TargetOracle} (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry),
-    Accepted mod entry → entry ∈ entries → Spec.ExternalOracle.Admissible mod src →
-    let rel := MemRel true (ClosureTables.ofModule h.artifact.symbolic)
-    OracleRel mod rel src tgt →
-    ∀ {input : SourceInput} {init : TargetInit},
-    LegalInput mod entry (instanceSlots h.artifact) src rel HostedAbiMatches h.abi input →
-    RelatedStart rel h input init →
-    ∀ {hosts : FirTalos.Concrete.ResolvedHosts} {f : Wasm.Function},
-    resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
-    h.artifact.adapted.wasmModule.funcs[h.exportSymbol.sourceIndex]? = some f →
-    ∀ {i : Nat} {s : StructuredWasmState Host} {t : Locals} {l : Nat} {rest : Wasm.Program} {row : Fir.Wasm.Import},
-    atTime (returnMachine (readInstance h.artifact init) (hostedServices.trap tgt) h.artifact.adapted.wasmModule
-        hosts.env)
-      (entryFrame (initializeInstance h.artifact init (hostedServices.externals tgt)) f init) i = .inr s →
-    s.control = .running t (.call l :: rest) →
-    h.artifact.symbolic.imports[l]? = some row →
-    (∀ op, row.key = .runtime op → ¬ FirTalos.Binary.HelperStays.ClosureOps op) →
-    s.store.host.closureRemaining = 0
 
 end FirTalos.Linking.Joint

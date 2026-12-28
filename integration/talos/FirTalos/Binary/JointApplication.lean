@@ -1,19 +1,20 @@
-import FirTalos.Binary.JointIdle
+import FirTalos.Binary.JointGuard
 import FirTalos.Binary.JointPlacement
+import FirTalos.HostedClosureIdle
 
 /-!
 # The joint contract with closure operations
 
 `jointContract_all` is the joint contract for every table `E` of helpers and every entry `K` of closure operations. It
-has two premises that `jointContract` does not have:
+has one premise that `jointContract` does not have, `NoStrayClosures E K`: if `E` covers a closure operation, then `K`
+covers it too. Operations outside `K` must be called with no application in progress, and this holds for all operations
+except the closure operations. `jointContract_closures` is the case where `K` covers all of them. Then the
+premise holds for every `E`.
 
-* `HostedIdle`, the open fact about hosted runs. It is used only for a program that imports an operation of `K`.
-* `NoStrayClosures E K`: if `E` covers a closure operation, then `K` covers it too. Operations outside `K` must be
-  called with no application in progress, and `HostedIdle` does not say this about the closure operations.
-  `jointContract_closures` is the case where `K` covers all of them. Then the premise holds for every `E`.
-
-The comparison runs the hosted machine with the guard `idleEnv`. `HostedIdle` says that the guard refuses nothing
-(`idleRun_of_start`), and then `JointOperations` are the operations of that machine.
+The comparison has two steps. `idle_at_call` says that the hosted run with the guard `strictIn (TablesFit program)`
+calls an ordinary import only with no application in progress (`idleRun_of_start`). `JointGuard` makes a run
+with the guard `strict` of it, and `idleEnv` refuses nothing on that run. `JointOperations` are the operations of
+that machine.
 -/
 
 set_option autoImplicit false
@@ -94,30 +95,31 @@ theorem initializeInstance_remaining (hosted : HostedArtifact) (init : TargetIni
 section
 variable {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
 
-/-- **The one use of `HostedIdle`.** The run from a legal start makes ordinary calls only with no application in
-progress, whatever the fallback is. -/
-theorem idleRun_of_start (idle : HostedIdle) {E : HelperEntry prims host} {K : ClosureEntry host}
-    (stray : NoStrayClosures E K)
+/-- The guard of the hosted run. A test of a closure needs descriptors that fit the functions of the program. -/
+noncomputable abbrev fitGuard (mod : Spec.Module) : CallGuard := .strictIn (ClosureShapes.TablesFit mod.program)
+
+/-- **The use of `idle_at_call`.** The run from any start makes ordinary calls only with no application in progress,
+whatever the fallback is. -/
+theorem idleRun_of_start {E : HelperEntry prims host} {K : ClosureEntry host} (stray : NoStrayClosures E K)
     {art : BinaryArtifact} (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (same : h.artifact.symbolic.imports = art.source.imports)
     (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod art.source)
-    (accepted : Accepted mod entry) (request : entry ∈ entries) (admissible : Spec.ExternalOracle.Admissible mod src)
-    (oracleRel : OracleRel mod (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) src tgt)
-    {input : SourceInput} {init : TargetInit} {hosts : FirTalos.Concrete.ResolvedHosts} {f : Wasm.Function}
-    (legal : LegalInput mod entry (instanceSlots h.artifact) src (MemRel true (ClosureTables.ofModule h.artifact.symbolic))
-      HostedAbiMatches h.abi input)
-    (start : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input init)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts)
+    (checked : Spec.checkModule .bits32 mod = true) {init : TargetInit} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {f : Wasm.Function} (resolved : resolveHostsIn (.lists (fitGuard mod)) h.artifact.symbolic = .ok hosts)
     (row : h.artifact.adapted.wasmModule.funcs[h.exportSymbol.sourceIndex]? = some f)
-    (fallback : Nat → Store Host → HostedOutcome) :
-    IdleRun h.artifact.adapted.wasmModule hosts.env (Ordinary K art h.artifact) (readInstance h.artifact init) fallback
+    (cache : CacheProjection) (fallback : Nat → Store Host → HostedOutcome) :
+    IdleRun h.artifact.adapted.wasmModule hosts.env (Ordinary K art h.artifact) cache fallback
       (entryFrame (initializeInstance h.artifact init (hostedServices.externals tgt)) f init) := by
-  refine IdleRun.any_fallback (fallback := hostedServices.trap tgt) fun i x at_ ls l rest imp control imported own => ?_
+  intro i x at_ ls l rest imp control imported own
   have count := adapt_preserves_import_count h.artifact.adaptedFromSource
   have lt : l < h.artifact.symbolic.imports.size := count ▸ (List.getElem?_eq_some_iff.mp imported).1
   have there := Array.getElem?_eq_getElem lt
-  exact idle h accepted request admissible oracleRel legal start resolved row at_ control there fun op key =>
-    ordinary_key stray imports (same ▸ Array.getElem_mem lt) (own _ there) key
+  refine ClosureShapes.idle_at_call h (Spec.checkModule_sound checked).typed.names resolved row at_ control there
+    fun key kind => ordinary_key stray imports (same ▸ Array.getElem_mem lt) (own _ there) key (.inl ?_)
+  refine FirTalos.Binary.HelperStays.isClosureProj_iff.mpr ⟨_, _, _, _, _, rfl, ?_⟩
+  rename_i k
+  cases k <;> first | rfl | exact absurd rfl kind.1 | exact absurd rfl kind.2
+
 end
 
 /-! ## 2. The two comparisons -/
@@ -127,7 +129,8 @@ variable {K : ClosureEntry host} {program : ImpureProgram} {entries : Array Name
   {hosted : HostedArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module} {dsc : ResidentPanicReport.Descriptor}
   {c : Linker.Code} {ρ : Nat → Nat} {before : FwModule} {blocks : ReleasedBlockIndex} {heap : Spec.Heap .bits32}
   {am : AddrMap} {tgt : TargetOracle} {init : TargetInit} {hosts : FirTalos.Concrete.ResolvedHosts}
-  {k : Nat} {f : Wasm.Function} {out : RawTargetBehavior}
+  {k : Nat} {f : Wasm.Function} {out : RawTargetBehavior} {tight : CallGuard}
+  {hosts' : FirTalos.Concrete.ResolvedHosts}
 
 /-- The related start, with the state of the application. -/
 private theorem start_related
@@ -187,16 +190,17 @@ theorem application_binaryRuns {entry : Name} {sym : HostedExport} {exp : Nat} {
     (same : hosted.symbolic.initializers = art.source.initializers) (bare : hosted.symbolic.globals = #[])
     (constants : ConstantsKept art hosted) (related : BinaryBlocks art blocks heap init.state.mem am)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (tighter : Tighter tight .strict) (guarded : resolveHostsIn (.lists tight) hosted.symbolic = .ok hosts')
     (args : init.args.size = sym.symbolicFunction.params.size)
     (operations : ∀ g, Linker.HeapStart art.linked g → ∃ cells,
       AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g (some cells) ∧
       JointOperations K before art hosted c ρ rows hosts tgt init (binarySlots art) g (some cells))
     (idle : ∀ {f}, hosted.adapted.wasmModule.funcs[sym.sourceIndex]? = some f → ∀ fallback,
-      IdleRun hosted.adapted.wasmModule hosts.env (Ordinary K art hosted)
+      IdleRun hosted.adapted.wasmModule hosts'.env (Ordinary K art hosted)
         (readInstance hosted (binaryHostedInit art rows blocks init)) fallback
         (entryFrame (initializeInstance hosted (binaryHostedInit art rows blocks init) (hostedServices.externals tgt)) f
           (binaryHostedInit art rows blocks init)))
-    (run : instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym (binaryHostedInit art rows blocks init) raw)
+    (run : instanceRunsIn (.lists tight) hostedServices tgt hosted sym (binaryHostedInit art rows blocks init) raw)
     (safe : raw.isSafe) (noFail : ∀ tr w err, raw ≠ .definedFail tr w err) (exec : binaryRuns tgt art exp init out) :
     Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked)) (binaryValidCut tgt art exp init) out
       (atWorld init.world raw) := by
@@ -220,7 +224,7 @@ theorem application_binaryRuns {entry : Name} {sym : HostedExport} {exp : Nat} {
       rw [run] at safe
       exact safe.elim
   rw [show (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? = none from ready] at run
-  simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, rawAtIn, resolved, row] at run
+  simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, rawAtIn, guarded, row] at run
   obtain ⟨result, trace, rfl⟩ := run
   have clean : result.isSafe := by cases result <;> trivial
   have replay := run_without_fallback (fallback' := fun _ a => .goesWrong a.host.runtime.trace)
@@ -248,6 +252,13 @@ theorem application_binaryRuns {entry : Name} {sym : HostedExport} {exp : Nat} {
   rw [cuts]
   apply afterEntryCall_refines
   subst target
+  have refuses := resolved_refuses tighter guarded resolved
+  have outer := hostedCall_runs_adapted (hosted := hosted) (a := initial) (init := init) guarded localFn realRow count
+    unsafeTrapFallback_goesWrong replay clean
+  have unused : Unrefused _ _ _ _ _ := .of_run outer fun k a eq =>
+    unsafeTrapFallback_goesWrong k a (by
+      have safe := afterEntryCall_safe clean
+      rwa [eq] at safe)
   exact hosted_runs_idle joined resolved
     (fun r => hostedStoreRel_observerView r.1.1.rel fun _ => returnedCaches_readInstance
       (hosted := hosted) (slots := slots) (input := input) r.1.1.rel places (r.1.1.size ▸ hosted_slots_range hosted))
@@ -255,9 +266,8 @@ theorem application_binaryRuns {entry : Name} {sym : HostedExport} {exp : Nat} {
     (hostedCall_related localFn kept ⟨⟨sized, initializeInstance_externals hosted input _⟩, state⟩ init)
     (supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init) (art := hosted) resolved localFn
       realRow (by simp [binaryEntryArgs, count]))
-    (IdleRun.outer (init := init) localFn realRow count (idle row _))
-    (hostedCall_runs_adapted (hosted := hosted) (a := initial) (init := init) resolved localFn realRow count
-      unsafeTrapFallback_goesWrong replay clean)
+    ((IdleRun.outer (init := init) localFn realRow count (idle row _)).guard refuses unused)
+    (runs_guard refuses unused outer)
     (afterEntryCall_safe clean) ((binaryRuns_eq_translated d tgt _ init out).mp exec)
 
 /-- **The binary does not run out of memory if the hosted run stays in its bound**, also during an application. This is
@@ -269,6 +279,7 @@ theorem application_excludes
     (same : hosted.symbolic.initializers = art.source.initializers) (bare : hosted.symbolic.globals = #[])
     (constants : ConstantsKept art hosted) (related : BinaryBlocks art blocks heap init.state.mem am)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (tighter : Tighter tight .strict) (guarded : resolveHostsIn (.lists tight) hosted.symbolic = .ok hosts')
     (localFn : hosted.adapted.wasmModule.imports[k]? = none)
     (row : hosted.adapted.wasmModule.funcs[k - hosted.adapted.wasmModule.imports.length]? = some f)
     (args : init.args.size = f.numParams)
@@ -279,10 +290,10 @@ theorem application_excludes
     let input := binaryHostedInit art rows blocks init
     let initial := initializeInstance hosted input (hostedServices.externals tgt)
     initial.host.failure? = none →
-    IdleRun hosted.adapted.wasmModule hosts.env (Ordinary K art hosted) (readInstance hosted input)
+    IdleRun hosted.adapted.wasmModule hosts'.env (Ordinary K art hosted) (readInstance hosted input)
       (hostedServices.trap tgt) (entryFrame initial f input) →
     (∀ i, Bounded (atTime (returnMachine (readInstance hosted input) (hostedServices.trap tgt)
-      hosted.adapted.wasmModule hosts.env) (hostedCall k initial init) i)) →
+      hosted.adapted.wasmModule hosts'.env) (hostedCall k initial init) i)) →
     binaryRuns tgt art ((Linker.table before art.linked c ρ).func k) init out → ∀ tr w ev, out ≠ .exhausted tr w ev := by
   intro input initial ready idle bound run
   let n := translated art.linked rows
@@ -306,6 +317,8 @@ theorem application_excludes
       ⟨⟨⟨roomGlobalSet i v alive r.1.1.rel at_, (List.length_set ..).trans r.1.1.size,
         (List.length_set ..).trans r.1.1.size'⟩, r.1.2⟩,
         r.2.globalSet v alive (List.getElem?_eq_some_iff.mp at_).1⟩)
+  have refuses := resolved_refuses tighter guarded resolved
+  have unused := Unrefused.of_bounded bound
   refine bounded_no_exhaust_idle (hosted := hosted) (tgt := tgt) (cache := readInstance hosted input)
     (o := observer n slots init) resolved joined (translated_emitted d)
     (hostedCall_related localFn kept
@@ -313,7 +326,8 @@ theorem application_excludes
     (Observer.start_fits _ _ _) ?_ ?_
     (supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init) (art := hosted) resolved localFn
       row (by simp [binaryEntryArgs, args]))
-    bound (IdleRun.outer (init := init) localFn row args idle) ((binaryRuns_eq_translated d tgt _ init out).mp run)
+    (fun i => atTime_guard refuses unused i ▸ bound i)
+    ((IdleRun.outer (init := init) localFn row args idle).guard refuses unused) ((binaryRuns_eq_translated d tgt _ init out).mp run)
   · intro a b r
     have clear : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) := roomReportOpen r.1.1.rel header last
     simp [observer, clear]
@@ -324,8 +338,8 @@ end
 
 /-! ## 3. The contract -/
 
-/-- **The joint contract for every table**, from `HostedIdle`. -/
-theorem jointContract_all (idle : HostedIdle) (E : HelperEntry prims host) (K : ClosureEntry host)
+/-- **The joint contract for every table.** -/
+theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
     (stray : NoStrayClosures E K) : JointContract prims host E K := by
   intro mod entries entry src artifact accepted priv admissible agrees covers imports unchanged
   by_cases bare : ∀ row ∈ artifact.artifact.source.imports, ¬ K.covers (targetOf artifact.artifact.source row)
@@ -352,53 +366,46 @@ theorem jointContract_all (idle : HostedIdle) (E : HelperEntry prims host) (K : 
     cases cells with
     | none => exact absurd (there.mpr used) (by simp)
     | some cells => exact ⟨cells, fit, all init⟩
-  -- the hosted run from the start of the binary caller
-  have quiet {hosts rows decoded blocks f} {input : SourceInput} {init : TargetInit}
-      (resolved : resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts)
-      (d : Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded)
-      (legal : LegalInput mod entry (binarySlots artifact.artifact) src (binaryHeapRel artifact.artifact)
-        HostedAbiMatches artifact.abi input)
-      (start : RelatedStart (BinaryBlocks artifact.artifact blocks) artifact input init)
-      (row : h.artifact.adapted.wasmModule.funcs[h.exportSymbol.sourceIndex]? = some f)
-      (fallback : Nat → Store Host → HostedOutcome) :=
-    idleRun_of_start idle stray h parts.imports imports accepted request admissible oracle
-      (parts.legal accepted legal (parts.start d start)) (parts.start d start) resolved row fallback
-  have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices) h src tgt :=
+  have checked := (accepted_start accepted).1
+  have hosted : MeetsContract (hostedModelIn (.lists (fitGuard mod)) hostedServices) h src tgt :=
     compiled_meetsContract_hosted h src tgt accepted.wide (.inl accepted.1) request admissible oracle
+  obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
+  obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
+  obtain ⟨hosts', guarded⟩ := resolveHosts_reuse (reuse := .lists (fitGuard mod)) resolve
   refine ⟨?_, ?_, binaryModel_validCutIsReal artifact src (host mod)⟩
-  · refine binaryArtifactRefines_mixed_of_transfer (tgt := tgt) artifact h accepted parts ?_
+  · refine binaryArtifactRefines_mixed_of_transfer (calls := fitGuard mod) (tgt := tgt) artifact h accepted parts ?_
       (fun _ _ _ legal start _ runs _ behavior =>
         transferable_of_table (E := E) h accepted request priv covers admissible agrees legal start runs behavior)
       hosted.1
     intro rows decoded d input init legal _ blocks start args raw out run safe noFail exec
-    obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
-    obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
     have state := start
     obtain ⟨_, _, state, _⟩ := state
     exact application_binaryRuns compiled d parts.link artifact.exported layout linked parts.same parts.bare
-      parts.constants state.heap resolved args (operations resolved d init) (quiet resolved d legal start) run safe noFail exec
-  · rintro input init legal start ⟨base, prims', source, hosts, frugal, small⟩ trace world why
-    have noFail := jointNoFailure E artifact accepted priv covers legal start base hosts frugal small
-    have related := hosts.related
+      parts.constants state.heap resolved (strictIn_tighter _) guarded args (operations resolved d init)
+      (fun row => idleRun_of_start stray h parts.imports imports checked guarded row _) run safe noFail exec
+  · rintro input init legal start ⟨base, prims', source, laws, frugal, small⟩ trace world why
+    have noFail := jointNoFailure E artifact accepted priv covers legal start base laws frugal small
+    have related := laws.related
     unfold binaryHostRel at related frugal
     rw [← parts.tables] at related frugal
-    refine start_excludes_of_bounded (host mod) artifact h accepted request parts
+    refine start_excludes_of_bounded (calls := fitGuard mod) (host mod) artifact h accepted request parts
       (supported_of_covers (covers := fun m n => E.covers m (.declaration n)) compiled accepted covers)
-      hosts.admissible (typedTarget_related related) (typedTarget_frugal frugal)
+      laws.admissible (typedTarget_related related) (typedTarget_frugal frugal)
       (externals_cursorGrow (Ext := fun n => E.covers mod (.declaration n)) (tgt := tgt)
         fun ok => E.served.cursorGrow covers prog ok) legal start base small noFail ?_
-    intro _ rows decoded blocks f out resolved d start _ _ ready localFn row realRow args bound run
+    intro _ rows decoded blocks f out guarded d start _ _ ready localFn row realRow args bound run
     have state := start
     obtain ⟨_, _, state, _⟩ := state
     obtain ⟨kept, target, _⟩ := requested_instance (code := c) (ρ := ρ) compiled d request parts.link artifact.exported
     exact application_excludes compiled d parts.link.rows layout linked parts.same parts.bare parts.constants state.heap
-      resolved localFn realRow args (operations resolved d init) kept ready (quiet resolved d legal start row _) bound
+      resolved (strictIn_tighter _) guarded localFn realRow args (operations resolved d init) kept ready
+      (idleRun_of_start stray h parts.imports imports checked guarded row _ _) bound
       (target.symm ▸ run)
 
-/-- **The joint contract for every table of helpers together with all closure operations**, from `HostedIdle`. A
+/-- **The joint contract for every table of helpers together with all closure operations.** A
 `ClosureEntry` that covers `ClosureCall` satisfies `all` by `rfl`. -/
-theorem jointContract_closures (idle : HostedIdle) (E : HelperEntry prims host) (K : ClosureEntry host)
+theorem jointContract_closures (E : HelperEntry prims host) (K : ClosureEntry host)
     (all : K.covers = ClosureCall) : JointContract prims host E K :=
-  jointContract_all idle E K fun _ op _ own => all ▸ ⟨op, rfl, own⟩
+  jointContract_all E K fun _ op _ own => all ▸ ⟨op, rfl, own⟩
 
 end FirTalos.Linking.Joint
