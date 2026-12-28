@@ -10,9 +10,6 @@ const privateTrial = process.argv[2] === "--private"
 const mixed = process.argv.at(-1) === "--sweep"
 assert.deepEqual(process.argv.slice(2), [privateTrial && "--private", mixed && "--sweep"].filter(Boolean))
 const directory = ".deps/nat-headroom"
-const layout = privateTrial
-  ? readFileSync(`${directory}/banks/layout.tsv`, "utf8").trim().split("\t").map(Number)
-  : undefined
 const modulus = 2 ** 32
 const page = 2 ** 16
 const budgets = new Map([
@@ -60,19 +57,23 @@ function load(name) {
   assert(WebAssembly.validate(bytes))
   const module = new WebAssembly.Module(bytes)
   assert.deepEqual(WebAssembly.Module.imports(module), [])
-  return module
+  const layout = privateTrial
+    ? readFileSync(`${directory}/banks/${name}.tsv`, "utf8").trim().split("\t").map(Number)
+    : undefined
+  return {module, name, layout}
 }
 
-function instantiate(module) {
+function instantiate({module, name, layout}) {
   const e = new WebAssembly.Instance(module).exports
   const host = new ConcreteHost()
   host.attachMemory(e.memory)
   host.attachResidentFrontier(e.fir_heap_frontier, e.fir_heap_set_frontier)
   let frame
   if (layout) {
-    const [tableEnd, first, second, report, heap] = layout
-    assert.deepEqual([first, second, report, heap],
-      [tableEnd + 8, first + 2 ** 20, second + 2 ** 20, report + 65544])
+    const [tableEnd, first, report, heap] = layout
+    const capacity = name === "Nat.pow" ? 2 ** 21 : 2 ** 19
+    assert.deepEqual(layout, [1024, tableEnd + 8, first + capacity, report + 65544])
+    assert.equal(e.memory.buffer.byteLength, Math.ceil(heap / page) * page)
     assert.equal(e.fir_heap_frontier() >>> 0, heap)
     const low = new Uint8Array(e.memory.buffer, 0, heap)
     low.fill(0xa5, tableEnd, report)

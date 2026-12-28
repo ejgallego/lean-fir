@@ -99,6 +99,16 @@ theorem operand {h : Spec.Heap .bits32} {n : Nat}
     · exact in_heap read
     · exact ih rest later
 
+/-- The wide branch implies that both numbers came from distinct cells. -/
+theorem wide_buffers {x y : Nat} {h : Spec.Heap .bits32} {vs : Array (Spec.Value .bits32)}
+    (args : contents h vs = some [Leaf.give x, Leaf.give y])
+    (large : 2^64 ≤ y) (wide : 32 ≤ x.log2 - y.log2) (small : heapBytes h ≤ floorBytes) :
+    payloadBytes (.natural y) ≤ 524240 ∧ cellBytes (.natural y) ≤ 524272 := by
+  have lg : 64 ≤ y.log2 := (Nat.le_log2 (by omega)).2 large
+  have nz : x ≠ 0 := by intro eq; rw [eq] at wide; simp at wide
+  have left : 2^64 ≤ x := (Nat.le_log2 nz).1 (by omega)
+  exact wide_division (operand left args (by simp)) (operand large args (by simp)) wide small
+
 /-- At the wide fallback the operands themselves pay for two distinct
 cells. The current algorithm requests a divisor-sized cell and the answer.
 A scoped raw buffer would need only the payload. This is a per-call
@@ -117,11 +127,7 @@ theorem wide_call_peak {m : Spec.Module} {src : Spec.ExternalOracle .bits32} {en
     cellBytes (.natural y) + naturalAllocationBytes (op x y) ≤ 524272 + charge (op x y) := by
   have heap := small.heap reached
   rw [(source_charge table args reply).1] at heap
-  have lg : 64 ≤ y.log2 := (Nat.le_log2 (by omega)).2 large
-  have nz : x ≠ 0 := by intro eq; rw [eq] at wide; simp at wide
-  have left : 2^64 ≤ x := (Nat.le_log2 nz).1 (by omega)
-  obtain ⟨raw, cell⟩ := wide_division
-    (operand left args (by simp)) (operand large args (by simp)) wide (by omega)
+  obtain ⟨raw, cell⟩ := wide_buffers args large wide (by omega)
   have size := result_le_charge (op x y)
   exact ⟨Nat.add_le_add raw size, Nat.add_le_add cell size⟩
 

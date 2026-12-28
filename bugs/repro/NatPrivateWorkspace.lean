@@ -10,9 +10,9 @@ helpers symbolically before validating and encoding. The compiler and its
 public headroom definition are unchanged. This experiment takes only the
 three simple wrappers with no pre-existing data or callbacks.
 
-A multiplication has at most one result. Division can hold a remainder
-buffer and the result. Reuse the production limb code and redirect *only*
-temporary allocations to alternating slots. Neither slot is ever published.
+A multiplication has at most one result. Division needs one temporary remainder.
+Reuse the production limb code and redirect only temporary allocations.
+A private pointer never leaves the helper.
 -/
 
 set_option autoImplicit false
@@ -20,8 +20,8 @@ namespace NatHeadroom.Experiment
 
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.NatBanks
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit Fir.Wasm.Emit.ResidentNatArithmetic
-open private leftParam rightParam leftCountLocal rightCountLocal indexLocal divOutLocal
-  resultLocal wordLocal validateInputs naturalCount divReturnFreshLeft
+open private leftParam rightParam leftCountLocal rawLocal indexLocal divOutLocal
+  resultLocal wordLocal divMultiLimbBody divSingleLimbBody naturalCount divReturnFreshLeft
   powDispatch powSingleBit powGeneric from Fir.Wasm.Emit.ResidentNatArithmetic
 
 private def ptr : FVarId := ⟨`bankPointer⟩
@@ -48,15 +48,15 @@ private def takeSlot : Function := {
     .i32Const .uint32 (UInt32.ofNat floorBytes), .i32Xor, .i32Store .uint32 0,
     .localGet ptr, .ret] }
 
-/-- In the division helper only the first slot, containing the temporary
-remainder, can be released. A different pointer is an experiment failure. -/
+/-- A private slot has no free-list entry. Release ordinary blocks normally. -/
 private def retire : Function := {
   name := `fir_trial_retire
   params := #[(ptr, .tobject), (size, .uint32)]
   locals := #[]
   results := #[]
   body := [.localGet ptr, .i32Const .tobject (UInt32.ofNat first),
-    .i32Ne, .ifElse [.unreachable] [], .ret] }
+    .i32Ne, .ifElse [.localGet ptr, .localGet size,
+      .call (.declaration ResidentRelease.decrementOnceName)] [], .ret] }
 
 private def renamed (n : Name) : Name :=
   if n == ResidentAllocator.allocateName then takeSlot.name
@@ -112,20 +112,44 @@ private def power : Function := {
         .localGet bit, .i32Const .uint32 1, .i32ShrU, .localSet bit, .br nextBit])])
   ] ++ powGeneric }
 
-/-- Divisor and result each fit in one slot. The original implementation
-continues to handle the single-limb case and arbitrarily large arguments. -/
-private def divide (f privateFn : Function) : Function :=
-  { f with body := validateInputs ++ naturalCount leftParam leftCountLocal ++
-      naturalCount rightParam rightCountLocal ++ [
-      .localGet rightCountLocal, .i32Const .uint32 1, .i32GtU,
-      .localGet rightCountLocal, .i32Const .uint32 (UInt32.ofNat maxLimbs), .i32LeU, .i32And,
-      .localGet leftCountLocal, .i32Const .uint32 (UInt32.ofNat maxLimbs), .i32LeU, .i32And,
-      .ifElse (beginScope ++ [.localGet leftParam, .localGet rightParam,
-        .call (.declaration privateFn.name), .call (.declaration publish.name), .ret]) []] ++ f.body }
+/-- Only the divisor-sized temporary uses the half-floor slot. A larger
+request (outside the proved small-run bound) uses the regular allocator. -/
+private def remainderSlot : Function := {
+  takeSlot with
+  locals := #[]
+  body := [
+    .localGet size, .i32Const .uint32 (UInt32.ofNat remainderBytes), .i32LeU,
+    .ifElse [.i32Const .uint32 (UInt32.ofNat first), .ret] [],
+    .localGet size, .call (.declaration ResidentAllocator.allocateName), .ret] }
 
-private def helpers : Array Function :=
-  #[takeSlot, scratch ResidentBigNumeric.allocateFunction,
-    scratch ResidentNumeric.allocateOneLimbFunction, scratch ResidentNumeric.makeNaturalFunction, publish]
+/-- In the production multi-limb branch the sole top-level allocation is
+the remainder buffer. All answer allocations, including the short path,
+are nested. Check that decomposition before specializing it. -/
+private def division (f : Function) (quotient : Bool) : Except String (Function × Array Function) := do
+  let multi := divMultiLimbBody quotient
+  let alloc := Instruction.call (.declaration ResidentBigNumeric.allocateName)
+  unless (multi.filter (· == alloc)).length == 1 &&
+      multi.any (· == .localSet rawLocal) do throw "unexpected division workspace"
+  let body := multi.map fun i =>
+    if i == alloc then Instruction.call (.declaration `fir_trial_big)
+    else i.mapCalls (fun n => if n == ResidentRelease.decrementOnceName then retire.name else n)
+      (fun _ => none)
+  let original := Instruction.ifElse (divSingleLimbBody quotient) multi
+  unless (f.body.filter (· == original)).length == 1 do throw "unexpected division dispatch"
+  let code := f.body.map fun i => if i == original then .ifElse (divSingleLimbBody quotient) body else i
+  let worker := { f with name := `fir_trial_divide, body := code }
+  -- An untrimmed remainder may be returned in the temporary itself.
+  -- All other answers are already final and must not be copied.
+  let wrapper := { f with body := [
+    .localGet leftParam, .localGet rightParam, .call (.declaration worker.name), .localSet leftParam,
+    .localGet leftParam, .i32Const .tobject (UInt32.ofNat first), .i32Eq,
+    .ifElse [.localGet leftParam, .call (.declaration publish.name), .ret] [],
+    .localGet leftParam, .ret] }
+  return (wrapper, #[remainderSlot, scratch ResidentBigNumeric.allocateFunction, publish, worker, retire])
+
+private def powerHelpers : Array Function :=
+  #[takeSlot, scratch ResidentBigNumeric.allocateFunction, scratch ResidentNumeric.allocateOneLimbFunction,
+    scratch ResidentNumeric.makeNaturalFunction, publish, multiply]
 
 /-- Place the report using the linker's supported reserved prefix.
 Add the end marker after reservation, when the memory has its final size.
@@ -134,21 +158,21 @@ def trial (m : Spec.Module) : Except String (Fir.Wasm.Module × ResidentPanicRep
   let source ← lowerWithTailCalls m.program
   let base := BinaryNames.prepare source
   unless base.dataSegments.isEmpty do throw "requires empty static data"
+  let area : Area := if m.program.decls[1]!.name == ``Nat.pow then .power else .division
   let exports := #[Symbol.binaryName `zero]
   let (linked, desc) ← (ResidentPanicReport.link
-    { capacity := floorReportBytes, reservedPrefix := finish }
+    { capacity := floorReportBytes, reservedPrefix := area.limit }
     (ResidentLinker.closedApplicationAvailablePolicy base exports) base).mapError reprStr
-  unless linked.dataSegments.isEmpty && linked.imports.isEmpty && desc.start == finish do
+  unless linked.dataSegments.isEmpty && linked.imports.isEmpty && desc.start == area.limit do
     throw "unexpected link layout"
-  let (replace, added) ←
-    if linked.functions.any (·.name == powFunction.name) then pure (power, #[multiply])
-    else
-      let f := if linked.functions.any (·.name == modGenericName) then modGenericFunction else divGenericFunction
-      let privateFn := scratch f `fir_trial_divide
-      pure (divide f privateFn, #[privateFn, retire])
+  let (replace, added) ← match area with
+    | .power => pure (power, powerHelpers)
+    | .division =>
+      if linked.functions.any (·.name == modGenericName) then division modGenericFunction false
+      else division divGenericFunction true
   unless linked.functions.any (·.name == replace.name) do throw "missing operation"
   let functions := linked.functions.map fun f => if f.name == replace.name then replace else f
-  let out := {linked with functions := functions ++ helpers ++ added, dataSegments := #[marker]}
+  let out := {linked with functions := functions ++ added, dataSegments := #[area.marker]}
   let _ ← (validateModule out).mapError reprStr
   return (out, desc)
 
@@ -205,7 +229,7 @@ def emit : IO Unit := do
     IO.println s!"{name}: {bytes.size} bytes, report at {desc.start}, frontier at {desc.finish}"
     unless desc.finish == linkedReportFinish trialModule && desc.start == linkedReportStart trialModule do
       throw (IO.userError "inconsistent report layout")
-  IO.FS.writeFile (dir / "layout.tsv") s!"{selector}\t{first}\t{second}\t{finish}\t{finish + align8 (8 + floorReportBytes)}\n"
+    IO.FS.writeFile (dir / (name.toString ++ ".tsv")) s!"{selector}\t{first}\t{desc.start}\t{desc.finish}\n"
 
 end NatHeadroom.Experiment
 

@@ -114,7 +114,7 @@ theorem power_resources {m : Spec.Module} {src : Spec.ExternalOracle .bits32}
     {out : Fir.Wasm.Module} {bytes : ByteArray} {rows : List Wasm.Function} {n : Wasm.Module}
     {T : Table} {g world0 : Nat} {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
     {a : Store Host} {b : Store Unit}
-    (layout : out.dataSegments = #[marker]) (decoded : Decoded out bytes rows n)
+    (layout : out.dataSegments = #[Area.power.marker]) (decoded : Decoded out bytes rows n)
     (room : RoomStore n T (linkedReportFinish out) g world0 dispatch descriptors a b)
     (small : SmallRun m src entry input)
     (reached : Spec.atTime m (Spec.stickyRcPolicy .bits32) src
@@ -129,7 +129,7 @@ theorem power_resources {m : Spec.Module} {src : Spec.ExternalOracle .bits32}
     let word := encNat y >>> ((1 : UInt32) % 32)
     y ≤ maxImmediatePayload ∧ encNat y &&& 1 = 1 ∧
     scan x word y.log2 (initial word) x = some (x ^ y) ∧
-    (∀ mem, BankWrites b.mem mem →
+    (∀ mem, BankWrites .power b.mem mem →
       RoomStore n T (linkedReportFinish out) g world0 dispatch descriptors a {b with mem}) ∧
     Publish a.host.runtime.heap (x ^ y) (base + heapBytes next.rt.heap + traceBytes next.rt.trace) := by
   have pos := Nat.lt_of_lt_of_le (by decide : 0 < heapBase)

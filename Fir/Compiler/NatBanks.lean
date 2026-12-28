@@ -1,10 +1,10 @@
 import Fir.Compiler.NatSourceBudget
 
 /-!
-# A private two-buffer layout for natural arithmetic
+# Private workspace layouts for natural arithmetic
 
 The heap frontier need not have any scratch space. A module which has no
-other static bytes can instead place the report after two temporary slots.
+other static bytes can instead place the report after the temporary slots.
 A selector word and padding keep both objects aligned. The experiment in
 `bugs/repro/NatPrivateWorkspace.lean` reserves this prefix at link time.
 The production compiler does not yet request it.
@@ -20,19 +20,34 @@ open Fir.Compiler.NatAllocation
 def selector := heapBase
 def first := selector + 8
 def second := first + floorBytes
-def finish := second + floorBytes
 def maxLimbs := (floorBytes - headerBytes) / naturalLimbBytes
+
+def remainderBytes := floorBytes / 2
+
+/-- Only powers need two temporary products. Division needs one remainder
+buffer, and writes the answer with the ordinary result allocator. -/
+inductive Area where
+  | division
+  | power
+  deriving DecidableEq
+
+def Area.limit : Area → Nat
+  | .division => first + remainderBytes
+  | .power => second + floorBytes
 
 /-- A single active byte records the end of the private region in the
 module. Both the encoder and the decoder derive report placement from
 the end of the data segments. Its *value* is never assumed at entry. -/
-def marker : DataSegment := ⟨UInt32.ofNat (finish - 1), #[0]⟩
+def Area.marker (area : Area) : DataSegment :=
+  ⟨UInt32.ofNat (area.limit - 1), #[0]⟩
 
-theorem boundaries :
+theorem boundaries (area : Area) :
     heapBase ≤ selector ∧ selector + 4 ≤ first ∧ first % 8 = 0 ∧
-    first + floorBytes = second ∧ second % 8 = 0 ∧ second + floorBytes = finish ∧
-    finish % 8 = 0 ∧ finish + align8 (8 + floorReportBytes) + floorBytes < wordModulus ∧
-    marker.offset.toNat + marker.bytes.size = finish := by decide
+    first + floorBytes = second ∧ second % 8 = 0 ∧
+    first + remainderBytes ≤ area.limit ∧ area.limit % 8 = 0 ∧
+    area.limit + align8 (8 + floorReportBytes) + floorBytes < wordModulus ∧
+    area.marker.offset.toNat + area.marker.bytes.size = area.limit := by
+  cases area <;> decide
 
 /-- The allocator flips the slot selector only on heap results. A tagged
 result has no bytes that a following operation could overwrite. -/
@@ -225,6 +240,20 @@ theorem call (table : leafTable req.name = some (fn2 op)) :
     charged_count (by omega), t, rest, a, ran, ?_, by omega⟩
   rw [(source_charge table args reply).1, trace, traceBytes_push]
   omega
+
+/-- Exactly the production fallback's divisor-sized cell fits in the
+single half-floor slot. Discharge the guard from actual source operands
+and publish the answer using only its own charge. -/
+theorem division_call (table : leafTable req.name = some (fn2 op))
+    (large : 2^64 ≤ y) (wide : 32 ≤ x.log2 - y.log2) :
+    headerBytes + naturalLimbBytes * (naturalLimbs y).length ≤ remainderBytes ∧
+    Publish s (op x y) (base + heapBytes next.rt.heap + traceBytes next.rt.trace) := by
+  have both := paid_by_small_run small reached trace table args reply
+  have cell := (wide_buffers args large wide (by omega)).2
+  change align8 (headerBytes + naturalLimbBytes * (naturalLimbs y).length) ≤ _ at cell
+  rw [align8_limbs] at cell
+  exact ⟨Nat.le_trans cell (by decide),
+    (call small reached trace args reply valid positive limit cursor table).2.2.2⟩
 
 /-- The power walk, all intermediate multiplication guards, and the final
 publication follow together from the actual source call and cursor bound.
