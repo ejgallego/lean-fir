@@ -1722,13 +1722,13 @@ private theorem natShift_required_names {m out : FwModule} {nm : Name}
     obtain ⟨g, hAtOut, hLink⟩ := hTrack k _ (Array.getElem?_eq_getElem hLt)
     exact ⟨g, Array.mem_of_getElem? hAtOut, hLink.name.trans hNm⟩
 
+open private requiredHelpers from Fir.Wasm.Emit.ResidentNatArithmetic
+
 private theorem natArith_required_names {m out : FwModule} {nm : Name}
     (hRun : ResidentNatArithmetic.internalizeAvailable m false = .ok out)
     (hNonEmpty : (ResidentNatArithmetic.externalDeclarations.filter fun d =>
         m.imports.any (·.declaration? == some d)).isEmpty = false)
-    (hNm : nm ∈ #[ResidentBigNumeric.validateNaturalName, ResidentBigNumeric.naturalCountName,
-        ResidentBigNumeric.naturalLowName, ResidentBigNumeric.naturalHighName,
-        ResidentBigNumeric.allocateName, ResidentNumeric.makeNaturalName]) :
+    (hNm : nm ∈ requiredHelpers) :
     ∃ g ∈ out.functions, g.name = nm := by
   have hTrack : Track (W := fun _ => False) m.functions out.functions :=
     HelperStays.natArithmetic m out hRun
@@ -1740,16 +1740,8 @@ private theorem natArith_required_names {m out : FwModule} {nm : Name}
     simp only [hMem, ↓reduceIte, hNonEmpty, Bool.false_eq_true] at hRun
     obtain ⟨u, hFor, _⟩ := bind_ok hRun
     have hInM : ∃ f ∈ m.functions, f.name = nm := by
-      have hReq := for_check_mem_name ResidentNatArithmetic.LinkError.missingHelper
-        (xs := #[ResidentBigNumeric.validateNaturalName, ResidentBigNumeric.naturalCountName,
-          ResidentBigNumeric.naturalLowName, ResidentBigNumeric.naturalHighName,
-          ResidentBigNumeric.allocateName, ResidentBigNumeric.compareName,
-          ResidentBigNumeric.externalName `Nat.add, ResidentBigNumeric.externalName `Nat.sub,
-          ResidentNumeric.makeNaturalName, ResidentReferenceCount.incrementOnceName,
-          ResidentRelease.decrementOnceName]) (u := u) hFor
-      apply hReq
-      simp only [Array.mem_def, List.mem_cons, List.not_mem_nil, or_false] at hNm ⊢
-      rcases hNm with rfl | rfl | rfl | rfl | rfl | rfl <;> simp
+      exact for_check_mem_name ResidentNatArithmetic.LinkError.missingHelper
+        (xs := requiredHelpers) (u := u) hFor _ hNm
     obtain ⟨f, hf, hEq⟩ := hInM
     obtain ⟨k, hLt, rfl⟩ := Array.mem_iff_getElem.mp hf
     obtain ⟨g, hAtOut, hLink⟩ := hTrack k _ (Array.getElem?_eq_getElem hLt)
@@ -1996,149 +1988,55 @@ private theorem natArith_present_nonempty {m : FwModule} {d : Name}
   · rfl
   · have hZ := Array.isEmpty_iff_size_eq_zero.mp hE; omega
 
-private theorem natArith_lor_stepAt {m out : FwModule}
-    (ok : applyStep false .natArithmeticAvailable m = .ok out) :
-    StepAt (fun p fs => p = [.call (.declaration ResidentNatArithmetic.lorFunction.name)] ∧
-        fs = [ResidentNatArithmetic.lorFunction]) (.declaration ``Nat.lor) m out := by
-  have hRun : ResidentNatArithmetic.internalizeAvailable m false = .ok out := CompiledAbi.mapError_ok ok
-  cases hLor : m.imports.any (·.declaration? == some ``Nat.lor) with
-  | false =>
-    have hId : CodeSlots [.call (.declaration ``Nat.lor)] [.call (.declaration ``Nat.lor)]
-        m.functions out.functions := by
-      unfold ResidentNatArithmetic.internalizeAvailable at hRun
-      simp only [Bool.false_eq_true, ↓reduceIte] at hRun
-      cases hMem : (m.memory == some ResidentRuntime.residentMemory) with
-      | false => simp [hMem, Bind.bind, Except.bind] at hRun
-      | true =>
-        simp only [hMem, ↓reduceIte] at hRun
-        cases hEmpty : (ResidentNatArithmetic.externalDeclarations.filter fun d =>
-            m.imports.any (·.declaration? == some d)).isEmpty with
-        | true =>
-          simp only [hEmpty, ↓reduceIte, pure, Except.pure] at hRun
-          cases hRun; exact CodeSlots.refl _ _
-        | false =>
-          simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at hRun
-          obtain ⟨_, _, rest⟩ := bind_ok hRun
-          obtain ⟨_, _, rest⟩ := bind_ok rest
-          obtain ⟨_, _, rest⟩ := bind_ok rest
-          obtain ⟨fs, hRw, finish⟩ := bind_ok rest
-          cases finish
-          set present := ResidentNatArithmetic.externalDeclarations.filter fun d =>
-            m.imports.any (·.declaration? == some d)
-          have hNoCont : present.contains ``Nat.lor = false := by
-            cases hC : present.contains ``Nat.lor with
-            | false => rfl
-            | true =>
-              have hM := Array.contains_iff_mem.mp hC
-              have hI := (Array.mem_filter.mp hM).2
-              rw [hLor] at hI; cases hI
-          have hAway : (ResidentNatArithmetic.callSiteRewrites.filter fun rw =>
-              match rw.target with
-              | .declaration d => present.contains d
-              | .runtime _ => false).find? (·.target == .declaration ``Nat.lor) = none := by
-            rw [Array.find?_eq_none]
-            intro x hx hEq
-            have hM := (Array.mem_filter.mp hx).1
-            simp only [ResidentNatArithmetic.callSiteRewrites, Array.mem_def,
-              List.mem_cons, List.not_mem_nil, or_false] at hM
-            rcases hM with rfl | rfl | rfl <;>
-              (have := beq_iff_eq.mp hEq; injection this with hN; exact absurd hN (by decide))
-          have hRw' : ResidentCallSite.rewriteModuleFunctions
-              (ResidentNatArithmetic.callSiteRewrites.filter fun rw =>
-                match rw.target with
-                | .declaration d => present.contains d
-                | .runtime _ => false) m = .ok fs := CompiledAbi.mapError_ok hRw
-          have hS1 := CodeSlots.of_callSite_rewrite (n := ``Nat.lor)
-            (dstCode := [.call (.declaration ``Nat.lor)])
-            (by rw [hAway]) hRw'
-          have hS2 : CodeSlots [.call (.declaration ``Nat.lor)] [.call (.declaration ``Nat.lor)]
-              fs (fs.map fun fn => { fn with body := fn.body.map (rewriteInstruction present) }) :=
-            CodeSlots.of_map
-              (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
-              (fun l => by simp only [List.map_cons, List.map_nil, rewriteInstruction, Instruction.mapCalls, hNoCont,
-                Bool.false_eq_true, ↓reduceIte]) fs
-          exact CodeSlots.append _ (CodeSlots.append _ (CodeSlots.trans hS1 hS2))
-    refine ⟨_, .inl rfl, fun i f at_ cells => ?_⟩
-    obtain ⟨g, there, slot⟩ := hId i f at_
-    exact ⟨g, there, (slot cells).2⟩
-  | true =>
-    have hNonEmpty := natArith_present_nonempty
-      (by simp [ResidentNatArithmetic.externalDeclarations]) hLor
-    have hMem : ResidentNatArithmetic.lorFunction ∈ out.functions :=
-      (natArithmetic_step_installs ok).2.1 hLor
-    have hRoot : Rooted out.functions ResidentNatArithmetic.lorFunction := by
-      refine ⟨⟨_, hMem, .refl _⟩, natLor_invariants.settled, ?_, natLor_invariants.helper, by decide⟩
-      exact natLor_callees.imp (fun nm hNm => by
-        refine natArith_required_names hRun hNonEmpty ?_
-        rcases hNm with rfl | rfl | rfl | rfl | rfl | rfl <;> simp) _
-    have hOut : CodeSlots [.call (.declaration ``Nat.lor)]
-        [.call (.declaration ResidentNatArithmetic.lorFunction.name)] m.functions out.functions := by
-      unfold ResidentNatArithmetic.internalizeAvailable at hRun
-      simp only [Bool.false_eq_true, ↓reduceIte] at hRun
-      cases hM : (m.memory == some ResidentRuntime.residentMemory) with
-      | false => simp [hM, Bind.bind, Except.bind] at hRun
-      | true =>
-        simp only [hM, ↓reduceIte, hNonEmpty, Bool.false_eq_true] at hRun
-        obtain ⟨_, _, rest⟩ := bind_ok hRun
-        obtain ⟨_, _, rest⟩ := bind_ok rest
-        obtain ⟨_, _, rest⟩ := bind_ok rest
-        obtain ⟨fs, hRw, finish⟩ := bind_ok rest
-        cases finish
-        set present := ResidentNatArithmetic.externalDeclarations.filter fun d =>
-          m.imports.any (·.declaration? == some d)
-        have hCont : present.contains ``Nat.lor = true :=
-          Array.contains_iff_mem.mpr (Array.mem_filter.mpr
-            ⟨by simp [ResidentNatArithmetic.externalDeclarations], hLor⟩)
-        have hAway : (ResidentNatArithmetic.callSiteRewrites.filter fun rw =>
-            match rw.target with
-            | .declaration d => present.contains d
-            | .runtime _ => false).find? (·.target == .declaration ``Nat.lor) = none := by
-          rw [Array.find?_eq_none]
-          intro x hx hEq
-          have hMF := (Array.mem_filter.mp hx).1
-          simp only [ResidentNatArithmetic.callSiteRewrites, Array.mem_def,
-            List.mem_cons, List.not_mem_nil, or_false] at hMF
-          rcases hMF with rfl | rfl | rfl <;>
-            (have := beq_iff_eq.mp hEq; injection this with hN; exact absurd hN (by decide))
-        have hRw' : ResidentCallSite.rewriteModuleFunctions
-            (ResidentNatArithmetic.callSiteRewrites.filter fun rw =>
-              match rw.target with
-              | .declaration d => present.contains d
-              | .runtime _ => false) m = .ok fs := CompiledAbi.mapError_ok hRw
-        have hS1 := CodeSlots.of_callSite_rewrite (n := ``Nat.lor)
-          (dstCode := [.call (.declaration ``Nat.lor)])
-          (by rw [hAway]) hRw'
-        have hS2 : CodeSlots [.call (.declaration ``Nat.lor)]
-            [.call (.declaration ResidentNatArithmetic.lorFunction.name)]
-            fs (fs.map fun fn => { fn with body := fn.body.map (rewriteInstruction present) }) :=
-          CodeSlots.of_map
-            (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
-            (fun l => by
-              simp only [List.map_cons, List.map_nil, rewriteInstruction, Instruction.mapCalls, hCont, ↓reduceIte]
-              rfl) fs
-        exact CodeSlots.append _ (CodeSlots.append _ (CodeSlots.trans hS1 hS2))
-    refine ⟨_, .inr ⟨[ResidentNatArithmetic.lorFunction], ⟨rfl, rfl⟩, by simpa using hRoot,
-      by simp [Calls, CallsOne]⟩, fun i f at_ cells => ?_⟩
-    obtain ⟨g, there, slot⟩ := hOut i f at_
-    exact ⟨g, there, (slot cells).2⟩
-
-/-- `HelperInstalled` for `Nat.lor` (out-of-line, `.natArithmeticAvailable`). -/
-def lorInstalled : HelperInstalled (· = .declaration ``Nat.lor)
-    (fun _ _ p fs => p = [.call (.declaration ResidentNatArithmetic.lorFunction.name)] ∧
-      fs = [ResidentNatArithmetic.lorFunction]) :=
+/-- Direct calls all follow the same probe slots. Only the proof that
+the selected helper and its callees are present depends on the operation. -/
+def arithmeticDirectInstalled (n : Name) (f : FwFunction)
+    (kind : n = ``Nat.lor ∨ n = ``Nat.shiftLeft ∨ n = ``Nat.pow)
+    (name : f.name = ResidentNatArithmetic.externalName n)
+    (installed : ∀ {m out : FwModule}, applyStep false .natArithmeticAvailable m = .ok out →
+      m.imports.any (·.declaration? == some n) = true → Rooted out.functions f) :
+    HelperInstalled (· = .declaration n)
+      (fun _ _ p fs => p = [.call (.declaration f.name)] ∧ fs = [f]) :=
   .of_steps (fun _ _ _ => True) (fun _ _ _ => True) (fun _ => .any) (fun _ => .any)
     (start := fun _ _ _ => ⟨trivial, trivial⟩)
     (step := by
       rintro _ _ rfl s nc light _ m out _ ok
-      by_cases hS : s = .natArithmeticAvailable
-      · subst hS; exact natArith_lor_stepAt ok
-      · have hId := natLor_other_step_slots_id nc light hS ok
-        refine ⟨_, .inl rfl, fun i f at_ cells => ?_⟩
-        obtain ⟨g, there, slot⟩ := hId i f at_
+      have tracked : Slots n n m.functions out.functions ∨
+          (Rooted out.functions f ∧ Slots n f.name m.functions out.functions) := by
+        by_cases belongs : s = .natArithmeticAvailable
+        · subst s
+          rcases natArith_direct_slots kind ok with same | ⟨enabled, slots⟩
+          · exact .inl same
+          · exact .inr ⟨installed ok enabled, by rw [name]; exact slots⟩
+        · left
+          exact natArith_other_step_slots_id (by rcases kind with rfl | rfl | rfl <;> simp [NatArithDecl])
+            nc light (by rcases kind with rfl | rfl | rfl <;> simp)
+            (fun _ => belongs) (by rcases kind with rfl | rfl | rfl <;> simp) ok
+      rcases tracked with same | ⟨root, replaced⟩
+      · refine ⟨_, .inl rfl, fun i h at_ cells => ?_⟩
+        obtain ⟨g, there, slot⟩ := same i h at_
+        exact ⟨g, there, (slot cells).2⟩
+      · refine ⟨_, .inr ⟨[f], ⟨rfl, rfl⟩, by simpa using root,
+          by simp [Calls, CallsOne]⟩, fun i h at_ cells => ?_⟩
+        obtain ⟨g, there, slot⟩ := replaced i h at_
         exact ⟨g, there, (slot cells).2⟩)
     (finish := by
       rintro _ _ _ _ _ _ ⟨_, rfl⟩ _ there
-      exact there ResidentNatArithmetic.lorFunction rfl)
+      exact there f rfl)
+
+/-- The bitwise or helper and its surviving numeric callees. -/
+def lorInstalled : HelperInstalled (· = .declaration ``Nat.lor)
+    (fun _ _ p fs => p = [.call (.declaration ResidentNatArithmetic.lorFunction.name)] ∧
+      fs = [ResidentNatArithmetic.lorFunction]) :=
+  arithmeticDirectInstalled _ _ (.inl rfl) rfl (by
+    intro m out ok enabled
+    have nonempty := natArith_present_nonempty
+      (by simp [ResidentNatArithmetic.externalDeclarations]) enabled
+    have mem := (natArithmetic_step_installs ok).2.1 enabled
+    refine ⟨⟨_, mem, .refl _⟩, natLor_invariants.settled, ?_, natLor_invariants.helper, by decide⟩
+    exact natLor_callees.imp (fun nm hNm => by
+      refine natArith_required_names (CompiledAbi.mapError_ok ok) nonempty ?_
+      rcases hNm with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [requiredHelpers]) _)
 
 private theorem natArith_land_stepAt {m out : FwModule}
     (ok : applyStep false .natArithmeticAvailable m = .ok out) :
@@ -2214,7 +2112,7 @@ private theorem natArith_land_stepAt {m out : FwModule}
       refine ⟨⟨_, hMem, .refl _⟩, natLand_invariants.settled, ?_, natLand_invariants.helper, by decide⟩
       exact natLand_callees.imp (fun nm hNm => by
         refine natArith_required_names hRun hNonEmpty ?_
-        rcases hNm with rfl | rfl | rfl | rfl | rfl | rfl <;> simp) _
+        rcases hNm with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [requiredHelpers]) _
     have hCallsBody : Calls (fun nm => nm = ResidentNatArithmetic.landFunction.name) landCallSiteRewrite.body := by
       simp [landCallSiteRewrite, binaryPrefix, binaryImmediateTest, retypeTaggedWord, binaryFallback,
         Calls, CallsOne, ResidentNatArithmetic.landFunction]

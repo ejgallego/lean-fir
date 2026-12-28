@@ -1246,10 +1246,10 @@ theorem natShiftLeft_callees :
 
 /-! ### Complete helper bundle lists for shipping and `Has` preservation -/
 
-/-- The 7 core `Nat` arithmetic/bitwise/shift/log2 declarations covered by this module. -/
+/-- Declarations tracked through the other linker passes, including power. -/
 def NatArithDecl (n : Name) : Prop :=
   n = ``Nat.log2 ∨ n = ``Nat.add ∨ n = ``Nat.sub ∨
-  n = ``Nat.land ∨ n = ``Nat.lor ∨ n = ``Nat.shiftLeft ∨ n = ``Nat.shiftRight
+  n = ``Nat.land ∨ n = ``Nat.lor ∨ n = ``Nat.shiftLeft ∨ n = ``Nat.shiftRight ∨ n = ``Nat.pow
 
 /-- Helper list for `Nat.log2` and all of its numeric callees (excluding the raw allocator). -/
 def natLog2Helpers : List Fir.Wasm.Function := [
@@ -1856,15 +1856,14 @@ theorem natArithmetic_step_installs {m out : Fir.Wasm.Module}
              Array.mem_append_right _ hS.2.2.1,
              Array.mem_append_left _ (Array.mem_append_right _ hS.2.2.2)⟩
 
-/-- `.natArithmeticAvailable` either leaves `Nat.lor` (or `Nat.shiftLeft`) probe slots
-unchanged or installs its helper and rewrites its probe slots directly (neither has a
-call-site rewrite). -/
-theorem natArith_outOfLine_step_installs {n : Name}
-    (hDecl : n = ``Nat.lor ∨ n = ``Nat.shiftLeft)
+/-- An arithmetic call without an inline rewrite either remains present
+or is redirected to its helper. Carry the original import test into the
+installation proof so all three declarations use the same traversal. -/
+theorem natArith_direct_slots {n : Name}
+    (hDecl : n = ``Nat.lor ∨ n = ``Nat.shiftLeft ∨ n = ``Nat.pow)
     {m out : Fir.Wasm.Module} (ok : applyStep false .natArithmeticAvailable m = .ok out) :
     Slots n n m.functions out.functions ∨
-    ((if n == ``Nat.lor then ResidentNatArithmetic.lorFunction
-      else ResidentNatArithmetic.shiftLeftFunction) ∈ out.functions ∧
+    (m.imports.any (·.declaration? == some n) = true ∧
      Slots n (ResidentNatArithmetic.externalName n) m.functions out.functions) := by
   unfold applyStep at ok; dsimp only at ok
   have run := CompiledAbi.mapError_ok ok
@@ -1896,7 +1895,7 @@ theorem natArith_outOfLine_step_installs {n : Name}
         have hM := (Array.mem_filter.mp hx).1
         simp only [ResidentNatArithmetic.callSiteRewrites, Array.mem_def,
           List.mem_cons, List.not_mem_nil, or_false] at hM
-        rcases hDecl with rfl | rfl <;>
+        rcases hDecl with rfl | rfl | rfl <;>
           (rcases hM with rfl | rfl | rfl <;> exact callTarget_ne_of_beq_false (by decide +kernel))
       have hS1 := callSite_slots hAway (CompiledAbi.mapError_ok rewriteRun)
       cases hCont : present.contains n with
@@ -1909,18 +1908,29 @@ theorem natArith_outOfLine_step_installs {n : Name}
         exact Slots.append _ (Slots.append _ (hS1.trans hS2))
       | true =>
         right
-        have hCore := natArith_extFns_installs present
         have hS2 : Slots n (ResidentNatArithmetic.externalName n) fs
             (fs.map fun fn => { fn with body := fn.body.map (rewriteInstruction present) }) :=
           Slots.map (Slot.map (φ := rewriteInstruction present) (Rewriter.mapCalls _ _).block (by
             rw [rewriteInstruction, Instruction.mapCalls, hCont]; rfl))
-        refine ⟨?_, Slots.append _ (Slots.append _ (hS1.trans hS2))⟩
-        rcases hDecl with rfl | rfl
-        · simp only [beq_self_eq_true, ↓reduceIte]
-          exact Array.mem_append_right _ (hCore.2.1 hCont)
-        · simp only [show (``Nat.shiftLeft == ``Nat.lor) = false by decide,
-            Bool.false_eq_true, ↓reduceIte]
-          exact Array.mem_append_right _ (hCore.2.2 hCont).1
+        exact ⟨(Array.mem_filter.mp (Array.mem_of_contains_eq_true hCont)).2,
+          Slots.append _ (Slots.append _ (hS1.trans hS2))⟩
+
+/-- `.natArithmeticAvailable` either leaves `Nat.lor` (or `Nat.shiftLeft`) probe slots
+unchanged or installs its helper and rewrites its probe slots directly (neither has a
+call-site rewrite). -/
+theorem natArith_outOfLine_step_installs {n : Name}
+    (hDecl : n = ``Nat.lor ∨ n = ``Nat.shiftLeft)
+    {m out : Fir.Wasm.Module} (ok : applyStep false .natArithmeticAvailable m = .ok out) :
+    Slots n n m.functions out.functions ∨
+    ((if n == ``Nat.lor then ResidentNatArithmetic.lorFunction
+      else ResidentNatArithmetic.shiftLeftFunction) ∈ out.functions ∧
+     Slots n (ResidentNatArithmetic.externalName n) m.functions out.functions) := by
+  rcases natArith_direct_slots (n := n) (by grind only) ok with same | ⟨enabled, slots⟩
+  · exact .inl same
+  refine .inr ⟨?_, slots⟩
+  rcases hDecl with rfl | rfl
+  · exact (natArithmetic_step_installs ok).2.1 enabled
+  · exact ((natArithmetic_step_installs ok).2.2 enabled).1
 
 end NatArithInstall
 
@@ -2051,63 +2061,63 @@ open private getTag_slots_id isShared_slots_id getObjTagNat_slots_id readProj_sl
   from FirTalos.Binary.LinkerStringRead
 
 /-- Every non-owning, non-cache, non-tail `ResidentLinker.Step` preserves probe slots
-`Slots n n` for any `n` among our 7 `Nat` operations (excluding the step(s) that own `n`). -/
+`Slots n n` for any `n` in `NatArithDecl` (excluding the step(s) that own `n`). -/
 theorem natArith_other_step_slots_id {n : Name} (hDecl : NatArithDecl n)
     {s : ResidentLinker.Step}
     (hNoCache : s ≠ .cacheSets)
     (hNoTail : isTailCallStep s = false)
     (hNoShift : (n = ``Nat.log2 ∨ n = ``Nat.shiftRight) → s ≠ .natShiftAvailable)
-    (hNoArith : (n = ``Nat.land ∨ n = ``Nat.lor ∨ n = ``Nat.shiftLeft) → s ≠ .natArithmeticAvailable)
+    (hNoArith : (n = ``Nat.land ∨ n = ``Nat.lor ∨ n = ``Nat.shiftLeft ∨ n = ``Nat.pow) → s ≠ .natArithmeticAvailable)
     (hNoNum : (n = ``Nat.add ∨ n = ``Nat.sub) → s ≠ .numericStrict ∧ s ≠ .numericAvailable)
     {m out : Fir.Wasm.Module} (ok : applyStep false s m = .ok out) :
     Slots n n m.functions out.functions := by
   have hNonFlat : ∀ str : String, n ≠ .str .anonymous str := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (intro _ h; cases h)
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (intro _ h; cases h)
   have hNotBox : n ∉ ResidentScalarBox.externalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotFW : n ∉ ResidentFixedWidth.externalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotHash : n ∉ ResidentHash.externalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotName : n ≠ ResidentName.declaration := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotFall : n ∉ ResidentFallback.externalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotFloat : n ∉ ResidentFloat.externalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotArr : n ∉ ResidentArray.externalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotArrAv : n ∉ ResidentArray.availableExternalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotMod : n ≠ ResidentNatMod.declaration := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotPlat : n ≠ ResidentPlatform.declaration := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotUSize : n ∉ ResidentUSize.externalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotStr : n ∉ ResidentString.externalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotStrAv : n ∉ ResidentString.availableExternalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hNotBA : n ∉ ResidentByteArray.externalDeclarations.toList := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   have hRtCS : ∀ x ∈ ResidentRuntime.callSiteRewrites.toList, x.target ≠ .declaration n := by
     intro x hx
     simp only [ResidentRuntime.callSiteRewrites, List.mem_cons, List.not_mem_nil, or_false] at hx
     subst hx
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       exact callTarget_ne_of_beq_false (by decide +kernel)
   have hArrCS : ∀ x ∈ ResidentArray.trustedCallSiteRewrites.toList, x.target ≠ .declaration n := by
     intro x hx
     simp only [ResidentArray.trustedCallSiteRewrites, List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl <;>
-      (rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      (rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
         exact callTarget_ne_of_beq_false (by decide +kernel))
   have hUSizeCS : ∀ x ∈ ResidentUSize.callSiteRewrites.toList, x.target ≠ .declaration n := by
     intro x hx
     simp only [ResidentUSize.callSiteRewrites, List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl | rfl | rfl | rfl <;>
-      (rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      (rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
         exact callTarget_ne_of_beq_false (by decide +kernel))
   have hPost : Post (fun y => Slots n n m.functions y.functions) (applyStep false s m) := by
     cases s
@@ -2132,7 +2142,7 @@ theorem natArith_other_step_slots_id {n : Name} (hDecl : NatArithDecl n)
     case scalarBoxesAvailable => unfold applyStep; dsimp only; exact HelperExports.transform_post (scalarBox_slots_id hNotBox m _)
     case numericStrict =>
       have hNum : n ∉ ResidentNumeric.externalDeclarations.toList := by
-        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · decide +kernel
         · exact ((hNoNum (.inl rfl)).1 rfl).elim
         · exact ((hNoNum (.inr rfl)).1 rfl).elim
@@ -2140,13 +2150,15 @@ theorem natArith_other_step_slots_id {n : Name} (hDecl : NatArithDecl n)
         · decide +kernel
         · decide +kernel
         · decide +kernel
+        · decide +kernel
       unfold applyStep; dsimp only; exact HelperExports.transform_post (numericStrict_slots_id hNum m)
     case numericAvailable =>
       have hNum : n ∉ ResidentNumeric.externalDeclarations.toList := by
-        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · decide +kernel
         · exact ((hNoNum (.inl rfl)).2 rfl).elim
         · exact ((hNoNum (.inr rfl)).2 rfl).elim
+        · decide +kernel
         · decide +kernel
         · decide +kernel
         · decide +kernel
@@ -2156,25 +2168,27 @@ theorem natArith_other_step_slots_id {n : Name} (hDecl : NatArithDecl n)
       unfold applyStep; dsimp only; exact HelperExports.transform_post (bigNumeric_slots_id hNonFlat m)
     case natArithmeticAvailable =>
       have hArith : n ∉ ResidentNatArithmetic.externalDeclarations.toList := by
-        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · decide +kernel
         · decide +kernel
         · decide +kernel
         · exact (hNoArith (.inl rfl) rfl).elim
         · exact (hNoArith (.inr (.inl rfl)) rfl).elim
-        · exact (hNoArith (.inr (.inr rfl)) rfl).elim
+        · exact (hNoArith (by decide) rfl).elim
         · decide +kernel
+        · exact (hNoArith (by decide) rfl).elim
       have hArithCS : ∀ x ∈ ResidentNatArithmetic.callSiteRewrites.toList, x.target ≠ .declaration n := by
         intro x hx
         simp only [ResidentNatArithmetic.callSiteRewrites, List.mem_cons, List.not_mem_nil, or_false] at hx
-        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · rcases hx with rfl | rfl | rfl <;> exact callTarget_ne_of_beq_false (by decide +kernel)
         · rcases hx with rfl | rfl | rfl <;> exact callTarget_ne_of_beq_false (by decide +kernel)
         · rcases hx with rfl | rfl | rfl <;> exact callTarget_ne_of_beq_false (by decide +kernel)
         · exact (hNoArith (.inl rfl) rfl).elim
         · exact (hNoArith (.inr (.inl rfl)) rfl).elim
-        · exact (hNoArith (.inr (.inr rfl)) rfl).elim
+        · exact (hNoArith (by decide) rfl).elim
         · rcases hx with rfl | rfl | rfl <;> exact callTarget_ne_of_beq_false (by decide +kernel)
+        · exact (hNoArith (by decide) rfl).elim
       unfold applyStep; dsimp only; exact HelperExports.transform_post (natArith_slots_id hArith hArithCS m)
     case fixedWidthAvailable => unfold applyStep; dsimp only; exact HelperExports.transform_post (fixedWidth_slots_id hNotFW m)
     case hashAvailable => unfold applyStep; dsimp only; exact HelperExports.transform_post (hash_slots_id hNotHash m)
@@ -2191,7 +2205,7 @@ theorem natArith_other_step_slots_id {n : Name} (hDecl : NatArithDecl n)
     case natModAvailable => unfold applyStep; dsimp only; exact HelperExports.transform_post (natModAvailable_slots_id hNotMod m)
     case natShiftAvailable =>
       have hSR : n ≠ ResidentNatShift.declaration := by
-        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · exact (hNoShift (.inl rfl) rfl).elim
         · decide +kernel
         · decide +kernel
@@ -2199,8 +2213,9 @@ theorem natArith_other_step_slots_id {n : Name} (hDecl : NatArithDecl n)
         · decide +kernel
         · decide +kernel
         · exact (hNoShift (.inr rfl) rfl).elim
+        · decide +kernel
       have hL2 : n ≠ ResidentNatShift.log2Declaration := by
-        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · exact (hNoShift (.inl rfl) rfl).elim
         · decide +kernel
         · decide +kernel
@@ -2208,11 +2223,12 @@ theorem natArith_other_step_slots_id {n : Name} (hDecl : NatArithDecl n)
         · decide +kernel
         · decide +kernel
         · exact (hNoShift (.inr rfl) rfl).elim
+        · decide +kernel
       have hShiftCS : ∀ x ∈ ResidentNatShift.callSiteRewrites.toList, x.target ≠ .declaration n := by
         intro x hx
         simp only [ResidentNatShift.callSiteRewrites, List.mem_cons, List.not_mem_nil, or_false] at hx
         subst hx
-        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · exact (hNoShift (.inl rfl) rfl).elim
         · exact callTarget_ne_of_beq_false (by decide +kernel)
         · exact callTarget_ne_of_beq_false (by decide +kernel)
@@ -2220,6 +2236,7 @@ theorem natArith_other_step_slots_id {n : Name} (hDecl : NatArithDecl n)
         · exact callTarget_ne_of_beq_false (by decide +kernel)
         · exact callTarget_ne_of_beq_false (by decide +kernel)
         · exact (hNoShift (.inr rfl) rfl).elim
+        · exact callTarget_ne_of_beq_false (by decide +kernel)
       unfold applyStep; dsimp only; exact HelperExports.transform_post (natShift_slots_id hSR hL2 hShiftCS m)
     case platformAvailable => unfold applyStep; dsimp only; exact HelperExports.transform_post (platform_slots_id hNotPlat m)
     case usizeAvailable => unfold applyStep; dsimp only; exact HelperExports.transform_post (usize_slots_id hNotUSize hUSizeCS m)
@@ -2295,7 +2312,7 @@ theorem natLog2_other_step_slots_id {s : ResidentLinker.Step}
     Slots ``Nat.log2 ``Nat.log2 m.functions out.functions :=
   natArith_other_step_slots_id (.inl rfl) hNoCache hNoTail
     (fun _ => hNoShift)
-    (fun h => by rcases h with h | h | h <;> exact absurd h (by decide))
+    (fun h => by exact absurd h (by decide))
     (fun h => by rcases h with h | h <;> exact absurd h (by decide)) ok
 
 /-- Specialization for `Nat.lor`: every step other than `.natArithmeticAvailable`,

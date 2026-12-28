@@ -172,7 +172,7 @@ import FirTalos.Binary.JointArrayGetInternal
 import FirTalos.Binary.JointStringPosRawAlloc
 import FirTalos.Binary.JointStringPosRawExtract
 import FirTalos.Binary.JointNatBitwise
-import FirTalos.Binary.NatWordPower
+import FirTalos.Binary.NatPowerPlaced
 import FirTalos.Binary.JointByteArraySize
 import FirTalos.Binary.JointUSizeRepr
 import FirTalos.Binary.JointAll
