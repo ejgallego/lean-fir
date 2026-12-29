@@ -7,7 +7,7 @@ import FirTalos.Binary.ExternalWordHandled
 # Results of private word calls in a binary headroom witness
 
 Use the empty heap to read back a primitive table's answer. The arguments
-are words, so the answer is the same on every heap. The witness need not use
+are words, so the answer is the same on every heap with consistent ownership. The witness need not use
 the source oracle used for refinement, nor does the current heap have to be
 representable.
 -/
@@ -73,7 +73,8 @@ private theorem initial_answer {art : BinaryArtifact}
       simp only [Option.isSome_some, Bool.or_true, ↓reduceIte] at event
       cases event _ _ obs ret
 
-/-- Heap-independent part of a witness answer, on arbitrary heaps. -/
+/-- Heap-independent part of a witness answer, on every state with
+consistent ownership. -/
 theorem WordDeclarations.witness {art : BinaryArtifact}
     {n : Name}
     {xs : Array (Spec.Value .bits32)}
@@ -81,10 +82,11 @@ theorem WordDeclarations.witness {art : BinaryArtifact}
     (priv : PrivateScalarImports m)
     (hosts : Hosts m prims (binaryHostRel art) other (scalarExternalTarget m))
     (dispatch : Spec.Dispatched m n xs q) (asks : q.typed #[] = true)
-    (k : Spec.Heap .bits32) (z : Nat) :
+    {now : Spec.Runtime .bits32} {r : Spec.Roots} {p : Spec.OpenSlots}
+    (atCall : Spec.Ownership m now r p) :
     ∃ x : Spec.ScalarValue .bits32,
-      scalarPrimitives.meaning q k z = .ok (.scalar x) k z none ∧
-      ∃ k', other q k z = .ok (.scalar x) k' z none := by
+      scalarPrimitives.meaning q now.heap now.world = .ok (.scalar x) now.heap now.world none ∧
+      ∃ k', other q now.heap now.world = .ok (.scalar x) k' now.world none := by
   obtain ⟨wf, scalars, y, tag, ok⟩ := typed.dispatch accepted dispatch
   have own : Spec.Ownership m ({} : Spec.Runtime .bits32) {} Spec.noSlots :=
     ⟨by simp, by simp, by simp, fun _ _ e => by simp at e, by simp [Spec.noSlots],
@@ -94,7 +96,7 @@ theorem WordDeclarations.witness {art : BinaryArtifact}
   have target := scalar_target priv wf (fun l hit => (closed #[] l hit).elim)
     rel.heap vals (ok #[] 0)
   obtain ⟨a, ans⟩ := initial_answer (rt := {}) hosts wf asks tag scalars own (closed #[]) rel vals target
-  exact ⟨y, ok k z, reply_of_same hosts wf (privateScalarImports_request_private priv wf)
-    (same #[] k) ans⟩
+  exact ⟨y, ok _ _, reply_of_same hosts wf (privateScalarImports_request_private priv wf)
+    (scalar_callState scalars own) (scalar_callState scalars atCall) (same #[] now.heap) ans⟩
 
 end FirTalos.Binary.ExternalWords

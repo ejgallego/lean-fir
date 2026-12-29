@@ -505,6 +505,6 @@ private theorem stringDecEqPure :
 def stringDecEqPrimitives : Primitives where
   meaning := stringDecEqMeaning
   admissible := stringDecEq_admissible
-  pure := stringDecEqPure
+  pure _ q ys := fun _ _ _ _ same => stringDecEqPure q ys _ _ _ _ same
 
 end Fir.Compiler.Primitives

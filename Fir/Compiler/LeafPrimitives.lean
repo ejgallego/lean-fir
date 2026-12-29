@@ -474,7 +474,7 @@ def leafPrimitives (table : Name → List Content → Option Content) : Primitiv
   admissible m :=
     ⟨fun rt caller q o _ pre v h w r => leaf_preserves m (table q.name) rt caller q o pre.owned v h w r,
      fun ρ q args h k w => leaf_equivariant (table q.name) ρ q args h k w⟩
-  pure q ys h k w z := leaf_pure (table q.name) q ys h k w z
+  pure _ q ys := fun _ _ _ _ same => leaf_pure (table q.name) q ys _ _ _ _ same
 
 /-- Two tables side by side: `first` answers the names that `mine` selects. -/
 def _root_.Fir.Compiler.Contract.Primitives.select (mine : Name → Bool) (first second : Primitives) :
@@ -490,9 +490,9 @@ def _root_.Fir.Compiler.Contract.Primitives.select (mine : Name → Bool) (first
       cases mine q.name <;> simp only [Bool.false_eq_true, ite_false, ite_true]
       · exact (second.admissible m).equivariant ρ q args h k w heaps related
       · exact (first.admissible m).equivariant ρ q args h k w heaps related
-  pure q ys h k w z related := by
+  pure m q ys := fun wf wf' call call' related => by
     cases mine q.name <;> simp only [Bool.false_eq_true, ite_false, ite_true]
-    · exact second.pure q ys h k w z related
-    · exact first.pure q ys h k w z related
+    · exact second.pure m q ys wf wf' call call' related
+    · exact first.pure m q ys wf wf' call call' related
 
 end Fir.Compiler.Primitives

@@ -5855,14 +5855,17 @@ private theorem specValueRel_of_heapRel {tables : ClosureTables}
 /-- Construct a 0-, 1-, or 2-cell persistent heap representing a typed, live
 `Nat`/`Int` decision request `q` on `h` with `heapBytes h ≤ floorBytes`,
 recover the target answer via `binaryHostRel_represents` + `hosts.related`,
-and transport it back to `h` via `hosts.interprets` + `prims.pure`. -/
+and transport it back to `h` via `hosts.interprets` + `prims.pure`, which needs
+that `h` is the memory of a call of the machine. -/
 private theorem natDecision_witness_answer
     {mod : Spec.Module} {entry : Name}
     {art : BinaryArtifact} {prims : Primitives} {other : Spec.ExternalOracle .bits32}
     {q : Spec.Request .bits32} {h : Spec.Heap .bits32} {w : Nat}
+    {globals trace} {caller : Spec.Roots} {o : Spec.OpenSlots}
     (typed : NatDecisionDeclarations mod) (accepted : Accepted mod entry)
     (priv : PrivateScalarImports mod)
     (hosts : Hosts mod prims (binaryHostRel art) other (scalarExternalTarget mod))
+    (hCall : Spec.CallState mod ⟨h, globals, w, trace⟩ caller q o)
     (wf : q.wellFormed mod) (hPriv : q.publicIO = false)
     (hTyped : q.typed h = true) (hLive : LiveArgs h q.args)
     (hObjWF : ∀ (l : Nat) (c : Spec.HeapCell .bits32), h[l]? = some c → c.live = true → Spec.ObjectWF mod c.object)
@@ -6153,6 +6156,10 @@ private theorem natDecision_witness_answer
     · intro l c j v child hAt _ hF _ _
       have hEmp := leafObject_fields c.object (hCells l c hAt).2.2.2.2.2
       rw [hEmp] at hF; simp at hF
+  have hCallSmall : Spec.CallState mod ⟨hSmall, [], 0, #[]⟩ {} qSmall Spec.noSlots :=
+    ⟨hOwnSmall, fun _ _ _ => rfl, fun l hMem => by
+      obtain ⟨c, hAt⟩ := hReqMem l (List.mem_append_right _ hMem)
+      exact .permanent hAt (hCells l c hAt).2.2.2.1 (.inl (hCells l c hAt).2.1)⟩
   -- Represent `hSmall` in `binaryHostRel art`!
   obtain ⟨mem, am, hBinRel⟩ :=
     BinaryModel.binaryHostRel_represents (art := art) hOwnSmall
@@ -6188,9 +6195,7 @@ private theorem natDecision_witness_answer
       · contradiction
       cases hEq
       have hPost := hosts.admissible.preserves ⟨hSmall, [], 0, #[]⟩ {} qSmall Spec.noSlots
-        hQSmallWF ⟨hOwnSmall, fun _ _ _ => rfl, fun l hMem => by
-          obtain ⟨c, hAt⟩ := hReqMem l (List.mem_append_right _ hMem)
-          exact .permanent hAt (hCells l c hAt).2.2.2.1 (.inl (hCells l c hAt).2.1)⟩ v a 0 report hOk
+        hQSmallWF hCallSmall v a 0 report hOk
       have hVT := hPost.typed
       rw [hResEq] at hVT
       have hResV := scalar_of_lane hVT hVal
@@ -6224,9 +6229,12 @@ private theorem natDecision_witness_answer
   have hOtherH : ∃ k', other q h w = .ok (.scalar (.uint8 b)) k' w none := by
     rw [hosts.interprets qSmall hSmall 0 hQSmallWF hPriv] at hOtherSmallOk
     rw [hosts.interprets q h w wf0 hPriv]
-    have hPure := prims.pure qSmall q.args hSmall h 0 w hSameArgs
-    have hEqReq : { qSmall with args := q.args } = q := by cases q; rfl
-    rw [hEqReq, hOtherSmallOk] at hPure
+    have hPure : match prims.meaning qSmall hSmall 0, prims.meaning q h w with
+        | .ok v h' w' r, .ok u k' z' s => Same h' k' v u ∧ r = s ∧ w' = 0 ∧ z' = w
+        | .refuse a, .refuse b | .panic a, .panic b => a = b
+        | _, _ => False :=
+      prims.pure mod qSmall q.args hQSmallWF wf0 hCallSmall hCall hSameArgs
+    rw [hOtherSmallOk] at hPure
     cases hRes : prims.meaning q h w with
     | ok v k' z' rep =>
       rw [hRes] at hPure
@@ -6235,7 +6243,7 @@ private theorem natDecision_witness_answer
       exact ⟨k', rfl⟩
     | _ => rw [hRes] at hPure; contradiction
   have hSrcH : scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none := by
-    have hPure := scalarPrimitives.pure qSmall q.args hSmall h 0 w hSameArgs
+    have hPure := scalar_pure qSmall q.args hSmall h 0 w hSameArgs
     have hEqReq : { qSmall with args := q.args } = q := by cases q; rfl
     rw [hEqReq, hSrcSmall'] at hPure
     obtain ⟨b2, hSrc2⟩ := natDecision_reply_of_typed (typed _) accepted wf0 hPriv hTyped hLive
@@ -6541,6 +6549,56 @@ private theorem natDecision_progress {m : Spec.Module} {src other : Spec.Externa
       | code body sc => exact natDecision_local_step st sc rfl rfl
       | ret mode vals => exact ret_step st vals rfl rfl
 
+/-- Two object parameters receive the arguments unchanged. -/
+private theorem lent_dispatch_args {ps : Array Spec.Param} {xs args : Array (Spec.Value .bits32)}
+    {env : Spec.Env .bits32}
+    (types : ps.toList.map (fun p => ImpureType.ofExpr? p.type) = [some .tobject, some .tobject])
+    (unique : (ps.toList.map fun p => p.fvarId.name).Nodup)
+    (bound : Spec.bindParams [] ps xs = .ok env)
+    (mapped : ps.mapM (fun p => Spec.need (env.lookup p.fvarId)) = .ok args) : args = xs := by
+  have size := (Spec.RC.bindParams_typed bound).1
+  rcases hPs : ps.toList with _ | ⟨p0, _ | ⟨p1, _ | _⟩⟩ <;> simp [hPs] at types unique
+  have hArr : ps = #[p0, p1] := by apply Array.toList_inj.mp; simpa using hPs
+  subst hArr
+  obtain ⟨y0, y1, rfl⟩ := array_to_two size.symm
+  rw [bind_eq [] (by rfl)] at bound
+  simp only [bindList, Spec.need, types.1, types.2] at bound
+  obtain ⟨_, h, bound⟩ := Linker.bind_ok bound
+  cases h
+  obtain ⟨z0, hz0, bound⟩ := Linker.bind_ok bound
+  obtain ⟨_, h, bound⟩ := Linker.bind_ok bound
+  cases h
+  obtain ⟨z1, hz1, bound⟩ := Linker.bind_ok bound
+  have same : ∀ {v w : Spec.Value .bits32}, Spec.checkedValue v .tobject = .ok w → w = v := by
+    intro v w h
+    obtain ⟨_, _, h⟩ := Linker.bind_ok (show (Spec.ensure .fir (v.matchesType .tobject) >>=
+      fun _ => pure v) = .ok w from h)
+    exact (Except.ok.inj h).symm
+  cases same hz0; cases same hz1; cases bound
+  have beq : ∀ a b : Lean.FVarId, (a == b) = (a.name == b.name) := fun ⟨_⟩ ⟨_⟩ => rfl
+  have ne : (p0.fvarId.name == p1.fvarId.name) = false := beq_eq_false_iff_ne.mpr unique
+  simp [Array.mapM_eq_mapM_toList, List.lookup, beq, ne, Spec.need, Bind.bind, Except.bind, Pure.pure,
+    Except.pure] at mapped
+  exact mapped.symm
+
+/-- A request that only borrows takes no share. -/
+private theorem lent_requestRoots {r : Spec.Roots} {q : Spec.Request .bits32}
+    (lent : ∀ p ∈ q.params, p.borrow = true) : (Spec.requestRoots r q).owned = r.owned := by
+  unfold Spec.requestRoots
+  rw [← Array.foldl_toList, Array.toList_zip]
+  have fold : ∀ (ps : List (Spec.Param × Spec.Value .bits32)) (acc : Spec.Roots),
+      (∀ pv ∈ ps, pv.1.borrow = true) →
+      (ps.foldl (fun a pv => a.add pv.2 pv.1.borrow) acc).owned = acc.owned := by
+    intro ps
+    induction ps with
+    | nil => intro acc _; rfl
+    | cons pv rest ih =>
+      intro acc all
+      rw [List.foldl_cons, ih _ fun x hx => all x (List.mem_cons_of_mem _ hx), all pv (by simp)]
+      unfold Spec.Roots.add
+      split <;> rfl
+  exact fold _ r fun pv mem => lent pv.1 (Array.mem_toList_iff.mp (List.of_mem_zip mem).1)
+
 /-- Core helper building `NatDecisionAnswer` at a witness call state `t` given
 existing-cell preservation of `other` on that call. -/
 private theorem natDecision_answer_at_call
@@ -6563,7 +6621,7 @@ private theorem natDecision_answer_at_call
       t.rt.heap.size ≤ k'.size ∧ ∀ i, i < t.rt.heap.size → k'[i]? = t.rt.heap[i]?) :
     NatDecisionAnswer src other qL qR s.rt.heap t.rt.heap t.rt.world := by
   obtain ⟨hNameQ, d, found, ext, hParamsQ, hResQ, hPubQ, hModeQ, env, bound, mapped⟩ := dispatch
-  obtain ⟨hNotPanic, hDec, hParamTypes, _, hRet⟩ := typed qR.name d (by rw [hNameQ]; exact found) qR.attr ext
+  obtain ⟨hNotPanic, hDec, hParamTypes, hBorrow, hRet⟩ := typed qR.name d (by rw [hNameQ]; exact found) qR.attr ext
   have wfR := dispatched_wellFormed_of_accepted accepted
     ⟨hNameQ, d, found, ext, hParamsQ, hResQ, hPubQ, hModeQ, env, bound, mapped⟩ hNotPanic
   have hPrivR : qR.publicIO = false := privateScalarImports_request_private priv wfR
@@ -6694,22 +6752,44 @@ private theorem natDecision_answer_at_call
           simp only [Spec.ArgType.admits, Spec.ArgType.admits.kind, hAt] at hAdm
           cases hObj : c.object <;> simp [hObj] at hAdm
           exact .inr ⟨l, c, rfl, hAt, hL, .inr ⟨_, hObj⟩⟩
+  have hRootR : ∀ l, Spec.Reachable t.rt.heap qR.args l → ∃ v ∈ qR.args, Spec.pointsTo v l := by
+    intro l hReach
+    induction hReach with
+    | @root v l hv hPt => exact ⟨v, hv, hPt⟩
+    | @field l c v k _ hAt _ hvF _ ih =>
+      obtain ⟨u, hu, hPtU⟩ := ih
+      rcases hValR u hu with ⟨_, _, rfl⟩ | ⟨l', c', rfl, hAt', _, hObj'⟩
+      · simp [Spec.pointsTo, Spec.Value.loc?] at hPtU
+      · cases Option.some.inj hPtU
+        cases Option.some.inj (hAt.symm.trans hAt')
+        rw [leafObject_fields c.object hObj'] at hvF; simp at hvF
   have hLiveR : LiveArgs t.rt.heap qR.args := by
     intro l hReach
-    have hRoot : ∃ v ∈ qR.args, Spec.pointsTo v l := by
-      induction hReach with
-      | @root v l hv hPt => exact ⟨v, hv, hPt⟩
-      | @field l c v k _ hAt _ hvF _ ih =>
-        obtain ⟨u, hu, hPtU⟩ := ih
-        rcases hValR u hu with ⟨_, _, rfl⟩ | ⟨l', c', rfl, hAt', _, hObj'⟩
-        · simp [Spec.pointsTo, Spec.Value.loc?] at hPtU
-        · cases Option.some.inj hPtU
-          cases Option.some.inj (hAt.symm.trans hAt')
-          rw [leafObject_fields c.object hObj'] at hvF; simp at hvF
-    obtain ⟨v, hv, hPt⟩ := hRoot
+    obtain ⟨v, hv, hPt⟩ := hRootR l hReach
     exact hQRArgLive v hv l hPt
+  -- The parameters are lent, so the ownership of `t` makes this a call state.
+  have hArgsR : qR.args = ys := lent_dispatch_args hParamTypes
+    (checkedModule_declarationParams_nodup (accepted_start accepted).1 found) bound mapped
+  have hRootsR : Spec.requestRoots (Spec.savedRoots mod t.frames roots) qR = t.roots mod roots := by
+    simp only [Spec.State.roots, hCall, Spec.Roots.arguments, found, Spec.requestRoots, hParamsQ, hArgsR]
+  have hOwnR : Spec.Ownership mod t.rt
+      (Spec.requestRoots (Spec.savedRoots mod t.frames roots) qR) o := by
+    rw [hRootsR]; exact hOwnT
+  have hCallR : Spec.CallState mod t.rt (Spec.savedRoots mod t.frames roots) qR o := by
+    refine ⟨hOwnR, fun l hReach j => ?_, hOwnR.callerBacked (lent_requestRoots ?_)⟩
+    · cases hOpen : o l j with
+      | false => rfl
+      | true =>
+        obtain ⟨c, obj, hAt, _, _, _, hObj, _⟩ := hOwnT.opened l j hOpen
+        obtain ⟨v, hv, hPt⟩ := hRootR l hReach
+        rcases hValR v hv with ⟨_, _, rfl⟩ | ⟨l', c', rfl, hAt', _, hObj'⟩
+        · simp [Spec.pointsTo, Spec.Value.loc?] at hPt
+        · cases Option.some.inj hPt
+          cases Option.some.inj (hAt.symm.trans hAt')
+          rcases hObj' with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [hObj] at h <;> cases h
+    · rw [hParamsQ]; exact fun p hp => List.all_eq_true.mp hBorrow p (Array.mem_toList_iff.mpr hp)
   obtain ⟨b, k', hSrcR, hOtherR⟩ :=
-    natDecision_witness_answer (w := t.rt.world) typed accepted priv hosts wfR hPrivR hTypedR hLiveR
+    natDecision_witness_answer (w := t.rt.world) typed accepted priv hosts hCallR wfR hPrivR hTypedR hLiveR
       (fun l c hAt hLive => (hOwnT.coherent l c hAt hLive).1) hSmallBytes
   obtain ⟨ov0, hObsL0, hObsR0⟩ := natDecision_observe_eq st.rt.heap hV0 (hValR v0 (by simp [hQRArr]))
   obtain ⟨ov1, hObsL1, hObsR1⟩ := natDecision_observe_eq st.rt.heap hV1 (hValR v1 (by simp [hQRArr]))
@@ -6821,7 +6901,7 @@ private theorem natDecision_answer_at_call
     rw [agrees qL s.rt.heap t.rt.world wfL hPrivL]
     obtain ⟨b2, hSrcL2⟩ := natDecision_reply_of_typed (typed _) accepted wfL hPrivL
       (hTypedIff.trans hTypedR) hLiveL
-    have hPure := scalarPrimitives.pure qL qR.args s.rt.heap t.rt.heap t.rt.world t.rt.world hSameLR
+    have hPure := scalar_pure qL qR.args s.rt.heap t.rt.heap t.rt.world t.rt.world hSameLR
     have hEqReq : { qL with args := qR.args } = qR := by rw [hSameReq]
     rw [hEqReq, hSrcL2, hSrcR] at hPure
     obtain ⟨hSV, _, _, _⟩ := hPure

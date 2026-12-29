@@ -514,14 +514,18 @@ def Frugal (m : Spec.Module) (HeapRel : HeapRelation) (src : Spec.ExternalOracle
       mem'.heapCursor + heapBytes h ≤ mem.heapCursor + heapBytes h' + requestBytes h req
 
 /-- The meaning of the private primitives: Lean's definitions, as functions of
-the contents of the arguments. This is one fixed table for all programs. -/
+the contents of the arguments. This is one fixed table for all programs. `pure`
+compares two calls of the machine (`CallState`) and says nothing about other memories. -/
 structure Primitives where
   meaning : Spec.ExternalOracle .bits32
   admissible : ∀ m, Spec.ExternalOracle.Admissible m meaning
-  pure : ∀ (req : Spec.Request .bits32) ys h k w z,
-    TraceRel (Same h k) req.args ys →
-    match meaning req h w, meaning { req with args := ys } k z with
-    | .ok v h' w' r, .ok u k' z' s => Same h' k' v u ∧ r = s ∧ w' = w ∧ z' = z
+  pure : ∀ (m : Spec.Module) (req : Spec.Request .bits32) ys {rt rt' : Spec.Runtime .bits32}
+      {caller caller' : Spec.Roots} {o o' : Spec.OpenSlots},
+    req.wellFormed m → { req with args := ys }.wellFormed m →
+    Spec.CallState m rt caller req o → Spec.CallState m rt' caller' { req with args := ys } o' →
+    TraceRel (Same rt.heap rt'.heap) req.args ys →
+    match meaning req rt.heap rt.world, meaning { req with args := ys } rt'.heap rt'.world with
+    | .ok v h' w' r, .ok u k' z' s => Same h' k' v u ∧ r = s ∧ w' = rt.world ∧ z' = rt'.world
     | .refuse a, .refuse b | .panic a, .panic b => a = b
     | _, _ => False
 

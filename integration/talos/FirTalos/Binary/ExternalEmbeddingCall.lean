@@ -41,7 +41,7 @@ theorem witness_answer {entry f : Name} {ys : Array Val} {art : BinaryArtifact}
   obtain ⟨wf, scalars, x, ty, result⟩ := typed.dispatch accepted dispatch
   refine ⟨wf.1, scalars, fun asks => ?_⟩
   obtain ⟨y, same, next, reply⟩ := typed.witness accepted priv hosts dispatch
-    ((Request.typed_scalars scalars _ _).trans asks) now.heap now.world
+    ((Request.typed_scalars scalars _ _).trans asks) atCall
   have eq : x = y := Value.scalar.inj (Reply.ok.inj
     ((result now.heap now.world).symm.trans same)).1
   subst y

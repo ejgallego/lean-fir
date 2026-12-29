@@ -43,22 +43,25 @@ theorem scalar_target {tables : ClosureTables} {h : Spec.Heap .bits32} {w : Nat}
     | _ => contradiction
 
 /-- A primitive table is pure in its value, report and world even if it
-introduces additional source cells not observable through its result. -/
-theorem reply_of_same {h k h' : Spec.Heap .bits32} {w z : Nat}
+introduces additional source cells not observable through its result. Both
+states are calls of the machine. -/
+theorem reply_of_same {rt now : Spec.Runtime .bits32} {h' : Spec.Heap .bits32}
+    {roots roots' : Spec.Roots} {o o' : Spec.OpenSlots}
     (hosts : Hosts m prims R other (scalarExternalTarget m))
     (wf : q.wellFormed m) (private_ : q.publicIO = false)
-    (same : TraceRel (Same h k) q.args q.args)
-    (ok : other q h w = .ok (.scalar x) h' w none) :
-    ∃ k', other q k z = .ok (.scalar x) k' z none := by
-  rw [hosts.interprets q h w wf private_] at ok
-  rw [hosts.interprets q k z wf private_]
-  have pure := prims.pure q q.args h k w z same
-  change (match prims.meaning q h w, prims.meaning q k z with
-    | .ok v a u r, .ok y b t s => Same a b v y ∧ r = s ∧ u = w ∧ t = z
+    (call : Spec.CallState m rt roots q o) (call' : Spec.CallState m now roots' q o')
+    (same : TraceRel (Same rt.heap now.heap) q.args q.args)
+    (ok : other q rt.heap rt.world = .ok (.scalar x) h' rt.world none) :
+    ∃ k', other q now.heap now.world = .ok (.scalar x) k' now.world none := by
+  rw [hosts.interprets q _ _ wf private_] at ok
+  rw [hosts.interprets q _ _ wf private_]
+  have pure := prims.pure m q q.args wf wf call call' same
+  change (match prims.meaning q rt.heap rt.world, prims.meaning q now.heap now.world with
+    | .ok v a u r, .ok y b t s => Same a b v y ∧ r = s ∧ u = rt.world ∧ t = now.world
     | .refuse a, .refuse b | .panic a, .panic b => a = b
     | _, _ => False) at pure
   rw [ok] at pure
-  cases result : prims.meaning q k z with
+  cases result : prims.meaning q now.heap now.world with
   | ok v b t s =>
     rw [result] at pure
     obtain ⟨eq, rfl, _, rfl⟩ := pure

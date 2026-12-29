@@ -366,6 +366,15 @@ theorem leafTable_float (op : FloatPrimitives.Op) :
 
 def scalarPrimitives : Primitives := leafPrimitives fun f args => do (← leafTable f) args
 
+/-- This table is pure in every memory, also outside the calls of the machine. -/
+theorem scalar_pure (q : Request .bits32) (ys : Array (Value .bits32)) (h k : Heap .bits32)
+    (w z : Nat) (related : TraceRel (Same h k) q.args ys) :
+    match scalarPrimitives.meaning q h w, scalarPrimitives.meaning { q with args := ys } k z with
+    | .ok v h' w' r, .ok u k' z' s => Same h' k' v u ∧ r = s ∧ w' = w ∧ z' = z
+    | .refuse a, .refuse b | .panic a, .panic b => a = b
+    | _, _ => False :=
+  leaf_pure _ q ys h k w z related
+
 /-- On two strings that the caller lends, the table agrees with the earlier meaning
 of `String.decEq`, for which the target proof exists. -/
 theorem scalar_stringDecEq {q : Request .bits32} {h h' : Heap .bits32} {w w' : Nat}

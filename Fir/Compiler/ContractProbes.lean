@@ -262,7 +262,7 @@ theorem string_covers (s : String) {cap : Nat} (le : cap ≤ 2 * s.utf8ByteSize 
 def refuse : Primitives where
   meaning _ _ _ := .refuse ""
   admissible m := ⟨by simp,fun _ _ _ _ _ _ _ _ => rfl⟩
-  pure _ _ _ _ _ _ _ := rfl
+  pure _ _ _ := fun _ _ _ _ _ => rfl
 def refusing : TargetOracle := fun _ _ _ _ => .refuse ""
 
 theorem refusing_hosts (m H) : Hosts m refuse H refuse.meaning refusing :=
