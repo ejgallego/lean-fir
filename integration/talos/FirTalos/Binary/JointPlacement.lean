@@ -60,7 +60,7 @@ theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Joint
     exact .of_route routed (external_slots_defined compiled absent)
   obtain ⟨p, s, d, c, ρ, g₀, placed, table, starts⟩ := table_placed (entries := entries) E K compiled
   obtain ⟨layout, clean⟩ := table_layout compiled external hier fresh link.routed unchanged placed
-    (table_falls compiled warm.base imports placed table)
+    (table_falls compiled warm.base (imports R link.routed) placed table)
   refine ⟨R, c, ρ, d, MixedParts.of_link artifact h link constants, layout, placed.floor, ?_⟩
   intro hosts resolved rows decoded dec g heap
   have site : Site mod entries entry art h.artifact R p s d c ρ g₀ g rows decoded hosts :=
@@ -73,9 +73,9 @@ theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Joint
       (init : TargetInit) :
       JointOperations K R art h.artifact c ρ rows hosts
         (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) init (binarySlots art) g cells :=
-    ⟨table_operations site clean starts table absent apart imports used fit
+    ⟨table_operations site clean starts table absent apart (imports R link.routed) used fit
         (runs_observing compiled dec heap (Linker.table R art.linked c ρ) rfl init (binarySlots art) hosts.env),
-      table_operations site clean starts table absent apart imports used fit
+      table_operations site clean starts table absent apart (imports R link.routed) used fit
         (runs_bounded compiled dec heap (Linker.table R art.linked c ρ) rfl init (binarySlots art) hosts.env)⟩
   by_cases used : ∃ row ∈ art.source.imports, K.covers (targetOf art.source row)
   · obtain ⟨obj, rem, fit⟩ := K.cells site used
@@ -92,11 +92,11 @@ theorem jointContract_bare (E : HelperEntry prims host) (K : ClosureEntry host) 
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry) (accepted : Accepted mod entry)
     (priv : PrivatePrimitives mod) (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod prims src) (covers : CoversExternals (fun m n => E.covers m (.declaration n)) mod)
-    (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source)
+    (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source)
     (unchanged : WarmUnchanged artifact.artifact entries)
     (bare : ∀ row ∈ artifact.artifact.source.imports, ¬ K.covers (targetOf artifact.artifact.source row)) :
     MeetsContract binaryModel artifact src (host mod) :=
   jointContract E artifact accepted priv admissible agrees covers
-    (fun row mem => (imports row mem).imp_right fun own => .inl (own.resolve_right (bare row mem))) unchanged
+    (fun R routed row mem called => (imports R routed row mem called).imp_right fun own => .inl (own.resolve_right (bare row mem))) unchanged
 
 end FirTalos.Linking.Joint

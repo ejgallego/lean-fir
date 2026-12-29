@@ -5481,7 +5481,7 @@ theorem WarmImports.natDecision_layout {mod : Spec.Module} {entries : Array Name
       exact ⟨h, atH, hPlaced.afterKeep k⟩
     exact ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
       rows.emitted fun _ mem => FirTalos.Linker.Stability.prepared_emitted low mem,
-      WarmImports.natDecision_falls imports typed ops placed decRes,
+      fun _ _ t _ => WarmImports.natDecision_falls imports typed ops placed decRes t,
       (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
   obtain ⟨p', d', s', out, install, front, plan⟩ := compiled_plan ok
   have through := routed_kept ok ops hier fresh routed unchanged install front

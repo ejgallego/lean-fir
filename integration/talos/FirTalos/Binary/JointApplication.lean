@@ -6,10 +6,9 @@ import FirTalos.HostedClosureIdle
 # The joint contract with closure operations
 
 `jointContract_all` is the joint contract for every table `E` of helpers and every entry `K` of closure operations. It
-has one premise that `jointContract` does not have, `NoStrayClosures E K`: if `E` covers a closure operation, then `K`
-covers it too. Operations outside `K` must be called with no application in progress, and this holds for all operations
-except the closure operations. `jointContract_closures` is the case where `K` covers all of them. Then the
-premise holds for every `E`.
+has one premise that `jointContract` does not have, `AllClosures K`: `K` covers every closure operation. Operations
+outside `K` must be called with no application in progress, and this holds for all operations except the closure
+operations. `jointContract_closures` is the case where `K` covers `ClosureCall`.
 
 The comparison has two steps. `idle_at_call` says that the hosted run with the guard `strictIn (TablesFit program)`
 calls an ordinary import only with no application in progress (`idleRun_of_start`). `JointGuard` makes a run
@@ -41,9 +40,8 @@ variable {prims : Primitives} {host : Spec.Module → TargetOracle}
 
 /-! ## 1. The hosted run is idle -/
 
-/-- `E` has no closure operation that `K` leaves out. This holds for every `E` if `K` covers all of them. -/
-def NoStrayClosures (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
-  ∀ m op, E.covers m (.runtime op) → ClosureOps op → K.covers (.runtime op)
+/-- `K` covers every closure operation. -/
+def AllClosures (K : ClosureEntry host) : Prop := ∀ op, ClosureOps op → K.covers (.runtime op)
 
 theorem closureOps_renamed {r : Name → Name} {op : RuntimeOp} (own : ClosureOps op) : ClosureOps (Renaming.renOp r op) := by
   rcases own with proj | hit
@@ -51,23 +49,13 @@ theorem closureOps_renamed {r : Name → Name} {op : RuntimeOp} (own : ClosureOp
   · cases op <;> first | exact .inr rfl | cases hit
 
 /-- An import that `K` does not cover is not a closure operation. -/
-theorem ordinary_key {E : HelperEntry prims host} {K : ClosureEntry host} (stray : NoStrayClosures E K) {mod : Spec.Module}
-    {source : FwModule} (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod source)
-    {row : Fir.Wasm.Import} (mem : row ∈ source.imports) (other : ¬ K.covers (targetOf source row)) {op : RuntimeOp}
-    (key : row.key = .runtime op) : ¬ ClosureOps op := by
+theorem ordinary_key {K : ClosureEntry host} (every : AllClosures K) {source : FwModule} {row : Fir.Wasm.Import}
+    (other : ¬ K.covers (targetOf source row)) {op : RuntimeOp} (key : row.key = .runtime op) : ¬ ClosureOps op := by
   intro own
-  rcases imports row mem with ⟨op', key', core⟩ | covered | covered
-  · cases key.symm.trans key'
-    rcases core with (plain | alloc) | ⟨_, _, rfl⟩
-    · rcases plain with (rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | rfl) |
-        ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rcases own with h | h <;> cases h
-    · rcases alloc with (⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) | ⟨_, _, _, _, _, rfl⟩ <;>
-        rcases own with h | h <;> cases h
-    · rcases own with h | h <;> cases h
-  · have at_ : targetOf source row = .runtime (Renaming.renOp (reference source) op) := by simp only [targetOf, key]
-    rw [at_] at covered other
-    exact other (stray _ _ covered (closureOps_renamed own))
-  · exact other covered
+  refine other ?_
+  have at_ : targetOf source row = .runtime (Renaming.renOp (reference source) op) := by simp only [targetOf, key]
+  rw [at_]
+  exact every _ (closureOps_renamed own)
 
 private theorem cacheSlots_remaining (store : Store Host) (declarations : List (Name × AbiKind))
     (caches : List (Name × ConcreteValue)) (index : Nat) :
@@ -100,10 +88,9 @@ noncomputable abbrev fitGuard (mod : Spec.Module) : CallGuard := .strictIn (Clos
 
 /-- **The use of `idle_at_call`.** The run from any start makes ordinary calls only with no application in progress,
 whatever the fallback is. -/
-theorem idleRun_of_start {E : HelperEntry prims host} {K : ClosureEntry host} (stray : NoStrayClosures E K)
+theorem idleRun_of_start {K : ClosureEntry host} (every : AllClosures K)
     {art : BinaryArtifact} (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (same : h.artifact.symbolic.imports = art.source.imports)
-    (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod art.source)
     (checked : Spec.checkModule .bits32 mod = true) {init : TargetInit} {hosts : FirTalos.Concrete.ResolvedHosts}
     {f : Wasm.Function} (resolved : resolveHostsIn (.lists (fitGuard mod)) h.artifact.symbolic = .ok hosts)
     (row : h.artifact.adapted.wasmModule.funcs[h.exportSymbol.sourceIndex]? = some f)
@@ -115,7 +102,7 @@ theorem idleRun_of_start {E : HelperEntry prims host} {K : ClosureEntry host} (s
   have lt : l < h.artifact.symbolic.imports.size := count ▸ (List.getElem?_eq_some_iff.mp imported).1
   have there := Array.getElem?_eq_getElem lt
   refine ClosureShapes.idle_at_call h (Spec.checkModule_sound checked).typed.names resolved row at_ control there
-    fun key kind => ordinary_key stray imports (same ▸ Array.getElem_mem lt) (own _ there) key (.inl ?_)
+    fun key kind => ordinary_key every (own _ there) key (.inl ?_)
   refine FirTalos.Binary.HelperStays.isClosureProj_iff.mpr ⟨_, _, _, _, _, rfl, ?_⟩
   rename_i k
   cases k <;> first | rfl | exact absurd rfl kind.1 | exact absurd rfl kind.2
@@ -340,7 +327,7 @@ end
 
 /-- **The joint contract for every table.** -/
 theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
-    (stray : NoStrayClosures E K) : JointContract prims host E K := by
+    (every : AllClosures K) : JointContract prims host E K := by
   intro mod entries entry src artifact accepted priv admissible agrees covers imports unchanged
   by_cases bare : ∀ row ∈ artifact.artifact.source.imports, ¬ K.covers (targetOf artifact.artifact.source row)
   · exact jointContract_bare E K artifact accepted priv admissible agrees covers imports unchanged bare
@@ -382,7 +369,7 @@ theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
     obtain ⟨_, _, state, _⟩ := state
     exact application_binaryRuns compiled d parts.link artifact.exported layout linked parts.same parts.bare
       parts.constants state.heap resolved (strictIn_tighter _) guarded args (operations resolved d init)
-      (fun row => idleRun_of_start stray h parts.imports imports checked guarded row _) run safe noFail exec
+      (fun row => idleRun_of_start every h parts.imports checked guarded row _) run safe noFail exec
   · rintro input init legal start ⟨base, prims', source, laws, frugal, small⟩ trace world why
     have noFail := jointNoFailure E artifact accepted priv covers legal start base laws frugal small
     have related := laws.related
@@ -399,13 +386,13 @@ theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
     obtain ⟨kept, target, _⟩ := requested_instance (code := c) (ρ := ρ) compiled d request parts.link artifact.exported
     exact application_excludes compiled d parts.link.rows layout linked parts.same parts.bare parts.constants state.heap
       resolved (strictIn_tighter _) guarded localFn realRow args (operations resolved d init) kept ready
-      (idleRun_of_start stray h parts.imports imports checked guarded row _ _) bound
+      (idleRun_of_start every h parts.imports checked guarded row _ _) bound
       (target.symm ▸ run)
 
 /-- **The joint contract for every table of helpers together with all closure operations.** A
 `ClosureEntry` that covers `ClosureCall` satisfies `all` by `rfl`. -/
 theorem jointContract_closures (E : HelperEntry prims host) (K : ClosureEntry host)
     (all : K.covers = ClosureCall) : JointContract prims host E K :=
-  jointContract_all E K fun _ op _ own => all ▸ ⟨op, rfl, own⟩
+  jointContract_all E K fun op own => all ▸ ⟨op, rfl, own⟩
 
 end FirTalos.Linking.Joint

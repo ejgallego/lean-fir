@@ -467,7 +467,7 @@ theorem layout_of_external_shape
     exact ⟨h, atH, placedH.afterKeep kept⟩
   exact ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
     fun _ mem => FirTalos.Linker.Stability.prepared_emitted (compileBinaryArtifact_source ok) mem,
-    falls,
+    fun _ _ t _ => falls t,
     (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
 
 end FirTalos.Linking

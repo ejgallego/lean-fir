@@ -127,8 +127,8 @@ theorem rest_of_row {row : Fir.Wasm.Import} (covered : E.covers mod (targetOf ar
     cases op' <;> first | exact ⟨_, _, rfl⟩ | cases h
 
 /-- What the imports of a covered program give. -/
-theorem import_kinds (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod art.source)
-    {row : Fir.Wasm.Import} (mem : row ∈ art.source.imports) :
+theorem import_kinds (imports : RowsCovered (fun m t => E.covers m t ∨ K.covers t) mod before art.source)
+    {row : Fir.Wasm.Import} (mem : row ∈ art.source.imports) (called : Called before art.source row) :
     K.covers (targetOf art.source row) ∨ ¬ K.covers (targetOf art.source row) ∧
       (CoreRow row ∨ ¬ CoreRow row ∧ E.covers mod (targetOf art.source row)) := by
   by_cases closure : K.covers (targetOf art.source row)
@@ -136,21 +136,21 @@ theorem import_kinds (imports : ImportsCovered (fun m t => E.covers m t ∨ K.co
   refine .inr ⟨closure, ?_⟩
   by_cases core : CoreRow row
   · exact .inl core
-  exact .inr ⟨core, (imports row mem).elim (fun h => absurd h core) (·.resolve_right closure)⟩
+  exact .inr ⟨core, (imports row mem called).elim (fun h => absurd h core) (·.resolve_right closure)⟩
 
 theorem table_falls {program : ImpureProgram} (compiled : compileBinaryArtifact program entries = .ok art)
     (base : before.imports = (prepare art.source).imports)
-    (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod art.source)
+    (imports : RowsCovered (fun m t => E.covers m t ∨ K.covers t) mod before art.source)
     (placed : CoreCachePlaced entries art p s d c ρ g₀)
     (table : TablePlaced (tableMake E K) (prepare art.source) (TableOwn E K) art.linked c ρ) :
-    ∀ t k, FirTalos.callIndex? before t = some k → k < before.imports.size → Linker.Falls (c t) ∧ c t ≠ [] := by
-  intro t k index inside
+    ∀ f ∈ before.functions, ∀ t ∈ Linker.targets f.body, ∀ k, FirTalos.callIndex? before t = some k → k < before.imports.size → Linker.Falls (c t) ∧ c t ≠ [] := by
+  intro f inF t called k index inside
   have small : k < art.source.imports.size := by
     rw [base, Renaming.prepare_eq, Renaming.renMod_eq] at inside
     simpa using inside
   have at_ := Array.getElem?_eq_getElem small
   obtain rfl := row_target compiled base at_ index
-  rcases import_kinds imports (Array.getElem_mem small) with own | ⟨other, ⟨op, key, one⟩ | ⟨core, covered⟩⟩
+  rcases import_kinds imports (Array.getElem_mem small) ⟨f, inF, called⟩ with own | ⟨other, ⟨op, key, one⟩ | ⟨core, covered⟩⟩
   · exact table.falls (.inl own)
   · have eq : targetOf art.source art.source.imports[k] = .runtime (Renaming.renOp (reference art.source) op) := by
       simp only [targetOf, key]
@@ -402,7 +402,7 @@ theorem table_operations (site : Site mod entries entry art hosted before p s d 
     (absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → ∀ f ∈ art.linked.functions, f.name ≠ n)
     (apart : ∀ row ∈ art.source.imports, ¬ CoreRow row → ∀ f ∈ before.functions,
       targetOf art.source row ∈ Linker.targets f.body → LocalsApart (E.scratch (targetOf art.source row)) f)
-    (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod art.source)
+    (imports : RowsCovered (fun m t => E.covers m t ∨ K.covers t) mod before art.source)
     {cells : Option (Nat × Nat)}
     (used : cells.isSome = true ↔ ∃ row ∈ art.source.imports, K.covers (targetOf art.source row))
     (fit : AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g cells)
@@ -417,7 +417,11 @@ theorem table_operations (site : Site mod entries entry art hosted before p s d 
   obtain ⟨row, at_, _⟩ := import_of_adapted_at imported
   have orig : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact at_
   have mem := Array.mem_of_getElem? orig
-  have kinds := import_kinds imports mem
+  have called : Called before art.source row := by
+    obtain ⟨f, _, t, _, atF, _, _, index, calls, _⟩ := hit
+    obtain rfl := row_target site.compiled site.imports.base orig index
+    exact ⟨f, Array.mem_of_getElem? atF, calls⟩
+  have kinds := import_kinds imports mem called
   obtain _ | ⟨obj, rem⟩ := cells
   · have other : ¬ K.covers (targetOf art.source row) := fun own => by cases used.mpr ⟨row, mem, own⟩
     have op := ordinary_row site clean starts table absent apart runs.toKit hit imported at_ other

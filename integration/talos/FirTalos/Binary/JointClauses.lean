@@ -108,7 +108,7 @@ def JointRefines (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
     Spec.ExternalOracle.Admissible mod src →
     Interprets mod prims src →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
-    ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source →
+    ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
     ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel artifact.artifact))
       (binaryModel.ValidCut (host mod) artifact.artifact artifact.exportSymbol)
@@ -125,7 +125,7 @@ def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
     Accepted mod entry →
     PrivatePrimitives mod →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
-    ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source →
+    ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
     ∀ {input : SourceInput} {init : TargetInit},
     LegalInput mod entry (binarySlots artifact.artifact) src (binaryHeapRel artifact.artifact)
@@ -153,7 +153,7 @@ def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
     Accepted mod entry →
     PrivatePrimitives mod →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
-    ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source →
+    ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
     let art := artifact.artifact
     ∃ R c ρ d, MixedParts artifact h R ∧ Linker.Layout R art.linked c ρ ∧
@@ -209,7 +209,7 @@ theorem JointPlaced.plain {E : HelperEntry prims host} {K : ClosureEntry host} (
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (priv : PrivatePrimitives mod)
     (covers : CoversExternals (fun m n => E.covers m (.declaration n)) mod)
-    (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source)
+    (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source)
     (unchanged : WarmUnchanged artifact.artifact entries)
     (bare : ∀ row ∈ artifact.artifact.source.imports, ¬ K.covers (targetOf artifact.artifact.source row)) :
     ∃ R c ρ d, MixedParts artifact h R ∧ Linker.Layout R artifact.artifact.linked c ρ ∧

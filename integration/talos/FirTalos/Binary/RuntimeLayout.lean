@@ -574,7 +574,7 @@ theorem layout_of_runtime_shape
   refine ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
     fun _ mem => Stability.prepared_emitted (compileBinaryArtifact_source ok) mem,
     ?_, (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
-  intro t k idx lt
+  intro _ _ t _ k idx lt
   obtain ⟨op, rfl, imp⟩ := callIndex_lt_imports_of_runtimeOnly rtPrep idx lt
   exact falls op imp
 

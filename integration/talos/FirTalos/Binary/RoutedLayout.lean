@@ -370,7 +370,7 @@ theorem routed_layout {d : ResidentPanicReport.Descriptor} {pMod s : Mod} {c : C
   refine ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
     rows.emitted fun _ mem => Stability.prepared_emitted low mem,
     ?_, (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
-  intro t k idx lt
+  intro _ _ t _ k idx lt
   obtain ⟨op, rfl, i, imem, key⟩ := callIndex_lt_imports_of_runtimeOnly rtR idx lt
   exact falls op ⟨i, rows.ext.imports ▸ imem, key⟩
 

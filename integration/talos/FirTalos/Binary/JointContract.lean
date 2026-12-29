@@ -22,11 +22,22 @@ open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 
-/-- Every import is a core operation, a cache write or a call of the table. -/
-def ImportsCovered (covers : Spec.Module → CallTarget → Prop) (mod : Spec.Module) (source : FwModule) : Prop :=
-  ∀ i ∈ source.imports, (∃ op, i.key = .runtime op ∧
+/-- A function of `before` calls this import. -/
+def Called (before source : FwModule) (row : Fir.Wasm.Import) : Prop :=
+  ∃ f ∈ before.functions, targetOf source row ∈ FirTalos.Linker.targets f.body
+
+/-- Every import that a function of `before` calls is a core operation, a cache write or a call of the table. -/
+def RowsCovered (covers : Spec.Module → CallTarget → Prop) (mod : Spec.Module) (before source : FwModule) : Prop :=
+  ∀ i ∈ source.imports, Called before source i → (∃ op, i.key = .runtime op ∧
       ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)) ∨
     covers mod (targetOf source i)
+
+/-- The same for the functions that the linker starts with. An import that none of them calls needs no helper: lowering
+keeps one for each external declaration, used or not. -/
+def ImportsCovered (covers : Spec.Module → CallTarget → Prop) (mod : Spec.Module) (entries : Array Name)
+    (source : FwModule) : Prop :=
+  ∀ R, CachedExport.route (prepare source) (entries.map Fir.Wasm.Symbol.binaryName) = .ok R →
+    RowsCovered covers mod R source
 
 /-- The goal. `jointContract` in `JointPlacement` proves it for `K = .none`, and
 `jointContract_all` in `JointApplication` with closure operations. All premises after `Accepted` are about the
@@ -41,7 +52,7 @@ def JointContract (prims : Primitives) (host : Spec.Module → TargetOracle)
     Spec.ExternalOracle.Admissible mod src →
     Interprets mod prims src →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
-    ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source →
+    ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
     MeetsContract binaryModel artifact src (host mod)
 

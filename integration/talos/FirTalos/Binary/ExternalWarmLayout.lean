@@ -93,7 +93,7 @@ theorem WarmImports.layout {p s : Fir.Wasm.Module} {d : ResidentPanicReport.Desc
       exact ⟨h, atH, hPlaced.afterKeep k⟩
     exact ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
       rows.emitted fun _ mem => Stability.prepared_emitted low mem,
-      imports.falls ops placed decl,
+      fun _ _ t _ => imports.falls ops placed decl t,
       (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
   obtain ⟨p', d', s', out, install, front, plan⟩ := compiled_plan ok
   have through := routed_kept ok ops hier fresh routed unchanged install front

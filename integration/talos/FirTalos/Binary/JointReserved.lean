@@ -205,7 +205,7 @@ theorem table_layout {p s : FwModule} {d : ResidentPanicReport.Descriptor} {c : 
     (fresh : ∀ n, Ext n → ∀ f ∈ art.source.functions, n ≠ BinaryNames.reference art.source f.name)
     (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R)
     (unchanged : WarmUnchanged art entries) (placed : CoreCachePlaced entries art p s d c ρ g₀)
-    (falls : ∀ t k, FirTalos.callIndex? R t = some k → k < R.imports.size → Linker.Falls (c t) ∧ c t ≠ []) :
+    (falls : ∀ f ∈ R.functions, ∀ t ∈ targets f.body, ∀ k, FirTalos.callIndex? R t = some k → k < R.imports.size → Linker.Falls (c t) ∧ c t ≠ []) :
     Linker.Layout R art.linked c ρ ∧ Linker.GetTagCallersClean R := by
   obtain ⟨m, low, valid, _⟩ := Renaming.compiled_separate ok
   cases Except.ok.inj ((compileBinaryArtifact_source ok).symm.trans low)

@@ -177,7 +177,7 @@ theorem compiled_importless_layout {p : Fir.LeanIR.ImpureProgram} {entries : Arr
     exact ⟨h, atH, placed.afterKeep k⟩
   exact ⟨c, ρ, fun f mem => (step f mem).2, fun f mem => (step f mem).1,
     fun _ mem => Stability.prepared_emitted (compileBinaryArtifact_source ok) mem,
-    fun _ _ _ lt => by simp [none] at lt,
+    fun _ _ _ _ _ _ lt => by simp [none] at lt,
     (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
 
 end FirTalos.Linker

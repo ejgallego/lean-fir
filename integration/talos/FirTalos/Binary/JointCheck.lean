@@ -351,7 +351,7 @@ def tableContract? (mod : Spec.Module) (entries : Array Name) (entry : Name) : E
         let ⟨warm⟩ ← need "warm" (warm? art entries)
         return ⟨⟨art, symbol, abi, compiled, exported⟩, fun _ admissible agrees =>
           tableContract _ (accepted_of_accepts accepted) priv admissible agrees externals
-            (fun i mem => imports i (Array.mem_toList_iff.mpr mem)) warm⟩
+            (fun _ _ i mem _ => imports i (Array.mem_toList_iff.mpr mem)) warm⟩
   else .error "accepted"
 
 /-! ## A program that creates and applies a closure -/

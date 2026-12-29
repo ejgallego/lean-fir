@@ -26,8 +26,8 @@ structure Layout (s out : Mod) (c : Code) (ρ : Nat → Nat) : Prop where
   placed : ∀ f ∈ s.functions, (∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g
   stays : ∀ f ∈ s.functions, c (.declaration f.name) = [.call (.declaration f.name)]
   emitted : ∀ f ∈ s.functions, emitted f.body = true
-  /-- The code for an operation can be left at its end only. -/
-  falls : ∀ t k, callIndex? s t = some k → k < s.imports.size → Falls (c t) ∧ c t ≠ []
+  /-- The code for an operation that a function calls can be left at its end only. -/
+  falls : ∀ f ∈ s.functions, ∀ t ∈ targets f.body, ∀ k, callIndex? s t = some k → k < s.imports.size → Falls (c t) ∧ c t ≠ []
   closed : out.imports = #[]
 
 /-- The form of the linker's output gives the layout. `s` can have fewer functions than the
@@ -39,7 +39,7 @@ theorem layout_of_shape {s s' out : Mod} {c : Code} {ρ : Nat → Nat} (sub : �
     (falls : ∀ t k, callIndex? s t = some k → k < s.imports.size → Falls (c t) ∧ c t ≠ [])
     (closed : out.imports = #[]) : Layout s out c ρ :=
   ⟨fun f mem => (shape f (sub f mem) (free f mem)).2, fun f mem => (shape f (sub f mem) (free f mem)).1,
-    code, falls, closed⟩
+    code, fun _ _ t _ => falls t, closed⟩
 
 theorem terminal_checked {m : Mod} {f : Fn} (valid : validateModule m = .ok ()) (mem : f ∈ m.functions) :
     functionTerminal m f = terminal f.body := by
@@ -241,11 +241,12 @@ termination_by sizeOf i
 end
 
 /-- The code for any call that the program makes can be left at its end only. -/
-theorem Layout.fine (L : Layout s out c ρ) {t : CallTarget} (found : ∃ k, callIndex? s t = some k) :
+theorem Layout.fine (L : Layout s out c ρ) {f : Fn} (mem : f ∈ s.functions) {t : CallTarget} (called : t ∈ targets f.body)
+    (found : ∃ k, callIndex? s t = some k) :
     Falls (c t) ∧ c t ≠ [] := by
   obtain ⟨k, at_⟩ := found
   rcases Nat.lt_or_ge k s.imports.size with lt | ge
-  · exact L.falls t k at_ lt
+  · exact L.falls f mem t called k at_ lt
   · obtain ⟨i, lt, rfl, _⟩ := defined_target at_ ge
     rw [L.stays _ (Array.getElem_mem lt)]
     exact ⟨by simp [Falls, flows, flowsOne], by simp⟩
@@ -286,7 +287,7 @@ theorem linked_funcs {w W : Wasm.Module} (L : Layout s out c ρ) (S : Rows s w) 
     refine Code.append (adapted F f.body [] p q (List.Subset.refl _) (L.emitted f (Array.mem_of_getElem? at_))
       (fun i used => code_globals O.valid mem i (by rw [P.body]; exact used)) hp (by rw [← P.body]; exact hq)) ?_
     rw [terminal_checked S.valid (Array.mem_of_getElem? at_), terminal_checked O.valid mem, P.body,
-      terminal_linked fun t mem => L.fine (targets_found f.body [] p hp t mem)]
+      terminal_linked fun t mem => L.fine (Array.mem_of_getElem? at_) mem (targets_found f.body [] p hp t mem)]
     unfold terminal
     split
     · exact .nil
