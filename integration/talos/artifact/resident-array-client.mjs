@@ -921,6 +921,89 @@ export async function checkResidentArrays(bytes) {
   expect((exports.fir_heap_frontier() >>> 0) !== 0xffffffff,
     "non-OOM Array validation traps must not mark frontier with 0xFFFFFFFF");
 
+  // Reuse of freed dirty 40B/48B blocks must zero spare capacity and alignment padding
+  // (FIR-BUG-wasm-none-resident-array-reuse-stale-spare-bytes).
+  const dirtyArray40A = replicate(0, immediateNatural(1), immediateNatural(0x1111));
+  const dirtyArray40B = replicate(0, immediateNatural(1), immediateNatural(0x2222));
+  const dirtyArrayView = new DataView(exports.memory.buffer);
+  dirtyArrayView.setUint32(dirtyArray40B + 36, 0xdeadbeef, true);
+  release(dirtyArray40A);
+  release(dirtyArray40B);
+  // dirtyArray40B is now head of the 40B free list with non-zero next link at +32 and 0xdeadbeef at +36.
+  const reusedEmptyArray = emptyWithCapacity(0, immediateNatural(1));
+  equal(reusedEmptyArray, dirtyArray40B,
+    "Array.emptyWithCapacity(1) must reuse the released 40B free-list block");
+  const arrayMemBytes = new Uint8Array(exports.memory.buffer);
+  for (let off = 32; off < 40; off += 1) {
+    equal(arrayMemBytes[reusedEmptyArray + off], 0,
+      `Array.emptyWithCapacity(1) left non-zero spare/padding byte at offset ${off}`);
+  }
+  release(reusedEmptyArray);
+
+  // Shared 1-element set copy (odd length, 40B block) must zero trailing 4B alignment padding [36..40).
+  const dirtySet40 = dirtyArray40B;
+  new DataView(exports.memory.buffer).setUint32(dirtySet40 + 36, 0xfeedface, true);
+  const sharedOneSet = replicate(0, immediateNatural(1), immediateNatural(10));
+  new DataView(exports.memory.buffer).setUint32(sharedOneSet + 8, 2, true);
+  // Re-establish dirtySet40 on top of the 40B free list if sharedOneSet popped it.
+  if (sharedOneSet === dirtySet40) {
+    const spare40 = replicate(0, immediateNatural(1), immediateNatural(11));
+    new DataView(exports.memory.buffer).setUint32(spare40 + 36, 0xfeedface, true);
+    release(spare40);
+    const sharedSetCopy = set(
+      0, sharedOneSet, immediateNatural(0), immediateNatural(99), 0);
+    equal(sharedSetCopy, spare40,
+      "shared 1-element Array.set must reuse the released 40B block");
+    equal(arrayState(exports.memory, sharedSetCopy).words.join(","),
+      String(immediateNatural(99)), "shared 1-element Array.set payload");
+    const padBytes = new Uint8Array(exports.memory.buffer);
+    for (let off = 36; off < 40; off += 1) {
+      equal(padBytes[sharedSetCopy + off], 0,
+        `shared 1-element Array.set left non-zero alignment padding at offset ${off}`);
+    }
+    release(sharedSetCopy);
+  }
+  release(sharedOneSet);
+
+  // Shared 2-element pop copy (odd resulting length 1, 40B block) must zero alignment padding [36..40).
+  const sharedTwoPop = replicate(0, immediateNatural(2), immediateNatural(42));
+  new DataView(exports.memory.buffer).setUint32(sharedTwoPop + 8, 2, true);
+  const dirtyPop40 = replicate(0, immediateNatural(1), immediateNatural(33));
+  new DataView(exports.memory.buffer).setUint32(dirtyPop40 + 36, 0xcafebabe, true);
+  release(dirtyPop40);
+  const poppedOddCopy = pop(0, sharedTwoPop);
+  equal(poppedOddCopy, dirtyPop40,
+    "shared 2-element Array.pop must reuse the released 40B block");
+  equal(arrayState(exports.memory, poppedOddCopy).words.join(","),
+    String(immediateNatural(42)), "shared 2-element Array.pop payload");
+  const popPadBytes = new Uint8Array(exports.memory.buffer);
+  for (let off = 36; off < 40; off += 1) {
+    equal(popPadBytes[poppedOddCopy + off], 0,
+      `shared 2-element Array.pop left non-zero alignment padding at offset ${off}`);
+  }
+  release(poppedOddCopy);
+  release(sharedTwoPop);
+
+  // Shared push copy (size 1 -> 2, cap 4, 48B block) must zero spare capacity slots [40..48).
+  const sharedPushSrc = replicate(0, immediateNatural(1), immediateNatural(55));
+  new DataView(exports.memory.buffer).setUint32(sharedPushSrc + 8, 2, true);
+  const dirty48A = replicate(0, immediateNatural(4), immediateNatural(0x3333));
+  const dirty48B = replicate(0, immediateNatural(4), immediateNatural(0x4444));
+  release(dirty48A);
+  release(dirty48B);
+  const pushedSpare = push(0, sharedPushSrc, immediateNatural(66));
+  equal(pushedSpare, dirty48B,
+    "shared Array.push (size 1->2, cap 4) must reuse the released 48B block");
+  equal(arrayState(exports.memory, pushedSpare).words.join(","),
+    [55, 66].map(immediateNatural).join(","), "shared Array.push payload");
+  const pushSpareBytes = new Uint8Array(exports.memory.buffer);
+  for (let off = 40; off < 48; off += 1) {
+    equal(pushSpareBytes[pushedSpare + off], 0,
+      `shared Array.push left non-zero spare capacity byte at offset ${off}`);
+  }
+  release(pushedSpare);
+  release(sharedPushSrc);
+
   // Array size-overflow OOM traps must mark frontier 0xFFFFFFFF and recover via rewind.
   const multiLimbCap = allocateHeapNatural(exports, [0n, 1n]);
   const savedOomFrontier = exports.fir_heap_frontier() >>> 0;

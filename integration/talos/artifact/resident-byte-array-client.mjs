@@ -481,10 +481,52 @@ export async function checkResidentByteArray(bytes) {
   expect((exports.fir_heap_frontier() >>> 0) !== 0xffffffff,
     "non-OOM ByteArray trap must not mark frontier with 0xFFFFFFFF");
 
+  // Reuse of freed dirty 40B blocks (with non-zero free-list link at +32) must zero
+  // spare capacity and alignment padding [32 + size .. 40).
+  const oddPushSrc = makeByteArray([0x51, 0x52]);
+  new DataView(exports.memory.buffer).setUint32(oddPushSrc + 8, 2, true);
+  let dirtyBA40A = exports.fir_ext_ByteArray_emptyWithCapacity(nat(8)) >>> 0;
+  let dirtyBA40B = exports.fir_ext_ByteArray_emptyWithCapacity(nat(8)) >>> 0;
+  for (let i = 0; i < 8; i += 1) {
+    dirtyBA40A = exports.fir_ext_ByteArray_push(dirtyBA40A, 0xb1 + i) >>> 0;
+    dirtyBA40B = exports.fir_ext_ByteArray_push(dirtyBA40B, 0xc1 + i) >>> 0;
+  }
+  const origDirtyBA40A = dirtyBA40A;
+  const origDirtyBA40B = dirtyBA40B;
+  // Growing each full 8-byte exclusive ByteArray retires its 40B block onto the free list.
+  exports.fir_ext_ByteArray_push(dirtyBA40A, 0xee);
+  exports.fir_ext_ByteArray_push(dirtyBA40B, 0xff);
+  const reusedEmptyBA = exports.fir_ext_ByteArray_emptyWithCapacity(nat(1)) >>> 0;
+  equal(reusedEmptyBA, origDirtyBA40B,
+    "ByteArray.emptyWithCapacity(1) must reuse the released 40B free-list block");
+  const baMemBytes = new Uint8Array(exports.memory.buffer);
+  for (let off = 32; off < 40; off += 1) {
+    equal(baMemBytes[reusedEmptyBA + off], 0,
+      `ByteArray.emptyWithCapacity(1) left non-zero spare/padding byte at offset ${off}`);
+  }
+  const reusedOddBA = exports.fir_ext_ByteArray_push(oddPushSrc, 0x53) >>> 0;
+  equal(reusedOddBA, origDirtyBA40A,
+    "ByteArray.push (size 3, cap 6) must reuse the released 40B free-list block");
+  deepEqual(decodeByteArray(exports, reusedOddBA).bytes, [0x51, 0x52, 0x53],
+    "ByteArray.push reused odd payload bytes");
+  const baOddBytes = new Uint8Array(exports.memory.buffer);
+  for (let off = 35; off < 40; off += 1) {
+    equal(baOddBytes[reusedOddBA + off], 0,
+      `ByteArray.push left non-zero spare/padding byte at offset ${off} in reused 40B block`);
+  }
+
   // ByteArray size-overflow OOM traps must mark frontier 0xFFFFFFFF and recover via rewind.
+  const hugeCap2p31 = exports.fir_numeric_make_natural(0x80000000, 0) >>> 0;
   const hugeCap32 = exports.fir_numeric_make_natural(0xffffffff, 0) >>> 0;
   const hugeCap64 = exports.fir_numeric_make_natural(0, 1) >>> 0;
   const savedOomFrontier = exports.fir_heap_frontier() >>> 0;
+  expectTrap(() => exports.fir_ext_ByteArray_emptyWithCapacity(hugeCap2p31),
+    "ByteArray.emptyWithCapacity(2^31) must trap OOM at maxContainerBytes limit");
+  equal(exports.fir_heap_frontier() >>> 0, 0xffffffff,
+    "ByteArray.emptyWithCapacity(2^31) OOM must mark frontier with 0xFFFFFFFF");
+  exports.fir_heap_rewind(savedOomFrontier);
+  equal(exports.fir_heap_frontier() >>> 0, savedOomFrontier,
+    "ByteArray OOM rewind did not restore saved frontier");
   expectTrap(() => exports.fir_ext_ByteArray_emptyWithCapacity(hugeCap32),
     "ByteArray.emptyWithCapacity(2^32 - 1) size overflow did not trap");
   equal(exports.fir_heap_frontier() >>> 0, 0xffffffff,

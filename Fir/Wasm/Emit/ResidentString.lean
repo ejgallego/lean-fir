@@ -77,6 +77,7 @@ private def stringMemcmpLoop : FVarId := ⟨`stringMemcmpLoop⟩
 private def stringPrevLoop : FVarId := ⟨`stringPrevLoop⟩
 private def listSizeLoop : FVarId := ⟨`stringOfListSizeLoop⟩
 private def listEncodeLoop : FVarId := ⟨`stringOfListEncodeLoop⟩
+private def zeroTailLoopLabel : FVarId := ⟨`stringZeroTailLoop⟩
 
 private def addressLocal : FVarId := ⟨`address⟩
 private def inputAddressLocal : FVarId := ⟨`inputAddress⟩
@@ -376,7 +377,8 @@ def allocateCapacityFunction : Function := {
   results := #[.uint32]
   locals := #[
     (addressLocal, .uint32),
-    (allocationLocal, .uint32)]
+    (allocationLocal, .uint32),
+    (cursorLocal, .uint32)]
   body := trapWhenTrue [
     .localGet capacityParam,
     .localGet byteCountParam,
@@ -415,6 +417,29 @@ def allocateCapacityFunction : Function := {
     .localGet addressLocal,
     .i32Const .uint32 0,
     .i32Store .uint32 (u32 headerAux3Offset),
+    -- Zero spare capacity and trailing alignment padding
+    -- `[headerBytes + byteCountParam .. allocationLocal)` derived from the
+    -- same `allocationLocal` passed to `ResidentAllocator.allocateName`,
+    -- clearing stale free-list links and previous payload bytes on reuse.
+    .i32Const .uint32 (u32 headerBytes),
+    .localGet byteCountParam,
+    .i32Add,
+    .localSet cursorLocal,
+    .loop zeroTailLoopLabel [
+      .localGet cursorLocal,
+      .localGet allocationLocal,
+      .i32LtU,
+      .ifElse [
+        .localGet addressLocal,
+        .localGet cursorLocal,
+        .i32Add,
+        .i32Const .uint32 0,
+        .i32Store8 .uint32 0,
+        .localGet cursorLocal,
+        .i32Const .uint32 1,
+        .i32Add,
+        .localSet cursorLocal,
+        .br zeroTailLoopLabel] []],
     .localGet addressLocal,
     .ret] }
 
@@ -1433,28 +1458,7 @@ def extractFunction : Function := {
     .localSet copyLengthLocal,
     .localGet copyLengthLocal,
     .call (.declaration allocateName),
-    .localSet addressLocal,
-    -- Zero the final 8-byte aligned payload word before copying bytes so
-    -- trailing alignment padding `[32 + copyLength .. align8 (32 + copyLength))`
-    -- is zero even when reusing a released free-list block.
-    .localGet addressLocal,
-    .i32Const .uint32 (u32 headerBytes),
-    .i32Add,
-    .localGet copyLengthLocal,
-    .i32Const .uint32 1,
-    .i32Sub,
-    .i32Const .uint32 3,
-    .i32ShrU,
-    .i32Const .uint32 8,
-    .i32Mul,
-    .i32Add,
-    .localSet effectiveEndLocal,
-    .localGet effectiveEndLocal,
-    .i32Const .uint32 0,
-    .i32Store .uint32 0,
-    .localGet effectiveEndLocal,
-    .i32Const .uint32 0,
-    .i32Store .uint32 4] ++
+    .localSet addressLocal] ++
     callCopyPayload addressLocal sourceParam
       [.i32Const .uint32 (u32 headerBytes)]
       [.i32Const .uint32 (u32 headerBytes), .localGet leftLengthLocal, .i32Add]
@@ -2025,22 +2029,6 @@ def usizeReprFunction : Function := {
     .localGet decimalLengthLocal,
     .call (.declaration allocateCapacityName),
     .localSet addressLocal,
-    .localGet addressLocal,
-    .i32Const .uint32 0,
-    .i32Store .uint32 (u32 headerBytes),
-    .localGet addressLocal,
-    .i32Const .uint32 0,
-    .i32Store .uint32 (u32 (headerBytes + 4)),
-    .i32Const .uint32 8,
-    .localGet decimalLengthLocal,
-    .i32LtU,
-    .ifElse [
-      .localGet addressLocal,
-      .i32Const .uint32 0,
-      .i32Store .uint32 (u32 (headerBytes + 8)),
-      .localGet addressLocal,
-      .i32Const .uint32 0,
-      .i32Store .uint32 (u32 (headerBytes + 12))] [],
     .localGet lowLocal,
     .localSet decimalRemainderLocal,
     .loop decimalWriteLoopLabel [
@@ -2657,6 +2645,9 @@ private partial def instructionContains (target : Instruction) :
   body.any (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
 #guard allocateCapacityFunction.body.any
   (instructionContains (.i32Const .uint32 (u32 maxContainerBytes)))
+#guard allocateCapacityFunction.body.any fun
+  | .loop label _ => label == zeroTailLoopLabel
+  | _ => false
 #guard selectGrowthCapacity.any
   (instructionContains (.i32Const .uint32 (u32 maxContainerBytes)))
 #guard !validateFunction.body.any

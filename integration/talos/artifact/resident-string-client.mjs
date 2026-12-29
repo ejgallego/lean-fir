@@ -371,6 +371,43 @@ export async function checkResidentString({
     assert.equal(bytes48[reusedExtract48 + off], 0,
       `String.Internal.extract left non-zero padding at offset ${off} in reused 48B block`);
   }
+
+  // Reuse of a dirty 40B block (with non-zero free-list link at +32) by append/pushn
+  // must zero all spare capacity and alignment padding bytes [32 + byteLen .. 40).
+  const appendLeftSrc = stringInput(host, "x");
+  host.writeHeader(appendLeftSrc >>> 0, { ...host.readHeader(appendLeftSrc >>> 0), rc: 2 });
+  const appendRightSrc = stringInput(host, "yz");
+  const dirtyAppend40A = stringInput(host, "abcdefgh");
+  const dirtyAppend40B = stringInput(host, "ijklmnop");
+  assert.equal(host.readHeader(dirtyAppend40A).bytes, 40);
+  assert.equal(host.readHeader(dirtyAppend40B).bytes, 40);
+  posOf(dirtyAppend40A, 0x7a);
+  posOf(dirtyAppend40B, 0x7a);
+  const reusedAppend40 = append(appendLeftSrc, appendRightSrc);
+  assert.equal(reusedAppend40, dirtyAppend40B,
+    "String.Internal.append must reuse the released 40B free-list block");
+  assert.equal(stringValue(host, reusedAppend40), "xyz");
+  const appendBytes40 = new Uint8Array(host.buffer);
+  for (let off = 35; off < 40; off += 1) {
+    assert.equal(appendBytes40[reusedAppend40 + off], 0,
+      `String.Internal.append left non-zero spare/padding byte at offset ${off} in reused 40B block`);
+  }
+
+  const pushnEmptySrc = stringInput(host, "");
+  host.writeHeader(pushnEmptySrc >>> 0, { ...host.readHeader(pushnEmptySrc >>> 0), rc: 2 });
+  const dirtyPushn40A = stringInput(host, "ABCDEFGH");
+  const dirtyPushn40B = stringInput(host, "IJKLMNOP");
+  posOf(dirtyPushn40A, 0x7a);
+  posOf(dirtyPushn40B, 0x7a);
+  const reusedPushn40 = pushn(pushnEmptySrc, 0x61, naturalInput(host, 1n));
+  assert.equal(reusedPushn40, dirtyPushn40B,
+    "String.Internal.pushn must reuse the released 40B free-list block");
+  assert.equal(stringValue(host, reusedPushn40), "a");
+  const pushnBytes40 = new Uint8Array(host.buffer);
+  for (let off = 33; off < 40; off += 1) {
+    assert.equal(pushnBytes40[reusedPushn40 + off], 0,
+      `String.Internal.pushn left non-zero spare/padding byte at offset ${off} in reused 40B block`);
+  }
   assert.equal(naturalValue(host,
     next(stringInput(host, "A💩λ"), naturalInput(host, 1n))), 5n);
   assert.equal(naturalValue(host,
@@ -477,8 +514,10 @@ export async function checkResidentString({
   const oomSource1 = stringInput(host, "a");
   const oomSource2 = stringInput(host, "a");
   const oomSource3 = stringInput(host, "");
+  const oomSource4 = stringInput(host, "");
   const oomCountMulti = naturalInput(host, 1n << 64n);
   const oomCountHi = naturalInput(host, 0x100000000n);
+  const oomCount2p31 = naturalInput(host, 0x80000000n);
   const oomCountScaled = naturalInput(host, 0x40000000n);
   const recoveryLeft = stringInput(host, "ok");
   const recoveryRight = stringInput(host, "!");
@@ -490,6 +529,11 @@ export async function checkResidentString({
   instance.exports.fir_heap_rewind(savedOomFrontier);
   assert.equal(instance.exports.fir_heap_frontier() >>> 0, savedOomFrontier,
     "String OOM rewind did not restore saved frontier");
+  expectTrap(() => pushn(oomSource4, 0x61, oomCount2p31),
+    "String.Internal.pushn(2^31) must trap OOM at maxContainerBytes limit");
+  assert.equal(instance.exports.fir_heap_frontier() >>> 0, 0xffffffff,
+    "String.Internal.pushn(2^31) OOM must mark frontier with 0xFFFFFFFF");
+  instance.exports.fir_heap_rewind(savedOomFrontier);
   expectTrap(() => pushn(oomSource2, 0x1f4a9, oomCountScaled),
     "String.Internal.pushn(2^30, 4-byte UTF-8) must trap OOM");
   assert.equal(instance.exports.fir_heap_frontier() >>> 0, 0xffffffff,
