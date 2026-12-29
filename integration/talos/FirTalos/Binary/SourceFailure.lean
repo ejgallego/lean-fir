@@ -1,11 +1,12 @@
-import FirTalos.Binary.ExternalOutcome
+import FirTalos.Binary.ReachFailure
 
 /-!
 # The host causes every defined failure
 
 `Follows` compares two source hosts that differ only in their failures. The run of an accepted program is
-the same under both hosts up to the first failure (`follows_atTime`). The same induction carries a
-property of the trace and the world along the run.
+the same under both hosts up to the first failure. The induction in `follows_reached` carries a property of the trace
+and the world. The proof uses preservation at the bound requests of the current run. The older
+`follows_atTime` applies when the property holds for every declaration.
 
 `renamed` is one use. This host gives each refusal and each panic of a host another reason, so a failure
 of the run then has another reason (`renamed_atTime`). A machine that follows both runs cannot meet a
@@ -43,9 +44,7 @@ def Follows (loose : Prop) (a b : Spec.ExternalOracle .bits32) : Prop := ∀ q h
 /-- What every external call of the module keeps true of the trace and the world. -/
 def Kept (m : Spec.Module) (I : Array (Spec.Event .bits32) → Nat → Prop)
     (b : Spec.ExternalOracle .bits32) : Prop :=
-  ∀ (q : Spec.Request .bits32) d, m.program.findDecl? q.name = some d → d.value = .extern q.attr →
-    q.publicIO = (m.metaOf q.name).publicIO → ∀ {rt rt' : Spec.Runtime .bits32} {v},
-    Spec.external b q rt = .ok (rt', v) → I rt.trace rt.world → I rt'.trace rt'.world
+  ∀ q, PreservesAt m I b q
 
 /-! ## 2. One step -/
 
@@ -241,9 +240,9 @@ private theorem external (rel : Follows loose a b) (q : Spec.Request .bits32) (r
       · exact .inl free
       · rw [same]; exact .inr ⟨_, fun e => ne (by injection e), rfl⟩
 
-private theorem invoke (rel : Follows loose a b) (keeps : Kept m I b) (h : Late I st) (f : Name)
+private theorem invoke (rel : Follows loose a b) (h : Late I st) (f : Name)
     (args : Array (Spec.Value .bits32)) :
-    Agree loose (Late I) (Spec.invoke m a st f args) (Spec.invoke m b st f args) := by
+    Agree loose (Late (fun _ _ => True)) (Spec.invoke m a st f args) (Spec.invoke m b st f args) := by
   unfold Spec.invoke
   cases found : m.program.findDecl? f with
   | none => exact invalid
@@ -255,12 +254,12 @@ private theorem invoke (rel : Follows loose a b) (keeps : Kept m I b) (h : Late 
       dsimp only
       repeat' first
         | exact invalid
-        | exact pureOk ⟨h.frames, h.kept, trivial⟩
+        | exact pureOk ⟨h.frames, trivial, trivial⟩
         | exact noFail_need _
         | exact noFail_ensure _ _
         | exact noFail_bindParams
         | exact noFail_arrayMapM (fun _ => noFail_need _) _
-        | exact then_ (also (external rel _ _) fun v ok => keeps _ d found value rfl ok h.kept)
+        | exact then_ (external rel _ _)
             fun _ kept => pureOk ⟨h.frames, kept, trivial⟩
         | refine bind ?_ (fun _ => ?_)
         | split
@@ -282,7 +281,7 @@ private def Fine (I : Array (Spec.Event .bits32) → Nat → Prop) : Spec.Transi
 private theorem lift {x y : Exec} (h : Agree loose (Late I) x y) :
     Agree loose (Fine I) (do return .inr (← x)) (do return .inr (← y)) := then_ h fun _ ok => pureOk ok
 
-private theorem step (rel : Follows loose a b) (keeps : Kept m I b) (h : Late I st) :
+private theorem step (rel : Follows loose a b) (keeps : OnCall m I b st) (h : Late I st) :
     Next loose I (Spec.step m π a st) (Spec.step m π b st) ∧
       ∀ s, Spec.step m π b st = .inr s → Late I s := by
   have all : Agree loose (Fine I) (Spec.advance m π a st) (Spec.advance m π b st) := by
@@ -295,7 +294,17 @@ private theorem step (rel : Follows loose a b) (keeps : Kept m I b) (h : Late I 
       have : ns = [] := ctrl
       subst ns
       exact lift (x := Spec.initNext m st [] e xs) (y := Spec.initNext m st [] e xs) ⟨rfl, fs, h.kept, trivial⟩
-    | call f args => exact lift (invoke rel keeps h f args)
+    | call f args =>
+      have same := invoke (m := m) rel h f args
+      refine lift (also same ?_)
+      intro next run
+      rw [run] at same
+      obtain ⟨_, shape⟩ := same
+      refine ⟨shape.frames, ?_, shape.control⟩
+      rcases Spec.invoke_effect run with unchanged | ⟨q, v, sent, ok, _⟩
+      · rw [unchanged]
+        exact h.kept
+      · exact keeps eq sent ok h.kept
     | apply v args => exact lift (applyClosure h v args)
     | code sc k => exact lift (runCode h sc k)
     | ret v mode =>
@@ -338,7 +347,8 @@ private theorem step (rel : Follows loose a b) (keeps : Kept m I b) (h : Late I 
 variable {entry : Name} {input : SourceInput}
 
 /-- **The two runs are the same up to the first failure**, and the run of `b` keeps the property. -/
-theorem follows_atTime (rel : Follows loose a b) (keeps : Kept m I b) (empty : m.initOrder = [])
+theorem follows_reached (rel : Follows loose a b) (keeps : ReachedKept m π b entry input I)
+    (empty : m.initOrder = [])
     (first : I input.rt.trace input.rt.world) (n : Nat) :
     Next loose I (Spec.atTime m π a (Spec.start m entry input.args input.rt) n)
       (Spec.atTime m π b (Spec.start m entry input.args input.rt) n) := by
@@ -355,7 +365,7 @@ theorem follows_atTime (rel : Follows loose a b) (keeps : Kept m I b) (empty : m
     | inr s =>
       rw [at_] at ih
       rw [ih.1]
-      exact step rel keeps (late s at_)
+      exact step rel (keeps at_) (late s at_)
     | inl o =>
       rw [at_] at ih
       refine ⟨?_, fun _ e => by cases e⟩
@@ -367,6 +377,19 @@ theorem follows_atTime (rel : Follows loose a b) (keeps : Kept m I b) (empty : m
       | terminates => obtain ⟨same, kept⟩ := ih; rw [same]; exact ⟨rfl, kept⟩
       | goesWrong => obtain ⟨same, kept⟩ := ih; rw [same]; exact ⟨rfl, kept⟩
       | _ => exact ih.elim
+
+/-- Declaration-wide preservation implies the condition at each reached call. -/
+theorem Kept.reached (all : Kept m I b) : ReachedKept m π b entry input I := by
+  have calls : AtDispatch m π b entry input (fun _ => True) := fun _ _ => trivial
+  intro n st run
+  exact AtDispatch.kept calls (fun q _ => all q) run
+
+/-- A host with unconditional preservation is a special case. -/
+theorem follows_atTime (rel : Follows loose a b) (keeps : Kept m I b) (empty : m.initOrder = [])
+    (first : I input.rt.trace input.rt.world) (n : Nat) :
+    Next loose I (Spec.atTime m π a (Spec.start m entry input.args input.rt) n)
+      (Spec.atTime m π b (Spec.start m entry input.args input.rt) n) := by
+  exact follows_reached rel keeps.reached empty first n
 
 /-- A failure of `b` is a failure of `a` for another reason. -/
 theorem follows_failure (rel : Follows False a b) (empty : m.initOrder = []) {n : Nat}
