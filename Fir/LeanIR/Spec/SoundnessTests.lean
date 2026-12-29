@@ -1581,3 +1581,192 @@ example : external (fun _ h w => .ok (num 0) h w)
 end TypedArguments
 
 end Fir.LeanIR.Spec.SoundnessTests
+
+/-! ## States that are not calls of the machine
+
+A caller without shares lends cell 0 and gives its only share to the call. The
+ownership of such a state is consistent, so without `CallState.backed` no host
+could free or change the argument. -/
+namespace Fir.LeanIR.Spec.SoundnessTests.LentAndGiven
+open Lean Lean.Compiler
+open Lean.Compiler.LCNF.ImpureType (object)
+
+private def lender : Roots := {borrowed := [0]}
+
+private theorem lent (q : Request .bits32) : 0 ∈ (requestRoots lender q).borrowed := by
+  unfold requestRoots
+  rw [← Array.foldl_toList]
+  suffices ∀ (ps : List (Param × Value .bits32)) (r : Roots), 0 ∈ r.borrowed →
+      0 ∈ (ps.foldl (fun acc (p,v) => acc.add v p.borrow) r).borrowed from
+    this _ _ List.mem_cons_self
+  intro ps
+  induction ps with
+  | nil => exact fun _ mem => mem
+  | cons p ps ih =>
+    intro r mem
+    refine ih _ ?_
+    cases e : p.2.loc? <;> cases b : p.1.borrow <;> simp [Roots.add,e,b,mem]
+
+private theorem unbacked {m : Module} {q : Request .bits32} {o : OpenSlots} {obj : HeapObject .bits32} :
+    ¬ CallState m {heap := #[{object := obj}]} lender q o := by
+  intro call
+  have path := call.backed 0 (lent q)
+  generalize eq : 0 = l at path
+  clear eq
+  induction path with
+  | own mem => cases mem
+  | @permanent l _ cell _ perm =>
+    cases l with
+    | zero => cases cell; rcases perm with p | p <;> cases p
+    | succ => simp at cell
+  | field _ _ _ _ _ _ ih => exact ih
+
+/-- An exclusive heap natural, as for `Int.ofNat`. -/
+example (m : Module) (q : Request .bits32) (o : OpenSlots) :
+    ¬ CallState m {heap := #[{object := .natural (2^31)}]} lender q o := unbacked
+
+/-- An exclusive array, as for `Array.push`. -/
+example (m : Module) (q : Request .bits32) (o : OpenSlots) :
+    ¬ CallState m {heap := #[{object := .array #[]}]} lender q o := unbacked
+
+/-- Ownership of a heap without open fields, permanent or dead cells, where
+fields point to older cells. -/
+private theorem consistent {m : Module} {h : Heap .bits32} {r : Roots}
+    (roots : ∀ l ∈ r.owned ++ r.borrowed, l < h.size)
+    (cells : ∀ l c, h[l]? = some c → ObjectWF m c.object ∧ c.live = true ∧ c.persistent = false ∧
+      c.frozen = false ∧ 0 < c.rc ∧ c.rc ≤ maxExactRC ∧ c.rc = r.owned.count l + slotCount h noSlots l)
+    (older : ∀ (l : Location) (c : HeapCell .bits32) (j : Nat) v k, h[l]? = some c →
+      c.object.fields[j]? = some v → pointsTo v k → k < l) :
+    Ownership m {heap := h} r noSlots := by
+  have at_ (l) (lt : l < h.size) : ∃ c, h[l]? = some c ∧ c.live = true :=
+    ⟨_,Array.getElem?_eq_getElem lt,(cells l _ (Array.getElem?_eq_getElem lt)).2.1⟩
+  refine ⟨fun l mem => at_ l (roots l mem),fun l mem => ?_,nofun,fun l c cell _ => ?_,nofun,
+    ⟨id,fun l c j v k cell _ field _ pt => ?_⟩⟩
+  · obtain ⟨c,cell,_⟩ := at_ l (roots l (List.mem_append_right _ mem))
+    obtain ⟨_,_,_,_,pos,_,eq⟩ := cells l c cell
+    refine ⟨c,cell,?_⟩
+    by_cases own : l ∈ r.owned
+    · exact .inl own
+    · rw [List.count_eq_zero.mpr own] at eq
+      exact .inr (.inl (show 0 < slotCount h noSlots l by omega))
+  · obtain ⟨wf,_,per,fr,pos,le,eq⟩ := cells l c cell
+    exact ⟨wf,.inr (.inr ⟨per,fr,pos,le,eq⟩)⟩
+  · have lt := older l c j v k cell field pt
+    obtain ⟨d,child,live⟩ := at_ k (Nat.lt_trans lt (Array.getElem?_eq_some_iff.mp cell).choose)
+    exact ⟨d,child,live,lt,fun p => by rw [(cells l c cell).2.2.1] at p; cases p⟩
+
+/-- A call with the given arguments; the flag says that the argument is lent. -/
+private def call (xs : List (Bool × Value .bits32)) : Request .bits32 :=
+  ⟨`f,(xs.map fun a => (⟨x,`x,object,a.1⟩ : Param)).toArray,.object,(xs.map (·.2)).toArray,true,⟨[]⟩,.owned⟩
+
+private def natHeap : Heap .bits32 := #[{object := .natural (2^31)}]
+private def byteHeap : Heap .bits32 := #[{object := .string "s"},{object := .natural (2^31)}]
+/-- A child in cell 0 and its parent in cell 1, with their counts. -/
+private def family (child parent : Nat) : Heap .bits32 :=
+  #[{object := .string "child",rc := child},{object := .array #[ptr 0],rc := parent}]
+
+/-- The shape of `String.getUTF8Byte`: a lent string, an owned position and an
+erased proof. -/
+private def byteAt : Request .bits32 := call [(true,ptr 0),(false,ptr 1),(false,.erased)]
+/-- A call that takes the parent. -/
+private def taking : Request .bits32 := call [(false,ptr 1)]
+
+local macro "roots" : tactic => `(tactic|
+  simp [requestRoots,← Array.foldl_toList,call,byteAt,taking,lender,ptr,Roots.add,Value.loc?])
+
+/-- `consistent` for one of the heaps above. -/
+local macro "consistently" h:ident : tactic => `(tactic| (
+  refine consistent (by simp [$h:ident]) ?_ ?_
+  · intro l c cell
+    unfold $h at cell
+    match l, cell with
+    | 0, cell | 1, cell =>
+      simp at cell
+      try subst cell
+      try simp [ObjectWF,ptr,Value.matchesType,WordSize.maxTaggedPayload,WordSize.bits,maxExactRC,
+        slotCount,outgoing,HeapObject.fields,Value.loc?,noSlots,List.range_succ,$h:ident]
+      try exact .inr rfl
+    | _+2, cell => simp at cell
+  · intro l c j v k cell field pt
+    unfold $h at cell
+    match l, cell with
+    | 0, cell | 1, cell =>
+      simp at cell
+      try subst cell
+      try (rcases j with _ | j <;> simp [HeapObject.fields] at field)
+      try (subst field; cases pt; decide)
+    | _+2, cell => simp at cell))
+
+/-- A caller that gives its only share and keeps no loan. -/
+example (m : Module) : CallState m {heap := natHeap} {} (call [(false,ptr 0)]) noSlots := by
+  have eq : requestRoots {} (call [(false,ptr 0)]) = {owned := [0]} := by roots
+  refine ⟨?_,fun _ _ _ => rfl,fun l mem => ?_⟩
+  · rw [eq]; consistently natHeap
+  · rw [eq] at mem; cases mem
+
+example (m : Module) : CallState m {heap := byteHeap} {owned := [0]} byteAt noSlots := by
+  have eq : requestRoots {owned := [0]} byteAt = {owned := [1,0],borrowed := [0]} := by roots
+  refine ⟨?_,fun _ _ _ => rfl,fun l mem => ?_⟩
+  · rw [eq]; consistently byteHeap
+  · rw [eq] at mem; exact .own mem
+
+/-- With a loan of the position the ownership is still consistent. -/
+example (m : Module) : let caller : Roots := {owned := [0],borrowed := [1]}
+    Ownership m {heap := byteHeap} (requestRoots caller byteAt) noSlots ∧
+      ¬ CallerBacked byteHeap noSlots caller byteAt := by
+  have eq : requestRoots {owned := [0],borrowed := [1]} byteAt =
+      {owned := [1,0],borrowed := [0,1]} := by roots
+  refine ⟨?_,fun back => ?_⟩
+  · rw [eq]; consistently byteHeap
+  suffices ∀ l, CallerOwned byteHeap noSlots {owned := [0],borrowed := [1]} l → l = 0 by
+    cases this 1 (back 1 (by rw [eq]; simp))
+  intro l path
+  induction path with
+  | own mem => simpa using mem
+  | @permanent l _ cell _ perm =>
+    match l with
+    | 0 | 1 => cases cell; rcases perm with p | p <;> cases p
+    | _+2 => simp [byteHeap] at cell
+  | @field l _ _ _ _ _ cell _ edge _ _ _ =>
+    match l with
+    | 0 | 1 => cases cell; simp [byteHeap,HeapObject.fields] at edge
+    | _+2 => simp [byteHeap] at cell
+
+/-- The caller lends the child, and the parent that it gives holds the only
+share of the child. -/
+example (m : Module) :
+    Ownership m {heap := family 1 1} (requestRoots lender taking) noSlots ∧
+      ¬ CallerBacked (family 1 1) noSlots lender taking := by
+  have eq : requestRoots lender taking = {owned := [1],borrowed := [0]} := by roots
+  refine ⟨?_,fun back => ?_⟩
+  · rw [eq]; consistently family
+  have path := back 0 (lent _)
+  generalize 0 = l at path
+  induction path with
+  | own mem => cases mem
+  | @permanent l _ cell _ perm =>
+    match l with
+    | 0 | 1 => cases cell; rcases perm with p | p <;> cases p
+    | _+2 => simp [family] at cell
+  | field _ _ _ _ _ _ ih => exact ih
+
+/-- The caller keeps its own share of the child. -/
+example (m : Module) :
+    CallState m {heap := family 2 1} {owned := [0],borrowed := [0]} taking noSlots := by
+  have eq : requestRoots {owned := [0],borrowed := [0]} taking =
+      {owned := [1,0],borrowed := [0]} := by roots
+  refine ⟨?_,fun _ _ _ => rfl,fun l mem => ?_⟩
+  · rw [eq]; consistently family
+  · rw [eq] at mem; exact .own mem
+
+/-- The caller keeps a share of the parent. -/
+example (m : Module) :
+    CallState m {heap := family 1 2} {owned := [1],borrowed := [0]} taking noSlots := by
+  have eq : requestRoots {owned := [1],borrowed := [0]} taking =
+      {owned := [1,1],borrowed := [0]} := by roots
+  refine ⟨?_,fun _ _ _ => rfl,fun l mem => ?_⟩
+  · rw [eq]; consistently family
+  · rw [eq] at mem; cases List.mem_singleton.mp mem
+    exact .field (l := 1) (i := 0) (.own (by simp)) rfl rfl rfl rfl rfl
+
+end Fir.LeanIR.Spec.SoundnessTests.LentAndGiven
