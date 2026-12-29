@@ -51,8 +51,7 @@ theorem externalImport_targetStep_of_related
     (room : store.host.runtime.heap.heapCursor + heapBytes h' + requestBytes rt.heap q ≤
       wordModulus + heapBytes rt.heap)
     (well : q.wellFormed m) (typed : q.typed rt.heap = true)
-    (owns : Spec.Ownership m rt (Spec.requestRoots caller q) o)
-    (closed : ∀ l, Spec.Reachable rt.heap q.args l → Spec.Closed o l)
+    (callState : Spec.CallState m rt caller q o)
     (reply : src q rt.heap rt.world = .ok v h' w' report)
     (visible : (q.publicIO || report.isSome) = true)
     (inputs : q.args.mapM (Spec.observe rt.heap) = .ok xs)
@@ -93,9 +92,9 @@ theorem externalImport_targetStep_of_related
       (final.host.runtime.trace.filterMap (services.observe oracle)) =
         (store.host.runtime.trace.filterMap (services.observe oracle)).push
           (observed m ⟨q.name,xs,r,w',report⟩) := by
-  have post := admissible.preserves rt caller q o well owns closed v h' w' report reply
-  have pair := related q rt.heap _ _ _ rt.world well typed (owns.liveArgs well closed) heap args
-  have resources := frugal q rt.heap _ _ _ rt.world well typed (owns.liveArgs well closed) heap args
+  have post := admissible.preserves rt caller q o well callState v h' w' report reply
+  have pair := related q rt.heap _ _ _ rt.world well typed (callState.owned.liveArgs well callState.closed) heap args
+  have resources := frugal q rt.heap _ _ _ rt.world well typed (callState.owned.liveArgs well callState.closed) heap args
   rw [reply] at pair
   rcases pair with ⟨w, exhausted⟩ | ⟨c, mem, am', event, ok, _, ext, preserved, rel, obs⟩
   · exact False.elim (resources.1 v h' w' report reply room w exhausted)

@@ -23,8 +23,7 @@ theorem Ownership.withTrace {tr : Array (Event a)} (ok : Ownership m rt caller o
 /-- Recover the actual oracle outcome, including the optional report.
 Snapshots cannot alter the mode or fabricate an owned result. -/
 theorem external_preserves (adm : ExternalOracle.Admissible m oracle)
-    (req : q.wellFormed m) (pre : Ownership m rt (requestRoots caller q) o)
-    (closed : ∀ l, Reachable rt.heap q.args l → Closed o l)
+    (req : q.wellFormed m) (pre : CallState m rt caller q o)
     (run : external oracle q rt = .ok (out,v)) :
     Ownership m out (caller.add v (q.resultMode == .borrowed)) o := by
   unfold external at run
@@ -35,7 +34,7 @@ theorem external_preserves (adm : ExternalOracle.Admissible m oracle)
   cases reply with
   | refuse | panic => contradiction
   | ok u h w report =>
-    have post := adm.preserves rt caller q o req pre closed u h w report (Except.ok.inj resp)
+    have post := adm.preserves rt caller q o req pre u h w report (Except.ok.inj resp)
     obtain ⟨val,ev,run⟩ := bind_ok run
     obtain ⟨_,_,run⟩ := bind_ok run
     have eq := checkedValue_loc ev
@@ -57,14 +56,13 @@ result in the lexical environment neither loses a loan nor creates a share. -/
 theorem external_let_preserves {d : Lean.Compiler.LCNF.LetDecl .impure}
     {args : Array Arg} {parent next : State a} {sc : Scope a} {ty : ImpureType} {k : Code}
     (adm : ExternalOracle.Admissible m oracle)
-    (req : q.wellFormed m) (pre : Ownership m rt (requestRoots caller q) o)
-    (closed : ∀ l, Reachable rt.heap q.args l → Closed o l)
+    (req : q.wellFormed m) (pre : CallState m rt caller q o)
     (call : d.value = .fap q.name args) (nonempty : args.isEmpty = false)
     (run : external oracle q rt = .ok (parent.rt,v))
     (resume : continueLet parent sc d.fvarId ty k v = .ok next) :
     ∃ val, next.control = .code {sc with env := (d.fvarId,val) :: sc.env} k ∧
       Ownership m next.rt (caller.bindLet m d val) o := by
-  have post := external_preserves adm req pre closed run
+  have post := external_preserves adm req pre run
   obtain ⟨_,_,_,_,_,_,_,mode,_⟩ := req
   unfold continueLet at resume
   obtain ⟨val,checked,resume⟩ := bind_ok resume

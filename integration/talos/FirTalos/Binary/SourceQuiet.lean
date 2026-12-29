@@ -35,8 +35,8 @@ theorem strict_ok {reason : String} {q : Spec.Request .bits32} {h h' : Spec.Heap
 
 theorem strict_admissible {reason : String} (ok : Spec.ExternalOracle.Admissible m src) :
     Spec.ExternalOracle.Admissible m (strict reason src) where
-  preserves := fun rt caller q o wf own closed v h w r reply =>
-    ok.preserves rt caller q o wf own closed v h w r (strict_ok.mp reply).1
+  preserves := fun rt caller q o wf call v h w r reply =>
+    ok.preserves rt caller q o wf call v h w r (strict_ok.mp reply).1
   equivariant := by
     intro ρ q args h k w heaps vals
     have same := ok.equivariant ρ q args h k w heaps vals

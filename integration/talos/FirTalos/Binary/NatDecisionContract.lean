@@ -6188,7 +6188,9 @@ private theorem natDecision_witness_answer
       · contradiction
       cases hEq
       have hPost := hosts.admissible.preserves ⟨hSmall, [], 0, #[]⟩ {} qSmall Spec.noSlots
-        hQSmallWF hOwnSmall (fun _ _ _ => rfl) v a 0 report hOk
+        hQSmallWF ⟨hOwnSmall, fun _ _ _ => rfl, fun l hMem => by
+          obtain ⟨c, hAt⟩ := hReqMem l (List.mem_append_right _ hMem)
+          exact .permanent hAt (hCells l c hAt).2.2.2.1 (.inl (hCells l c hAt).2.1)⟩ v a 0 report hOk
       have hVT := hPost.typed
       rw [hResEq] at hVT
       have hResV := scalar_of_lane hVT hVal
@@ -6932,8 +6934,12 @@ theorem NatDecisionDeclarations.transfer_immediate
       have := congrArg Prod.snd hEq; simpa using this.symm
     rw [hSnd]
     exact hNoLoc _ (Array.getElem_mem hLt)
+  have hState : ∀ r o, Spec.Ownership mod t.rt r o → Spec.CallState mod t.rt r qR o := by
+    intro r o own
+    have own' : Spec.Ownership mod t.rt (Spec.requestRoots r qR) o := by rw [hSameRoots]; exact own
+    exact ⟨own', fun l hit => (hClosed l hit).elim, own'.callerBacked (by rw [hSameRoots])⟩
   have hPost := hosts.admissible.preserves t.rt (t.roots mod (Spec.locals _ input.base)) qR _
-    wfR (by rw [hSameRoots]; exact hOwnT) (fun l hit => (hClosed l hit).elim)
+    wfR (hState _ _ hOwnT)
     (.scalar (.uint8 b)) k' t.rt.world none hOk
   exact ⟨hPost.monotone, fun i hi => hPost.frame i hi (hClosed i)⟩
 

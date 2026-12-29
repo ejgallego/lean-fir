@@ -201,7 +201,7 @@ private theorem ownedPath : Guided program policy deny initial guide := by
 
 private theorem admissible (m : Module) : ExternalOracle.Admissible m deny := by
   constructor
-  · intro _ _ _ _ _ _ _ _ _ _ _ e; cases e
+  · intro _ _ _ _ _ _ _ _ _ _ e; cases e
   · intro _ _ _ _ _ _ _ _; rfl
 
 example (wf : program.WF .bits32) :
@@ -873,7 +873,7 @@ theorem pathOwned : Guided program policy deny (trace 0) guide := by
 
 theorem admissible : ExternalOracle.Admissible program deny := by
   constructor
-  · intro _ _ _ _ _ _ _ _ _ _ _ e; cases e
+  · intro _ _ _ _ _ _ _ _ _ _ e; cases e
   · intro _ _ _ _ _ _ _ _; rfl
 
 /-- The invariant holds after the excess, the partial and the exact application. -/

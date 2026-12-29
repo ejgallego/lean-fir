@@ -1230,7 +1230,7 @@ private theorem step_weakPersistentPreserved
                                               | _ => simp [hObjM, throw, throwThe, MonadExceptOf.throw] at hRep
               | _ => simp [hArgsL, throw, throwThe, MonadExceptOf.throw] at hRep
         · simp only [hPanic, Bool.false_eq_true, ↓reduceIte] at args
-          obtain ⟨bound, closed, caller, hR1, rights, _⟩ := args
+          obtain ⟨bound, closed, caller, hR1, rights, backed, _⟩ := args
           have hWf : q.wellFormed m :=
             ⟨Bool.eq_false_iff.mpr hPanic, d, found, attr, params, ty, io, mode, bound⟩
           have hMaint : Spec.Maintained m st.rt.heap r1 (Spec.requestRoots caller q).shares := by
@@ -1245,7 +1245,7 @@ private theorem step_weakPersistentPreserved
           | panic _ => simp [hResp, throw, throwThe, MonadExceptOf.throw] at ext
           | ok u h w report =>
               simp only [hResp] at ext
-              have hPost := adm.preserves st.rt caller q r1 hWf hOwnQ closed u h w report hResp
+              have hPost := adm.preserves st.rt caller q r1 hWf ⟨hOwnQ, closed, backed⟩ u h w report hResp
               obtain ⟨_, _, ext⟩ := bind_success ext
               obtain ⟨_, _, ext⟩ := bind_success ext
               have hNextHeap : next.rt.heap = h := by

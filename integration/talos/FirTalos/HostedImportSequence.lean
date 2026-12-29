@@ -84,8 +84,7 @@ inductive PublicCalls (m : Spec.Module) (src : Spec.ExternalOracle .bits32)
       {id : Nat} {imp : Wasm.ImportDecl} {op : ExternalOperation}
       {k input : AbiKind} {ty : ImpureType} {ids : List (Nat × Spec.Request .bits32)}
       (well : q.wellFormed m) (asks : q.typed rt.heap = true)
-      (owns : Spec.Ownership m rt (Spec.requestRoots caller q) o)
-      (closed : ∀ l, Spec.Reachable rt.heap q.args l → Spec.Closed o l)
+      (callState : Spec.CallState m rt caller q o)
       (args : q.args = #[a]) (typed : a.matchesType ty = true)
       (inputABI : impureTypeToAbiKind? ty = some input)
       (kinds : op.signature.params = #[input])
@@ -152,7 +151,7 @@ theorem PublicCalls.run
   | done rt v =>
     exact ⟨rfl, store, c, am, reached, .refl _, heap, value, Nat.le_refl _, adapter, world, trace⟩
   | @call rt last a v result q caller o h' w' report xs r id imp op k input ty ids
-      well asks owns closed args typed inputABI kinds name abi imported selected arity
+      well asks callState args typed inputABI kinds name abi imported selected arity
       resultArity reply fits visible inputs output tail ih =>
     have argRel : TraceRel (SpecValueRel am)
         ([c.toLaneValue].toArray.map ConcreteValue.ofLaneValue) q.args := by
@@ -174,7 +173,7 @@ theorem PublicCalls.run
         store { ls with values := physicalOfLane c.toLaneValue :: below }
         [physicalOfLane c.toLaneValue] below [c.toLaneValue]
         (ids.map (fun p => Wasm.Instruction.call p.1) ++ rest) frames time admissible related frugal
-        (by rw [asked]; omega) well asks owns closed reply visible inputs output name abi heap world argRel adapter
+        (by rw [asked]; omega) well asks callState reply visible inputs output name abi heap world argRel adapter
         (by
           intro out mem event ok
           apply observe (concreteExternalRequest op k [c.toLaneValue].toArray)
@@ -199,7 +198,7 @@ theorem PublicCalls.run
         (by rw [atTime_succ, reached]; exact step)
     rw [List.length_cons, show time + (ids.length + 1) = time + 1 + ids.length by omega]
     constructor
-    · have post := admissible.preserves rt caller q o well owns closed v h' w' report reply
+    · have post := admissible.preserves rt caller q o well callState v h' w' report reply
       have call := external_run well asks reply post inputs output
       rw [List.foldlM_cons]
       dsimp only

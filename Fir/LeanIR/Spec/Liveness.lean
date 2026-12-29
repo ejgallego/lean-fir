@@ -275,4 +275,39 @@ theorem Ownership.snapshot {rt : Runtime a} {s : Roots} (ok : Ownership m rt s o
   exact snapshotAt (depth := rt.heap.size) ok.maintained ord ok.edgeClosed fun l pt =>
     ⟨(safe l pt).1,lt l (safe l pt).1,(safe l pt).2⟩
 
+/-- The roots of consistent ownership keep every live cell alive: follow a
+live parent as long as there is one. -/
+theorem Ownership.callerOwned {rt : Runtime a} {r : Roots} (ok : Ownership m rt r o)
+    (live : LiveAt rt.heap i) : CallerOwned rt.heap o r i := by
+  obtain ⟨rank,ord,lt⟩ := ok.maintained.bounded
+  suffices ∀ n i, LiveAt rt.heap i → rt.heap.size ≤ rank i + n → CallerOwned rt.heap o r i from
+    this rt.heap.size i live (Nat.le_add_left _ _)
+  intro n
+  induction n with
+  | zero => intro i live le; have := lt i live; omega
+  | succ n ih =>
+    intro i live le
+    obtain ⟨c,cell,lc⟩ := live
+    rcases (ok.account.atCell cell lc).2 with per | fr | ⟨_,_,pos,_,eq⟩
+    · exact .permanent cell lc (.inl per.1)
+    · exact .permanent cell lc (.inr fr.2.1)
+    · by_cases own : i ∈ r.owned
+      · exact .own own
+      · have : r.shares i = 0 := List.count_eq_zero.mpr own
+        obtain ⟨j,d,b,v,parent,ld,edge,closed,pt⟩ := sponsor (h := rt.heap) (o := o) (i := i) (by omega)
+        have less := (ord j d b v i parent ld edge closed pt).1
+        exact .field (ih j ⟨d,parent,ld⟩ (by omega)) parent ld edge closed pt
+
+/-- A call that takes no share leaves the caller all that backs its loans. -/
+theorem Ownership.callerBacked {rt : Runtime a} {caller : Roots} {q : Request a}
+    (ok : Ownership m rt (requestRoots caller q) o)
+    (none : (requestRoots caller q).owned = caller.owned) : CallerBacked rt.heap o caller q := by
+  intro l mem
+  have path := ok.callerOwned (ok.rootsLive l (List.mem_append_right _ mem))
+  clear mem
+  induction path with
+  | own own => exact .own (none ▸ own)
+  | permanent cell live per => exact .permanent cell live per
+  | field _ cell live edge closed pt ih => exact .field ih cell live edge closed pt
+
 end Fir.LeanIR.Spec

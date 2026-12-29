@@ -228,7 +228,7 @@ theorem Instruction.progress {src dst : Cut a} (rule : Instruction m base st src
   | framedRetain op obj pos guard dest move away borrowKeep =>
     exact DataRule.retainProgressAt wf adm pre op obj pos guard dest move away borrowKeep
   | control r => exact r.progress wf adm pre
-  | host q r typed _ => exact r.progress wf adm typed pre
+  | host q r typed back => exact r.progress wf adm typed back pre
   | ground r => exact r.progress wf adm pre
   | finish => exact final_progress pre
 

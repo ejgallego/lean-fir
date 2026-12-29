@@ -333,11 +333,11 @@ theorem Serves.hosts {prims : Primitives} {own : Spec.Module → TargetOracle} (
     Hosts m prims (HeapRel tables) (withPublic prims src) (besidePublic m (own m) pub) := by
   have mine := prims.admissible m
   refine ⟨⟨?_, ?_⟩, ?_, ?_⟩
-  · intro rt caller q o wf pre closed v h w r reply
+  · intro rt caller q o wf pre v h w r reply
     unfold withPublic at reply
     split at reply
-    · exact admissible.preserves rt caller q o wf pre closed v h w r reply
-    · exact mine.preserves rt caller q o wf pre closed v h w r reply
+    · exact admissible.preserves rt caller q o wf pre v h w r reply
+    · exact mine.preserves rt caller q o wf pre v h w r reply
   · intro ρ q args h k w heaps vals
     unfold withPublic
     cases pub : q.publicIO <;> simp only [Bool.false_eq_true, ite_false, ite_true]
@@ -376,7 +376,7 @@ theorem Serves.select {first second : Primitives} {one two : Spec.Module → Tar
 theorem leaf_serves (table : Name → List Content → Option Content) :
     Serves (leafPrimitives table) (leafHost · table) where
   related m tables := (leaf_hosts m table (tables := tables) (src := denySource) (tgt := denyTarget)
-    ⟨fun _ _ _ _ _ _ _ _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ => rfl⟩
+    ⟨fun _ _ _ _ _ _ _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ => rfl⟩
     fun _ _ _ _ _ _ _ _ _ _ _ => rfl).related
   room wf live rel vals := by
     obtain ⟨lack, cost⟩ := leafHost_room _ table wf live rel vals

@@ -917,7 +917,7 @@ theorem array_pure (q : Request .bits32) (ys : Array (Value .bits32)) (h k : Hea
 def arrayPrimitives : Primitives where
   meaning := arrayMeaning
   admissible m :=
-    ⟨fun rt caller q o _ pre _ v h w r => array_preserves m rt caller q o pre v h w r,
+    ⟨fun rt caller q o _ pre v h w r => array_preserves m rt caller q o pre.owned v h w r,
      fun ρ q args h k w => array_equivariant ρ q args h k w⟩
   pure := array_pure
 

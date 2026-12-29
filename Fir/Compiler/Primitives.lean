@@ -361,7 +361,8 @@ private theorem stringPair_hasRenamedSource
 private theorem stringDecEq_admissible (m : Spec.Module) :
     Spec.ExternalOracle.Admissible m stringDecEqMeaning := by
   constructor
-  · intro rt caller req o reqWf pre closed v h w report reply
+  · intro rt caller req o reqWf call v h w report reply
+    have pre := call.owned
     by_cases shape : stringEqRequestShape req = true
     · cases pair : stringPair rt.heap req.args with
       | none => simp [stringDecEqMeaning, shape, pair] at reply

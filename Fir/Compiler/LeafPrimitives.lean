@@ -472,7 +472,7 @@ theorem leaf_pure (run : List Content → Option Content) (q : Request .bits32)
 def leafPrimitives (table : Name → List Content → Option Content) : Primitives where
   meaning q := leafMeaning (table q.name) q
   admissible m :=
-    ⟨fun rt caller q o _ pre _ v h w r => leaf_preserves m (table q.name) rt caller q o pre v h w r,
+    ⟨fun rt caller q o _ pre v h w r => leaf_preserves m (table q.name) rt caller q o pre.owned v h w r,
      fun ρ q args h k w => leaf_equivariant (table q.name) ρ q args h k w⟩
   pure q ys h k w z := leaf_pure (table q.name) q ys h k w z
 
@@ -482,10 +482,10 @@ def _root_.Fir.Compiler.Contract.Primitives.select (mine : Name → Bool) (first
   meaning q := if mine q.name then first.meaning q else second.meaning q
   admissible m := by
     constructor
-    · intro rt caller q o wf pre closed v h w r reply
+    · intro rt caller q o wf pre v h w r reply
       cases e : mine q.name <;> simp only [e, Bool.false_eq_true, ite_false, ite_true] at reply
-      · exact (second.admissible m).preserves rt caller q o wf pre closed v h w r reply
-      · exact (first.admissible m).preserves rt caller q o wf pre closed v h w r reply
+      · exact (second.admissible m).preserves rt caller q o wf pre v h w r reply
+      · exact (first.admissible m).preserves rt caller q o wf pre v h w r reply
     · intro ρ q args h k w heaps related
       cases mine q.name <;> simp only [Bool.false_eq_true, ite_false, ite_true]
       · exact (second.admissible m).equivariant ρ q args h k w heaps related

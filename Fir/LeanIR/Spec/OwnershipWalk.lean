@@ -525,10 +525,11 @@ private theorem requestRoots_owned (caller : Roots) (q : Request a) :
 
 theorem hostBacking {q : Request a} {caller : Roots} {oracle : ExternalOracle a}
     (adm : ExternalOracle.Admissible m oracle) (rule : HostRule m q)
-    (init : Ownership m rt (requestRoots caller q) noSlots)
+    (call : CallState m rt caller q noSlots)
     (sub : ∀ i ∈ anchor, i ∈ caller.owned) (back : Backing rt.heap anchor fund)
     (run : external oracle q rt = .ok (out,v)) :
     Backing out.heap anchor fund ∧ RootFrame rt.heap out.heap anchor := by
+  have init := call.owned
   unfold external at run
   obtain ⟨_,_,run⟩ := bind_ok run
   unfold ask at run
@@ -537,7 +538,7 @@ theorem hostBacking {q : Request a} {caller : Roots} {oracle : ExternalOracle a}
   cases reply with
   | refuse | panic => contradiction
   | ok u h w report =>
-    have post := adm.preserves rt caller q noSlots rule.valid init (fun _ _ _ => rfl)
+    have post := adm.preserves rt caller q noSlots rule.valid call
       u h w report (Except.ok.inj resp)
     have prot (i : Location) (path : Backed rt.heap {owned := anchor} i) :
         Protected rt.heap noSlots caller q i := by
@@ -650,7 +651,9 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
   left
   apply readyWith
   intro pre p
-  refine hosted host free (stack.callerBacked lent) ?_
+  have backed := stack.callerBacked (q := q) lent
+  refine hosted host free backed ?_
+  rw [codeRoots,stack.saved] at backed
   intro o adm next act
   change step m p o ⟨.call q.name q.args,fr,rt⟩ = _ at act
   rw [step,host.advance_eq] at act
@@ -664,7 +667,7 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
       have initial := pre.heap
       simp only [State.roots,stack.saved,Roots.arguments,found] at initial
       exact initial
-    obtain ⟨backOut,frame⟩ := hostBacking adm host init
+    obtain ⟨backOut,frame⟩ := hostBacking adm host ⟨init,fun _ _ _ => rfl,backed⟩
       (fun i mem => List.mem_append_right _ (root i mem)) back reply
     exact cont h0 v out (host_type host reply) backOut (sameHeap.trans frame)
 

@@ -307,7 +307,7 @@ def CallUse (m : Module) (st next : State a) (o : OpenSlots) (r s : Shares)
     (∃ env, bindParams [] q.params q.args = .ok env) ∧
     (∀ l, Reachable st.rt.heap q.args l → Closed o l) ∧
     ∃ caller, r = (requestRoots caller q).shares ∧
-      Permissions st.rt.heap o (requestRoots caller q) ∧
+      Permissions st.rt.heap o (requestRoots caller q) ∧ CallerBacked st.rt.heap o caller q ∧
       s = (caller.add v (resultModeFor f == .borrowed)).shares
 
 theorem invoke_preserves {f : Name} {xs : Array (Value a)}
@@ -322,10 +322,10 @@ theorem invoke_preserves {f : Name} {xs : Array (Value a)}
   split at args
   next panic => exact report_preserves panic pre gl args ext
   next quiet =>
-    obtain ⟨bound,closed,caller,rfl,rights,rfl⟩ := args
+    obtain ⟨bound,closed,caller,rfl,rights,backed,rfl⟩ := args
     have wf : q.wellFormed m :=
       ⟨Bool.eq_false_iff.mpr quiet,d,found,attr,params,ty,io,mode,bound⟩
-    have post := external_preserves adm wf (pre.ownership rights gl) closed ext
+    have post := external_preserves adm wf ⟨pre.ownership rights gl,closed,backed⟩ ext
     rw [← hm.mode found,mode]
     exact ⟨post.maintained,post.global⟩
 

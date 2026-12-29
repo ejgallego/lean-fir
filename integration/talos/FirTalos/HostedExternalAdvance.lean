@@ -192,8 +192,7 @@ theorem CodeImage.advance_externalCall
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (related : OracleRel mod (HeapRel tables) src oracle)
     (frugal : Frugal mod (HeapRel tables) src oracle)
-    (owns : Spec.Ownership mod st.rt (Spec.requestRoots caller q) o)
-    (closed : ∀ l, Spec.Reachable st.rt.heap q.args l → Spec.Closed o l)
+    (callState : Spec.CallState mod st.rt caller q o)
     (room : before.store.host.runtime.heap.heapCursor + heapBytes h + requestBytes st.rt.heap q ≤
       wordModulus + heapBytes st.rt.heap)
     (reply : src q st.rt.heap st.rt.world = .ok v h world report)
@@ -237,7 +236,7 @@ theorem CodeImage.advance_externalCall
   have ready := rule.valid
   obtain ⟨params,aligned,count,decoded⟩ := s.operandFacts (sourceImport := sourceImport)
     rule ctrl resultType call operands paramsTyped signature
-  have post := admissible.preserves st.rt caller q o ready owns closed v h world report reply
+  have post := admissible.preserves st.rt caller q o ready callState v h world report reply
   have checked : Spec.checkedValue v q.result = .ok v := by
     simp [Spec.checkedValue,rule.value,Spec.ensure,post.typed,Bind.bind,Except.bind,
       pure,Except.pure]
@@ -254,7 +253,7 @@ theorem CodeImage.advance_externalCall
   · rw [Spec.atTime,Spec.atTime,Spec.atTime,sourceAt]
     simp only [suspended,step,bind,Spec.boundScope]
   have heap : HeapRel tables st.rt.heap before.store.host.runtime.heap s.am := s.heap
-  have live := owns.liveArgs ready closed
+  have live := callState.owned.liveArgs ready callState.closed
   have pair := related q st.rt.heap _ _ _ st.rt.world ready typed live heap aligned
   have resources := frugal q st.rt.heap _ _ _ st.rt.world ready typed live heap aligned
   rw [reply] at pair

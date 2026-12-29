@@ -78,7 +78,7 @@ theorem hostLend {q : Request a} {caller : Roots} {oracle : ExternalOracle a}
     {out : Runtime a} {v : Value a}
     (adm : ExternalOracle.Admissible m oracle) (rule : HostRule m q)
     (mode : q.resultMode = .borrowed)
-    (init : Ownership m rt (requestRoots caller q) noSlots)
+    (call : CallState m rt caller q noSlots)
     (sub : ∀ i ∈ anchor, i ∈ caller.owned) (back : Backing rt.heap anchor fund)
     (roots : ∀ x ∈ q.args, ∀ l, pointsTo x l → Backed rt.heap {owned := anchor} l)
     (run : external oracle q rt = .ok (out,v)) :
@@ -91,7 +91,7 @@ theorem hostLend {q : Request a} {caller : Roots} {oracle : ExternalOracle a}
     · obtain ⟨x,inside,pt⟩ := List.mem_filterMap.mp arg
       exact roots x (Array.mem_toList_iff.mp inside) i pt
     · exact back i old
-  obtain ⟨keep,frame⟩ := Walk.hostBacking adm rule init sub wide run
+  obtain ⟨keep,frame⟩ := Walk.hostBacking adm rule call sub wide run
   have run' := run
   unfold external at run'
   obtain ⟨_,_,run'⟩ := bind_ok run'
@@ -101,7 +101,7 @@ theorem hostLend {q : Request a} {caller : Roots} {oracle : ExternalOracle a}
   cases reply with
   | refuse | panic => contradiction
   | ok u h w report =>
-    have post := adm.preserves rt caller q noSlots rule.valid init (fun _ _ _ => rfl)
+    have post := adm.preserves rt caller q noSlots rule.valid call
       u h w report (Except.ok.inj resp)
     obtain ⟨val,ev,run'⟩ := bind_ok run'
     have same : val = u := by
@@ -239,12 +239,16 @@ theorem lendAt (soft : tier = true) {f : Name} {decl : Decl} {attr : ExternAttrD
         Backed rt.heap (locals (γ ++ σ) base) i := fun _ => widen fun _ h => by rw [whole]; exact h
     have pending : Stack m base (Frame.bind sc d.fvarId t k :: fr) (γ ++ σ)
         (locals (γ ++ σ) base).borrowed hold := ⟨stack.align (k := k) eq,stack.saved,fun _ h => h⟩
-    refine hosted host (by simp [soft]) (pending.callerBacked fun i mem => sponsor i ?_) ?_
-    · rcases actualLoans _ _ _ i mem with old | ⟨x,inside,pt⟩
+    have backed : CallerBacked rt.heap noSlots
+        (codeRoots m (Frame.bind sc d.fvarId t k :: fr) (γ ++ σ) base) q := by
+      refine pending.callerBacked fun i mem => sponsor i ?_
+      rcases actualLoans _ _ _ i mem with old | ⟨x,inside,pt⟩
       · rw [(splitRoots γ σ base).2] at old
         exact (List.mem_append.mp old).elim (fun loan => back i (loans model i loan))
           fun loan => .own (frameKept _ _ i (stack.loans i loan))
       · exact roots x (Array.mem_toList_iff.mp inside) i pt
+    refine hosted host (by simp [soft]) backed ?_
+    rw [codeRoots,saved] at backed
     intro o adm next e
     change step m p o ⟨.call q.name q.args,Frame.bind sc d.fvarId t k :: fr,rt⟩ = _ at e
     rw [step,host.advance_eq] at e
@@ -263,7 +267,7 @@ theorem lendAt (soft : tier = true) {f : Name} {decl : Decl} {attr : ExternAttrD
         refine List.mem_append_right _ ?_
         show i ∈ (locals (γ ++ σ) base).owned
         rw [(splitRoots γ σ base).1]; exact mem
-      obtain ⟨backing,frame,read⟩ := hostLend adm host rfl init sub back roots reply
+      obtain ⟨backing,frame,read⟩ := hostLend adm host rfl ⟨init,fun _ _ _ => rfl,backed⟩ sub back roots reply
       exact bound v out (host_type host reply) backing frame read
   -- the call
   apply ready

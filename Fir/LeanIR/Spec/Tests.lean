@@ -422,7 +422,7 @@ example : step emptyModule (stickyRcPolicy _) deny lend = .inr acquired ∧
     simp [checkModule,checkTypedImpureProgram,emptyModule,Module.ofProgram])
   have adm : ExternalOracle.Admissible emptyModule (deny (a := .bits32)) := by
     constructor
-    · intro _ _ _ _ _ _ _ _ _ _ _ e; cases e
+    · intro _ _ _ _ _ _ _ _ _ _ e; cases e
     · intro _ _ _ _ _ _ _ _; rfl
   have pre : Ownership emptyModule lend.rt before o := by
     have emp : Maintained emptyModule (#[] : Heap .bits32) o (fun _ => 0) := by
@@ -516,7 +516,7 @@ example :
       mapFind,mapABI,Except.bind,bind,pure,Except.pure] <;> rfl
   have adm : ExternalOracle.Admissible mapModule (deny (a := .bits32)) := by
     constructor
-    · intro _ _ _ _ _ _ _ _ _ _ _ e; cases e
+    · intro _ _ _ _ _ _ _ _ _ _ e; cases e
     · intro _ _ _ _ _ _ _ _; rfl
   have legal : StepUse mapModule mapApply mapCall moved moved pending pending := by
     refine ⟨⟨moved,moved,_,_,.refl,?_,.refl⟩,

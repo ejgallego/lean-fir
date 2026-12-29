@@ -112,7 +112,7 @@ theorem arbitrary_oracle (decls : InternalDecls m) {backend : TargetBackend .bit
   rw [contract_eq (dst := deny) decls T art tgt]
   apply proof
   constructor
-  · intro _ _ _ _ _ _ _ _ _ _ _ eq; cases eq
+  · intro _ _ _ _ _ _ _ _ _ _ eq; cases eq
   · intro _ _ _ _ _ _ _ _; rfl
 
 end InternalDecls

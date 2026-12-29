@@ -445,10 +445,11 @@ theorem hostReply {f : Name} {d : Decl} {attr : ExternAttrData} (found : m.progr
       ⟨rfl,d,found,kind,rfl,ty,rfl,mode,_,ok.bind,ok.dispatch unique⟩,leaf,value⟩
   apply readyWith
   intro pre p
-  refine hosted host free (stack.callerBacked fun i mem => ?_) ?_
-  · exact (seen i mem).elim
-      (fun loan => widen (r := {owned := anchor}) root (back i (stack.loans i loan)))
-      (fun own => .own (root i own))
+  have backed := stack.callerBacked (q := q) fun i mem => (seen i mem).elim
+    (fun loan => widen (r := {owned := anchor}) root (back i (stack.loans i loan)))
+    (fun own => .own (root i own))
+  refine hosted host free backed ?_
+  rw [codeRoots,stack.saved] at backed
   intro o adm next act
   change step m p o ⟨.call q.name q.args,fr,rt⟩ = _ at act
   rw [step,host.advance_eq] at act
@@ -462,7 +463,7 @@ theorem hostReply {f : Name} {d : Decl} {attr : ExternAttrData} (found : m.progr
       have initial := pre.heap
       simp only [State.roots,stack.saved,Roots.arguments,found] at initial
       exact initial
-    obtain ⟨backOut,frame⟩ := Walk.hostBacking adm host init
+    obtain ⟨backOut,frame⟩ := Walk.hostBacking adm host ⟨init,fun _ _ _ => rfl,backed⟩
       (fun i mem => List.mem_append_right _ (root i mem)) back reply
     exact cont v out (host_type host reply) backOut frame
 

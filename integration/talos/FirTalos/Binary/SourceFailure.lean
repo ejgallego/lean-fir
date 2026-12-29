@@ -401,8 +401,8 @@ theorem renamed_ok {q : Spec.Request .bits32} {h h' : Spec.Heap .bits32} {w w' :
 
 theorem renamed_admissible (ok : Spec.ExternalOracle.Admissible m src) :
     Spec.ExternalOracle.Admissible m (renamed src) where
-  preserves := fun rt caller q o wf own closed v h w r reply =>
-    ok.preserves rt caller q o wf own closed v h w r (renamed_ok.mp reply)
+  preserves := fun rt caller q o wf call v h w r reply =>
+    ok.preserves rt caller q o wf call v h w r (renamed_ok.mp reply)
   equivariant := by
     intro ρ q args h k w heaps vals
     have same := ok.equivariant ρ q args h k w heaps vals

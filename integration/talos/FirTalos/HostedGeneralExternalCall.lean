@@ -2972,7 +2972,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
        hNotPanic, checked.2.2 _ hCalleeTy⟩
     have reached := hAt1
     rw [← hExtRaw] at reached
-    obtain ⟨hLive, caller, slots, hOwns, hClosed, hBacked⟩ :=
+    obtain ⟨hLive, caller, slots, hCallState⟩ :=
       accepted.externalCall ctxExt.entryArgs ctxExt.initialOwned admissible (q := q) reached rule
     have hArgTraceQ : TraceRel (SpecValueRel st.am) concreteArgs.toArray q.args := by
       change TraceRel (SpecValueRel st.am) concreteArgs.toArray extArgs
@@ -3076,7 +3076,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
           hSrcFail st.traceRel hTgtStep⟩
     | ok v h world report =>
         -- Extract `LeafPost` from `admissible.preserves`.
-        have hPost := admissible.preserves st.rt caller q slots hQWell hOwns hClosed
+        have hPost := admissible.preserves st.rt caller q slots hQWell hCallState
           v h world report hSrcReply
         -- `Spec.checkedValue v calleeTy = .ok v` even if `calleeTy = .erased`.
         have hChkCallee : Spec.checkedValue v calleeTy = .ok v := by
@@ -3349,7 +3349,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
                       st.cachesRel.frame_external hExtAm concreteReq
                         { value := c.toLaneValue, heap := mem, world }
                     have hPersStep : PersistentPreserved st.rt.heap h :=
-                      persistentPreserved_of_leafPost hOwns hPost
+                      persistentPreserved_of_leafPost hCallState.owned hPost
                     have hChargeNext : budgetGuard → ∀ {extra}, WithinReserve extra init.state.mem input.rt →
                         WithinReserve extra finalStore.host.runtime.heap nextSpecRt := by
                       intro hG extra hW0

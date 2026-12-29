@@ -25,6 +25,15 @@ variable {m : Spec.Module} {entry : Name} {entries : Array Name}
   {q : Spec.Request .bits32} {x : Spec.ScalarValue .bits32}
   {prims : Primitives} {other : Spec.ExternalOracle .bits32}
 
+/-- Ownership of the current state is enough at a scalar request: it takes no
+share and reaches no object. -/
+theorem scalar_callState {rt : Spec.Runtime .bits32} {roots : Spec.Roots} {o : Spec.OpenSlots}
+    (scalars : ∀ v ∈ q.args, ∃ x, v = .scalar x) (own : Spec.Ownership m rt roots o) :
+    Spec.CallState m rt roots q o := by
+  obtain ⟨closed, sameRoots, _⟩ := scalar_arguments scalars (fun _ => none)
+  have own' : Spec.Ownership m rt (Spec.requestRoots roots q) o := by rw [sameRoots]; exact own
+  exact ⟨own', fun l hit => (closed _ l hit).elim, own'.callerBacked (by rw [sameRoots])⟩
+
 /-- Read the reply on one heap from the host relation and the actual
 scalar service. The input heap supplies both ownership and representation. -/
 private theorem initial_answer {art : BinaryArtifact}
@@ -33,7 +42,7 @@ private theorem initial_answer {art : BinaryArtifact}
     (hosts : Hosts m prims (binaryHostRel art) other (scalarExternalTarget m))
     (wf : q.wellFormed m) (asks : q.typed rt.heap = true) (typed : q.result = .scalar x.type)
     (scalars : ∀ v ∈ q.args, ∃ x, v = .scalar x)
-    (owned : Spec.Ownership m rt (Spec.requestRoots roots q) o)
+    (owned : Spec.Ownership m rt roots o)
     (closed : ∀ l, ¬ Spec.Reachable rt.heap q.args l)
     (rel : binaryHostRel art rt.heap mem am)
     (vals : TraceRel (SpecValueRel am) args q.args)
@@ -49,8 +58,8 @@ private theorem initial_answer {art : BinaryArtifact}
     rcases resp with ⟨_, no⟩ | ⟨_, _, _, _, eq, _, _, _, value, event⟩
     · contradiction
     cases eq
-    have post := hosts.admissible.preserves rt roots q o wf owned
-      (fun l hit => (closed l hit).elim) v a _ report ok
+    have post := hosts.admissible.preserves rt roots q o wf
+      (scalar_callState scalars owned) v a _ report ok
     have valueType := post.typed
     rw [typed] at valueType
     have result := scalar_of_lane valueType value
@@ -81,13 +90,10 @@ theorem WordDeclarations.witness {art : BinaryArtifact}
     ⟨by simp, by simp, by simp, fun _ _ e => by simp at e, by simp [Spec.noSlots],
       ⟨fun _ => 0, fun _ _ _ _ _ e => by simp at e⟩⟩
   obtain ⟨mem, am, rel⟩ := binaryHostRel_represents (art := art) own (by decide) (by simp)
-  obtain ⟨closed, sameRoots, ⟨args, vals⟩, same⟩ := scalar_arguments scalars am
-  have own' : Spec.Ownership m ({} : Spec.Runtime .bits32) (Spec.requestRoots {} q) Spec.noSlots := by
-    rw [sameRoots]
-    exact own
+  obtain ⟨closed, _, ⟨args, vals⟩, same⟩ := scalar_arguments scalars am
   have target := scalar_target priv wf (fun l hit => (closed #[] l hit).elim)
     rel.heap vals (ok #[] 0)
-  obtain ⟨a, ans⟩ := initial_answer (rt := {}) hosts wf asks tag scalars own' (closed #[]) rel vals target
+  obtain ⟨a, ans⟩ := initial_answer (rt := {}) hosts wf asks tag scalars own (closed #[]) rel vals target
   exact ⟨y, ok k z, reply_of_same hosts wf (privateScalarImports_request_private priv wf)
     (same #[] k) ans⟩
 

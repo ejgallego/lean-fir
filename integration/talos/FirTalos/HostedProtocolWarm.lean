@@ -225,7 +225,7 @@ private theorem warm_source
   let deny : Spec.ExternalOracle .bits32 := fun _ _ _ => .refuse "unexpected call"
   have admissible : Spec.ExternalOracle.Admissible mod deny := by
     constructor
-    · intro _ _ _ _ _ _ _ _ _ _ _ h; cases h
+    · intro _ _ _ _ _ _ _ _ _ _ h; cases h
     · intro _ _ _ _ _ _ _ _; rfl
   have two (oracle : Spec.ExternalOracle .bits32) :=
     source_closedLazy_hit_atTwo (oracle := oracle) accepted found nullary args declTy lazy hit

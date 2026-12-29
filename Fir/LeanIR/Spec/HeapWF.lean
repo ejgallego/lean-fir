@@ -284,10 +284,10 @@ def Request.wellFormed (m : Module) (q : Request a) : Prop :=
     (m.metaOf q.name).resultMode = q.resultMode ∧
     ∃ env, bindParams [] q.params q.args = .ok env
 
+/-- What a host promises, in the states in which the machine can call it. -/
 structure ExternalOracle.Admissible (m : Module) (oracle : ExternalOracle a) : Prop where
   preserves : ∀ rt caller (q : Request a) o, q.wellFormed m →
-    Ownership m rt (requestRoots caller q) o →
-    (∀ l, Reachable rt.heap q.args l → Closed o l) →
+    CallState m rt caller q o →
     ∀ v h w r, oracle q rt.heap rt.world = .ok v h w r → LeafPost m rt caller q o v h w r
   equivariant : ∀ (ρ : Renaming) (q : Request a) args h k w,
     ρ.heap h k → Fir.Compiler.TraceRel ρ.value q.args args →

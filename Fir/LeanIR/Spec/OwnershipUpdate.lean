@@ -309,7 +309,7 @@ theorem host {q : Request a} (soft : tier = true) (rule : HostRule m q) (mode : 
       have stop := rule.untyped_stop (p := p) (fr := fr) typed o
       exact ⟨fun _ h => by rw [stop] at h; contradiction,fun _ _ => .domain q rule typed⟩
     | true =>
-    have progress := rule.progressReserved (policy := p) wf adm typed keep pre
+    have progress := rule.progressReserved (policy := p) wf adm typed keep back pre
     refine ⟨?_,fun tr h => (progress.safe tr h).elim⟩
     intro next act
     cases progress with
