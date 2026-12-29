@@ -25,12 +25,12 @@ Key results:
    `specializeCheckedDecrement_can_expose_selfTailCall` records a concrete
    witness showing why checked-decrement specialization can genuinely expose a
    new direct self-tail call.
-4. `layout_of_runtime_shape`, `layout_of_runtime_front_shape`,
-   `compiled_runtime_layout`, `compiled_runtime_layout_front`, and
+4. `layout_of_runtime_shape`, `layout_of_runtime_front_shape`, and
    `binaryArtifactRefines_regular_runtime_of_shape`: derive `Linker.Layout`
-   parameterized by the linker's explicit `(c, ρ)` and per-op `Falls (c (.runtime op))`
-   condition (discharged by `HelperStays` op-to-code proofs) and connect
-   directly into `ClosedSource.binaryArtifactRefines_regular_runtime`.
+   from `Linker.layout_of_kept`, parameterized by the linker's explicit `(c, ρ)`
+   and per-op `Falls (c (.runtime op))` condition (discharged by `HelperStays`
+   op-to-code proofs), and connect directly into
+   `ClosedSource.binaryArtifactRefines_regular_runtime`.
 -/
 
 set_option autoImplicit false
@@ -41,7 +41,6 @@ open Lean Fir.Compiler.Contract Fir.Wasm.Emit Fir.Wasm.Symbol
 open Fir.Wasm (CallTarget Function Instruction RuntimeOp AbiKind validateModule)
 open FirTalos.Binary FirTalos.Binary.BinaryPureBridge FirTalos.Binary.CompiledAbi
 open FirTalos.Linking (RuntimeOnly)
-open private route_empty from FirTalos.HostedScalarModule
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
 open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
 open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
@@ -334,13 +333,6 @@ theorem specializeCheckedDecrement_can_expose_selfTailCall :
     rw [hBody, containsDirectSelfTailCall.eq_def]
     simp [ResidentRelease.specializeCheckedDecrementFunction, f, x, sameFVar]
 
-private theorem tail_fixed_runtime {f g : Fn} (k : Kept keep f g) (stable : TailStable f) :
-    (TailCall.rewriteFunction g).1 = g := by
-  have h : containsDirectSelfTailCall g g.body = false := by
-    rw [k.body, subst_keep, HelperStays.tail_congr k.name k.results]
-    exact stable
-  simp [TailCall.rewriteFunction, h]
-
 /-- Front-end preservation for a `RuntimeOnly` function whose refined copy is
 unchanged by `specializeCheckedDecrements` (for instance under `NoCheckedDec`). -/
 theorem Front.runtime_unchanged {policy : ResidentLinker.Policy} {m s : Mod}
@@ -350,38 +342,9 @@ theorem Front.runtime_unchanged {policy : ResidentLinker.Policy} {m s : Mod}
         (ResidentCallSite.refineFunctionLocals (availableCallSiteRewrites policy.steps m) f) =
       ResidentCallSite.refineFunctionLocals (availableCallSiteRewrites policy.steps m) f) :
     ∃ g ∈ s.functions, Kept keep f g := by
-  obtain ⟨routed, route, tail, _⟩ := front
-  have eq : routed = m := by
-    cases exp : policy.publicExports with
-    | none => simpa only [exp] using route
-    | some names =>
-      rw [exp] at route
-      exact Except.ok.inj (route.symm.trans (route_empty empty names))
-  subst routed
-  suffices h : ∃ g ∈ (if policy.steps.contains .releases then
-      ResidentRelease.specializeCheckedDecrements (typed policy m) else typed policy m).functions,
-      Kept keep f g by
-    obtain ⟨g, atG, kept⟩ := h
-    rcases ResidentLinker.sourceTailCalls_ok tail with rfl | rfl
-    · exact ⟨g, atG, kept⟩
-    · exact ⟨_, Array.mem_map.mpr ⟨g, atG, rfl⟩, by rw [tail_fixed_runtime kept stable]; exact kept⟩
-  have base : ∃ g ∈ (typed policy m).functions, Kept keep f g :=
-    ⟨_, Array.mem_map.mpr ⟨f, mem, rfl⟩, refineLocals_keeps _ f⟩
-  split
-  · obtain ⟨g, atG, kept⟩ := base
-    have gAt : ResidentCallSite.refineFunctionLocals (availableCallSiteRewrites policy.steps m) f ∈
-        (typed policy m).functions := Array.mem_map.mpr ⟨f, mem, rfl⟩
-    exact ⟨_, Array.mem_map.mpr ⟨_, gAt, unchanged⟩, refineLocals_keeps _ f⟩
-  · exact base
-
-theorem Front.runtime_noCheckedDec {policy : ResidentLinker.Policy} {m s : Mod}
-    (front : Front policy m s) (empty : m.initializers = #[])
-    {f : Fn} (mem : f ∈ m.functions) (noDec : NoCheckedDec f.body) (stable : TailStable f) :
-    ∃ g ∈ s.functions, Kept keep f g := by
-  refine front.runtime_unchanged empty mem stable ?_
-  have k := refineLocals_keeps (availableCallSiteRewrites policy.steps m) f
-  exact specializeCheckedDecrementFunction_of_noCheckedDec _
-    (by rw [k.body, subst_keep]; exact noDec)
+  obtain ⟨routed, routedOf, through⟩ := front.routed_unchanged
+  cases routedOf.of_empty empty
+  exact through f mem stable unchanged
 
 /-- The user-function sub-module produced by `Front` before any second self-tail
 pass: local-kind refinement followed (when `.releases` is enabled) by
@@ -418,35 +381,28 @@ private theorem rewriteFunction_params (f : Fn) : (TailCall.rewriteFunction f).1
 private theorem rewriteFunction_results (f : Fn) : (TailCall.rewriteFunction f).1.results = f.results := by
   unfold TailCall.rewriteFunction; split <;> rfl
 
-/-- General front-end characterization for any `RuntimeOnly` module, including
-checked-decrement specialization (`DecrementPass.pass`) and any second
-`TailCall.rewriteFunction` triggered after specialization. -/
-theorem Front.runtime_general {policy : ResidentLinker.Policy} {p s m : Mod}
-    (front : Front policy p s) (empty : p.initializers = #[])
-    (rtM : RuntimeOnly m) (sub : ∀ f ∈ m.functions, f ∈ p.functions) :
-    let base := frontUserBase policy p m
-    ∃ s₁ : Mod,
-      (s₁ = base ∨
-        s₁ = { base with functions := base.functions.map fun f => (TailCall.rewriteFunction f).1 }) ∧
-      (∀ f ∈ s₁.functions, f ∈ s.functions) ∧
-      RuntimeOnly s₁ ∧
-      ((∀ f ∈ m.functions, Free f.name) → ∀ f ∈ s₁.functions, Free f.name) ∧
-      ((∀ f ∈ m.functions, emitted f.body = true) → ∀ f ∈ s₁.functions, emitted f.body = true) ∧
-      (∀ f ∈ m.functions, ∃ g ∈ s₁.functions,
-        g.name = f.name ∧ g.params = f.params ∧ g.results = f.results) := by
-  intro base
+/-- General front-end characterization without the premise on constants: for every
+`RuntimeOnly` module `m` whose functions belong to the routed module. -/
+theorem Front.routed_general {policy : ResidentLinker.Policy} {p s : Mod} (front : Front policy p s) :
+    ∃ routed, RoutedOf policy p routed ∧ ∀ m : Mod, RuntimeOnly m →
+      (∀ f ∈ m.functions, f ∈ routed.functions) →
+      let base := frontUserBase policy routed m
+      ∃ s₁ : Mod,
+        (s₁ = base ∨
+          s₁ = { base with functions := base.functions.map fun f => (TailCall.rewriteFunction f).1 }) ∧
+        (∀ f ∈ s₁.functions, f ∈ s.functions) ∧
+        RuntimeOnly s₁ ∧
+        ((∀ f ∈ m.functions, Free f.name) → ∀ f ∈ s₁.functions, Free f.name) ∧
+        ((∀ f ∈ m.functions, emitted f.body = true) → ∀ f ∈ s₁.functions, emitted f.body = true) ∧
+        (∀ f ∈ m.functions, ∃ g ∈ s₁.functions,
+          g.name = f.name ∧ g.params = f.params ∧ g.results = f.results) := by
   obtain ⟨routed, route, tail, _⟩ := front
-  have eq : routed = p := by
-    cases exp : policy.publicExports with
-    | none => simpa only [exp] using route
-    | some names =>
-      rw [exp] at route
-      exact Except.ok.inj (route.symm.trans (route_empty empty names))
-  subst routed
-  let refine := ResidentCallSite.refineFunctionLocals (availableCallSiteRewrites policy.steps p)
+  refine ⟨routed, route, fun m rtM sub => ?_⟩
+  intro base
+  let refine := ResidentCallSite.refineFunctionLocals (availableCallSiteRewrites policy.steps routed)
   have hBaseSub : ∀ f ∈ base.functions,
       f ∈ (if policy.steps.contains .releases then
-        ResidentRelease.specializeCheckedDecrements (typed policy p) else typed policy p).functions := by
+        ResidentRelease.specializeCheckedDecrements (typed policy routed) else typed policy routed).functions := by
     intro f mem
     unfold base frontUserBase at mem
     dsimp only at mem
@@ -456,7 +412,7 @@ theorem Front.runtime_general {policy : ResidentLinker.Policy} {p s m : Mod}
       simp only [DecrementPass.pass, ResidentRelease.specializeCheckedDecrements,
         Array.map_map] at mem
       obtain ⟨f0, mem0, rfl⟩ := Array.mem_map.mp mem
-      have hTyped : refine f0 ∈ (typed policy p).functions :=
+      have hTyped : refine f0 ∈ (typed policy routed).functions :=
         Array.mem_map.mpr ⟨f0, sub f0 mem0, rfl⟩
       exact Array.mem_map.mpr ⟨refine f0, hTyped, rfl⟩
     · rename_i hRel
@@ -472,16 +428,16 @@ theorem Front.runtime_general {policy : ResidentLinker.Policy} {p s m : Mod}
     · simp only [DecrementPass.pass, ResidentRelease.specializeCheckedDecrements] at mem
       obtain ⟨f1, mem1, rfl⟩ := Array.mem_map.mp mem
       obtain ⟨f0, mem0, rfl⟩ := Array.mem_map.mp mem1
-      have k := refineLocals_keeps (availableCallSiteRewrites policy.steps p) f0
+      have k := refineLocals_keeps (availableCallSiteRewrites policy.steps routed) f0
       refine ⟨f0, mem0, k.name, fun hEm => ?_⟩
       exact emitted_specializeCheckedDecrementFunction _ (by rw [k.body, subst_keep]; exact hEm)
     · obtain ⟨f0, mem0, rfl⟩ := Array.mem_map.mp mem
-      have k := refineLocals_keeps (availableCallSiteRewrites policy.steps p) f0
+      have k := refineLocals_keeps (availableCallSiteRewrites policy.steps routed) f0
       exact ⟨f0, mem0, k.name, fun hEm => by rw [k.body, subst_keep]; exact hEm⟩
   have hBaseImg : ∀ f ∈ m.functions, ∃ g ∈ base.functions,
       g.name = f.name ∧ g.params = f.params ∧ g.results = f.results := by
     intro f mem
-    have k := refineLocals_keeps (availableCallSiteRewrites policy.steps p) f
+    have k := refineLocals_keeps (availableCallSiteRewrites policy.steps routed) f
     unfold base frontUserBase
     dsimp only
     split
@@ -517,6 +473,25 @@ theorem Front.runtime_general {policy : ResidentLinker.Policy} {p s m : Mod}
       exact ⟨(TailCall.rewriteFunction g).1, Array.mem_map.mpr ⟨g, memG, rfl⟩,
         (rewriteFunction_name g).trans hN, (rewriteFunction_params g).trans hP,
         (rewriteFunction_results g).trans hR⟩
+
+/-- General front-end characterization for any `RuntimeOnly` module with no lazy
+initializers, specializing `Front.routed_general`. -/
+theorem Front.runtime_general {policy : ResidentLinker.Policy} {p s m : Mod}
+    (front : Front policy p s) (empty : p.initializers = #[])
+    (rtM : RuntimeOnly m) (sub : ∀ f ∈ m.functions, f ∈ p.functions) :
+    let base := frontUserBase policy p m
+    ∃ s₁ : Mod,
+      (s₁ = base ∨
+        s₁ = { base with functions := base.functions.map fun f => (TailCall.rewriteFunction f).1 }) ∧
+      (∀ f ∈ s₁.functions, f ∈ s.functions) ∧
+      RuntimeOnly s₁ ∧
+      ((∀ f ∈ m.functions, Free f.name) → ∀ f ∈ s₁.functions, Free f.name) ∧
+      ((∀ f ∈ m.functions, emitted f.body = true) → ∀ f ∈ s₁.functions, emitted f.body = true) ∧
+      (∀ f ∈ m.functions, ∃ g ∈ s₁.functions,
+        g.name = f.name ∧ g.params = f.params ∧ g.results = f.results) := by
+  obtain ⟨routed, routedOf, gen⟩ := front.routed_general
+  cases routedOf.of_empty empty
+  exact gen m rtM sub
 
 /-! ## Step 4: `Layout` theorems for `RuntimeOnly` modules -/
 
@@ -558,50 +533,16 @@ theorem layout_of_runtime_shape
   have rtPrep : RuntimeOnly (BinaryNames.prepare art.source) := prepare_runtimeOnly rt
   obtain ⟨_, _, _, _, _, _, init, _⟩ := prepare_preserves_metadata art.source
   obtain ⟨pInit, sub, _, _⟩ := installed_of_runtimeOnly rtPrep install
-  have step (f : Fn) (mem : f ∈ (BinaryNames.prepare art.source).functions) :
-      c (.declaration f.name) = [.call (.declaration f.name)] ∧
-      ((∃ g ∈ art.linked.functions, g.name = f.name) →
-        ∃ g ∈ art.linked.functions, Placed c ρ f g) := by
-    obtain ⟨g, atG, k⟩ := front.runtime_unchanged (pInit.trans (init empty))
-      (sub f mem)
+  refine layout_of_kept
+    (fun f mem => front.runtime_unchanged (pInit.trans (init empty)) (sub f mem)
       (Stability.prepared_stable_of_runtimeOnly (compileBinaryArtifact_source ok) rt mem)
-      (unchanged f mem)
-    obtain ⟨stays, kept⟩ := shape g atG (by rw [k.name]; exact prepared_free mem)
-    rw [k.name] at stays kept
-    refine ⟨stays, fun found => ?_⟩
-    obtain ⟨h, atH, placed⟩ := kept found
-    exact ⟨h, atH, placed.afterKeep k⟩
-  refine ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
-    fun _ mem => Stability.prepared_emitted (compileBinaryArtifact_source ok) mem,
-    ?_, (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
-  intro _ _ t _ k idx lt
-  obtain ⟨op, rfl, imp⟩ := callIndex_lt_imports_of_runtimeOnly rtPrep idx lt
-  exact falls op imp
-
-/-- Specialization of `layout_of_runtime_shape` when no prepared user function
-contains a checked decrement call (`NoCheckedDec`). -/
-theorem layout_of_runtime_shape_noCheckedDec
-    {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
-    {d : ResidentPanicReport.Descriptor} {pMod s : Mod} {c : Code} {ρ : Nat → Nat}
-    (ok : compileBinaryArtifact p entries = .ok art)
-    (empty : art.source.initializers = #[])
-    (rt : RuntimeOnly art.source)
-    (install : ResidentPanicReport.installFunctions { capacity := floorReportBytes }
-      (BinaryNames.prepare art.source) = .ok (pMod, d))
-    (front : Front (artifactFrontPolicy art entries) pMod s)
-    (shape : ∀ f ∈ s.functions, Free f.name →
-      c (.declaration f.name) = [.call (.declaration f.name)] ∧
-      ((∃ g ∈ art.linked.functions, g.name = f.name) → ∃ g ∈ art.linked.functions, Placed c ρ f g))
-    (noDec : ∀ f ∈ (BinaryNames.prepare art.source).functions, NoCheckedDec f.body)
-    (falls : ∀ op, (∃ i ∈ (BinaryNames.prepare art.source).imports, i.key = .runtime op) →
-      Falls (c (.runtime op)) ∧ c (.runtime op) ≠ []) :
-    Layout (BinaryNames.prepare art.source) art.linked c ρ := by
-  refine layout_of_runtime_shape ok empty rt install front shape ?_ falls
-  intro f mem
-  have k := refineLocals_keeps
-    (availableCallSiteRewrites (artifactFrontPolicy art entries).steps pMod) f
-  exact specializeCheckedDecrementFunction_of_noCheckedDec _
-    (by rw [k.body, subst_keep]; exact noDec f mem)
+      (unchanged f mem))
+    shape (fun _ mem => prepared_free mem)
+    (fun _ mem => Stability.prepared_emitted (compileBinaryArtifact_source ok) mem)
+    (fun _ _ t _ k idx lt =>
+      let ⟨op, hEq, imp⟩ := callIndex_lt_imports_of_runtimeOnly rtPrep idx lt
+      hEq ▸ falls op imp)
+    (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1
 
 /-- General explicit-`(c, ρ)` layout theorem for ANY `RuntimeOnly` compiled
 binary artifact, including checked-decrement specialization (`DecrementPass`)
@@ -651,67 +592,6 @@ theorem layout_of_runtime_front_shape
   obtain ⟨op, rfl, imp⟩ := callIndex_lt_imports_of_runtimeOnly hRt₁ idx lt
   rw [hImpEq] at imp
   exact falls op imp
-
-/-- Existential wrapper mirroring `compiled_importless_layout` for `RuntimeOnly`
-modules whose prepared user functions are unchanged by
-`specializeCheckedDecrements`. -/
-theorem compiled_runtime_layout
-    {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
-    (ok : compileBinaryArtifact p entries = .ok art)
-    (empty : art.source.initializers = #[])
-    (rt : RuntimeOnly art.source)
-    (unchanged : ∀ {d pMod},
-      ResidentPanicReport.installFunctions { capacity := floorReportBytes }
-        (BinaryNames.prepare art.source) = .ok (pMod, d) →
-      ∀ f ∈ (BinaryNames.prepare art.source).functions,
-        ResidentRelease.specializeCheckedDecrementFunction
-          (ResidentCallSite.refineFunctionLocals
-            (availableCallSiteRewrites (artifactFrontPolicy art entries).steps pMod) f) =
-        ResidentCallSite.refineFunctionLocals
-          (availableCallSiteRewrites (artifactFrontPolicy art entries).steps pMod) f)
-    (falls : ∀ {c : Code} {ρ : Nat → Nat} {s : Mod},
-      (∀ f ∈ s.functions, Free f.name →
-        c (.declaration f.name) = [.call (.declaration f.name)] ∧
-        ((∃ g ∈ art.linked.functions, g.name = f.name) →
-          ∃ g ∈ art.linked.functions, Placed c ρ f g)) →
-      ∀ op, (∃ i ∈ (BinaryNames.prepare art.source).imports, i.key = .runtime op) →
-        Falls (c (.runtime op)) ∧ c (.runtime op) ≠ []) :
-    ∃ c ρ, Layout (BinaryNames.prepare art.source) art.linked c ρ := by
-  obtain ⟨d, linked⟩ := compiled_link ok
-  obtain ⟨pMod, s, install, front, c, ρ, shape⟩ := link_shape rfl linked
-  exact ⟨c, ρ, layout_of_runtime_shape ok empty rt install front shape
-    (unchanged install) (falls shape)⟩
-
-/-- Existential front-end wrapper for general `RuntimeOnly` modules (including
-checked-decrement specialization and optional second tail-call elimination). -/
-theorem compiled_runtime_layout_front
-    {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
-    (ok : compileBinaryArtifact p entries = .ok art)
-    (empty : art.source.initializers = #[])
-    (rt : RuntimeOnly art.source)
-    (falls : ∀ {d : ResidentPanicReport.Descriptor} {pMod s : Mod} {c : Code} {ρ : Nat → Nat},
-      ResidentPanicReport.installFunctions { capacity := floorReportBytes }
-        (BinaryNames.prepare art.source) = .ok (pMod, d) →
-      Front (artifactFrontPolicy art entries) pMod s →
-      (∀ f ∈ s.functions, Free f.name →
-        c (.declaration f.name) = [.call (.declaration f.name)] ∧
-        ((∃ g ∈ art.linked.functions, g.name = f.name) →
-          ∃ g ∈ art.linked.functions, Placed c ρ f g)) →
-      ∀ op,
-        (∃ i ∈ (frontUserBase (artifactFrontPolicy art entries) pMod
-          (BinaryNames.prepare art.source)).imports, i.key = .runtime op) →
-        Falls (c (.runtime op)) ∧ c (.runtime op) ≠ []) :
-    ∃ d pMod s s₁ c ρ,
-      ResidentPanicReport.installFunctions { capacity := floorReportBytes }
-        (BinaryNames.prepare art.source) = .ok (pMod, d) ∧
-      Front (artifactFrontPolicy art entries) pMod s ∧
-      RuntimeOnly s₁ ∧
-      Layout s₁ art.linked c ρ := by
-  obtain ⟨d, linked⟩ := compiled_link ok
-  obtain ⟨pMod, s, install, front, c, ρ, shape⟩ := link_shape rfl linked
-  obtain ⟨s₁, _, hRt₁, _, hLay⟩ :=
-    layout_of_runtime_front_shape ok empty rt install front shape (falls install front shape)
-  exact ⟨d, pMod, s, s₁, c, ρ, install, front, hRt₁, hLay⟩
 
 end FirTalos.Linker
 

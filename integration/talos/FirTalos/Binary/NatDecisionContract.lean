@@ -2162,7 +2162,6 @@ open private internalizeBindings from Fir.Wasm.Emit.ResidentMutation
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
 open private routeOne from Fir.Wasm.Emit.CachedExport
 open private list_mapM_getElem? from FirTalos.HostedBackend
-open private routed_kept from FirTalos.Binary.ExternalWarmLayout
 
 /-- Comparison instruction used in the inline fast path of `Nat.decEq/Lt/Le`. -/
 def natDecisionCmp : DecisionKind → Fir.Wasm.Instruction
@@ -4289,7 +4288,7 @@ theorem natDecisionCallersClean_of_routed {program : ImpureProgram} {entries : A
   obtain ⟨m, low, valid, _⟩ := Renaming.compiled_separate ok
   cases Except.ok.inj ((compileBinaryArtifact_source ok).symm.trans low)
   have rows := FirTalos.Routed.prepared_rows routed
-  have through := routed_kept ok ops hier fresh routed unchanged install front
+  have through := routed_kept ok (fun _ mem _ key => ops.external mem key) hier fresh routed unchanged install front
   intro f mem kind hImpR calls
   obtain ⟨g, atG, kFG⟩ := through f mem
   have hFreeG : Free g.name := by rw [kFG.name]; exact rows.free f mem
@@ -4357,9 +4356,6 @@ open private natDecisionCallSiteBody inlineDecisionLeftLocal inlineDecisionRight
   inlineDecisionResultLocal from Fir.Wasm.Emit.ResidentBigNumeric
 open private target_of_external_slot prepared_external_import_target_same_imports
   from FirTalos.Binary.ExternalImport
-open private routed_kept from FirTalos.Binary.ExternalWarmLayout
-open private compiled_plan getTag_first getTag_mem_of_target from FirTalos.Binary.GetTagPlacement
-open private kept_disjoint from FirTalos.Binary.ExternalResolve
 open private hostedCompile_lower_and_route from FirTalos.HostedBackend
 open private findFVar_ge_of_not_mem_prefix findFVar_bounds from FirTalos.Binary.NonAllocatingCoreContract
 
@@ -5463,45 +5459,9 @@ theorem WarmImports.natDecision_layout {mod : Spec.Module} {entries : Array Name
     (unchanged : WarmUnchanged art entries)
     (placed : CoreCachePlaced entries art p s d c ρ g)
     (decRes : NatDecisionCodeResolved c) :
-    Linker.Layout R art.linked c ρ ∧ Linker.GetTagCallersClean R := by
-  obtain ⟨m, low, valid, _⟩ := Renaming.compiled_separate ok
-  cases Except.ok.inj ((compileBinaryArtifact_source ok).symm.trans low)
-  have rows := FirTalos.Routed.prepared_rows routed
-  constructor
-  · have through := routed_kept ok ops hier fresh routed unchanged placed.install placed.front
-    have step (f : Fir.Wasm.Function) (mem : f ∈ R.functions) :
-        c (.declaration f.name) = [.call (.declaration f.name)] ∧
-        ((∃ g ∈ art.linked.functions, g.name = f.name) →
-          ∃ g ∈ art.linked.functions, Linker.Placed c ρ f g) := by
-      obtain ⟨g, atG, k⟩ := through f mem
-      obtain ⟨stays, kept⟩ := placed.shape g atG (by rw [k.name]; exact rows.free f mem)
-      rw [k.name] at stays kept
-      refine ⟨stays, fun found => ?_⟩
-      obtain ⟨h, atH, hPlaced⟩ := kept found
-      exact ⟨h, atH, hPlaced.afterKeep k⟩
-    exact ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
-      rows.emitted fun _ mem => FirTalos.Linker.Stability.prepared_emitted low mem,
-      fun _ _ t _ => WarmImports.natDecision_falls imports typed ops placed decRes t,
-      (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
-  obtain ⟨p', d', s', out, install, front, plan⟩ := compiled_plan ok
-  have through := routed_kept ok ops hier fresh routed unchanged install front
-  obtain ⟨_, _, _, validS⟩ := front
-  intro f mem calls
-  have has : .getTag ∈ (BinaryNames.prepare art.source).runtimeOperations := by
-    cases rows.kind f mem with
-    | base m0 => exact getTag_mem_of_target valid m0 calls
-    | load name slot kind e body =>
-      rw [body] at calls
-      simp [CachedExport.loadBody, Linker.targets, Linker.targetsOne] at calls
-    | evaluator f0 m0 y _ eq =>
-      rw [eq] at calls
-      exact getTag_mem_of_target valid m0 calls
-  obtain ⟨g, gMem, kept⟩ := through f mem
-  have gHit : .runtime .getTag ∈ Linker.targets g.body := by
-    rw [kept.body, Linker.subst_keep]; exact calls
-  obtain ⟨rest, first⟩ := getTag_first (art := art) entries has
-  rw [first] at plan
-  exact kept_disjoint kept (FirTalos.Linker.getTagCallersClean_of_plan validS plan g gMem gHit)
+    Linker.Layout R art.linked c ρ ∧ Linker.GetTagCallersClean R :=
+  routed_table_layout ok (fun _ mem _ key => ops.external mem key) hier fresh routed unchanged
+    placed (fun _ _ t _ => WarmImports.natDecision_falls imports typed ops placed decRes t)
 
 /-- Combined reporting + bounded operations on the single routed table for ALL 6
 `Nat`/`Int` decision primitives together with all core operations and cached constants. -/

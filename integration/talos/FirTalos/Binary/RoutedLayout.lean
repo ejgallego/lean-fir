@@ -326,6 +326,60 @@ open private compiled_plan getTag_first getTag_mem_of_target clean_before_tail c
 
 variable {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact} {R : Mod}
 
+/-- Routed specialization of `layout_of_kept`: discharges `free`, `emitted`, and `closed`
+from `CachedExport.route` and `compileBinaryArtifact`. -/
+theorem routed_layout_of_kept
+    {s : Mod} {c : Code} {ρ : Nat → Nat}
+    (ok : compileBinaryArtifact p entries = .ok art)
+    (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R)
+    (through : ∀ f ∈ R.functions, ∃ g ∈ s.functions, Kept keep f g)
+    (shape : ∀ f ∈ s.functions, Free f.name →
+      c (.declaration f.name) = [.call (.declaration f.name)] ∧
+      ((∃ g ∈ art.linked.functions, g.name = f.name) → ∃ g ∈ art.linked.functions, Placed c ρ f g))
+    (falls : ∀ f ∈ R.functions, ∀ t ∈ targets f.body, ∀ k,
+      callIndex? R t = some k → k < R.imports.size → Falls (c t) ∧ c t ≠ []) :
+    Layout R art.linked c ρ :=
+  let rows := Routed.prepared_rows routed
+  layout_of_kept through shape rows.free
+    (rows.emitted fun _ mem => Stability.prepared_emitted (compileBinaryArtifact_source ok) mem)
+    falls
+    (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1
+
+/-- Any routed module whose functions survive the front end up to `Kept keep` has clean
+scratch locals at all `.getTag` callers. -/
+theorem getTagCallersClean_routed_of_kept
+    (ok : compileBinaryArtifact p entries = .ok art)
+    (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R)
+    (through : ∀ {pMod s : Mod} {d : ResidentPanicReport.Descriptor},
+      ResidentPanicReport.installFunctions { capacity := floorReportBytes }
+        (BinaryNames.prepare art.source) = .ok (pMod, d) →
+      Front (artifactFrontPolicy art entries) pMod s →
+      ∀ f ∈ R.functions, ∃ g ∈ s.functions, Kept keep f g) :
+    GetTagCallersClean R := by
+  obtain ⟨m, low, valid, _⟩ := Renaming.compiled_separate ok
+  cases Except.ok.inj ((compileBinaryArtifact_source ok).symm.trans low)
+  have rows := Routed.prepared_rows routed
+  obtain ⟨p', d', s', out, install, front, plan⟩ := compiled_plan ok
+  have keep := through install front
+  obtain ⟨_, _, _, validS⟩ := front
+  intro f mem calls
+  have has : .getTag ∈ (BinaryNames.prepare art.source).runtimeOperations := by
+    cases rows.kind f mem with
+    | base m0 => exact getTag_mem_of_target valid m0 calls
+    | load name slot kind e body =>
+      rw [body] at calls
+      simp [CachedExport.loadBody, targets, targetsOne] at calls
+    | evaluator f0 m0 y _ eq =>
+      rw [eq] at calls
+      exact getTag_mem_of_target valid m0 calls
+  obtain ⟨g, gMem, kept⟩ := keep f mem
+  have hit : .runtime .getTag ∈ targets g.body := by
+    rw [kept.body, subst_keep]
+    exact calls
+  obtain ⟨rest, first⟩ := getTag_first (art := art) entries has
+  rw [first] at plan
+  exact kept.disjoint (getTagCallersClean_of_plan validS plan g gMem hit)
+
 /-- **The layout of the linker over the routed prepared module.** This is `layout_of_runtime_shape`
 with `R` as the source and no premise on lazy constants. `unchanged` is the premise of the end
 theorem, on the functions of the prepared module. -/
@@ -352,27 +406,15 @@ theorem routed_layout {d : ResidentPanicReport.Descriptor} {pMod s : Mod} {c : C
   have rtRp : RuntimeOnly Rp := fun i h => rtR i (imps ▸ h)
   obtain ⟨Rp', routedOf', through⟩ := front.routed_unchanged
   cases routedOf.unique routedOf'
-  have step (f : Fn) (mem : f ∈ R.functions) :
-      c (.declaration f.name) = [.call (.declaration f.name)] ∧
-      ((∃ g ∈ art.linked.functions, g.name = f.name) →
-        ∃ g ∈ art.linked.functions, Placed c ρ f g) := by
-    obtain ⟨g, atG, k⟩ := through f (sub f mem)
+  refine routed_layout_of_kept ok routed (fun f mem => ?_) shape fun _ _ t _ k idx lt => ?_
+  · exact through f (sub f mem)
       (rows.stable valid (fun _ h => Stability.prepared_stable_of_runtimeOnly low rt h) f mem)
       (by
         rw [Binary.RuntimeDecrementBridge.refineFunctionLocals_eq_self_of_no_refinement _
           (Binary.RuntimeDecrementBridge.availableCallSiteRewrites_no_refinement_of_runtimeOnly rtRp _)]
         exact rows.unchanged unchanged f mem)
-    obtain ⟨stays, kept⟩ := shape g atG (by rw [k.name]; exact rows.free f mem)
-    rw [k.name] at stays kept
-    refine ⟨stays, fun found => ?_⟩
-    obtain ⟨h, atH, placed⟩ := kept found
-    exact ⟨h, atH, placed.afterKeep k⟩
-  refine ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
-    rows.emitted fun _ mem => Stability.prepared_emitted low mem,
-    ?_, (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
-  intro _ _ t _ k idx lt
-  obtain ⟨op, rfl, i, imem, key⟩ := callIndex_lt_imports_of_runtimeOnly rtR idx lt
-  exact falls op ⟨i, rows.ext.imports ▸ imem, key⟩
+  · obtain ⟨op, rfl, i, imem, key⟩ := callIndex_lt_imports_of_runtimeOnly rtR idx lt
+    exact falls op ⟨i, rows.ext.imports ▸ imem, key⟩
 
 /-- **The callers of the tag reader in the routed prepared module have their scratch locals
 apart.** This is `getTagCallersClean_of_compiled` with `R` as the module and no premise on lazy

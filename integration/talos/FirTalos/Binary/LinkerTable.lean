@@ -30,6 +30,39 @@ structure Layout (s out : Mod) (c : Code) (ρ : Nat → Nat) : Prop where
   falls : ∀ f ∈ s.functions, ∀ t ∈ targets f.body, ∀ k, callIndex? s t = some k → k < s.imports.size → Falls (c t) ∧ c t ≠ []
   closed : out.imports = #[]
 
+theorem Placed.afterKeep {f g h : Fn} {c : Code} {ρ : Nat → Nat}
+    (placed : Placed c ρ g h) (k : Kept keep f g) : Placed c ρ f h := by
+  obtain ⟨xs, before⟩ := k.locals
+  obtain ⟨ys, after⟩ := placed.locals
+  exact ⟨placed.name.trans k.name, placed.params.trans k.params, placed.results.trans k.results,
+    ⟨xs ++ ys, by rw [after, before, List.append_assoc]⟩,
+    by rw [placed.body, k.body, subst_keep], k.name ▸ placed.stays⟩
+
+/-- **General linker layout theorem.** If every function of `m` survives the front end into
+`s` up to `Kept keep`, the linker's steps and pruning satisfy `shape` on `s`, every
+function of `m` has a free name and emitted body, and every call target resolved to an
+import of `m` falls through with nonempty code, then `Layout m out c ρ` holds. -/
+theorem layout_of_kept {m s out : Mod} {c : Code} {ρ : Nat → Nat}
+    (through : ∀ f ∈ m.functions, ∃ g ∈ s.functions, Kept keep f g)
+    (shape : ∀ f ∈ s.functions, Free f.name →
+      c (.declaration f.name) = [.call (.declaration f.name)] ∧
+      ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g))
+    (free : ∀ f ∈ m.functions, Free f.name)
+    (code : ∀ f ∈ m.functions, emitted f.body = true)
+    (falls : ∀ f ∈ m.functions, ∀ t ∈ targets f.body, ∀ k,
+      callIndex? m t = some k → k < m.imports.size → Falls (c t) ∧ c t ≠ [])
+    (closed : out.imports = #[]) : Layout m out c ρ := by
+  have step (f : Fn) (mem : f ∈ m.functions) :
+      c (.declaration f.name) = [.call (.declaration f.name)] ∧
+      ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g) := by
+    obtain ⟨g, atG, k⟩ := through f mem
+    obtain ⟨stays, kept⟩ := shape g atG (by rw [k.name]; exact free f mem)
+    rw [k.name] at stays kept
+    refine ⟨stays, fun found => ?_⟩
+    obtain ⟨h, atH, placed⟩ := kept found
+    exact ⟨h, atH, placed.afterKeep k⟩
+  exact ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1, code, falls, closed⟩
+
 /-- The form of the linker's output gives the layout. `s` can have fewer functions than the
 module `s'` that the steps see: that one has the panic report in it. -/
 theorem layout_of_shape {s s' out : Mod} {c : Code} {ρ : Nat → Nat} (sub : ∀ f ∈ s.functions, f ∈ s'.functions)
@@ -38,8 +71,7 @@ theorem layout_of_shape {s s' out : Mod} {c : Code} {ρ : Nat → Nat} (sub : �
     (free : ∀ f ∈ s.functions, Free f.name) (code : ∀ f ∈ s.functions, emitted f.body = true)
     (falls : ∀ t k, callIndex? s t = some k → k < s.imports.size → Falls (c t) ∧ c t ≠ [])
     (closed : out.imports = #[]) : Layout s out c ρ :=
-  ⟨fun f mem => (shape f (sub f mem) (free f mem)).2, fun f mem => (shape f (sub f mem) (free f mem)).1,
-    code, fun _ _ t _ => falls t, closed⟩
+  layout_of_kept (fun f mem => ⟨f, sub f mem, .refl f⟩) shape free code (fun _ _ t _ => falls t) closed
 
 theorem terminal_checked {m : Mod} {f : Fn} (valid : validateModule m = .ok ()) (mem : f ∈ m.functions) :
     functionTerminal m f = terminal f.body := by

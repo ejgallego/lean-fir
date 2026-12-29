@@ -451,23 +451,14 @@ theorem layout_of_external_shape
       k < (BinaryNames.prepare art.source).imports.size →
       FirTalos.Linker.Falls (c t) ∧ c t ≠ []) :
     FirTalos.Linker.Layout (BinaryNames.prepare art.source) art.linked c ρ := by
-  have installed := installed_of_externalImports imports noPanic install
-  obtain ⟨pInit, sub, _⟩ := installed
+  obtain ⟨pInit, sub, _⟩ := installed_of_externalImports imports noPanic install
   obtain ⟨_, _, _, _, _, _, init, _⟩ := FirTalos.Binary.BinaryPureBridge.prepare_preserves_metadata art.source
-  have step (f : Function) (mem : f ∈ (BinaryNames.prepare art.source).functions) :
-      c (.declaration f.name) = [.call (.declaration f.name)] ∧
-      ((∃ g ∈ art.linked.functions, g.name = f.name) →
-        ∃ g ∈ art.linked.functions, FirTalos.Linker.Placed c ρ f g) := by
-    obtain ⟨g, atG, kept⟩ := FirTalos.Linker.Front.runtime_unchanged front (pInit.trans (init empty))
-      (sub f mem) (stable f mem) (unchanged f mem)
-    obtain ⟨stays, placed⟩ := shape g atG (by rw [kept.name]; exact FirTalos.Linker.prepared_free mem)
-    rw [kept.name] at stays placed
-    refine ⟨stays, fun found => ?_⟩
-    obtain ⟨h, atH, placedH⟩ := placed found
-    exact ⟨h, atH, placedH.afterKeep kept⟩
-  exact ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
-    fun _ mem => FirTalos.Linker.Stability.prepared_emitted (compileBinaryArtifact_source ok) mem,
-    fun _ _ t _ => falls t,
-    (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
+  exact FirTalos.Linker.layout_of_kept
+    (fun f mem => FirTalos.Linker.Front.runtime_unchanged front (pInit.trans (init empty))
+      (sub f mem) (stable f mem) (unchanged f mem))
+    shape (fun _ mem => FirTalos.Linker.prepared_free mem)
+    (fun _ mem => FirTalos.Linker.Stability.prepared_emitted (compileBinaryArtifact_source ok) mem)
+    (fun _ _ t _ => falls t)
+    (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1
 
 end FirTalos.Linking

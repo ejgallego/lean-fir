@@ -42,7 +42,7 @@ def GetTagLocalsDisjoint (f : Fn) : Prop :=
 def GetTagCallersClean (m : Mod) : Prop :=
   ∀ f ∈ m.functions, .runtime .getTag ∈ targets f.body → GetTagLocalsDisjoint f
 
-private theorem Kept.disjoint {f g : Fn} (k : Kept keep f g)
+theorem Kept.disjoint {f g : Fn} (k : Kept keep f g)
     (clean : GetTagLocalsDisjoint g) : GetTagLocalsDisjoint f := by
   obtain ⟨extra, eq⟩ := k.locals
   refine ⟨by rw [← k.params]; exact clean.1, ?_⟩

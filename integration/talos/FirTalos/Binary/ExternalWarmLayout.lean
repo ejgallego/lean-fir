@@ -18,8 +18,6 @@ open Fir.Compiler.Contract Fir.Wasm.Emit Fir.Wasm.Symbol
 open FirTalos.Linker FirTalos.Binary FirTalos.Binary.HelperStays
 open FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
 open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
-open private compiled_plan getTag_first getTag_mem_of_target from FirTalos.Binary.GetTagPlacement
-open private kept_disjoint from FirTalos.Binary.ExternalResolve
 
 variable {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
   {art : BinaryArtifact} {R : Fir.Wasm.Module} {Ext : Name → Prop}
@@ -35,9 +33,12 @@ def WarmUnchanged (art : BinaryArtifact) (entries : Array Name) : Prop :=
       (availableCallSiteRewrites (artifactFrontPolicy art entries).steps Rp) f
     ResidentRelease.specializeCheckedDecrementFunction localFn = localFn
 
-private theorem routed_kept
+/-- Every function of the routed prepared module survives the front end up to
+`Kept keep` when all source externals are hierarchical and disjoint from
+prepared definitions. -/
+theorem routed_kept
     (ok : compileBinaryArtifact program entries = .ok art)
-    (ops : WarmFamilies Ext art.source)
+    (external : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → Ext n)
     (hier : ∀ n ∈ Renaming.externals art.source, ¬ExternalNames.Flat n)
     (fresh : ∀ n, Ext n → ∀ f ∈ art.source.functions,
       n ≠ BinaryNames.reference art.source f.name)
@@ -57,9 +58,29 @@ private theorem routed_kept
   cases routedOf.unique routedOf'
   intro f mem
   exact through f (sub f mem)
-    (rows.stable valid (fun _ h => ExternalStability.prepared_stable_for low
-      (fun _ mem _ key => ops.external mem key) fresh h) f mem)
+    (rows.stable valid (fun _ h => ExternalStability.prepared_stable_for low external fresh h) f mem)
     (unchanged R routed p d install Rp routedOf f mem)
+
+/-- General routed table layout and tag-caller cleanliness for modules with
+hierarchical external imports. -/
+theorem routed_table_layout {p s : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor}
+    {c : Linker.Code} {ρ : Nat → Nat} {g₀ : Nat}
+    (ok : compileBinaryArtifact program entries = .ok art)
+    (external : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → Ext n)
+    (hier : ∀ n ∈ Renaming.externals art.source, ¬ExternalNames.Flat n)
+    (fresh : ∀ n, Ext n → ∀ f ∈ art.source.functions,
+      n ≠ BinaryNames.reference art.source f.name)
+    (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R)
+    (unchanged : WarmUnchanged art entries)
+    (placed : CoreCachePlaced entries art p s d c ρ g₀)
+    (falls : ∀ f ∈ R.functions, ∀ t ∈ targets f.body, ∀ k,
+      FirTalos.callIndex? R t = some k → k < R.imports.size → Falls (c t) ∧ c t ≠ []) :
+    Linker.Layout R art.linked c ρ ∧ GetTagCallersClean R :=
+  ⟨routed_layout_of_kept ok routed
+      (routed_kept ok external hier fresh routed unchanged placed.install placed.front)
+      placed.shape falls,
+   getTagCallersClean_routed_of_kept ok routed fun install front =>
+      routed_kept ok external hier fresh routed unchanged install front⟩
 
 /-- The table from joint placement realizes the routed layout and separates
 the scratch locals of every live tag caller. -/
@@ -75,45 +96,8 @@ theorem WarmImports.layout {p s : Fir.Wasm.Module} {d : ResidentPanicReport.Desc
     (unchanged : WarmUnchanged art entries)
     (placed : CoreCachePlaced entries art p s d c ρ g₀)
     (decl : ExtPlaced Ext { art with source := hosted.symbolic } hosted c ρ tgt) :
-    Linker.Layout R art.linked c ρ ∧ GetTagCallersClean R := by
-  obtain ⟨m, low, valid, _⟩ := Renaming.compiled_separate ok
-  cases Except.ok.inj ((compileBinaryArtifact_source ok).symm.trans low)
-  have rows := Routed.prepared_rows routed
-  constructor
-  · have through := routed_kept ok ops hier fresh routed unchanged placed.install placed.front
-    have step (f : Fir.Wasm.Function) (mem : f ∈ R.functions) :
-        c (.declaration f.name) = [.call (.declaration f.name)] ∧
-        ((∃ g ∈ art.linked.functions, g.name = f.name) →
-          ∃ g ∈ art.linked.functions, Placed c ρ f g) := by
-      obtain ⟨g, atG, k⟩ := through f mem
-      obtain ⟨stays, kept⟩ := placed.shape g atG (by rw [k.name]; exact rows.free f mem)
-      rw [k.name] at stays kept
-      refine ⟨stays, fun found => ?_⟩
-      obtain ⟨h, atH, hPlaced⟩ := kept found
-      exact ⟨h, atH, hPlaced.afterKeep k⟩
-    exact ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
-      rows.emitted fun _ mem => Stability.prepared_emitted low mem,
-      fun _ _ t _ => imports.falls ops placed decl t,
-      (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
-  obtain ⟨p', d', s', out, install, front, plan⟩ := compiled_plan ok
-  have through := routed_kept ok ops hier fresh routed unchanged install front
-  obtain ⟨_, _, _, validS⟩ := front
-  intro f mem calls
-  have has : .getTag ∈ (BinaryNames.prepare art.source).runtimeOperations := by
-    cases rows.kind f mem with
-    | base m0 => exact getTag_mem_of_target valid m0 calls
-    | load name slot kind e body =>
-      rw [body] at calls
-      simp [CachedExport.loadBody, targets, targetsOne] at calls
-    | evaluator f0 m0 y _ eq =>
-      rw [eq] at calls
-      exact getTag_mem_of_target valid m0 calls
-  obtain ⟨g, gMem, kept⟩ := through f mem
-  have gHit : .runtime .getTag ∈ targets g.body := by
-    rw [kept.body, subst_keep]
-    exact calls
-  obtain ⟨rest, first⟩ := getTag_first (art := art) entries has
-  rw [first] at plan
-  exact kept_disjoint kept (getTagCallersClean_of_plan validS plan g gMem gHit)
+    Linker.Layout R art.linked c ρ ∧ GetTagCallersClean R :=
+  routed_table_layout ok (fun _ mem _ key => ops.external mem key) hier fresh routed unchanged
+    placed (fun _ _ t _ => imports.falls ops placed decl t)
 
 end FirTalos.Linking

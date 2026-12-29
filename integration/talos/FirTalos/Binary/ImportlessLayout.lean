@@ -22,6 +22,7 @@ open private boundOk from FirTalos.HostedAdapterCoverage
 open private route_empty from FirTalos.HostedScalarModule
 open private boundsFunctions_all_helper from FirTalos.Binary.BinaryPureBridge
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
 open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
 
 theorem prepared_free {m : Mod} {f : Fn} (mem : f ∈ (BinaryNames.prepare m).functions) :
@@ -97,41 +98,52 @@ private theorem tail_fixed {f g : Fn} (k : Kept keep f g) (stable : TailStable f
     exact stable
   simp [TailCall.rewriteFunction, h]
 
-theorem Front.internal {policy : ResidentLinker.Policy} {m s : Mod}
-    (front : Front policy m s) (empty : m.initializers = #[])
-    {f : Fn} (mem : f ∈ m.functions) (internal : NoRuntimeCall f.body) (stable : TailStable f) :
-    ∃ g ∈ s.functions, Kept keep f g := by
+/-- The module that the front routes its input to. Routing is a function, so there is one. -/
+def RoutedOf (policy : ResidentLinker.Policy) (p routed : Mod) : Prop :=
+  match policy.publicExports with
+  | none => routed = p
+  | some exports => CachedExport.route p exports = .ok routed
+
+theorem RoutedOf.unique {policy : ResidentLinker.Policy} {p a b : Mod} (ha : RoutedOf policy p a)
+    (hb : RoutedOf policy p b) : a = b := by
+  unfold RoutedOf at ha hb
+  cases pub : policy.publicExports with
+  | none => rw [pub] at ha hb; exact ha.trans hb.symm
+  | some exports => rw [pub] at ha hb; exact Except.ok.inj (ha.symm.trans hb)
+
+theorem RoutedOf.of_empty {policy : ResidentLinker.Policy} {p routed : Mod}
+    (h : RoutedOf policy p routed) (empty : p.initializers = #[]) : routed = p := by
+  unfold RoutedOf at h
+  cases pub : policy.publicExports with
+  | none => simpa only [pub] using h
+  | some exports =>
+    rw [pub] at h
+    exact Except.ok.inj (h.symm.trans (route_empty empty exports))
+
+/-- Every tail-stable function of the routed module whose refined copy is unchanged by
+checked-decrement specialization survives the front end up to `Kept keep`. -/
+theorem Front.routed_unchanged {policy : ResidentLinker.Policy} {p s : Mod} (front : Front policy p s) :
+    ∃ routed, RoutedOf policy p routed ∧ ∀ f ∈ routed.functions, TailStable f →
+      ResidentRelease.specializeCheckedDecrementFunction
+          (ResidentCallSite.refineFunctionLocals (availableCallSiteRewrites policy.steps routed) f) =
+        ResidentCallSite.refineFunctionLocals (availableCallSiteRewrites policy.steps routed) f →
+      ∃ g ∈ s.functions, Kept keep f g := by
   obtain ⟨routed, route, tail, _⟩ := front
-  have eq : routed = m := by
-    cases exp : policy.publicExports with
-    | none => simpa only [exp] using route
-    | some names =>
-      rw [exp] at route
-      exact Except.ok.inj (route.symm.trans (route_empty empty names))
-  subst routed
+  refine ⟨routed, route, fun f mem stable unchanged => ?_⟩
   suffices h : ∃ g ∈ (if policy.steps.contains .releases then
-      ResidentRelease.specializeCheckedDecrements (typed policy m) else typed policy m).functions,
+      ResidentRelease.specializeCheckedDecrements (typed policy routed) else typed policy routed).functions,
       Kept keep f g by
     obtain ⟨g, atG, kept⟩ := h
     rcases ResidentLinker.sourceTailCalls_ok tail with rfl | rfl
     · exact ⟨g, atG, kept⟩
     · exact ⟨_, Array.mem_map.mpr ⟨g, atG, rfl⟩, by rw [tail_fixed kept stable]; exact kept⟩
-  have base : ∃ g ∈ (typed policy m).functions, Kept keep f g :=
+  have base : ∃ g ∈ (typed policy routed).functions, Kept keep f g :=
     ⟨_, Array.mem_map.mpr ⟨f, mem, rfl⟩, refineLocals_keeps _ f⟩
   split
-  · obtain ⟨g, atG, kept⟩ := base
-    have same := specializeCheckedDecrementFunction_of_noRuntime g
-      (by rw [kept.body, subst_keep]; exact internal)
-    exact ⟨g, Array.mem_map.mpr ⟨g, atG, same⟩, kept⟩
+  · have gAt : ResidentCallSite.refineFunctionLocals (availableCallSiteRewrites policy.steps routed) f ∈
+        (typed policy routed).functions := Array.mem_map.mpr ⟨f, mem, rfl⟩
+    exact ⟨_, Array.mem_map.mpr ⟨_, gAt, unchanged⟩, refineLocals_keeps _ f⟩
   · exact base
-
-theorem Placed.afterKeep {f g h : Fn} {c : Code} {ρ : Nat → Nat}
-    (placed : Placed c ρ g h) (k : Kept keep f g) : Placed c ρ f h := by
-  obtain ⟨xs, before⟩ := k.locals
-  obtain ⟨ys, after⟩ := placed.locals
-  exact ⟨placed.name.trans k.name, placed.params.trans k.params, placed.results.trans k.results,
-    ⟨xs ++ ys, by rw [after, before, List.append_assoc]⟩,
-    by rw [placed.body, k.body, subst_keep], k.name ▸ placed.stays⟩
 
 theorem compiled_link {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     (ok : compileBinaryArtifact p entries = .ok art) :
@@ -159,26 +171,21 @@ theorem compiled_importless_layout {p : Fir.LeanIR.ImpureProgram} {entries : Arr
     (bare : art.source.imports = #[]) :
     ∃ c ρ, Layout (BinaryNames.prepare art.source) art.linked c ρ := by
   obtain ⟨d, linked⟩ := compiled_link ok
-  obtain ⟨p, s, install, front, c, ρ, shape⟩ := link_shape rfl linked
+  obtain ⟨pMod, s, install, front, c, ρ, shape⟩ := link_shape rfl linked
   obtain ⟨_, _, _, _, imports, _, init, _⟩ := prepare_preserves_metadata art.source
   have none := imports bare
   obtain ⟨unchanged, sub⟩ := installed none install
-  have step (f : Fn) (mem : f ∈ (BinaryNames.prepare art.source).functions) :
-      c (.declaration f.name) = [.call (.declaration f.name)] ∧
-      ((∃ g ∈ art.linked.functions, g.name = f.name) →
-        ∃ g ∈ art.linked.functions, Placed c ρ f g) := by
-    obtain ⟨g, atG, k⟩ := front.internal (unchanged.trans (init empty))
-      (sub f mem) (rows.noRuntime none mem) (Stability.prepared_stable
-        (compileBinaryArtifact_source ok) bare mem)
-    obtain ⟨stays, kept⟩ := shape g atG (by rw [k.name]; exact prepared_free mem)
-    rw [k.name] at stays kept
-    refine ⟨stays, fun found => ?_⟩
-    obtain ⟨h, atH, placed⟩ := kept found
-    exact ⟨h, atH, placed.afterKeep k⟩
-  exact ⟨c, ρ, fun f mem => (step f mem).2, fun f mem => (step f mem).1,
-    fun _ mem => Stability.prepared_emitted (compileBinaryArtifact_source ok) mem,
-    fun _ _ _ _ _ _ lt => by simp [none] at lt,
+  obtain ⟨routed, routedOf, through⟩ := front.routed_unchanged
+  cases routedOf.of_empty (unchanged.trans (init empty))
+  refine ⟨c, ρ, layout_of_kept (fun f mem => ?_) shape
+    (fun _ mem => prepared_free mem)
+    (fun _ mem => Stability.prepared_emitted (compileBinaryArtifact_source ok) mem)
+    (fun _ _ _ _ _ _ lt => by simp [none] at lt)
     (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
+  exact through f (sub f mem)
+    (Stability.prepared_stable (compileBinaryArtifact_source ok) bare mem)
+    (specializeCheckedDecrementFunction_of_noRuntime _
+      (by rw [(refineLocals_keeps _ f).body, subst_keep]; exact rows.noRuntime none mem))
 
 end FirTalos.Linker
 
