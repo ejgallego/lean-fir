@@ -435,10 +435,12 @@ theorem objectBytes_closure (f : Name) (arity : Nat) (xs : Array (Spec.Value .bi
 /-- Total allocation. Locations are never reused, so freed cells count too. -/
 def heapBytes (h : Spec.Heap .bits32) : Nat := h.foldl (fun n c => n + objectBytes c.object) 0
 
-/-- Bytes per slot of the primitives whose last argument asks for a capacity. -/
+/-- Bytes per slot of the primitives whose last argument asks for a capacity. A
+byte counts twice, as in `objectBytes`: a capacity of `2^31` bytes, which the
+target does not provide, then costs the whole address space. -/
 def slotBytes : Name → Nat
   | ``Array.mkEmpty | ``Array.emptyWithCapacity => 4
-  | ``ByteArray.emptyWithCapacity => 1
+  | ``ByteArray.emptyWithCapacity => 2
   | _ => 0
 
 def askedCount : Spec.ObservableValue .bits32 → Nat

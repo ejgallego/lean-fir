@@ -240,7 +240,8 @@ slots that it reserves, also when the capacity is a heap number. -/
 theorem capacity_charged :
     reservedBytes ``Array.mkEmpty #[.erased, .tagged 1000] = 4000 ∧
     reservedBytes ``Array.emptyWithCapacity #[.erased, .natural (2 ^ 31)] = 2 ^ 33 ∧
-    reservedBytes ``ByteArray.emptyWithCapacity #[.tagged 1000] = 1000 ∧
+    reservedBytes ``ByteArray.emptyWithCapacity #[.tagged 1000] = 2000 ∧
+    wordModulus ≤ reservedBytes ``ByteArray.emptyWithCapacity #[.natural (2 ^ 31)] ∧
     reservedBytes ``Array.push #[.erased, .array [], .tagged 1000] = 0 := by decide
 
 /-- The charge covers the block that the emitted code allocates for `cap` slots. -/
