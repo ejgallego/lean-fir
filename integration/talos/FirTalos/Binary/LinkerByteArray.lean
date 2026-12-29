@@ -5,6 +5,8 @@ import Fir.Compiler.Contract
 import FirTalos.Binary.CoreHelperStays
 import FirTalos.Binary.ExternalNameArrays
 import FirTalos.Binary.ExternalSlots
+import FirTalos.Binary.ByteArrayTail
+import FirTalos.Binary.ContainerAlloc
 import FirTalos.Binary.HelperExports
 import FirTalos.Binary.HelperStays
 import FirTalos.Binary.LinkerStringPosRaw
@@ -60,8 +62,9 @@ open FirTalos.Linker (Free)
 open private checkedCalls trustedCalls InputValidation.trusted ProofIndexValidation.trusted
   releaseConsumedFunctionFor sizeFunctionFor getFunctionFor ugetFunctionFor
   wideSetFunctionFor pushFunctionFor pushUInt64LEFunctionFor copySliceFunctionFor
+  newSizeLocal newCapacityLocal
   functionsFor selectedInternalHelperNames internalizeSelected
-  decodeSaturatingNatural32 requireLiveNatural
+  decodeSaturatingNatural32 requireLiveNatural selectDoubledCapacity
   from Fir.Wasm.Emit.ResidentByteArray
 
 open private applyStep isTailCallStep transform applyStepsPlanned
@@ -2475,6 +2478,44 @@ theorem adapted_ba_body {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {g : Wasm
   ResidentPrimitives.adaptedFunction_body_of_exact hAdapt
     (adaptBAInstrs_sound sm f calls hCalls [] f.body prog hEq)
 
+/-- Adapt the emitter's one shared clamped-growth helper into the linked Wasm
+instruction language. The executable helper stays the source of truth; these
+three equations only expose its local-index instantiations to WP proofs. -/
+private def adaptedSelectDoubledCapacity (f : Fir.Wasm.Function) (oomIdx : Nat) : Wasm.Program :=
+  (adaptBAInstrs (f.params.toList ++ f.locals.toList)
+    [(ResidentAllocator.oomTrapName, oomIdx)] []
+    (selectDoubledCapacity newSizeLocal newCapacityLocal)).getD []
+
+private theorem adaptedSelectDoubledCapacity_push (oomIdx : Nat) :
+    adaptedSelectDoubledCapacity pushTrusted oomIdx = [
+      .const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes),
+      .localGet 5, .ltU, .iff 0 0 [.call oomIdx] [],
+      .localGet 5, .localGet 5, .add, .localSet 6,
+      .const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes),
+      .localGet 6, .ltU,
+      .iff 0 0 [.const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes), .localSet 6] []] := by
+  rfl
+
+private theorem adaptedSelectDoubledCapacity_push64 (oomIdx : Nat) :
+    adaptedSelectDoubledCapacity pushUInt64LETrusted oomIdx = [
+      .const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes),
+      .localGet 7, .ltU, .iff 0 0 [.call oomIdx] [],
+      .localGet 7, .localGet 7, .add, .localSet 8,
+      .const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes),
+      .localGet 8, .ltU,
+      .iff 0 0 [.const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes), .localSet 8] []] := by
+  rfl
+
+private theorem adaptedSelectDoubledCapacity_copySlice (oomIdx : Nat) :
+    adaptedSelectDoubledCapacity copySliceTrusted oomIdx = [
+      .const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes),
+      .localGet 16, .ltU, .iff 0 0 [.call oomIdx] [],
+      .localGet 16, .localGet 16, .add, .localSet 17,
+      .const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes),
+      .localGet 17, .ltU,
+      .iff 0 0 [.const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes), .localSet 17] []] := by
+  rfl
+
 /-! ## Section 4: Non-allocating wide reads (`ByteArray.ugetUInt32LE`, `ByteArray.ugetUInt64LE`) -/
 
 /-- `ByteArray.ugetUInt32LE` (trusted): zero memory writes, returns exact little-endian `UInt32`
@@ -3451,8 +3492,7 @@ private theorem pushTrusted_body {sm : Fir.Wasm.Module} {gf : Wasm.Function}
       .const 0, .localSet 8] ++
       selectReusableProg 0 4 5 8 ++ [
       .localGet 8, .iff 0 0 [] [
-        .localGet 5, .localGet 5, .add, .localSet 6,
-        .localGet 6, .localGet 5, .ltU, .iff 0 0 [.call oomIdx] []],
+        adaptedSelectDoubledCapacity pushTrusted oomIdx],
       .localGet 8,
       .iff 0 0
         [.localGet 0, .const (UInt32.ofNat headerBytes), .add, .localGet 3, .add,
@@ -3592,7 +3632,8 @@ theorem push_reuse_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     List.take_zero, List.nil_append]
   exact ⟨trivial, rfl⟩
 
-/-- `ByteArray.push` (trusted, shared/grow path): allocates `(size + 1, 2 * (size + 1))`, copies
+/-- `ByteArray.push` (trusted, shared/grow path): allocates with the emitter's clamped doubled
+capacity, copies
 prefix bytes via `copyBytes`, writes `val` at `newAddr + headerBytes + size`, releases `dest`,
 retypes `newAddr`, and returns `newAddr`. -/
 theorem push_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
@@ -3607,7 +3648,8 @@ theorem push_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hRetCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.retypeObjectName) = some retIdx)
     (hAdapt : FirTalos.function sm pushTrusted = .ok gf)
     (hFound : n.funcs[fIdx]? = some gf)
-    (hGrowU32 : 2 * (size + 1) < UInt32.size) (hCapU32 : cap < UInt32.size)
+    (hRequiredLeMax : size + 1 ≤ ResidentContainerLayout.maxContainerBytes)
+    (hCapU32 : cap < UInt32.size)
     (hInHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
     (hFlags : b.mem.read32 (dest + UInt32.ofNat headerFlagsOffset) = flags)
     (hRc : b.mem.read32 (dest + UInt32.ofNat headerRefCountOffset) = rc)
@@ -3615,7 +3657,8 @@ theorem push_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = UInt32.ofNat cap)
     (hNoReuse : cap < size + 1 ∨ flags ≠ liveFlag ∨ rc ≠ 1)
     (hAllocRun : Wasm.TerminatesWith {} n allocIdx b
-      [.i32 (UInt32.ofNat (2 * (size + 1))), .i32 (UInt32.ofNat (size + 1))]
+      [.i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + 1))),
+       .i32 (UInt32.ofNat (size + 1))]
       (fun st' vs => st' = b1 ∧ vs = [.i32 newAddr]))
     (hCopyRun : Wasm.TerminatesWith {} n copyIdx b1
       [.i32 (UInt32.ofNat size), .i32 (UInt32.ofNat headerBytes + dest),
@@ -3645,6 +3688,8 @@ theorem push_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
   have hU : UInt32.size = 4294967296 := rfl
+  have hGrowU32 :=
+    FirTalos.Binary.ByteArrayTail.doubledRequired_lt_u32 (size + 1) hRequiredLeMax
   have hAdd1 : (1 : UInt32) + UInt32.ofNat size = UInt32.ofNat (size + 1) := by
     apply UInt32.toNat_inj.mp
     rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega),
@@ -3659,6 +3704,13 @@ theorem push_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hNoOv2 : ¬ (UInt32.ofNat (2 * (size + 1)) < UInt32.ofNat (size + 1)) := by
     change ¬ ((UInt32.ofNat (2 * (size + 1))).toNat < (UInt32.ofNat (size + 1)).toNat)
     rw [UInt32.toNat_ofNat_of_lt' hGrowU32, UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+  have hNoReqOom : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+      UInt32.ofNat (size + 1)) := by
+    change ¬ ((UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+      (UInt32.ofNat (size + 1)).toNat)
+    rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+      UInt32.toNat_ofNat_of_lt' (by omega)]
+    omega
   have hB20 : ¬ (dest.toNat + (UInt32.ofNat headerAux1Offset).toNat + 4 > b.mem.pages * 65536) := by
     unfold wasmPageBytes headerBytes headerAux1Offset at *; simp; omega
   have hB24 : ¬ (dest.toNat + (UInt32.ofNat headerAux2Offset).toNat + 4 > b.mem.pages * 65536) := by
@@ -3690,68 +3742,148 @@ theorem push_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     show ¬ (8 < 2) by decide, show 8 < 2 + 10 by decide, ↓reduceIte,
     List.getElem?_cons_zero, List.getElem?_cons_succ, show 8 - 2 = 6 by decide]
   apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_add_cons, hDouble,
-    Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_ltU_cons,
-    List.length_cons, List.length_nil, show ¬ (5 < 2) by decide, show 5 < 2 + 10 by decide,
-    show ¬ (6 < 2) by decide, show 6 < 2 + 10 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
-    show 5 - 2 = 3 by decide, show 6 - 2 = 4 by decide]
-  apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by simp only [hNoOv2, ↓reduceIte]; decide)]
-  rw [Wasm.wp_nil]; dsimp only; rw [Wasm.wp_nil]; dsimp only
-  simp only [List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
-    show ¬ (8 < 2) by decide, show 8 < 2 + 10 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, show 8 - 2 = 6 by decide]
-  apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show ¬ (5 < 2) by decide, show 5 < 2 + 10 by decide,
-    show ¬ (6 < 2) by decide, show 6 < 2 + 10 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, show 5 - 2 = 3 by decide, show 6 - 2 = 4 by decide]
-  refine Wasm.wp_call_tw hAllocRun ?_
-  rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    Wasm.wp_const_cons, Wasm.wp_add_cons, List.length_cons, List.length_nil,
-    show 0 < 2 by decide, show ¬ (2 < 2) by decide, show 2 < 2 + 10 by decide,
-    show ¬ (3 < 2) by decide, show 3 < 2 + 10 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero,
-    Nat.sub_self, show 3 - 2 = 1 by decide]
-  refine Wasm.wp_call_tw hCopyRun ?_
-  rintro st2 _ ⟨hEq2, rfl⟩; subst st2
-  have hPtr : (UInt32.ofNat size + (UInt32.ofNat headerBytes + newAddr)).toNat =
-      newAddr.toNat + headerBytes + size := by
-    have hB : headerBytes = 32 := rfl
-    have h1 : (UInt32.ofNat headerBytes + newAddr).toNat = newAddr.toNat + headerBytes := by
-      rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega),
-        Nat.mod_eq_of_lt (by omega)]; omega
-    rw [UInt32.toNat_add, h1, UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  have hPtrEq : UInt32.ofNat size + (UInt32.ofNat headerBytes + newAddr) =
-      newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size := by
-    rw [UInt32.add_comm (UInt32.ofNat headerBytes) newAddr, UInt32.add_comm]
-  have hBoundWr : ¬ ((newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size).toNat + (0 : UInt32).toNat + 1 >
-      b2.mem.pages * 65536) := by
-    rw [← hPtrEq, hPtr]; unfold wasmPageBytes at hInWr; simp; omega
-  have hValRt : val.toUInt32.toUInt8 = val := by apply UInt8.toNat_inj.mp; simp
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_const_cons, Wasm.wp_add_cons,
-    Wasm.wp_store8_cons, ite_eq_right hBoundWr, UInt32.add_zero, hPtrEq, hValRt,
-    List.length_cons, List.length_nil, show 0 < 2 by decide, show 1 < 2 by decide,
-    show ¬ (2 < 2) by decide, show 2 < 2 + 10 by decide,
-    show ¬ (3 < 2) by decide, show 3 < 2 + 10 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Nat.sub_self, show 3 - 2 = 1 by decide]
-  refine Wasm.wp_call_tw hRelRun ?_
-  rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show ¬ (2 < 2) by decide, show 2 < 2 + 10 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, Nat.sub_self]
-  refine Wasm.wp_call_tw hRetRun ?_
-  rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_ret_cons, FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
-    List.take_succ_cons, List.take_zero, List.nil_append]
-  exact ⟨trivial, rfl⟩
+  rw [adaptedSelectDoubledCapacity_push]
+  wp_run [hNoReqOom]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_right (by simp only [hNoReqOom, ↓reduceIte]; decide)]
+  rw [Wasm.wp_nil]; dsimp only
+  have hClamp : ResidentContainerLayout.maxContainerBytes < 2 * (size + 1) ∨
+      2 * (size + 1) ≤ ResidentContainerLayout.maxContainerBytes := by omega
+  wp_run [hDouble]
+  apply Wasm.wp_iff_cons rfl
+  rcases hClamp with hClamp | hNoClamp
+  · have hClamp32 : UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+        UInt32.ofNat (2 * (size + 1)) := by
+      change (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+        (UInt32.ofNat (2 * (size + 1))).toNat
+      rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+        UInt32.toNat_ofNat_of_lt' hGrowU32]
+      exact hClamp
+    rw [ite_eq_left (by simp only [hClamp32, ↓reduceIte]; decide)]
+    have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + 1) =
+        ResidentContainerLayout.maxContainerBytes :=
+      FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_max (size + 1) hClamp
+    rw [← hGrowthEq]
+    wp_run
+  · have hNoClamp32 : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+        UInt32.ofNat (2 * (size + 1))) := by
+      change ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+        (UInt32.ofNat (2 * (size + 1))).toNat
+      rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+        UInt32.toNat_ofNat_of_lt' hGrowU32]
+      omega
+    rw [ite_eq_right (by simp only [hNoClamp32, ↓reduceIte]; decide)]
+    have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + 1) =
+        2 * (size + 1) :=
+      FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_double (size + 1) hNoClamp
+    rw [← hGrowthEq]
+    wp_run
+  all_goals
+    simp only [List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
+      show ¬ (8 < 2) by decide, show 8 < 2 + 10 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, show 8 - 2 = 6 by decide]
+    apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+      show ¬ (5 < 2) by decide, show 5 < 2 + 10 by decide,
+      show ¬ (6 < 2) by decide, show 6 < 2 + 10 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, show 5 - 2 = 3 by decide, show 6 - 2 = 4 by decide]
+    refine Wasm.wp_call_tw hAllocRun ?_
+    rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
+      Wasm.wp_const_cons, Wasm.wp_add_cons, List.length_cons, List.length_nil,
+      show 0 < 2 by decide, show ¬ (2 < 2) by decide, show 2 < 2 + 10 by decide,
+      show ¬ (3 < 2) by decide, show 3 < 2 + 10 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero,
+      Nat.sub_self, show 3 - 2 = 1 by decide]
+    refine Wasm.wp_call_tw hCopyRun ?_
+    rintro st2 _ ⟨hEq2, rfl⟩; subst st2
+    have hPtr : (UInt32.ofNat size + (UInt32.ofNat headerBytes + newAddr)).toNat =
+        newAddr.toNat + headerBytes + size := by
+      have hB : headerBytes = 32 := rfl
+      have h1 : (UInt32.ofNat headerBytes + newAddr).toNat = newAddr.toNat + headerBytes := by
+        rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega),
+          Nat.mod_eq_of_lt (by omega)]; omega
+      rw [UInt32.toNat_add, h1, UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    have hPtrEq : UInt32.ofNat size + (UInt32.ofNat headerBytes + newAddr) =
+        newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size := by
+      rw [UInt32.add_comm (UInt32.ofNat headerBytes) newAddr, UInt32.add_comm]
+    have hBoundWr : ¬ ((newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size).toNat + (0 : UInt32).toNat + 1 >
+        b2.mem.pages * 65536) := by
+      rw [← hPtrEq, hPtr]; unfold wasmPageBytes at hInWr; simp; omega
+    have hValRt : val.toUInt32.toUInt8 = val := by apply UInt8.toNat_inj.mp; simp
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_const_cons, Wasm.wp_add_cons,
+      Wasm.wp_store8_cons, ite_eq_right hBoundWr, UInt32.add_zero, hPtrEq, hValRt,
+      List.length_cons, List.length_nil, show 0 < 2 by decide, show 1 < 2 by decide,
+      show ¬ (2 < 2) by decide, show 2 < 2 + 10 by decide,
+      show ¬ (3 < 2) by decide, show 3 < 2 + 10 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Nat.sub_self, show 3 - 2 = 1 by decide]
+    refine Wasm.wp_call_tw hRelRun ?_
+    rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+      show ¬ (2 < 2) by decide, show 2 < 2 + 10 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, Nat.sub_self]
+    refine Wasm.wp_call_tw hRetRun ?_
+    rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_ret_cons, FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
+      List.take_succ_cons, List.take_zero, List.nil_append]
+    exact ⟨trivial, rfl⟩
 
-/-- `ByteArray.push` (trusted) marked OOM trap when `size + 1` overflows `uint32` (`size = 0xFFFFFFFF`):
-routes through `ResidentAllocator.oomTrapName`, setting `oomFrontierMark`. -/
-theorem push_oom_size_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+  /-- `ByteArray.push` (trusted) marked OOM trap when `size + 1` overflows `uint32` (`size = 0xFFFFFFFF`):
+  routes through `ResidentAllocator.oomTrapName`, setting `oomFrontierMark`. -/
+  theorem push_oom_size_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+      {g fIdx oomIdx allocIdx copyIdx relIdx retIdx : Nat} {gf gOom : Wasm.Function}
+      {b : Wasm.Store Unit} {dest cap : UInt32} {val : UInt8}
+      (hClosed : n.imports = [])
+      (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
+      (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
+      (hCopyCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.copyBytesName) = some copyIdx)
+      (hRelCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.releaseConsumedName) = some relIdx)
+      (hRetCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.retypeObjectName) = some retIdx)
+      (hAdapt : FirTalos.function sm pushTrusted = .ok gf)
+      (hFound : n.funcs[fIdx]? = some gf)
+      (hOomAdapt : FirTalos.function sm (ResidentAllocator.oomTrapFunction g) = .ok gOom)
+      (hOomFound : n.funcs[oomIdx]? = some gOom)
+      (hGlobal : ∃ v, b.globals.globals[g]? = some v)
+      (hInHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
+      (hSz : b.mem.read32 (dest + UInt32.ofNat headerAux1Offset) = 0xffffffff)
+      (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = cap) :
+      ∃ N, ∀ fuel ≥ N, Wasm.run fuel n fIdx b [.i32 val.toUInt32, .i32 dest] {} =
+        .Trap (FirTalos.Concrete.ResidentAllocator.setFrontierStore b g ResidentAllocator.oomFrontierMark) "unreachable" := by
+    have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
+    have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, pushTrusted, pushFunctionFor]
+    have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32] := by
+      simp [hSig.2.1, pushTrusted, pushFunctionFor, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
+    refine run_trap_of_wp_closed hClosed hFound ?_
+    rw [pushTrusted_body hOomCall hAllocCall hCopyCall hRelCall hRetCall hAdapt]
+    have hInitEq : gf.toLocals (([Wasm.Value.i32 val.toUInt32, Wasm.Value.i32 dest]).take gf.numParams).reverse =
+        { params := [.i32 dest, .i32 val.toUInt32],
+          locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
+          values := [] } := by
+      simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
+    rw [hInitEq]
+    have hB20 : ¬ (dest.toNat + (UInt32.ofNat headerAux1Offset).toNat + 4 > b.mem.pages * 65536) := by
+      unfold wasmPageBytes headerBytes headerAux1Offset at *; simp; omega
+    have hB24 : ¬ (dest.toNat + (UInt32.ofNat headerAux2Offset).toNat + 4 > b.mem.pages * 65536) := by
+      unfold wasmPageBytes headerBytes headerAux2Offset at *; simp; omega
+    simp only [List.append_assoc, List.cons_append, Wasm.wp_const_cons, Wasm.wp_localSet_cons,
+      Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_load32_cons,
+      ite_eq_right hB20, ite_eq_right hB24, hSz, hCap, Wasm.wp_add_cons, Wasm.wp_ltU_cons,
+      List.length_cons, List.length_nil, show 0 < 2 by decide,
+      show ¬ (3 < 2) by decide, show 3 < 2 + 10 by decide,
+      show ¬ (4 < 2) by decide, show 4 < 2 + 10 by decide,
+      show ¬ (5 < 2) by decide, show 5 < 2 + 10 by decide,
+      show ¬ (7 < 2) by decide, show 7 < 2 + 10 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
+      show 3 - 2 = 1 by decide, show 4 - 2 = 2 by decide, show 5 - 2 = 3 by decide,
+      show 7 - 2 = 5 by decide]
+    apply Wasm.wp_iff_cons rfl; rw [ite_eq_left (by decide)]
+    exact wp_call_trap (oomTrap_traps hClosed hOomAdapt hOomFound hGlobal) rfl
+
+/-- `ByteArray.push` takes the marked OOM path for a U32-representable required
+size above the shared cap. The allocator cap bound rules out reuse. -/
+theorem push_oom_required_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {g fIdx oomIdx allocIdx copyIdx relIdx retIdx : Nat} {gf gOom : Wasm.Function}
-    {b : Wasm.Store Unit} {dest cap : UInt32} {val : UInt8}
+    {b : Wasm.Store Unit} {dest cap flags rc : UInt32} {size : Nat} {val : UInt8}
     (hClosed : n.imports = [])
     (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
     (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
@@ -3764,8 +3896,13 @@ theorem push_oom_size_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hOomFound : n.funcs[oomIdx]? = some gOom)
     (hGlobal : ∃ v, b.globals.globals[g]? = some v)
     (hInHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
-    (hSz : b.mem.read32 (dest + UInt32.ofNat headerAux1Offset) = 0xffffffff)
-    (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = cap) :
+    (hRequiredU32 : size + 1 < UInt32.size)
+    (hRequiredOver : ResidentContainerLayout.maxContainerBytes < size + 1)
+    (hCapLeMax : cap ≤ ResidentContainerLayout.maxContainerBytes)
+    (hFlags : b.mem.read32 (dest + UInt32.ofNat headerFlagsOffset) = flags)
+    (hRc : b.mem.read32 (dest + UInt32.ofNat headerRefCountOffset) = rc)
+    (hSz : b.mem.read32 (dest + UInt32.ofNat headerAux1Offset) = UInt32.ofNat size)
+    (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = UInt32.ofNat cap) :
     ∃ N, ∀ fuel ≥ N, Wasm.run fuel n fIdx b [.i32 val.toUInt32, .i32 dest] {} =
       .Trap (FirTalos.Concrete.ResidentAllocator.setFrontierStore b g ResidentAllocator.oomFrontierMark) "unreachable" := by
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
@@ -3780,13 +3917,33 @@ theorem push_oom_size_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
+  have hAdd1 : (1 : UInt32) + UInt32.ofNat size = UInt32.ofNat (size + 1) := by
+    apply UInt32.toNat_inj.mp
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' hRequiredU32,
+      show (1 : UInt32).toNat = 1 by decide, Nat.mod_eq_of_lt (by omega)]; omega
+  have hNoOverflow : ¬ (UInt32.ofNat (size + 1) < UInt32.ofNat size) := by
+    change ¬ (UInt32.ofNat (size + 1)).toNat < (UInt32.ofNat size).toNat
+    rw [UInt32.toNat_ofNat_of_lt' hRequiredU32, UInt32.toNat_ofNat_of_lt' (by omega)]
+    omega
+  have hReqOver32 : UInt32.ofNat ResidentContainerLayout.maxContainerBytes < UInt32.ofNat (size + 1) := by
+    change (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+      (UInt32.ofNat (size + 1)).toNat
+    rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+      UInt32.toNat_ofNat_of_lt' hRequiredU32]
+    exact hRequiredOver
+  have hCapU32 : cap < UInt32.size := by
+    have hMax : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+      unfold ResidentContainerLayout.maxContainerBytes; decide
+    omega
+  have hNoReuse : cap < size + 1 ∨ flags ≠ liveFlag ∨ rc ≠ 1 :=
+    Or.inl (by omega)
   have hB20 : ¬ (dest.toNat + (UInt32.ofNat headerAux1Offset).toNat + 4 > b.mem.pages * 65536) := by
     unfold wasmPageBytes headerBytes headerAux1Offset at *; simp; omega
   have hB24 : ¬ (dest.toNat + (UInt32.ofNat headerAux2Offset).toNat + 4 > b.mem.pages * 65536) := by
     unfold wasmPageBytes headerBytes headerAux2Offset at *; simp; omega
   simp only [List.append_assoc, List.cons_append, Wasm.wp_const_cons, Wasm.wp_localSet_cons,
     Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_load32_cons,
-    ite_eq_right hB20, ite_eq_right hB24, hSz, hCap, Wasm.wp_add_cons, Wasm.wp_ltU_cons,
+    ite_eq_right hB20, ite_eq_right hB24, hSz, hCap, Wasm.wp_add_cons, hAdd1, Wasm.wp_ltU_cons,
     List.length_cons, List.length_nil, show 0 < 2 by decide,
     show ¬ (3 < 2) by decide, show 3 < 2 + 10 by decide,
     show ¬ (4 < 2) by decide, show 4 < 2 + 10 by decide,
@@ -3795,7 +3952,31 @@ theorem push_oom_size_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
     show 3 - 2 = 1 by decide, show 4 - 2 = 2 by decide, show 5 - 2 = 3 by decide,
     show 7 - 2 = 5 by decide]
-  apply Wasm.wp_iff_cons rfl; rw [ite_eq_left (by decide)]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_right (by simp only [hNoOverflow, ↓reduceIte]; decide)]
+  rw [Wasm.wp_nil]; dsimp only
+  simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons,
+    Wasm.Locals.get, Wasm.wp_const_cons, Wasm.wp_eq_cons, List.length_cons, List.length_nil,
+    show ¬ (7 < 2) by decide, show 7 < 2 + 10 by decide, ↓reduceIte,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, show 7 - 2 = 5 by decide]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_right (by decide)]
+  rw [Wasm.wp_nil]; dsimp only
+  simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_const_cons,
+    Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
+    show ¬ (8 < 2) by decide, show 8 < 2 + 10 by decide, ↓reduceIte,
+    List.set_cons_zero, List.set_cons_succ, show 8 - 2 = 6 by decide]
+  refine wp_selectReusable_false (by rfl) (by rfl) (by rfl) hInHdr hFlags hRc
+    (by rw [UInt32.toNat_ofNat_of_lt' hCapU32, UInt32.toNat_ofNat_of_lt' hRequiredU32]; exact hNoReuse) ?_
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+    show ¬ (8 < 2) by decide, show 8 < 2 + 10 by decide, ↓reduceIte,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, show 8 - 2 = 6 by decide]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_right (by decide)]
+  rw [adaptedSelectDoubledCapacity_push]
+  wp_run [hReqOver32]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_left (by simp only [hReqOver32, ↓reduceIte]; decide)]
   exact wp_call_trap (oomTrap_traps hClosed hOomAdapt hOomFound hGlobal) rfl
 
 /-! ### 5d: `ByteArray.pushUInt64LE` (zero, tight-reuse, 8-byte fast-slack reuse, and grow/copy) -/
@@ -3819,8 +4000,7 @@ private theorem pushUInt64LETrusted_body {sm : Fir.Wasm.Module} {gf : Wasm.Funct
       .const 0, .localSet 10] ++
       selectReusableProg 0 6 7 10 ++ [
       .localGet 10, .iff 0 0 [] [
-        .localGet 7, .localGet 7, .add, .localSet 8,
-        .localGet 8, .localGet 7, .ltU, .iff 0 0 [.call oomIdx] []],
+        adaptedSelectDoubledCapacity pushUInt64LETrusted oomIdx],
       .localGet 10,
       .iff 0 0
         ([.localGet 6, .localGet 5, .sub, .const 8, .ltU,
@@ -4293,7 +4473,8 @@ theorem pushUInt64LE_reuse_tight_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     List.take_zero]
   exact ⟨trivial, rfl⟩
 
-/-- `ByteArray.pushUInt64LE` (trusted, shared/grow path): allocates `(size + cnt, 2 * (size + cnt))`,
+/-- `ByteArray.pushUInt64LE` (trusted, shared/grow path): allocates with the emitter's clamped
+doubled capacity,
 copies prefix via `copyBytes`, writes low `cnt` LE bytes of `val` via `appendWideBytes`, releases
 `dest`, retypes `newAddr`, and returns `newAddr`. -/
 theorem pushUInt64LE_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
@@ -4309,7 +4490,8 @@ theorem pushUInt64LE_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hAdapt : FirTalos.function sm pushUInt64LETrusted = .ok gf)
     (hFound : n.funcs[fIdx]? = some gf)
     (hCntPos : 0 < cnt) (hCntLe : cnt ≤ 8)
-    (hGrowU32 : 2 * (size + cnt) < UInt32.size) (hCapU32 : cap < UInt32.size)
+    (hRequiredLeMax : size + cnt ≤ ResidentContainerLayout.maxContainerBytes)
+    (hCapU32 : cap < UInt32.size)
     (hInHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
     (hFlags : b.mem.read32 (dest + UInt32.ofNat headerFlagsOffset) = flags)
     (hRc : b.mem.read32 (dest + UInt32.ofNat headerRefCountOffset) = rc)
@@ -4317,7 +4499,8 @@ theorem pushUInt64LE_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = UInt32.ofNat cap)
     (hNoReuse : cap < size + cnt ∨ flags ≠ liveFlag ∨ rc ≠ 1)
     (hAllocRun : Wasm.TerminatesWith {} n allocIdx b
-      [.i32 (UInt32.ofNat (2 * (size + cnt))), .i32 (UInt32.ofNat (size + cnt))]
+      [.i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + cnt))),
+       .i32 (UInt32.ofNat (size + cnt))]
       (fun st' vs => st' = b1 ∧ vs = [.i32 newAddr]))
     (hCopyRun : Wasm.TerminatesWith {} n copyIdx b1
       [.i32 (UInt32.ofNat size), .i32 (UInt32.ofNat headerBytes + dest),
@@ -4347,6 +4530,8 @@ theorem pushUInt64LE_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
   have hU : UInt32.size = 4294967296 := rfl
+  have hGrowU32 :=
+    FirTalos.Binary.ByteArrayTail.doubledRequired_lt_u32 (size + cnt) hRequiredLeMax
   have hWrap : UInt32.ofNat ((UInt64.ofNat (UInt32.ofNat cnt).toNat).toNat % 2 ^ 32) = UInt32.ofNat cnt := by
     have hCntU32 : (UInt32.ofNat cnt).toNat = cnt := UInt32.toNat_ofNat_of_lt' (by omega)
     apply UInt32.toNat_inj.mp
@@ -4366,6 +4551,13 @@ theorem pushUInt64LE_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hNoOv2 : ¬ (UInt32.ofNat (2 * (size + cnt)) < UInt32.ofNat (size + cnt)) := by
     change ¬ ((UInt32.ofNat (2 * (size + cnt))).toNat < (UInt32.ofNat (size + cnt)).toNat)
     rw [UInt32.toNat_ofNat_of_lt' hGrowU32, UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+  have hNoReqOom : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+      UInt32.ofNat (size + cnt)) := by
+    change ¬ ((UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+      (UInt32.ofNat (size + cnt)).toNat)
+    rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+      UInt32.toNat_ofNat_of_lt' (by omega)]
+    omega
   have hCntNe0 : UInt32.ofNat cnt ≠ 0 := by
     intro h0; have := congrArg UInt32.toNat h0
     rw [UInt32.toNat_ofNat_of_lt' (by omega), show (0 : UInt32).toNat = 0 from rfl] at this; omega
@@ -4402,46 +4594,192 @@ theorem pushUInt64LE_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     show ¬ (10 < 4) by decide, show 10 < 4 + 12 by decide, ↓reduceIte,
     List.getElem?_cons_zero, List.getElem?_cons_succ, show 10 - 4 = 6 by decide]
   apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_add_cons, hDouble,
-    Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_ltU_cons,
-    List.length_cons, List.length_nil, show ¬ (7 < 4) by decide, show 7 < 4 + 12 by decide,
-    show ¬ (8 < 4) by decide, show 8 < 4 + 12 by decide, ↓reduceIte,
+  rw [adaptedSelectDoubledCapacity_push64]
+  wp_run [hNoReqOom]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_right (by simp only [hNoReqOom, ↓reduceIte]; decide)]
+  rw [Wasm.wp_nil]; dsimp only
+  have hClamp : ResidentContainerLayout.maxContainerBytes < 2 * (size + cnt) ∨
+      2 * (size + cnt) ≤ ResidentContainerLayout.maxContainerBytes := by omega
+  wp_run [hDouble]
+  apply Wasm.wp_iff_cons rfl
+  rcases hClamp with hClamp | hNoClamp
+  · have hClamp32 : UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+        UInt32.ofNat (2 * (size + cnt)) := by
+      change (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+        (UInt32.ofNat (2 * (size + cnt))).toNat
+      rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+        UInt32.toNat_ofNat_of_lt' hGrowU32]
+      exact hClamp
+    rw [ite_eq_left (by simp only [hClamp32, ↓reduceIte]; decide)]
+    have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + cnt) =
+        ResidentContainerLayout.maxContainerBytes :=
+      FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_max (size + cnt) hClamp
+    rw [← hGrowthEq]
+    wp_run
+  · have hNoClamp32 : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+        UInt32.ofNat (2 * (size + cnt))) := by
+      change ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+        (UInt32.ofNat (2 * (size + cnt))).toNat
+      rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+        UInt32.toNat_ofNat_of_lt' hGrowU32]
+      omega
+    rw [ite_eq_right (by simp only [hNoClamp32, ↓reduceIte]; decide)]
+    have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + cnt) =
+        2 * (size + cnt) :=
+      FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_double (size + cnt) hNoClamp
+    rw [← hGrowthEq]
+    wp_run
+  all_goals
+    simp only [List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
+      show ¬ (10 < 4) by decide, show 10 < 4 + 12 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, show 10 - 4 = 6 by decide]
+    apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+      show ¬ (7 < 4) by decide, show 7 < 4 + 12 by decide,
+      show ¬ (8 < 4) by decide, show 8 < 4 + 12 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, show 7 - 4 = 3 by decide, show 8 - 4 = 4 by decide]
+    refine Wasm.wp_call_tw hAllocRun ?_
+    rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
+      Wasm.wp_const_cons, Wasm.wp_add_cons, List.length_cons, List.length_nil,
+      show 0 < 4 by decide, show ¬ (4 < 4) by decide, show 4 < 4 + 12 by decide,
+      show ¬ (5 < 4) by decide, show 5 < 4 + 12 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero,
+      Nat.sub_self, show 5 - 4 = 1 by decide]
+    refine Wasm.wp_call_tw hCopyRun ?_
+    rintro st2 _ ⟨hEq2, rfl⟩; subst st2
+    refine wp_appendWideBytes_push64 (Or.inr ⟨rfl, rfl⟩) rfl hCntPos hCntLe (by omega) hInWr hU32Wr ?_
+    intro cur' val'
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+      show 0 < 4 by decide, ↓reduceIte, List.getElem?_cons_zero]
+    refine Wasm.wp_call_tw hRelRun ?_
+    rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+      show ¬ (4 < 4) by decide, show 4 < 4 + 12 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, Nat.sub_self]
+    refine Wasm.wp_call_tw hRetRun ?_
+    rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_ret_cons, FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
+      List.take_succ_cons, List.take_zero, List.nil_append]
+    exact ⟨trivial, rfl⟩
+
+/-- `ByteArray.pushUInt64LE` takes the marked OOM path for a U32-representable
+required size above the shared cap. The allocator cap bound rules out reuse. -/
+theorem pushUInt64LE_oom_required_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {g fIdx oomIdx allocIdx copyIdx relIdx retIdx : Nat} {gf gOom : Wasm.Function}
+    {b : Wasm.Store Unit} {dest cap flags rc proof : UInt32} {size cnt : Nat} {val : UInt64}
+    (hClosed : n.imports = [])
+    (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
+    (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
+    (hCopyCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.copyBytesName) = some copyIdx)
+    (hRelCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.releaseConsumedName) = some relIdx)
+    (hRetCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.retypeObjectName) = some retIdx)
+    (hAdapt : FirTalos.function sm pushUInt64LETrusted = .ok gf)
+    (hFound : n.funcs[fIdx]? = some gf)
+    (hOomAdapt : FirTalos.function sm (ResidentAllocator.oomTrapFunction g) = .ok gOom)
+    (hOomFound : n.funcs[oomIdx]? = some gOom)
+    (hGlobal : ∃ v, b.globals.globals[g]? = some v)
+    (hCntPos : 0 < cnt)
+    (hRequiredU32 : size + cnt < UInt32.size)
+    (hRequiredOver : ResidentContainerLayout.maxContainerBytes < size + cnt)
+    (hCapLeMax : cap ≤ ResidentContainerLayout.maxContainerBytes)
+    (hInHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
+    (hFlags : b.mem.read32 (dest + UInt32.ofNat headerFlagsOffset) = flags)
+    (hRc : b.mem.read32 (dest + UInt32.ofNat headerRefCountOffset) = rc)
+    (hSz : b.mem.read32 (dest + UInt32.ofNat headerAux1Offset) = UInt32.ofNat size)
+    (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = UInt32.ofNat cap) :
+    ∃ N, ∀ fuel ≥ N, Wasm.run fuel n fIdx b
+      [.i32 proof, .i32 (UInt32.ofNat cnt), .i64 val, .i32 dest] {} =
+      .Trap (FirTalos.Concrete.ResidentAllocator.setFrontierStore b g ResidentAllocator.oomFrontierMark) "unreachable" := by
+  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
+  have hNP : gf.numParams = 4 := by
+    simp [Wasm.Function.numParams, hSig.1, pushUInt64LETrusted, pushUInt64LEFunctionFor]
+  have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i64, .i32, .i32, .i32] := by
+    simp [hSig.2.1, pushUInt64LETrusted, pushUInt64LEFunctionFor,
+      FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
+  refine run_trap_of_wp_closed hClosed hFound ?_
+  rw [pushUInt64LETrusted_body hOomCall hAllocCall hCopyCall hRelCall hRetCall hAdapt]
+  have hInitEq : gf.toLocals (([Wasm.Value.i32 proof, Wasm.Value.i32 (UInt32.ofNat cnt),
+      Wasm.Value.i64 val, Wasm.Value.i32 dest]).take gf.numParams).reverse =
+      { params := [.i32 dest, .i64 val, .i32 (UInt32.ofNat cnt), .i32 proof],
+        locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0,
+          .i64 0, .i32 0, .i32 0, .i32 0], values := [] } := by
+    simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
+  rw [hInitEq]
+  have hWrap : UInt32.ofNat ((UInt64.ofNat (UInt32.ofNat cnt).toNat).toNat % 2 ^ 32) = UInt32.ofNat cnt := by
+    have hCntU32 : (UInt32.ofNat cnt).toNat = cnt := UInt32.toNat_ofNat_of_lt' (by omega)
+    apply UInt32.toNat_inj.mp
+    rw [hCntU32, UInt64.toNat_ofNat_of_lt' (by unfold UInt64.size; omega),
+      Nat.mod_eq_of_lt (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]
+  have hAddCnt : UInt32.ofNat cnt + UInt32.ofNat size = UInt32.ofNat (size + cnt) := by
+    apply UInt32.toNat_inj.mp
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega),
+      UInt32.toNat_ofNat_of_lt' hRequiredU32, Nat.mod_eq_of_lt (by omega)]; omega
+  have hNoOverflow : ¬ (UInt32.ofNat (size + cnt) < UInt32.ofNat size) := by
+    change ¬ (UInt32.ofNat (size + cnt)).toNat < (UInt32.ofNat size).toNat
+    rw [UInt32.toNat_ofNat_of_lt' hRequiredU32, UInt32.toNat_ofNat_of_lt' (by omega)]
+    omega
+  have hCntNe0 : UInt32.ofNat cnt ≠ 0 := by
+    intro h0
+    have hz := congrArg UInt32.toNat h0
+    rw [UInt32.toNat_ofNat_of_lt' (by omega), show (0 : UInt32).toNat = 0 from rfl] at hz
+    omega
+  have hReqOver32 : UInt32.ofNat ResidentContainerLayout.maxContainerBytes < UInt32.ofNat (size + cnt) := by
+    change (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+      (UInt32.ofNat (size + cnt)).toNat
+    rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+      UInt32.toNat_ofNat_of_lt' hRequiredU32]
+    exact hRequiredOver
+  have hCapU32 : cap < UInt32.size := by
+    have hMax : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+      unfold ResidentContainerLayout.maxContainerBytes; decide
+    omega
+  have hNoReuse : cap < size + cnt ∨ flags ≠ liveFlag ∨ rc ≠ 1 :=
+    Or.inl (by omega)
+  have hB20 : ¬ (dest.toNat + (UInt32.ofNat headerAux1Offset).toNat + 4 > b.mem.pages * 65536) := by
+    unfold wasmPageBytes headerBytes headerAux1Offset at *; simp; omega
+  have hB24 : ¬ (dest.toNat + (UInt32.ofNat headerAux2Offset).toNat + 4 > b.mem.pages * 65536) := by
+    unfold wasmPageBytes headerBytes headerAux2Offset at *; simp; omega
+  simp only [List.append_assoc, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    Wasm.wp_extendUI32_cons, Wasm.wp_wrapI64_cons, hWrap, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+    Wasm.wp_load32_cons, ite_eq_right hB20, ite_eq_right hB24, hSz, hCap, Wasm.wp_add_cons,
+    hAddCnt, Wasm.wp_ltU_cons, List.length_cons, List.length_nil,
+    show 0 < 4 by decide, show 1 < 4 by decide, show 2 < 4 by decide,
+    show ¬ (5 < 4) by decide, show 5 < 4 + 12 by decide,
+    show ¬ (6 < 4) by decide, show 6 < 4 + 12 by decide,
+    show ¬ (7 < 4) by decide, show 7 < 4 + 12 by decide,
+    show ¬ (9 < 4) by decide, show 9 < 4 + 12 by decide,
+    show ¬ (12 < 4) by decide, show 12 < 4 + 12 by decide, ↓reduceIte,
     List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
-    show 7 - 4 = 3 by decide, show 8 - 4 = 4 by decide]
-  apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by simp only [hNoOv2, ↓reduceIte]; decide)]
-  rw [Wasm.wp_nil]; dsimp only; rw [Wasm.wp_nil]; dsimp only
-  simp only [List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
+    show 5 - 4 = 1 by decide, show 6 - 4 = 2 by decide, show 7 - 4 = 3 by decide,
+    show 9 - 4 = 5 by decide, show 12 - 4 = 8 by decide]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_right (by simp only [hNoOverflow, ↓reduceIte]; decide)]
+  rw [Wasm.wp_nil]; dsimp only
+  simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons,
+    Wasm.Locals.get, Wasm.wp_const_cons, Wasm.wp_eq_cons, List.length_cons, List.length_nil,
+    show ¬ (9 < 4) by decide, show 9 < 4 + 12 by decide, ↓reduceIte,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, show 9 - 4 = 5 by decide]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_right (by simp only [hCntNe0, ↓reduceIte]; decide)]
+  rw [Wasm.wp_nil]; dsimp only
+  simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_const_cons,
+    Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
+    show ¬ (10 < 4) by decide, show 10 < 4 + 12 by decide, ↓reduceIte,
+    List.set_cons_zero, List.set_cons_succ, show 10 - 4 = 6 by decide]
+  refine wp_selectReusable_false (by rfl) (by rfl) (by rfl) hInHdr hFlags hRc
+    (by rw [UInt32.toNat_ofNat_of_lt' hCapU32, UInt32.toNat_ofNat_of_lt' hRequiredU32]; exact hNoReuse) ?_
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
     show ¬ (10 < 4) by decide, show 10 < 4 + 12 by decide, ↓reduceIte,
     List.getElem?_cons_zero, List.getElem?_cons_succ, show 10 - 4 = 6 by decide]
-  apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show ¬ (7 < 4) by decide, show 7 < 4 + 12 by decide,
-    show ¬ (8 < 4) by decide, show 8 < 4 + 12 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, show 7 - 4 = 3 by decide, show 8 - 4 = 4 by decide]
-  refine Wasm.wp_call_tw hAllocRun ?_
-  rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    Wasm.wp_const_cons, Wasm.wp_add_cons, List.length_cons, List.length_nil,
-    show 0 < 4 by decide, show ¬ (4 < 4) by decide, show 4 < 4 + 12 by decide,
-    show ¬ (5 < 4) by decide, show 5 < 4 + 12 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero,
-    Nat.sub_self, show 5 - 4 = 1 by decide]
-  refine Wasm.wp_call_tw hCopyRun ?_
-  rintro st2 _ ⟨hEq2, rfl⟩; subst st2
-  refine wp_appendWideBytes_push64 (Or.inr ⟨rfl, rfl⟩) rfl hCntPos hCntLe (by omega) hInWr hU32Wr ?_
-  intro cur' val'
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 4 by decide, ↓reduceIte, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw hRelRun ?_
-  rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show ¬ (4 < 4) by decide, show 4 < 4 + 12 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, Nat.sub_self]
-  refine Wasm.wp_call_tw hRetRun ?_
-  rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_ret_cons, FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
-    List.take_succ_cons, List.take_zero, List.nil_append]
-  exact ⟨trivial, rfl⟩
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_right (by decide)]
+  rw [adaptedSelectDoubledCapacity_push64]
+  wp_run [hReqOver32]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_left (by simp only [hReqOver32, ↓reduceIte]; decide)]
+  exact wp_call_trap (oomTrap_traps hClosed hOomAdapt hOomFound hGlobal) rfl
 
 /-! ### 5e: `ByteArray.copySlice` (wide-Nat decode, owned-Nat release, overlap `memmove`, reuse/copy/OOM) -/
 
@@ -4477,9 +4815,11 @@ private theorem copySliceTrusted_body {sm : Fir.Wasm.Module} {gf : Wasm.Function
       .const 0, .localSet 18] ++
       selectReusableProg 2 9 16 18 ++ [
       .localGet 18, .iff 0 0 [] [
+        .const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes),
+        .localGet 16, .ltU, .iff 0 0 [.call oomIdx] [],
         .localGet 5, .const 0, .eq,
-        .iff 0 0 [.localGet 16, .localGet 16, .add, .localSet 17] [.localGet 16, .localSet 17],
-        .localGet 17, .localGet 16, .ltU, .iff 0 0 [.call oomIdx] []],
+        .iff 0 0 (adaptedSelectDoubledCapacity copySliceTrusted oomIdx)
+          [.localGet 16, .localSet 17]],
       .localGet 18,
       .iff 0 0
         [.localGet 2, .const 0, .add, .localGet 16, .store32 (UInt32.ofNat headerAux1Offset),
@@ -4956,7 +5296,8 @@ theorem copySlice_reuse_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     List.take_zero, List.nil_append]
   exact ⟨trivial, rfl⟩
 
-/-- `ByteArray.copySlice` (trusted, shared/grow copy — handles BOTH `exact = 0` (`newCap = 2 * newSize`)
+/-- `ByteArray.copySlice` (trusted, shared/grow copy — handles BOTH `exact = 0` (clamped doubled
+capacity)
 and `exact ≠ 0` (`newCap = newSize`), plus arbitrary canonical `Nat`s including `≥ 2^64`):
 allocates `(newSize, newCap)`, copies `dest` bytes, copies `src` slice, releases `dest`,
 retypes `newAddr`, and returns `newAddr`. -/
@@ -4976,9 +5317,9 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hFound : n.funcs[fIdx]? = some gf)
     (hSrcLtMax : srcSize < 0xffffffff) (hDestLtMax : destSize < 0xffffffff)
     (hCapU32 : cap < UInt32.size)
+    (hRequiredLeMax : max destSize (min destSize destOff + min (srcSize - srcOff) reqLen) ≤
+      ResidentContainerLayout.maxContainerBytes)
     (hInBounds : srcOff ≤ srcSize)
-    (hNewCapU32 : (if exactW = 0 then 2 * max destSize (min destSize destOff + min (srcSize - srcOff) reqLen)
-      else max destSize (min destSize destOff + min (srcSize - srcOff) reqLen)) < UInt32.size)
     (hInSrcHdr : src.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
     (hInDestHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
     (hInDestHdrDec : dest.toNat + headerBytes ≤ bDec3.mem.pages * wasmPageBytes)
@@ -5003,7 +5344,8 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       flags ≠ liveFlag ∨ rc ≠ 1)
     (hAllocRun : Wasm.TerminatesWith {} n allocIdx bDec3
       [.i32 (UInt32.ofNat (if exactW = 0
-         then 2 * max destSize (min destSize destOff + min (srcSize - srcOff) reqLen)
+         then ResidentByteArray.sharedGrowthCapacity
+           (max destSize (min destSize destOff + min (srcSize - srcOff) reqLen))
          else max destSize (min destSize destOff + min (srcSize - srcOff) reqLen))),
        .i32 (UInt32.ofNat (max destSize (min destSize destOff + min (srcSize - srcOff) reqLen)))]
       (fun st' vs => st' = b1 ∧ vs = [.i32 newAddr]))
@@ -5045,11 +5387,23 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   set dOff := min destSize destOff
   set endPos := dOff + copyLen
   set newSize := max destSize endPos
-  set newCap := if exactW = 0 then 2 * newSize else newSize
-  have hNewSizeU32 : newSize < UInt32.size := by
+  set newCap := if exactW = 0 then ResidentByteArray.sharedGrowthCapacity newSize else newSize
+  have hNewSizeLeMax : newSize ≤ ResidentContainerLayout.maxContainerBytes := by
+    change max destSize (min destSize destOff + min (srcSize - srcOff) reqLen) ≤
+      ResidentContainerLayout.maxContainerBytes at hRequiredLeMax
+    exact hRequiredLeMax
+  have hNewCapU32 : (if exactW = 0 then 2 * newSize else newSize) < UInt32.size := by
+    have hDouble := FirTalos.Binary.ByteArrayTail.doubledRequired_lt_u32 newSize hNewSizeLeMax
+    have hMaxU32 : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+      unfold ResidentContainerLayout.maxContainerBytes; decide
     by_cases hEx : exactW = 0
-    · simp only [newCap, hEx, ↓reduceIte] at hNewCapU32; omega
-    · simp only [newCap, hEx, ↓reduceIte] at hNewCapU32; omega
+    · simpa [hEx] using hDouble
+    · have hSize : newSize < UInt32.size := by omega
+      simpa [hEx] using hSize
+  have hNewSizeU32 : newSize < UInt32.size := by
+    have hMax : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+      unfold ResidentContainerLayout.maxContainerBytes; decide
+    omega
   have hNotOob : ¬ (UInt32.ofNat srcSize < UInt32.ofNat srcOff) := by
     change ¬ ((UInt32.ofNat srcSize).toNat < (UInt32.ofNat srcOff).toNat)
     rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]; omega
@@ -5263,8 +5617,11 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
             .i32 (UInt32.ofNat newCap), .i32 0, .i32 0, .i32 0, .i32 0],
           values := [] } {} →
       Wasm.wp n
-        ([.localGet 5, .const 0, .eq,
-          .iff 0 0 [.localGet 16, .localGet 16, .add, .localSet 17] [.localGet 16, .localSet 17]] ++ r')
+        ([.const (UInt32.ofNat ResidentContainerLayout.maxContainerBytes),
+          .localGet 16, .ltU, .iff 0 0 [.call oomIdx] [],
+          .localGet 5, .const 0, .eq,
+          .iff 0 0 (adaptedSelectDoubledCapacity copySliceTrusted oomIdx)
+            [.localGet 16, .localSet 17]] ++ r')
         Q' bDec3
         { params := [.i32 src, .i32 srcOffW, .i32 dest, .i32 destOffW, .i32 lenW, .i32 exactW],
           locals := [.i32 0, .i32 (UInt32.ofNat srcSize), .i32 (UInt32.ofNat destSize), .i32 (UInt32.ofNat cap),
@@ -5275,42 +5632,78 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
             .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
           values := [] } {} := by
     intro Q' r' hN
-    simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_const_cons,
-      Wasm.wp_eq_cons, List.length_cons, List.length_nil, show 5 < 6 by decide, ↓reduceIte,
-      List.getElem?_cons_zero, List.getElem?_cons_succ]
+    have hNoReqOom : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+        UInt32.ofNat newSize) := by
+      change ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+        (UInt32.ofNat newSize).toNat
+      rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+        UInt32.toNat_ofNat_of_lt' hNewSizeU32]
+      omega
+    wp_run [hNoReqOom]
+    apply Wasm.wp_iff_cons rfl
+    rw [ite_eq_right (by simp only [hNoReqOom, ↓reduceIte]; decide)]
+    rw [Wasm.wp_nil]; dsimp only
+    wp_run
     apply Wasm.wp_iff_cons rfl
     by_cases hEx : exactW = 0
-    · have hNC : newCap = 2 * newSize := by simp [newCap, hEx]
-      have hDbl : UInt32.ofNat newSize + UInt32.ofNat newSize = UInt32.ofNat newCap := by
-        rw [hNC]; apply UInt32.toNat_inj.mp
+    · have hNC : newCap = ResidentByteArray.sharedGrowthCapacity newSize := by
+        simp [newCap, hEx]
+      have hDblU32 : 2 * newSize < UInt32.size := by
+        simpa [hEx] using hNewCapU32
+      have hDbl : UInt32.ofNat newSize + UInt32.ofNat newSize = UInt32.ofNat (2 * newSize) := by
+        apply UInt32.toNat_inj.mp
         rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' hNewSizeU32,
-          UInt32.toNat_ofNat_of_lt' (by rw [← hNC]; exact hNewCapU32),
-          Nat.mod_eq_of_lt (by omega)]; omega
+          UInt32.toNat_ofNat_of_lt' hDblU32, Nat.mod_eq_of_lt (by omega)]; omega
       rw [hEx, ite_eq_left (by decide)]
-      simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_add_cons, hDbl,
-        Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_nil, List.take_zero, List.drop_zero,
-        List.nil_append, List.length_cons, List.length_nil,
-        show ¬ (16 < 6) by decide, show 16 < 6 + 16 by decide,
-        show ¬ (17 < 6) by decide, show 17 < 6 + 16 by decide, ↓reduceIte,
-        List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
-        show 16 - 6 = 10 by decide, show 17 - 6 = 11 by decide]
-      rw [hEx] at hN; exact hN
+      rw [adaptedSelectDoubledCapacity_copySlice]
+      wp_run [hNoReqOom]
+      apply Wasm.wp_iff_cons rfl
+      rw [ite_eq_right (by simp only [hNoReqOom, ↓reduceIte]; decide)]
+      rw [Wasm.wp_nil]; dsimp only
+      wp_run [hDbl]
+      apply Wasm.wp_iff_cons rfl
+      by_cases hClamp : ResidentContainerLayout.maxContainerBytes < 2 * newSize
+      · have hClamp32 : UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+            UInt32.ofNat (2 * newSize) := by
+          change (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+            (UInt32.ofNat (2 * newSize)).toNat
+          rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+            UInt32.toNat_ofNat_of_lt' hDblU32]
+          exact hClamp
+        have hGrowthEq : ResidentByteArray.sharedGrowthCapacity newSize =
+            ResidentContainerLayout.maxContainerBytes :=
+          FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_max newSize hClamp
+        rw [ite_eq_left (by simp only [hClamp32, ↓reduceIte]; decide)]
+        rw [hNC, hGrowthEq] at hN
+        wp_run
+        exact hN
+      · have hNoClamp32 : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+            UInt32.ofNat (2 * newSize)) := by
+          change ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+            (UInt32.ofNat (2 * newSize)).toNat
+          rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+            UInt32.toNat_ofNat_of_lt' hDblU32]
+          omega
+        have hGrowthEq : ResidentByteArray.sharedGrowthCapacity newSize = 2 * newSize :=
+          FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_double newSize (by omega)
+        rw [ite_eq_right (by simp only [hNoClamp32, ↓reduceIte]; decide)]
+        rw [hNC, hGrowthEq] at hN
+        wp_run
+        exact hN
     · have hNC : newCap = newSize := by simp [newCap, hEx]
       rw [ite_eq_right (by simp only [hEx, ↓reduceIte]; decide)]
-      simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
-        Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
-        show ¬ (16 < 6) by decide, show 16 < 6 + 16 by decide,
-        show ¬ (17 < 6) by decide, show 17 < 6 + 16 by decide, ↓reduceIte,
-        List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
-        show 16 - 6 = 10 by decide, show 17 - 6 = 11 by decide]
+      wp_run
       rw [hNC] at hN; exact hN
   refine hNewCapStep _ _ ?_
   have hNoOvCap : ¬ (UInt32.ofNat newCap < UInt32.ofNat newSize) := by
     change ¬ ((UInt32.ofNat newCap).toNat < (UInt32.ofNat newSize).toNat)
     rw [UInt32.toNat_ofNat_of_lt' hNewCapU32, UInt32.toNat_ofNat_of_lt' hNewSizeU32]
-    by_cases hEx : exactW = 0
-    · simp [newCap, hEx]; omega
-    · simp [newCap, hEx]
+    exact not_lt_of_ge (by
+      by_cases hEx : exactW = 0
+      · simp only [newCap, hEx, ↓reduceIte]
+        exact FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_ge_required newSize hNewSizeLeMax
+      · simp only [newCap, hEx, ↓reduceIte]
+        exact Nat.le_refl newSize)
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_ltU_cons,
     List.length_cons, List.length_nil,
     show ¬ (16 < 6) by decide, show 16 < 6 + 16 by decide,
@@ -5360,6 +5753,301 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   simp only [Wasm.wp_ret_cons, FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
     List.take_succ_cons, List.take_zero, List.nil_append]
   exact ⟨trivial, rfl⟩
+
+/-- `ByteArray.copySlice` reaches the marked OOM trap when its U32-representable
+computed new size exceeds the shared container cap. `hCapLeMax` gives the real
+allocator invariant, so the capacity check also proves that reuse is unavailable. -/
+theorem copySlice_oom_required_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {g fIdx decIdx oomIdx allocIdx copyIdx relIdx retIdx : Nat} {gf gOom : Wasm.Function}
+    {b bDec1 bDec2 bDec3 : Wasm.Store Unit}
+    {src srcOffW dest destOffW lenW exactW : UInt32}
+    {srcSize destSize cap srcOff destOff reqLen : Nat} {flags rc : UInt32} {tail : List Wasm.Value}
+    (hClosed : n.imports = [])
+    (hDecCall : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx)
+    (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
+    (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
+    (hCopyCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.copyBytesName) = some copyIdx)
+    (hRelCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.releaseConsumedName) = some relIdx)
+    (hRetCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.retypeObjectName) = some retIdx)
+    (hAdapt : FirTalos.function sm copySliceTrusted = .ok gf)
+    (hFound : n.funcs[fIdx]? = some gf)
+    (hOomAdapt : FirTalos.function sm (ResidentAllocator.oomTrapFunction g) = .ok gOom)
+    (hOomFound : n.funcs[oomIdx]? = some gOom)
+    (hGlobal : ∃ v, bDec3.globals.globals[g]? = some v)
+    (hSrcLtMax : srcSize < 0xffffffff) (hDestLtMax : destSize < 0xffffffff)
+    (hInBounds : srcOff ≤ srcSize)
+    (hRequiredOver : ResidentContainerLayout.maxContainerBytes <
+      max destSize (min destSize destOff + min (srcSize - srcOff) reqLen))
+    (hRequiredU32 : max destSize (min destSize destOff + min (srcSize - srcOff) reqLen) < UInt32.size)
+    (hCapLeMax : cap ≤ ResidentContainerLayout.maxContainerBytes)
+    (hInSrcHdr : src.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
+    (hInDestHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
+    (hInDestHdrDec : dest.toNat + headerBytes ≤ bDec3.mem.pages * wasmPageBytes)
+    (hSrcSz : b.mem.read32 (src + UInt32.ofNat headerAux1Offset) = UInt32.ofNat srcSize)
+    (hDestSz : b.mem.read32 (dest + UInt32.ofNat headerAux1Offset) = UInt32.ofNat destSize)
+    (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = UInt32.ofNat cap)
+    (hNat1 : CanonicalSatNat b.mem srcOffW srcOff)
+    (hNat2 : CanonicalSatNat b.mem destOffW destOff)
+    (hNat3 : CanonicalSatNat b.mem lenW reqLen)
+    (hDec1 : ((1 : UInt32) &&& srcOffW = 1 ∨ srcOffW = 0) ∧ bDec1 = b ∨
+      ((1 : UInt32) &&& srcOffW ≠ 1 ∧ srcOffW ≠ 0 ∧
+        Wasm.TerminatesWith {} n decIdx b [.i32 1, .i32 srcOffW] (fun st' vs => st' = bDec1 ∧ vs = [])))
+    (hDec2 : ((1 : UInt32) &&& destOffW = 1 ∨ destOffW = 0) ∧ bDec2 = bDec1 ∨
+      ((1 : UInt32) &&& destOffW ≠ 1 ∧ destOffW ≠ 0 ∧
+        Wasm.TerminatesWith {} n decIdx bDec1 [.i32 1, .i32 destOffW] (fun st' vs => st' = bDec2 ∧ vs = [])))
+    (hDec3 : ((1 : UInt32) &&& lenW = 1 ∨ lenW = 0) ∧ bDec3 = bDec2 ∨
+      ((1 : UInt32) &&& lenW ≠ 1 ∧ lenW ≠ 0 ∧
+        Wasm.TerminatesWith {} n decIdx bDec2 [.i32 1, .i32 lenW] (fun st' vs => st' = bDec3 ∧ vs = [])))
+    (hFlags : bDec3.mem.read32 (dest + UInt32.ofNat headerFlagsOffset) = flags)
+    (hRc : bDec3.mem.read32 (dest + UInt32.ofNat headerRefCountOffset) = rc) :
+    ∃ N, ∀ fuel ≥ N, Wasm.run fuel n fIdx b
+      ([.i32 exactW, .i32 lenW, .i32 destOffW, .i32 dest, .i32 srcOffW, .i32 src] ++ tail) {}
+      = .Trap (FirTalos.Concrete.ResidentAllocator.setFrontierStore bDec3 g
+          ResidentAllocator.oomFrontierMark) "unreachable" := by
+  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
+  have hNP : gf.numParams = 6 := by simp [Wasm.Function.numParams, hSig.1, copySliceTrusted, copySliceFunctionFor]
+  have hLoc : gf.locals = List.replicate 16 .i32 := by
+    simp [hSig.2.1, copySliceTrusted, copySliceFunctionFor, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
+  have hCapU32 : cap < UInt32.size := by
+    have hMax : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+      unfold ResidentContainerLayout.maxContainerBytes; decide
+    omega
+  refine run_trap_of_wp_closed hClosed hFound ?_
+  rw [copySliceTrusted_body hDecCall hOomCall hAllocCall hCopyCall hRelCall hRetCall hAdapt]
+  have hInitEq : gf.toLocals (([Wasm.Value.i32 exactW, Wasm.Value.i32 lenW, Wasm.Value.i32 destOffW,
+      Wasm.Value.i32 dest, Wasm.Value.i32 srcOffW, Wasm.Value.i32 src] ++ tail).take gf.numParams).reverse =
+      { params := [.i32 src, .i32 srcOffW, .i32 dest, .i32 destOffW, .i32 lenW, .i32 exactW],
+        locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0,
+                   .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
+        values := [] } := by
+    simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
+  rw [hInitEq]
+  simp only [List.append_assoc]
+  refine wp_copySlice_prefix hInSrcHdr hInDestHdr hSrcSz hDestSz hCap hNat1 hNat2 hNat3 hDec1 hDec2 hDec3 ?_
+  have hU : UInt32.size = 4294967296 := rfl
+  have hSatSrc : saturateNat32 srcOff = srcOff := by unfold saturateNat32; omega
+  set copyLen := min (srcSize - srcOff) reqLen
+  set dOff := min destSize destOff
+  set endPos := dOff + copyLen
+  set newSize := max destSize endPos
+  have hNewSizeOver : ResidentContainerLayout.maxContainerBytes < newSize := by
+    simpa [newSize, endPos, dOff, copyLen] using hRequiredOver
+  have hNewSizeU32 : newSize < UInt32.size := by
+    simpa [newSize, endPos, dOff, copyLen] using hRequiredU32
+  have hNoReuse : cap < newSize ∨ flags ≠ liveFlag ∨ rc ≠ 1 :=
+    Or.inl (by omega)
+  have hNotOob : ¬ (UInt32.ofNat srcSize < UInt32.ofNat srcOff) := by
+    change ¬ ((UInt32.ofNat srcSize).toNat < (UInt32.ofNat srcOff).toNat)
+    rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+  have hAvail : UInt32.ofNat srcSize - UInt32.ofNat srcOff = UInt32.ofNat (srcSize - srcOff) := by
+    apply UInt32.toNat_inj.mp
+    rw [UInt32.toNat_sub, UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega),
+      UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+  rw [hSatSrc]
+  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_ltU_cons,
+    List.length_cons, List.length_nil,
+    show ¬ (7 < 6) by decide, show 7 < 6 + 16 by decide,
+    show ¬ (10 < 6) by decide, show 10 < 6 + 16 by decide, ↓reduceIte,
+    List.getElem?_cons_zero, List.getElem?_cons_succ,
+    show 7 - 6 = 1 by decide, show 10 - 6 = 4 by decide]
+  apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by simp only [hNotOob, ↓reduceIte]; decide)]; rw [Wasm.wp_nil]; dsimp only
+  simp only [List.take_zero, List.drop_zero, List.nil_append]
+  have hCopyLenSet : ∀ (Q' : Wasm.Assertion Unit) (r' : Wasm.Program),
+      Wasm.wp n r' Q' bDec3
+        { params := [.i32 src, .i32 srcOffW, .i32 dest, .i32 destOffW, .i32 lenW, .i32 exactW],
+          locals := [.i32 0, .i32 (UInt32.ofNat srcSize), .i32 (UInt32.ofNat destSize), .i32 (UInt32.ofNat cap),
+            .i32 (UInt32.ofNat srcOff), .i32 (UInt32.ofNat (saturateNat32 destOff)),
+            .i32 (UInt32.ofNat (saturateNat32 reqLen)),
+            .i32 (UInt32.ofNat copyLen), .i32 (UInt32.ofNat (srcSize - srcOff)),
+            .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
+          values := [] } {} →
+      Wasm.wp n
+        ([.localGet 7, .localGet 10, .sub, .localSet 14,
+          .localGet 14, .localGet 12, .ltU,
+          .iff 0 0 [.localGet 14, .localSet 13] [.localGet 12, .localSet 13]] ++ r')
+        Q' bDec3
+        { params := [.i32 src, .i32 srcOffW, .i32 dest, .i32 destOffW, .i32 lenW, .i32 exactW],
+          locals := [.i32 0, .i32 (UInt32.ofNat srcSize), .i32 (UInt32.ofNat destSize), .i32 (UInt32.ofNat cap),
+            .i32 (UInt32.ofNat srcOff), .i32 (UInt32.ofNat (saturateNat32 destOff)),
+            .i32 (UInt32.ofNat (saturateNat32 reqLen)),
+            .i32 0, .i32 0,
+            .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
+          values := [] } {} := by
+    intro Q' r' hN
+    simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_sub_cons, hAvail,
+      Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_ltU_cons,
+      List.length_cons, List.length_nil,
+      show ¬ (7 < 6) by decide, show 7 < 6 + 16 by decide,
+      show ¬ (10 < 6) by decide, show 10 < 6 + 16 by decide,
+      show ¬ (12 < 6) by decide, show 12 < 6 + 16 by decide,
+      show ¬ (14 < 6) by decide, show 14 < 6 + 16 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
+      show 7 - 6 = 1 by decide, show 10 - 6 = 4 by decide,
+      show 12 - 6 = 6 by decide, show 14 - 6 = 8 by decide]
+    apply Wasm.wp_iff_cons rfl
+    by_cases hAvLt : srcSize - srcOff < saturateNat32 reqLen
+    · have hLt : UInt32.ofNat (srcSize - srcOff) < UInt32.ofNat (saturateNat32 reqLen) := by
+        change (UInt32.ofNat (srcSize - srcOff)).toNat < (UInt32.ofNat (saturateNat32 reqLen)).toNat
+        unfold saturateNat32 at hAvLt ⊢
+        rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+      have hEq : srcSize - srcOff = copyLen := by unfold saturateNat32 at hAvLt; omega
+      rw [ite_eq_left (by simp only [hLt, ↓reduceIte]; decide)]
+      simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+        Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
+        show ¬ (13 < 6) by decide, show 13 < 6 + 16 by decide,
+        show ¬ (14 < 6) by decide, show 14 < 6 + 16 by decide, ↓reduceIte,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
+        show 13 - 6 = 7 by decide, show 14 - 6 = 8 by decide]
+      rw [← hEq] at hN; exact hN
+    · have hNotLt : ¬ (UInt32.ofNat (srcSize - srcOff) < UInt32.ofNat (saturateNat32 reqLen)) := by
+        change ¬ ((UInt32.ofNat (srcSize - srcOff)).toNat < (UInt32.ofNat (saturateNat32 reqLen)).toNat)
+        unfold saturateNat32 at hAvLt ⊢
+        rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+      have hEq : saturateNat32 reqLen = copyLen := by unfold saturateNat32 at hAvLt ⊢; omega
+      rw [ite_eq_right (by simp only [hNotLt, ↓reduceIte]; decide)]
+      simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+        Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
+        show ¬ (12 < 6) by decide, show 12 < 6 + 16 by decide,
+        show ¬ (13 < 6) by decide, show 13 < 6 + 16 by decide, ↓reduceIte,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
+        show 12 - 6 = 6 by decide, show 13 - 6 = 7 by decide]
+      rw [← hEq] at hN; exact hN
+  refine hCopyLenSet _ _ ?_
+  have hDOffStep : ∀ (Q' : Wasm.Assertion Unit) (r' : Wasm.Program),
+      Wasm.wp n r' Q' bDec3
+        { params := [.i32 src, .i32 srcOffW, .i32 dest, .i32 destOffW, .i32 lenW, .i32 exactW],
+          locals := [.i32 0, .i32 (UInt32.ofNat srcSize), .i32 (UInt32.ofNat destSize), .i32 (UInt32.ofNat cap),
+            .i32 (UInt32.ofNat srcOff), .i32 (UInt32.ofNat dOff),
+            .i32 (UInt32.ofNat (saturateNat32 reqLen)),
+            .i32 (UInt32.ofNat copyLen), .i32 (UInt32.ofNat (srcSize - srcOff)),
+            .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
+          values := [] } {} →
+      Wasm.wp n
+        ([.localGet 8, .localGet 11, .ltU, .iff 0 0 [.localGet 8, .localSet 11] []] ++ r')
+        Q' bDec3
+        { params := [.i32 src, .i32 srcOffW, .i32 dest, .i32 destOffW, .i32 lenW, .i32 exactW],
+          locals := [.i32 0, .i32 (UInt32.ofNat srcSize), .i32 (UInt32.ofNat destSize), .i32 (UInt32.ofNat cap),
+            .i32 (UInt32.ofNat srcOff), .i32 (UInt32.ofNat (saturateNat32 destOff)),
+            .i32 (UInt32.ofNat (saturateNat32 reqLen)),
+            .i32 (UInt32.ofNat copyLen), .i32 (UInt32.ofNat (srcSize - srcOff)),
+            .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
+          values := [] } {} := by
+    intro Q' r' hN
+    simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_ltU_cons,
+      List.length_cons, List.length_nil,
+      show ¬ (8 < 6) by decide, show 8 < 6 + 16 by decide,
+      show ¬ (11 < 6) by decide, show 11 < 6 + 16 by decide, ↓reduceIte,
+      List.getElem?_cons_zero, List.getElem?_cons_succ,
+      show 8 - 6 = 2 by decide, show 11 - 6 = 5 by decide]
+    apply Wasm.wp_iff_cons rfl
+    by_cases hDLt : destSize < saturateNat32 destOff
+    · have hLt : UInt32.ofNat destSize < UInt32.ofNat (saturateNat32 destOff) := by
+        change (UInt32.ofNat destSize).toNat < (UInt32.ofNat (saturateNat32 destOff)).toNat
+        unfold saturateNat32 at hDLt ⊢
+        rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+      have hEq : destSize = dOff := by unfold saturateNat32 at hDLt; omega
+      rw [ite_eq_left (by simp only [hLt, ↓reduceIte]; decide)]
+      simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+        Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
+        show ¬ (8 < 6) by decide, show 8 < 6 + 16 by decide,
+        show ¬ (11 < 6) by decide, show 11 < 6 + 16 by decide, ↓reduceIte,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
+        show 8 - 6 = 2 by decide, show 11 - 6 = 5 by decide]
+      rw [← hEq] at hN; exact hN
+    · have hNotLt : ¬ (UInt32.ofNat destSize < UInt32.ofNat (saturateNat32 destOff)) := by
+        change ¬ ((UInt32.ofNat destSize).toNat < (UInt32.ofNat (saturateNat32 destOff)).toNat)
+        unfold saturateNat32 at hDLt ⊢
+        rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+      have hEq : saturateNat32 destOff = dOff := by unfold saturateNat32 at hDLt ⊢; omega
+      rw [ite_eq_right (by simp only [hNotLt, ↓reduceIte]; decide)]
+      simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append]
+      rw [← hEq] at hN; exact hN
+  refine hDOffStep _ _ ?_
+  have hAddEnd : UInt32.ofNat copyLen + UInt32.ofNat dOff = UInt32.ofNat endPos := by
+    apply UInt32.toNat_inj.mp
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega),
+      UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+  have hNoOvEnd : ¬ (UInt32.ofNat endPos < UInt32.ofNat dOff) := by
+    change ¬ ((UInt32.ofNat endPos).toNat < (UInt32.ofNat dOff).toNat)
+    rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_add_cons, hAddEnd,
+    Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_ltU_cons,
+    List.length_cons, List.length_nil,
+    show ¬ (11 < 6) by decide, show 11 < 6 + 16 by decide,
+    show ¬ (13 < 6) by decide, show 13 < 6 + 16 by decide,
+    show ¬ (15 < 6) by decide, show 15 < 6 + 16 by decide, ↓reduceIte,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
+    show 11 - 6 = 5 by decide, show 13 - 6 = 7 by decide, show 15 - 6 = 9 by decide]
+  apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by simp only [hNoOvEnd, ↓reduceIte]; decide)]; rw [Wasm.wp_nil]; dsimp only
+  simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_ltU_cons, List.length_cons, List.length_nil,
+    show ¬ (8 < 6) by decide, show 8 < 6 + 16 by decide,
+    show ¬ (15 < 6) by decide, show 15 < 6 + 16 by decide,
+    show ¬ (16 < 6) by decide, show 16 < 6 + 16 by decide, ↓reduceIte,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
+    show 8 - 6 = 2 by decide, show 15 - 6 = 9 by decide, show 16 - 6 = 10 by decide]
+  have hNewSzStep : ∀ (Q' : Wasm.Assertion Unit) (r' : Wasm.Program),
+      Wasm.wp n r' Q' bDec3
+        { params := [.i32 src, .i32 srcOffW, .i32 dest, .i32 destOffW, .i32 lenW, .i32 exactW],
+          locals := [.i32 0, .i32 (UInt32.ofNat srcSize), .i32 (UInt32.ofNat destSize), .i32 (UInt32.ofNat cap),
+            .i32 (UInt32.ofNat srcOff), .i32 (UInt32.ofNat dOff),
+            .i32 (UInt32.ofNat (saturateNat32 reqLen)),
+            .i32 (UInt32.ofNat copyLen), .i32 (UInt32.ofNat (srcSize - srcOff)),
+            .i32 (UInt32.ofNat endPos), .i32 (UInt32.ofNat newSize),
+            .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
+          values := [] } {} →
+      Wasm.wp n (.iff 0 0 [.localGet 15, .localSet 16] [] :: r') Q' bDec3
+        { params := [.i32 src, .i32 srcOffW, .i32 dest, .i32 destOffW, .i32 lenW, .i32 exactW],
+          locals := [.i32 0, .i32 (UInt32.ofNat srcSize), .i32 (UInt32.ofNat destSize), .i32 (UInt32.ofNat cap),
+            .i32 (UInt32.ofNat srcOff), .i32 (UInt32.ofNat dOff),
+            .i32 (UInt32.ofNat (saturateNat32 reqLen)),
+            .i32 (UInt32.ofNat copyLen), .i32 (UInt32.ofNat (srcSize - srcOff)),
+            .i32 (UInt32.ofNat endPos), .i32 (UInt32.ofNat destSize),
+            .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
+          values := [.i32 (if UInt32.ofNat destSize < UInt32.ofNat endPos then 1 else 0)] } {} := by
+    intro Q' r' hN
+    apply Wasm.wp_iff_cons rfl
+    by_cases hGrow : destSize < endPos
+    · have hLt : UInt32.ofNat destSize < UInt32.ofNat endPos := by
+        change (UInt32.ofNat destSize).toNat < (UInt32.ofNat endPos).toNat
+        rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+      have hEq : endPos = newSize := by omega
+      rw [ite_eq_left (by simp only [hLt, ↓reduceIte]; decide)]
+      simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+        Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
+        show ¬ (15 < 6) by decide, show 15 < 6 + 16 by decide,
+        show ¬ (16 < 6) by decide, show 16 < 6 + 16 by decide, ↓reduceIte,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ,
+        show 15 - 6 = 9 by decide, show 16 - 6 = 10 by decide]
+      rw [← hEq] at hN; exact hN
+    · have hNotLt : ¬ (UInt32.ofNat destSize < UInt32.ofNat endPos) := by
+        change ¬ ((UInt32.ofNat destSize).toNat < (UInt32.ofNat endPos).toNat)
+        rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+      have hEq : destSize = newSize := by omega
+      rw [ite_eq_right (by simp only [hNotLt, ↓reduceIte]; decide)]
+      simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append]
+      rw [← hEq] at hN; exact hN
+  refine hNewSzStep _ _ ?_
+  simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+    List.length_cons, List.length_nil, show ¬ (18 < 6) by decide, show 18 < 6 + 16 by decide,
+    ↓reduceIte, List.set_cons_zero, List.set_cons_succ, show 18 - 6 = 12 by decide]
+  refine wp_selectReusable_false (by rfl) (by rfl) (by rfl) hInDestHdrDec hFlags hRc
+    (by rw [UInt32.toNat_ofNat_of_lt' hCapU32, UInt32.toNat_ofNat_of_lt' hNewSizeU32]; exact hNoReuse) ?_
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+    show ¬ (18 < 6) by decide, show 18 < 6 + 16 by decide, ↓reduceIte,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, show 18 - 6 = 12 by decide]
+  apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
+
+  have hReqOver32 : UInt32.ofNat ResidentContainerLayout.maxContainerBytes < UInt32.ofNat newSize := by
+    change (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+      (UInt32.ofNat newSize).toNat
+    rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+      UInt32.toNat_ofNat_of_lt' hNewSizeU32]
+    exact hNewSizeOver
+  wp_run [hReqOver32]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_left (by simp only [hReqOver32, ↓reduceIte]; decide)]
+  exact wp_call_trap (oomTrap_traps hClosed hOomAdapt hOomFound hGlobal) rfl
 
 /-! ### 5f: `ByteArray.mk` (`requireArray`, scratch-preserving `captureArrayTobject`, `packLoop`, `decrementOnce`, `retypeObject`) -/
 
