@@ -160,7 +160,7 @@ class SourceLinksTests(unittest.TestCase):
     def test_nested_and_hosted_subpath_resolution(self):
         href = "source/FirBlueprint.Targets.Example.html#L2-L3"
         site = "https://example.org/fir/docs/"
-        nested = site + "W6/Open-proof-frontier/index.html"
+        nested = site + "wasm32/Open-proof-frontier/index.html"
         base = urljoin(nested, "../../")
         self.assertEqual(urljoin(base, href), site + href)
         # API clients resolve sourceHref against the same canonical site base

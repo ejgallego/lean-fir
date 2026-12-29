@@ -22,8 +22,9 @@ same specification and upstream composition theorem.
 
 This chapter gives a self-contained overview of the compiler pipeline, top-level
 specification, three-tier proof architecture, four-stage coverage architecture,
-trusted computing base (TCB), and live `CompilerV2Goal` scorecard at commit
-`68976fe37`.
+trusted computing base (TCB), and the single-source *Five-Count Proof Strategy
+Scorecard* (synced at commit `ddbbbb2d9`, queryable via
+`python3 scripts/proof_swarm.py counts` and `lake -d blueprint exe vbp query`).
 
 # Compiler pipeline (`Final Impure LCNF → .wasm ≤ 256 MiB`)
 
@@ -226,85 +227,109 @@ Lean kernel and what remains in the TCB ({ref "proof-scope"}[]):
    emitted `.wasm` bytes on a real host engine and any non-private public I/O
    host imports lie outside the closed-module proof.
 
-# Live `CompilerV2Goal` scorecard (at `68976fe37`)
+# Five-Count Proof Strategy Scorecard (at `ddbbbb2d9`)
 
-Every entry below points directly to real, kernel-checked Lean declarations on
-commit `68976fe37` via their `strictResolve := true` Blueprint nodes:
+This Blueprint is the *single source of truth* for FIR's five proof-strategy
+counts defined in `docs/proof-strategy.md` (plus `Covers` apart). To avoid
+duplicating integer counts in prose, the live open/total counts are computed
+directly from the tagged Blueprint nodes via
+`python3 scripts/proof_swarm.py counts --with-totals` (run automatically by
+`make blueprint`, rejecting missing categories, duplicate tags, or requirement
+cycles). Attaching a proved Lean declaration via `(lean := "...")` flips the
+node to complete in `vbp` and drops the live count by 1.
+
+:::table +header
+*
+  * Strategy count (`docs/proof-strategy.md`)
+  * `vbp` tag
+  * Proved baseline on `ddbbbb2d9`
+  * Tagged Blueprint node(s)
+*
+  * Part 1: Open fields of `OpenStepObligations`
+  * `count-1-steps`
+  * 100% of `Code`/`LetValue`/frame return cases proved (`HostedProtocolCold.lean:1928`, `HostedClosureShapes.lean:59-63`, {bpref "v2-hosted-unified-contract"}[])
+  * Completed witness: {bpref "tier1-core-refinement"}[]
+*
+  * Part 1: Simulation domain & boundary obligations
+  * `count-1-hypotheses`
+  * Zero `noGround` premise; wide ownership (`checkTier1Wide`) with closures proved (`Unrefined` is inside `Accepted` at `Contract.lean:673`)
+  * {bpref "open-part1-unrefined-lowering"}[], {bpref "open-part1-public-report-boundary"}[]
+*
+  * Part 2: Passes without a general refinement theorem
+  * `count-2-passes`
+  * Direct self-tail calls, `BinaryNames.prepare`, and `CachedExport.route` proved; `specializeCheckedDecrementInstructions` (`tagged` locals) still uses syntactic `WarmUnchanged`
+  * {bpref "open-part2-warm-unchanged"}[]
+*
+  * Part 3: Runtime / primitive helper families open
+  * `count-3-helpers`
+  * All core runtime ops, closures (`ClosureEntry.pair`), 12 unconditional primitive families in `All.entry` ({bpref "v2-joint-table-contract"}[]), and 3/5 Lean `v4.37.1` signature gaps closed ({bpref "v2-signature-gaps"}[])
+  * {bpref "open-part3-helper-owned-signature-gaps"}[], {bpref "open-part3-helper-wide-nat-div-mod-pow"}[], {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-container-writes"}[]
+*
+  * Part 3: Linking theorem bridge & hypotheses beyond helpers
+  * `count-3-hypotheses`
+  * Unified binary theorem `Joint.tableContract` + diagnostic probe `Joint.Check.tableContract?` ({bpref "v2-joint-table-contract"}[]); `SelfContained` & `BytesOnlyRuns` proved ({bpref "v2-binary-target-model"}[])
+  * {bpref "open-part3-bridge-to-correct"}[], {bpref "open-part3-imports-covered"}[], {bpref "open-part3-public-io-and-privacy"}[]
+*
+  * Coverage (`Covers`, counted apart)
+  * `count-covers`
+  * Stages 1–3 unconditional ({bpref "v2-main-theorem-facade"}[]); closed-scalar Stage 4 proved ({bpref "v2-link-coverage-partial"}[])
+  * {bpref "open-covers-stage4-link"}[]
+:::
+
+# Component status by `CompilerV2Goal` subsystem (at `ddbbbb2d9`)
+
+Every entry below points directly to kernel-checked Lean declarations on
+`ddbbbb2d9` via `strictResolve := true` Blueprint nodes:
 
 :::table +header
 *
   * `CompilerV2Goal` component / subsystem
-  * Status at `68976fe37`
-  * Lean declarations on `68976fe37`
+  * Status at `ddbbbb2d9`
+  * Lean declarations on `ddbbbb2d9`
   * Blueprint node
 *
-  * `SelfContained binaryModel`
-  * *Proved*
-  * `FirTalos.Binary.BinaryModel.binary_selfContained`
-  * {bpref "v2-binary-target-model"}[]
+  * `SelfContained binaryModel` & `BytesOnlyRuns binaryModel`
+  * *Proved (100%)*
+  * `MainTheorem.selfContained_binaryModel`, `MainTheorem.bytesOnlyRuns_binaryModel`
+  * {bpref "v2-binary-target-model"}[], {bpref "v2-main-theorem-facade"}[]
 *
-  * `BytesOnlyRuns binaryModel`
-  * *Proved*
-  * `FirTalos.Binary.BinaryModel.bytesOnly_binaryRuns`
-  * {bpref "v2-binary-target-model"}[]
+  * Tier 1 hosted `Correct` (closures + all 3 entry classes)
+  * *Proved (zero `noGround`)*
+  * `HostedSteps.hosted_wide_correct`, `HostedSteps.compiled_meetsContract_hosted`, `MainTheorem.hosted_correct_unconditional`
+  * {bpref "tier1-core-refinement"}[], {bpref "v2-hosted-unified-contract"}[]
 *
-  * Tier 1 hosted contract (all 3 entry classes)
-  * *Proved* (under `noGround`)
-  * `FirTalos.HostedSteps.compiled_meetsContract_of_simpleGround`, `compiled_meetsContract_of_noInternalGround` (`HostedSimpleGround.lean`)
-  * {bpref "v2-hosted-unified-contract"}[]
+  * Unified joint-table binary contract (closures + 12 families)
+  * *Proved (retains `WarmUnchanged`, `PrivateScalarImports`, `CoversExternals`, `ImportsCovered`, and bridge to `Correct`)*
+  * `Joint.All.entry`, `Joint.tableContract`, `Joint.Check.tableContract?`, `Joint.ClosureEntry.pair`
+  * {bpref "v2-joint-table-contract"}[], {bpref "v2-joint-closure-operations"}[]
+*
+  * Lean `v4.37.1` signature coverage
+  * *3/5 closed; 2/5 owned-arg gaps open*
+  * `Joint.SignatureGaps.{utf8ByteSize, length, byteArraySize, getUTF8Byte, intNegSucc}`
+  * {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-owned-signature-gaps"}[]
 *
   * Hosted artifact recovery from checked binary
-  * *Proved* (unconditional)
-  * `FirTalos.HostedValidate.artifacts_of_checked_binary`, `FirTalos.Linking.binaryMeetsContract_constants_of_binary`
-  * {bpref "v2-hosted-validate"}[]
+  * *Proved (unconditional)*
+  * `HostedValidate.artifacts_of_checked_binary`, `MainTheorem.binary_constants_meetsContract`
+  * {bpref "v2-hosted-validate"}[], {bpref "v2-main-theorem-facade"}[]
 *
   * Checked-decrement adaptation (all result shapes)
-  * *Proved* (up to dynamic `SmallRun`)
-  * `FirTalos.Linking.binary_regular_placed_of_smallRun_allResults` (`RuntimeDecrementContract.lean`), `RuntimeDecrementAdapt.front_adaptations_of_checked_binary`
-  * {bpref "v2-runtime-decrement-adapt"}[]
+  * *Proved (up to semantic `tagged`-local refinement / `WarmUnchanged`)*
+  * `MainTheorem.binary_decrement_allResults_meetsContract`, `RuntimeDecrementAdapt.front_adaptations_of_checked_binary`
+  * {bpref "v2-runtime-decrement-adapt"}[], {bpref "open-part2-warm-unchanged"}[]
 *
-  * Core 17 runtime families + warm/cold constants
-  * *Proved* (under `noGround`)
-  * `CoreHelperStays.compiled_core_ships`, `binaryMeetsContract_constants_of_binary`
-  * {bpref "v2-core-helpers-ship"}[], {bpref "v2-binary-routed-constants"}[], {bpref "v2-hosted-validate"}[]
+  * Core runtime families, warm/cold constants & unemitted `.reset`/`.reuse`
+  * *Proved (zero `noGround`)*
+  * `CoreHelperStays.compiled_core_ships`, `MainTheorem.binary_core_and_unemitted_meetsContract`
+  * {bpref "v2-core-helpers-ship"}[], {bpref "v2-reset-reuse-placed"}[]
 *
-  * Raw operations excluded from closed code (`.reset`, `.reuse`)
+  * Per-family checked-binary contracts & certified `compileWidth`
   * *Proved*
-  * `ResetReuseOpsPlaced.link_all_core_and_resetReuse`, `LinkerResetReuse.binaryMeetsContract_regular_or_ground_placed_with_resetReuse`
-  * {bpref "v2-reset-reuse-placed"}[]
+  * `MainTheorem.binary_fixedWidth_meetsContract`, `binary_fixedWidthNat_meetsContract`, `binary_stringRead_meetsContract`, `binary_natDecision_meetsContract`
+  * {bpref "v2-binary-fixed-width"}[], {bpref "v2-binary-fixed-width-nat"}[], {bpref "v2-binary-string-reads"}[], {bpref "v2-binary-nat-decisions"}[]
 *
-  * Fixed-width & `USize` scalar externals
-  * *Proved* (+ certified `compileWidth`)
-  * `ExternalFixedWidthContract.lean` (`binaryMeetsContract_fixedWidth_of_binary`, `ExternalWords.compileWidth`, `LinkerFixedWidth.fixedWidth_scalarHelperOperation`)
-  * {bpref "v2-binary-fixed-width"}[]
-*
-  * `Array.size` external helper link
-  * *Proved* (helper op & import link)
-  * `ExternalArraySize.arraySize_operation`, `size_helper_operation`, `sizeImport_of_source`
-  * {bpref "v2-binary-array-size"}[]
-*
-  * All 7 zero-position `String` / `ByteArray` reads
-  * *Proved*
-  * `LinkerStringRead`, `StringReadContract.byteArrayRead_meetsContract`, `StringReadContractAll.zeroPosRead_meetsContract`
-  * {bpref "v2-binary-string-reads"}[]
-*
-  * `Nat` / `Int` decision primitives
-  * *Proved* (canonical / immediate args)
-  * `LinkerNatDecision.compiled_natDecision_ships`, `NatDecisionContract.binaryMeetsContract_natDecision_canonical`, `binaryMeetsContract_natDecision_immediate`
-  * {bpref "v2-binary-nat-decisions"}[]
-*
-  * All 16 `Nat` ↔ fixed-width conversions
-  * *Proved*
-  * `LinkerFixedWidthNat` (`makeNatural_large_of_oneLimb`, `uint64ToNat_of_makeNatural`), `FixedWidthNatContract.binaryMeetsContract_regular_or_ground_fixedWidthNat`
-  * {bpref "v2-binary-fixed-width-nat"}[]
-*
-  * `Covers` Stages 1–3 (`lower` → `route` → `prepare` → `encode`)
-  * *Proved* (Stages 1–3); Stage 4 open
-  * `GeneralCoverage.lowerWithTailCalls_ok_of_accepted`, `RoutedCoverage.routed_ok_of_accepted`, `EncodeCoverage.compileBinaryArtifact_of_linked_valid`
-  * {bpref "v2-general-coverage"}[], {bpref "v2-routed-coverage"}[], {bpref "v2-encode-coverage"}[]
-*
-  * Remaining open obligations
-  * *In progress*
-  * Stage 4 `LinkCoverage`; allocating `Nat`/`Int`/`String`/`Array` arithmetic & mutation helpers; closure stale-globals (`HostedClosureMatches`); dynamic `SmallRun` checked-`.dec`; `noGround` & public-report boundaries
-  * {ref "unified-frontier"}[]
+  * `Covers` Stages 1–3 + closed-scalar Stage 4
+  * *Stages 1–3 unconditional; Stage 4 general open*
+  * `MainTheorem.covers_stage1_lowering`, `covers_stage2_routing`, `covers_stage3_prepare_encode`, `covers_stage3_post_link_encode`, `LinkCoverage.compileBinaryArtifact_ok_of_closed_scalar_accepted`
+  * {bpref "v2-main-theorem-facade"}[], {bpref "v2-link-coverage-partial"}[], {bpref "open-covers-stage4-link"}[]
 :::

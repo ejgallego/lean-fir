@@ -22,16 +22,19 @@ followed by an optimized LLVM WebAssembly backend.
 The current proof argument starts at captured final impure LCNF and follows
 FIR's Wasm backend to contracted target execution. Earlier compiler passes
 and the connection from original Lean programs to that capture remain separate
-proof obligations. See the [verification roadmap](docs/pass-correctness-plan.md).
+proof obligations. See the [proof strategy](docs/proof-strategy.md) and the
+[verification boundaries](docs/pass-correctness-plan.md).
 
 `FirBlueprint` uses the [pinned Verso Blueprint](blueprint/lakefile.lean) realizations workflow
-to link the compiler correctness argument, contracts, and open obligations to
-Lean declarations. The executable definitions and checked proofs determine the
-formal results. Run `make blueprint` to prepare the local Talos overlay, build
-the site, and verify its persisted data and local links. See the
-[Blueprint build notes](blueprint/README.md). Run `make blueprint-targets`
-to audit every target module except the explicit admission draft.
-Use the [proof brief and retirement queue](blueprint/README.md#proof-swarms-and-retirement)
+as the **single source of truth** for theorem status, open proof obligations,
+and the five proof-strategy counts, linking the compiler correctness argument
+directly to Lean declarations. Run `make blueprint` to prepare the local Talos
+overlay, build the site, and verify its persisted data and local links, then
+query live progress via `python3 scripts/proof_swarm.py counts` or
+`lake exe vbp query`. See the [Blueprint build notes](blueprint/README.md). Run
+`make blueprint-targets` to audit every target module except the explicit
+admission draft. Use the
+[proof brief and retirement queue](blueprint/README.md#proof-swarms-and-retirement)
 to plan general proof work and review specialized proofs.
 
 The [Blueprint introduction](blueprint/FirBlueprint/Chapters/Introduction.lean)
@@ -93,14 +96,12 @@ consumers and their exact axiom inventories. Locally, pass
 target; both repositories must contain the commits pinned in the
 [retained-input recipe](Fir/Compiler/LCNF/README.md#retained-lean-zip-rc2-nomination).
 
-The W6 compiled audit checks exact transitive axiom sets. None of its 332
-Wasm/Talos endpoints depends on axioms other than `propext`,
-`Classical.choice`, and `Quot.sound`. The only remaining `native_decide`
-in the Wasm/Talos proof tree is an intentional negative trust-audit test.
-The separate upstream alpha-equivalence bridge axiom remains in the source
-registry. See the
-[current inventory](integration/talos/FirTalos/TrustInventory.lean) and the
-[W6 trust notes](integration/talos/W6-OBSERVABLE-CONTRACT-AND-TRUST.md).
+The Talos proof audit checks exact transitive axiom sets across `FirTalos`:
+every non-draft endpoint depends exclusively on the three standard Lean kernel
+axioms (`propext`, `Classical.choice`, and `Quot.sound`), with zero `sorry`,
+`admit`, or `native_decide` outside intentional negative trust-audit tests.
+See the [current inventory](integration/talos/FirTalos/TrustInventory.lean) and
+the [Blueprint trust scope](blueprint/FirBlueprint/Chapters/ProofScope.lean).
 
 The rooted-return theorem now derives executable successful return at the
 export's exact result ABI from source termination. It still assumes general

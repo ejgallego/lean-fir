@@ -6,7 +6,8 @@ These rules apply to every agent and worktree in this repository.
 
 - Work autonomously within the agreed milestone and lane: implementation, proof
   iteration, tests, local commits, and selection of the next lemma do not need
-  root permission. Explicit user stops and narrower file leases still apply.
+  coordinator permission. Explicit user stops and narrower file leases still
+  apply.
 - Coordinate when another owner must act: shared contracts, overlapping edits,
   dependencies/blockers, material scope decisions, or useful integration results.
   Do not turn local proof steps into permission requests.
@@ -28,11 +29,29 @@ These rules apply to every agent and worktree in this repository.
   lemma counts. If blocked, advance an independent obligation of the same theorem
   or report the blocker; do not manufacture wrappers or status chores.
 
+## Single source of truth (HARD RULE)
+
+- **Verso Blueprint (`blueprint/`) is the single source of truth** for theorem
+  status, open proof obligations, and the five proof-strategy counts defined in
+  [docs/proof-strategy.md](docs/proof-strategy.md).
+- Query live progress from the built Blueprint (`python3 scripts/proof_swarm.py counts`
+  and `lake exe vbp query`). Do not maintain parallel manual scorecards in
+  markdown files.
+- `docs/proof-strategy.md` is a concise method guide and `coordination/STATUS.md`
+  is a live operational roster only (active owners, branches, worktrees, and
+  write scopes). Neither duplicates theorem progress tables.
+- **If Verso Blueprint does not track or display what we need, fix Blueprint**
+  (in `blueprint/` or upstream `verso-blueprint`); never work around it with
+  separate trackers.
+- `FirTalos.Linking.Joint.Check.tableContract?` is a diagnostic and regression
+  probe, never a shipping replacement for proving `tableContract`'s premises
+  universally from `Accepted ∧ Supported`.
+
 ## Compiler proof swarms
 
 - Before assigning proof work, name the general theorem, the precise premise
   to discharge or induction case to prove, the quantified domain, the consumer
-  and the check that will demonstrate use. For general return, use the
+  and the check that will demonstrate use. Use the
   [Blueprint brief](blueprint/README.md#proof-swarms-and-retirement) on the
   coordinator's reviewed site. Share the revision and brief with workers.
 - At review, compare assumptions and inspect the consumer's compiled proof.
@@ -70,12 +89,12 @@ shows the wrong code, trace the divergence and fix it where it arises.
 
 `main` is integration-only. Before editing, run `git status --short --branch`
 and confirm the assigned branch and worktree. Check `git worktree list` before
-claiming a lane. The current lane roster is in `coordination/STATUS.md`.
+claiming a lane. The current operational roster is in `coordination/STATUS.md`.
 
-Toolchain migrations and main pins are root-owned. Compatibility experiments
-use the official tooling lane or a track-owned child, not ad-hoc source views
-or local pin overrides. After migration, ordinary feature work uses accepted
-main's toolchain; no detour through an obsolete compatibility branch is needed.
+Toolchain migrations and main pins are coordinator-owned. Compatibility
+experiments use a dedicated tooling branch, not ad-hoc source views or local
+pin overrides. After migration, ordinary feature work uses accepted `main`'s
+toolchain.
 
 Keep mutable `.lake`, `.beam`, and `.deps` local to each worktree, without
 symlinks/shared state. Share only the ignored, mode-700, toolchain-scoped Lake
@@ -92,77 +111,75 @@ source views, compiler state or publications; use ignored worktree-local
 
 ## Ownership
 
-| Owner | Write scope |
+Use plain descriptive layer names across docs, handoffs, and branches:
+
+| Layer | Write scope |
 | --- | --- |
-| Pass-proof lane | `Fir/LeanIR/Passes/`, proof examples and bug cards |
-| W6 | `Fir/Wasm/Concrete/`, `Fir/Wasm/Concrete.lean`, proof-side lowering/handles, `integration/talos/FirTalos/`, W6 plans/coverage and bug cards |
-| W7 | `Fir/Wasm/Emit/`, `Fir/Wasm/PrettyFormat.lean`, `integration/talos/artifact/`, W7 bug cards |
-| Lean-zip performance | `integration/lean-zip/` benchmarks, package ratchets and performance evidence; not manifests or general generation |
-| Root | Shared semantics/ABI/instruction surface, `Fir/LeanIR/{Phase,Runtime,Interpreter,PassCorrectness}.lean`, shared examples, root umbrellas/build files, main pins/migrations, manifests outside `integration/talos`, cross-lane coordination |
+| Semantics & Contract | `Fir/LeanIR/`, `Fir/Compiler/{Arch,Target,Contract,PrimitiveTable,LeafPrimitives,PrimitiveSignatures,HeapWF,...}` |
+| Wasm Emitter & Resident Runtime | `Fir/Wasm/Emit/`, `Fir/Wasm/PrettyFormat.lean`, `integration/talos/artifact/` |
+| Talos Proofs & Binary Linking | `Fir/Wasm/Concrete/`, `Fir/Wasm/Concrete.lean`, `integration/talos/FirTalos/` |
+| Validation & Differential Testing | `Fir/Validation/`, `bugs/`, `integration/lcnf-c-wasm/`, `integration/lean-zip/` benchmarks & evidence |
+| Blueprint & Coordination | `blueprint/`, `coordination/STATUS.md`, `AGENTS.md`, `Makefile`, root umbrellas/build files, `main` integration |
 
-Track owners may update their own documentation. Coordinate changes to
-`README.md`, `docs/pass-correctness-plan.md`, `AGENTS.md`, or another owner's
-files through root. Only root edits `coordination/STATUS.md`; each lane alone
-edits its `coordination/lanes/*.md` snapshot after initial root seeding.
-See `coordination/lanes/README.md` for the schema.
-
-`fir/root` is the standing integration owner (maintainer assignment,
-2026-09-09, until reassigned). It serializes integration and resolves shared
-dependencies; lane owners choose local implementation steps. W6/W7 do not
-inherit root ownership when it is idle. A milestone ends its file lease, not
-the standing role. Root may also own a feature lane, but cannot implicitly edit
-another lane's files. The live status records cross-lane ownership and decisions.
+Active worktree leases and owners are recorded in `coordination/STATUS.md`.
+Coordinate changes to `README.md`, `AGENTS.md`, `docs/proof-strategy.md`, or
+another owner's leased files through the standing integration coordinator.
+Only the integration coordinator edits `coordination/STATUS.md` and fast-forwards
+`main`.
 
 ## Shared semantic contracts
 
-Shared contracts include impure values/runtime, observations and
-`ObservationRel`, interpreter execution, common examples, semantic Wasm ABI,
-symbolic instructions/modules, W6 layout/runtime consumed by W7, and resident
-helper signatures consumed by W6.
+Shared contracts include impure values/runtime, `Spec` execution, `HeapWF` and
+`CallState`, observations and behavioral refinement, symbolic Wasm
+instructions/modules, concrete layout/runtime consumed by the emitter, and
+resident helper signatures consumed by Talos proofs.
 
-Isolate a shared change in its own commit, describe affected consumers, and
-bring it directly to root for review and landing. Affected lanes rebase
-before dependent work. Never duplicate or weaken a definition to evade this.
+Isolate a shared contract change in its own commit, describe affected consumers,
+and bring it directly to the integration coordinator for review and landing.
+Affected lanes rebase before dependent work. Never duplicate or weaken a
+definition to evade this.
 
-W6/W7 proceed concurrently: W7's `generation-ready` means standalone/linked
-engine checks passed with signature, contract base and artifact digest; W6's
-`contract-proved` means implementation-to-host refinement and its proof cone
-passed; integration's `linked/accepted` means linked/import-closure checks
-landed. These claims are distinct. Signature/contract changes return to the queue.
+Emitter and proof tracks proceed concurrently: emitter `generation-ready` means
+standalone/linked engine checks passed with signature, contract base, and
+artifact digest; proof `contract-proved` means helper-to-host refinement and
+its proof cone passed; integration `linked/accepted` means linked/import-closure
+checks landed on `main`. Signature or contract changes return to the queue.
 
-Lean-zip performance runs one measured experiment from an immutable accepted
-package. It needs a narrow W7 lease before editing W7 implementation. Use
-focused differentials and balanced benchmarks; discard losers or hand repeatable
-winners to W7 for complete gates. Experiments do not open W6 proof requests;
-only generation-accepted winners do. Root integrates.
+Performance experiments run from an immutable accepted package and require an
+explicit narrow file lease before editing emitter code. Discard losers or hand
+repeatable winners to the emitter/integration owner for full gates; only
+generation-accepted winners open proof requests.
 
 ## Direct handoffs and checkpoints
 
-- Use a direct session message (for example `codex queue` or `agy`) for an
-  assignment, decision, material blocker, or dependency another owner needs now.
-  Keep session IDs local. Record routine evidence without sending a message.
+- Use `agent-board` mailbox messages (or native `send_message` inside one
+  subagent tree) for an assignment, decision, material blocker, or dependency
+  another owner needs now. Keep session IDs local. Record routine evidence
+  without sending a message.
 - Give the owner, worktree, branch, base, write scope, and publication boundary
   when assigning work. Route cross-project work to the project owning the code.
 - Review and land the exact clean commit named in the handoff. Preserve that
   object while the lane continues on the same branch or a successor. A newer
   branch tip is a separate review subject.
-- Put enduring decisions in the relevant tracked docs. Update lane snapshots
-  only for meaningful scope or milestone changes. Root maintains the live status
-  when ownership, dependencies, reviewed checkpoints, or decisions change.
+- Put enduring design decisions in the relevant tracked docs and update
+  Verso Blueprint when theorem status changes. The integration coordinator
+  maintains `coordination/STATUS.md` when active owners, leases, or reviewed
+  checkpoints change.
 - Keep `.fir-mailbox/` as ignored local history for offline reference only. Do
   not create new events or require protocol receipts before work or integration.
-- Root owns green main landings. Remote publication and destructive cleanup
-  require separate maintainer authorization.
+- The integration coordinator owns green `main` landings. Remote publication
+  and destructive cleanup require separate maintainer authorization.
 
 ## Integration and validation
 
 Commit coherent local steps; group them into a useful tested integration
 result. Do not wait for a whole research milestone, or hand off every helper.
 Rebase after relevant shared-contract changes and when needed for fast-forward
-integration; batch unrelated main advances at the next integration boundary.
-Never merge main into a feature branch or rewrite another agent's branch.
-If main advances during review, preserve the reviewed object and arrange one
-refreshed checkpoint. Root alone lands with `git merge --ff-only`.
+integration; batch unrelated `main` advances at the next integration boundary.
+Never merge `main` into a feature branch or rewrite another agent's branch.
+If `main` advances during review, preserve the reviewed object and arrange one
+refreshed checkpoint. Only the integration coordinator lands with
+`git merge --ff-only`.
 
 Use Lean Beam for Lean iteration and focused checks for local steps.
 At an integration candidate, run:
@@ -170,8 +187,9 @@ At an integration candidate, run:
 - `git diff --check` and `make check`;
 - for Wasm/Talos code or proofs, `make talos-check` after worktree-local
   `make talos-setup`, plus the focused `lake build` proof cone;
-- for W7 artifacts, `bash integration/talos/artifact/check.sh`
-  (browser checks through `FIR_BROWSER`).
+- for Wasm emitter artifacts, `bash integration/talos/artifact/check.sh`
+  (browser checks through `FIR_BROWSER`);
+- for Blueprint updates, `make blueprint` and `make blueprint-targets`.
 
 Documentation-only successors need not rebuild unchanged Talos code: cite its
 last checked commit separately, never as fresh exact-head evidence. Full gates
@@ -196,4 +214,3 @@ State the exact failing symbol/invariant inline when blocked.
 
 An exact clean checkpoint is sufficient; no duplicate status-only
 commit is required. Keep enduring design/results in the relevant tracked docs.
-A tracked `ready` snapshot with `clean-at-update: false` is invalid.

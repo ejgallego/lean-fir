@@ -47,7 +47,7 @@ concurrency:
 
 jobs:
   artifact:
-    name: External tooling and deterministic W7 artifacts
+    name: External tooling and deterministic Wasm artifacts
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     env:

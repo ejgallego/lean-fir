@@ -2,7 +2,7 @@ import FirTalos.ConcreteRootedTerminal
 
 /-!
 Blueprint-owned draft targets. Production modules must never import this module.
-The two explicit holes are associated with nodes in Chapters/W6.lean. They are
+The two explicit holes are associated with nodes in Chapters/Counterexamples.lean. They are
 retained for comparison. UnboxRoot and UnboxRefutation independently refute
 both theorem statements for every choice of externalSpec. Do not use these
 declarations as evidence or assign their proofs as contribution tasks.

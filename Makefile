@@ -35,7 +35,8 @@ help:
 		'  make talos-check        Talos proof gate (after talos-setup)' \
 		'  make blueprint          build and verify the compiler correctness Blueprint' \
 		'  make blueprint-targets  audit non-draft Blueprint targets and test compiled calls' \
-		'  coordination/STATUS.md   live lane status'
+		'  python3 scripts/proof_swarm.py counts   live 5 proof-strategy counts from Blueprint' \
+		'  coordination/STATUS.md  live operational lane roster'
 
 build:
 	@bash scripts/quiet-run.sh build -- lake build
@@ -193,6 +194,8 @@ blueprint: talos-setup
 		bash ../scripts/quiet-run.sh blueprint -- lake exe vbp build; \
 		bash ../scripts/quiet-run.sh blueprint-retirement-queue -- \
 			python3 -B ../scripts/proof_swarm.py queue --all; \
+		bash ../scripts/quiet-run.sh blueprint-five-counts -- \
+			python3 -B ../scripts/proof_swarm.py counts --with-totals; \
 		bash ../scripts/quiet-run.sh blueprint-links -- \
 			python3 -B check-site.py _out/site/html-multi --base-path /lean-fir/
 

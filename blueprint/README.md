@@ -1,11 +1,12 @@
 # FIR v2 compiler correctness Blueprint
 
-This Verso Blueprint presents the FIR v2 compiler correctness architecture as a
-lean, bottom-up `autoDeps := true` DAG (169 nodes across 11 chapters, 707
-authored Lean declaration references, synced at `68976fe37`) guiding parallel
-proof development toward `compiler-v2-refinement` for Pure Wasm32 (`bits32`)
-while keeping `Fir/LeanIR/` and `Fir/Compiler/Target.lean` parametric in
-`WordSize` for future `arm64` and `x86_64` backends.
+This Verso Blueprint is the **single source of truth** for FIR v2 compiler
+correctness status, open proof obligations, and the five proof-strategy counts
+defined in [docs/proof-strategy.md](../docs/proof-strategy.md). It presents the
+proof as a bottom-up `autoDeps := true` DAG with `strictResolve := true`
+guiding parallel proof development toward `compiler-v2-refinement` for Pure
+Wasm32 (`bits32`) while keeping `Fir/LeanIR/` and `Fir/Compiler/Target.lean`
+parametric in `WordSize` for future `arm64` and `x86_64` backends.
 
 Pre-reset Blueprint history (1,240 Lean files / 1,891 labels) is preserved at
 Git tag `archive/pre-phase0-main`.
@@ -49,11 +50,20 @@ python3 scripts/proof_swarm.py brief bits32-vertical-slice \
   --evidence 'kernel-checked proof + lcnf-c-wasm differential match'
 ```
 
-Inspect active `program-instance` review controls with:
+Query the live five proof-strategy counts (+ `Covers`) and active
+`program-instance` review controls directly from the built Blueprint:
 
 ```sh
+python3 scripts/proof_swarm.py counts --with-totals
 python3 scripts/proof_swarm.py queue --all
+lake -d blueprint exe vbp query frontier compiler-v2-refinement
 ```
+
+Every non-zero open obligation carries one of the five strategy-count tags
+(`count-1-steps`, `count-1-hypotheses`, `count-2-passes`, `count-3-helpers`,
+`count-3-hypotheses`) or `count-covers`. Closing an obligation attaches its
+proved Lean declaration via `(lean := "...")`, which automatically flips the
+node to complete in VBP and drops the live count by 1.
 
 Every fixed-program control node carries `program-instance` plus one review
 stage (`retire-after-return`, `retire-after-linking`, or `retain-control`).

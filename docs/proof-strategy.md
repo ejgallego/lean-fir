@@ -24,11 +24,13 @@ Linked Wasm with emitted helpers
 2. **Module passes.** No source program appears. The tail-call pass turns a
    function body into a loop, so the simulation cannot describe its output.
    The linker starts with two more passes of this kind. `BinaryNames.prepare`
-   renames functions. `specializeCheckedDecrements` drops a decrement or its check
-   where the kind of the local allows it. The choice depends on the call site, so
-   it cannot be a premise about one operation. Its proof needs an invariant: a
-   local of kind `object` or `tagged` holds such a value. An accepted program
-   breaks it for `object` (`bugs/FIR-BUG-wasm-none-untied-join-decrement.md`).
+   renames functions. `specializeCheckedDecrementInstructions` drops a checked
+   decrement of a local of kind `tagged` (an earlier wider version also
+   specialized `object`, where an accepted program broke the invariant:
+   `bugs/FIR-BUG-wasm-none-untied-join-decrement.md`). The choice depends on the
+   call site, so it cannot be a premise about one operation. Proving the
+   current pass semantically from "a local of kind `tagged` holds an immediate"
+   replaces the temporary syntactic identity premise `WarmUnchanged`.
 3. **Linking.** If every emitted helper refines its ideal operation, then the
    linked module refines the module with ideal operations. A helper proof is a
    premise of this theorem and mentions no program. The code of an operation
@@ -48,8 +50,19 @@ Linked Wasm with emitted helpers
 | 3 | Runtime operations without a helper proof | Every helper is proved |
 | 3 | Hypotheses of the linking theorem other than helper proofs | It proves Tier 3 |
 
-Each round reports the five numbers, read from the Lean statements. Coverage
-(`Covers`: the compiler accepts every supported program) is counted apart.
+Coverage (`Covers`: the compiler accepts every supported program) is counted
+apart.
+
+### Single source of truth
+
+The live values of these five counts (plus `Covers`) and every open obligation
+live **solely in the Verso Blueprint**
+([Overview](../blueprint/FirBlueprint/Chapters/Overview.lean) and tagged open
+nodes in [UnifiedFrontier](../blueprint/FirBlueprint/Chapters/UnifiedFrontier.lean)),
+queried directly from the built Blueprint via
+`python3 scripts/proof_swarm.py counts` and `lake exe vbp query`. Do not
+maintain duplicate manual scorecards in markdown; if the Blueprint lacks a view
+needed to track these counts, fix the Blueprint itself.
 
 ## Rules
 
@@ -57,6 +70,8 @@ Each round reports the five numbers, read from the Lean statements. Coverage
   the assignment. A concrete program is a test of a general theorem.
 - A premise that some accepted program violates is a defect of the theorem, not
   an open case. Repair the statement first.
+- `Joint.Check.tableContract?` is a diagnostic and regression probe, never a
+  shipping substitute for discharging `tableContract`'s premises universally.
 - Test each interface early with one small program that goes through all layers.
   The first one allocates, calls a helper and releases its memory.
 

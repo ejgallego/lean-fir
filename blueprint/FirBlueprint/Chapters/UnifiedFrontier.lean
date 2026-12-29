@@ -8,6 +8,7 @@ import Fir.Compiler.Simulation.Ranked
 import Fir.Compiler.GeneralCoverage
 import Fir.Compiler.RoutedCoverage
 import Fir.Compiler.EncodeCoverage
+import Fir.Compiler.LinkCoverage
 import Fir.Wasm.LowerInversion
 import Fir.Compiler.HeapHeadroom
 import Fir.Compiler.HeapResult
@@ -59,9 +60,15 @@ import FirTalos.HostedModel
 import FirTalos.HostedVoidEntry
 import FirTalos.HostedUnslottedLazy
 import FirTalos.HostedSimpleGround
+import FirTalos.HostedWideContract
 import FirTalos.Binary.LinkerGlobals
 import FirTalos.Binary.MarkerLoopRuns
 import FirTalos.Binary.ClosureEntry
+import FirTalos.Binary.JointAll
+import FirTalos.Binary.JointTheorem
+import FirTalos.Binary.JointCheck
+import FirTalos.Binary.SignatureGaps
+import FirTalos.Binary.MainTheorem
 import FirTalos.ReturnShape
 import FirTalos.HostedReturnTypes
 import FirTalos.HostedReturnInterface
@@ -868,51 +875,54 @@ contract (closing `FIR-BUG-wasm-none-unslotted-closed-lazy-persist`): proves
 both `Hosting` modes).
 :::
 
-:::theorem "v2-hosted-unified-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.owned_groundReturn_of_accepted, FirTalos.HostedSteps.mkInitialSimState_of_simpleGround, FirTalos.HostedSteps.compiled_meetsContract_of_simpleGround, FirTalos.HostedSteps.compiled_meetsContract_of_noInternalGround")
-*Unified Tier 1 hosted contract (`compiled_meetsContract_of_noInternalGround`):*
-Covers *100% of `Accepted` compiled exports* of `FirTalos.hostedBackend`—
-`.regular`, `.closedLazy` (slotted and unslotted, warm and cold), and
-`.simpleGround`; both valued and `.void`; with or without direct self-tail
-rewrites; across both `Hosting` modes (`.frontier` and `.lists guard`). The
-sole remaining side-condition beyond `Contract.Correct` is
-`noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround`,
-which is provably irreducible under current `Accepted`
-(`bugs/FIR-BUG-wasm-none-ground-repeat-io.md`).
+:::theorem "v2-hosted-unified-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.owned_groundReturn_of_accepted, FirTalos.HostedSteps.mkInitialSimState_of_simpleGround, FirTalos.HostedSteps.compiled_meetsContract_of_simpleGround, FirTalos.HostedSteps.compiled_meetsContract_hosted, FirTalos.HostedSteps.compiled_meetsContract_of_noInternalGround")
+*Unconditional Tier 1 hosted contract (`compiled_meetsContract_hosted`):*
+Covers *100% of `Accepted` (`checkTier1Wide ∧ Unrefined`) compiled exports* of
+`FirTalos.hostedBackend`—`.regular`, `.closedLazy` (slotted and unslotted, warm
+and cold), and `.simpleGround`; both valued and `.void`; with or without direct
+self-tail rewrites; across both `Hosting` modes (`.frontier` and `.lists guard`)—
+with zero `noGround` side-condition.
 :::
 
-:::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
-*Partially discharged (Track C).* {bpref "v2-hosted-unified-contract"}[]
-(`compiled_meetsContract_of_noInternalGround`) proves all three clauses of
-`MeetsContract` for 100% of `Accepted` compiled hosted exports across both
-`Hosting` modes under `noGround`. What remains open for unconditional
-`Contract.Correct` on `hostedModelIn` is resolving the `noGround` boundary
-(`FIR-BUG-wasm-none-ground-repeat-io`) and closing the public-report
-observer gap (`FIR-BUG-wasm-none-public-report-collision`).
+:::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (tags := "count-1-steps") (lean := "FirTalos.HostedSteps.hosted_wide_correct")
+*Discharged for `hostedModelIn` (completed witness for `count-1-steps`).*
+`hosted_wide_correct` (consuming `OpenStepObligations` in
+`HostedProtocolCold.lean:1928`, `ClosureShapes.Serves` instances in
+`HostedClosureShapes.lean:59-63`, and {bpref "v2-hosted-unified-contract"}[])
+proves all three clauses of `MeetsContract` for every `Accepted`
+(`checkTier1Wide ∧ Unrefined`) compiled export of `FirTalos.hostedBackend`,
+including closures and all three entry classes. Broadening `Accepted` by
+removing `Unrefined` and resolving the public-report observer boundary are
+tracked separately in {bpref "open-part1-unrefined-lowering"}[] and
+{bpref "open-part1-public-report-boundary"}[].
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract, v2-regular-cache, v2-return-contract, v2-scalar-compiled-contract, v2-read-execution, v2-read-contract, v2-oracle-public-step, v2-hosted-case-arms, v2-related-oracle-step, v2-read-module-contract, v2-scalar-case-contract, v2-scalar-any-arity, v2-hosted-alloc-return, v2-hosted-import-sequence, v2-hosted-increment, v2-leaf-primitive-table, v2-leaf-primitive-host, v2-hosted-void-entry, v2-hosted-unslotted-lazy, v2-hosted-unified-contract")
-Assemble the general hosted simulation across regular, slotted and unslotted
-`closedLazy`, and `.simpleGround` exports ({bpref "v2-hosted-void-entry"}[],
-{bpref "v2-hosted-unslotted-lazy"}[], {bpref "v2-hosted-unified-contract"}[])
-and resolve the remaining `noGround` and public-report boundary items.
+:::theorem "v2-link-coverage-partial" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.LinkCoverage.reserveLocals_ok_of_prepared, Fir.Compiler.LinkCoverage.pruneToExports_ok_of_closed_noInit, Fir.Compiler.LinkCoverage.reserveRange_ok_of_linked_noBounds, Fir.Compiler.LinkCoverage.constructorField_helpers, Fir.Compiler.LinkCoverage.compileBinaryArtifact_ok_of_closed_scalar_accepted")
+*Partial Stage 4 `Covers` (`LinkCoverage`):* Proves call-site scratch-local
+reservation (`reserveLocals_ok_of_prepared`), dead-code pruning preservation
+(`pruneToExports_ok_of_closed_noInit`), panic-report range reservation
+(`reserveRange_ok_of_linked_noBounds`), constructor-field helper coverage, and
+constructive end-to-end binary compilation for closed scalar `Accepted`
+programs (`compileBinaryArtifact_ok_of_closed_scalar_accepted`).
 :::
 
 :::theorem "tier1-coverage" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, wasm32-lower-correctness, target-backend")
-*Largely discharged (Track C).* Stages 1–3 of total compilation coverage
-({bpref "v2-general-coverage"}[], {bpref "v2-routed-coverage"}[],
-{bpref "v2-encode-coverage"}[]) prove lowering, validation, self-tail
-elimination, export routing, name preparation, and binary encoding, while
-{bpref "v2-hosted-validate"}[] (`HostedValidate.artifacts_of_checked_binary`)
-closes `.targetValidation` unconditionally from any checked binary (including
-generated `apply_n` functions). Stage 4 (`LinkCoverage` through
-`ResidentPanicReport.link`) and the `PublicImported` / Stage 1 admission
-boundaries remain open for full unconditional `Covers`.
+*Stages 1–3 proved; Stage 4 general in progress.* Stages 1–3 of total
+compilation coverage ({bpref "v2-general-coverage"}[],
+{bpref "v2-routed-coverage"}[], {bpref "v2-encode-coverage"}[]) are
+unconditional, {bpref "v2-hosted-validate"}[] closes `.targetValidation`
+unconditionally from any checked binary, and
+{bpref "v2-link-coverage-partial"}[] closes closed-scalar Stage 4 coverage.
+General Stage 4 `LinkCoverage` is tracked in
+{bpref "open-covers-stage4-link"}[].
 :::
 
-:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage, v2-tailcall-validation, v2-general-coverage, v2-routed-coverage, v2-encode-coverage, v2-hosted-validate")
-Combine Stages 1–3 (`GeneralCoverage`, `RoutedCoverage`, `EncodeCoverage`) and
-unconditional Talos physical validation ({bpref "v2-hosted-validate"}[]) with
-Stage 4 `LinkCoverage` to establish total coverage.
+:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage, v2-tailcall-validation, v2-general-coverage, v2-routed-coverage, v2-encode-coverage, v2-link-coverage-partial, v2-hosted-validate, open-covers-stage4-link")
+Combine Stages 1–3 (`GeneralCoverage`, `RoutedCoverage`, `EncodeCoverage`),
+unconditional Talos physical validation ({bpref "v2-hosted-validate"}[]),
+partial Stage 4 ({bpref "v2-link-coverage-partial"}[]), and the open general
+Stage 4 obligation ({bpref "open-covers-stage4-link"}[]) to establish total
+coverage.
 :::
 
 # Track D: Tier 2 closures and Tier 3 binary & resident linking
@@ -986,7 +996,7 @@ rewriting into a loop (`owned_loop`, `live_loop`, `shipped_runs`)—proves
 {bpref "v2-binary-routed-constants"}[] to lift `initializers = #[]`.
 :::
 
-:::theorem "v2-binary-core-placed" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linker.GetTagCallersClean, FirTalos.Binary.NonAllocatingCoreContract.binaryMeetsContract_regular_nonAllocating, FirTalos.Binary.HelperStays.link_all_core, FirTalos.Linking.binaryMeetsContract_regular_or_ground_placed, FirTalos.Linking.binaryMeetsContract_regular_placed, FirTalos.Linking.placed_front_operations, FirTalos.Linking.binary_regular_placed_front")
+:::theorem "v2-binary-core-placed" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linker.GetTagCallersClean, FirTalos.Linking.operation_usizeProj_core, FirTalos.Linking.operation_usizeSet_core, FirTalos.Binary.NonAllocatingCoreContract.binaryMeetsContract_regular_nonAllocating, FirTalos.Binary.HelperStays.link_all_core, FirTalos.Linking.binaryMeetsContract_regular_or_ground_placed, FirTalos.Linking.binaryMeetsContract_regular_placed, FirTalos.Linking.placed_front_operations, FirTalos.Linking.binary_regular_placed_front")
 *Cache-free decoded-Wasm 3-clause binary contract (`binaryMeetsContract_regular_or_ground_placed`):*
 Combines all 13 non-allocating core ops and all 4 allocating core families
 (`link_all_core`) with inline `getTag` scratch-local cleanliness
@@ -1060,7 +1070,7 @@ the checked binary, covering both valued and `.void` results
 `DecrementPass.SmallRun` obligation remains when the release pass is active.
 :::
 
-:::theorem "v2-reset-reuse-placed" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.HelperStays.IsResetReuse, FirTalos.Binary.HelperStays.link_resetReuse, FirTalos.Binary.HelperStays.link_all_core_and_resetReuse, FirTalos.Linking.residentLinker_does_not_emit_reset, FirTalos.Linking.residentLinker_does_not_emit_reuse, FirTalos.Linking.operation_usizeProj_core, FirTalos.Linking.operation_usizeSet_core, FirTalos.Linking.binaryMeetsContract_regular_or_ground_placed_with_resetReuse, FirTalos.Linking.binary_regular_placed_front_with_resetReuse")
+:::theorem "v2-reset-reuse-placed" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.HelperStays.IsResetReuse, FirTalos.Binary.HelperStays.link_resetReuse, FirTalos.Binary.HelperStays.link_all_core_and_resetReuse, FirTalos.Linking.residentLinker_does_not_emit_reset, FirTalos.Linking.residentLinker_does_not_emit_reuse, FirTalos.Linking.binaryMeetsContract_regular_or_ground_placed_with_resetReuse, FirTalos.Linking.binary_regular_placed_front_with_resetReuse")
 *Raw reset and reuse in closed code.* The linker leaves these two calls
 unchanged. A surviving call would need an import slot in the closed module.
 This excludes the call even when a pruned function introduced the import.
@@ -1189,6 +1199,138 @@ with the remaining Stage 4 `LinkCoverage`, dynamic `SmallRun`, allocating
 external helper, and closure obligations.
 :::
 
+:::theorem "v2-joint-table-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.All.entry, FirTalos.Linking.Joint.tableContract, FirTalos.Linking.Joint.Check.covers?, FirTalos.Linking.Joint.Check.Covered, FirTalos.Linking.Joint.Check.tableContract?")
+*Unified joint-table binary contract with closures (`JointAll`, `JointTheorem`,
+`JointCheck`):* `All.entry` unites *12* unconditional `HelperEntry` families
+on `ddbbbb2d9`—fixed-width ops, 15 `Nat ↔ FixedWidth` conversions, 6
+`Nat`/`Int` decisions, `Nat.{add, sub}`, 5 `Int` ops, 6 `Array` read ops,
+`String.{compare, decEq, decidableLT, utf8ByteSize, length, getUTF8Byte}`,
+`ByteArray.{size, uget, get}`, and `String.Pos.Raw.{get, isValid}`—together
+with `ClosureEntry.pair` and warm/cold caches in one extensible theorem
+(`Joint.tableContract`), paired with diagnostic probe `Joint.Check.tableContract?`
+(premises checked by execution, not a general proof). Bridging `Joint.tableContract`
+to `Correct binaryModel` and discharging its per-program premises are tracked
+in {bpref "open-part2-warm-unchanged"}[],
+{bpref "open-part3-bridge-to-correct"}[],
+{bpref "open-part3-imports-covered"}[], and
+{bpref "open-part3-public-io-and-privacy"}[].
+:::
+
+:::theorem "v2-signature-gaps" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.SignatureGaps.utf8ByteSize, FirTalos.Linking.Joint.SignatureGaps.length, FirTalos.Linking.Joint.SignatureGaps.byteArraySize, FirTalos.Linking.Joint.SignatureGaps.getUTF8Byte, FirTalos.Linking.Joint.SignatureGaps.intNegSucc")
+*Lean `v4.37.1` signature coverage (`SignatureGaps`):* Closes *3 of 5*
+signature gaps unconditionally at Lean's actual `.tagged` signatures
+(`String.utf8ByteSize`, `String.length`, `ByteArray.size`) with permanent
+Lean-pipeline regression checks, and documents the final 2 owned-argument gaps
+(`String.getUTF8Byte`, `Int.negSucc` + `Int.ofNat`), tracked in
+{bpref "open-part3-helper-owned-signature-gaps"}[].
+:::
+
+:::theorem "v2-main-theorem-facade" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.MainTheorem.selfContained_binaryModel, FirTalos.Binary.MainTheorem.bytesOnlyRuns_binaryModel, FirTalos.Binary.MainTheorem.hosted_correct_unconditional, FirTalos.Binary.MainTheorem.covers_stage1_lowering, FirTalos.Binary.MainTheorem.covers_stage2_routing, FirTalos.Binary.MainTheorem.covers_stage3_prepare_encode, FirTalos.Binary.MainTheorem.covers_stage3_post_link_encode, FirTalos.Binary.MainTheorem.binary_constants_meetsContract, FirTalos.Binary.MainTheorem.binary_decrement_allResults_meetsContract, FirTalos.Binary.MainTheorem.binary_core_and_unemitted_meetsContract, FirTalos.Binary.MainTheorem.binary_fixedWidth_meetsContract, FirTalos.Binary.MainTheorem.binary_fixedWidthNat_meetsContract, FirTalos.Binary.MainTheorem.binary_stringRead_meetsContract, FirTalos.Binary.MainTheorem.binary_natDecision_meetsContract, FirTalos.Binary.MainTheorem.binary_natDecision_immediate_meetsContract, FirTalos.Binary.MainTheorem.binary_natLog2_mixedPlacement")
+*Public facade toward `CompilerV2Goal binaryModel scalarPrimitives`
+(`MainTheorem`):* Re-exports the proved top-level theorems with zero
+hosted-artifact witness, zero `noGround` premise, and strictly standard Lean
+kernel axioms (`[propext, Classical.choice, Quot.sound]`).
+:::
+
+# Open proof-strategy obligations (live five-count frontier)
+
+Each open node below carries one strategy-count tag from
+`docs/proof-strategy.md` (`count-1-steps` — witnessed complete by
+{bpref "tier1-core-refinement"}[] — `count-1-hypotheses`, `count-2-passes`,
+`count-3-helpers`, `count-3-hypotheses`, `count-covers`). Query live counts
+directly from the built Blueprint via
+`python3 scripts/proof_swarm.py counts --with-totals` or
+`lake -d blueprint exe vbp query frontier compiler-v2-refinement`.
+
+:::theorem "open-part1-unrefined-lowering" (parent := "frontier") (owner := "semantics") (tags := "count-1-hypotheses") (uses := "tier1-core-refinement")
+*Part 1 domain widening (`count-1-hypotheses`):* `Unrefined` is currently inside
+`Accepted` (`Fir/Compiler/Contract.lean:673`). Removing it broadens `Accepted`
+by repairing erased-parameter lowering, replaying the same domain, and adding a
+positive regression for erased references.
+:::
+
+:::theorem "open-part1-public-report-boundary" (parent := "frontier") (owner := "semantics") (tags := "count-1-hypotheses") (uses := "tier1-core-refinement")
+*Part 1 statement boundary (`count-1-hypotheses`):* Resolve or scope the
+public-report observer collision (`FIR-BUG-wasm-none-public-report-collision`)
+for any public-I/O consumer path by carrying the observation from the reply.
+:::
+
+:::theorem "open-part2-warm-unchanged" (parent := "frontier") (owner := "wasm32") (tags := "count-2-passes") (uses := "v2-joint-table-contract, v2-runtime-decrement-adapt")
+*Part 2 pass refinement (`count-2-passes`):* Replace the syntactic identity
+premise `WarmUnchanged` (`ExternalWarmLayout.lean:28`) with a semantic
+refinement proof for `specializeCheckedDecrementInstructions` (which drops
+checked decrements on `tagged` locals, proved from "`tagged` holds an
+immediate"; `SmallRun` restricted to headroom), validated on a changed routed
+row with a closure and warm caches.
+:::
+
+:::theorem "open-part3-helper-owned-signature-gaps" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-signature-gaps")
+*Part 3 helper family (`count-3-helpers`):* Close the final 2/5 Lean `v4.37.1`
+owned-argument signature gaps (`String.getUTF8Byte` and `Int.negSucc` /
+`Int.ofNat`, including `Int.ofNat` table membership) on `CallState` /
+`callPrimitives`.
+:::
+
+:::theorem "open-part3-helper-wide-nat-div-mod-pow" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
+*Part 3 helper family (`count-3-helpers`):* Resolve tight-margin headroom for
+wide `Nat.div`, `Nat.mod`, and `Nat.pow` (production selection with private
+workspace vs. headroom charge) and prove linked `All.entry` membership with
+room and exhaustion bounds.
+:::
+
+:::theorem "open-part3-helper-int-mul" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
+*Part 3 helper family (`count-3-helpers`):* Resolve the `Int.mul (-2^30) 1`
+transient frontier bump and prove linked `All.entry` membership for `Int.mul`.
+:::
+
+:::theorem "open-part3-helper-float-and-nat-staged" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
+*Part 3 helper families (`count-3-helpers`):* Integrate staged proved helper
+families into `All.entry` on `main`: all 16/16 IEEE-754 `Float` ops, Comba
+`Nat.mul`, `Nat` bitwise & 64-bit `Nat.shiftLeft`, `String.Pos.Raw.{next, prev,
+extract}`, and `USize.repr`.
+:::
+
+:::theorem "open-part3-helper-container-writes" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
+*Part 3 helper families (`count-3-helpers`):* Prove and integrate mutating
+`Array`, `String`, and `ByteArray` write helpers on `CallState` and the frozen
+`< 2^31` container cap + 8-byte tail-zeroing emitter (`size ≤ capacity`
+preserved through `push`, complete padded-tail clearing, disjoint-block release
+frame), plus any additional resident externals prioritized by the real-program
+sweep.
+:::
+
+:::theorem "open-part3-bridge-to-correct" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract, v2-binary-target-model")
+*Part 3 top-level bridge (`count-3-hypotheses`):* State and prove the bridge
+from `Joint.tableContract` to `Correct binaryModel P` (`Contract.lean:707`):
+align the primitive table (`scalarPrimitives` vs `tablePrimitives` /
+`callPrimitives` covering owned arguments and `Array` reads) and transport
+`NoExhaustionWithinHeadroom` from arbitrary related `tgt` (`Hosts`/`Frugal`)
+to the distinguished table host (`ExternalOracleTransfer.lean:102`).
+:::
+
+:::theorem "open-part3-imports-covered" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract")
+*Part 3 import-producer lemma (`count-3-hypotheses`):* Derive `ImportsCovered`
+from `CoversExternals` and the lowered runtime-operation producer
+classification (without requiring `Supported` inside `Correct`).
+:::
+
+:::theorem "open-part3-public-io-and-privacy" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract")
+*Part 3 request-level privacy and public-I/O bridge (`count-3-hypotheses`):*
+Replace declaration-wide `PrivateScalarImports` (refuted by an unused public
+`panicCore` declaration) with the request-level `privateRequest` guarantee
+derived from `CompiledArtifact` + `PublicImported` for every well-formed
+request, scope `CoversExternals` strictly to dispatched requests and retained
+imports, and supply the host relation for public I/O imports.
+:::
+
+:::theorem "open-covers-stage4-link" (parent := "frontier") (owner := "wasm32") (tags := "count-covers") (uses := "v2-encode-coverage, v2-link-coverage-partial")
+*Coverage Stage 4 (`count-covers`):* Prove general Stage 4 `LinkCoverage`
+showing `ResidentPanicReport.link` (`ResidentLinker` + `ResidentDeadCode`,
+including fixing the `internalizeClosureMatches` increment-rewrite gap),
+post-link validation, export lookup, and encoding yield the full
+success-or-`binaryTooLargeError` disjunction in `Covers typedBinaryBackend`.
+:::
+
 # Track E: Future 64-bit native ISA backends (`arm64` and `x86_64`)
 
 :::theorem "native64-arm64-x86-64-backend" (parent := "frontier") (owner := "native64") (uses := "v2-source-preservation, artifact-refines, no-exhaustion-within-headroom, forward-oracle-to-backward, target-backend")
@@ -1202,32 +1344,32 @@ modifying the source semantics or top-level theorem.
 # Top-level FIR v2 public theorem
 
 :::theorem "compiler-v2-refinement" (parent := "frontier") (owner := "root") (uses := "v2-compiler-goals, artifact-refines, no-exhaustion-within-headroom, target-backend")
-*Open obligation.* Establish `CompilerV2Goal binaryModel scalarPrimitives`:
-`Correct binaryModel scalarPrimitives ∧ Covers typedBinaryBackend ∧ SelfContained binaryModel ∧ BytesOnlyRuns binaryModel`.
-At `68976fe37`: `SelfContained binaryModel` and `BytesOnlyRuns binaryModel` are
-proved ({bpref "v2-binary-target-model"}[]); `MeetsContract` is proved for 100%
-of `Accepted` hosted exports under `noGround` ({bpref "v2-hosted-unified-contract"}[]),
-with unconditional binary-to-hosted recovery ({bpref "v2-hosted-validate"}[]),
-all 17 core runtime families + warm/cold constants ({bpref "v2-binary-routed-constants"}[]),
-checked-decrement front adaptation ({bpref "v2-runtime-decrement-adapt"}[]),
-unemitted core ops ({bpref "v2-reset-reuse-placed"}[]), fixed-width & `USize`
-externals with certified `compileWidth` ({bpref "v2-binary-fixed-width"}[]),
-`Array.size` ({bpref "v2-binary-array-size"}[]), all 7 zero-position
-`String`/`ByteArray` reads ({bpref "v2-binary-string-reads"}[]), `Nat`/`Int`
-decisions ({bpref "v2-binary-nat-decisions"}[]), and all 16 `Nat` ↔
-fixed-width conversions ({bpref "v2-binary-fixed-width-nat"}[]); and Stages
-1–3 of `Covers` are proved ({bpref "v2-general-coverage"}[],
-{bpref "v2-routed-coverage"}[], {bpref "v2-encode-coverage"}[]). Closing Stage
-4 `LinkCoverage`, dynamic `SmallRun`, remaining allocating externals, linked
-closure stale globals, and the `noGround`/public-report boundaries completes
-the goal.
+*Open obligation.* Establish `CompilerV2Goal binaryModel P`
+(`Correct binaryModel P ∧ Covers typedBinaryBackend ∧ SelfContained binaryModel ∧ BytesOnlyRuns binaryModel`).
+On `ddbbbb2d9`: `SelfContained binaryModel`, `BytesOnlyRuns binaryModel`,
+Tier 1 `hosted_wide_correct` ({bpref "tier1-core-refinement"}[]), the unified
+12-family + closure `Joint.tableContract` ({bpref "v2-joint-table-contract"}[]),
+3/5 closed Lean `v4.37.1` signature gaps ({bpref "v2-signature-gaps"}[]), and
+Stages 1–3 + closed-scalar Stage 4 `Covers` ({bpref "v2-main-theorem-facade"}[],
+{bpref "v2-link-coverage-partial"}[]) are kernel-proved. Closing the tagged
+five-count open obligations ({bpref "open-part1-unrefined-lowering"}[],
+{bpref "open-part1-public-report-boundary"}[],
+{bpref "open-part2-warm-unchanged"}[],
+{bpref "open-part3-helper-owned-signature-gaps"}[],
+{bpref "open-part3-helper-wide-nat-div-mod-pow"}[],
+{bpref "open-part3-helper-int-mul"}[],
+{bpref "open-part3-helper-float-and-nat-staged"}[],
+{bpref "open-part3-helper-container-writes"}[],
+{bpref "open-part3-bridge-to-correct"}[],
+{bpref "open-part3-imports-covered"}[],
+{bpref "open-part3-public-io-and-privacy"}[], and
+{bpref "open-covers-stage4-link"}[]) completes the goal.
 :::
 
-:::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, behavior-refines-trans")
-Assemble Track A (source semantics and `HeapWF` preservation), Track B (Pure
-Wasm32 layout, sticky RC, and total lowering), Track C (vertical slice, unified
-hosted refinement under `noGround`, and concrete coverage), and Track D (Tier 2
-boxed closures, Tier 3 `binaryModel`, core helper placement, cache markers,
-resident `scalarPrimitives`, and binary round-trip/transport), composing passes
-via `Behavior.Refines.trans`.
+:::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, v2-joint-table-contract, v2-main-theorem-facade, open-part1-unrefined-lowering, open-part1-public-report-boundary, open-part2-warm-unchanged, open-part3-helper-owned-signature-gaps, open-part3-helper-wide-nat-div-mod-pow, open-part3-helper-int-mul, open-part3-helper-float-and-nat-staged, open-part3-helper-container-writes, open-part3-bridge-to-correct, open-part3-imports-covered, open-part3-public-io-and-privacy, open-covers-stage4-link, behavior-refines-trans")
+Assemble source preservation, Pure Wasm32 lowering and sticky RC, Tier 1 hosted
+simulation ({bpref "tier1-core-refinement"}[]), the unified joint-table binary
+contract ({bpref "v2-joint-table-contract"}[]), and Stages 1–3 `Covers`
+({bpref "v2-main-theorem-facade"}[]) with the tagged five-count open
+obligations to discharge `CompilerV2Goal`.
 :::
