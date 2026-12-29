@@ -10,12 +10,21 @@ const expectedExports = [
   ["memory", "memory"],
 ];
 
+const KIND_BOXED = 3;
 const KIND_OPAQUE = 8;
 const LIVE_PERSISTENT = 3;
+const BOXED_SCALAR_UINT32 = 3;
 const ARRAY_MARKER = 0x41525259;
 const HEADER_BYTES = 32;
-const ELEMENT_BYTES = 8;
+const BOXED_PAYLOAD_BYTES = 8;
+const BOXED_UINT32_BYTES = HEADER_BYTES + BOXED_PAYLOAD_BYTES;
+const ELEMENT_BYTES = 4;
+const HEAP_ALIGNMENT = 8;
 const MAX_IMMEDIATE = 0x7fffffff;
+
+function align8(bytes) {
+  return Math.ceil(bytes / HEAP_ALIGNMENT) * HEAP_ALIGNMENT;
+}
 
 function requireCondition(condition, message) {
   if (!condition) throw new Error(message);
@@ -33,11 +42,25 @@ function uint32(value, label) {
   return value >>> 0;
 }
 
-function boxedImmediateUInt32(value, label) {
+function allocateBoxedUInt32(exports, value, label) {
   const checked = uint32(value, label);
-  requireCondition(checked <= MAX_IMMEDIATE,
-    `${label} exceeds the probe's allocation-free boxed UInt32 boundary`);
-  return (2 * checked + 1) >>> 0;
+  const address = exports.fir_heap_alloc(BOXED_UINT32_BYTES) >>> 0;
+  requireCondition(address >= 1024 && address % HEAP_ALIGNMENT === 0,
+    `resident allocator returned invalid boxed UInt32 address ${address}`);
+  const view = new DataView(exports.memory.buffer);
+  for (const [offset, word] of [
+    [0, KIND_BOXED],
+    [4, LIVE_PERSISTENT],
+    [8, 0],
+    [12, BOXED_UINT32_BYTES],
+    [16, BOXED_SCALAR_UINT32],
+    [20, 4],
+    [24, 0],
+    [28, 0],
+    [HEADER_BYTES, checked],
+    [HEADER_BYTES + 4, 0],
+  ]) view.setUint32(address + offset, word, true);
+  return address;
 }
 
 function checkedIndex(index, size) {
@@ -71,9 +94,12 @@ export async function createArrayProbe({ bytes, module, values,
   requireCondition(exports.memory instanceof WebAssembly.Memory,
     "Array probe does not own exported memory");
 
-  const allocationBytes = HEADER_BYTES + ELEMENT_BYTES * values.length;
+  const elementAddresses = values.map((value, index) =>
+    allocateBoxedUInt32(exports, value, `values[${index}]`));
+  const payloadEnd = HEADER_BYTES + ELEMENT_BYTES * values.length;
+  const allocationBytes = align8(payloadEnd);
   const arrayAddress = exports.fir_heap_alloc(allocationBytes) >>> 0;
-  requireCondition(arrayAddress >= 1024 && arrayAddress % 8 === 0,
+  requireCondition(arrayAddress >= 1024 && arrayAddress % HEAP_ALIGNMENT === 0,
     `resident allocator returned invalid Array address ${arrayAddress}`);
   const view = new DataView(exports.memory.buffer);
   for (const [offset, value] of [
@@ -86,12 +112,14 @@ export async function createArrayProbe({ bytes, module, values,
     [24, values.length],
     [28, 0],
   ]) view.setUint32(arrayAddress + offset, value, true);
-  values.forEach((value, index) => {
+  elementAddresses.forEach((elementAddress, index) => {
     view.setUint32(arrayAddress + HEADER_BYTES + ELEMENT_BYTES * index,
-      boxedImmediateUInt32(value, `values[${index}]`), true);
-    view.setUint32(arrayAddress + HEADER_BYTES + ELEMENT_BYTES * index + 4,
-      0, true);
+      elementAddress, true);
   });
+  if (allocationBytes > payloadEnd) {
+    view.setUint32(arrayAddress + payloadEnd, 0, true);
+  }
+  const totalInputBytes = allocationBytes + BOXED_UINT32_BYTES * values.length;
   const checkpoint = exports.fir_heap_frontier() >>> 0;
   let alive = true;
 
@@ -151,7 +179,7 @@ export async function createArrayProbe({ bytes, module, values,
 
   return Object.freeze({
     get checkpoint() { return checkpoint; },
-    get inputBytes() { return allocationBytes; },
+    get inputBytes() { return totalInputBytes; },
     readRepeated(index, rounds) {
       checkedIndex(index, values.length);
       natural(rounds, "rounds");
