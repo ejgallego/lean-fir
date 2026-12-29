@@ -297,16 +297,13 @@ theorem resume (stack : Stack m base fr σ (held := hold)) (cont : Returns R m b
 
 theorem host {q : Request a} (soft : tier = true) (rule : HostRule m q) (mode : q.resultMode = .owned)
     (keep : Reserved (mask i js) (codeRoots m fr γ base).shares)
+    (back : CallerBacked rt.heap (mask i js) (codeRoots m fr γ base) q)
     (tail : ∀ (v : Value a) rt, HasType v q.result →
       Ready R m base ⟨.ret v,fr,rt⟩ ⟨γ,mask i js⟩) :
     Ready R m base ⟨.call q.name q.args,fr,rt⟩ ⟨γ,mask i js⟩ := by
   apply readyWith
   intro pre p
-  refine ⟨⟨γ,mask i js⟩,.inr ⟨soft,.of_host rule ?_,fun o adm wf => ?_⟩,?_⟩
-  · intro q' at_ rule'
-    obtain ⟨name,params,result,args,io,attr,mode'⟩ := q'
-    cases at_
-    exact rule'.closed keep pre
+  refine ⟨⟨γ,mask i js⟩,.inr ⟨soft,.of_host rule (rule.closed keep pre) back,fun o adm wf => ?_⟩,?_⟩
   · cases typed : q.typed rt.heap with
     | false =>
       have stop := rule.untyped_stop (p := p) (fr := fr) typed o
@@ -408,7 +405,13 @@ theorem send {survivors : Context} (soft : tier = true) (hasSlots : fast → js 
         ⟨leaf.reg,by simpa [q,Array.isEmpty,len] using leaf.ne,
           ⟨rfl,decl,leaf.found,kind,rfl,leaf.ty,rfl,leaf.mode,_,good.bind,good.dispatch leaf.unique⟩,
           leafOk,leaf.value⟩
-      exact host soft rule rfl safe (fun _ _ val =>
+      have lent : CallerBacked rt.heap (mask i js) (codeRoots m (.bind sc e.fvarId u k :: fr)
+          (δ ++ σ) base) q := by
+        rw [codeRoots,saved.saved]
+        intro l mem
+        simp only [requestRoots,← Array.foldl_toList,Array.toList_zip] at mem
+        exact .own (List.mem_append_right _ (back l ((heldArgs _ _ _ hold).2 ▸ mem)).1)
+      exact host soft rule rfl safe lent (fun _ _ val =>
         resume stack cont post align res captured token flag ok hasSlots fit nx ny tail val)
     · apply readyWith
       intro _ _

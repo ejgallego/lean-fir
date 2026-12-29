@@ -406,24 +406,37 @@ theorem finish (v : Value a) (rt : Runtime a) : Ready R m base ⟨.ret v,[],rt�
 
 theorem stopped {p : ExclusivityPolicy a} (soft : tier = true) (guard : ShapeGuard m s)
     (stop : ∀ (o : ExternalOracle a) next, step m p o s ≠ .inr next)
-    (closed : Boundary m s c.slots := by exact .of_code nofun) :
+    (closed : Boundary m s c.slots (locals c.vars base) := by exact .of_code nofun) :
     ∃ dst, Permitted tier m base p s c dst ∧
       ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
         ∀ next, step m p o s = .inr next → Ready R m base next dst :=
   ⟨c,.inr ⟨soft,closed,fun o _ _ => ⟨fun t e => (stop o t e).elim,fun _ _ => guard⟩⟩,
     fun o _ t e => (stop o t e).elim⟩
 
+/-- The loans of an import are backed when paths from the bindings of the
+suspended caller lead to them. -/
+theorem Stack.callerBacked {fund} {q : Request a} (stack : Stack m base fr σ fund hold)
+    (back : ∀ i ∈ (actuals q.params.toList q.args.toList (locals σ base)).borrowed,
+      Backed rt.heap (locals σ base) i) :
+    CallerBacked rt.heap noSlots (codeRoots m fr σ base) q := by
+  rw [codeRoots,stack.saved]
+  intro i mem
+  simp only [requestRoots,← Array.foldl_toList,Array.toList_zip] at mem
+  exact (back i ((heldArgs _ _ _ hold).2 ▸ mem)).callerOwned
+    fun _ own => List.mem_append_right _ own
+
 /-- The host answers a typed request. Without the tier, the name must have no
 condition on its arguments. -/
 theorem hosted {q : Request a} {γ : Locals a} {p : ExclusivityPolicy a} (rule : HostRule m q)
     (free : (tier || unconditioned a q.name q.publicIO) = true)
+    (back : CallerBacked rt.heap noSlots (codeRoots m fr γ base) q)
     (tail : ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
       ∀ next, step m p o ⟨.call q.name q.args,fr,rt⟩ = .inr next → Ready R m base next ⟨γ,noSlots⟩) :
     ∃ dst, Permitted tier m base p ⟨.call q.name q.args,fr,rt⟩ ⟨γ,noSlots⟩ dst ∧
       ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
         ∀ next, step m p o ⟨.call q.name q.args,fr,rt⟩ = .inr next → Ready R m base next dst := by
   cases typed : q.typed rt.heap with
-  | true => exact ⟨_,.inl (.host q rule typed),tail⟩
+  | true => exact ⟨_,.inl (.host q rule typed back),tail⟩
   | false =>
     cases tier with
     | false =>
@@ -431,7 +444,7 @@ theorem hosted {q : Request a} {γ : Locals a} {p : ExclusivityPolicy a} (rule :
       contradiction
     | true =>
       exact stopped rfl (.domain q rule typed)
-        (fun o next h => by rw [rule.untyped_stop typed] at h; contradiction) (.of_host rule .none)
+        (fun o next h => by rw [rule.untyped_stop typed] at h; contradiction) (.of_host rule (fun _ _ _ => rfl) back)
 
 theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t result)
     (done : spent Δ) : Body R m result Γ (.return x) J := by

@@ -28,6 +28,7 @@ inductive Instruction (m : Module) (base : List Location) : State a → Cut a �
   | control {rt ctrl fr γ δ o} : ControlRule m base rt γ δ o ctrl fr →
       Instruction m base ⟨ctrl,fr,rt⟩ ⟨γ,o⟩ ⟨δ,o⟩
   | host {rt fr γ} (q : Request a) : HostRule m q → q.typed rt.heap = true →
+      CallerBacked rt.heap noSlots (codeRoots m fr γ base) q →
       Instruction m base ⟨.call q.name q.args,fr,rt⟩ ⟨γ,noSlots⟩ ⟨γ,noSlots⟩
   | ground {rt ctrl fr} : GroundRule m rt ctrl fr →
       Instruction m base ⟨ctrl,fr,rt⟩ ⟨[],noSlots⟩ ⟨[],noSlots⟩
@@ -227,7 +228,7 @@ theorem Instruction.progress {src dst : Cut a} (rule : Instruction m base st src
   | framedRetain op obj pos guard dest move away borrowKeep =>
     exact DataRule.retainProgressAt wf adm pre op obj pos guard dest move away borrowKeep
   | control r => exact r.progress wf adm pre
-  | host q r typed => exact r.progress wf adm typed pre
+  | host q r typed _ => exact r.progress wf adm typed pre
   | ground r => exact r.progress wf adm pre
   | finish => exact final_progress pre
 

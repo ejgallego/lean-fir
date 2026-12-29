@@ -76,7 +76,8 @@ theorem _root_.Fir.LeanIR.Spec.Ownership.liveArgs {caller : Spec.Roots} {q : Spe
     exact ⟨d, child, alive⟩
 
 /-- The host law covers every external call that an accepted program reaches,
-for every host. The caller may have objects with open fields at that moment. -/
+for every host. The caller may have objects with open fields at that moment. Its
+loans do not depend on the shares that the call consumes. -/
 theorem _root_.Fir.Compiler.Contract.Accepted.externalCall {xs : Array (Spec.Value .bits32)}
     (accepted : Accepted m entry) (args : Spec.EntryArgs m entry xs base)
     (owned : Spec.Owned m (Spec.start m entry xs rt) [] Spec.noSlots base)
@@ -84,11 +85,10 @@ theorem _root_.Fir.Compiler.Contract.Accepted.externalCall {xs : Array (Spec.Val
     {frames : List (Spec.Frame .bits32)} {now : Spec.Runtime .bits32}
     (at_ : Spec.atTime m (Spec.stickyRcPolicy .bits32) oracle (Spec.start m entry xs rt) n =
       .inr ⟨.call q.name q.args, frames, now⟩) (rule : Spec.HostRule m q) :
-    LiveArgs now.heap q.args ∧ ∃ caller o, Spec.Ownership m now (Spec.requestRoots caller q) o ∧
-      ∀ l, Spec.Reachable now.heap q.args l → Spec.Closed o l := by
+    LiveArgs now.heap q.args ∧ ∃ caller o, Spec.CallState m now caller q o := by
   obtain ⟨_, _, _, ok, _⟩ := Spec.wide_preservation accepted.1 args owned adm (Spec.stickyRcPolicy .bits32)
-  obtain ⟨own, closed⟩ := ok.externalCall at_ rule
-  exact ⟨own.liveArgs rule.valid closed, _, _, own, closed⟩
+  have call := ok.externalCall at_ rule
+  exact ⟨call.owned.liveArgs rule.valid call.closed, _, _, call⟩
 
 /-- `L` is `H` for maps without dead objects: a closed state related by `H`
 is related by `L` after its map drops the dead objects. -/

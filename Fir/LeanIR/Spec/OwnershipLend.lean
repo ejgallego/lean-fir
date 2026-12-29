@@ -227,7 +227,24 @@ theorem lendAt (soft : tier = true) {f : Name} {decl : Decl} {attr : ExternAttrD
         ⟨rfl,decl,found,kind,rfl,res,rfl,mode,_,inputs.bind,inputs.dispatch unique⟩,leaf,value⟩
     apply readyWith
     intro pre p
-    refine hosted host (by simp [soft]) ?_
+    have roots : ∀ x ∈ vs, ∀ l, pointsTo x l →
+        Backed rt.heap {owned := (locals γ (locals σ base).owned).owned} l := by
+      intro x inside l pt
+      rcases List.mem_append.mp (argRoots x (Array.mem_toList_iff.mpr inside) l pt) with mine | loan
+      · exact .own mine
+      · exact back l (loans model _ loan)
+    have whole : (locals (γ ++ σ) base).owned = (locals γ (locals σ base).owned).owned :=
+      (splitRoots γ σ base).1
+    have sponsor : ∀ i, Backed rt.heap {owned := (locals γ (locals σ base).owned).owned} i →
+        Backed rt.heap (locals (γ ++ σ) base) i := fun _ => widen fun _ h => by rw [whole]; exact h
+    have pending : Stack m base (Frame.bind sc d.fvarId t k :: fr) (γ ++ σ)
+        (locals (γ ++ σ) base).borrowed hold := ⟨stack.align (k := k) eq,stack.saved,fun _ h => h⟩
+    refine hosted host (by simp [soft]) (pending.callerBacked fun i mem => sponsor i ?_) ?_
+    · rcases actualLoans _ _ _ i mem with old | ⟨x,inside,pt⟩
+      · rw [(splitRoots γ σ base).2] at old
+        exact (List.mem_append.mp old).elim (fun loan => back i (loans model i loan))
+          fun loan => .own (frameKept _ _ i (stack.loans i loan))
+      · exact roots x (Array.mem_toList_iff.mp inside) i pt
     intro o adm next e
     change step m p o ⟨.call q.name q.args,Frame.bind sc d.fvarId t k :: fr,rt⟩ = _ at e
     rw [step,host.advance_eq] at e
@@ -246,12 +263,6 @@ theorem lendAt (soft : tier = true) {f : Name} {decl : Decl} {attr : ExternAttrD
         refine List.mem_append_right _ ?_
         show i ∈ (locals (γ ++ σ) base).owned
         rw [(splitRoots γ σ base).1]; exact mem
-      have roots : ∀ x ∈ vs, ∀ l, pointsTo x l →
-          Backed rt.heap {owned := (locals γ (locals σ base).owned).owned} l := by
-        intro x inside l pt
-        rcases List.mem_append.mp (argRoots x (Array.mem_toList_iff.mpr inside) l pt) with mine | loan
-        · exact .own mine
-        · exact back l (loans model _ loan)
       obtain ⟨backing,frame,read⟩ := hostLend adm host rfl init sub back roots reply
       exact bound v out (host_type host reply) backing frame read
   -- the call

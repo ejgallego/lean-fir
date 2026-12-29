@@ -1946,18 +1946,19 @@ structure Preserved (m : Module) (p : ExclusivityPolicy a) (o : ExternalOracle a
       (locals (g n).vars base) (locals (g (n+1)).vars base)
   guard : ∀ n s, atTime m p o startState n = .inr s → ∀ tr,
     step m p o s = .inl (.goesWrong tr) → ShapeGuard m s
-  boundary : ∀ n s, atTime m p o startState n = .inr s → Boundary m s (g n).slots
+  boundary : ∀ n s, atTime m p o startState n = .inr s → Boundary m s (g n).slots (locals (g n).vars base)
 
 /-- At every external call of the run, the caller owns or borrows the arguments
-and no object that they reach has an open field. Other objects may have some. -/
+and no object that they reach has an open field. Other objects may have some. No
+loan depends only on a share that the call consumes. -/
 theorem Preserved.externalCall {m : Module} {p : ExclusivityPolicy a} {o : ExternalOracle a}
     {startState : State a} {base : List Location} {g : Nat → Cut a} {clo lax : Bool}
     (ok : Preserved m p o startState base g clo lax)
     {n : Nat} {q : Request a} {fr : List (Frame a)} {rt : Runtime a}
     (at_ : atTime m p o startState n = .inr ⟨.call q.name q.args,fr,rt⟩) (rule : HostRule m q) :
-    Ownership m rt (requestRoots (codeRoots m fr (g n).vars base) q) (g n).slots ∧
-      ∀ l, Reachable rt.heap q.args l → Closed (g n).slots l := by
-  refine ⟨?_,(ok.boundary n _ at_).call q rfl rule⟩
+    CallState m rt (codeRoots m fr (g n).vars base) q (g n).slots := by
+  obtain ⟨closed,backed⟩ := (ok.boundary n _ at_).call q rfl rule
+  refine ⟨?_,closed,backed⟩
   obtain ⟨_,d,find,_,ps,_⟩ := rule.dispatch
   have args : State.roots ⟨.call q.name q.args,fr,rt⟩ m (locals (g n).vars base) =
       requestRoots (codeRoots m fr (g n).vars base) q := by
@@ -2001,7 +2002,7 @@ theorem ready_preservation {clo lax : Bool} {R : RC.Assumptions a true clo lax} 
       ∃ d : {d // valid (n+1) d}, ∀ s, atN n = .inr s →
         (∀ next, step m p o s = .inr next →
           StepUse m s next c.val.slots d.val.slots (locals c.val.vars base) (locals d.val.vars base)) ∧
-        (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) ∧ Boundary m s c.val.slots := by
+        (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) ∧ Boundary m s c.val.slots (locals c.val.vars base) := by
     cases now : atN n with
     | inl =>
       refine ⟨⟨initial,?_⟩,by intros; contradiction⟩
@@ -2012,7 +2013,7 @@ theorem ready_preservation {clo lax : Bool} {R : RC.Assumptions a true clo lax} 
       have use : (∀ next, step m p o s = .inr next →
           Aligned dst.vars next.control next.frames ∧ StepUse m s next c.val.slots dst.slots
             (locals c.val.vars base) (locals dst.vars base)) ∧
-          (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) ∧ Boundary m s c.val.slots := by
+          (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) ∧ Boundary m s c.val.slots (locals c.val.vars base) := by
         rcases rule with plain | ⟨_,shut,soft⟩
         · have run := plain.progress (policy := p) wf adm own
           refine ⟨?_,fun tr bad => (run.safe tr bad).elim,plain.boundary⟩

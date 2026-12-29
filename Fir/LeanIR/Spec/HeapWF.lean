@@ -145,10 +145,32 @@ def StateWF (m : Module) (s : State a) (ctx : LiveContext a) : Prop :=
 def requestRoots (r : Roots) (q : Request a) : Roots :=
   (q.params.zip q.args).foldl (fun acc (p,v) => acc.add v p.borrow) r
 
+/-- Kept live by the caller's own shares or by permanent cells, through closed
+fields. `Backed` is the same without open slots and saturated counts. -/
+inductive CallerOwned (h : Heap a) (o : OpenSlots) (caller : Roots) : Location → Prop where
+  | own {l} : l ∈ caller.owned → CallerOwned h o caller l
+  | permanent {l c} : h[l]? = some c → c.live → (c.persistent ∨ c.frozen) →
+      CallerOwned h o caller l
+  | field {l c i v k} : CallerOwned h o caller l → h[l]? = some c → c.live →
+      c.object.fields[i]? = some v → o l i = false → pointsTo v k → CallerOwned h o caller k
+
+/-- No loan at the call depends only on a share that the call itself consumes. -/
+def CallerBacked (h : Heap a) (o : OpenSlots) (caller : Roots) (q : Request a) : Prop :=
+  ∀ l ∈ (requestRoots caller q).borrowed, CallerOwned h o caller l
+
 inductive Reachable (h : Heap a) (args : Array (Value a)) : Location → Prop where
   | root {v l} : v ∈ args → pointsTo v l → Reachable h args l
   | field {l c v k} : Reachable h args l → h[l]? = some c → c.live →
       v ∈ c.object.fields → pointsTo v k → Reachable h args k
+
+/-- The memory at an external call: the caller and the arguments account for
+every share, the arguments reach no open field, and no loan depends only on a
+share that the call consumes. The machine calls the host in no other state. -/
+structure CallState (m : Module) (rt : Runtime a) (caller : Roots) (q : Request a)
+    (o : OpenSlots) : Prop where
+  owned : Ownership m rt (requestRoots caller q) o
+  closed : ∀ l, Reachable rt.heap q.args l → Closed o l
+  backed : CallerBacked rt.heap o caller q
 
 /-- A caller retains its entire closed graph, including a borrowed child's
 descendants. A moved-out field no longer protects its former contents. -/

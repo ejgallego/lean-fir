@@ -433,6 +433,8 @@ theorem hostReply {f : Name} {d : Decl} {attr : ExternAttrData} (found : m.progr
     (stack : Stack m base fr σ fund hold) (root : ∀ i ∈ anchor, i ∈ (locals σ base).owned)
     (xs : Array (Value a)) (rt : Runtime a) (ok : Inputs d.params.toList xs.toList)
     (back : Backing rt.heap anchor fund)
+    (seen : ∀ i ∈ (actuals d.params.toList xs.toList (locals σ base)).borrowed,
+      i ∈ (locals σ base).borrowed ∨ i ∈ anchor)
     (cont : ∀ v (out : Runtime a), HasType v t → Backing out.heap anchor fund →
       RootFrame rt.heap out.heap anchor → Ready R m base ⟨.ret v,fr,out⟩ (cut σ)) :
     Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ) := by
@@ -443,7 +445,10 @@ theorem hostReply {f : Name} {d : Decl} {attr : ExternAttrData} (found : m.progr
       ⟨rfl,d,found,kind,rfl,ty,rfl,mode,_,ok.bind,ok.dispatch unique⟩,leaf,value⟩
   apply readyWith
   intro pre p
-  refine hosted host free ?_
+  refine hosted host free (stack.callerBacked fun i mem => ?_) ?_
+  · exact (seen i mem).elim
+      (fun loan => widen (r := {owned := anchor}) root (back i (stack.loans i loan)))
+      (fun own => .own (root i own))
   intro o adm next act
   change step m p o ⟨.call q.name q.args,fr,rt⟩ = _ at act
   rw [step,host.advance_eq] at act
@@ -542,7 +547,7 @@ theorem ask {f : Name} {d : Decl} {attr : ExternAttrData} {args : Array Arg}
     subst next
     left
     rcases inputs with good | ⟨soft,bad⟩
-    · refine hostReply found reg ne res kind unique leaf value mode free saved root vs rt good back' ?_
+    · refine hostReply found reg ne res kind unique leaf value mode free saved root vs rt good back' seen ?_
       intro v out val back'' kept'
       obtain ck | ⟨soft,_,_,bad⟩ := edge_type val fit
       case inr =>

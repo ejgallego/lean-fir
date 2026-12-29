@@ -2972,7 +2972,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
        hNotPanic, checked.2.2 _ hCalleeTy⟩
     have reached := hAt1
     rw [← hExtRaw] at reached
-    obtain ⟨hLive, caller, slots, hOwns, hClosed⟩ :=
+    obtain ⟨hLive, caller, slots, hOwns, hClosed, hBacked⟩ :=
       accepted.externalCall ctxExt.entryArgs ctxExt.initialOwned admissible (q := q) reached rule
     have hArgTraceQ : TraceRel (SpecValueRel st.am) concreteArgs.toArray q.args := by
       change TraceRel (SpecValueRel st.am) concreteArgs.toArray extArgs

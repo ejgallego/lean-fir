@@ -612,6 +612,8 @@ def InvokeAt (R : Assumptions a tier clo lax) (m : Module) (f : Name) (d : Decl)
     (∀ i ∈ anchor, i ∈ (locals σ base).owned) → ∀ (xs : Array (Value a)) rt,
       Inputs d.params.toList xs.toList → Backing rt.heap anchor fund →
       ∀ h0, RootFrame h0 rt.heap anchor →
+      (∀ i ∈ (actuals d.params.toList xs.toList (locals σ base)).borrowed,
+        Backed rt.heap (locals σ base) i) →
       (recursive → ∀ i ∈ (actuals d.params.toList xs.toList {}).borrowed, i ∈ fund) →
       Soon R m base ⟨.call f xs,fr,rt⟩ ⟨σ,o⟩
 
@@ -639,7 +641,7 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
     (leaf : isPanicCore f attr = false) (value : (t == .erased || t == .void) = false)
     (mode : (m.metaOf f).resultMode = .owned)
     (free : (tier || unconditioned a f (m.metaOf f).publicIO) = true) : Invoke R m f d t false := by
-  intro base fr σ anchor fund hold stack cont root xs rt ok back h0 sameHeap nonrecursive
+  intro base fr σ anchor fund hold stack cont root xs rt ok back h0 sameHeap lent nonrecursive
   let q : Request a := ⟨f,d.params,t,xs,(m.metaOf f).publicIO,attr,.owned⟩
   have len : d.params.size = xs.size := by simpa using ok.length
   have host : HostRule m q :=
@@ -648,7 +650,7 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
   left
   apply readyWith
   intro pre p
-  refine hosted host free ?_
+  refine hosted host free (stack.callerBacked lent) ?_
   intro o adm next act
   change step m p o ⟨.call q.name q.args,fr,rt⟩ = _ at act
   rw [step,host.advance_eq] at act
@@ -765,8 +767,16 @@ theorem send {args : Array Arg} {g : Name} {decl : Decl} {recursive : Bool}
     · have sub : ∀ i ∈ anchor, i ∈ (locals (γ ++ σ) base).owned := by
         rw [(splitRoots γ σ base).1,(changeBase γ _).1]
         exact fun _ h => List.mem_append_right _ (root _ h)
+      have lent : ∀ i ∈ (actuals decl.params.toList vs.toList q).borrowed,
+          Backed rt.heap q i := by
+        have loan : ∀ i ∈ q.borrowed, Backed rt.heap q i := fun i mem =>
+          widen (r := {owned := anchor}) sub (back i (saved.loans i mem))
+        intro i mem
+        rcases seen q i mem with old | new
+        · exact loan i old
+        · exact (List.mem_append.mp new.1).elim .own (loan i)
       apply invokeProof again saved (resume stack cont root model eq res fit again tail) sub vs rt good back
-        h0 sameHeap (fun recur i mem => ((seen {} i mem).resolve_left (by simp)).2 recur)
+        h0 sameHeap lent (fun recur i mem => ((seen {} i mem).resolve_left (by simp)).2 recur)
     · left
       apply readyWith
       intro _ _
@@ -774,7 +784,7 @@ theorem send {args : Array Arg} {g : Name} {decl : Decl} {recursive : Bool}
         simp [step,advance,invoke,found,need,bad.bindAt [],Bind.bind,Except.bind] at h
 
 theorem self (again : Recur R m f d result) : Invoke R m f d result true := by
-  intro base fr σ anchor fund hold stack cont root xs rt ok back h0 sameHeap args
+  intro base fr σ anchor fund hold stack cont root xs rt ok back h0 sameHeap _ args
   exact .inr (again _ _ _ ⟨h0,xs,_,_,_,_,_,_,rfl,rfl,stack,cont,ok,sameHeap,root,back,args rfl⟩)
 
 private theorem borrowedOnly (ps : List Param) (vs : List (Value a)) (r : Roots)
@@ -881,7 +891,7 @@ theorem simpleInvokeAt (o : OpenSlots) (found : m.program.findDecl? f = some d)
     (all : d.params.toList.all (·.borrow))
     (proof : SimpleSegment R m result (parameters d.params.toList) k o) :
     InvokeAt R m f d result true o := by
-  intro base fr σ anchor fund hold stack cont root xs rt ok back h0 sameHeap args
+  intro base fr σ anchor fund hold stack cont root xs rt ok back h0 sameHeap _ args
   exact .inl (enterSimple found reg ne ty body all proof stack cont ok root back h0 sameHeap (args rfl))
 
 theorem simpleFrameInvokeAt (o : OpenSlots) (found : m.program.findDecl? f = some d)
@@ -890,8 +900,8 @@ theorem simpleFrameInvokeAt (o : OpenSlots) (found : m.program.findDecl? f = som
     (all : d.params.toList.all (·.borrow))
     (proof : SimpleSegment R m result (parameters d.params.toList) k o) :
     FramedInvokeAt R m f d result true o := by
-  intro base fr σ anchor fund hold stack cont root xs rt ok separated back h0 sameHeap args
-  exact simpleInvokeAt o found reg ne ty body all proof stack cont root xs rt ok back h0 sameHeap args
+  intro base fr σ anchor fund hold stack cont root xs rt ok _ back h0 sameHeap args
+  exact .inl (enterSimple found reg ne ty body all proof stack cont ok root back h0 sameHeap (args rfl))
 
 theorem simpleInvoke (found : m.program.findDecl? f = some d)
     (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)

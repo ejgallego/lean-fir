@@ -192,6 +192,13 @@ inductive Backed (h : Heap a) (r : Roots) : Location → Prop where
   | field {j l b : Nat} {c : HeapCell a} {w : Value a} : Backed h r j → h[j]? = some c → c.live →
       c.object.fields[b]? = some w → pointsTo w l → Backed h r l
 
+theorem Backed.callerOwned {h : Heap a} {r : Roots} (b : Backed h r i)
+    (sub : ∀ l ∈ r.owned, l ∈ s.owned) : CallerOwned h noSlots s i := by
+  induction b with
+  | own mem => exact .own (sub _ mem)
+  | permanent per => obtain ⟨_,cell,live,pers⟩ := per; exact .permanent cell live (.inl pers)
+  | field _ cell live edge pt ih => exact .field ih cell live edge rfl pt
+
 theorem Backed.live {h k : Heap a} (b : Backed h s i) (sg : Subgraph h k)
     (ok : Maintained m k noSlots s.shares) : LiveAt k i := by
   induction b with

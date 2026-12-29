@@ -226,6 +226,12 @@ private theorem hostTyped : HostRule host query := by
   refine ⟨rfl,rfl,⟨rfl,foreignDecl,rfl,rfl,rfl,rfl,rfl,rfl,[(x,ptr 0)],rfl,?_⟩,rfl,rfl⟩
   rw [Array.mapM_eq_mapM_toList]; rfl
 
+private theorem queryBacked : CallerBacked input.heap noSlots {} query := by
+  intro l mem
+  have none : (requestRoots {} query).borrowed = [] := by
+    simp [requestRoots,query,foreignDecl,identity,Roots.add]; rfl
+  rw [none] at mem; cases mem
+
 -- This control invariant does not mention the reply, its heap or the oracle.
 private def emptyCut : Cut .bits32 := {vars := []}
 private inductive HostInv : State .bits32 → Cut .bits32 → Prop where
@@ -243,7 +249,7 @@ private theorem hostRules : WellOwned host HostInv := by
       change Sum.inr s1 = Sum.inr next at e
       cases e; exact .request
   | request =>
-    refine ⟨emptyCut,.host query hostTyped rfl,?_⟩
+    refine ⟨emptyCut,.host query hostTyped rfl queryBacked,?_⟩
     intro o _ next e
     change step host p o ⟨.call query.name query.args,[],input⟩ = _ at e
     rw [step,hostTyped.advance_eq] at e
@@ -1320,6 +1326,9 @@ def lastsAlone (ps : Array Param) (body : Code) : String := wideAlone (fn `lasts
 #guard lastsAlone #[own k] (field t k (field q t (give r q k (.return r)))) == "loan across move"
 #guard lasts #[own k] (inc k (field t k (give r t k (ask p t (dec k (dec p (.return r))))))) == ("call arguments","ok")
 #guard lastsAlone #[own k] (inc k (field t k (give r t k (dec k (ask p t (dec p (.return r))))))) == "call arguments"
+-- The same object once lent and once given: the caller needs a second share.
+#guard lastsAlone #[own k] (give r k k (.return r)) == "loan across move"
+#guard lasts #[own k] (inc k (give r k k (dec k (.return r)))) == ("ok","ok")
 -- A loan has no share to give, to release, or to return.
 #guard lastsAlone #[own k,own q] (field t k (give r q t (dec q (dec k (.return r))))) == "call arguments"
 #guard lastsAlone #[lend k] (field t k (ask r t (dec t (.return r)))) == "release without ownership"

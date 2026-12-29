@@ -101,27 +101,18 @@ theorem ShapeGuard.apply_stop {m : Module} {p : ExclusivityPolicy a} {rt : Runti
     step m p o ⟨.apply fn xs,fr,rt⟩ ≠ .inr next :=
   ApplyShape.stop (st := ⟨.apply fn xs,fr,rt⟩) rfl none next
 
-/-- The arguments of an external call reach no object with an open field. This
-does not depend on the reply: the host may also refuse or panic. -/
-def ClosedCall (m : Module) (s : State a) (o : OpenSlots) : Prop :=
+/-- At an external call the arguments reach no object with an open field, and
+no loan depends only on a share that the call consumes. This does not depend on
+the reply: the host may also refuse or panic. The roots `r` are those of the
+saved bindings. -/
+def CallReady (m : Module) (s : State a) (o : OpenSlots) (r : Roots) : Prop :=
   ∀ q : Request a, s.control = .call q.name q.args → HostRule m q →
-    ∀ l, Reachable s.rt.heap q.args l → Closed o l
+    (∀ l, Reachable s.rt.heap q.args l → Closed o l) ∧
+      CallerBacked s.rt.heap o (savedRoots m s.frames r) q
 
-theorem ClosedCall.of_code {m : Module} {s : State a} {o : OpenSlots} (code : ∀ f xs, s.control ≠ .call f xs) :
-    ClosedCall m s o := fun _ at_ => (code _ _ at_).elim
-
-theorem ClosedCall.none {m : Module} {s : State a} : ClosedCall m s noSlots := fun _ _ _ _ _ _ => rfl
-
-/-- An instruction that continues for every host is not an external call. -/
-theorem ClosedCall.of_step {m : Module} {p : ExclusivityPolicy a} {s next : State a} {o : OpenSlots}
-    (act : ∀ host, step m p host s = .inr next) : ClosedCall m s o := by
-  intro q at_ rule
-  have run := act fun _ _ _ => .refuse ""
-  obtain ⟨_, fr, rt⟩ := s
-  cases at_
-  rw [step, rule.advance_eq] at run
-  cases typed : q.typed rt.heap <;>
-    simp [external, ask, ensure, typed, rule.leaf, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at run
+theorem CallReady.of_code {m : Module} {s : State a} {o : OpenSlots} {r : Roots}
+    (code : ∀ f xs, s.control ≠ .call f xs) :
+    CallReady m s o r := fun _ at_ => (code _ _ at_).elim
 
 theorem HostRule.closed {m : Module} {q : Request a} {γ : Locals a} {fr : List (Frame a)} {rt : Runtime a}
     {o : OpenSlots} {base : List Location} (rule : HostRule m q)
@@ -134,25 +125,10 @@ theorem HostRule.closed {m : Module} {q : Request a} {γ : Locals a} {fr : List 
     simp only [State.roots,Roots.arguments,find,requestRoots,ps]
   exact requestClosed rule.valid reserve (args ▸ pre.heap)
 
-theorem Instruction.closedCall {m : Module} {base : List Location} {s : State a} {c dst : Cut a}
-    (rule : Instruction m base s c dst) : ClosedCall m s c.slots := by
-  cases rule with
-  | data | host | ground => exact .none
-  | framedRetain | finish => exact .of_code nofun
-  | control rule =>
-    cases rule with
-    | enter args code =>
-      intro q at_ host
-      cases at_
-      obtain ⟨_,d,find,ext,_⟩ := host.dispatch
-      cases args.found.symm.trans find
-      rw [code] at ext; cases ext
-    | _ => exact .of_code nofun
-
 /-- A call whose arguments do not fit is not an external call. -/
-theorem ClosedCall.mismatch {m : Module} {f : Name} {d : Decl} {args : Array (Value a)}
-    {fr : List (Frame a)} {rt : Runtime a} {o : OpenSlots} (found : m.program.findDecl? f = some d)
-    (bad : RC.Mismatch d.params.toList args.toList) : ClosedCall m ⟨.call f args,fr,rt⟩ o := by
+theorem CallReady.mismatch {m : Module} {f : Name} {d : Decl} {args : Array (Value a)}
+    {fr : List (Frame a)} {rt : Runtime a} {o : OpenSlots} {r : Roots} (found : m.program.findDecl? f = some d)
+    (bad : RC.Mismatch d.params.toList args.toList) : CallReady m ⟨.call f args,fr,rt⟩ o r := by
   intro q at_ rule
   cases at_
   obtain ⟨_,_,find,_,_,_,_,_,_,bound,_⟩ := rule.dispatch
@@ -178,27 +154,27 @@ def Importable (m : Module) (s : State a) : Prop :=
 
 /-- What every state of a checked run satisfies where it meets the host. The
 guards of the erased tier do not change it. -/
-structure Boundary (m : Module) (s : State a) (o : OpenSlots) : Prop where
-  call : ClosedCall m s o
+structure Boundary (m : Module) (s : State a) (o : OpenSlots) (r : Roots) : Prop where
+  call : CallReady m s o r
   returned : ClosedReturn s o
   importable : Importable m s
 
 theorem Importable.of_code {m : Module} {s : State a} (code : ∀ f xs, s.control ≠ .call f xs) :
     Importable m s := fun _ _ at_ => (code _ _ at_).elim
 
-theorem Boundary.of_code {m : Module} {s : State a} {o : OpenSlots}
+theorem Boundary.of_code {m : Module} {s : State a} {o : OpenSlots} {r : Roots}
     (code : ∀ f xs, s.control ≠ .call f xs)
     (ret : ClosedReturn s o := by
       first
         | exact nofun
-        | (intro _ _ _ fin; rcases fin with fin | fin | ⟨_,fin⟩ <;> cases fin)) : Boundary m s o :=
+        | (intro _ _ _ fin; rcases fin with fin | fin | ⟨_,fin⟩ <;> cases fin)) : Boundary m s o r :=
   ⟨.of_code code,ret,.of_code code⟩
 
 /-- A call of a declaration with a body meets no host. -/
 theorem Boundary.of_body {m : Module} {f : Name} {xs : Array (Value a)} {d : Decl} {k : Code}
-    {fr : List (Frame a)} {rt : Runtime a} {o : OpenSlots}
+    {fr : List (Frame a)} {rt : Runtime a} {o : OpenSlots} {r : Roots}
     (found : m.program.findDecl? f = some d) (body : d.value = .code k) :
-    Boundary m ⟨.call f xs,fr,rt⟩ o := by
+    Boundary m ⟨.call f xs,fr,rt⟩ o r := by
   refine ⟨?_,nofun,?_⟩
   · intro q at_ host
     cases at_
@@ -211,9 +187,17 @@ theorem Boundary.of_body {m : Module} {f : Name} {xs : Array (Value a)} {d : Dec
     rw [body] at ext; cases ext
 
 theorem Boundary.of_host {m : Module} {q : Request a} {fr : List (Frame a)} {rt : Runtime a}
-    {o : OpenSlots} (rule : HostRule m q) (shut : ClosedCall m ⟨.call q.name q.args,fr,rt⟩ o) :
-    Boundary m ⟨.call q.name q.args,fr,rt⟩ o := by
-  refine ⟨shut,nofun,?_⟩
+    {o : OpenSlots} {r : Roots} (rule : HostRule m q)
+    (shut : ∀ l, Reachable rt.heap q.args l → Closed o l)
+    (back : CallerBacked rt.heap o (savedRoots m fr r) q) :
+    Boundary m ⟨.call q.name q.args,fr,rt⟩ o r := by
+  refine ⟨?_,nofun,?_⟩
+  · intro q' at_ rule'
+    have same : q = q' := by
+      obtain ⟨name,params,result,args,io,attr,mode⟩ := q'
+      cases at_
+      exact rule'.unique rule.dispatch
+    subst same; exact ⟨shut,back⟩
   intro _ _ at_ _ _ find ext env bound
   cases at_
   obtain ⟨_,d,find',ext',ps,ty,_⟩ := rule.dispatch
@@ -234,8 +218,8 @@ theorem HostRule.untyped_stop {m : Module} {q : Request a} (rule : HostRule m q)
   simp [external,ensure,bad,bind,Except.bind]
 
 theorem Boundary.mismatch {m : Module} {f : Name} {d : Decl} {args : Array (Value a)}
-    {fr : List (Frame a)} {rt : Runtime a} {o : OpenSlots} (found : m.program.findDecl? f = some d)
-    (bad : RC.Mismatch d.params.toList args.toList) : Boundary m ⟨.call f args,fr,rt⟩ o := by
+    {fr : List (Frame a)} {rt : Runtime a} {o : OpenSlots} {r : Roots} (found : m.program.findDecl? f = some d)
+    (bad : RC.Mismatch d.params.toList args.toList) : Boundary m ⟨.call f args,fr,rt⟩ o r := by
   refine ⟨.mismatch found bad,nofun,?_⟩
   intro _ _ at_ _ _ find _ env bound
   cases at_
@@ -243,10 +227,10 @@ theorem Boundary.mismatch {m : Module} {f : Name} {d : Decl} {args : Array (Valu
   rw [bad.bindAt []] at bound; cases bound
 
 theorem Instruction.boundary {m : Module} {base : List Location} {s : State a} {c dst : Cut a}
-    (rule : Instruction m base s c dst) : Boundary m s c.slots := by
+    (rule : Instruction m base s c dst) : Boundary m s c.slots (locals c.vars base) := by
   cases rule with
   | data | framedRetain => exact .of_code nofun
-  | host q rule typed => exact .of_host rule .none
+  | host q rule typed back => exact .of_host rule (fun _ _ _ => rfl) back
   | ground rule =>
     cases rule with
     | enter found _ _ body => exact .of_body found body
@@ -264,7 +248,7 @@ namespace RC
 for every continuing transition and explain any undefined behavior. -/
 def Permitted (tier : Bool) (m : Module) (base : List Location) (p : ExclusivityPolicy a)
     (s : State a) (c dst : Cut a) : Prop :=
-  Instruction m base s c dst ∨ tier = true ∧ Boundary m s c.slots ∧
+  Instruction m base s c dst ∨ tier = true ∧ Boundary m s c.slots (locals c.vars base) ∧
     ∀ o : ExternalOracle a, ExternalOracle.Admissible m o → m.WF a →
       (∀ next, step m p o s = .inr next →
         Aligned dst.vars next.control next.frames ∧ StepUse m s next c.slots dst.slots

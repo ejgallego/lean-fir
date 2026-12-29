@@ -17,7 +17,7 @@ theorem advanceTo (soft : tier = true)
     (act : ∀ o, step m p o s = .inr next) (al : Aligned dst.vars next.control next.frames)
     (use : StepUse m s next c.slots dst.slots (locals c.vars base) (locals dst.vars base))
     (tail : Ready R m base next dst)
-    (edge : Boundary m s c.slots := by exact .of_code nofun) :
+    (edge : Boundary m s c.slots (locals c.vars base) := by exact .of_code nofun) :
     ∃ out, Permitted tier m base p s c out ∧ ∀ o, ExternalOracle.Admissible m o →
       ∀ st, step m p o s = .inr st → Ready R m base st out := by
   refine ⟨dst,.inr ⟨soft,edge,fun o _ _ => ⟨?_,fun _ e => by rw [act] at e; contradiction⟩⟩,?_⟩

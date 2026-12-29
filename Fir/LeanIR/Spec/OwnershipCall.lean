@@ -173,13 +173,13 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
     (leaf : isPanicCore f attr = false) (value : (t == .erased || t == .void) = false)
     (mode : (m.metaOf f).resultMode = .owned)
     (free : (tier || unconditioned a f (m.metaOf f).publicIO) = true) : Enters R m f d.params t := by
-  intro base fr σ hold stack cont xs rt ok _
+  intro base fr σ hold stack cont xs rt ok back
   let q : Request a := ⟨f,d.params,t,xs,(m.metaOf f).publicIO,attr,.owned⟩
   have host : HostRule m q :=
     ⟨reg,nonempty ne ok,⟨rfl,d,found,kind,rfl,ty,rfl,mode,_,ok.bind,ok.dispatch unique⟩,leaf,value⟩
   apply readyWith
   intro _ p
-  refine hosted host free ?_
+  refine hosted host free (stack.callerBacked fun i mem => .own (back i mem)) ?_
   intro o _ next e
   change step m p o ⟨.call q.name q.args,fr,rt⟩ = _ at e
   rw [step,host.advance_eq] at e
