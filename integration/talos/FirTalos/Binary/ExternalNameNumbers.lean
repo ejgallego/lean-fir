@@ -94,7 +94,13 @@ theorem big_numeric : Grows (ResidentBigNumeric.internalize · false) := by
       cases memory : (m.memory == some ResidentRuntime.residentMemory) with
       | false => simp [alloc, memory, Bind.bind, Except.bind] at run
       | true =>
-          simp [alloc, memory, Bind.bind, Except.bind] at run
+          cases dec : m.functions.any (·.name == ResidentRelease.decrementOnceName) with
+          | false =>
+            simp only [alloc, memory, dec, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind] at run
+            obtain ⟨_, _, bad⟩ := bind_ok run
+            cases bad
+          | true =>
+          simp [alloc, memory, dec, Bind.bind, Except.bind] at run
           obtain ⟨_, first, rest⟩ := bind_ok run
           obtain ⟨_, second, rest⟩ := bind_ok rest
           obtain ⟨fs, rewriteRun, finish⟩ := bind_ok rest
