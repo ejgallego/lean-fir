@@ -203,7 +203,15 @@ private def stringSize? : Proof (StringSize.StringSizeTyped m n) := do
   let ⟨name⟩ ← check (n = ``String.utf8ByteSize ∨ n = ``String.length)
   match ps : e.d.params with
   | #[a] =>
-    let ⟨h⟩ ← check (a.borrow = true ∧ ImpureType.ofExpr? e.d.type = some .tobject)
+    let ⟨h⟩ ← check (a.borrow = true ∧ ImpureType.ofExpr? e.d.type = some .tagged)
+    return ⟨name, e.d, e.attr, a, e.found, e.ext, e.quiet, ps, h⟩
+  | _ => none
+
+private def byteArraySize? : Proof (ByteArraySize.ByteArraySizeTyped m n) := do
+  let ⟨name⟩ ← check (n = ``ByteArray.size)
+  match ps : e.d.params with
+  | #[a] =>
+    let ⟨h⟩ ← check (a.borrow = true ∧ ImpureType.ofExpr? e.d.type = some .tagged)
     return ⟨name, e.d, e.attr, a, e.found, e.ext, e.quiet, ps, h⟩
   | _ => none
 
@@ -241,7 +249,8 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
     fun _ => some' (p := FixedWidthNat.AllocTyped m) ([.uint32ToNat, .uint64ToNat, .usizeToNat].findSome? (toNat? e))
   let internal := orElse (some' (element? e `Array.getInternalBorrowed .tobject))
     fun _ => some' (element? e `Array.getInternal .tobject)
-  let bytes := orElse (some' (byteAt? e ``ByteArray.get)) fun _ => some' (byteAt? e ``String.getUTF8Byte)
+  let bytes := orElse (orElse (some' (byteAt? e ``ByteArray.get)) fun _ => some' (byteAt? e ``String.getUTF8Byte))
+    fun _ => some' (byteArraySize? e)
   let ⟨h⟩ ← orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
     fun _ => some' (p := IntArith.CleanIntTyped m) ([.natAbs, .neg, .negSucc, .add, .sub].findSome? (int? e)))
     fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes

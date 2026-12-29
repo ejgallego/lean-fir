@@ -3,13 +3,14 @@ import FirTalos.Binary.JointFixedWidthNat
 import FirTalos.Binary.JointIntArith
 import FirTalos.Binary.JointArrayGetInternal
 import FirTalos.Binary.JointStringSize
+import FirTalos.Binary.JointByteArraySize
 import FirTalos.Binary.JointByteArraySizeAndReads
 
 /-!
 # Master Unified Joint-Table Entry (`FirTalos.Linking.Joint.All.entry`)
 
 Assembles ONE single master unconditional **`HelperEntry tablePrimitives tableHostIn`**
-(with ZERO extra premises and ZERO argument conditions in `covers`) uniting ALL **11**
+(with ZERO extra premises and ZERO argument conditions in `covers`) uniting ALL **12**
 landed primitive families on `tableHostIn` via `HelperEntry.union`:
 
 1. **`JointFixedWidth.Fixed.released`** — all pure fixed-width ops (via `JointNatAddSub.all`)
@@ -30,6 +31,7 @@ landed primitive families on `tableHostIn` via `HelperEntry.union`:
     (via `JointNatAddSub.all`)
 11. **`JointByteArraySizeAndReads.ByteArraySizeAndReads.entry`** — `ByteArray.get`,
     `String.getUTF8Byte`
+12. **`JointByteArraySize.ByteArraySize.entry`** — `ByteArray.size`
 -/
 
 set_option autoImplicit false
@@ -129,16 +131,27 @@ private theorem stringSize_owns_mem {t : CallTarget} (h : StringSize.entry.owns 
   · exact ⟨``String.utf8ByteSize, rfl, by simp⟩
   · exact ⟨``String.length, rfl, by simp⟩
 
-/-- Every target owned by `ByteArraySizeAndReads.entry` is `ByteArray.get` or
-`String.getUTF8Byte`. -/
-private theorem byteArraySizeAndReads_owns_mem {t : CallTarget}
-    (h : ByteArraySizeAndReads.entry.owns t) :
-    ∃ n, t = .declaration n ∧ n ∈ ([``ByteArray.get, ``String.getUTF8Byte] : List Name) := by
-  rcases h with ⟨n, rfl, hB⟩ | ⟨n, rfl, hS⟩
+/-- `ByteArray.get`, `String.getUTF8Byte`, and `ByteArray.size`. -/
+private noncomputable def byteReads : HelperEntry tablePrimitives tableHostIn :=
+  ByteArraySizeAndReads.entry.union ByteArraySize.entry (by
+    rintro t (⟨n, rfl, hB⟩ | ⟨n, rfl, hS⟩) ⟨_, eq, hZ⟩
+    · cases eq
+      exact absurd (hB.symm.trans hZ : ``ByteArray.get = ``ByteArray.size) (by decide)
+    · cases eq
+      exact absurd (hS.symm.trans hZ : ``String.getUTF8Byte = ``ByteArray.size) (by decide))
+
+/-- Every target owned by `byteReads` is `ByteArray.get`, `String.getUTF8Byte`, or
+`ByteArray.size`. -/
+private theorem byteReads_owns_mem {t : CallTarget} (h : byteReads.owns t) :
+    ∃ n, t = .declaration n ∧
+      n ∈ ([``ByteArray.get, ``String.getUTF8Byte, ``ByteArray.size] : List Name) := by
+  rcases h with (⟨n, rfl, hB⟩ | ⟨n, rfl, hS⟩) | ⟨n, rfl, hZ⟩
   · rw [ByteArraySizeAndReads.ByteArrayGetOwn] at hB; subst hB
     exact ⟨``ByteArray.get, rfl, by simp⟩
   · rw [ByteArraySizeAndReads.StringGetUTF8ByteOwn] at hS; subst hS
     exact ⟨``String.getUTF8Byte, rfl, by simp⟩
+  · rw [ByteArraySize.ByteArraySizeOwn] at hZ; subst hZ
+    exact ⟨``ByteArray.size, rfl, by simp⟩
 
 private theorem mem_list_all_false {xs : List Name} {p : Name → Bool} {x : Name}
     (hAll : xs.all (fun y => !p y) = true) (hMem : x ∈ xs) : p x = false := by
@@ -225,15 +238,15 @@ private noncomputable def stage5 : HelperEntry tablePrimitives tableHostIn :=
       cases eq
       exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hAMem) rfl)
 
-/-- **Master unified unconditional `HelperEntry tablePrimitives tableHostIn`** uniting ALL **11**
+/-- **Master unified unconditional `HelperEntry tablePrimitives tableHostIn`** uniting ALL **12**
 landed primitive families (`Fixed`, `FixedWidthNat` [15], `Decision` [6], `NatAddSub` [2],
 `IntArith` [5], `ArrayRead` [4], `ArrayGetInternal` [2], `StringRead` [3 + `ByteArray.uget`],
-`StringSize` [2], `StringPosRaw` [2], `ByteArraySizeAndReads` [2]) — ZERO extra premises and
+`StringSize` [2], `StringPosRaw` [2], `ByteArraySizeAndReads` [2], `ByteArraySize`) — ZERO extra premises and
 ZERO argument conditions in `covers`! -/
 noncomputable def entry : HelperEntry tablePrimitives tableHostIn :=
-  stage5.union ByteArraySizeAndReads.entry (by
+  stage5.union byteReads (by
     intro t hL hR
-    obtain ⟨n, rfl, hMem⟩ := byteArraySizeAndReads_owns_mem hR
+    obtain ⟨n, rfl, hMem⟩ := byteReads_owns_mem hR
     rcases hL with ((((hAll | ⟨_, eq, hBA⟩) | hFWN) | hInt) | hArr) | hStr
     · exact not_natAddSubAll_owns
         (mem_list_all_false (by decide +kernel) hMem)

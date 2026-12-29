@@ -99,3 +99,9 @@ provider compatibility in `ResidentByteArray.internalizeSelected` and full
 allocating `JointByteArraySize` proof over `tableHostIn`). The `.tagged` helper
 signature vs `2^31` capacity limit remark remains open for legacy `.tagged`
 source callers.
+
+The model now has the limit: the heap relation bounds the size of a string and
+the capacity of a byte array by `2^31 - 1`, a longer object exhausts memory, and
+the linker rejects a longer string literal. The joint table covers the size
+functions with a tagged result. This stays open until the emitted allocators
+check the same limit.

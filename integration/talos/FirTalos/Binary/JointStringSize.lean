@@ -3,33 +3,12 @@ import FirTalos.Binary.JointReleased
 import FirTalos.Binary.LinkerNatAddSubAlloc
 
 /-!
-# Unconditional Allocating `String` Size Entries for the Joint Table (`tableHostIn`)
+# `String.utf8ByteSize` and `String.length` in the joint table
 
-Constructs a complete `HelperEntry tablePrimitives tableHostIn` for the two
-allocating `Nat`-returning `String` size externals — with **zero** argument
-conditions in `covers`:
-
-1. **`String.utf8ByteSize`** (`ResidentString.utf8ByteSizeFunction`)
-2. **`String.length`** (`ResidentString.publicLengthFunction` → `ResidentString.lengthFunction`)
-
-Both declarations take one borrowed `String` (`p0.borrow = true`) and return
-`.tobject` (`ImpureType.ofExpr? d.type = some .tobject`), so `tablePrimitives`
-and `tableHostIn` serve **every** live `String` that fits in 32-bit linear memory
-(`0 ≤ len < 2^32`):
-- When `len ≤ maxImmediatePayload` (`< 2^31`): `ResidentNumeric.makeNaturalName`
-  takes the immediate branch, leaves the store unchanged, and returns the tagged
-  word `2 * len + 1`.
-- When `maxImmediatePayload < len` (`2^31 ≤ len < 2^32`): `makeNaturalName` calls
-  `ResidentNumeric.allocateOneLimbName` → `ResidentAllocator.allocateName 40`,
-  reusing an exact 40-byte released block or bumping the frontier in lockstep
-  with `tableHostIn`'s `place` / `allocateIn (allocateNatural · len)`, or
-  trapping cleanly in `setFrontierStore b g oomFrontierMark` on OOM.
-- `retypeRaw` saves and restores scratch word 0 (`memory[0..3]`) verbatim on
-  every returning path (`0 < b'.mem.pages`), and OOM traps propagate directly
-  before `retypeRaw` runs.
-
-Follows the Joint Table Team Rule: exports `HelperEntry tablePrimitives tableHostIn`
-(`entry`) without adding any standalone per-family `MeetsContract` theorem.
+`entry` covers both declarations at their Lean signature: one borrowed `String`, and a
+`.tagged` result. A string of a represented heap has at most `2^31 - 1` bytes (`string_short`),
+so its size is an immediate number. The helper then takes the immediate branch of
+`ResidentNumeric.makeNaturalName`: it allocates nothing, and it restores scratch word 0.
 -/
 
 set_option autoImplicit false
@@ -95,14 +74,14 @@ def stringSizeHelper (n : Name) : FwFunction :=
   else ResidentString.publicLengthFunction
 
 /-- Signature-only typing predicate for `String.utf8ByteSize` and `String.length`
-returning `.tobject` (zero conditions on call arguments). -/
+returning `.tagged`, as Lean declares them (zero conditions on call arguments). -/
 def StringSizeTyped (m : Spec.Module) (n : Name) : Prop :=
   StringSizeDecl n ∧
   ∃ d attr p0,
     m.program.findDecl? n = some d ∧ d.value = .extern attr ∧
     Spec.isPanicCore n attr = false ∧
     d.params = #[p0] ∧ p0.borrow = true ∧
-    ImpureType.ofExpr? d.type = some .tobject
+    ImpureType.ofExpr? d.type = some .tagged
 
 private theorem stringSize_not_arrayRead {n : Name} (h : StringSizeDecl n) :
     isArrayRead n = false := by
@@ -127,9 +106,9 @@ private theorem stringSize_to_stringRead {n : Name} (h : StringSizeDecl n) :
     StringReadDecl n := by
   rcases h with rfl | rfl <;> simp [StringReadDecl]
 
-/-- Any accepted compiled external declaration returning `.tobject` with
+/-- Any accepted compiled external declaration returning `.tagged` with
 `Spec.isPanicCore n attr = false` yields `OrdinaryExternalImport hosted l n`. -/
-theorem ordinaryExternalImport_of_tobject {mod : Spec.Module} {entry : Name}
+theorem ordinaryExternalImport_of_tagged {mod : Spec.Module} {entry : Name}
     {entries : Array Name} {art : BinaryArtifact} {hosted : HostedArtifact} {before : FwModule}
     {n : Name} {d : Spec.Decl} {attr : ExternAttrData} {l : Nat}
     (prog : ProgramFacts mod entry)
@@ -138,7 +117,7 @@ theorem ordinaryExternalImport_of_tobject {mod : Spec.Module} {entry : Name}
     (found : mod.program.findDecl? n = some d)
     (ext : d.value = .extern attr)
     (notPanic : Spec.isPanicCore n attr = false)
-    (hRet : ImpureType.ofExpr? d.type = some .tobject) :
+    (hRet : ImpureType.ofExpr? d.type = some .tagged) :
     OrdinaryExternalImport hosted l n := by
   have hImp : ∀ s, hosted.symbolic.imports[l]? = some s → s.key = .external n →
       s.signature.results.size = 1 ∧
@@ -178,11 +157,11 @@ theorem ordinaryExternalImport_of_tobject {mod : Spec.Module} {entry : Name}
         (ps := d.params.toList) (resExpr := d.type)
         (isPanic := Spec.isPanicCore d.name attr) (sig := s.signature) rowSig
       have hResSz : s.signature.results.size = 1 := by
-        have hAbi := Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type .tobject hRet
-        have hArr : Fir.Wasm.resultKinds d.type = .ok #[.tobject] := by
+        have hAbi := Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type .tagged hRet
+        have hArr : Fir.Wasm.resultKinds d.type = .ok #[.tagged] := by
           unfold Fir.Wasm.resultKinds
           rw [hAbi]; rfl
-        have hEqR : s.signature.results = #[.tobject] := (Except.ok.inj (hArr.symm.trans hResKinds)).symm
+        have hEqR : s.signature.results = #[.tagged] := (Except.ok.inj (hArr.symm.trans hResKinds)).symm
         simp [hEqR]
       refine ⟨hResSz, fun ts hTs => ?_⟩
       cases Option.some.inj (hTs.symm.trans hMetaEq)
@@ -190,12 +169,27 @@ theorem ordinaryExternalImport_of_tobject {mod : Spec.Module} {entry : Name}
       exact notPanic
   exact ⟨fun s hAt hKey => (hImp s hAt hKey).1, fun s ts hAt hKey hTs => (hImp s hAt hKey).2 ts hTs⟩
 
-/-- Unconditional `tablePrimitives` totality for `String.utf8ByteSize` and `String.length`
-with `.tobject` return type (covering both immediate `< 2^31` and heap-allocated `≥ 2^31`). -/
+/-- A string of a represented heap has at most `2^31 - 1` bytes. -/
+theorem string_short {tables : ClosureTables} {s : MemoryState} {h : Spec.Heap .bits32} {am : AddrMap}
+    (rel : HeapRel tables h s am) {l : Spec.Location} {c : Spec.HeapCell .bits32} {str : String}
+    (at_ : h[l]? = some c) (live : c.live = true) (obj : c.object = .string str) :
+    str.utf8ByteSize ≤ maxImmediatePayload := by
+  obtain ⟨_, _, _, _, _, _, _, body⟩ := rel.live l c at_ live
+  simp only [ObjectRel, obj] at body
+  exact body.2.2.2.1
+
+/-- A string has at most as many characters as bytes. -/
+theorem length_le_utf8ByteSize (str : String) : str.length ≤ str.utf8ByteSize := by
+  change _ ≤ (stringUtf8Bytes str).length
+  rw [← utf8_countLeading_eq_length str]
+  exact List.countP_le_length
+
+/-- `tablePrimitives` answers `String.utf8ByteSize` and `String.length` with a tagged
+number, since the heap is represented. -/
 theorem stringSize_total {m : Spec.Module} {entry : Name} (prog : ProgramFacts m entry)
-    {q : Spec.Request .bits32} {h : Spec.Heap .bits32} (w : Nat)
-    (t : StringSizeTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
-    (live : LiveArgs h q.args) :
+    {q : Spec.Request .bits32} {h : Spec.Heap .bits32} {tables : ClosureTables}
+    {s : MemoryState} {am : AddrMap} (w : Nat) (t : StringSizeTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
+    (live : LiveArgs h q.args) (mem : MemRel true tables h s am) :
     ∃ v h', tablePrimitives.meaning q h w = .ok v h' w none := by
   obtain ⟨hDecl, d, attr, p0, found, ext, _, ps, hB0, hRet⟩ := t
   obtain ⟨_, d', found', ext', params, result, io, mode, _, bound⟩ := wf
@@ -206,7 +200,7 @@ theorem stringSize_total {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
     have hM := (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found
     rw [← mode, hM]
     rcases hDecl with hN | hN <;> (rw [hN]; rfl)
-  have hRes : q.result = .tobject := Option.some.inj (result.symm.trans hRet)
+  have hRes : q.result = .tagged := Option.some.inj (result.symm.trans hRet)
   have hPs : q.params = #[p0] := params.trans ps
   have hSz : q.args.size = 1 := by
     have h := (Spec.RC.bindParams_typed bound).1
@@ -250,6 +244,7 @@ theorem stringSize_total {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
     live l (.root (v := .object (.heap l)) (by rw [hArgs]; simp) rfl)
   obtain ⟨c', hCell', hCLive⟩ := hLiveL
   rw [hCell] at hCell'; cases hCell'
+  have hShort := string_short mem.1 hCell hCLive hObj
   cases c with
   | mk obj rc pers frz liveFlag =>
     simp only at hObj hCLive
@@ -264,8 +259,12 @@ theorem stringSize_total {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       rcases hDecl with hN | hN <;>
         (rw [hN]; change fn1 _ [.leaf (.string str)] = some (Leaf.give _);
           simp [outVal, hN, fn1, fn1?, Leaf.read])
-    have hObjMatch : (build h (Leaf.give outVal)).2.matchesType .tobject = true := by
-      unfold Leaf.give instLeafNat; dsimp only; split <;> rfl
+    have hOut : outVal ≤ WordSize.bits32.maxTaggedPayload := by
+      have := length_le_utf8ByteSize str
+      change outVal ≤ maxImmediatePayload
+      dsimp only [outVal]; split <;> omega
+    have hObjMatch : (build h (Leaf.give outVal)).2.matchesType .tagged = true := by
+      unfold Leaf.give instLeafNat; dsimp only; rw [dite_eq_left hOut]; rfl
     refine ⟨(build h (Leaf.give outVal)).2, (build h (Leaf.give outVal)).1, ?_⟩
     simp only [tablePrimitives, Contract.Primitives.select, hNotArr, Bool.false_eq_true, ↓reduceIte]
     change leafMeaning (fun args => do (← leafTable q.name) args) q h w = _
@@ -276,7 +275,7 @@ theorem stringSize_total {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
 /-- Complete unconditional `Served` proof over `tableHostIn` for `String.utf8ByteSize`
 and `String.length`. -/
 theorem stringSize_served : Served tablePrimitives tableHostIn StringSizeTyped :=
-  .released fun w prog t wf typed live _ => stringSize_total prog w t wf typed live
+  .released fun w prog t wf typed live mem => stringSize_total prog w t wf typed live mem
 
 /-! ## Section 2: Linker installation (`stringSizeInstalled`) and dependency shipping (`Kept`) -/
 
@@ -1183,7 +1182,7 @@ theorem compiled_stringSize_kept_deps {program : ImpureProgram} {entries : Array
   exact ⟨_, atOut, sameG.name, sameG.params, sameG.results, sameG.locals,
     by dsimp only; rw [sameG.body, hInv.still ρ]⟩
 
-/-! ## Section 3: General (allocating + OOM) Wasm execution runners -/
+/-! ## Section 3: Wasm execution runners -/
 
 /-- `ResidentString.utf8ByteSizeFunction` parameterized over any `makeNatural` outcome
 `(bOut, res)` with `0 < bOut.mem.pages` (covers both immediate and 1-limb allocated results). -/
@@ -1274,86 +1273,6 @@ theorem stringUtf8ByteSize_runs_any {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
     hPagesOut (by simp) (by simp) (by simp) (by decide) (by decide)
     (by simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hParams1, hResults1])
 
-/-- OOM trap propagation through `ResidentString.utf8ByteSizeFunction`. -/
-theorem stringUtf8ByteSize_oom_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
-    {actual : Fir.Wasm.Function} {adapted : Wasm.Function}
-    {fnIdx valIdx lenIdx mkIdx : Nat} {b bOom : Store Unit}
-    {addr : Word32} {len : UInt32} {tail : List Wasm.Value}
-    (hClosed : nMod.imports = [])
-    (same : Same ResidentString.utf8ByteSizeFunction actual)
-    (hAdapt : FirTalos.function sm actual = .ok adapted)
-    (hValIdx : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valIdx)
-    (hLenIdx : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
-    (hMkIdx : FirTalos.callIndex? sm (.declaration ResidentNumeric.makeNaturalName) = some mkIdx)
-    (hValRuns : ∀ st, TerminatesWith {} nMod valIdx b (.i32 (UInt32.ofNat addr.value) :: st)
-      (fun final values => final = b ∧ values = st))
-    (hLenRuns : ∀ st, TerminatesWith {} nMod lenIdx b (.i32 (UInt32.ofNat addr.value) :: st)
-      (fun final values => final = b ∧ values = .i32 len :: st))
-    (hMkOom : ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel nMod mkIdx b [.i32 0, .i32 len] {} = .Trap bOom "unreachable")
-    (found : nMod.funcs[fnIdx]? = some adapted) :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel nMod fnIdx b (.i32 (UInt32.ofNat addr.value) :: tail) {} =
-        .Trap bOom "unreachable" := by
-  have hBodySpec : FirTalos.instructions sm ResidentString.utf8ByteSizeFunction []
-      ResidentString.utf8ByteSizeFunction.body =
-      .ok [.localGet 0, .call valIdx, .localGet 0, .call lenIdx, .localSet 1,
-           .localGet 1, .const 0, .call mkIdx,
-           .localSet 2, .const 0, .load32 0, .localSet 3,
-           .const 0, .localGet 2, .store32 0,
-           .const 0, .load32 0, .localSet 4,
-           .const 0, .localGet 3, .store32 0,
-           .localGet 4, .ret] := by
-    have hBodyRaw : ResidentString.utf8ByteSizeFunction.body =
-        [.localGet ResidentString.utf8ByteSizeFunction.params[0]!.1,
-         .call (.declaration ResidentString.validateName),
-         .localGet ResidentString.utf8ByteSizeFunction.params[0]!.1,
-         .call (.declaration ResidentString.byteLengthName),
-         .localSet ResidentString.utf8ByteSizeFunction.locals[0]!.1,
-         .localGet ResidentString.utf8ByteSizeFunction.locals[0]!.1,
-         .i32Const .uint32 0,
-         .call (.declaration ResidentNumeric.makeNaturalName),
-         .localSet ResidentString.utf8ByteSizeFunction.locals[1]!.1,
-         .i32Const .uint32 0, .i32Load .uint32 0,
-         .localSet ResidentString.utf8ByteSizeFunction.locals[2]!.1,
-         .i32Const .uint32 0, .localGet ResidentString.utf8ByteSizeFunction.locals[1]!.1,
-         .i32Store .uint32 0,
-         .i32Const .uint32 0, .i32Load .tagged 0,
-         .localSet ResidentString.utf8ByteSizeFunction.locals[3]!.1,
-         .i32Const .uint32 0, .localGet ResidentString.utf8ByteSizeFunction.locals[2]!.1,
-         .i32Store .uint32 0,
-         .localGet ResidentString.utf8ByteSizeFunction.locals[3]!.1, .ret] := rfl
-    have hP0 : FirTalos.findFVar? (ResidentString.utf8ByteSizeFunction.params.toList ++ ResidentString.utf8ByteSizeFunction.locals.toList) ResidentString.utf8ByteSizeFunction.params[0]!.1 = some 0 := by decide
-    have hL0 : FirTalos.findFVar? (ResidentString.utf8ByteSizeFunction.params.toList ++ ResidentString.utf8ByteSizeFunction.locals.toList) ResidentString.utf8ByteSizeFunction.locals[0]!.1 = some 1 := by decide
-    have hL1 : FirTalos.findFVar? (ResidentString.utf8ByteSizeFunction.params.toList ++ ResidentString.utf8ByteSizeFunction.locals.toList) ResidentString.utf8ByteSizeFunction.locals[1]!.1 = some 2 := by decide
-    have hL2 : FirTalos.findFVar? (ResidentString.utf8ByteSizeFunction.params.toList ++ ResidentString.utf8ByteSizeFunction.locals.toList) ResidentString.utf8ByteSizeFunction.locals[2]!.1 = some 3 := by decide
-    have hL3 : FirTalos.findFVar? (ResidentString.utf8ByteSizeFunction.params.toList ++ ResidentString.utf8ByteSizeFunction.locals.toList) ResidentString.utf8ByteSizeFunction.locals[3]!.1 = some 4 := by decide
-    rw [hBodyRaw]
-    simp only [FirTalos.instructions, FirTalos.instruction, hP0, hL0, hL1, hL2, hL3,
-      hValIdx, hLenIdx, hMkIdx, Bind.bind, Except.bind, pure, Except.pure]
-  obtain ⟨hBody, hParams, _, hLocals⟩ := adapted_body_of_same same hAdapt hBodySpec
-  have hParams1 : adapted.params.length = 1 := by rw [hParams]; rfl
-  have hLocZero : adapted.locals.map Wasm.ValueType.zero = [.i32 0, .i32 0, .i32 0, .i32 0] := by
-    rw [hLocals]; rfl
-  refine run_trap_of_wp_closed hClosed found ?_
-  rw [hBody]
-  simp only [Wasm.Function.numParams, hParams1, Wasm.Function.toLocals, hLocZero,
-    List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, Nat.reduceAdd, Nat.zero_lt_one, ↓reduceIte,
-    List.getElem?_cons_zero]
-  apply Wasm.wp_call_tw (hValRuns [])
-  rintro b1 _ ⟨hB1, rfl⟩; rw [hB1]
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    Nat.reduceAdd, Nat.zero_lt_one, ↓reduceIte, List.getElem?_cons_zero]
-  apply Wasm.wp_call_tw (hLenRuns [])
-  rintro b2 _ ⟨hB2, rfl⟩; rw [hB2]
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
-    Nat.reduceAdd, show ¬ ((1 : Nat) < 1) by decide, show (1 : Nat) < 5 by decide, ↓reduceIte,
-    Nat.sub_self, List.set_cons_zero, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.getElem?_cons_zero, Wasm.wp_const_cons]
-  exact wp_call_trap hMkOom rfl
-
 /-- `ResidentString.makeNatural32Function` parameterized over any `makeNatural` outcome
 `(bOut, res)` with `0 < bOut.mem.pages`. -/
 theorem stringMakeNatural32_runs_any {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
@@ -1417,61 +1336,6 @@ theorem stringMakeNatural32_runs_any {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
     (rest := functionTerminal sm actual) hPagesOut
     (by simp) (by simp) (by simp) (by decide) (by decide)
     (by simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hParams1, hResults1])
-
-/-- OOM trap propagation through `ResidentString.makeNatural32Function`. -/
-theorem stringMakeNatural32_oom_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
-    {actual : Fir.Wasm.Function} {adapted : Wasm.Function} {fnIdx mkIdx : Nat}
-    {b bOom : Store Unit} {val : UInt32} {tail : List Wasm.Value}
-    (hClosed : nMod.imports = [])
-    (same : Same ResidentString.makeNatural32Function actual)
-    (hAdapt : FirTalos.function sm actual = .ok adapted)
-    (hMkIdx : FirTalos.callIndex? sm (.declaration ResidentNumeric.makeNaturalName) = some mkIdx)
-    (hMkOom : ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel nMod mkIdx b [.i32 0, .i32 val] {} = .Trap bOom "unreachable")
-    (found : nMod.funcs[fnIdx]? = some adapted) :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel nMod fnIdx b (.i32 val :: tail) {} = .Trap bOom "unreachable" := by
-  have hBodySpec : FirTalos.instructions sm ResidentString.makeNatural32Function []
-      ResidentString.makeNatural32Function.body =
-      .ok [.localGet 0, .const 0, .call mkIdx, .localSet 1,
-           .const 0, .load32 0, .localSet 2,
-           .const 0, .localGet 1, .store32 0,
-           .const 0, .load32 0, .localSet 3,
-           .const 0, .localGet 2, .store32 0,
-           .localGet 3, .ret] := by
-    have hBodyRaw : ResidentString.makeNatural32Function.body =
-        [.localGet ResidentString.makeNatural32Function.params[0]!.1,
-         .i32Const .uint32 0,
-         .call (.declaration ResidentNumeric.makeNaturalName),
-         .localSet ResidentString.makeNatural32Function.locals[0]!.1,
-         .i32Const .uint32 0, .i32Load .uint32 0,
-         .localSet ResidentString.makeNatural32Function.locals[1]!.1,
-         .i32Const .uint32 0, .localGet ResidentString.makeNatural32Function.locals[0]!.1,
-         .i32Store .uint32 0,
-         .i32Const .uint32 0, .i32Load .tobject 0,
-         .localSet ResidentString.makeNatural32Function.locals[2]!.1,
-         .i32Const .uint32 0, .localGet ResidentString.makeNatural32Function.locals[1]!.1,
-         .i32Store .uint32 0,
-         .localGet ResidentString.makeNatural32Function.locals[2]!.1, .ret] := rfl
-    have hP0 : FirTalos.findFVar? (ResidentString.makeNatural32Function.params.toList ++ ResidentString.makeNatural32Function.locals.toList) ResidentString.makeNatural32Function.params[0]!.1 = some 0 := by decide
-    have hL0 : FirTalos.findFVar? (ResidentString.makeNatural32Function.params.toList ++ ResidentString.makeNatural32Function.locals.toList) ResidentString.makeNatural32Function.locals[0]!.1 = some 1 := by decide
-    have hL1 : FirTalos.findFVar? (ResidentString.makeNatural32Function.params.toList ++ ResidentString.makeNatural32Function.locals.toList) ResidentString.makeNatural32Function.locals[1]!.1 = some 2 := by decide
-    have hL2 : FirTalos.findFVar? (ResidentString.makeNatural32Function.params.toList ++ ResidentString.makeNatural32Function.locals.toList) ResidentString.makeNatural32Function.locals[2]!.1 = some 3 := by decide
-    rw [hBodyRaw]
-    simp only [FirTalos.instructions, FirTalos.instruction, hP0, hL0, hL1, hL2, hMkIdx,
-      Bind.bind, Except.bind, pure, Except.pure]
-  obtain ⟨hBody, hParams, _, hLocals⟩ := adapted_body_of_same same hAdapt hBodySpec
-  have hParams1 : adapted.params.length = 1 := by rw [hParams]; rfl
-  have hLocZero : adapted.locals.map Wasm.ValueType.zero = [.i32 0, .i32 0, .i32 0] := by
-    rw [hLocals]; rfl
-  refine run_trap_of_wp_closed hClosed found ?_
-  rw [hBody]
-  simp only [Wasm.Function.numParams, hParams1, Wasm.Function.toLocals, hLocZero,
-    List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_singleton, Nat.zero_lt_one, ↓reduceIte, List.getElem?_cons_zero,
-    Wasm.wp_const_cons]
-  exact wp_call_trap hMkOom rfl
 
 /-- `ResidentString.lengthFunction` parameterized over any `makeNatural32` outcome `(bOut, res)`. -/
 theorem stringInternalLength_runs_any {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
@@ -1548,78 +1412,6 @@ theorem stringInternalLength_runs_any {sm : Fir.Wasm.Module} {nMod : Wasm.Module
   simp [Wasm.wp_ret_cons, FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams,
     hParams1, hResults1]
 
-/-- OOM trap propagation through `ResidentString.lengthFunction`. -/
-theorem stringInternalLength_oom_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
-    {actual : Fir.Wasm.Function} {adapted : Wasm.Function}
-    {fnIdx valIdx lenIdx cntIdx mk32Idx : Nat} {b bOom : Store Unit}
-    {addr : Word32} {byteLen charLen : UInt32} {tail : List Wasm.Value}
-    (hClosed : nMod.imports = [])
-    (same : Same ResidentString.lengthFunction actual)
-    (hAdapt : FirTalos.function sm actual = .ok adapted)
-    (hValIdx : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valIdx)
-    (hLenIdx : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
-    (hCntIdx : FirTalos.callIndex? sm (.declaration ResidentString.countLeadingName) = some cntIdx)
-    (hMk32Idx : FirTalos.callIndex? sm (.declaration ResidentString.makeNatural32Name) = some mk32Idx)
-    (hValRuns : ∀ st, TerminatesWith {} nMod valIdx b (.i32 (UInt32.ofNat addr.value) :: st)
-      (fun final values => final = b ∧ values = st))
-    (hLenRuns : ∀ st, TerminatesWith {} nMod lenIdx b (.i32 (UInt32.ofNat addr.value) :: st)
-      (fun final values => final = b ∧ values = .i32 byteLen :: st))
-    (hCntRuns : ∀ st, TerminatesWith {} nMod cntIdx b
-      (.i32 byteLen :: .i32 (UInt32.ofNat headerBytes + UInt32.ofNat addr.value) :: st)
-      (fun final values => final = b ∧ values = .i32 charLen :: st))
-    (hMk32Oom : ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel nMod mk32Idx b [.i32 charLen] {} = .Trap bOom "unreachable")
-    (found : nMod.funcs[fnIdx]? = some adapted) :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel nMod fnIdx b (.i32 (UInt32.ofNat addr.value) :: tail) {} =
-        .Trap bOom "unreachable" := by
-  have hBodySpec : FirTalos.instructions sm ResidentString.lengthFunction []
-      ResidentString.lengthFunction.body =
-      .ok [.localGet 0, .call valIdx, .localGet 0, .call lenIdx, .localSet 4,
-           .localGet 0, .const (UInt32.ofNat headerBytes), .add,
-           .localGet 4, .call cntIdx, .call mk32Idx, .ret] := by
-    have hBodyRaw : ResidentString.lengthFunction.body =
-        [.localGet ResidentString.lengthFunction.params[0]!.1,
-         .call (.declaration ResidentString.validateName),
-         .localGet ResidentString.lengthFunction.params[0]!.1,
-         .call (.declaration ResidentString.byteLengthName),
-         .localSet ResidentString.lengthFunction.locals[3]!.1,
-         .localGet ResidentString.lengthFunction.params[0]!.1,
-         .i32Const .uint32 (UInt32.ofNat headerBytes), .i32Add,
-         .localGet ResidentString.lengthFunction.locals[3]!.1,
-         .call (.declaration ResidentString.countLeadingName),
-         .call (.declaration ResidentString.makeNatural32Name), .ret] := rfl
-    have hP0 : FirTalos.findFVar? (ResidentString.lengthFunction.params.toList ++ ResidentString.lengthFunction.locals.toList) ResidentString.lengthFunction.params[0]!.1 = some 0 := by decide
-    have hL3 : FirTalos.findFVar? (ResidentString.lengthFunction.params.toList ++ ResidentString.lengthFunction.locals.toList) ResidentString.lengthFunction.locals[3]!.1 = some 4 := by decide
-    rw [hBodyRaw]
-    simp only [FirTalos.instructions, FirTalos.instruction, hP0, hL3,
-      hValIdx, hLenIdx, hCntIdx, hMk32Idx, Bind.bind, Except.bind, pure, Except.pure]
-  obtain ⟨hBody, hParams, _, hLocals⟩ := adapted_body_of_same same hAdapt hBodySpec
-  have hParams1 : adapted.params.length = 1 := by rw [hParams]; rfl
-  have hLocZero : adapted.locals.map Wasm.ValueType.zero = [.i32 0, .i32 0, .i32 0, .i32 0] := by
-    rw [hLocals]; rfl
-  refine run_trap_of_wp_closed hClosed found ?_
-  rw [hBody]
-  simp only [Wasm.Function.numParams, hParams1, Wasm.Function.toLocals, hLocZero,
-    List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, Nat.reduceAdd, Nat.zero_lt_one, ↓reduceIte,
-    List.getElem?_cons_zero]
-  apply Wasm.wp_call_tw (hValRuns [])
-  rintro b1 _ ⟨hB1, rfl⟩; rw [hB1]
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    Nat.reduceAdd, Nat.zero_lt_one, ↓reduceIte, List.getElem?_cons_zero]
-  apply Wasm.wp_call_tw (hLenRuns [])
-  rintro b2 _ ⟨hB2, rfl⟩; rw [hB2]
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
-    Nat.reduceAdd, show ¬ ((4 : Nat) < 1) by decide, show (4 : Nat) < 5 by decide, ↓reduceIte,
-    show (4 : Nat) - 1 = 3 by decide, List.set_cons_succ, List.set_cons_zero,
-    Wasm.wp_localGet_cons, Wasm.Locals.get, Nat.zero_lt_one, List.getElem?_cons_succ,
-    List.getElem?_cons_zero, Wasm.wp_const_cons, Wasm.wp_add_cons]
-  apply Wasm.wp_call_tw (hCntRuns [])
-  rintro b3 _ ⟨hB3, rfl⟩; rw [hB3]
-  exact wp_call_trap hMk32Oom rfl
-
 /-- `ResidentString.publicLengthFunction` parameterized over any `String.Internal.length`
 outcome `(bOut, res)` with `0 < bOut.mem.pages`. -/
 theorem stringLength_runs_any {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
@@ -1685,63 +1477,6 @@ theorem stringLength_runs_any {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
     (val := res) (rest := functionTerminal sm actual)
     hPagesOut (by simp) (by simp) (by simp) (by decide) (by decide)
     (by simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hParams1, hResults1])
-
-/-- OOM trap propagation through `ResidentString.publicLengthFunction`. -/
-theorem stringLength_oom_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
-    {actual : Fir.Wasm.Function} {adapted : Wasm.Function}
-    {fnIdx intLenIdx : Nat} {b bOom : Store Unit} {addr : Word32}
-    {tail : List Wasm.Value}
-    (hClosed : nMod.imports = [])
-    (same : Same ResidentString.publicLengthFunction actual)
-    (hAdapt : FirTalos.function sm actual = .ok adapted)
-    (hIntIdx : FirTalos.callIndex? sm
-      (.declaration (ResidentString.externalName `String.Internal.length)) = some intLenIdx)
-    (hIntOom : ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel nMod intLenIdx b [.i32 (UInt32.ofNat addr.value)] {} = .Trap bOom "unreachable")
-    (found : nMod.funcs[fnIdx]? = some adapted) :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel nMod fnIdx b (.i32 (UInt32.ofNat addr.value) :: tail) {} =
-        .Trap bOom "unreachable" := by
-  have hBodySpec : FirTalos.instructions sm ResidentString.publicLengthFunction []
-      ResidentString.publicLengthFunction.body =
-      .ok [.localGet 0, .call intLenIdx,
-           .localSet 1, .const 0, .load32 0, .localSet 2,
-           .const 0, .localGet 1, .store32 0,
-           .const 0, .load32 0, .localSet 3,
-           .const 0, .localGet 2, .store32 0,
-           .localGet 3, .ret] := by
-    have hBodyRaw : ResidentString.publicLengthFunction.body =
-        [.localGet ResidentString.publicLengthFunction.params[0]!.1,
-         .call (.declaration (ResidentString.externalName `String.Internal.length)),
-         .localSet ResidentString.publicLengthFunction.locals[0]!.1,
-         .i32Const .uint32 0, .i32Load .uint32 0,
-         .localSet ResidentString.publicLengthFunction.locals[1]!.1,
-         .i32Const .uint32 0, .localGet ResidentString.publicLengthFunction.locals[0]!.1,
-         .i32Store .tobject 0,
-         .i32Const .uint32 0, .i32Load .tagged 0,
-         .localSet ResidentString.publicLengthFunction.locals[2]!.1,
-         .i32Const .uint32 0, .localGet ResidentString.publicLengthFunction.locals[1]!.1,
-         .i32Store .uint32 0,
-         .localGet ResidentString.publicLengthFunction.locals[2]!.1, .ret] := rfl
-    have hP0 : FirTalos.findFVar? (ResidentString.publicLengthFunction.params.toList ++ ResidentString.publicLengthFunction.locals.toList) ResidentString.publicLengthFunction.params[0]!.1 = some 0 := by decide
-    have hL0 : FirTalos.findFVar? (ResidentString.publicLengthFunction.params.toList ++ ResidentString.publicLengthFunction.locals.toList) ResidentString.publicLengthFunction.locals[0]!.1 = some 1 := by decide
-    have hL1 : FirTalos.findFVar? (ResidentString.publicLengthFunction.params.toList ++ ResidentString.publicLengthFunction.locals.toList) ResidentString.publicLengthFunction.locals[1]!.1 = some 2 := by decide
-    have hL2 : FirTalos.findFVar? (ResidentString.publicLengthFunction.params.toList ++ ResidentString.publicLengthFunction.locals.toList) ResidentString.publicLengthFunction.locals[2]!.1 = some 3 := by decide
-    rw [hBodyRaw]
-    simp only [FirTalos.instructions, FirTalos.instruction, hP0, hL0, hL1, hL2, hIntIdx,
-      Bind.bind, Except.bind, pure, Except.pure]
-  obtain ⟨hBody, hParams, _, hLocals⟩ := adapted_body_of_same same hAdapt hBodySpec
-  have hParams1 : adapted.params.length = 1 := by rw [hParams]; rfl
-  have hLocZero : adapted.locals.map Wasm.ValueType.zero = [.i32 0, .i32 0, .i32 0] := by
-    rw [hLocals]; rfl
-  refine run_trap_of_wp_closed hClosed found ?_
-  rw [hBody]
-  simp only [Wasm.Function.numParams, hParams1, Wasm.Function.toLocals, hLocZero,
-    List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, Nat.reduceAdd, Nat.zero_lt_one, ↓reduceIte,
-    List.getElem?_cons_zero]
-  exact wp_call_trap hIntOom rfl
 
 /-! ## Section 4: Host bridges and `Operates` over `tableHostIn` -/
 
@@ -1946,27 +1681,8 @@ private theorem hostedServices_observe_typedTarget_none {tgt : TargetOracle}
     hostedServices.observe tgt e = none := by
   simp [hostedServices, ordinary, ok]
 
-private theorem u32_nat_high_zero {val : Nat} (hLt : val < UInt32.size) :
-    ((UInt64.ofNat val) >>> (32 : UInt64)).toUInt32 = 0 ∧
-    (UInt64.ofNat val).toUInt32 = UInt32.ofNat val := by
-  have hLt64 : val < UInt64.size := by
-    have : UInt32.size = 4294967296 := rfl
-    have : UInt64.size = 18446744073709551616 := rfl
-    omega
-  constructor
-  · apply UInt32.toNat_inj.mp
-    simp only [UInt64.toNat_toUInt32, UInt64.toNat_shiftRight, UInt64.toNat_ofNat_of_lt' hLt64,
-      UInt64.reduceToNat, Nat.reduceMod, Nat.shiftRight_eq_div_pow, Nat.reducePow, UInt32.toNat_zero]
-    have : val / 4294967296 = 0 := by unfold UInt32.size at hLt; omega
-    simp [this]
-  · apply UInt32.toNat_inj.mp
-    simp only [UInt64.toNat_toUInt32, UInt64.toNat_ofNat_of_lt' hLt64,
-      UInt32.toNat_ofNat_of_lt' hLt]
-    exact Nat.mod_eq_of_lt hLt
-
 /-- Complete `Operates` proof for both `String.utf8ByteSize` and `String.length`
-over `tableHostIn` (covering immediate `< 2^31`, reuse/bump allocation `≥ 2^31`,
-and bounded/observing OOM in one proof). -/
+over `tableHostIn`. -/
 theorem stringSizeOperates :
     Operates tableHostIn (fun m t => ∃ n, t = .declaration n ∧ StringSizeTyped m n)
       (fun _ t p fs => ∃ n, t = .declaration n ∧ StringSizeDecl n ∧
@@ -1993,7 +1709,7 @@ theorem stringSizeOperates :
     (moved_same_of_still move (stringSize_helper_invariants hDecl).still) idx
   cases Option.some.inj (atIndex.symm.trans atIndex')
   obtain ⟨_, decl, attr, p0, found, ext, notPanic, ps, hB0, hRet⟩ := typed
-  have hOrd := ordinaryExternalImport_of_tobject (l := l) site.program site.compiled site.imports
+  have hOrd := ordinaryExternalImport_of_tagged (l := l) site.program site.compiled site.imports
     found ext notPanic hRet
   have hResSz := hOrd.1 row orig key
   obtain ⟨rKind, hResEq⟩ : ∃ rKind, row.signature.results = #[rKind] := by
@@ -2025,12 +1741,6 @@ theorem stringSizeOperates :
     cases orig.symm.trans srcAt'
     simpa [hResEq] using hRes
   obtain ⟨impl, hEnvAt, hModeRet, hModeTrap⟩ := mode.row hHostAt
-  -- Obtain allocator and all kept helper functions
-  obtain ⟨allocIdx, allocFn, hAllocCall, _, hAllocAdapt, hAllocFound⟩ :=
-    decoded_func_of_mem site.bytes site.frontier.allocator
-  have hAllocNotImp : nMod.imports[allocIdx]? = none := by rw [hClosed]; rfl
-  have hAllocFound' : nMod.funcs[allocIdx - nMod.imports.length]? = some allocFn := by
-    rw [hClosed, List.length_nil, Nat.sub_zero]; exact hAllocFound
   have hKept := compiled_stringSize_kept_deps site.compiled srcAt key hDecl
   have hNotArr : isArrayRead nm = false := stringSize_not_arrayRead hDecl
   -- Helper: extract string + live header + `validate` / `byteLength` runners from `TypedCall`
@@ -2168,18 +1878,10 @@ theorem stringSizeOperates :
     obtain ⟨acExp, adExp, sameExp, hAdaptExp, hFuncExp⟩ :=
       kept_func_at (f := ResidentString.expectedAllocationFunction) site.bytes hKept
         (by simp [stringSizeAll, stringCompareDeps]) hExpIdx
-    obtain ⟨oneIdx, hOneIdx⟩ := callIndex_of_same_contains (callee := ResidentNumeric.allocateOneLimbName) sameMk hAdaptMk (by decide)
-    obtain ⟨acOne, adOne, sameOne, hAdaptOne, hFuncOne⟩ :=
-      kept_func_at (f := ResidentNumeric.allocateOneLimbFunction) site.bytes hKept
-        (by simp [numericNaturalDeps]) hOneIdx
-    have hMkExact : FirTalos.function art.linked ResidentNumeric.makeNaturalFunction = .ok adMk :=
-      makeNatural_adapt_of_same sameMk hAdaptMk
-    have hOneExact : FirTalos.function art.linked ResidentNumeric.allocateOneLimbFunction = .ok adOne :=
-      allocateOneLimb_adapt_of_same sameOne hAdaptOne
     refine operation_helper hClosed hEmitted hFunc at_ hEnvAt ?_ ?_
     · -- Returns branch
       intro a a' b args vs tail rel ran
-      obtain ⟨wrapped, resource⟩ := hModeRet rel ran
+      obtain ⟨wrapped, _⟩ := hModeRet rel ran
       obtain ⟨lanes, res, mem', w', ev, hDec, hTgt, hResTy, hVs, hA'⟩ :=
         externalFn_return_decomp (store.pinned rel) hIsOrd wrapped
       have hTC : TypedCall mod tables ``String.utf8ByteSize
@@ -2229,133 +1931,37 @@ theorem stringSizeOperates :
         fun st => stringByteLength_runs hMemT sameLen hAdaptLen
           (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncLen) readT
       have hPages := zero_lt_pages_of_readLiveHeader hMemT readT
-      by_cases hSmall : str.utf8ByteSize ≤ maxImmediatePayload
-      · -- Subcase 1a: immediate `< 2^31`
-        have hSmallT : str.utf8ByteSize ≤ WordSize.bits32.maxTaggedPayload := hSmall
-        have hGiveImm : Leaf.give str.utf8ByteSize = .tagged str.utf8ByteSize hSmallT := by
-          unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_left hSmallT
-        rw [hGiveImm] at hLeafOk
-        simp only [answerIn, answer, TargetReply.ok.injEq] at hLeafOk
-        obtain ⟨rfl, rfl, rfl, rfl⟩ := hLeafOk
-        have hMkRuns : ∀ st, TerminatesWith {} nMod mkIdx b (.i32 0 :: .i32 hdr.aux1 :: st)
-            (fun final values => final = b ∧
-              values = .i32 (UInt32.ofNat (2 * hdr.aux1.toNat + 1)) :: st) :=
-          fun st => makeNaturalImmediate_of_same sameMk hAdaptMk
-            (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncMk) (by rw [hAux1]; exact hSmall)
-        have hRuns := stringUtf8ByteSize_runs_any (tail := tail) hPages same hAdapt
-          hValIdx hLenIdx hMkIdx hValRuns hLenRuns hMkRuns
-          (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
-        have hPostRel : R a' b := by
-          rw [hA', replaceRuntime_applyExternal_still]
-          refine store.silent rel ?_
-          exact hostedServices_observe_typedTarget_none hIsOrd hTgt
-        refine .inl (terminatesWith_mono hRuns ?_)
-        rintro final values ⟨rfl, rfl⟩
-        refine ⟨?_, hPostRel⟩
-        simp only [hVs, hImpResLen, List.take_succ_cons, List.take_zero, List.cons_append,
-          List.nil_append, ConcreteValue.toLaneValue, physicalOfLane, Word32.encodeImmediate,
-          hAux1, Nat.mul_comm 2 str.utf8ByteSize]
-      · -- Subcase 1b: allocating 1-limb Natural (`2^31 ≤ len < 2^32`)
-        have hLarge : maxImmediatePayload < str.utf8ByteSize := Nat.lt_of_not_le hSmall
-        have hGiveLeaf : Leaf.give str.utf8ByteSize = .leaf (.natural str.utf8ByteSize) := by
-          unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_right hSmall
-        rw [hGiveLeaf] at hLeafOk
-        unfold answerIn Primitives.place at hLeafOk
-        have hAllocLeafEq : (allocateLeaf · (.natural str.utf8ByteSize)) =
-            (allocateNatural · str.utf8ByteSize) := rfl
-        rw [hAllocLeafEq] at hLeafOk
-        cases hHostAlloc : allocateIn (allocateNatural · str.utf8ByteSize)
-            a.host.runtime.heap.released a.host.runtime.heap with
-        | error _ =>
-          rw [hHostAlloc] at hLeafOk
-          dsimp only at hLeafOk; split at hLeafOk <;> cases hLeafOk
-        | ok triple =>
-          obtain ⟨sHost, restHost, addrHost⟩ := triple
-          rw [hHostAlloc] at hLeafOk
-          simp only [TargetReply.ok.injEq] at hLeafOk
-          obtain ⟨rfl, rfl, rfl, rfl⟩ := hLeafOk
-          have hLt64 : str.utf8ByteSize < UInt64.size := by
-            have : UInt32.size = 4294967296 := rfl
-            have : UInt64.size = 18446744073709551616 := rfl; omega
-          have hLimbs1 : (naturalLimbs str.utf8ByteSize).length = 1 :=
-            (naturalLimbs_length_eq_one_iff str.utf8ByteSize).mpr hLt64
-          have hBytes40 : align8 (headerBytes + naturalLimbBytes * (naturalLimbs str.utf8ByteSize).length) =
-              headerBytes + naturalLimbBytes := by
-            rw [hLimbs1]; rfl
-          have hCountLt : (naturalLimbs str.utf8ByteSize).length < 536870908 := by omega
-          rcases natural_allocBlock_dispatch store.allocating rel hAllocAdapt
-              hAllocNotImp hAllocFound' hMem32 hLarge hCountLt with
-            ⟨s', rest, addrOut, b1, hAllocIn, hAddrFit, hAddrIn, hPagesGe, _, _, _, _, hAllocRun, hRel1⟩ |
-            ⟨hTakeNone, hOomCond, hAllocOom, _, hViewEq⟩
-          · -- Target allocated in lockstep (reuse or bump)
-            rw [hAllocIn] at hHostAlloc
-            cases hHostAlloc
-            have hAux1Eq : hdr.aux1 = UInt32.ofNat str.utf8ByteSize := by
-              apply UInt32.toNat_inj.mp; rw [hAux1, UInt32.toNat_ofNat_of_lt' hLenLt]
-            have hHiLo := u32_nat_high_zero hLenLt
-            have hAddrNat : (UInt32.ofNat addrHost.value).toNat = addrHost.value :=
-              UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using addrHost.isLt)
-            have hMkRuns : ∀ st, TerminatesWith {} nMod mkIdx b (.i32 0 :: .i32 hdr.aux1 :: st)
-                (fun final values =>
-                  final = { b1 with mem := writeNaturalBytes b1.mem (UInt32.ofNat addrHost.value) str.utf8ByteSize } ∧
-                  values = .i32 (UInt32.ofNat addrHost.value) :: st) := by
-              intro st
-              have hRun := makeNatural_oneLimb_runs (tail := st) hClosed hOneIdx hAllocCall
-                hMkExact hFuncMk hOneExact hFuncOne hLarge hLt64
-                (by simpa only [hBytes40] using hAllocRun)
-                (by rw [hAddrNat]; rw [hBytes40] at hAddrFit; omega)
-                (by rw [hAddrNat]; rw [hBytes40] at hAddrIn; exact hAddrIn)
-              simpa only [hHiLo.1, hHiLo.2, hAux1Eq, List.cons_append, List.nil_append] using hRun
-            have hPagesOut : 0 < ({ b1 with mem := writeNaturalBytes b1.mem (UInt32.ofNat addrHost.value) str.utf8ByteSize } : Store Unit).mem.pages := by
-              rw [writeNaturalBytes_pages]; omega
-            have hRuns := stringUtf8ByteSize_runs_any (tail := tail) hPagesOut same hAdapt
-              hValIdx hLenIdx hMkIdx hValRuns hLenRuns hMkRuns
-              (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
-            have hPostRel : R a' { b1 with mem := writeNaturalBytes b1.mem (UInt32.ofNat addrHost.value) str.utf8ByteSize } := by
-              rw [hA', replaceRuntime_applyExternal_eq]
-              refine store.silent hRel1 ?_
-              exact hostedServices_observe_typedTarget_none hIsOrd hTgt
-            refine .inl (terminatesWith_mono hRuns ?_)
-            rintro final values ⟨rfl, rfl⟩
-            refine ⟨?_, hPostRel⟩
-            simp only [hVs, hImpResLen, List.take_succ_cons, List.take_zero, List.cons_append,
-              List.nil_append, ConcreteValue.toLaneValue, physicalOfLane]
-          · -- Target OOMed while host succeeded
-            rcases resource with ⟨postCursor, cap⟩ | cutOom
-            · exfalso
-              have hSpecNat := bigNatural_objectWriteSpec hLarge (by omega) (by rw [hBytes40]; decide)
-              have hCurEq : sHost.heapCursor = a.host.runtime.heap.heapCursor + (headerBytes + naturalLimbBytes) := by
-                have h := allocateIn_cursor_of_spec hSpecNat (store.allocating.frontier rel)
-                  (by rw [hBytes40]; decide) hTakeNone hHostAlloc
-                simpa only [hBytes40] using h
-              have hPostCur : a.host.runtime.heap.heapCursor + (headerBytes + naturalLimbBytes) < UInt32.size := by
-                rw [← hCurEq]
-                simpa [hA', replaceRuntime, ConcreteRuntimeState.applyExternalResponse] using postCursor
-              rw [hBytes40] at hOomCond
-              rcases hOomCond with hTooWide | ⟨_, hTooPages⟩
-              · omega
-              · have hPB : pagesFor (a.host.runtime.heap.heapCursor + (headerBytes + naturalLimbBytes)) ≤ 65536 := by
-                  unfold pagesFor wasmPageBytes
-                  have : UInt32.size = 4294967296 := rfl; omega
-                omega
-            · right
-              have hAux1Eq : hdr.aux1 = UInt32.ofNat str.utf8ByteSize := by
-                apply UInt32.toNat_inj.mp; rw [hAux1, UInt32.toNat_ofNat_of_lt' hLenLt]
-              have hHiLo := u32_nat_high_zero hLenLt
-              have hMkOom : ∃ N, ∀ fuel ≥ N,
-                  Wasm.run fuel nMod mkIdx b [.i32 0, .i32 hdr.aux1] {} =
-                    .Trap (setFrontierStore b g ResidentAllocator.oomFrontierMark) "unreachable" := by
-                have hO := makeNatural_oneLimb_oom_runs (tail := []) hClosed hOneIdx hAllocCall
-                  hMkExact hFuncMk hOneExact hFuncOne hLarge hLt64
-                  (by simpa only [hBytes40] using hAllocOom)
-                simpa only [hHiLo.1, hHiLo.2, hAux1Eq, List.cons_append, List.nil_append] using hO
-              obtain ⟨N, hN⟩ := stringUtf8ByteSize_oom_runs (tail := tail) hClosed same hAdapt
-                hValIdx hLenIdx hMkIdx hValRuns hLenRuns hMkOom hFunc
-              exact ⟨N, setFrontierStore b g ResidentAllocator.oomFrontierMark, "unreachable",
-                hN N (Nat.le_refl _), cutOom, hViewEq⟩
+      have hSmall : str.utf8ByteSize ≤ maxImmediatePayload := by
+        have h := objRel
+        simp only [ObjectRel, objC] at h
+        exact h.2.2.2.1
+      have hSmallT : str.utf8ByteSize ≤ WordSize.bits32.maxTaggedPayload := hSmall
+      have hGiveImm : Leaf.give str.utf8ByteSize = .tagged str.utf8ByteSize hSmallT := by
+        unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_left hSmallT
+      rw [hGiveImm] at hLeafOk
+      simp only [answerIn, answer, TargetReply.ok.injEq] at hLeafOk
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := hLeafOk
+      have hMkRuns : ∀ st, TerminatesWith {} nMod mkIdx b (.i32 0 :: .i32 hdr.aux1 :: st)
+          (fun final values => final = b ∧
+            values = .i32 (UInt32.ofNat (2 * hdr.aux1.toNat + 1)) :: st) :=
+        fun st => makeNaturalImmediate_of_same sameMk hAdaptMk
+          (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncMk) (by rw [hAux1]; exact hSmall)
+      have hRuns := stringUtf8ByteSize_runs_any (tail := tail) hPages same hAdapt
+        hValIdx hLenIdx hMkIdx hValRuns hLenRuns hMkRuns
+        (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
+      have hPostRel : R a' b := by
+        rw [hA', replaceRuntime_applyExternal_still]
+        refine store.silent rel ?_
+        exact hostedServices_observe_typedTarget_none hIsOrd hTgt
+      refine .inl (terminatesWith_mono hRuns ?_)
+      rintro final values ⟨rfl, rfl⟩
+      refine ⟨?_, hPostRel⟩
+      simp only [hVs, hImpResLen, List.take_succ_cons, List.take_zero, List.cons_append,
+        List.nil_append, ConcreteValue.toLaneValue, physicalOfLane, Word32.encodeImmediate,
+        hAux1, Nat.mul_comm 2 str.utf8ByteSize]
     · -- Traps branch
       intro a a' b args tail msg rel trapped ended
-      obtain ⟨wrapped, cutOom⟩ := hModeTrap rel trapped ended
+      obtain ⟨wrapped, _⟩ := hModeTrap rel trapped ended
       obtain ⟨lanes, eEx, hDec, hTgt⟩ :=
         externalFn_trap_exhausted_decomp (store.pinned rel) hIsOrd wrapped (store.exhausted a' ended)
       have hTC : TypedCall mod tables ``String.utf8ByteSize
@@ -2383,69 +1989,13 @@ theorem stringSizeOperates :
         exact hTbl1.symm
       rw [hCResEq] at hAns1
       rw [hAns1] at hLeafEx
-      have hLarge : maxImmediatePayload < str.utf8ByteSize := by
-        by_contra hNotLarge
-        have hSm : str.utf8ByteSize ≤ WordSize.bits32.maxTaggedPayload := Nat.le_of_not_lt hNotLarge
-        have hGiveImm : Leaf.give str.utf8ByteSize = .tagged str.utf8ByteSize hSm := by
-          unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_left hSm
-        rw [hGiveImm] at hLeafEx; cases hLeafEx
-      have hGiveLeaf : Leaf.give str.utf8ByteSize = .leaf (.natural str.utf8ByteSize) := by
-        unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_right (Nat.not_le.mpr hLarge)
-      rw [hGiveLeaf] at hLeafEx
-      unfold answerIn Primitives.place at hLeafEx
-      have hAllocLeafEq : (allocateLeaf · (.natural str.utf8ByteSize)) =
-          (allocateNatural · str.utf8ByteSize) := rfl
-      rw [hAllocLeafEq] at hLeafEx
-      have hHostErr : ∃ err, allocateIn (allocateNatural · str.utf8ByteSize)
-          a.host.runtime.heap.released a.host.runtime.heap = .error err := by
-        cases hA : allocateIn (allocateNatural · str.utf8ByteSize)
-            a.host.runtime.heap.released a.host.runtime.heap with
-        | ok _ => rw [hA] at hLeafEx; cases hLeafEx
-        | error err => exact ⟨err, rfl⟩
-      have hLt64 : str.utf8ByteSize < UInt64.size := by
-        have : UInt32.size = 4294967296 := rfl
-        have : UInt64.size = 18446744073709551616 := rfl; omega
-      have hLimbs1 : (naturalLimbs str.utf8ByteSize).length = 1 :=
-        (naturalLimbs_length_eq_one_iff str.utf8ByteSize).mpr hLt64
-      have hBytes40 : align8 (headerBytes + naturalLimbBytes * (naturalLimbs str.utf8ByteSize).length) =
-          headerBytes + naturalLimbBytes := by
-        rw [hLimbs1]; rfl
-      have hCountLt : (naturalLimbs str.utf8ByteSize).length < 536870908 := by omega
-      rcases natural_allocBlock_dispatch store.allocating rel hAllocAdapt
-          hAllocNotImp hAllocFound' hMem32 hLarge hCountLt with
-        ⟨_, _, _, _, hAllocIn, _⟩ | ⟨_, _, hAllocOom, _, hViewEq⟩
-      · obtain ⟨err, hErr⟩ := hHostErr; rw [hErr] at hAllocIn; cases hAllocIn
-      · have hExpRuns : ∀ (n : UInt32) st, n.toNat + (headerBytes + target.heapAlignment - 1) < UInt32.size →
-            TerminatesWith {} nMod expIdx b (.i32 n :: st)
-              (fun final values => final = b ∧
-                values = .i32 (UInt32.ofNat (align8 (headerBytes + n.toNat))) :: st) :=
-          fun n st hNW => expectedAllocation_runs sameExp hAdaptExp
-            (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncExp) hNW
-        have hValRuns : ∀ st, TerminatesWith {} nMod valIdx b
-            (.i32 (UInt32.ofNat addr.value) :: st)
-            (fun final values => final = b ∧ values = st) :=
-          fun st => stringValidate_runs hMemT hCanonT hGeBase atC liveC objC map readT
-            rcC objRel sameVal hAdaptVal hExpIdx hExpRuns
-            (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncVal)
-        have hLenRuns : ∀ st, TerminatesWith {} nMod lenIdx b
-            (.i32 (UInt32.ofNat addr.value) :: st)
-            (fun final values => final = b ∧ values = .i32 hdr.aux1 :: st) :=
-          fun st => stringByteLength_runs hMemT sameLen hAdaptLen
-            (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncLen) readT
-        have hAux1Eq : hdr.aux1 = UInt32.ofNat str.utf8ByteSize := by
-          apply UInt32.toNat_inj.mp; rw [hAux1, UInt32.toNat_ofNat_of_lt' hLenLt]
-        have hHiLo := u32_nat_high_zero hLenLt
-        have hMkOom : ∃ N, ∀ fuel ≥ N,
-            Wasm.run fuel nMod mkIdx b [.i32 0, .i32 hdr.aux1] {} =
-              .Trap (setFrontierStore b g ResidentAllocator.oomFrontierMark) "unreachable" := by
-          have hO := makeNatural_oneLimb_oom_runs (tail := []) hClosed hOneIdx hAllocCall
-            hMkExact hFuncMk hOneExact hFuncOne hLarge hLt64
-            (by simpa only [hBytes40] using hAllocOom)
-          simpa only [hHiLo.1, hHiLo.2, hAux1Eq, List.cons_append, List.nil_append] using hO
-        obtain ⟨N, hN⟩ := stringUtf8ByteSize_oom_runs (tail := tail) hClosed same hAdapt
-          hValIdx hLenIdx hMkIdx hValRuns hLenRuns hMkOom hFunc
-        exact ⟨N, setFrontierStore b g ResidentAllocator.oomFrontierMark, "unreachable",
-          hN N (Nat.le_refl _), cutOom, hViewEq⟩
+      have hSmallT : str.utf8ByteSize ≤ WordSize.bits32.maxTaggedPayload := by
+        have h := objRel
+        simp only [ObjectRel, objC] at h
+        exact h.2.2.2.1
+      have hGiveImm : Leaf.give str.utf8ByteSize = .tagged str.utf8ByteSize hSmallT := by
+        unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_left hSmallT
+      rw [hGiveImm] at hLeafEx; cases hLeafEx
   · -- Case 2: `String.length`
     have hIntIn : containsDeclCall (ResidentString.externalName `String.Internal.length)
         ResidentString.publicLengthFunction.body = true := by
@@ -2490,18 +2040,10 @@ theorem stringSizeOperates :
     obtain ⟨acMk, adMk, sameMk, hAdaptMk, hFuncMk⟩ :=
       kept_func_at (f := ResidentNumeric.makeNaturalFunction) site.bytes hKept
         (by simp [numericNaturalDeps]) hMkIdx
-    obtain ⟨oneIdx, hOneIdx⟩ := callIndex_of_same_contains (callee := ResidentNumeric.allocateOneLimbName) sameMk hAdaptMk (by decide)
-    obtain ⟨acOne, adOne, sameOne, hAdaptOne, hFuncOne⟩ :=
-      kept_func_at (f := ResidentNumeric.allocateOneLimbFunction) site.bytes hKept
-        (by simp [numericNaturalDeps]) hOneIdx
-    have hMkExact : FirTalos.function art.linked ResidentNumeric.makeNaturalFunction = .ok adMk :=
-      makeNatural_adapt_of_same sameMk hAdaptMk
-    have hOneExact : FirTalos.function art.linked ResidentNumeric.allocateOneLimbFunction = .ok adOne :=
-      allocateOneLimb_adapt_of_same sameOne hAdaptOne
     refine operation_helper hClosed hEmitted hFunc at_ hEnvAt ?_ ?_
     · -- Returns branch
       intro a a' b args vs tail rel ran
-      obtain ⟨wrapped, resource⟩ := hModeRet rel ran
+      obtain ⟨wrapped, _⟩ := hModeRet rel ran
       obtain ⟨lanes, res, mem', w', ev, hDec, hTgt, hResTy, hVs, hA'⟩ :=
         externalFn_return_decomp (store.pinned rel) hIsOrd wrapped
       have hTC : TypedCall mod tables ``String.length
@@ -2577,160 +2119,50 @@ theorem stringSizeOperates :
       have hCharVal : (UInt32.ofNat str.length).toNat = str.length :=
         UInt32.toNat_ofNat_of_lt' hCharLt
       have hPages := zero_lt_pages_of_readLiveHeader hMemT readT
-      by_cases hSmall : str.length ≤ maxImmediatePayload
-      · -- Subcase 2a: immediate `< 2^31`
-        have hSmallT : str.length ≤ WordSize.bits32.maxTaggedPayload := hSmall
-        have hGiveImm : Leaf.give str.length = .tagged str.length hSmallT := by
-          unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_left hSmallT
-        rw [hGiveImm] at hLeafOk
-        simp only [answerIn, answer, TargetReply.ok.injEq] at hLeafOk
-        obtain ⟨rfl, rfl, rfl, rfl⟩ := hLeafOk
-        have hMkRuns : ∀ st, TerminatesWith {} nMod mkIdx b
-            (.i32 0 :: .i32 (UInt32.ofNat str.length) :: st)
-            (fun final values => final = b ∧
-              values = .i32 (UInt32.ofNat (2 * str.length + 1)) :: st) := by
-          intro st
-          have h := makeNaturalImmediate_of_same (b := b) (tail := st) sameMk hAdaptMk
-            (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncMk) (by rw [hCharVal]; exact hSmall)
-          simpa only [hCharVal] using h
-        have hMk32Runs : ∀ st, TerminatesWith {} nMod mk32Idx b
-            (.i32 (UInt32.ofNat str.length) :: st)
-            (fun final values => final = b ∧
-              values = .i32 (UInt32.ofNat (2 * str.length + 1)) :: st) :=
-          fun st => stringMakeNatural32_runs_any (tail := st) hPages sameMk32 hAdaptMk32 hMkIdx
-            hMkRuns (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncMk32)
-        have hIntRuns : ∀ st, TerminatesWith {} nMod intLenIdx b
-            (.i32 (UInt32.ofNat addr.value) :: st)
-            (fun final values => final = b ∧
-              values = .i32 (UInt32.ofNat (2 * str.length + 1)) :: st) :=
-          fun st => stringInternalLength_runs_any (tail := st) sameInt hAdaptInt
-            hValIdx hLenIdx hCntIdx hMk32Idx hValRuns hLenRuns hCntRuns hMk32Runs
-            (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncInt)
-        have hRuns := stringLength_runs_any (tail := tail) hPages same hAdapt hIntLenIdx hIntRuns
-          (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
-        have hPostRel : R a' b := by
-          rw [hA', replaceRuntime_applyExternal_still]
-          refine store.silent rel ?_
-          exact hostedServices_observe_typedTarget_none hIsOrd hTgt
-        refine .inl (terminatesWith_mono hRuns ?_)
-        rintro final values ⟨rfl, rfl⟩
-        refine ⟨?_, hPostRel⟩
-        simp only [hVs, hImpResLen, List.take_succ_cons, List.take_zero, List.cons_append,
-          List.nil_append, ConcreteValue.toLaneValue, physicalOfLane, Word32.encodeImmediate,
-          Nat.mul_comm 2 str.length]
-      · -- Subcase 2b: allocating 1-limb Natural (`2^31 ≤ str.length < 2^32`)
-        have hLarge : maxImmediatePayload < str.length := Nat.lt_of_not_le hSmall
-        have hGiveLeaf : Leaf.give str.length = .leaf (.natural str.length) := by
-          unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_right hSmall
-        rw [hGiveLeaf] at hLeafOk
-        unfold answerIn Primitives.place at hLeafOk
-        have hAllocLeafEq : (allocateLeaf · (.natural str.length)) =
-            (allocateNatural · str.length) := rfl
-        rw [hAllocLeafEq] at hLeafOk
-        cases hHostAlloc : allocateIn (allocateNatural · str.length)
-            a.host.runtime.heap.released a.host.runtime.heap with
-        | error _ =>
-          rw [hHostAlloc] at hLeafOk
-          dsimp only at hLeafOk; split at hLeafOk <;> cases hLeafOk
-        | ok triple =>
-          obtain ⟨sHost, restHost, addrHost⟩ := triple
-          rw [hHostAlloc] at hLeafOk
-          simp only [TargetReply.ok.injEq] at hLeafOk
-          obtain ⟨rfl, rfl, rfl, rfl⟩ := hLeafOk
-          have hLt64 : str.length < UInt64.size := by
-            have : UInt32.size = 4294967296 := rfl
-            have : UInt64.size = 18446744073709551616 := rfl; omega
-          have hLimbs1 : (naturalLimbs str.length).length = 1 :=
-            (naturalLimbs_length_eq_one_iff str.length).mpr hLt64
-          have hBytes40 : align8 (headerBytes + naturalLimbBytes * (naturalLimbs str.length).length) =
-              headerBytes + naturalLimbBytes := by
-            rw [hLimbs1]; rfl
-          have hCountLt : (naturalLimbs str.length).length < 536870908 := by omega
-          rcases natural_allocBlock_dispatch store.allocating rel hAllocAdapt
-              hAllocNotImp hAllocFound' hMem32 hLarge hCountLt with
-            ⟨s', rest, addrOut, b1, hAllocIn, hAddrFit, hAddrIn, hPagesGe, _, _, _, _, hAllocRun, hRel1⟩ |
-            ⟨hTakeNone, hOomCond, hAllocOom, _, hViewEq⟩
-          · -- Target allocated in lockstep (reuse or bump)
-            rw [hAllocIn] at hHostAlloc
-            cases hHostAlloc
-            have hHiLo := u32_nat_high_zero hCharLt
-            have hAddrNat : (UInt32.ofNat addrHost.value).toNat = addrHost.value :=
-              UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using addrHost.isLt)
-            set bOut : Store Unit :=
-              { b1 with mem := writeNaturalBytes b1.mem (UInt32.ofNat addrHost.value) str.length }
-            have hPagesOut : 0 < bOut.mem.pages := by
-              show 0 < (writeNaturalBytes b1.mem (UInt32.ofNat addrHost.value) str.length).pages
-              rw [writeNaturalBytes_pages]; omega
-            have hMkRuns : ∀ st, TerminatesWith {} nMod mkIdx b
-                (.i32 0 :: .i32 (UInt32.ofNat str.length) :: st)
-                (fun final values => final = bOut ∧ values = .i32 (UInt32.ofNat addrHost.value) :: st) := by
-              intro st
-              have hRun := makeNatural_oneLimb_runs (tail := st) hClosed hOneIdx hAllocCall
-                hMkExact hFuncMk hOneExact hFuncOne hLarge hLt64
-                (by simpa only [hBytes40] using hAllocRun)
-                (by rw [hAddrNat]; rw [hBytes40] at hAddrFit; omega)
-                (by rw [hAddrNat]; rw [hBytes40] at hAddrIn; exact hAddrIn)
-              simpa only [hHiLo.1, hHiLo.2, List.cons_append, List.nil_append] using hRun
-            have hMk32Runs : ∀ st, TerminatesWith {} nMod mk32Idx b
-                (.i32 (UInt32.ofNat str.length) :: st)
-                (fun final values => final = bOut ∧ values = .i32 (UInt32.ofNat addrHost.value) :: st) :=
-              fun st => stringMakeNatural32_runs_any (tail := st) hPagesOut sameMk32 hAdaptMk32 hMkIdx
-                hMkRuns (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncMk32)
-            have hIntRuns : ∀ st, TerminatesWith {} nMod intLenIdx b
-                (.i32 (UInt32.ofNat addr.value) :: st)
-                (fun final values => final = bOut ∧ values = .i32 (UInt32.ofNat addrHost.value) :: st) :=
-              fun st => stringInternalLength_runs_any (tail := st) sameInt hAdaptInt
-                hValIdx hLenIdx hCntIdx hMk32Idx hValRuns hLenRuns hCntRuns hMk32Runs
-                (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncInt)
-            have hRuns := stringLength_runs_any (tail := tail) hPagesOut same hAdapt hIntLenIdx hIntRuns
-              (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
-            have hPostRel : R a' bOut := by
-              rw [hA', replaceRuntime_applyExternal_eq]
-              refine store.silent hRel1 ?_
-              exact hostedServices_observe_typedTarget_none hIsOrd hTgt
-            refine .inl (terminatesWith_mono hRuns ?_)
-            rintro final values ⟨rfl, rfl⟩
-            refine ⟨?_, hPostRel⟩
-            simp only [hVs, hImpResLen, List.take_succ_cons, List.take_zero, List.cons_append,
-              List.nil_append, ConcreteValue.toLaneValue, physicalOfLane]
-          · -- Target OOMed while host succeeded
-            rcases resource with ⟨postCursor, cap⟩ | cutOom
-            · exfalso
-              have hSpecNat := bigNatural_objectWriteSpec hLarge (by omega) (by rw [hBytes40]; decide)
-              have hCurEq : sHost.heapCursor = a.host.runtime.heap.heapCursor + (headerBytes + naturalLimbBytes) := by
-                have h := allocateIn_cursor_of_spec hSpecNat (store.allocating.frontier rel)
-                  (by rw [hBytes40]; decide) hTakeNone hHostAlloc
-                simpa only [hBytes40] using h
-              have hPostCur : a.host.runtime.heap.heapCursor + (headerBytes + naturalLimbBytes) < UInt32.size := by
-                rw [← hCurEq]
-                simpa [hA', replaceRuntime, ConcreteRuntimeState.applyExternalResponse] using postCursor
-              rw [hBytes40] at hOomCond
-              rcases hOomCond with hTooWide | ⟨_, hTooPages⟩
-              · omega
-              · have hPB : pagesFor (a.host.runtime.heap.heapCursor + (headerBytes + naturalLimbBytes)) ≤ 65536 := by
-                  unfold pagesFor wasmPageBytes
-                  have : UInt32.size = 4294967296 := rfl; omega
-                omega
-            · right
-              have hHiLo := u32_nat_high_zero hCharLt
-              have hMkOom : ∃ N, ∀ fuel ≥ N,
-                  Wasm.run fuel nMod mkIdx b [.i32 0, .i32 (UInt32.ofNat str.length)] {} =
-                    .Trap (setFrontierStore b g ResidentAllocator.oomFrontierMark) "unreachable" := by
-                have hO := makeNatural_oneLimb_oom_runs (tail := []) hClosed hOneIdx hAllocCall
-                  hMkExact hFuncMk hOneExact hFuncOne hLarge hLt64
-                  (by simpa only [hBytes40] using hAllocOom)
-                simpa only [hHiLo.1, hHiLo.2, List.cons_append, List.nil_append] using hO
-              have hMk32Oom := stringMakeNatural32_oom_runs (tail := []) hClosed sameMk32 hAdaptMk32
-                hMkIdx hMkOom hFuncMk32
-              have hIntOom := stringInternalLength_oom_runs (tail := []) hClosed sameInt hAdaptInt
-                hValIdx hLenIdx hCntIdx hMk32Idx hValRuns hLenRuns hCntRuns hMk32Oom hFuncInt
-              obtain ⟨N, hN⟩ := stringLength_oom_runs (tail := tail) hClosed same hAdapt
-                hIntLenIdx hIntOom hFunc
-              exact ⟨N, setFrontierStore b g ResidentAllocator.oomFrontierMark, "unreachable",
-                hN N (Nat.le_refl _), cutOom, hViewEq⟩
+      have hSmall : str.length ≤ maxImmediatePayload := by
+        have := hObjRel'.2.2.2.1; omega
+      have hSmallT : str.length ≤ WordSize.bits32.maxTaggedPayload := hSmall
+      have hGiveImm : Leaf.give str.length = .tagged str.length hSmallT := by
+        unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_left hSmallT
+      rw [hGiveImm] at hLeafOk
+      simp only [answerIn, answer, TargetReply.ok.injEq] at hLeafOk
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := hLeafOk
+      have hMkRuns : ∀ st, TerminatesWith {} nMod mkIdx b
+          (.i32 0 :: .i32 (UInt32.ofNat str.length) :: st)
+          (fun final values => final = b ∧
+            values = .i32 (UInt32.ofNat (2 * str.length + 1)) :: st) := by
+        intro st
+        have h := makeNaturalImmediate_of_same (b := b) (tail := st) sameMk hAdaptMk
+          (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncMk) (by rw [hCharVal]; exact hSmall)
+        simpa only [hCharVal] using h
+      have hMk32Runs : ∀ st, TerminatesWith {} nMod mk32Idx b
+          (.i32 (UInt32.ofNat str.length) :: st)
+          (fun final values => final = b ∧
+            values = .i32 (UInt32.ofNat (2 * str.length + 1)) :: st) :=
+        fun st => stringMakeNatural32_runs_any (tail := st) hPages sameMk32 hAdaptMk32 hMkIdx
+          hMkRuns (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncMk32)
+      have hIntRuns : ∀ st, TerminatesWith {} nMod intLenIdx b
+          (.i32 (UInt32.ofNat addr.value) :: st)
+          (fun final values => final = b ∧
+            values = .i32 (UInt32.ofNat (2 * str.length + 1)) :: st) :=
+        fun st => stringInternalLength_runs_any (tail := st) sameInt hAdaptInt
+          hValIdx hLenIdx hCntIdx hMk32Idx hValRuns hLenRuns hCntRuns hMk32Runs
+          (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncInt)
+      have hRuns := stringLength_runs_any (tail := tail) hPages same hAdapt hIntLenIdx hIntRuns
+        (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
+      have hPostRel : R a' b := by
+        rw [hA', replaceRuntime_applyExternal_still]
+        refine store.silent rel ?_
+        exact hostedServices_observe_typedTarget_none hIsOrd hTgt
+      refine .inl (terminatesWith_mono hRuns ?_)
+      rintro final values ⟨rfl, rfl⟩
+      refine ⟨?_, hPostRel⟩
+      simp only [hVs, hImpResLen, List.take_succ_cons, List.take_zero, List.cons_append,
+        List.nil_append, ConcreteValue.toLaneValue, physicalOfLane, Word32.encodeImmediate,
+        Nat.mul_comm 2 str.length]
     · -- Traps branch
       intro a a' b args tail msg rel trapped ended
-      obtain ⟨wrapped, cutOom⟩ := hModeTrap rel trapped ended
+      obtain ⟨wrapped, _⟩ := hModeTrap rel trapped ended
       obtain ⟨lanes, eEx, hDec, hTgt⟩ :=
         externalFn_trap_exhausted_decomp (store.pinned rel) hIsOrd wrapped (store.exhausted a' ended)
       have hTC : TypedCall mod tables ``String.length
@@ -2758,100 +2190,18 @@ theorem stringSizeOperates :
         exact hTbl1.symm
       rw [hCResEq] at hAns1
       rw [hAns1] at hLeafEx
-      have hLarge : maxImmediatePayload < str.length := by
-        by_contra hNotLarge
-        have hSm : str.length ≤ WordSize.bits32.maxTaggedPayload := Nat.le_of_not_lt hNotLarge
-        have hGiveImm : Leaf.give str.length = .tagged str.length hSm := by
-          unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_left hSm
-        rw [hGiveImm] at hLeafEx; cases hLeafEx
-      have hGiveLeaf : Leaf.give str.length = .leaf (.natural str.length) := by
-        unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_right (Nat.not_le.mpr hLarge)
-      rw [hGiveLeaf] at hLeafEx
-      unfold answerIn Primitives.place at hLeafEx
-      have hAllocLeafEq : (allocateLeaf · (.natural str.length)) =
-          (allocateNatural · str.length) := rfl
-      rw [hAllocLeafEq] at hLeafEx
-      have hHostErr : ∃ err, allocateIn (allocateNatural · str.length)
-          a.host.runtime.heap.released a.host.runtime.heap = .error err := by
-        cases hA : allocateIn (allocateNatural · str.length)
-            a.host.runtime.heap.released a.host.runtime.heap with
-        | ok _ => rw [hA] at hLeafEx; cases hLeafEx
-        | error err => exact ⟨err, rfl⟩
-      have hObjRel' := objRel
-      simp only [ObjectRel, objC] at hObjRel'
-      have hCharLeByte : str.length ≤ (stringUtf8Bytes str).length := by
-        rw [← utf8_countLeading_eq_length str]
-        exact List.countP_le_length
-      have hCharLt : str.length < UInt32.size := by
-        have hU : (stringUtf8Bytes str).length = str.utf8ByteSize := rfl; omega
-      have hLt64 : str.length < UInt64.size := by
-        have : UInt32.size = 4294967296 := rfl
-        have : UInt64.size = 18446744073709551616 := rfl; omega
-      have hLimbs1 : (naturalLimbs str.length).length = 1 :=
-        (naturalLimbs_length_eq_one_iff str.length).mpr hLt64
-      have hBytes40 : align8 (headerBytes + naturalLimbBytes * (naturalLimbs str.length).length) =
-          headerBytes + naturalLimbBytes := by
-        rw [hLimbs1]; rfl
-      have hCountLt : (naturalLimbs str.length).length < 536870908 := by omega
-      rcases natural_allocBlock_dispatch store.allocating rel hAllocAdapt
-          hAllocNotImp hAllocFound' hMem32 hLarge hCountLt with
-        ⟨_, _, _, _, hAllocIn, _⟩ | ⟨_, _, hAllocOom, _, hViewEq⟩
-      · obtain ⟨err, hErr⟩ := hHostErr; rw [hErr] at hAllocIn; cases hAllocIn
-      · have hExpRuns : ∀ (n : UInt32) st, n.toNat + (headerBytes + target.heapAlignment - 1) < UInt32.size →
-            TerminatesWith {} nMod expIdx b (.i32 n :: st)
-              (fun final values => final = b ∧
-                values = .i32 (UInt32.ofNat (align8 (headerBytes + n.toNat))) :: st) :=
-          fun n st hNW => expectedAllocation_runs sameExp hAdaptExp
-            (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncExp) hNW
-        have hValRuns : ∀ st, TerminatesWith {} nMod valIdx b
-            (.i32 (UInt32.ofNat addr.value) :: st)
-            (fun final values => final = b ∧ values = st) :=
-          fun st => stringValidate_runs hMemT hCanonT hGeBase atC liveC objC map readT
-            rcC objRel sameVal hAdaptVal hExpIdx hExpRuns
-            (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncVal)
-        have hLenRuns : ∀ st, TerminatesWith {} nMod lenIdx b
-            (.i32 (UInt32.ofNat addr.value) :: st)
-            (fun final values => final = b ∧ values = .i32 hdr.aux1 :: st) :=
-          fun st => stringByteLength_runs hMemT sameLen hAdaptLen
-            (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncLen) readT
-        have hBytesLenEq : (stringUtf8Bytes str).length = str.utf8ByteSize := rfl
-        have hAux1Eq : hdr.aux1 = UInt32.ofNat (stringUtf8Bytes str).length := by
-          apply UInt32.toNat_inj.mp
-          rw [hAux1, hBytesLenEq, UInt32.toNat_ofNat_of_lt' hLenLt]
-        have hAddrPlusHdr : UInt32.ofNat headerBytes + UInt32.ofNat addr.value =
-            UInt32.ofNat (addr.value + headerBytes) := by
-          rw [← UInt32.ofNat_add, Nat.add_comm]
-        have hCntRuns : ∀ st, TerminatesWith {} nMod cntIdx b
-            (.i32 hdr.aux1 :: .i32 (UInt32.ofNat headerBytes + UInt32.ofNat addr.value) :: st)
-            (fun final values => final = b ∧ values = .i32 (UInt32.ofNat str.length) :: st) := by
-          intro st
-          rw [hAux1Eq, hAddrPlusHdr]
-          have hC := stringCountLeading_runs (tail := st) hMemT sameCnt hAdaptCnt
-            (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncCnt)
-            (by rw [hBytesLenEq]; exact hLenLt) hNoWrap hObjRel'.2.2.2.2.2.2.2
-          rw [← utf8_countLeading_eq_length str]
-          exact hC
-        have hHiLo := u32_nat_high_zero hCharLt
-        have hMkOom : ∃ N, ∀ fuel ≥ N,
-            Wasm.run fuel nMod mkIdx b [.i32 0, .i32 (UInt32.ofNat str.length)] {} =
-              .Trap (setFrontierStore b g ResidentAllocator.oomFrontierMark) "unreachable" := by
-          have hO := makeNatural_oneLimb_oom_runs (tail := []) hClosed hOneIdx hAllocCall
-            hMkExact hFuncMk hOneExact hFuncOne hLarge hLt64
-            (by simpa only [hBytes40] using hAllocOom)
-          simpa only [hHiLo.1, hHiLo.2, List.cons_append, List.nil_append] using hO
-        have hMk32Oom := stringMakeNatural32_oom_runs (tail := []) hClosed sameMk32 hAdaptMk32
-          hMkIdx hMkOom hFuncMk32
-        have hIntOom := stringInternalLength_oom_runs (tail := []) hClosed sameInt hAdaptInt
-          hValIdx hLenIdx hCntIdx hMk32Idx hValRuns hLenRuns hCntRuns hMk32Oom hFuncInt
-        obtain ⟨N, hN⟩ := stringLength_oom_runs (tail := tail) hClosed same hAdapt
-          hIntLenIdx hIntOom hFunc
-        exact ⟨N, setFrontierStore b g ResidentAllocator.oomFrontierMark, "unreachable",
-          hN N (Nat.le_refl _), cutOom, hViewEq⟩
+      have hSmallT : str.length ≤ WordSize.bits32.maxTaggedPayload := by
+        have h := objRel
+        simp only [ObjectRel, objC] at h
+        exact Nat.le_trans (length_le_utf8ByteSize str) h.2.2.2.1
+      have hGiveImm : Leaf.give str.length = .tagged str.length hSmallT := by
+        unfold Leaf.give instLeafNat; dsimp only; exact dite_eq_left hSmallT
+      rw [hGiveImm] at hLeafEx; cases hLeafEx
 
 /-! ## Section 5: Complete `HelperEntry tablePrimitives tableHostIn` -/
 
 /-- **Complete unconditional `HelperEntry tablePrimitives tableHostIn`** for
-`String.utf8ByteSize` and `String.length` (with `.tobject` return type and zero
+`String.utf8ByteSize` and `String.length` (with `.tagged` return type and zero
 argument conditions in `covers`). -/
 noncomputable def entry : HelperEntry tablePrimitives tableHostIn where
   covers m t := ∃ n, t = .declaration n ∧ StringSizeTyped m n

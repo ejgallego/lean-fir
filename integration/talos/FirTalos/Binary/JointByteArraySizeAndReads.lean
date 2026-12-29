@@ -25,16 +25,7 @@ Closes the three `Nat`-indexed `stringTable` read externals on top of
    and `Spec.Request.typed` does not enforce `(s.toByteArray.utf8DecodeChar? i).isSome = true`
    (witnessed on the empty string `""` at byte index `0`).
 
-## Scope note on `ByteArray.size`
-
-`ByteArray.size` is intentionally left out of `entry` for now and tracked by
-`bugs/FIR-BUG-wasm-none-string-bytearray-2gb-tagged-limit.md`:
-- `ResidentByteArray.sizeFunctionFor` traps unmarked (`.unreachable`) when `size ≥ 2^31`
-  instead of allocating a 1-limb `Natural` via `ResidentNumeric.makeNaturalName`, and
-- `ResidentByteArray.internalizeSelected` checks exact signature equality against
-  `results := #[.tagged]` rather than `kindsRefine` (`.tagged` refining `.tobject`).
-Fixing `ResidentByteArray.sizeFunctionFor` and updating `ByteArray.size` over `tableHostIn`
-is deferred to a dedicated follow-up after the current Joint Table landing.
+`ByteArray.size` has its own entry in `JointByteArraySize.lean`.
 
 Follows the Joint Table Team Rule: exports `HelperEntry tablePrimitives tableHostIn` without
 adding any standalone per-family `MeetsContract` theorem.

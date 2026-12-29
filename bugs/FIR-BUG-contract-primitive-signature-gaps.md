@@ -14,8 +14,9 @@ regression: integration/talos/FirTalos/Binary/SignatureGaps.lean
 
 # Summary
 
-Five family predicates cannot apply to the declarations Lean produces.
-The linker's ABI check succeeds for each of those declarations.
+Two family predicates cannot apply to the declarations Lean produces.
+The linker's ABI check succeeds for each of those declarations. Three more,
+for the size functions, had the same problem and are fixed.
 
 ## Minimal reproduction
 
@@ -41,14 +42,13 @@ restricts the declarations to which the proof can be applied.
 
 | Declaration | Lean | Family predicate |
 | --- | --- | --- |
-| `String.utf8ByteSize` | tagged result | general object result |
-| `String.length` | tagged result | general object result |
-| `ByteArray.size` | tagged result | general object result |
+| `String.utf8ByteSize` | tagged result | tagged result (fixed) |
+| `String.length` | tagged result | tagged result (fixed) |
+| `ByteArray.size` | tagged result | tagged result (fixed) |
 | `String.getUTF8Byte` | owned position | borrowed position |
 | `Int.negSucc` | owned input | borrowed input |
 
-The byte array size entry is separate. The other four appear in families
-of `All.entry`. A successful ABI comparison alone establishes none of these
+All five appear in families of `All.entry`. A successful ABI comparison alone establishes none of these
 coverage claims.
 
 ## Proof or differential evidence
@@ -58,8 +58,8 @@ registered signature against Lean, lower the real declaration and test a
 generated caller. They flip each borrow flag individually, preserving the
 ABI while breaking the signature check. They also reject a general object
 result for each tagged row. [The proofs](../integration/talos/FirTalos/Binary/SignatureGaps.lean)
-show that any module with the registered declaration fails the corresponding
-family predicate.
+show that any module with the registered declaration fails the predicate of
+the last two rows, and satisfies the predicate of the size functions.
 
 ## Semantic impact
 
@@ -83,7 +83,10 @@ Local.
 
 ## Resolution and regression
 
-Establish the size bound for tagged results and account for the last
-owned reference on both host and helper paths. Migrate each family to
-`Declared` and its proof-producing check, replacing the corresponding
-negative result with a positive coverage theorem.
+The size functions are resolved. The heap relation bounds a string and a byte
+array by `2^31 - 1` bytes, so their size is a tagged number, and the family
+predicates require the tagged result. `utf8ByteSize`, `length` and
+`byteArraySize` in the proofs are positive coverage theorems.
+
+For the other two, account for the last owned reference on both host and
+helper paths. Then replace the negative result with a coverage theorem.
