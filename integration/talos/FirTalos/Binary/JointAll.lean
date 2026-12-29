@@ -5,13 +5,16 @@ import FirTalos.Binary.JointArrayGetInternal
 import FirTalos.Binary.JointStringSize
 import FirTalos.Binary.JointByteArraySize
 import FirTalos.Binary.JointByteArraySizeAndReads
+import FirTalos.Binary.JointNatBitwise
+import FirTalos.Binary.JointStringPosRawExtract
+import FirTalos.Binary.JointUSizeRepr
 
 /-!
 # Master Unified Joint-Table Entry (`FirTalos.Linking.Joint.All.entry`)
 
-One **`HelperEntry callPrimitives callHost`** for all proved primitives, without premises on the arguments.
-The operations of 1 to 12 do not give up a reference. They are proved for `tablePrimitives` and `tableHostIn`, and
-`HelperEntry.owning` lifts their union. The operations of 13 own an argument and release it.
+A single `HelperEntry callPrimitives callHost` combines the following operations at their declared signatures.
+The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
+`HelperEntry.owning` lifts them. The operations in item 13 own an argument and release it.
 
 1. **`JointFixedWidth.Fixed.released`** — all pure fixed-width ops (via `JointNatAddSub.all`)
 2. **`JointFixedWidthNat.FixedWidthNat.entry`** — all **15** `Nat ↔ FixedWidth` conversions
@@ -33,6 +36,10 @@ The operations of 1 to 12 do not give up a reference. They are proved for `table
 12. **`JointByteArraySize.ByteArraySize.entry`** — `ByteArray.size`
 13. **`IntArith.negSuccEntry`**, **`ByteArraySizeAndReads.stringGetUTF8ByteEntry`** — `Int.negSucc`,
     `String.getUTF8Byte`
+14. `NatBitwise.entry` covers `Nat.log2`, `Nat.land`, `Nat.lor` and `Nat.shiftRight`.
+15. `StringPosRawAlloc.entry` covers `String.Pos.Raw.next` and `String.Pos.Raw.prev`.
+16. `StringPosRawExtract.extractEntry` covers `String.Pos.Raw.extract`.
+17. `USizeRepr.entry` covers `USize.repr`.
 -/
 
 set_option autoImplicit false
@@ -234,8 +241,8 @@ private noncomputable def stage5 : HelperEntry tablePrimitives tableHostIn :=
       cases eq
       exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hAMem) rfl)
 
-/-- The operations that keep the ownership of the caller. -/
-private noncomputable def lent : HelperEntry tablePrimitives tableHostIn :=
+/-- Borrowing entries through the byte read operations. -/
+private noncomputable def stage6 : HelperEntry tablePrimitives tableHostIn :=
   stage5.union byteReads (by
     intro t hL hR
     obtain ⟨n, rfl, hMem⟩ := byteReads_owns_mem hR
@@ -259,7 +266,7 @@ private noncomputable def lent : HelperEntry tablePrimitives tableHostIn :=
       cases eq
       exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hSMem) rfl)
 
-private theorem lent_declared {t : CallTarget} (h : lent.owns t) : ∃ n, t = .declaration n := by
+private theorem stage6_declared {t : CallTarget} (h : stage6.owns t) : ∃ n, t = .declaration n := by
   rcases h with (((((hAll | ⟨n, eq, _⟩) | hFWN) | hInt) | hArr) | hStr) | hBytes
   · rcases hAll with ((((⟨n, eq, _⟩ | ⟨n, eq, _⟩) |
         (((⟨n, eq, _⟩ | ⟨n, eq, _⟩) | ⟨n, eq, _⟩) | eq)) |
@@ -284,32 +291,82 @@ private theorem owned_owns_mem {t : CallTarget} (h : owned.owns t) :
   · exact ⟨n, rfl, by rw [show n = ``Int.negSucc from hI]; simp⟩
   · exact ⟨n, rfl, by rw [show n = ``String.getUTF8Byte from hS]; simp⟩
 
-/-- **The table of helpers.** It covers each operation at the signature that Lean declares. -/
+/-- These operations preserve the caller's shares. The existing read table
+already owns the get and isValid operations on raw string positions. -/
+private noncomputable def bitwiseAndStrings : HelperEntry tablePrimitives tableHostIn :=
+  ((NatBitwise.entry.union StringPosRawAlloc.entry (by
+      rintro t (((rfl | rfl) | rfl) | rfl) (h | h) <;>
+        exact absurd (CallTarget.declaration.inj h) (by decide))).union
+    StringPosRawExtract.extractEntry (by
+      rintro t ((((rfl | rfl) | rfl) | rfl) | (rfl | rfl)) h <;>
+        exact absurd (CallTarget.declaration.inj h) (by decide))).union
+    USizeRepr.entry (by
+      rintro t (((((rfl | rfl) | rfl) | rfl) | (rfl | rfl)) | rfl) ⟨n, eq, own⟩ <;>
+        cases eq <;> exact absurd own (by unfold USizeRepr.USizeReprOwn; decide))
+
+private def bitwiseAndStringNames : List Name :=
+  [``Nat.log2, ``Nat.land, ``Nat.lor, ``Nat.shiftRight, ``String.Pos.Raw.next,
+   ``String.Pos.Raw.prev, ``String.Pos.Raw.extract, ``USize.repr]
+
+private theorem bitwiseAndStrings_mem {t : CallTarget} (h : bitwiseAndStrings.owns t) :
+    ∃ n, t = .declaration n ∧ n ∈ bitwiseAndStringNames := by
+  rcases h with (((((rfl | rfl) | rfl) | rfl) | (rfl | rfl)) | rfl) | ⟨n, rfl, own⟩
+  all_goals try exact ⟨_, rfl, by decide +kernel⟩
+  change n = ``USize.repr at own
+  subst n
+  exact ⟨_, rfl, by decide +kernel⟩
+
+private theorem outside_stage6 {n : Name}
+    (hMem : n ∈ [``Int.negSucc, ``String.getUTF8Byte] ++ bitwiseAndStringNames) :
+    ¬ stage6.owns (.declaration n) := by
+  intro hL
+  rcases hL with (((((hAll | ⟨_, eq, hBA⟩) | hFWN) | hInt) | hArr) | hStr) | hBytes
+  · exact not_natAddSubAll_owns
+      (mem_list_all_false (by decide +kernel) hMem)
+      (mem_list_all_false (by decide +kernel) hMem) hAll
+  · change _ = ``ByteArray.uget at hBA
+    cases eq; subst hBA
+    exact list_not_contains_ne hMem (by decide +kernel) rfl
+  · obtain ⟨_, eq, hM⟩ := fixedWidthNat_owns_mem hFWN
+    cases eq
+    exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
+  · obtain ⟨_, eq, hM⟩ := intArith_owns_mem hInt
+    cases eq
+    exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
+  · obtain ⟨_, eq, hM⟩ := arrayGetInternal_owns_mem hArr
+    cases eq
+    exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
+  · obtain ⟨_, eq, hM⟩ := stringSize_owns_mem hStr
+    cases eq
+    exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
+  · obtain ⟨_, eq, hM⟩ := byteReads_owns_mem hBytes
+    cases eq
+    exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
+
+/-- Combine the borrowing operations before lifting to the owned table. -/
+private noncomputable def lent : HelperEntry tablePrimitives tableHostIn :=
+  stage6.union bitwiseAndStrings (by
+    intro t l r
+    obtain ⟨n, rfl, mem⟩ := bitwiseAndStrings_mem r
+    exact outside_stage6 (List.mem_append_right _ mem) l)
+
+private theorem lent_declared {t : CallTarget} (h : lent.owns t) : ∃ n, t = .declaration n := by
+  rcases h with l | r
+  · exact stage6_declared l
+  · obtain ⟨n, eq, _⟩ := bitwiseAndStrings_mem r
+    exact ⟨n, eq⟩
+
+/-- The table covers each operation at the signature that Lean declares. -/
 noncomputable def entry : HelperEntry callPrimitives callHost :=
   (lent.owning fun c => lent_declared (lent.owned c)).union owned (by
-    intro t hL hR
-    obtain ⟨n, rfl, hMem⟩ := owned_owns_mem hR
-    rcases hL with (((((hAll | ⟨_, eq, hBA⟩) | hFWN) | hInt) | hArr) | hStr) | hBytes
-    · exact not_natAddSubAll_owns
-        (mem_list_all_false (by decide +kernel) hMem)
-        (mem_list_all_false (by decide +kernel) hMem) hAll
-    · change _ = ``ByteArray.uget at hBA
-      cases eq; subst hBA
-      exact list_not_contains_ne hMem (by decide +kernel) rfl
-    · obtain ⟨_, eq, hM⟩ := fixedWidthNat_owns_mem hFWN
+    intro t l r
+    obtain ⟨n, rfl, mem⟩ := owned_owns_mem r
+    rcases l with old | added
+    · exact outside_stage6 (List.mem_append_left _ mem) old
+    · obtain ⟨k, eq, also⟩ := bitwiseAndStrings_mem added
       cases eq
-      exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
-    · obtain ⟨_, eq, hM⟩ := intArith_owns_mem hInt
-      cases eq
-      exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
-    · obtain ⟨_, eq, hM⟩ := arrayGetInternal_owns_mem hArr
-      cases eq
-      exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
-    · obtain ⟨_, eq, hM⟩ := stringSize_owns_mem hStr
-      cases eq
-      exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
-    · obtain ⟨_, eq, hM⟩ := byteReads_owns_mem hBytes
-      cases eq
-      exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl)
+      exact Bool.false_ne_true ((mem_list_all_false
+        (p := bitwiseAndStringNames.contains) (by decide +kernel) mem).symm.trans
+          (List.contains_iff_mem.mpr also)))
 
 end FirTalos.Linking.Joint.All

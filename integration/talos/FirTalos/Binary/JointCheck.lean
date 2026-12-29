@@ -228,19 +228,40 @@ private def byteAt? (name : Name) : Proof (n = name ∧ ∃ d attr p0 p1 p2, m.p
     return ⟨name, e.d, e.attr, a, b, c, e.found, e.ext, e.quiet, ps, h⟩
   | _ => none
 
+private def posAlloc? (name : Name) (args : List (Option ImpureType)) (out : ImpureType) :
+    Proof (n = name ∧ ∀ d, m.program.findDecl? n = some d → ∀ attr, d.value = .extern attr →
+      Spec.isPanicCore n attr = false ∧ d.params.toList.map ty = args ∧
+      d.params.toList.all (·.borrow) = true ∧ ImpureType.ofExpr? d.type = some out) := do
+  let ⟨name⟩ ← check (n = name)
+  let ⟨a⟩ ← check (e.d.params.toList.map ty = args)
+  let ⟨b⟩ ← check (e.d.params.toList.all (·.borrow) = true)
+  let ⟨c⟩ ← check (ImpureType.ofExpr? e.d.type = some out)
+  return ⟨name, fun d found attr ext => by
+    cases e.unique found; cases e.attr_unique ext; exact ⟨e.quiet, a, b, c⟩⟩
+
+private def usizeRepr? : Proof (USizeRepr.USizeReprTyped m n) := do
+  let ⟨name⟩ ← check (n = ``USize.repr)
+  match ps : e.d.params with
+  | #[a] =>
+    let ⟨h⟩ ← check (ty a = some (.scalar .usize) ∧ ImpureType.ofExpr? e.d.type = some .object)
+    return ⟨name, e.d, e.attr, a, e.found, e.ext, e.quiet, ps, h⟩
+  | _ => none
+
 variable (m n)
 
 /-- The table covers an external declaration. The order is that of `All.entry`. -/
 def covers? : Proof (All.entry.covers m (.declaration n)) := do
   let e ← ext? m n
-  let named {p : Prop} (x : Proof p) : Proof (∃ k, CallTarget.declaration n = .declaration k ∧ p) :=
-    x.map fun ⟨h⟩ => ⟨n, rfl, h⟩
   let some' {p : Name → Prop} (x : Proof (p n)) : Proof (∃ k, CallTarget.declaration n = .declaration k ∧ p k) :=
     x.map fun ⟨h⟩ => ⟨n, rfl, h⟩
   let reads := orElse (orElse (orElse (some' (arraySize? e)) fun _ => some' (arrayUsize? e))
     fun _ => some' (element? e `Array.ugetBorrowed (.scalar .usize))) fun _ => some' (element? e `Array.uget (.scalar .usize))
-  let sums := orElse (some' (p := Add.Typed m) (do let ⟨a⟩ ← check (n = ``Nat.add); let ⟨h⟩ ← objects? e 2; return ⟨a, h⟩))
-    fun _ => some' (p := NatAddSub.Sub.Typed m) (do let ⟨a⟩ ← check (n = ``Nat.sub); let ⟨h⟩ ← objects? e 2; return ⟨a, h⟩)
+  let named {p : Prop} (name : Name) (signature : Unit → Proof p) : Proof (n = name ∧ p) := do
+    let ⟨eq⟩ ← check (n = name)
+    let ⟨proof⟩ ← signature ()
+    return ⟨eq, proof⟩
+  let sums := orElse (some' (p := Add.Typed m) (named ``Nat.add fun _ => objects? e 2))
+    fun _ => some' (p := NatAddSub.Sub.Typed m) (named ``Nat.sub fun _ => objects? e 2)
   let first := orElse (orElse (orElse (orElse (orElse (some' (p := Fixed.Typed m) (fixed? e))
     fun _ => some' (p := Decision.Typed m) (decision? e)) fun _ => reads) fun _ => some' (stringCmp? e))
     fun _ => some' (posRaw? e)) fun _ => sums
@@ -253,11 +274,51 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
   let bytes := orElse (some' (byteAt? e ``ByteArray.get)) fun _ => some' (byteArraySize? e)
   let row (r : Row) : Proof (n = r.name ∧ Declared m r) := do
     let ⟨a⟩ ← check (n = r.name); let ⟨h⟩ ← declared? m r; return ⟨a, h⟩
+  let bitwise := orElse (orElse (orElse
+    (some' (p := NatBitwise.Log2.Typed m) (named ``Nat.log2 fun _ => objects? e 1))
+    fun _ => some' (p := NatBitwise.Land.Typed m) (named ``Nat.land fun _ => objects? e 2))
+    fun _ => some' (p := NatBitwise.Lor.Typed m) (named ``Nat.lor fun _ => objects? e 2))
+    fun _ => some' (p := NatBitwise.ShiftRight.Typed m) (named ``Nat.shiftRight fun _ => objects? e 2)
+  let cursor (name : Name) := posAlloc? e name [some .object, some .tobject] .tobject
+  let move := orElse (some' (cursor ``String.Pos.Raw.next)) fun _ => some' (cursor ``String.Pos.Raw.prev)
+  let extract := posAlloc? e ``String.Pos.Raw.extract [some .object, some .tobject, some .tobject] .object
+  let bitwiseAndStrings := orElse (orElse (orElse bitwise fun _ => move)
+    fun _ => some' extract) fun _ => some' (usizeRepr? e)
   let owned := orElse (some' (row negSucc)) fun _ => some' (row stringByte)
-  let ⟨h⟩ ← orElse (orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
+  let initial := orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
     fun _ => some' (p := IntArith.CleanIntTyped m) ([.natAbs, .neg, .add, .sub].findSome? (int? e)))
-    fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes) fun _ => owned
+    fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes
+  let ⟨h⟩ ← orElse (orElse initial fun _ => bitwiseAndStrings) fun _ => owned
   return ⟨h⟩
+end
+
+/-! ## Signature checks for the additional borrowing rows -/
+
+section
+open Lean.Compiler.LCNF.ImpureType (object tobject usize)
+
+private def checksSignature (n : Name) (types : List Expr) (result : Expr)
+    (borrow := true) : Bool :=
+  let ps := types.toArray.mapIdx fun i ty =>
+    (⟨⟨.num `x i⟩, .num `x i, ty, borrow⟩ : Spec.Param)
+  let d : Spec.Decl :=
+    { name := n, params := ps, levelParams := [], type := result, inlineAttr? := none, value := .extern ⟨[]⟩ }
+  let m := Spec.Module.ofProgram ⟨#[d]⟩ (fun _ => {publicIO := false})
+  (covers? m n).isSome
+
+#guard checksSignature ``Nat.log2 [tobject] tobject
+#guard [``Nat.add, ``Nat.sub, ``Nat.land, ``Nat.lor, ``Nat.shiftRight].all fun n =>
+  checksSignature n [tobject, tobject] tobject
+#guard [``String.Pos.Raw.next, ``String.Pos.Raw.prev].all fun n =>
+  checksSignature n [object, tobject] tobject
+#guard checksSignature ``String.Pos.Raw.extract [object, tobject, tobject] object
+#guard checksSignature ``USize.repr [usize] object
+#guard !(checksSignature ``Nat.log2 [tobject, tobject] tobject)
+#guard !(checksSignature ``Nat.land [tobject, tobject] tobject false)
+#guard !(checksSignature ``String.Pos.Raw.next [object, tobject] tobject false)
+#guard !(checksSignature ``String.Pos.Raw.extract [object, tobject] object)
+#guard !(checksSignature ``USize.repr [usize] tobject)
+
 end
 
 /-! ## The whole check -/
