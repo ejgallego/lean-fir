@@ -5,6 +5,7 @@ namespace Fir.Wasm.Emit.ResidentByteArray
 
 open Fir.Wasm
 open Fir.Wasm.Concrete
+open Fir.Wasm.Emit.ResidentContainerLayout (maxContainerBytes)
 open Lean
 open Lean.Compiler
 
@@ -326,7 +327,7 @@ def allocateFunction : Function := {
     .localGet sizeParam,
     .i32LtU] ++
     oomWhenTrue [
-      .i32Const .uint32 (u32 (UInt32.size - (headerBytes + target.heapAlignment))),
+      .i32Const .uint32 (u32 maxContainerBytes),
       .localGet capacityParam,
       .i32LtU] ++ [
     .localGet capacityParam,
@@ -848,6 +849,25 @@ def usetUInt64LEFunction : Function :=
   wideSetFunctionFor .checked .checked `ByteArray.usetUInt64LE 8 .uint64
     (.i64Store .uint64 0)
 
+/-- Compute doubled growth capacity clamped to `maxContainerBytes` (`2^31 - 1`),
+trapping via marked OOM only when `requiredSize` itself exceeds `maxContainerBytes`. -/
+private def selectDoubledCapacity (requiredSize targetCapacity : FVarId) :
+    List Instruction :=
+  oomWhenTrue [
+    .i32Const .uint32 (u32 maxContainerBytes),
+    .localGet requiredSize,
+    .i32LtU] ++ [
+  .localGet requiredSize,
+  .localGet requiredSize,
+  .i32Add,
+  .localSet targetCapacity,
+  .i32Const .uint32 (u32 maxContainerBytes),
+  .localGet targetCapacity,
+  .i32LtU,
+  .ifElse [
+    .i32Const .uint32 (u32 maxContainerBytes),
+    .localSet targetCapacity] []]
+
 private def prepareAppend (validation : InputValidation) : List Instruction :=
   validateByteArrayInput validation destinationParam ++ [
   .localGet destinationParam,
@@ -870,15 +890,7 @@ private def prepareAppend (validation : InputValidation) : List Instruction :=
   .localSet reuseLocal] ++
   selectReusableDestination ++ [
   .localGet reuseLocal,
-  .ifElse [] ([
-    .localGet newSizeLocal,
-    .localGet newSizeLocal,
-    .i32Add,
-    .localSet newCapacityLocal] ++
-    oomWhenTrue [
-      .localGet newCapacityLocal,
-      .localGet newSizeLocal,
-      .i32LtU])]
+  .ifElse [] (selectDoubledCapacity newSizeLocal newCapacityLocal)]
 
 private def appendByteAddress (object : FVarId) : List Instruction := [
   .localGet object,
@@ -1137,21 +1149,17 @@ private def copySliceFunctionFor (validation : InputValidation) : Function := {
     .localSet reuseLocal] ++
     selectReusableDestination ++ [
     .localGet reuseLocal,
-    .ifElse [] ([
+    .ifElse [] (
+      oomWhenTrue [
+        .i32Const .uint32 (u32 maxContainerBytes),
+        .localGet newSizeLocal,
+        .i32LtU] ++ [
       .localGet exactParam,
       .i32Const .uint8 0,
       .i32Eq,
-      .ifElse [
+      .ifElse (selectDoubledCapacity newSizeLocal newCapacityLocal) [
         .localGet newSizeLocal,
-        .localGet newSizeLocal,
-        .i32Add,
-        .localSet newCapacityLocal] [
-        .localGet newSizeLocal,
-        .localSet newCapacityLocal]] ++
-      oomWhenTrue [
-        .localGet newCapacityLocal,
-        .localGet newSizeLocal,
-        .i32LtU]),
+        .localSet newCapacityLocal]]),
     .localGet reuseLocal,
     .ifElse [
       .localGet destinationParam,
@@ -1565,8 +1573,10 @@ def manifest : Json :=
 def sharedExactCapacity (newSize : Nat) : Nat := newSize
 
 /-- Shared-copy capacity chosen by `prepareAppend` (`push`, `pushUInt64LE`) and
-non-exact `copySliceFunctionFor` for a copy resulting in `newSize` bytes. -/
-def sharedGrowthCapacity (newSize : Nat) : Nat := 2 * newSize
+non-exact `copySliceFunctionFor` for a copy resulting in `newSize` bytes,
+clamped to `maxContainerBytes` (`2^31 - 1`). -/
+def sharedGrowthCapacity (newSize : Nat) : Nat :=
+  min (2 * newSize) maxContainerBytes
 
 theorem sharedByteArrayAllocation_le (newSize capacity : Nat)
     (hcap : capacity ≤ 2 * newSize) :
@@ -1611,15 +1621,7 @@ termination_by haystack.length
   !containsSequence [.localGet capacityLocal, .localSet newCapacityLocal] body &&
     containsSequence (selectReusableDestination ++ [
       .localGet reuseLocal,
-      .ifElse [] ([
-        .localGet newSizeLocal,
-        .localGet newSizeLocal,
-        .i32Add,
-        .localSet newCapacityLocal] ++
-        oomWhenTrue [
-          .localGet newCapacityLocal,
-          .localGet newSizeLocal,
-          .i32LtU])]) body
+      .ifElse [] (selectDoubledCapacity newSizeLocal newCapacityLocal)]) body
 
 #guard #[copySliceFunctionFor .checked, copySliceFunctionFor .trusted].all
   fun function =>
@@ -1627,25 +1629,24 @@ termination_by haystack.length
       function.body &&
       containsSequence (selectReusableDestination ++ [
         .localGet reuseLocal,
-        .ifElse [] ([
+        .ifElse [] (
+          oomWhenTrue [
+            .i32Const .uint32 (u32 maxContainerBytes),
+            .localGet newSizeLocal,
+            .i32LtU] ++ [
           .localGet exactParam,
           .i32Const .uint8 0,
           .i32Eq,
-          .ifElse [
+          .ifElse (selectDoubledCapacity newSizeLocal newCapacityLocal) [
             .localGet newSizeLocal,
-            .localGet newSizeLocal,
-            .i32Add,
-            .localSet newCapacityLocal] [
-            .localGet newSizeLocal,
-            .localSet newCapacityLocal]] ++
-          oomWhenTrue [
-            .localGet newCapacityLocal,
-            .localGet newSizeLocal,
-            .i32LtU])]) function.body
+            .localSet newCapacityLocal]])]) function.body
 
 #guard sharedExactCapacity 1 == 1 && sharedExactCapacity 1 ≤ 2
 #guard sharedGrowthCapacity 2 == 4 && sharedGrowthCapacity 2 ≤ 2 * 2
 #guard sharedGrowthCapacity 11 == 22 && sharedGrowthCapacity 11 ≤ 2 * 11
+#guard sharedGrowthCapacity (2 ^ 30 + 1) == maxContainerBytes
+#guard allocateFunction.body.any
+  (instructionContains (.i32Const .uint32 (u32 maxContainerBytes)))
 #guard #[allocateFunction.body, emptyWithCapacityFunction.body,
     prepareAppend .checked, (copySliceFunctionFor .checked).body].all fun body =>
   body.any (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))

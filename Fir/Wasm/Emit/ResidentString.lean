@@ -1,3 +1,4 @@
+import Fir.Wasm.Emit.ResidentContainerLayout
 import Fir.Wasm.Emit.ResidentLiteral
 import Fir.Wasm.Emit.ResidentBigNumeric
 import Fir.Wasm.Emit.ResidentNumeric
@@ -9,6 +10,7 @@ namespace Fir.Wasm.Emit.ResidentString
 
 open Fir.Wasm
 open Fir.Wasm.Concrete
+open Fir.Wasm.Emit.ResidentContainerLayout (maxContainerBytes)
 open Lean
 open Lean.Compiler
 
@@ -380,7 +382,7 @@ def allocateCapacityFunction : Function := {
     .localGet byteCountParam,
     .i32LtU] ++
     oomWhenTrue [
-      .i32Const .uint32 (u32 (UInt32.size - (headerBytes + target.heapAlignment))),
+      .i32Const .uint32 (u32 maxContainerBytes),
       .localGet capacityParam,
       .i32LtU] ++ [
     .localGet capacityParam,
@@ -1042,7 +1044,11 @@ private def selectReusable : List Instruction := [
       .i32Const .uint32 1,
       .localSet reuseLocal]] []]
 
-private def selectGrowthCapacity : List Instruction := [
+private def selectGrowthCapacity : List Instruction :=
+  oomWhenTrue [
+    .i32Const .uint32 (u32 maxContainerBytes),
+    .localGet totalLengthLocal,
+    .i32LtU] ++ [
   .localGet exclusiveLocal,
   .ifElse [
     .localGet capacityLocal,
@@ -1052,11 +1058,19 @@ private def selectGrowthCapacity : List Instruction := [
     .localGet totalLengthLocal,
     .localGet totalLengthLocal,
     .i32Add,
-    .localSet newCapacityLocal]] ++
-  oomWhenTrue [
-    .localGet newCapacityLocal,
-    .localGet totalLengthLocal,
-    .i32LtU]
+    .localSet newCapacityLocal],
+  .localGet newCapacityLocal,
+  .localGet totalLengthLocal,
+  .i32LtU,
+  .ifElse [
+    .i32Const .uint32 (u32 maxContainerBytes),
+    .localSet newCapacityLocal] [],
+  .i32Const .uint32 (u32 maxContainerBytes),
+  .localGet newCapacityLocal,
+  .i32LtU,
+  .ifElse [
+    .i32Const .uint32 (u32 maxContainerBytes),
+    .localSet newCapacityLocal] []]
 
 private def setInputLength : List Instruction := [
   .localGet inputAddressLocal,
@@ -2641,6 +2655,10 @@ private partial def instructionContains (target : Instruction) :
 #guard #[allocateCapacityFunction.body, scaledCountFunction.body,
     appendFunction.body, pushnFunction.body, ofListFunction.body].all fun body =>
   body.any (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
+#guard allocateCapacityFunction.body.any
+  (instructionContains (.i32Const .uint32 (u32 maxContainerBytes)))
+#guard selectGrowthCapacity.any
+  (instructionContains (.i32Const .uint32 (u32 maxContainerBytes)))
 #guard !validateFunction.body.any
   (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
 #guard !expectedAllocationFunction.body.any
