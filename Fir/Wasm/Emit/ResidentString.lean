@@ -10,7 +10,7 @@ namespace Fir.Wasm.Emit.ResidentString
 
 open Fir.Wasm
 open Fir.Wasm.Concrete
-open Fir.Wasm.Emit.ResidentContainerLayout (maxContainerBytes)
+open Fir.Wasm.Emit.ResidentContainerLayout (maxContainerBytes zeroTailBytesBody)
 open Lean
 open Lean.Compiler
 
@@ -77,6 +77,7 @@ private def stringMemcmpLoop : FVarId := ⟨`stringMemcmpLoop⟩
 private def stringPrevLoop : FVarId := ⟨`stringPrevLoop⟩
 private def listSizeLoop : FVarId := ⟨`stringOfListSizeLoop⟩
 private def listEncodeLoop : FVarId := ⟨`stringOfListEncodeLoop⟩
+private def zeroTailAlignLoopLabel : FVarId := ⟨`stringZeroTailAlignLoop⟩
 private def zeroTailLoopLabel : FVarId := ⟨`stringZeroTailLoop⟩
 
 private def addressLocal : FVarId := ⟨`address⟩
@@ -420,26 +421,14 @@ def allocateCapacityFunction : Function := {
     -- Zero spare capacity and trailing alignment padding
     -- `[headerBytes + byteCountParam .. allocationLocal)` derived from the
     -- same `allocationLocal` passed to `ResidentAllocator.allocateName`,
-    -- clearing stale free-list links and previous payload bytes on reuse.
+    -- clearing 0–7 leading bytes to 8-byte alignment and the rest via
+    -- 8-byte `i64.store 0` words.
     .i32Const .uint32 (u32 headerBytes),
     .localGet byteCountParam,
     .i32Add,
-    .localSet cursorLocal,
-    .loop zeroTailLoopLabel [
-      .localGet cursorLocal,
-      .localGet allocationLocal,
-      .i32LtU,
-      .ifElse [
-        .localGet addressLocal,
-        .localGet cursorLocal,
-        .i32Add,
-        .i32Const .uint32 0,
-        .i32Store8 .uint32 0,
-        .localGet cursorLocal,
-        .i32Const .uint32 1,
-        .i32Add,
-        .localSet cursorLocal,
-        .br zeroTailLoopLabel] []],
+    .localSet cursorLocal] ++
+    zeroTailBytesBody addressLocal cursorLocal allocationLocal
+      zeroTailAlignLoopLabel zeroTailLoopLabel ++ [
     .localGet addressLocal,
     .ret] }
 
@@ -2648,6 +2637,8 @@ private partial def instructionContains (target : Instruction) :
 #guard allocateCapacityFunction.body.any fun
   | .loop label _ => label == zeroTailLoopLabel
   | _ => false
+#guard allocateCapacityFunction.body.any
+  (instructionContains (.i64Store .uint64 0))
 #guard selectGrowthCapacity.any
   (instructionContains (.i32Const .uint32 (u32 maxContainerBytes)))
 #guard !validateFunction.body.any

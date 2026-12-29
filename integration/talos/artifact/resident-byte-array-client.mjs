@@ -515,6 +515,30 @@ export async function checkResidentByteArray(bytes) {
       `ByteArray.push left non-zero spare/padding byte at offset ${off} in reused 40B block`);
   }
 
+  // Reuse of a dirty 48B block with odd length 5 (cap 10 -> 48B) exercises both
+  // the 0-7 byte alignment loop [37..40) and the 8-byte i64.store loop [40..48).
+  const oddPush48Src = makeByteArray([0x61, 0x62, 0x63, 0x64]);
+  new DataView(exports.memory.buffer).setUint32(oddPush48Src + 8, 2, true);
+  let dirtyBA48A = exports.fir_ext_ByteArray_emptyWithCapacity(nat(16)) >>> 0;
+  let dirtyBA48B = exports.fir_ext_ByteArray_emptyWithCapacity(nat(16)) >>> 0;
+  for (let i = 0; i < 16; i += 1) {
+    dirtyBA48A = exports.fir_ext_ByteArray_push(dirtyBA48A, 0x70 + i) >>> 0;
+    dirtyBA48B = exports.fir_ext_ByteArray_push(dirtyBA48B, 0x80 + i) >>> 0;
+  }
+  const origDirtyBA48B = dirtyBA48B;
+  exports.fir_ext_ByteArray_push(dirtyBA48A, 0xdd);
+  exports.fir_ext_ByteArray_push(dirtyBA48B, 0xee);
+  const reusedOddBA48 = exports.fir_ext_ByteArray_push(oddPush48Src, 0x65) >>> 0;
+  equal(reusedOddBA48, origDirtyBA48B,
+    "ByteArray.push (size 5, cap 10) must reuse the released 48B free-list block");
+  deepEqual(decodeByteArray(exports, reusedOddBA48).bytes,
+    [0x61, 0x62, 0x63, 0x64, 0x65], "ByteArray.push reused 48B payload bytes");
+  const baOddBytes48 = new Uint8Array(exports.memory.buffer);
+  for (let off = 37; off < 48; off += 1) {
+    equal(baOddBytes48[reusedOddBA48 + off], 0,
+      `ByteArray.push left non-zero spare/padding byte at offset ${off} in reused 48B block`);
+  }
+
   // ByteArray size-overflow OOM traps must mark frontier 0xFFFFFFFF and recover via rewind.
   const hugeCap2p31 = exports.fir_numeric_make_natural(0x80000000, 0) >>> 0;
   const hugeCap32 = exports.fir_numeric_make_natural(0xffffffff, 0) >>> 0;

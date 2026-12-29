@@ -408,6 +408,26 @@ export async function checkResidentString({
     assert.equal(pushnBytes40[reusedPushn40 + off], 0,
       `String.Internal.pushn left non-zero spare/padding byte at offset ${off} in reused 40B block`);
   }
+
+  // Reuse of a dirty 48B block with odd length 5 (cap 10 -> 48B) exercises both
+  // the 0-7 byte alignment loop [37..40) and the 8-byte i64.store loop [40..48).
+  const appendLeft48 = stringInput(host, "a");
+  host.writeHeader(appendLeft48 >>> 0, { ...host.readHeader(appendLeft48 >>> 0), rc: 2 });
+  const appendRight48 = stringInput(host, "bcde");
+  const dirtyAppend48A = stringInput(host, "0123456789abcdef");
+  const dirtyAppend48B = stringInput(host, "fedcba9876543210");
+  assert.equal(host.readHeader(dirtyAppend48B).bytes, 48);
+  posOf(dirtyAppend48A, 0x7a);
+  posOf(dirtyAppend48B, 0x7a);
+  const reusedAppend48 = append(appendLeft48, appendRight48);
+  assert.equal(reusedAppend48, dirtyAppend48B,
+    "String.Internal.append (len 5, cap 10) must reuse the released 48B free-list block");
+  assert.equal(stringValue(host, reusedAppend48), "abcde");
+  const appendBytes48 = new Uint8Array(host.buffer);
+  for (let off = 37; off < 48; off += 1) {
+    assert.equal(appendBytes48[reusedAppend48 + off], 0,
+      `String.Internal.append left non-zero spare/padding byte at offset ${off} in reused 48B block`);
+  }
   assert.equal(naturalValue(host,
     next(stringInput(host, "A💩λ"), naturalInput(host, 1n))), 5n);
   assert.equal(naturalValue(host,

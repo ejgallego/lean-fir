@@ -5,7 +5,7 @@ namespace Fir.Wasm.Emit.ResidentByteArray
 
 open Fir.Wasm
 open Fir.Wasm.Concrete
-open Fir.Wasm.Emit.ResidentContainerLayout (maxContainerBytes)
+open Fir.Wasm.Emit.ResidentContainerLayout (maxContainerBytes zeroTailBytesBody)
 open Lean
 open Lean.Compiler
 
@@ -192,6 +192,7 @@ private def copyBackwardLoopLabel : FVarId := ⟨`copyBackwardLoop⟩
 private def packLoopLabel : FVarId := ⟨`packLoop⟩
 private def appendLoopLabel : FVarId := ⟨`appendLoop⟩
 private def appendAllocatedLoopLabel : FVarId := ⟨`appendAllocatedLoop⟩
+private def zeroTailAlignLoopLabel : FVarId := ⟨`byteArrayZeroTailAlignLoop⟩
 private def zeroTailLoopLabel : FVarId := ⟨`byteArrayZeroTailLoop⟩
 
 private def scalarPrerequisiteName : Name := `fir_byte_array_scalar_prerequisite
@@ -365,26 +366,14 @@ def allocateFunction : Function := {
     -- Zero spare capacity and trailing alignment padding
     -- `[headerBytes + sizeParam .. allocationLocal)` derived from the exact
     -- `allocationLocal` passed to `ResidentAllocator.allocateName`, clearing
-    -- stale free-list links and previous payload bytes on block reuse.
+    -- 0–7 leading bytes to 8-byte alignment and the rest via 8-byte
+    -- `i64.store 0` words.
     .i32Const .uint32 (u32 headerBytes),
     .localGet sizeParam,
     .i32Add,
-    .localSet destinationCursorLocal,
-    .loop zeroTailLoopLabel [
-      .localGet destinationCursorLocal,
-      .localGet allocationLocal,
-      .i32LtU,
-      .ifElse [
-        .localGet addressLocal,
-        .localGet destinationCursorLocal,
-        .i32Add,
-        .i32Const .uint32 0,
-        .i32Store8 .uint32 0,
-        .localGet destinationCursorLocal,
-        .i32Const .uint32 1,
-        .i32Add,
-        .localSet destinationCursorLocal,
-        .br zeroTailLoopLabel] []],
+    .localSet destinationCursorLocal] ++
+    zeroTailBytesBody addressLocal destinationCursorLocal allocationLocal
+      zeroTailAlignLoopLabel zeroTailLoopLabel ++ [
     .localGet addressLocal,
     .ret] }
 
@@ -1675,6 +1664,8 @@ termination_by haystack.length
 #guard allocateFunction.body.any fun
   | .loop label _ => label == zeroTailLoopLabel
   | _ => false
+#guard allocateFunction.body.any
+  (instructionContains (.i64Store .uint64 0))
 #guard #[allocateFunction.body, emptyWithCapacityFunction.body,
     prepareAppend .checked, (copySliceFunctionFor .checked).body].all fun body =>
   body.any (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))

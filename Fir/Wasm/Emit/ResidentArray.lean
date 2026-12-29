@@ -8,6 +8,7 @@ namespace Fir.Wasm.Emit.ResidentArray
 
 open Fir.Wasm
 open Fir.Wasm.Concrete
+open Fir.Wasm.Emit.ResidentContainerLayout (zeroTailWords32Body)
 open Lean
 open Lean.Compiler
 
@@ -366,8 +367,9 @@ private def initializeHeader (newSize newCapacity : List Instruction) :
   storeHeaderWord headerAux3Offset [.i32Const .uint32 0] ++
   -- Zero spare capacity slots and trailing 8-byte alignment padding
   -- `[headerBytes + 4 * newSize .. allocationBytesLocal)` using the exact
-  -- `allocationBytesLocal` passed to `ResidentAllocator.allocateName`,
-  -- clearing stale free-list links and previous words on reused blocks.
+  -- `allocationBytesLocal` passed to `ResidentAllocator.allocateName`:
+  -- at most one 4-byte `i32.store 0` to reach 8-byte alignment, then
+  -- 8-byte `i64.store 0` words.
   newSize ++ [
   .localSet countLocal,
   .localGet countLocal,
@@ -379,22 +381,9 @@ private def initializeHeader (newSize newCapacity : List Instruction) :
   .i32Add,
   .i32Const .uint32 (u32 headerBytes),
   .i32Add,
-  .localSet countLocal,
-  .loop zeroTailLoopLabel [
-    .localGet countLocal,
-    .localGet allocationBytesLocal,
-    .i32LtU,
-    .ifElse [
-      .localGet addressLocal,
-      .localGet countLocal,
-      .i32Add,
-      .i32Const .uint32 0,
-      .i32Store .uint32 0,
-      .localGet countLocal,
-      .i32Const .uint32 (u32 objectSlotBytes),
-      .i32Add,
-      .localSet countLocal,
-      .br zeroTailLoopLabel] []]]
+  .localSet countLocal] ++
+  zeroTailWords32Body addressLocal countLocal allocationBytesLocal
+    zeroTailLoopLabel
 
 private def retypeAddressValue : List Instruction := [
   .i32Const .uint32 0,
