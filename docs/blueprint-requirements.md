@@ -23,7 +23,7 @@ Items 2, 3 and 4 need the requirements below to work well.
 
 | Observation | Where |
 | --- | --- |
-| `open-part3-bridge-to-correct` asks to "state and prove the bridge" to `Correct`. `correct_of_gaps` proves it and is on `main`. The entry is still open and still counted. | `UnifiedFrontier.lean:1304` |
+| `open-part3-bridge-to-correct` asks to state and prove the bridge to `Correct` and to align the primitive table. `correct_of_gaps` on `main` does both. Only its memory condition, `Gaps.certificate`, is still open. The entry shows none of this. | `UnifiedFrontier.lean:1304` |
 | `open-part3-public-io-and-privacy` asks to replace a declaration-wide privacy premise. `private_of_publicImported` derives it now. The entry did not notice. | `UnifiedFrontier.lean:1319` |
 | The overview prints the final goal as text, with `scalarPrimitives`. The proof uses `callPrimitives`. Both names exist, so a name check cannot see this. | `Overview.lean:92-104` |
 | Entries cite `Contract.lean:673` and `Contract.lean:707` by line number. Nothing checks such a citation. | `UnifiedFrontier.lean:1249`, `1306` |
@@ -107,7 +107,8 @@ declaration with that type exists and is complete, `vbp` proposes to close it.
 `expectNative` and expected propositions look like the base. What is missing
 is the authoring path for this and the report.
 
-Test: the bridge entry above, written this way, is reported as closed.
+Test: the bridge entry above, written this way, is reported as proved up to the
+premises that remain, and as closed once they are gone.
 
 ### R6 (P1). Superseded entries
 
