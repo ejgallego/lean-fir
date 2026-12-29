@@ -1179,7 +1179,7 @@ private theorem string_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n 
     (allocNotImport : n.imports[allocFnIdx]? = none)
     (allocFound : n.funcs[allocFnIdx - n.imports.length]? = some gAlloc)
     (memory32 : n.memIs64 = false)
-    (hBytesSmall : (stringUtf8Bytes value).length < UInt32.size)
+    (hShort : (stringUtf8Bytes value).length ≤ maxImmediatePayload)
     (hAllocSmall : align8 (headerBytes + (stringUtf8Bytes value).length) < UInt32.size) :
     let s := a.host.runtime.heap
     let bytes := align8 (headerBytes + (stringUtf8Bytes value).length)
@@ -1209,7 +1209,7 @@ private theorem string_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n 
   have hStartLe := alloc.startLe rel
   have hBase : heapBase ≤ s.heapCursor := Nat.le_trans alloc.startBase hStartLe
   have hSF := alloc.frontier rel
-  have hSpec := stringLiteral_objectWriteSpec hBytesSmall hAllocSmall
+  have hSpec := stringLiteral_objectWriteSpec hShort hAllocSmall
   cases hTake : ReleasedBlockIndex.takeExact s.released bytes with
   | some pair =>
     obtain ⟨blk, rest⟩ := pair
@@ -1486,6 +1486,8 @@ theorem usizeReprOperates :
       have hLe10 : decimalDigitCount x.toNat ≤ 10 := decimalDigitCount_le_10 x.isLt
       have hBytesSmall : (stringUtf8Bytes x.toNat.repr).length < UInt32.size := by
         rw [hLenEq]; have : UInt32.size = 4294967296 := rfl; omega
+      have hShort : (stringUtf8Bytes x.toNat.repr).length ≤ maxImmediatePayload := by
+        rw [hLenEq]; exact Nat.le_trans hLe10 (by decide)
       have hAllocExact := usizeRepr_exact_allocation_bytes x
       have hAllocSmall : align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) < UInt32.size := by
         rw [hAllocExact]; split <;> decide
@@ -1496,7 +1498,7 @@ theorem usizeReprOperates :
         omega
       have hU32ToNat : (UInt32.ofBitVec x).toNat = x.toNat := UInt32.toNat_ofBitVec
       rcases string_allocBlock_dispatch store.allocating rel hAllocAdapt
-          hAllocNotImp hAllocFound' hMem32 hBytesSmall hAllocSmall with
+          hAllocNotImp hAllocFound' hMem32 hShort hAllocSmall with
         ⟨s', rest, addrOut, b1, hAllocIn, hAddrFit, hAddrIn, hPagesGe, hAllocRun, hRel1⟩ |
         ⟨hTakeNone, hOomCond, hAllocOom, _, hViewEq⟩
       · -- Target allocated in lockstep (reuse or bump)
@@ -1564,7 +1566,7 @@ theorem usizeReprOperates :
       · -- Target OOMed while host succeeded
         rcases resource with ⟨postCursor, cap⟩ | cutOom
         · exfalso
-          have hSpecStr := stringLiteral_objectWriteSpec hBytesSmall hAllocSmall
+          have hSpecStr := stringLiteral_objectWriteSpec hShort hAllocSmall
           have hCurEq : sHost.heapCursor =
               a.host.runtime.heap.heapCursor + align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) :=
             allocateIn_cursor_of_spec hSpecStr (store.allocating.frontier rel)
@@ -1637,6 +1639,8 @@ theorem usizeReprOperates :
     have hLe10 : decimalDigitCount x.toNat ≤ 10 := decimalDigitCount_le_10 x.isLt
     have hBytesSmall : (stringUtf8Bytes x.toNat.repr).length < UInt32.size := by
       rw [hLenEq]; have : UInt32.size = 4294967296 := rfl; omega
+    have hShort : (stringUtf8Bytes x.toNat.repr).length ≤ maxImmediatePayload := by
+      rw [hLenEq]; exact Nat.le_trans hLe10 (by decide)
     have hAllocExact := usizeRepr_exact_allocation_bytes x
     have hAllocSmall : align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) < UInt32.size := by
       rw [hAllocExact]; split <;> decide
@@ -1647,7 +1651,7 @@ theorem usizeReprOperates :
       omega
     have hU32ToNat : (UInt32.ofBitVec x).toNat = x.toNat := UInt32.toNat_ofBitVec
     rcases string_allocBlock_dispatch store.allocating rel hAllocAdapt
-        hAllocNotImp hAllocFound' hMem32 hBytesSmall hAllocSmall with
+        hAllocNotImp hAllocFound' hMem32 hShort hAllocSmall with
       ⟨_, _, _, _, hAllocIn, _⟩ | ⟨_, _, hAllocOom, _, hViewEq⟩
     · obtain ⟨err, hErr⟩ := hHostErr
       rw [hAllocIn] at hErr; cases hErr

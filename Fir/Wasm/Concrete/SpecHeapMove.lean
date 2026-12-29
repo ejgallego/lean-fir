@@ -136,8 +136,8 @@ theorem CellRel.moved {am' : AddrMap} (rel : CellRel tables s am p c) (heap : q.
     have : boxedPayloadBytes = 8 := rfl
     exact same.long (by omega)
   case string =>
-    obtain ⟨kind, mark, len, u, v, size, fields⟩ := obj
-    refine ⟨kind, mark, len, u, v, size, fun i x at_ => ?_⟩
+    obtain ⟨kind, mark, len, short, u, v, size, fields⟩ := obj
+    refine ⟨kind, mark, len, short, u, v, size, fun i x at_ => ?_⟩
     have lt := (List.getElem?_eq_some_iff.mp at_).1
     rw [← fields i x at_, Nat.add_assoc, Nat.add_assoc p.value]
     exact same _ (by omega)
@@ -150,8 +150,8 @@ theorem CellRel.moved {am' : AddrMap} (rel : CellRel tables s am p c) (heap : q.
     rw [same.limbs (by rw [Nat.zero_add, size]; exact align8_ge _)]
     exact limbs
   case byteArray data =>
-    obtain ⟨kind, mark, len, cap, zero, size, fields⟩ := obj
-    refine ⟨kind, mark, len, cap, zero, size, fun i x at_ => ?_⟩
+    obtain ⟨kind, mark, len, cap, short, zero, size, fields⟩ := obj
+    refine ⟨kind, mark, len, cap, short, zero, size, fun i x at_ => ?_⟩
     have lt := (List.getElem?_eq_some_iff.mp at_).1
     simp only [Array.length_toList] at lt
     have : data.data.size ≤ hdr.aux2.toNat := by cases data; exact cap

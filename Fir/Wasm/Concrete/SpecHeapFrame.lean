@@ -67,8 +67,8 @@ theorem ObjectRel.of_payload_eq {hdr : Header} {p : Bool} {count : UInt32}
     have : headerBytes + 8 ≤ hdr.allocationBytes.toNat := by rw [bound]; exact align8_ge _
     apply bytes <;> omega
   case string =>
-    obtain ⟨kind, mark, len, u, v, bound, fields⟩ := obj
-    refine ⟨kind, mark, len, u, v, bound, ?_⟩
+    obtain ⟨kind, mark, len, short, u, v, bound, fields⟩ := obj
+    refine ⟨kind, mark, len, short, u, v, bound, ?_⟩
     intro i b h
     have lt := (List.getElem?_eq_some_iff.mp h).1
     rw [bytes _ (by omega) (by omega), fields i b h]
@@ -89,8 +89,8 @@ theorem ObjectRel.of_payload_eq {hdr : Header} {p : Bool} {count : UInt32}
     simp only [Nat.zero_add] at hi
     apply bytes <;> omega
   case byteArray data =>
-    obtain ⟨kind, mark, len, cap, zero, bound, fields⟩ := obj
-    refine ⟨kind, mark, len, cap, zero, bound, ?_⟩
+    obtain ⟨kind, mark, len, cap, short, zero, bound, fields⟩ := obj
+    refine ⟨kind, mark, len, cap, short, zero, bound, ?_⟩
     intro i b h
     have lt := (List.getElem?_eq_some_iff.mp h).1
     simp only [Array.length_toList] at lt

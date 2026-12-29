@@ -2143,7 +2143,7 @@ theorem stringSizeOperates :
     have hAllocBound := (MemoryState.PrefixExtension.readLiveHeader_facts tM addr hdr readT).2.2.2.2.2
     have hSzLe := hMemT.size_le
     have hNoWrap : addr.value + headerBytes + (stringUtf8Bytes str).length ≤ UInt32.size := by
-      have := hObjRel'.2.2.2.2.2.1; omega
+      have := hObjRel'.2.2.2.2.2.2.1; omega
     have hLenLt : str.utf8ByteSize < UInt32.size := by
       have hU : (stringUtf8Bytes str).length = str.utf8ByteSize := rfl
       have : headerBytes = 32 := rfl; omega
@@ -2571,7 +2571,7 @@ theorem stringSizeOperates :
         rw [hAux1Eq, hAddrPlusHdr]
         have hC := stringCountLeading_runs (tail := st) hMemT sameCnt hAdaptCnt
           (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncCnt)
-          (by rw [hBytesLenEq]; exact hLenLt) hNoWrap hObjRel'.2.2.2.2.2.2
+          (by rw [hBytesLenEq]; exact hLenLt) hNoWrap hObjRel'.2.2.2.2.2.2.2
         rw [← utf8_countLeading_eq_length str]
         exact hC
       have hCharVal : (UInt32.ofNat str.length).toNat = str.length :=
@@ -2828,7 +2828,7 @@ theorem stringSizeOperates :
           rw [hAux1Eq, hAddrPlusHdr]
           have hC := stringCountLeading_runs (tail := st) hMemT sameCnt hAdaptCnt
             (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncCnt)
-            (by rw [hBytesLenEq]; exact hLenLt) hNoWrap hObjRel'.2.2.2.2.2.2
+            (by rw [hBytesLenEq]; exact hLenLt) hNoWrap hObjRel'.2.2.2.2.2.2.2
           rw [← utf8_countLeading_eq_length str]
           exact hC
         have hHiLo := u32_nat_high_zero hCharLt

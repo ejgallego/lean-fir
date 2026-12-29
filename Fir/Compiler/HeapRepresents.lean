@@ -186,15 +186,16 @@ theorem flatMap_width {α} (enc : α → List UInt8) (k : Nat) (xs : List α) (w
   | nil => simp
   | cons x xs ih => simp [ih,width,Nat.mul_succ,Nat.add_comm]
 
-/-- Payload of an object, before rounding. -/
+/-- Payload of an object, before rounding. A string or byte array above the size
+limit asks for more than the address space. -/
 def payloadBytes : Spec.HeapObject .bits32 → Nat
   | .ctor c => 4 * (c.objectFields.size + c.usizeFields.size) + c.scalarBytes.size
   | .closure _ _ xs => 8 * xs.size
   | .boxed _ => 8
-  | .string s => (stringUtf8Bytes s).length
+  | .string s => containerExtent (stringUtf8Bytes s).length
   | .natural n => 8 * (naturalLimbs n).length
   | .integer i => 8 * (naturalLimbs (integerMagnitude i)).length
-  | .byteArray b => b.size
+  | .byteArray b => containerExtent b.size
   | .array xs => 4 * xs.size
   | .opaque _ => 0
 
@@ -392,11 +393,16 @@ theorem object_image {tables : ClosureTables} {m am}
     · exact extent _
     · simp only [UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt bits
   | string s =>
-    rw [e] at room extent fits
-    refine ⟨⟨.string,stringUtf8Marker,UInt32.ofNat (stringUtf8Bytes s).length,0,0,stringUtf8Bytes s⟩,rfl,?_⟩
+    rw [e] at room extent fits small
+    simp only [payloadBytes] at room fits
+    have short : (stringUtf8Bytes s).length ≤ maxImmediatePayload :=
+      containerExtent_small (by unfold wordModulus; omega)
+    rw [containerExtent_eq short] at room fits
+    refine ⟨⟨.string,stringUtf8Marker,UInt32.ofNat (stringUtf8Bytes s).length,0,0,stringUtf8Bytes s⟩,
+      (containerExtent_eq short).symm,?_⟩
     intro state addr read heap inside rc stored
     refine ⟨?_,trivial⟩
-    refine ⟨rfl,rfl,fits _ (Nat.le_refl _),rfl,rfl,?_,stored.bytes⟩
+    refine ⟨rfl,rfl,fits _ (Nat.le_refl _),short,rfl,rfl,?_,stored.bytes⟩
     rw [extent]; exact room
   | natural n =>
     rw [e] at wf room extent fits
@@ -426,13 +432,16 @@ theorem object_image {tables : ClosureTables} {m am}
     · simp only [Shape.header,count]
       simpa [naturalLimbs_value] using stored.limbs (k := 0)
   | byteArray b =>
-    rw [e] at room extent fits
+    rw [e] at room extent fits small
+    simp only [payloadBytes] at room fits
+    have short : b.size ≤ maxImmediatePayload := containerExtent_small (by unfold wordModulus; omega)
+    rw [containerExtent_eq short] at room fits
     have count := fits b.size (Nat.le_refl _)
     refine ⟨⟨.byteArray,Emit.ResidentContainerLayout.byteArrayMarker,UInt32.ofNat b.size,UInt32.ofNat b.size,0,b.data.toList⟩,?_,?_⟩
-    · rfl
+    · exact (containerExtent_eq short).symm
     intro state addr read heap inside rc stored
     refine ⟨?_,trivial⟩
-    refine ⟨rfl,rfl,count,Nat.le_of_eq count.symm,rfl,?_,stored.bytes⟩
+    refine ⟨rfl,rfl,count,Nat.le_of_eq count.symm,Nat.le_trans (Nat.le_of_eq count) short,rfl,?_,stored.bytes⟩
     rw [extent]; simp only [Shape.header,count]; exact room
   | array xs =>
     rw [e] at wf room extent fits mapped
@@ -472,12 +481,16 @@ theorem cellBytes_le (obj : Spec.HeapObject .bits32) : cellBytes obj ≤ Contrac
   | closure f arity xs => exact absurd ⟨f,arity,xs,rfl⟩ closure
   | string s =>
     have : (stringUtf8Bytes s).length = s.utf8ByteSize := rfl
+    have := containerExtent_le_double (stringUtf8Bytes s).length
     simp only [payloadBytes,Contract.objectBytes,headerBytes]; omega
   | natural n => have := limbs_bytes n; simp only [payloadBytes,Contract.objectBytes,headerBytes]; omega
   | integer i =>
     have := limbs_bytes (integerMagnitude i)
     have same : integerMagnitude i = i.natAbs := by cases i <;> rfl
     simp only [payloadBytes,Contract.objectBytes,headerBytes]; rw [same] at this ⊢; omega
+  | byteArray b =>
+    have := containerExtent_le_double b.size
+    simp only [payloadBytes,Contract.objectBytes,headerBytes]; omega
   | _ => simp only [payloadBytes,Contract.objectBytes,headerBytes]; omega
 
 /-- Bytes used for location `l`. -/

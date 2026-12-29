@@ -2,6 +2,7 @@ import Fir.Compiler.PrimitiveTable
 import Fir.Compiler.PrimitiveString
 import Fir.Compiler.PrimitiveHost
 import Fir.Compiler.HeapHeadroom
+import Fir.Wasm.Concrete.NatShortDivision
 
 set_option autoImplicit false
 
@@ -40,47 +41,47 @@ theorem limbs_lt {mem : LinearMemory} {base count : Nat} : ∀ {index n : Nat},
         exact Nat.lt_of_lt_of_le (Nat.add_lt_add_right a _) (by
           rw [Nat.add_comm, ← Nat.mul_succ]; exact Nat.mul_le_mul_left _ b)
 
-theorem bytes_exists (n : Nat) : ∃ s : String, (stringUtf8Bytes s).length = n := by
-  induction n with
-  | zero => exact ⟨"", rfl⟩
-  | succ n ih =>
-    obtain ⟨s, len⟩ := ih
-    refine ⟨s ++ "a", ?_⟩
-    simp only [stringUtf8Bytes, String.toUTF8_eq_toByteArray, String.toByteArray_append,
-      ByteArray.data_append, Array.toList_append, List.length_append] at len ⊢
-    rw [len]; rfl
+theorem limbs_exists (n : Nat) : ∃ x : Nat, (naturalLimbs x).length = n + 1 :=
+  ⟨2 ^ (64 * n), by rw [NatShortDivision.limb_count, Nat.log2_two_pow]; omega⟩
 
-/-- One live string can fill the address space after the reserved prefix. -/
+/-- One live number can fill the address space after the reserved prefix. -/
 theorem full_heap (tables : ClosureTables) :
-    ∃ (s : String) (mem : MemoryState) (am : AddrMap) (a : Word32),
-    (stringUtf8Bytes s).length = 4294966240 ∧ am 0 = some a ∧ a.value = 1024 ∧
-    LiveMappedHeapRel tables #[{ object := .string s }] mem am := by
-  obtain ⟨s, len⟩ := bytes_exists 4294966240
-  have room : (Payload.string s).bytes ≤ wordModulus - MemoryState.initial.heapCursor := by
-    change align8 (headerBytes + (stringUtf8Bytes s).length) ≤ _
-    rw [len]; decide
+    ∃ (x : Nat) (mem : MemoryState) (am : AddrMap) (a : Word32),
+    (naturalLimbs x).length = 536870780 ∧ am 0 = some a ∧ a.value = 1024 ∧
+    LiveMappedHeapRel tables #[{ object := .natural x }] mem am := by
+  obtain ⟨x, len⟩ := limbs_exists 536870779
+  have big : Impure.maxTaggedPayload < x := by
+    have low := Nat.log2_le_self x
+    rw [NatShortDivision.limb_count] at len
+    have : Impure.maxTaggedPayload = 2147483647 := rfl
+    omega
+  have room : (Payload.natural x).bytes ≤ wordModulus - MemoryState.initial.heapCursor := by
+    rw [Payload.bytes, naturalAllocationBytes, ite_eq_right (Nat.not_le_of_lt big), len]
+    decide
   obtain ⟨t, a, ok⟩ := Payload.enough _ (HeapRel.initial (tables := tables)) room
   have start : a.value = 1024 := by
-    obtain ⟨_, _, _, alloc, _, _⟩ := allocateString_decompose _ t s a ok
+    obtain ⟨_, _, _, alloc, _, _⟩ := allocateNatural_heap_decompose _ t x a big ok
     exact MemoryState.initial_frontierInvariant.allocateObject_address alloc
   obtain ⟨h', v, m', source, _, rel, val⟩ := Payload.success _ (HeapRel.initial (tables := tables)) ok
+  simp only [Payload.source, Spec.literal,
+    show ¬ x ≤ WordSize.bits32.maxTaggedPayload from Nat.not_le_of_lt big, ↓reduceIte] at source
   cases source
   have map : m' 0 = some a := by
     cases val with
     | heap _ _ map _ => exact map
-  refine ⟨s, t, m', a, len, map, start, rel, fun l addr map => ?_⟩
+  refine ⟨x, t, m', a, len, map, start, rel, fun l addr map => ?_⟩
   have lt : l < 1 := rel.domainBound l addr map
   have : l = 0 := Nat.lt_one_iff.mp lt
   subst this
-  exact ⟨{ object := .string s }, rfl, rfl⟩
+  exact ⟨{ object := .natural x }, rfl, rfl⟩
 
-/-- A heap that holds the full string has no room for a number of 156 limbs. -/
-theorem no_room {tables : ClosureTables} {s : String} {mem : MemoryState} {am : AddrMap}
-    {a b : Word32} {n : Nat} (len : (stringUtf8Bytes s).length = 4294966240)
+/-- A heap that holds the full number has no room for a number of 156 limbs. -/
+theorem no_room {tables : ClosureTables} {x : Nat} {mem : MemoryState} {am : AddrMap}
+    {a b : Word32} {n : Nat} (len : (naturalLimbs x).length = 536870780)
     (first : am 0 = some a) (start : a.value = 1024) (second : am 1 = some b)
     (large : UInt64.size ^ 156 ≤ n)
-    (rel : HeapRel tables #[{ object := .string s }, { object := .natural n }] mem am) : False := by
-  obtain ⟨a', ma, _, ha, ra, _, _, oa⟩ := rel.live 0 { object := .string s } rfl rfl
+    (rel : HeapRel tables #[{ object := .natural x }, { object := .natural n }] mem am) : False := by
+  obtain ⟨a', ma, _, ha, ra, _, _, oa⟩ := rel.live 0 { object := .natural x } rfl rfl
   obtain ⟨b', mb, _, hb, rb, _, _, ob⟩ := rel.live 1 { object := .natural n } rfl rfl
   rw [first] at ma
   rw [second] at mb
@@ -88,8 +89,16 @@ theorem no_room {tables : ClosureTables} {s : String} {mem : MemoryState} {am : 
   cases mb
   have apart := rel.disjoint 0 1 _ _ a b ha hb (by decide) rfl rfl rfl rfl first second ra rb
   simp only [ObjectRel] at oa ob
-  have sizeA := oa.2.2.2.2.2.1
+  have sizeA := oa.2.2.1
   have sizeB := ob.2.2.1
+  have pos : 0 < x := by
+    apply Nat.pos_of_ne_zero
+    rintro rfl
+    rw [NatShortDivision.limb_count] at len
+    simp at len
+  have filled : (naturalLimbs x).length - 1 < ha.aux1.toNat :=
+    (Nat.pow_lt_pow_iff_right (by decide)).mp
+      (Nat.lt_of_le_of_lt (naturalLimbs_pow_bounds x pos).1 (limbs_lt oa.2.2.2))
   have count : 156 < hb.aux1.toNat := by
     have lt := limbs_lt ob.2.2.2
     exact (Nat.pow_lt_pow_iff_right (by decide)).mp (Nat.lt_of_le_of_lt large lt)
@@ -149,7 +158,7 @@ theorem pow_must_exhaust_on_full_heap {m : Spec.Module} {tables : ClosureTables}
       LiveMappedHeapRel tables h mem am ∧
       TraceRel (SpecValueRel am) args (powRequest y small params attr publicIO).args ∧
       tgt (powRequest y small params attr publicIO).name args mem 0 = .exhausted e := by
-  obtain ⟨s, mem, am, a, len, first, start, rel⟩ := full_heap tables
+  obtain ⟨x, mem, am, a, len, first, start, rel⟩ := full_heap tables
   let args : Array ConcreteValue := #[.word32 (Word32.encodeImmediate 2 (by decide)),
     .word32 (Word32.encodeImmediate y small)]
   have values : TraceRel (SpecValueRel am) args (powRequest y small params attr publicIO).args := by
@@ -160,8 +169,8 @@ theorem pow_must_exhaust_on_full_heap {m : Spec.Module} {tables : ClosureTables}
     · exact .tagged y _
   have reply := related _ _ mem am args 0 wf (by cases publicIO <;> rfl) (rel.args values) rel.1 values
   rw [meaning, pow_answer (Nat.le_trans (by decide) large)] at reply
-  rcases reply with ⟨e, out⟩ | ⟨x, mem', am', ev, _, _, ext, rel', val, _⟩
-  · exact ⟨#[{ object := .string s }], mem, am, args, e, rel, values, out⟩
+  rcases reply with ⟨e, out⟩ | ⟨_, mem', am', ev, _, _, ext, rel', val, _⟩
+  · exact ⟨#[{ object := .natural x }], mem, am, args, e, rel, values, out⟩
   · cases val with
     | heap _ b map _ =>
       exact False.elim (no_room (n := 2 ^ y) len (ext _ _ first) start map (by

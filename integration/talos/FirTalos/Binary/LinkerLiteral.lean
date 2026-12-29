@@ -28,7 +28,7 @@ open FirTalos.Correctness FirTalos.ExecSteps FirTalos.Resident.Reuse
 open Wasm
 
 open private
-  addressLocal savedScratchLocal resultLocal u32 checkedWord store32
+  addressLocal savedScratchLocal resultLocal u32 checkedWord checkedByteCount store32
   zeroAllocation stringHeaderStores stringByteStores retagAddress
   naturalFunction stringFunction operationName
   from Fir.Wasm.Emit.ResidentLiteral
@@ -920,7 +920,7 @@ private theorem adapted_stringFunction {sm : Fir.Wasm.Module} {name : Name} {val
     (adapted : FirTalos.function sm fn = .ok tf) :
     let bytes := stringUtf8Bytes value
     let allocSize := align8 (headerBytes + bytes.length)
-    bytes.length < UInt32.size ∧ allocSize < UInt32.size ∧
+    bytes.length ≤ maxImmediatePayload ∧ allocSize < UInt32.size ∧
     (result = .object ∨ result = .tobject) ∧
     tf = {
       params := []
@@ -941,7 +941,7 @@ private theorem adapted_stringFunction {sm : Fir.Wasm.Module} {name : Name} {val
       simp only [Bool.or_eq_true, beq_iff_eq] at hResB; exact hResB
     set bytes := value.toUTF8.data.toList
     set allocSize := align8 (headerBytes + bytes.length)
-    cases hCntOk : checkedWord "string UTF-8 byte count" bytes.length with
+    cases hCntOk : checkedByteCount bytes.length with
     | error e => simp [hCntOk] at hFn
     | ok byteCount =>
         rw [hCntOk] at hFn
@@ -949,8 +949,8 @@ private theorem adapted_stringFunction {sm : Fir.Wasm.Module} {name : Name} {val
         | error e => simp [hAllocOk] at hFn
         | ok allocBytes =>
             simp only [hAllocOk, pure, Except.pure, Except.ok.injEq] at hFn
-            have hCntLt : bytes.length < UInt32.size ∧ byteCount = UInt32.ofNat bytes.length := by
-              unfold checkedWord at hCntOk
+            have hCntLt : bytes.length ≤ maxImmediatePayload ∧ byteCount = UInt32.ofNat bytes.length := by
+              unfold checkedByteCount at hCntOk
               split at hCntOk
               · cases hCntOk; exact ⟨by assumption, rfl⟩
               · cases hCntOk
@@ -1717,7 +1717,7 @@ private theorem allocateString_cursor {s s' : MemoryState} {addr : Word32} {valu
     (hF : s.FrontierInvariant)
     (ok : allocateString s value = .ok (s', addr)) :
     s'.heapCursor = s.heapCursor + align8 (headerBytes + (stringUtf8Bytes value).length) := by
-  unfold allocateString at ok
+  rw [allocateString_eq (allocateString_small ok)] at ok
   simp only [bind, Except.bind] at ok
   cases hCount : checkedPayloadCount s (stringUtf8Bytes value).length
       "string UTF-8 byte count" (stringUtf8Bytes value).length with
@@ -1865,12 +1865,14 @@ theorem bigNatural_objectWriteSpec {value : Nat}
 
 /-- `ObjectWriteSpec` instance for string literals (`value : String`). -/
 theorem stringLiteral_objectWriteSpec {value : String}
-    (hBytesSmall : (stringUtf8Bytes value).length < UInt32.size)
+    (hShort : (stringUtf8Bytes value).length ≤ maxImmediatePayload)
     (hAllocSmall : align8 (headerBytes + (stringUtf8Bytes value).length) < UInt32.size) :
     ObjectWriteSpec
       (align8 (headerBytes + (stringUtf8Bytes value).length))
       (allocateString · value)
       (fun m a => writeStringBytesWasm m a value) := by
+  have hBytesSmall : (stringUtf8Bytes value).length < UInt32.size :=
+    Nat.lt_of_le_of_lt hShort (by decide)
   set bytes := stringUtf8Bytes value
   set allocSize := align8 (headerBytes + bytes.length)
   have ⟨hGe, hMod8⟩ := align8_ge_and_mod (headerBytes + bytes.length)
@@ -1902,7 +1904,7 @@ theorem stringLiteral_objectWriteSpec {value : String}
                  have : UInt32.size = 4294967296 := rfl
                  have : wordModulus = 4294967296 := rfl
                  omega⟩) := by
-        unfold allocateString
+        rw [allocateString_eq hShort]
         simp only [bind, Except.bind, pure, Except.pure, liftMemory]
         rw [hCnt]
         dsimp only

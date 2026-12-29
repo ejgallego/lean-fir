@@ -257,7 +257,7 @@ private theorem extract_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n
     (hMapS : am lS = some ws)
     (hReadS : a.host.runtime.heap.readLiveHeader ws = .ok hdrS)
     (hWsEndLeCur : ws.value + hdrS.allocationBytes.toNat ≤ a.host.runtime.heap.heapCursor)
-    (hBytesSmall : (stringUtf8Bytes value).length < UInt32.size)
+    (hShort : (stringUtf8Bytes value).length ≤ maxImmediatePayload)
     (hAllocSmall : align8 (headerBytes + (stringUtf8Bytes value).length) < UInt32.size) :
     let s := a.host.runtime.heap
     let bytes := align8 (headerBytes + (stringUtf8Bytes value).length)
@@ -289,7 +289,7 @@ private theorem extract_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n
   have hStartLe := alloc.startLe rel
   have hBase : heapBase ≤ s.heapCursor := Nat.le_trans alloc.startBase hStartLe
   have hSF := alloc.frontier rel
-  have hSpecStr := stringLiteral_objectWriteSpec hBytesSmall hAllocSmall
+  have hSpecStr := stringLiteral_objectWriteSpec hShort hAllocSmall
   have hWsGeStart : start ≤ ws.value := by
     obtain ⟨t, _, hMir⟩ := sv.memory
     exact hMir.above hReadS
@@ -734,14 +734,14 @@ private theorem naturalRep_of_content_nat {tables : ClosureTables} {start : Nat}
 
 private theorem allocateString_cursor_of_takeNone {s s' : MemoryState} {rest' : ReleasedBlockIndex}
     {addr' : Word32} {val : String}
-    (hBytesSmall : (stringUtf8Bytes val).length < UInt32.size)
+    (hShort : (stringUtf8Bytes val).length ≤ maxImmediatePayload)
     (hAllocSmall : align8 (headerBytes + (stringUtf8Bytes val).length) < UInt32.size)
     (hTakeNone : ReleasedBlockIndex.takeExact s.released
       (align8 (headerBytes + (stringUtf8Bytes val).length)) = none)
     (hAl : allocateIn (allocateString · val) s.released s = .ok (s', rest', addr')) :
     s.FrontierInvariant → s'.heapCursor =
       s.heapCursor + align8 (headerBytes + (stringUtf8Bytes val).length) := by
-  have hSpec := stringLiteral_objectWriteSpec hBytesSmall hAllocSmall
+  have hSpec := stringLiteral_objectWriteSpec hShort hAllocSmall
   unfold allocateIn at hAl; dsimp only at hAl
   cases hInit : allocateString .initial val with
   | error _ =>
@@ -1016,6 +1016,8 @@ theorem extractOperates :
           change out.utf8ByteSize = (extractSliceBounds str bp ep).2 at hSpecLen; omega
       have hFitsCap : out.utf8ByteSize ≤ UInt32.size - (headerBytes + target.heapAlignment) :=
         Nat.le_trans hOutLeS hSLenFits
+      have hShort : (stringUtf8Bytes out).length ≤ maxImmediatePayload := by
+        rw [hOutLenEq]; exact Nat.le_trans hOutLeS hSH.short
       have hBytesSmall : (stringUtf8Bytes out).length < UInt32.size := by
         rw [hOutLenEq]; have : headerBytes = 32 := rfl; have : target.heapAlignment = 8 := rfl
         have : UInt32.size = 4294967296 := rfl; omega
@@ -1043,7 +1045,7 @@ theorem extractOperates :
           ConcreteRuntimeState.applyExternalResponse] at hHostRet'
         obtain ⟨hVsEq, hA'Eq⟩ := HostResult.Return.inj hHostRet'
         rcases extract_allocBlock_dispatch store.allocating rel hAllocAd hAllocNotImp hAllocFound
-            hMem32 hBlocks hCellS hLvS hMapS hReadS hExtS hBytesSmall hAllocSmall with
+            hMem32 hBlocks hCellS hLvS hMapS hReadS hExtS hShort hAllocSmall with
           ⟨s', rest, addrOut, b1, hAllocIn, hAddrFit, hAddrIn, hPagesGe, hApart, hPresWs, hAllocRun, hRel1⟩ |
           ⟨hTakeNone, hOomCond, hAllocOom, _, hViewEq⟩
         · -- Target allocated in lockstep (reuse or bump)
@@ -1204,7 +1206,7 @@ theorem extractOperates :
         · -- Target OOMed while host succeeded
           rcases hModeRes with ⟨postCursor, cap⟩ | cutOom
           · exfalso
-            have hCurEq := allocateString_cursor_of_takeNone hBytesSmall hAllocSmall hTakeNone hHostAl
+            have hCurEq := allocateString_cursor_of_takeNone hShort hAllocSmall hTakeNone hHostAl
               (store.allocating.frontier rel)
             have hPostCur : a.host.runtime.heap.heapCursor +
                 align8 (headerBytes + (stringUtf8Bytes out).length) < UInt32.size := by
@@ -1287,6 +1289,8 @@ theorem extractOperates :
           change out.utf8ByteSize = (extractSliceBounds str bp ep).2 at hSpecLen; omega
       have hFitsCap : out.utf8ByteSize ≤ UInt32.size - (headerBytes + target.heapAlignment) :=
         Nat.le_trans hOutLeS hSH.lenFits
+      have hShort : (stringUtf8Bytes out).length ≤ maxImmediatePayload := by
+        rw [hOutLenEq]; exact Nat.le_trans hOutLeS hSH.short
       have hBytesSmall : (stringUtf8Bytes out).length < UInt32.size := by
         rw [hOutLenEq]; have : headerBytes = 32 := rfl; have : target.heapAlignment = 8 := rfl
         have : UInt32.size = 4294967296 := rfl; omega
@@ -1307,7 +1311,7 @@ theorem extractOperates :
             Bind.bind, Except.bind, pure, Except.pure] at hHostTrap
           cases hHostTrap
       rcases extract_allocBlock_dispatch store.allocating rel hAllocAd hAllocNotImp hAllocFound
-          hMem32 hBlocks hCellS hLvS hMapS hReadS hExtS hBytesSmall hAllocSmall with
+          hMem32 hBlocks hCellS hLvS hMapS hReadS hExtS hShort hAllocSmall with
         ⟨_, _, _, _, hAllocIn, _⟩ | ⟨_, _, hAllocOom, _, hViewEq⟩
       · obtain ⟨err, hErr⟩ := hHostErr
         rw [hAllocIn] at hErr; cases hErr

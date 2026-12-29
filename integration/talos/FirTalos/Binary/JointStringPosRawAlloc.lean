@@ -355,13 +355,14 @@ theorem byteArrayEmptyWithCapacity_tableHostIn_mismatch :
     live := fun _ _ h => by simp at h
     disjoint := fun _ _ _ _ _ _ _ _ _ h => by simp at h }
   have hRoom : cellBytes (.byteArray ByteArray.empty) ≤ wordModulus - MemoryState.initial.heapCursor := by
-    simp [cellBytes, payloadBytes, MemoryState.initial, heapBase, headerBytes, align8, wordModulus]
+    simp [cellBytes, payloadBytes, containerExtent, MemoryState.initial, heapBase, headerBytes, align8,
+      wordModulus]
   obtain ⟨t, a, hAlloc⟩ := allocateLeaf_enough hInitHeap (o := .byteArray ByteArray.empty) rfl hRoom
   have hCur : t.heapCursor = heapBase + 32 := by
     have hPl := allocateLeaf_placed hInitHeap (o := .byteArray ByteArray.empty) rfl hAlloc
     have hSp := hPl.spent
     simp only [MemoryState.initial, cellBytes, payloadBytes, headerBytes, align8] at hSp
-    simpa [ByteArray.size] using hSp
+    simpa [ByteArray.size, containerExtent] using hSp
   have hAns : answerIn MemoryState.initial 0 (.leaf (.byteArray ByteArray.empty)) =
       .ok (.word32 a) { t with released := [] } 0 none := by
     unfold answerIn Primitives.place allocateIn

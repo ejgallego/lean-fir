@@ -223,20 +223,34 @@ private theorem uint32Field_string_success (field : String) (value : Nat)
   next fits => exact ⟨fits, (Except.ok.inj encoded).symm⟩
   next overflow => contradiction
 
+private theorem bindOk {α β : Type} {e : Except ConcreteError α} {f : α → Except ConcreteError β} {b : β}
+    (ok : (e >>= f) = .ok b) : ∃ a, e = .ok a ∧ f a = .ok b := by
+  cases e with
+  | error => cases ok
+  | ok a => exact ⟨a, rfl, ok⟩
+
 /--
 Enough wasm32 address-space headroom makes String allocation constructive.
-The bound also forces the UTF-8 byte count to fit the checked 32-bit header
-field; linear-memory growth and payload writes then succeed inside the newly
+The bound also forces the UTF-8 byte count below the size limit; linear-memory growth and payload writes then succeed inside the newly
 allocated extent.
 -/
 theorem MemoryState.FrontierInvariant.allocateString_eq_ok_of_capacity
     {state : MemoryState} (valid : state.FrontierInvariant) (value : String)
     (capacity :
       state.AllocationCapacity
-        (align8 (headerBytes + (stringUtf8Bytes value).length))) :
+        (align8 (headerBytes + containerExtent (stringUtf8Bytes value).length))) :
     ∃ result address,
       allocateString state value = .ok (result, address) := by
   let bytes := stringUtf8Bytes value
+  have short : containerExtent bytes.length = bytes.length := by
+    refine containerExtent_eq (containerExtent_small ?_)
+    have within := capacity.endWithinAddressSpace
+    simp only [align8_align8] at within
+    have extent := align8_ge (headerBytes + containerExtent (stringUtf8Bytes value).length)
+    have cursorPositive := capacity.cursorPositive
+    change containerExtent (stringUtf8Bytes value).length < wordModulus
+    omega
+  rw [short] at capacity
   have byteCountFits : bytes.length < UInt32.size := by
     have endWithin :
         state.heapCursor + align8 (align8 (headerBytes + bytes.length)) ≤
@@ -270,20 +284,56 @@ theorem MemoryState.FrontierInvariant.allocateString_eq_ok_of_capacity
   unfold allocateString
   change
     (do
-      let byteCount ← checkedPayloadCount state bytes.length "string UTF-8 byte count" bytes.length
+      let byteCount ← checkedPayloadCount state (containerExtent bytes.length)
+        "string UTF-8 byte count" bytes.length
       let (state, address) ← liftMemory <|
-        state.allocateObject .string bytes.length false stringUtf8Marker
+        state.allocateObject .string (containerExtent bytes.length) false stringUtf8Marker
           byteCount
       let memory ← liftMemory <|
         Fir.Wasm.Concrete.writeStringBytes state.memory address.value 0 bytes
       return ({ state with memory }, address)) =
         .ok ({ middle with memory }, address)
-  rw [checkedPayloadCount, byteCount, Except.mapError]
+  rw [short, checkedPayloadCount, byteCount, Except.mapError]
   simp only [Bind.bind, Except.bind]
   rw [objectAllocation]
   simp only [liftMemory, Bind.bind, Except.bind]
   rw [payloadWrite]
   rfl
+
+/-- A string that was allocated is within the size limit. -/
+theorem allocateString_small
+    {state result : MemoryState} {value : String} {address : Word32}
+    (allocated : allocateString state value = .ok (result, address)) :
+    (stringUtf8Bytes value).length ≤ maxImmediatePayload := by
+  unfold allocateString at allocated
+  dsimp only at allocated
+  obtain ⟨count, _, allocated⟩ := bindOk allocated
+  obtain ⟨⟨middle, start⟩, block, _⟩ := bindOk allocated
+  cases made : state.allocateObject .string (containerExtent (stringUtf8Bytes value).length)
+      false stringUtf8Marker count with
+  | error => rw [made] at block; cases block
+  | ok pair =>
+    obtain ⟨_, raw, _⟩ := MemoryState.allocateObject_header _ _ _ _ _ _ _ _ _ _ made
+    have post := MemoryState.allocate_spec _ _ _ _ raw
+    have within := post.endWithinAddressSpace
+    rw [align8_align8] at within
+    have extent := align8_ge (headerBytes + containerExtent (stringUtf8Bytes value).length)
+    have : 0 < headerBytes := by decide
+    exact containerExtent_small (by omega)
+
+/-- Within the size limit the request is the string itself. -/
+theorem allocateString_eq {state : MemoryState} {value : String}
+    (short : (stringUtf8Bytes value).length ≤ maxImmediatePayload) :
+    allocateString state value = (do
+      let bytes := stringUtf8Bytes value
+      let byteCount ← checkedPayloadCount state bytes.length "string UTF-8 byte count" bytes.length
+      let (state, address) ← liftMemory <|
+        state.allocateObject .string bytes.length false stringUtf8Marker byteCount
+      let memory ← liftMemory <| Fir.Wasm.Concrete.writeStringBytes state.memory address.value 0 bytes
+      return ({ state with memory }, address)) := by
+  unfold allocateString
+  dsimp only
+  rw [containerExtent_eq short]
 
 /-- A successful concrete string allocation decomposes into one checked object
 allocation followed by the exact UTF-8 byte writer. -/
@@ -299,8 +349,10 @@ theorem allocateString_decompose
         .ok result.memory ∧
       result.heapCursor = middle.heapCursor := by
   dsimp only
+  have short := containerExtent_eq (allocateString_small allocated)
   unfold allocateString at allocated
   dsimp only at allocated
+  rw [short] at allocated
   cases countResult :
       uint32Field "string UTF-8 byte count" (stringUtf8Bytes value).length with
   | error failure =>
@@ -355,17 +407,18 @@ theorem MemoryState.FrontierInvariant.allocateString_eq_ok_of_budget
     {remainingBytes : Nat}
     (budget : state.AddressSpaceBudget remainingBytes)
     (fits :
-      align8 (headerBytes + (stringUtf8Bytes value).length) ≤ remainingBytes) :
+      align8 (headerBytes + containerExtent (stringUtf8Bytes value).length) ≤ remainingBytes) :
     ∃ result address,
       allocateString state value = .ok (result, address) ∧
         result.AddressSpaceBudget
           (remainingBytes -
-            align8 (headerBytes + (stringUtf8Bytes value).length)) := by
+            align8 (headerBytes + containerExtent (stringUtf8Bytes value).length)) := by
   obtain ⟨result, address, allocated⟩ :=
     valid.allocateString_eq_ok_of_capacity value
       (budget.allocationCapacity (by simpa using fits))
   obtain ⟨byteCount, middle, _, objectAllocation, _, cursorEq⟩ :=
     allocateString_decompose state result value address allocated
+  rw [containerExtent_eq (allocateString_small allocated)] at fits ⊢
   have middleBudget :=
     budget.allocateObject valid.cursorAligned fits objectAllocation
   refine ⟨result, address, allocated, {

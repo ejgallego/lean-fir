@@ -155,8 +155,8 @@ theorem spent (p : Payload) (rel : HeapRel tables h s am) (ok : p.run s = .ok (t
   cases p with
   | string str =>
     obtain ⟨_, _, _, alloc, _, cursor⟩ := allocateString_decompose s t str a ok
-    rw [cursor, MemoryState.allocateObject_extent alloc, rel.frontier.allocateObject_address alloc]
-    rfl
+    rw [cursor, MemoryState.allocateObject_extent alloc, rel.frontier.allocateObject_address alloc,
+      bytes, containerExtent_eq (allocateString_small ok)]
   | heapInteger z =>
     obtain ⟨_, _, _, alloc, _, cursor⟩ := allocateInteger_decompose s t z a ok
     rw [cursor, MemoryState.allocateObject_extent alloc, rel.frontier.allocateObject_address alloc]

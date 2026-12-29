@@ -718,13 +718,15 @@ def readStringBytes (memory : LinearMemory) (base index : Nat) :
 
 /-- Allocate one source string as a versioned, reference-counted UTF-8 object.
 The aligned allocation may contain zero padding, but only the `aux1` bytes are
-part of the semantic payload. -/
+part of the semantic payload. A string above the size limit exhausts memory, see
+`containerExtent`. -/
 def allocateString (state : MemoryState) (value : String) :
     Except ConcreteError (MemoryState × Word32) := do
   let bytes := stringUtf8Bytes value
-  let byteCount ← checkedPayloadCount state bytes.length "string UTF-8 byte count" bytes.length
+  let extent := containerExtent bytes.length
+  let byteCount ← checkedPayloadCount state extent "string UTF-8 byte count" bytes.length
   let (state, address) ← liftMemory <|
-    state.allocateObject .string bytes.length false stringUtf8Marker byteCount
+    state.allocateObject .string extent false stringUtf8Marker byteCount
   let memory ← liftMemory <|
     writeStringBytes state.memory address.value 0 bytes
   return ({ state with memory }, address)

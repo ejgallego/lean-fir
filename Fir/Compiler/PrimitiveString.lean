@@ -759,7 +759,7 @@ theorem liveStringHeap_exists :
         cell.object = .string "x" ∧ h.size = 1 ∧ i = 0 := by
   let tables : ClosureTables := ⟨#[], #[], []⟩
   have capacity : MemoryState.initial.AllocationCapacity
-      (align8 (headerBytes + (stringUtf8Bytes "x").length)) := by
+      (align8 (headerBytes + containerExtent (stringUtf8Bytes "x").length)) := by
     refine ⟨?_, ?_⟩
     · decide
     · decide

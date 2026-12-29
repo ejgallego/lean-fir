@@ -35,7 +35,7 @@ theorem HeapRel.literal_string (rel : HeapRel tables h s m) {value : String}
   rw [r.byteCount] at cap
   refine ⟨hdr, r.headerRead, r.extent, freshRc _ ordinary one, ?_⟩
   change hdr.kind = .string ∧ _
-  refine ⟨r.headerKind, r.marker, r.byteCount, r.reserved2, r.reserved3, cap, ?_⟩
+  refine ⟨r.headerKind, r.marker, r.byteCount, allocateString_small ok, r.reserved2, r.reserved3, cap, ?_⟩
   have extent := MemoryState.allocateObject_extent alloc
   have bound : a.value + headerBytes + 0 + (stringUtf8Bytes value).length ≤ mid.memory.size := by
     apply Nat.le_trans _ (rel.frontier.allocateObject alloc).cursorInBounds

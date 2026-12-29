@@ -64,7 +64,7 @@ def source (h : Spec.Heap .bits32) : Payload → Spec.Exec (Spec.Heap .bits32 ×
       else pure (Spec.alloc h (.boxed x))
 
 def bytes : Payload → Nat
-  | .string str => align8 (headerBytes + (stringUtf8Bytes str).length)
+  | .string str => align8 (headerBytes + containerExtent (stringUtf8Bytes str).length)
   | .natural n => naturalAllocationBytes n
   | .heapInteger z => integerAllocationBytes z
   | .box x => if x.type.boxIsTagged .bits32 then 0 else boxScalarAllocationBytes
@@ -143,8 +143,8 @@ private theorem block_exhausted (rel : HeapRel tables h s m)
   rw [align8_align8, aligned, ite_eq_right (by omega), ite_eq_left (by omega)]
   rfl
 
-/-- The String allocator reports the exact aligned request even if the
-UTF-8 byte count itself would overflow the header. -/
+/-- The String allocator reports the exact aligned request, also for a string
+above the size limit. -/
 theorem string_insufficient (str : String) (rel : HeapRel tables h s m)
     (lack : wordModulus - s.heapCursor < (string str).bytes) :
     (string str).run s = .error (.target (.addressSpaceExhausted

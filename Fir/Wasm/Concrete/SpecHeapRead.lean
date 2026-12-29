@@ -32,7 +32,7 @@ theorem HeapRel.read_string (rel : HeapRel tables h s m)
     readStringPayload s a = .ok (stringUtf8Bytes str) := by
   obtain ⟨heap, hdr, read, obj⟩ := rel.payload val live
   simp only [ObjectRel, string] at obj
-  obtain ⟨kind, mark, len, u, v, fit, data⟩ := obj
+  obtain ⟨kind, mark, len, _, u, v, fit, data⟩ := obj
   have bytes := readStringBytes_of_byteAt s.memory a.value 0 (stringUtf8Bytes str) data
   simp [readStringPayload, heap, read, liftMemory, bind, Except.bind, kind, mark,
     u, v, len, fit, bytes, show (ObjectKind.string == .string) = true from rfl]

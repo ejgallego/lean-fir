@@ -4451,7 +4451,7 @@ theorem ConcreteSupportedExport.codeWP_stringLiteralLet
       StateRelated sourceFunction sourceRuntime sourceEnv initial locals witness)
     (allocationCapacity :
       initial.host.runtime.heap.AllocationCapacity
-        (align8 (headerBytes + (stringUtf8Bytes value).length)))
+        (align8 (headerBytes + containerExtent (stringUtf8Bytes value).length)))
     (localSetReady :
       ∀ {resultIndex} {word : Word32},
         findFVar? (functionBindings sourceFunction) decl.fvarId =
@@ -4542,7 +4542,7 @@ theorem ConcreteSupportedExport.codeWP_stringLiteralLet_of_budget
     (budget :
       initial.host.runtime.heap.AddressSpaceBudget remainingBytes)
     (allocationFits :
-      align8 (headerBytes + (stringUtf8Bytes value).length) ≤ remainingBytes)
+      align8 (headerBytes + containerExtent (stringUtf8Bytes value).length) ≤ remainingBytes)
     (localSetReady :
       ∀ {resultIndex} {word : Word32},
         findFVar? (functionBindings sourceFunction) decl.fvarId =
@@ -4568,7 +4568,7 @@ theorem ConcreteSupportedExport.codeWP_stringLiteralLet_of_budget
           heap.AddressSpaceBudget
               (remainingBytes -
                 align8
-                  (headerBytes + (stringUtf8Bytes value).length)) →
+                  (headerBytes + containerExtent (stringUtf8Bytes value).length)) →
           CodeWP context sourceModule sourceFunction [] target.wasmModule
             hosts.env (literal sourceRuntime (.str value)).1
             (bind sourceEnv decl.fvarId
@@ -6611,7 +6611,7 @@ def directLetAllocationCost (decl : LCNF.LetDecl .impure) : Nat :=
   | .reuse _ info _ _ => constructorAllocationBytes info
   | .lit (.nat value) => naturalAllocationBytes value
   | .lit (.str value) =>
-      align8 (headerBytes + (stringUtf8Bytes value).length)
+      align8 (headerBytes + containerExtent (stringUtf8Bytes value).length)
   | .box _ _ => boxScalarAllocationBytes
   | _ => 0
 
@@ -13750,7 +13750,7 @@ theorem ConcreteSupportedExport.directLetRuntimeRefines_stringLiteral
   rcases supported with
     ⟨value, valueEq, valueKind, resultCompiled⟩
   have stringFits :
-      align8 (headerBytes + (stringUtf8Bytes value).length) ≤
+      align8 (headerBytes + containerExtent (stringUtf8Bytes value).length) ≤
         remainingBytes := by
     simpa [directLetAllocationCost, valueEq] using allocationFits
   obtain ⟨heap, word, allocated, remainingBudget⟩ :=
@@ -13810,7 +13810,7 @@ theorem ConcreteSupportedExport.directLetRuntimeRefines_stringLiteral
           (replaceHeap targetStore heap).host.runtime.heap.AddressSpaceBudget
             (remainingBytes -
               align8
-                (headerBytes + (stringUtf8Bytes value).length)) := by
+                (headerBytes + containerExtent (stringUtf8Bytes value).length)) := by
         simpa [replaceHeap, clearFailure] using remainingBudget
       exact ⟨replaceHeap targetStore heap, updated, nextWitness, step,
         by simp [replaceHeap, clearFailure],
@@ -17208,7 +17208,7 @@ theorem
     ⟨value, valueEq, valueKind, resultCompiled⟩
   obtain ⟨related, ordinaryTokens, frameAligned, budget⟩ := invariant
   have stringFits :
-      align8 (headerBytes + (stringUtf8Bytes value).length) ≤
+      align8 (headerBytes + containerExtent (stringUtf8Bytes value).length) ≤
         remainingBytes := by
     simpa [directLetAllocationCost, valueEq] using allocationFits
   obtain ⟨heap, word, allocated, remainingBudget⟩ :=
@@ -17293,7 +17293,7 @@ theorem
           (replaceHeap targetStore heap).host.runtime.heap.AddressSpaceBudget
             (remainingBytes -
               align8
-                (headerBytes + (stringUtf8Bytes value).length)) := by
+                (headerBytes + containerExtent (stringUtf8Bytes value).length)) := by
         simpa [replaceHeap, clearFailure] using remainingBudget
       exact ⟨replaceHeap targetStore heap, updated, nextWitness,
         eraseReuseCapacityFact facts decl.fvarId, step,
@@ -27273,7 +27273,7 @@ theorem ConcreteSupportedExport.correctStringLiteralReturn
       parameters.length = spec.targetFunction.numParams)
     (allocationCapacity :
       initial.host.runtime.heap.AllocationCapacity
-        (align8 (headerBytes + (stringUtf8Bytes value).length)))
+        (align8 (headerBytes + containerExtent (stringUtf8Bytes value).length)))
     (localSetReady :
       ∀ {resultIndex} {word : Word32},
         findFVar? (functionBindings sourceFunction) decl.fvarId =

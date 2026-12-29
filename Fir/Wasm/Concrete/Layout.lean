@@ -84,6 +84,30 @@ def wordModulus : Nat := 4294967296
 
 def maxImmediatePayload : Nat := 2147483647
 
+/-- Bytes that a string or byte array of `n` bytes asks for. Such an object has
+at most `maxImmediatePayload` bytes, so that its size is an immediate number. A
+longer one asks for the whole address space. No heap can hold it, so the
+allocator reports that memory is exhausted. -/
+def containerExtent (n : Nat) : Nat :=
+  if n ≤ maxImmediatePayload then n else max n wordModulus
+
+theorem containerExtent_eq {n : Nat} (small : n ≤ maxImmediatePayload) : containerExtent n = n :=
+  if_pos small
+
+theorem containerExtent_small {n : Nat} (fits : containerExtent n < wordModulus) :
+    n ≤ maxImmediatePayload := by
+  unfold containerExtent at fits
+  split at fits
+  · assumption
+  · omega
+
+theorem le_containerExtent (n : Nat) : n ≤ containerExtent n := by
+  unfold containerExtent; split <;> omega
+
+/-- The source charge counts each byte twice, so it covers the extent. -/
+theorem containerExtent_le_double (n : Nat) : containerExtent n ≤ 2 * n := by
+  unfold containerExtent maxImmediatePayload wordModulus; split <;> omega
+
 /-- Mathematical model of one concrete wasm32 word. The proof prevents silent
 host-Nat wraparound in layout and refinement statements. -/
 structure Word32 where

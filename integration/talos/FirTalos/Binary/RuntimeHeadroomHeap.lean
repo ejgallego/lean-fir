@@ -67,7 +67,7 @@ theorem allocateNatural_cursor_mono {s t : MemoryState} {value : Nat} {word : Wo
 
 theorem allocateString_cursor_mono {s t : MemoryState} {value : String} {word : Word32}
     (h : allocateString s value = .ok (t, word)) : s.heapCursor ≤ t.heapCursor := by
-  unfold allocateString at h
+  rw [allocateString_eq (allocateString_small h)] at h
   simp only [bind, Except.bind] at h
   cases hcount : checkedPayloadCount s (stringUtf8Bytes value).length
       "string UTF-8 byte count" (stringUtf8Bytes value).length with

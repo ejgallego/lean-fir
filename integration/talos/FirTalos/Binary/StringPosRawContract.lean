@@ -2774,7 +2774,7 @@ theorem extract_storeView_bump {start g : Nat} {a : Store Host} {b : Store Unit}
     else copyMemBytes mHdr (UInt32.ofNat headerBytes + UInt32.ofNat frontier)
       (fun i => mHdr.bytes ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i))
       out.utf8ByteSize
-  unfold allocateString at hAllocS
+  rw [allocateString_eq (allocateString_small hAllocS)] at hAllocS
   dsimp only at hAllocS
   cases hCnt : checkedPayloadCount a.host.runtime.heap (stringUtf8Bytes out).length
       "string UTF-8 byte count" (stringUtf8Bytes out).length with
@@ -3593,7 +3593,7 @@ theorem byteArrayEmptyWithCapacity_storeView_zero_bump {start g : Nat} {a : Stor
   unfold allocateByteArray at hAllocS
   have hEmptyLen : ByteArray.empty.data.toList = [] := rfl
   have hEmptySz : ByteArray.empty.size = 0 := rfl
-  simp only [hEmptyLen, hEmptySz, List.length_nil] at hAllocS
+  simp only [hEmptyLen, hEmptySz, List.length_nil, show containerExtent 0 = 0 from rfl] at hAllocS
   cases hObj : a.host.runtime.heap.allocateObject .byteArray 0 false
       ResidentContainerLayout.byteArrayMarker (UInt32.ofNat 0) (UInt32.ofNat 0) with
   | error e => rw [hObj] at hAllocS; simp [liftMemory, Bind.bind, Except.bind] at hAllocS
@@ -3708,7 +3708,7 @@ theorem byteArrayEmptyWithCapacity_storeView_zero_bump {start g : Nat} {a : Stor
           hCurAlloc (by rw [hHdrFacts.1, hMemAlloc]) hBelow' hAbove' hIn'
         exact ⟨hAddrEq, hSv.1, hSv.2.1, hSv.2.2⟩
 
-/-- For ANY valid requested capacity `cap ≤ UInt32.size - 40` (even `cap > 0`, where Wasm
+/-- For ANY requested capacity `cap ≤ maxImmediatePayload` (even `cap > 0`, where Wasm
 allocates spare capacity `align8 (32 + cap)` beyond `leafHost`'s 32 bytes — cf.
 `bugs/FIR-BUG-wasm-none-array-capacity-uncharged.md`), the concrete object written by
 `ResidentByteArray.emptyWithCapacityFunction` into `[addr, addr + align8 (32 + cap))`
@@ -3716,7 +3716,7 @@ satisfies `CellRel tables t' am addr { object := .byteArray ByteArray.empty }`! 
 theorem byteArrayEmptyWithCapacity_cellRel_any_cap {tables : ClosureTables} {am : AddrMap}
     {t' : MemoryState} {addr : Word32} {cap : Nat}
     (hHeapAddr : addr.classify = .heap)
-    (hCapFits : cap ≤ UInt32.size - (headerBytes + target.heapAlignment))
+    (hCapFits : cap ≤ maxImmediatePayload)
     (hEndLe : addr.value + align8 (headerBytes + cap) ≤ t'.heapCursor)
     (hCurLe : t'.heapCursor ≤ t'.memory.size)
     (hHdr : Header.read t'.memory addr = .ok
@@ -3727,6 +3727,7 @@ theorem byteArrayEmptyWithCapacity_cellRel_any_cap {tables : ClosureTables} {am 
   set hdr := Header.forAllocation .byteArray bytes false
     ResidentByteArray.byteArrayMarker 0 (UInt32.ofNat cap) 0
   have hU32 : UInt32.size = 4294967296 := rfl
+  have hMax : maxImmediatePayload = 2147483647 := rfl
   have hB : headerBytes = 32 := rfl
   have hA : target.heapAlignment = 8 := rfl
   have hBytesLt : bytes < UInt32.size := by unfold bytes align8; omega
@@ -3743,7 +3744,8 @@ theorem byteArrayEmptyWithCapacity_cellRel_any_cap {tables : ClosureTables} {am 
   · simp [SpecRcRel, hdr, Header.forAllocation]
   · simp only [ObjectRel, ByteArray.size, hdr, Header.forAllocation]
     have hCapNat : (UInt32.ofNat cap).toNat = cap := UInt32.toNat_ofNat_of_lt' (by omega)
-    refine ⟨trivial, rfl, rfl, Nat.zero_le _, trivial, ?_, fun i b hi => by simp at hi⟩
+    refine ⟨trivial, rfl, rfl, Nat.zero_le _, by rw [hCapNat]; exact hCapFits, trivial, ?_,
+      fun i b hi => by simp at hi⟩
     rw [hCapNat, UInt32.toNat_ofNat_of_lt' hBytesLt]; unfold bytes align8; omega
 
 end ByteArrayEmptyWithCapacity

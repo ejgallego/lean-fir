@@ -196,7 +196,9 @@ theorem leaf_canonical (rel : HeapRel tables h s m) (inv : CanonicalFrom 0 h s m
     exact inv.payload rel (.box x) ok (by simp only [Payload.source, off]; rfl) ext val
   | byteArray b =>
     have run : Primitives.allocateByteArray s b = .ok (t, a) := ok
+    have short := containerExtent_eq (Primitives.allocateByteArray_small run)
     unfold Primitives.allocateByteArray at run
+    rw [short] at run
     cases block : s.allocateObject .byteArray b.data.toList.length false
         Fir.Wasm.Emit.ResidentContainerLayout.byteArrayMarker (UInt32.ofNat b.size) (UInt32.ofNat b.size) with
     | error => rw [block] at run; cases run

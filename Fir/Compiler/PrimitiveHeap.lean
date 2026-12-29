@@ -86,7 +86,7 @@ theorem readObject_eq (rel : HeapRel tables h s am) {l : Location} {c : HeapCell
     simp [obj.1, rel.read_box val at_ o, isLeaf, Except.toOption, boxOutput_input]
   | byteArray b =>
     simp only [ObjectRel, o] at obj
-    obtain ⟨kind, _, size, _, _, _, data⟩ := obj
+    obtain ⟨kind, _, size, _, _, _, _, data⟩ := obj
     have bytes := readStringBytes_of_byteAt s.memory a.value 0 b.data.toList data
     have len : hdr.aux1.toNat = b.data.toList.length := size
     simp only [kind, len, bytes, isLeaf, Except.toOption, Option.map_some, ite_true]
@@ -106,10 +106,12 @@ theorem readObject_eq (rel : HeapRel tables h s am) {l : Location} {c : HeapCell
 
 /-! ## Allocating -/
 
-/-- A new byte array, without spare capacity. -/
+/-- A new byte array, without spare capacity. Above the size limit it exhausts
+memory, see `containerExtent`. -/
 def allocateByteArray (s : MemoryState) (b : ByteArray) :
     Except ConcreteError (MemoryState × Word32) := do
-  let (s, a) ← liftMemory <| s.allocateObject .byteArray b.data.toList.length false
+  let (s, a) ← liftMemory <| s.allocateObject .byteArray
+    (containerExtent b.data.toList.length) false
     Fir.Wasm.Emit.ResidentContainerLayout.byteArrayMarker (UInt32.ofNat b.size) (UInt32.ofNat b.size)
   let memory ← liftMemory <| writeStringBytes s.memory a.value 0 b.data.toList
   return ({ s with memory }, a)
@@ -124,9 +126,26 @@ structure Placed (tables : ClosureTables) (s t : MemoryState) (a : Word32)
   cell : ∀ am, CellRel tables t am a { object := o }
   spent : t.heapCursor = s.heapCursor + cellBytes o
 
+/-- A byte array that was allocated is within the size limit. -/
+theorem allocateByteArray_small {b : ByteArray} (ok : allocateByteArray s b = .ok (t, a)) :
+    b.data.toList.length ≤ maxImmediatePayload := by
+  unfold allocateByteArray at ok
+  cases block : s.allocateObject .byteArray (containerExtent b.data.toList.length) false
+      Fir.Wasm.Emit.ResidentContainerLayout.byteArrayMarker (UInt32.ofNat b.size) (UInt32.ofNat b.size) with
+  | error => rw [block] at ok; cases ok
+  | ok pair =>
+    obtain ⟨_, raw, _⟩ := MemoryState.allocateObject_header _ _ _ _ _ _ _ _ _ _ block
+    have within := (MemoryState.allocate_spec _ _ _ _ raw).endWithinAddressSpace
+    rw [align8_align8] at within
+    have extent := align8_ge (headerBytes + containerExtent b.data.toList.length)
+    have : 0 < headerBytes := by decide
+    exact containerExtent_small (by omega)
+
 theorem byteArray_placed (valid : s.FrontierInvariant) {b : ByteArray}
     (ok : allocateByteArray s b = .ok (t, a)) : Placed tables s t a (.byteArray b) := by
+  have short : b.data.toList.length ≤ maxImmediatePayload := allocateByteArray_small ok
   unfold allocateByteArray at ok
+  rw [containerExtent_eq short] at ok
   cases block : s.allocateObject .byteArray b.data.toList.length false
       Fir.Wasm.Emit.ResidentContainerLayout.byteArrayMarker (UInt32.ofNat b.size) (UInt32.ofNat b.size) with
   | error => rw [block] at ok; cases ok
@@ -171,7 +190,7 @@ theorem byteArray_placed (valid : s.FrontierInvariant) {b : ByteArray}
           fresh := Nat.le_of_eq start.symm
           heap := (MemoryState.PrefixExtension.readLiveHeader_facts _ _ _ header).1
           cell := fun am => ⟨_, header, ?_, SpecRcRel.fresh _ _ rfl rfl rfl rfl rfl,
-            rfl, rfl, count, Nat.le_of_eq count.symm, rfl, ?_, ?_⟩
+            rfl, rfl, count, Nat.le_of_eq count.symm, Nat.le_trans (Nat.le_of_eq count) short, rfl, ?_, ?_⟩
           spent := ?_ }
       · intro byte before
         exact (post.byteFrame byte (.inl (by omega))).trans (grow.readByte byte before)
@@ -184,15 +203,21 @@ theorem byteArray_placed (valid : s.FrontierInvariant) {b : ByteArray}
       · intro i x at_
         simpa only [Nat.add_zero] using post.byteAt i x at_
       · change mid.heapCursor = _
-        rw [extent, start]
+        rw [extent, start, ← containerExtent_eq short]
         rfl
 
 theorem byteArray_enough (rel : HeapRel tables h s am) (b : ByteArray)
     (room : cellBytes (.byteArray b) ≤ wordModulus - s.heapCursor) :
     ∃ t a, allocateByteArray s b = .ok (t, a) := by
-  have cost : cellBytes (.byteArray b) = align8 (headerBytes + b.data.toList.length) := rfl
-  have pos := align8_ge (headerBytes + b.data.toList.length)
   have : 0 < headerBytes := by decide
+  have short : containerExtent b.data.toList.length = b.data.toList.length := by
+    refine containerExtent_eq (containerExtent_small ?_)
+    have := align8_ge (headerBytes + containerExtent b.data.toList.length)
+    change align8 (headerBytes + containerExtent b.data.toList.length) ≤ _ at room
+    omega
+  have cost : cellBytes (.byteArray b) = align8 (headerBytes + b.data.toList.length) := by
+    rw [← short]; rfl
+  have pos := align8_ge (headerBytes + b.data.toList.length)
   have budget : s.AddressSpaceBudget (cellBytes (.byteArray b)) := ⟨rel.cursorPos, by omega⟩
   obtain ⟨mid, a, block⟩ := s.allocateObject_eq_ok_of_capacity .byteArray b.data.toList.length false
     Fir.Wasm.Emit.ResidentContainerLayout.byteArrayMarker (UInt32.ofNat b.size) (UInt32.ofNat b.size) 0
@@ -202,7 +227,7 @@ theorem byteArray_enough (rel : HeapRel tables h s am) (b : ByteArray)
   obtain ⟨memory, write, _⟩ := writeStringBytes_spec mid.memory a.value 0 b.data.toList (by omega)
   refine ⟨{ mid with memory }, a, ?_⟩
   unfold allocateByteArray
-  rw [block]
+  rw [short, block]
   simp only [liftMemory, Bind.bind, Except.bind]
   rw [write]
   rfl

@@ -3216,7 +3216,7 @@ example
     (budget :
       initial.host.runtime.heap.AddressSpaceBudget remainingBytes)
     (allocationFits :
-      align8 (headerBytes + (stringUtf8Bytes value).length) ≤ remainingBytes)
+      align8 (headerBytes + containerExtent (stringUtf8Bytes value).length) ≤ remainingBytes)
     (localSetReady :
       ∀ {resultIndex} {word : Word32},
         findFVar? (functionBindings sourceFunction) decl.fvarId =
@@ -3242,7 +3242,7 @@ example
           heap.AddressSpaceBudget
               (remainingBytes -
                 align8
-                  (headerBytes + (stringUtf8Bytes value).length)) →
+                  (headerBytes + containerExtent (stringUtf8Bytes value).length)) →
           CodeWP context sourceModule sourceFunction [] target.wasmModule
             hosts.env (literal sourceRuntime (.str value)).1
             (bind sourceEnv decl.fvarId
@@ -3353,7 +3353,7 @@ example
       parameters.length = spec.targetFunction.numParams)
     (allocationCapacity :
       initial.host.runtime.heap.AllocationCapacity
-        (align8 (headerBytes + (stringUtf8Bytes value).length)))
+        (align8 (headerBytes + containerExtent (stringUtf8Bytes value).length)))
     (localSetReady :
       ∀ {resultIndex} {word : Word32},
         findFVar? (functionBindings sourceFunction) decl.fvarId =

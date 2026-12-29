@@ -2711,6 +2711,7 @@ structure StringHeaderAt (mem : Wasm.Mem) (w : Word32) (s : String) (hdr : Heade
   aux2 : hdr.aux2 = 0
   aux3 : hdr.aux3 = 0
   lenFits : s.utf8ByteSize ≤ UInt32.size - (headerBytes + target.heapAlignment)
+  short : s.utf8ByteSize ≤ maxImmediatePayload
   allocGe : align8 (headerBytes + s.utf8ByteSize) ≤ hdr.allocationBytes.toNat
   inAddrSpace : (UInt32.ofNat w.value).toNat + hdr.allocationBytes.toNat ≤ UInt32.size
   inPages : (UInt32.ofNat w.value).toNat + hdr.allocationBytes.toNat ≤ mem.pages * wasmPageBytes
@@ -4290,7 +4291,7 @@ theorem stringAt_of_heapRel {tables : ClosureTables} {start : Nat}
   obtain ⟨hdr', hReadT', hExtT, hRcT, hObjT⟩ := hHeapT.at_live hCell hLiveCell hMap
   cases hReadT.symm.trans hReadT'
   simp only [ObjectRel, hObjStr] at hObjT
-  obtain ⟨hKind, hAux0, hAux1, hAux2, hAux3, hAllocGeRaw, hBytesRel⟩ := hObjT
+  obtain ⟨hKind, hAux0, hAux1, hShort, hAux2, hAux3, hAllocGeRaw, hBytesRel⟩ := hObjT
   have hLenBytes : (stringUtf8Bytes str).length = str.utf8ByteSize := by
     rw [stringUtf8Bytes_eq_toByteArray, Array.length_toList]; exact str.size_toByteArray
   have hWToNat : (UInt32.ofNat w.value).toNat = w.value :=
@@ -4326,6 +4327,7 @@ theorem stringAt_of_heapRel {tables : ClosureTables} {start : Nat}
     aux2 := hAux2
     aux3 := hAux3
     lenFits := hLenFits
+    short := by rw [← hLenBytes]; exact hShort
     allocGe := hAllocGe
     inAddrSpace := by rw [hWToNat]; exact Nat.le_trans hEndInMem hSzLe
     inPages := by rw [hWToNat, ← hSzEq]; exact hEndInMem

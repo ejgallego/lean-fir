@@ -52,7 +52,8 @@ is never read, so it can also hold 0 for any value that is not a reference. -/
 def CaptureRel (addrMap : AddrMap) (k : AbiKind) (w : Word32) (v : Spec.Value .bits32) : Prop :=
   SpecObjectRel addrMap w v ∨ (k = .erased ∧ w = .zero ∧ v.loc? = none)
 
-/-- Header words and payload of each kind. The descriptor of a closure is one that
+/-- Header words and payload of each kind. The size of a string and the capacity
+of a byte array are immediate numbers. The descriptor of a closure is one that
 the module packs for its function. -/
 def ObjectRel (tables : ClosureTables) (state : MemoryState) (addrMap : AddrMap)
     (addr : Word32) (hdr : Header) (cell : Spec.HeapCell .bits32) : Prop :=
@@ -75,7 +76,8 @@ def ObjectRel (tables : ClosureTables) (state : MemoryState) (addrMap : AddrMap)
       ∃ p, state.memory.readUInt64 (addr.value + headerBytes) = .ok p ∧ p.toNat = s.bits
   | .string s =>
       hdr.kind = .string ∧ hdr.aux0 = stringUtf8Marker ∧
-      hdr.aux1.toNat = (stringUtf8Bytes s).length ∧ hdr.aux2 = 0 ∧ hdr.aux3 = 0 ∧
+      hdr.aux1.toNat = (stringUtf8Bytes s).length ∧
+      (stringUtf8Bytes s).length ≤ maxImmediatePayload ∧ hdr.aux2 = 0 ∧ hdr.aux3 = 0 ∧
       headerBytes + (stringUtf8Bytes s).length ≤ hdr.allocationBytes.toNat ∧
       BytesRel state (addr.value + headerBytes) (stringUtf8Bytes s)
   | .natural n =>
@@ -90,7 +92,8 @@ def ObjectRel (tables : ClosureTables) (state : MemoryState) (addrMap : AddrMap)
       readNaturalLimbs state.memory addr.value 0 hdr.aux1.toNat = .ok (integerMagnitude i)
   | .byteArray b =>
       hdr.kind = .byteArray ∧ hdr.aux0 = Emit.ResidentContainerLayout.byteArrayMarker ∧
-      hdr.aux1.toNat = b.size ∧ b.size ≤ hdr.aux2.toNat ∧ hdr.aux3 = 0 ∧
+      hdr.aux1.toNat = b.size ∧ b.size ≤ hdr.aux2.toNat ∧
+      hdr.aux2.toNat ≤ maxImmediatePayload ∧ hdr.aux3 = 0 ∧
       headerBytes + hdr.aux2.toNat ≤ hdr.allocationBytes.toNat ∧
       BytesRel state (addr.value + headerBytes) b.data.toList
   | .array xs =>

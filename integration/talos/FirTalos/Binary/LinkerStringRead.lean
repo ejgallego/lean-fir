@@ -1213,7 +1213,7 @@ theorem byteArrayUget_trusted_operation {mod : Spec.Module}
                         simpa [Word32.ofUInt32] using h
                       subst hA0 hA1
                       simp only [ObjectRel, hObj] at hObjRel
-                      obtain ⟨_, _, hSzEq, hCapLe, _, hAllocLe, hBytesRel⟩ := hObjRel
+                      obtain ⟨_, _, hSzEq, hCapLe, _, _, hAllocLe, hBytesRel⟩ := hObjRel
                       have hIdxNat : (UInt32.ofBitVec idxW).toNat = idxW.toNat := rfl
                       have hByteAt : ba.data.toList[idxW.toNat]? = some (ba.get idxW.toNat hLt) := by
                         have hLtList : idxW.toNat < ba.data.toList.length := hLt
@@ -2706,7 +2706,7 @@ theorem byteArrayGet_trusted_operation {mod : Spec.Module} {art : BinaryArtifact
                         byteArray_from_liveCall_arg hHeapT hAlive0 hVal0 hContent0
                       have hNat1 := nat_from_liveCall_arg hHeapT hAlive1 hVal1 hContent1 hR1
                       simp only [ObjectRel, hObj] at hObjRel
-                      obtain ⟨_, _, hSzEq, hCapLe, _, hAllocLe, hBytesRel⟩ := hObjRel
+                      obtain ⟨_, _, hSzEq, hCapLe, _, _, hAllocLe, hBytesRel⟩ := hObjRel
                       have hCur : t.heapCursor ≤ t.memory.size := hHeapT.frontier.cursorInBounds
                       have hSzLe : t.memory.size ≤ UInt32.size := hMemT.size_le
                       have hIdxLt32 : idxN < UInt32.size := by omega
@@ -3361,7 +3361,7 @@ theorem stringValidate_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
     MemoryState.PrefixExtension.readLiveHeader_facts s addr hdr hRead
   obtain ⟨_, hExact, hPersZero⟩ := canon.header loc cell addr hdr hCell hLive hMap hRead
   simp only [ObjectRel, hObj] at hObjRel
-  obtain ⟨hKind, hAux0, hAux1, hAux2, hAux3, hAllocGe, _⟩ := hObjRel
+  obtain ⟨hKind, hAux0, hAux1, _, hAux2, hAux3, hAllocGe, _⟩ := hObjRel
   have hHdr := fullHeaderMem_of_readLiveHeader memRel hRead
   have hBnd := hHdr.bound
   have hAddrVal : (UInt32.ofNat addr.value).toNat = addr.value :=
@@ -4673,9 +4673,9 @@ theorem stringCompare_operation {mod : Spec.Module} {art : BinaryArtifact}
                 have hSzLe := hMemT.size_le
                 have hRuns := stringCompare_runs (tail := tail) hMemT same hAdapt hValIdx hLenIdx
                   hValL hValR hLenL hLenR lObjRel.2.2.1 rObjRel.2.2.1
-                  (by have := lObjRel.2.2.2.2.2.1; omega)
-                  (by have := rObjRel.2.2.2.2.2.1; omega)
-                  lObjRel.2.2.2.2.2.2 rObjRel.2.2.2.2.2.2
+                  (by have := lObjRel.2.2.2.2.2.2.1; omega)
+                  (by have := rObjRel.2.2.2.2.2.2.1; omega)
+                  lObjRel.2.2.2.2.2.2.2 rObjRel.2.2.2.2.2.2.2
                   (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
                 have hPostRel : R a' b := by
                   rw [hA']
@@ -5052,9 +5052,9 @@ theorem stringDecEq_operation {mod : Spec.Module} {art : BinaryArtifact}
                       values = .i32 (ordCode (String.compare s₁ s₂)) :: st) :=
                   fun st => stringCompare_runs hMemT sameCmp hAdaptCmp hValIdx hLenIdx
                     hValL hValR hLenL hLenR lObjRel.2.2.1 rObjRel.2.2.1
-                    (by have := lObjRel.2.2.2.2.2.1; omega)
-                    (by have := rObjRel.2.2.2.2.2.1; omega)
-                    lObjRel.2.2.2.2.2.2 rObjRel.2.2.2.2.2.2
+                    (by have := lObjRel.2.2.2.2.2.2.1; omega)
+                    (by have := rObjRel.2.2.2.2.2.2.1; omega)
+                    lObjRel.2.2.2.2.2.2.2 rObjRel.2.2.2.2.2.2.2
                     (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncCmp)
                 have hPages := zero_lt_pages_of_readLiveHeader hMemT lReadT
                 have hRuns := stringDecision_runs (tail := tail) hPages
@@ -5276,9 +5276,9 @@ theorem stringDecidableLT_operation {mod : Spec.Module} {art : BinaryArtifact}
                       values = .i32 (ordCode (String.compare s₁ s₂)) :: st) :=
                   fun st => stringCompare_runs hMemT sameCmp hAdaptCmp hValIdx hLenIdx
                     hValL hValR hLenL hLenR lObjRel.2.2.1 rObjRel.2.2.1
-                    (by have := lObjRel.2.2.2.2.2.1; omega)
-                    (by have := rObjRel.2.2.2.2.2.1; omega)
-                    lObjRel.2.2.2.2.2.2 rObjRel.2.2.2.2.2.2
+                    (by have := lObjRel.2.2.2.2.2.2.1; omega)
+                    (by have := rObjRel.2.2.2.2.2.2.1; omega)
+                    lObjRel.2.2.2.2.2.2.2 rObjRel.2.2.2.2.2.2.2
                     (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncCmp)
                 have hPages := zero_lt_pages_of_readLiveHeader hMemT lReadT
                 have hRuns := stringDecision_runs (tail := tail) hPages
@@ -6160,7 +6160,7 @@ theorem stringLength_operation {mod : Spec.Module} {art : BinaryArtifact}
             have hCur := hHeapT.frontier.cursorInBounds
             have hSzLe := hMemT.size_le
             have hNoWrap : addr.value + headerBytes + (stringUtf8Bytes str).length ≤ UInt32.size := by
-              have := objRel.2.2.2.2.2.1; omega
+              have := objRel.2.2.2.2.2.2.1; omega
             have hLenLt : (stringUtf8Bytes str).length < UInt32.size := by
               have : headerBytes = 32 := rfl; omega
             have hAddrPlusHdr : UInt32.ofNat headerBytes + UInt32.ofNat addr.value =
@@ -6178,7 +6178,7 @@ theorem stringLength_operation {mod : Spec.Module} {art : BinaryArtifact}
               intro st
               rw [hAux1Eq, hAddrPlusHdr]
               have hC := stringCountLeading_runs (tail := st) hMemT sameCnt hAdaptCnt
-                (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncCnt) hLenLt hNoWrap objRel.2.2.2.2.2.2
+                (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncCnt) hLenLt hNoWrap objRel.2.2.2.2.2.2.2
               simpa only [utf8_countLeading_eq_length] using hC
             have hCharVal : (UInt32.ofNat str.length).toNat = str.length :=
               UInt32.toNat_ofNat_of_lt' hCharLenLt
@@ -6956,7 +6956,7 @@ theorem stringGetUTF8Byte_operation {mod : Spec.Module} {art : BinaryArtifact}
                       have hCur := hHeapT.frontier.cursorInBounds
                       have hSzLe := hMemT.size_le
                       have hNoWrap : addr.value + headerBytes + (stringUtf8Bytes str).length ≤ UInt32.size := by
-                        have := objRel.2.2.2.2.2.1; omega
+                        have := objRel.2.2.2.2.2.2.1; omega
                       have hIdxLt : pos.byteIdx < (stringUtf8Bytes str).length := by
                         have hLtBA : pos.byteIdx < str.toByteArray.size := hLtPos
                         rwa [string_toByteArray_size] at hLtBA
@@ -7002,7 +7002,7 @@ theorem stringGetUTF8Byte_operation {mod : Spec.Module} {art : BinaryArtifact}
                       have hRuns := stringGetUTF8Byte_runs (tail := tail) (erasedVal := a2)
                         hMemT hPages same hAdapt hValIdx hNatValIdx hNatLowIdx hNatHighIdx hLenIdx
                         hValRuns hNatValRuns hNatLowRuns hNatHighRuns hLenRuns
-                        hAux1 hNoWrap hIdxLt objRel.2.2.2.2.2.2
+                        hAux1 hNoWrap hIdxLt objRel.2.2.2.2.2.2.2
                         (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
                       have hByteEq : str.getUTF8Byte pos hLtPos = (stringUtf8Bytes str)[pos.byteIdx]'hIdxLt := by
                         exact string_toByteArray_getElem str hLtPos
@@ -8118,7 +8118,7 @@ theorem stringDecodeChar_operation {mod : Spec.Module} {art : BinaryArtifact}
                       have hCur := hHeapT.frontier.cursorInBounds
                       have hSzLe := hMemT.size_le
                       have hNoWrap : addr.value + headerBytes + (stringUtf8Bytes str).length ≤ UInt32.size := by
-                        have := objRel.2.2.2.2.2.1; omega
+                        have := objRel.2.2.2.2.2.2.1; omega
                       have hIdxLtBA : idx < str.toByteArray.size := by
                         by_contra hGe
                         have hGe' : ¬ idx < str.utf8ByteSize := hGe
@@ -8171,7 +8171,7 @@ theorem stringDecodeChar_operation {mod : Spec.Module} {art : BinaryArtifact}
                       have hRuns := stringDecodeChar_runs (tail := tail) (erasedVal := a2) hDecOk
                         hMemT same hAdapt hValIdx hNatValIdx hNatLowIdx hNatHighIdx hLenIdx hWidthIdx
                         hValRuns hNatValRuns hNatLowRuns hNatHighRuns hLenRuns hWidthRuns
-                        hAux1 hNoWrap objRel.2.2.2.2.2.2
+                        hAux1 hNoWrap objRel.2.2.2.2.2.2.2
                         (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
                       have hPostRel : R a' b := by
                         rw [hA']
