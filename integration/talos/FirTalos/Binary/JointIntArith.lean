@@ -57,8 +57,9 @@ open private allLent_of_all_borrow array_to_two exact_of_same_limb exact_of_same
 open private externalTypes_signature_params_list
   from FirTalos.HostedGeneralExternalCall
 open private integerCountProgram instructions_integerCount integerImmediateLimbProgram
-  integerLimbProgram integerLimbSourceFn instructions_integerLimb validateIntegerProgram
-  instructions_validateInteger from FirTalos.Binary.LinkerIntArith
+  integerLimbProgram integerLimbSourceFn instructions_integerLimb
+  from FirTalos.Binary.LinkerNumericWords
+open FirTalos.Linking.NumericWords (validateIntegerProgram instructions_validateInteger)
 open private and_eq_zero_flags_iff subLimbWordsAux_drop_step
   from FirTalos.Binary.LinkerNatAddSubAlloc
 open private writeNaturalLimbs_memRel zeroMemWords_eq_of_unusedZero writeHeader32_rel_eq

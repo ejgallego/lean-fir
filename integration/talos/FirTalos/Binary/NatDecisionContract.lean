@@ -1,5 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.LinkerNatDecision
+import FirTalos.Binary.LinkerNumericWords
 import FirTalos.Binary.ExternalImportContract
 import FirTalos.Binary.ExternalLiveGuard
 import FirTalos.Binary.ExternalNameSteps
@@ -1179,8 +1180,7 @@ theorem nonCanonicalNatural_validate_traps
   rw [ite_eq_left (by decide)]
   simp only [List.take_zero, List.drop_zero, Wasm.wp_unreachable_cons]
 
-open private validateIntegerProgram instructions_validateInteger
-  from FirTalos.Binary.LinkerNatDecision
+open FirTalos.Linking.NumericWords (validateIntegerProgram instructions_validateInteger)
 
 set_option maxHeartbeats 600000 in
 /-- **Emitted Wasm trap witness for Counterexample 2:**

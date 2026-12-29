@@ -3,6 +3,7 @@ import Fir.Compiler.PrimitiveHost
 import Fir.Compiler.PrimitiveTable
 import Fir.Wasm.Concrete.NaturalAllocationCorrectness
 import Fir.Wasm.Concrete.SpecHeapCanonical
+import FirTalos.Binary.LinkerNumericWords
 import Fir.Wasm.Emit.ResidentBigNumeric
 import Fir.Wasm.Emit.ResidentFixedWidth
 import Fir.Wasm.Emit.ResidentFloat
@@ -92,15 +93,7 @@ open private writeHeader32_rel_eq from FirTalos.Binary.LinkerLiteral
 
 /-! ## 1. Canonical `Nat` relation, mirror transport, and limb arithmetic -/
 
-/-- A canonical Wasm32 `i32` representation of a natural number `n` in memory `s`:
-either an odd immediate tagged word (`n ≤ maxTaggedPayload`) or a live canonical
-arbitrary-limb heap `Natural` (`maxTaggedPayload < n`). -/
-inductive NatWordRel (s : MemoryState) : UInt32 → Nat → Prop where
-  | immediate (n : Nat) (h : n ≤ Fir.LeanIR.Impure.maxTaggedPayload) :
-      NatWordRel s (UInt32.ofNat (Word32.encodeImmediate n h).value) n
-  | heap (addr : Word32) (n : Nat) (hdr : Header)
-      (adm : NaturalValidatorAdmission s addr n hdr) :
-      NatWordRel s (UInt32.ofNat addr.value) n
+export FirTalos.Linking.NumericWords (NatWordRel NatWordRel.immediate NatWordRel.heap NatWordRel.rec NatWordRel.casesOn)
 
 /-- Every live `.natural n` cell in `h` satisfies `NaturalValidatorAdmission` in `s`. -/
 def CanonicalNaturalHeap (h : Spec.Heap .bits32) (s : MemoryState) (am : AddrMap) : Prop :=
