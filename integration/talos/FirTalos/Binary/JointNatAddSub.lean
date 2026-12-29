@@ -103,7 +103,7 @@ private theorem natArith_external_host {mod : Spec.Module} {entry : Name} {entri
     (accepted : Accepted mod entry)
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
     (decl : TwoObjects mod n)
-    (priv : PrivateScalarImports mod)
+    (priv : PrivatePrimitives mod)
     (same : hosted.symbolic.imports = art.source.imports)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
     (srcAt : hosted.symbolic.imports[l]? = some srcImp)
@@ -123,7 +123,7 @@ private theorem natArith_external_host {mod : Spec.Module} {entry : Name} {entri
   obtain ⟨d', attr', found', ext', hNotPanic, hParamTys, _, hRetTy⟩ := decl
   cases Option.some.inj (found.symm.trans found')
   cases (by injection ext.symm.trans ext' : attr = attr')
-  have hPrivN : (mod.metaOf n).publicIO = false := priv n d found attr ext
+  have hPrivN : (mod.metaOf n).publicIO = false := priv n d found attr ext hNotPanic
   have hDName : d.name = n := by
     have hK := (Fir.Wasm.externalImport_names emitted).1
     rw [key] at hK
@@ -207,10 +207,10 @@ private theorem typedCall_natPair_facts {mod : Spec.Module} {entry : Name} {tabl
               (allocateNatural · (opFn x y)) s w := by
   obtain ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩ := hCall
   obtain ⟨_, d, found, ext, params, result, pub, mode, _, bound⟩ := wf
-  obtain ⟨d', attr', found', ext', _, hTys, hBorrow, hRet⟩ := hTwo
+  obtain ⟨d', attr', found', ext', quiet, hTys, hBorrow, hRet⟩ := hTwo
   cases Option.some.inj (found.symm.trans found')
   cases (by injection ext.symm.trans ext' : q.attr = attr')
-  have hPub : q.publicIO = false := pub.symm.trans (prog.priv _ d found _ ext)
+  have hPub : q.publicIO = false := pub.symm.trans (prog.priv _ d found _ ext quiet)
   have hLen : q.args.size = 2 := by
     have := vals.1; simpa using this.symm
   obtain ⟨v0, v1, hArgs⟩ := array_to_two hLen

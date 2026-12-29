@@ -189,14 +189,14 @@ theorem host_same_alloc {m : Spec.Module} (a : AllocNatConv)
 theorem NonAllocTyped.priv {m : Spec.Module} {entry : Name} {n : Name}
     (p : ProgramFacts m entry) (t : NonAllocTyped m n) :
     (m.metaOf n).publicIO = false :=
-  let ⟨_, _, d, attr, found, ext, _⟩ := t
-  p.priv n d found attr ext
+  let ⟨_, _, d, attr, found, ext, quiet, _⟩ := t
+  p.priv n d found attr ext quiet
 
 theorem AllocTyped.priv {m : Spec.Module} {entry : Name} {n : Name}
     (p : ProgramFacts m entry) (t : AllocTyped m n) :
     (m.metaOf n).publicIO = false :=
-  let ⟨_, _, d, attr, _, found, ext, _⟩ := t
-  p.priv n d found attr ext
+  let ⟨_, _, d, attr, _, found, ext, quiet, _⟩ := t
+  p.priv n d found attr ext quiet
 
 theorem nonAlloc_apart_fixed : ∀ (t : CallTarget), (∃ n, t = .declaration n ∧ NonAllocOwn n) →
     ¬ Fixed.entry.owns t := by
@@ -332,10 +332,10 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
     ∃ x : Spec.ScalarValue .bits32, ∀ w,
       tablePrimitives.meaning q h w = .ok (.scalar x) h w none ∧
       scalarPrimitives.meaning q h w = .ok (.scalar x) h w none := by
-  obtain ⟨k, hKName, d, attr, found, ext, _, hParams, hRet⟩ := t
+  obtain ⟨k, hKName, d, attr, found, ext, quiet, hParams, hRet⟩ := t
   obtain ⟨_, d', found', _, params, result, io, mode, env, bound⟩ := wf
   cases Option.some.inj (found.symm.trans found')
-  have pub : q.publicIO = false := io.symm.trans (prog.priv _ d found _ ext)
+  have pub : q.publicIO = false := io.symm.trans (prog.priv _ d found _ ext quiet)
   have owned : q.resultMode = .owned := by
     rw [← mode, (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found, ← hKName]
     cases k <;> rfl

@@ -42,6 +42,25 @@ theorem privateScalarImports_request_private
   rw [← publicEq]
   exact privateImports q.name d found q.attr external
 
+theorem PrivateScalarImports.name (priv : PrivateScalarImports mod) {q : Spec.Request .bits32}
+    (wf : q.wellFormed mod) : (mod.metaOf q.name).publicIO = false :=
+  let ⟨_, d, found, ext, _⟩ := wf
+  priv _ d found _ ext
+
+/-- Every external declaration except `panicCore` is private. For a binary without imports this follows from
+`PublicImported`, whatever the program declares. -/
+def PrivatePrimitives (m : Spec.Module) : Prop :=
+  ∀ f d, m.program.findDecl? f = some d → ∀ attr, d.value = .extern attr → Spec.isPanicCore f attr = false →
+    (m.metaOf f).publicIO = false
+
+theorem PrivateScalarImports.primitives (priv : PrivateScalarImports mod) : PrivatePrimitives mod :=
+  fun f d found attr ext _ => priv f d found attr ext
+
+theorem request_private_of_name {q : Spec.Request .bits32} (wf : q.wellFormed mod)
+    (io : (mod.metaOf q.name).publicIO = false) : q.publicIO = false :=
+  let ⟨_, _, _, _, _, _, same, _⟩ := wf
+  same.symm.trans io
+
 /-- Concrete target implementation for private scalar primitives. -/
 def scalarExternalTarget (m : Spec.Module) : TargetOracle :=
   withPublicHost m scalarTable (fun _ _ _ _ => .refuse "no public host")
@@ -69,14 +88,9 @@ private theorem meaning_nonleaf_of_table
   | leaf other => exact (noLeaf q wf args (.leaf other) tableEq other rfl).elim
 
 private theorem scalarExternalTarget_eq_leafHost
-    (privateImports : PrivateScalarImports mod) {q : Spec.Request .bits32}
-    (wf : q.wellFormed mod) (args : Array ConcreteValue)
+    {q : Spec.Request .bits32} (io : (mod.metaOf q.name).publicIO = false) (args : Array ConcreteValue)
     (mem : MemoryState) (w : Nat) :
     scalarExternalTarget mod q.name args mem w = leafHost mod scalarTable q.name args mem w := by
-  have isPrivate := privateScalarImports_request_private privateImports wf
-  have io : (mod.metaOf q.name).publicIO = false := by
-    obtain ⟨_, _, _, _, _, _, publicEq, _, _⟩ := wf
-    rw [publicEq, isPrivate]
   simp [scalarExternalTarget, withPublicHost, io]
 
 /-- The ordinary frontier allocation used by `leafHost` preserves both parts
@@ -116,7 +130,7 @@ theorem privateScalarLeaf_oracleRel
     calc
       src q h w = scalarPrimitives.meaning q h w := agrees q h w wf isPrivate
       _ = (leafPrimitives scalarTable).meaning q h w := scalarMeaning_eq_table q h w
-  have targetEq := scalarExternalTarget_eq_leafHost privateImports wf args mem w
+  have targetEq := scalarExternalTarget_eq_leafHost (privateImports.name wf) args mem w
   rcases leafHost_agrees (tables := tables) mod scalarTable w wf live rel.heap vals with
     ⟨reason, source, target⟩ | ⟨c, fine, source, target⟩
   · rw [srcEq, source, targetEq, target]

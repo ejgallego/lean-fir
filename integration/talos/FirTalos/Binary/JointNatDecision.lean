@@ -48,9 +48,9 @@ theorem host_same {m : Spec.Module} {n : Name} (h : IsNatDecisionDecl n) (io : (
   simp [tableHost, not_read h, scalarExternalTarget, withPublicHost, io]
 
 theorem request_private {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry) {q : Spec.Request .bits32}
-    (wf : q.wellFormed m) : (m.metaOf q.name).publicIO = false ∧ q.publicIO = false := by
+    (t : NatDecisionDeclaration m q.name) (wf : q.wellFormed m) : (m.metaOf q.name).publicIO = false ∧ q.publicIO = false := by
   obtain ⟨_, d, found, ext, _, _, io, _⟩ := wf
-  have := p.priv _ d found _ ext
+  have := p.priv _ d found _ ext (t d found _ ext).1
   exact ⟨this, io.symm.trans this⟩
 
 /-- The answer of the table at a typed request. -/
@@ -59,7 +59,7 @@ theorem answers {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry) {q :
     (live : LiveArgs h q.args) (w : Nat) :
     ∃ b : Bool, tablePrimitives.meaning q h w = .ok (.scalar (.uint8 (if b then 1 else 0))) h w ∧
       scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 (if b then 1 else 0))) h w := by
-  obtain ⟨b, reply⟩ := natDecision_reply_of_typed (w := w) t.2 p.accepted wf (request_private p wf).2 typed live
+  obtain ⟨b, reply⟩ := natDecision_reply_of_typed (w := w) t.2 p.accepted wf (request_private p t.2 wf).2 typed live
   refine ⟨b, ?_, reply⟩
   simp only [tablePrimitives, Contract.Primitives.select, not_read t.1, Bool.false_eq_true, ↓reduceIte]
   exact reply
@@ -71,8 +71,8 @@ theorem served : Served tablePrimitives tableHost Typed where
     rw [eq] at ok
     cases ok
     refine .inr ⟨lane _, s, am, ?_, Nat.le_refl _, .refl _, mem, lane_rel _, Nat.le_refl _, Nat.le_add_right _ _⟩
-    rw [host_same t.1 (request_private p wf).1]
-    exact scalar_target p.priv wf live mem.heap vals reply
+    rw [host_same t.1 (request_private p t.2 wf).1]
+    exact scalar_target (request_private p t.2 wf).1 wf live mem.heap vals reply
 
 /-! ## The arguments are canonical -/
 
@@ -182,7 +182,7 @@ theorem guarded {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry) {n :
   obtain ⟨i, lt, rfl⟩ := Array.getElem_of_mem at_
   have rel := vals.2 i lt (by rw [← vals.1]; exact lt)
   have inside := Array.getElem_mem (by rw [← vals.1]; exact lt : i < q.args.size)
-  obtain ⟨r, obj⟩ := objects dec.1 (request_private p wf).2 typed (dec.two wf) _ inside
+  obtain ⟨r, obj⟩ := objects dec.1 (request_private p dec.2 wf).2 typed (dec.two wf) _ inside
   rw [eq, obj] at rel
   exact canonical view base mem rel fun l is => live l (.root inside (by rw [obj, is]; rfl))
 
@@ -327,7 +327,7 @@ noncomputable def entry : HelperEntry tablePrimitives tableHost where
         have there := guarded site.program typed view base here
         have io : (mod.metaOf nm).publicIO = false := by
           obtain ⟨q, _, _, rfl, wf, _⟩ := here
-          exact (request_private site.program wf).1
+          exact (request_private site.program typed.2 wf).1
         simp [typedTarget, here, canonicalLiveTarget, there, host_same typed.1 io]
       · exact .inr ⟨"no related typed arguments", by simp only [typedTarget, here, ↓reduceIte]⟩
     · rintro k rfl f mem call

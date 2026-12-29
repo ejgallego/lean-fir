@@ -302,11 +302,13 @@ private def warm? (art : BinaryArtifact) (entries : Array Name) : Proof (WarmUnc
             unfold RoutedOf at hRp; rw [exports] at hRp; cases again.symm.trans hRp⟩
         | .ok Rp => finish Rp (by unfold RoutedOf; rw [exports]; exact again)
 
-private def private? (mod : Spec.Module) : Proof (PrivateScalarImports mod) := do
-  let ⟨h⟩ ← each (p := fun d => ∀ attr, d.value = .extern attr → (mod.metaOf d.name).publicIO = false)
+private def private? (mod : Spec.Module) : Proof (PrivatePrimitives mod) := do
+  let ⟨h⟩ ← each (p := fun d => ∀ attr, d.value = .extern attr → Spec.isPanicCore d.name attr = false →
+      (mod.metaOf d.name).publicIO = false)
     (fun d => match value : d.value with
       | .code _ => some ⟨fun _ e => by cases e⟩
-      | .extern _ => if io : (mod.metaOf d.name).publicIO = false then some ⟨fun _ _ => io⟩ else none)
+      | .extern a => if io : Spec.isPanicCore d.name a = false → (mod.metaOf d.name).publicIO = false then
+          some ⟨fun _ e quiet => by cases e; exact io quiet⟩ else none)
     mod.program.decls.toList
   return ⟨fun f d found attr ext => by
     have name : d.name = f := by simpa [Program.findDecl?] using Array.find?_some found

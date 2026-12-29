@@ -104,7 +104,7 @@ def JointRefines (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
-    PrivateScalarImports mod →
+    PrivatePrimitives mod →
     Spec.ExternalOracle.Admissible mod src →
     Interprets mod prims src →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
@@ -123,7 +123,7 @@ def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src source : Spec.ExternalOracle .bits32}
     {prims' : Primitives} (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
-    PrivateScalarImports mod →
+    PrivatePrimitives mod →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
@@ -151,7 +151,7 @@ def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry),
     Accepted mod entry →
-    PrivateScalarImports mod →
+    PrivatePrimitives mod →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
@@ -172,7 +172,7 @@ def JointNoFailure (E : HelperEntry prims host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src source : Spec.ExternalOracle .bits32}
     {prims' : Primitives} (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
-    PrivateScalarImports mod →
+    PrivatePrimitives mod →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
     ∀ {input : SourceInput} {init : TargetInit},
     LegalInput mod entry (binarySlots artifact.artifact) src (binaryHeapRel artifact.artifact)
@@ -207,7 +207,7 @@ theorem JointPlaced.plain {E : HelperEntry prims host} {K : ClosureEntry host} (
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (priv : PrivateScalarImports mod)
+    (accepted : Accepted mod entry) (priv : PrivatePrimitives mod)
     (covers : CoversExternals (fun m n => E.covers m (.declaration n)) mod)
     (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source)
     (unchanged : WarmUnchanged artifact.artifact entries)

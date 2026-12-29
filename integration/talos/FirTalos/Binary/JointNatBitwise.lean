@@ -111,9 +111,9 @@ theorem one_total {α β : Type} [Leaf α] [Leaf β] {S : Spec.ArgType} (first :
     (object : ∀ x : β, (build h (Leaf.give x)).2.matchesType .tobject = true) :
     ∃ v h', tablePrimitives.meaning q h w = .ok v h' w none := by
   obtain ⟨_, d, found, ext, params, result, pub, mode, env, bound⟩ := wf
-  obtain ⟨d', _, found', _, _, tys, borrow, ret⟩ := decl
+  obtain ⟨d', _, found', ext', quiet, tys, borrow, ret⟩ := decl
   cases found.symm.trans found'
-  have io : q.publicIO = false := pub.symm.trans (p.priv _ d found _ ext)
+  have io : q.publicIO = false := pub.symm.trans (p.priv _ d found _ ext' quiet)
   have owned' : q.resultMode = .owned :=
     mode.symm.trans (((Spec.checkModule_sound (accepted_start p.accepted).1).mode found).trans owned)
   have res : q.result = .tobject := Option.some.inj (result.symm.trans ret)
@@ -236,9 +236,9 @@ private theorem typedCall_natUnary_facts {mod : Spec.Module} {entry : Name}
               (allocateNatural · (opFn x)) s w := by
   obtain ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩ := hCall
   obtain ⟨_, d, found, ext, params, _, pub, mode, _, bound⟩ := wf
-  obtain ⟨d', _, found', _, _, _, hBorrow, hRet⟩ := hOne
+  obtain ⟨d', _, found', ext', quiet, _, hBorrow, hRet⟩ := hOne
   cases found.symm.trans found'
-  have hIO : q.publicIO = false := pub.symm.trans (prog.priv _ d found _ ext)
+  have hIO : q.publicIO = false := pub.symm.trans (prog.priv _ d found _ ext' quiet)
   have hSz : q.args.size = 1 := by simpa using vals.1.symm
   obtain ⟨v0, hArgs⟩ := array_to_one hSz
   simp only [Spec.Request.typed, hIO, hArgTypes, hArgs, Bool.false_or, Bool.and_eq_true] at typed
@@ -304,9 +304,9 @@ private theorem typedCall_natPair_facts {mod : Spec.Module} {entry : Name}
               (allocateNatural · (opFn x y)) s w := by
   obtain ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩ := hCall
   obtain ⟨_, d, found, ext, params, _, pub, mode, _, bound⟩ := wf
-  obtain ⟨d', _, found', _, _, _, hBorrow, hRet⟩ := hTwo
+  obtain ⟨d', _, found', ext', quiet, _, hBorrow, hRet⟩ := hTwo
   cases found.symm.trans found'
-  have hIO : q.publicIO = false := pub.symm.trans (prog.priv _ d found _ ext)
+  have hIO : q.publicIO = false := pub.symm.trans (prog.priv _ d found _ ext' quiet)
   have hSz : q.args.size = 2 := by simpa using vals.1.symm
   obtain ⟨v0, v1, hArgs⟩ := array_to_two hSz
   simp only [Spec.Request.typed, hIO, hArgTypes, hArgs, Bool.false_or, Bool.and_eq_true] at typed

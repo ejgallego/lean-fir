@@ -93,7 +93,7 @@ theorem WordDeclarations.witness {art : BinaryArtifact}
       ⟨fun _ => 0, fun _ _ _ _ _ e => by simp at e⟩⟩
   obtain ⟨mem, am, rel⟩ := binaryHostRel_represents (art := art) own (by decide) (by simp)
   obtain ⟨closed, _, ⟨args, vals⟩, same⟩ := scalar_arguments scalars am
-  have target := scalar_target priv wf (fun l hit => (closed #[] l hit).elim)
+  have target := scalar_target (priv.name wf) wf (fun l hit => (closed #[] l hit).elim)
     rel.heap vals (ok #[] 0)
   obtain ⟨a, ans⟩ := initial_answer (rt := {}) hosts wf asks tag scalars own (closed #[]) rel vals target
   exact ⟨y, ok _ _, reply_of_same hosts wf (privateScalarImports_request_private priv wf)

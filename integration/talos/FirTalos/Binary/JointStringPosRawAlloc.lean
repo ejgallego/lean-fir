@@ -180,7 +180,8 @@ private theorem answers_next_prev {m : Spec.Module} {entry : Name} (p : ProgramF
     (t : NextTyped m q.name ∨ PrevTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
     (live : LiveArgs h q.args) (w : Nat) :
     ∃ v h', tablePrimitives.meaning q h w = .ok v h' w none := by
-  have hPub : q.publicIO = false := (request_private p wf).2
+  have hPub : q.publicIO = false := (request_private p wf fun d found attr ext =>
+    t.elim (fun t => (t.2 d found attr ext).1) (fun t => (t.2 d found attr ext).1)).2
   obtain ⟨_, d, found, ext, params, result, _, mode, _, bound⟩ := wf
   have hDecl :
       (q.name = ``String.Pos.Raw.next ∨ q.name = ``String.Pos.Raw.prev) ∧
@@ -251,7 +252,7 @@ private theorem answers_extract {m : Spec.Module} {entry : Name} (p : ProgramFac
     (t : ExtractTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
     (live : LiveArgs h q.args) (w : Nat) :
     ∃ v h', tablePrimitives.meaning q h w = .ok v h' w none := by
-  have hPub : q.publicIO = false := (request_private p wf).2
+  have hPub : q.publicIO = false := (request_private p wf fun d found attr ext => (t.2 d found attr ext).1).2
   obtain ⟨_, d, found, ext, params, result, _, mode, _, bound⟩ := wf
   obtain ⟨hName, hDecl⟩ := t
   obtain ⟨_, hParamTypes, hBorrow, hResType⟩ := hDecl d found _ ext
@@ -2536,7 +2537,8 @@ private theorem posRawAlloc_step_operates
           answerIn a.host.runtime.heap a.host.runtime.world (Leaf.give (stepFn str posVal)) := by
     intro a b rel ws wp hTC
     obtain ⟨q, h, am, hQName, wf, typedQ, hLive, hMemRel, hVals⟩ := hTC
-    have hPub : q.publicIO = false := (request_private site.program wf).2
+    have hPub : q.publicIO = false := (request_private site.program wf fun d found attr ext =>
+      (hDecl d (hQName ▸ found) attr ext).1 |> (hQName ▸ ·)).2
     obtain ⟨_, d', found', ext', params', result', _, mode', _, bound'⟩ := wf
     obtain ⟨_, hParamTys', hBorrow', hResTy'⟩ := hDecl d' (hQName ▸ found') _ ext'
     obtain ⟨t, hResMem, hMir⟩ := (store.allocating.store rel).memory

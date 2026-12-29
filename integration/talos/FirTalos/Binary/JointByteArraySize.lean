@@ -72,11 +72,11 @@ theorem byteArraySize_total {m : Spec.Module} {entry : Name} (prog : ProgramFact
     {s : MemoryState} {am : AddrMap} (w : Nat) (t : ByteArraySizeTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
     (live : LiveArgs h q.args) (mem : MemRel true tables h s am) :
     ∃ v h', tablePrimitives.meaning q h w = .ok v h' w none := by
-  obtain ⟨hName, d, attr, p0, found, ext, _, ps, hB0, hRet⟩ := t
+  obtain ⟨hName, d, attr, p0, found, ext, quiet, ps, hB0, hRet⟩ := t
   obtain ⟨_, d', found', ext', params, result, io, mode, _, bound⟩ := wf
   cases Option.some.inj (found.symm.trans found')
   have hPriv : q.publicIO = false := by
-    rw [← io]; exact prog.priv q.name d found attr ext
+    rw [← io]; exact prog.priv q.name d found attr ext quiet
   have hMode : q.resultMode = .owned := by
     have hM := (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found
     rw [← mode, hM, hName]; rfl
@@ -473,7 +473,7 @@ theorem byteArraySizeOperates :
         | nil => exact ⟨x, Array.toList_inj.mp (by simpa using hL)⟩
         | cons _ _ => simp [Array.size_eq_length_toList, hL] at hSzQ
     have hPrivQ : qSpec.publicIO = false := by
-      rw [← hIoQ, ← hQName]; exact site.program.priv ``ByteArray.size decl found attr ext
+      rw [← hIoQ, ← hQName]; exact site.program.priv ``ByteArray.size decl found attr ext notPanic
     have hAdm0 : Spec.ArgType.admits hSpec v0 .bytes = true := by
       unfold Spec.Request.typed at hTypedQ
       rw [← hQName, hPrivQ, hQArr] at hTypedQ

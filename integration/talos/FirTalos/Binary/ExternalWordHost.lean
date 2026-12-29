@@ -23,12 +23,12 @@ variable {m : Spec.Module} {q : Spec.Request .bits32} {x : Spec.ScalarValue .bit
 /-- For scalar results a successful source answer rules out exhaustion. -/
 theorem scalar_target {tables : ClosureTables} {h : Spec.Heap .bits32} {w : Nat}
     {mem : MemoryState} {am : AddrMap} {args : Array ConcreteValue}
-    (priv : PrivateScalarImports m) (wf : q.wellFormed m)
+    (io : (m.metaOf q.name).publicIO = false) (wf : q.wellFormed m)
     (live : LiveArgs h q.args) (rel : HeapRel tables h mem am)
     (vals : TraceRel (SpecValueRel am) args q.args)
     (ok : scalarPrimitives.meaning q h w = .ok (.scalar x) h w) :
     scalarExternalTarget m q.name args mem w = .ok (lane x) mem w none := by
-  rw [scalarExternalTarget_eq_leafHost priv wf]
+  rw [scalarExternalTarget_eq_leafHost io]
   change (leafPrimitives scalarTable).meaning q h w = _ at ok
   rcases leafHost_agrees m scalarTable w wf live rel vals with
     ⟨_, refused, _⟩ | ⟨c, _, source, target⟩

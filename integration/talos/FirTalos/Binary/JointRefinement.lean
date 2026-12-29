@@ -30,14 +30,14 @@ variable {prims : Primitives} {host : Spec.Module → TargetOracle}
 /-- The guarded host also serves the strict source host, because a primitive of the table answers every
 related request without a report. -/
 theorem Served.strict {covers : Spec.Module → Name → Prop} (served : Served prims host covers)
-    {m : Spec.Module} {entry : Name} (all : CoversExternals covers m) (prog : ProgramFacts m entry)
+    (quiet : NoPanicCore covers) {m : Spec.Module} {entry : Name} (all : CoversExternals covers m) (prog : ProgramFacts m entry)
     {src : Spec.ExternalOracle .bits32} (admissible : Spec.ExternalOracle.Admissible m src)
     (agrees : Interprets m prims src) (tables : ClosureTables) (reason : String) :
     Followed m tables (strict reason src) (typedTarget m tables (host m)) False := by
   refine ⟨strict_admissible admissible, ?_, False.elim⟩
   intro q h s am args w wf typed live mem vals
-  have same := served.oracleRel all prog agrees q h s am args w wf typed live mem vals
-  obtain ⟨v, h', _, ok⟩ := served.source all prog agrees w wf typed live mem
+  have same := served.oracleRel quiet all prog agrees q h s am args w wf typed live mem vals
+  obtain ⟨v, h', _, ok⟩ := served.source quiet all prog agrees w wf typed live mem
   rw [ok] at same
   rw [strict_ok.mpr ⟨ok, rfl⟩]
   exact same
@@ -45,7 +45,7 @@ theorem Served.strict {covers : Spec.Module → Name → Prop} (served : Served 
 /-- Every source outcome that belongs to a hosted run of the table can be compared with the binary. -/
 theorem transferable_of_table {calls : CallGuard} {E : HelperEntry prims host} {mod : Spec.Module} {entries : Array Name} {entry : Name}
     [FirTalos.ClosureShapes.Serves mod.program (.lists calls)] {src : Spec.ExternalOracle .bits32} (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (request : entry ∈ entries) (priv : PrivateScalarImports mod)
+    (accepted : Accepted mod entry) (request : entry ∈ entries) (priv : PrivatePrimitives mod)
     (covers : CoversExternals (fun m n => E.covers m (.declaration n)) mod)
     (admissible : Spec.ExternalOracle.Admissible mod src) (agrees : Interprets mod prims src)
     {input : SourceInput} {initial : TargetInit}
@@ -59,14 +59,15 @@ theorem transferable_of_table {calls : CallGuard} {E : HelperEntry prims host} {
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   let tables := ClosureTables.ofModule h.artifact.symbolic
   have calls : PrivateCalls mod :=
-    ⟨priv, fun n decl attr found ext => E.ordinary (covers n ⟨decl, found, attr, ext⟩) found ext⟩
+    have ordinary n decl attr found ext := E.ordinary (covers n ⟨decl, found, attr, ext⟩) found ext
+    ⟨fun n decl found attr ext => priv n decl found attr ext (ordinary n decl attr found ext), ordinary⟩
   have empty := (accepted_start accepted).2
   rcases outcome_or_strict_fails calls empty "a" behavior with quiet | ⟨n, tr, w, why, failed⟩
   · exact quiet.imp_right .inl
   · obtain ⟨other, ne, failed'⟩ := strict_fails_twice empty (r := "a") (s := "b") (by decide) failed
     exact .inr (.inr ⟨hosted_exhausts h accepted request legal start
-      (E.served.strict covers prog admissible agrees tables "a")
-      (E.served.strict covers prog admissible agrees tables "b") failed failed' ne runs,
+      (E.served.strict E.quiet covers prog admissible agrees tables "a")
+      (E.served.strict E.quiet covers prog admissible agrees tables "b") failed failed' ne runs,
       outcome_world calls empty behavior⟩)
 
 /-- **The clause on refinement** follows from one run of the linker, for programs without closures. -/
@@ -82,7 +83,7 @@ theorem jointRefines_of {E : HelperEntry prims host}
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   let tables := ClosureTables.ofModule h.artifact.symbolic
   have related : OracleRel mod (MemRel true tables) src (typedTarget mod tables (host mod)) :=
-    E.served.oracleRel covers prog agrees
+    E.served.oracleRel E.quiet covers prog agrees
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src (typedTarget mod tables (host mod)) :=
     compiled_meetsContract_hosted h src _ accepted (closuresReady_of_compile h) request admissible related

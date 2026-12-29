@@ -37,7 +37,7 @@ def JointContract (prims : Primitives) (host : Spec.Module → TargetOracle)
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
-    PrivateScalarImports mod →
+    PrivatePrimitives mod →
     Spec.ExternalOracle.Admissible mod src →
     Interprets mod prims src →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →

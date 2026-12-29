@@ -631,11 +631,11 @@ theorem byteArrayGet_answers {m : Spec.Module} {entry : Name} (prog : ProgramFac
     ∃ (b : UInt8), ∀ w,
       tablePrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none ∧
       scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none := by
-  obtain ⟨hName, d, attr, p0, p1, p2, found, ext, _, ps, hB0, hB1, hT2, hRet⟩ := t
+  obtain ⟨hName, d, attr, p0, p1, p2, found, ext, quiet, ps, hB0, hB1, hT2, hRet⟩ := t
   obtain ⟨_, d', found', ext', params, result, io, mode, _, bound⟩ := wf
   cases Option.some.inj (found.symm.trans found')
   have hPriv : q.publicIO = false := by
-    rw [← io]; exact prog.priv q.name d found attr ext
+    rw [← io]; exact prog.priv q.name d found attr ext quiet
   have hMode : q.resultMode = .owned := by
     have hM := (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found
     rw [← mode, hM, hName]; rfl
@@ -787,10 +787,10 @@ theorem byteArrayGetServed : Served tablePrimitives tableHost ByteArrayGetTyped 
     refine .inr ⟨lane (.uint8 b), s, am, ?_, Nat.le_refl _, .refl _, mem, lane_rel (.uint8 b),
       Nat.le_refl _, Nat.le_add_right _ _⟩
     have hIo : (m.metaOf q.name).publicIO = false := by
-      obtain ⟨_, d, found, ext, _⟩ := wf
-      exact prog.priv q.name d found _ ext
+      obtain ⟨_, d, attr, _, _, _, found, ext, quiet, _⟩ := t
+      exact prog.priv q.name d found attr ext quiet
     have hNotArr : isArrayRead q.name = false := by rw [t.1]; rfl
-    have hEq := scalar_target prog.priv wf live mem.heap vals (eq w).2
+    have hEq := scalar_target hIo wf live mem.heap vals (eq w).2
     simp only [scalarExternalTarget, withPublicHost, hIo, Bool.false_eq_true, ↓reduceIte] at hEq
     simp only [tableHost, hNotArr, Bool.false_eq_true, ↓reduceIte]
     exact hEq
@@ -1470,7 +1470,7 @@ theorem byteArrayGetOperates :
   have hOrd := ordinaryExternalImport_of_uint8 (l := l) site.program site.compiled site.imports
     found ext notPanic hRet
   have hIo : (mod.metaOf ``ByteArray.get).publicIO = false :=
-    site.program.priv ``ByteArray.get decl found attr ext
+    site.program.priv ``ByteArray.get decl found attr ext notPanic
   have hKept : Kept art.linked.functions byteArrayGetDeps :=
     compiled_byteArrayGet_kept_deps site.compiled srcAt key
   have op : ScalarHelperOperation (seen art hosted) hosted (typedTarget mod tables (tableHost mod))
@@ -2282,7 +2282,7 @@ theorem stringDecodeCharOperates :
   have hOrd := ordinaryExternalImport_of_uint32 (l := l) site.program site.compiled site.imports
     found ext notPanic hRet
   have hIo : (mod.metaOf ``String.decodeChar).publicIO = false :=
-    site.program.priv ``String.decodeChar decl found attr ext
+    site.program.priv ``String.decodeChar decl found attr ext notPanic
   have hKept : Kept art.linked.functions stringDecodeCharDeps :=
     compiled_stringDecodeChar_kept_deps site.compiled srcAt key
   have op : ScalarHelperOperation (seen art hosted) hosted (typedTarget mod tables (tableHost mod))
@@ -2329,9 +2329,9 @@ theorem stringDecodeCharOperatesIn :
   · simp only [typedTarget, here, ↓reduceIte]
     have hSame : tableHostIn mod ``String.decodeChar args a.host.runtime.heap w =
         tableHost mod ``String.decodeChar args a.host.runtime.heap w := by
-      obtain ⟨_, decl, attr, _, _, _, found, ext, _, _, _, _, _, _⟩ := typed
+      obtain ⟨_, decl, attr, _, _, _, found, ext, notPanic, _, _, _, _, _⟩ := typed
       have hIo : (mod.metaOf ``String.decodeChar).publicIO = false :=
-        site.program.priv ``String.decodeChar decl found attr ext
+        site.program.priv ``String.decodeChar decl found attr ext notPanic
       simp only [tableHostIn, tableHost, show isArrayRead ``String.decodeChar = false from rfl,
         Bool.false_eq_true, ↓reduceIte, leafHostIn, leafHost]
       cases mod.program.findDecl? ``String.decodeChar with
@@ -2410,8 +2410,8 @@ private theorem decodeCharWitness_accepted : Accepted decodeCharWitnessMod `main
   | ok _ => simp
   | error _ => simp [h] at hChk
 
-private theorem decodeCharWitness_priv : PrivateScalarImports decodeCharWitnessMod := by
-  intro f d found attr ext
+private theorem decodeCharWitness_priv : PrivatePrimitives decodeCharWitnessMod := by
+  intro f d found attr ext _
   have hMem : d ∈ decodeCharWitnessProgram.decls := Array.mem_of_find?_eq_some found
   have hNm : d.name = f := by simpa [Program.findDecl?] using Array.find?_some found
   subst f

@@ -4625,7 +4625,7 @@ under `canonicalNatLiveTarget mod tables (scalarExternalTarget mod)`. -/
 private theorem posRawRead_no_exhausted_trap {mod : Spec.Module} {tables : ClosureTables}
     {op : ExternalOperation} {resultKind : AbiKind}
     {a a' : Store Host} {args : List Wasm.Value} {msg : String}
-    (hPriv : PrivateScalarImports mod)
+    (hPriv : ∀ q : Spec.Request .bits32, q.wellFormed mod → q.name = op.name → (mod.metaOf q.name).publicIO = false)
     (hMem : posRawReadExt op.name)
     (hOrd : op.isPanicCore = false)
     (hPin : a.host.externals = hostedServices.externals
@@ -4677,9 +4677,7 @@ private theorem posRawRead_no_exhausted_trap {mod : Spec.Module} {tables : Closu
               leafHost mod scalarTable q.name
                 (lanes.toArray.map ConcreteValue.ofLaneValue) a.host.runtime.heap a.host.runtime.world := by
             rw [hName]
-            have hP := privateScalarImports_request_private hPriv hWf
-            have hIO : (mod.metaOf q.name).publicIO = false := by
-              obtain ⟨_, _, _, _, _, _, hPub, _, _⟩ := hWf; rw [hPub, hP]
+            have hIO := hPriv q hWf hName.symm
             simp [scalarExternalTarget, withPublicHost, hIO]
           rw [hLeafEq] at hCall
           rcases leafHost_agrees mod scalarTable a.host.runtime.world hWf hLive hMemRel.1 hVals with
@@ -4910,7 +4908,7 @@ theorem scalarHelperOperation_rawGet {mod : Spec.Module} {art : BinaryArtifact}
                 exact hObs
         · simp [trap] at hInv
   · intro a a' b args tail msg rel hTrap hEnds
-    exact (posRawRead_no_exhausted_trap hPriv (.inl rfl) hOrd (store.pinned rel) hTrap
+    exact (posRawRead_no_exhausted_trap (fun _ wf _ => hPriv.name wf) (.inl rfl) hOrd (store.pinned rel) hTrap
       (store.exhausted a' hEnds)).elim
 
 /-- End-to-end all-`Nat` `ScalarHelperOperation` for `String.Pos.Raw.isValid` against
@@ -5132,7 +5130,7 @@ theorem scalarHelperOperation_rawIsValid {mod : Spec.Module} {art : BinaryArtifa
                 exact hObs
         · simp [trap] at hInv
   · intro a a' b args tail msg rel hTrap hEnds
-    exact (posRawRead_no_exhausted_trap hPriv (.inr rfl) hOrd (store.pinned rel) hTrap
+    exact (posRawRead_no_exhausted_trap (fun _ wf _ => hPriv.name wf) (.inr rfl) hOrd (store.pinned rel) hTrap
       (store.exhausted a' hEnds)).elim
 
 set_option maxHeartbeats 1200000 in

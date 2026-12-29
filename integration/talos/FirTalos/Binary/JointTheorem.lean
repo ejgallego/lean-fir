@@ -17,7 +17,7 @@ open Fir.Compiler.Primitives
 /-- **The binary meets the contract** with the primitives `callPrimitives` and the host `callHost`. For a compiled
 artifact of an `Accepted` program, which may create and apply closures, the premises are:
 
-- `PrivateScalarImports`: no external declaration is public.
+- `PrivatePrimitives`: no external declaration except `panicCore` is public.
 - `Admissible` and `Interprets`: the source host is admissible and gives private primitives the meaning of
   `callPrimitives`, which releases the owned arguments.
 - `CoversExternals`: `All.entry` covers each external declaration, with its signature.

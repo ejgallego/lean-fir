@@ -337,10 +337,10 @@ theorem usize_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m en
     (t : UsizeTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
     (live : LiveArgs h q.args) :
     ∃ n, ∀ w, tablePrimitives.meaning q h w = .ok (.scalar (.usize (BitVec.ofNat 32 n))) h w none := by
-  obtain ⟨name, d, attr, a, p, found, ext, _, ps, erased, lent, ret⟩ := t
+  obtain ⟨name, d, attr, a, p, found, ext, quiet, ps, erased, lent, ret⟩ := t
   obtain ⟨_, d', found', ext', params, result, io, mode, env, bound⟩ := wf
   cases Option.some.inj (found.symm.trans found')
-  have pub : q.publicIO = false := io.symm.trans (prog.priv _ d found _ ext)
+  have pub : q.publicIO = false := io.symm.trans (prog.priv _ d found _ ext quiet)
   have owned : q.resultMode = .owned := by
     rw [← mode, (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found, name]; rfl
   have res : q.result = .scalar .usize := Option.some.inj (result.symm.trans ret)
@@ -537,6 +537,7 @@ private theorem uget_extract_typed {m : Spec.Module} {entry : Name} (prog : Prog
     {a arr idx prf : Spec.Param}
     (hName : q.name = `Array.ugetBorrowed ∨ q.name = `Array.uget)
     (found : m.program.findDecl? q.name = some d) (ext : d.value = .extern attr)
+    (quiet : Spec.isPanicCore q.name attr = false)
     (ps : d.params = #[a, arr, idx, prf])
     (hA : ImpureType.ofExpr? a.type = some .erased)
     (hIdx : ImpureType.ofExpr? idx.type = some (.scalar .usize))
@@ -555,7 +556,7 @@ private theorem uget_extract_typed {m : Spec.Module} {entry : Name} (prog : Prog
       LiveValue h v := by
   obtain ⟨_, d', found', ext', params, result, io, mode, env, bound⟩ := wf
   cases Option.some.inj (found.symm.trans found')
-  have pub : q.publicIO = false := io.symm.trans (prog.priv _ d found _ ext)
+  have pub : q.publicIO = false := io.symm.trans (prog.priv _ d found _ ext quiet)
   have resMode : q.resultMode = (if q.name = `Array.ugetBorrowed then .borrowed else .owned) := by
     rw [← mode, (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found]
     rcases hName with hN | hN <;> (rw [hN]; rfl)
@@ -658,10 +659,10 @@ theorem ugetBorrowed_answers {m : Spec.Module} {entry : Name} (prog : ProgramFac
     (t : UgetBorrowedTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
     (live : LiveArgs h q.args) (mem : MemRel true tables h s am) :
     ∃ v, ∀ w, tablePrimitives.meaning q h w = .ok v h w none := by
-  obtain ⟨name, d, attr, a, arr, idx, prf, found, ext, _, ps, hA, hArr, hIdx, hPrf, hRet⟩ := t
+  obtain ⟨name, d, attr, a, arr, idx, prf, found, ext, quiet, ps, hA, hArr, hIdx, hPrf, hRet⟩ := t
   obtain ⟨l, c, xs, iv, v, x0, x3, hArgs, hx0, hx3, at_, alive, obj, hElemOf,
     hPs, hRes, hMode, _⟩ :=
-    uget_extract_typed prog (.inl name) found ext ps hA hIdx hPrf hRet wf typed live mem
+    uget_extract_typed prog (.inl name) found ext quiet ps hA hIdx hPrf hRet wf typed live mem
   have arrFound : arrayAt h (.object (.heap l)) = some xs := by
     obtain ⟨_, _, _, _⟩ := c; simp only at alive obj; subst alive obj; simp only [arrayAt, at_]
   refine ⟨v, fun w => ?_⟩
@@ -957,10 +958,10 @@ theorem uget_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m ent
     (live : LiveArgs h q.args) (mem : MemRel true tables h s am) :
     ∃ v h', v.matchesType .tobject = true ∧ Spec.retains h v 1 true = .ok h' ∧
       ∀ w, tablePrimitives.meaning q h w = .ok v h' w none := by
-  obtain ⟨name, d, attr, a, arr, idx, prf, found, ext, _, ps, hA, hArr, hIdx, hPrf, hRet⟩ := t
+  obtain ⟨name, d, attr, a, arr, idx, prf, found, ext, quiet, ps, hA, hArr, hIdx, hPrf, hRet⟩ := t
   obtain ⟨l, c, xs, iv, v, x0, x3, hArgs, hx0, hx3, at_, alive, obj, hElemOf,
     hPs, hRes, hMode, hLiveV⟩ :=
-    uget_extract_typed prog (.inr name) found ext ps hA hIdx hPrf hRet wf typed live mem
+    uget_extract_typed prog (.inr name) found ext quiet ps hA hIdx hPrf hRet wf typed live mem
   have arrFound : arrayAt h (.object (.heap l)) = some xs := by
     obtain ⟨_, _, _, _⟩ := c; simp only at alive obj; subst alive obj; simp only [arrayAt, at_]
   have hWord : v.matchesType .tobject = true := (elementOf_some hElemOf).2

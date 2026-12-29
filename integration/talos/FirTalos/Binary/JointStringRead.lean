@@ -270,11 +270,11 @@ theorem stringCmp_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts 
     ∃ (b : UInt8), ∀ w,
       tablePrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none ∧
       scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none := by
-  obtain ⟨hDecl, d, attr, p0, p1, found, ext, _, ps, hB0, hB1, hRet⟩ := t
+  obtain ⟨hDecl, d, attr, p0, p1, found, ext, quiet, ps, hB0, hB1, hRet⟩ := t
   obtain ⟨_, d', found', ext', params, result, io, mode, _, _⟩ := wf
   cases Option.some.inj (found.symm.trans found')
   have hPriv : q.publicIO = false := by
-    rw [← io]; exact prog.priv q.name d found attr ext
+    rw [← io]; exact prog.priv q.name d found attr ext quiet
   have hMode : q.resultMode = .owned := by
     have hM := (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found
     rw [← mode, hM]
@@ -308,10 +308,10 @@ theorem stringCmp_served : Served tablePrimitives tableHost StringCmpTyped where
     refine .inr ⟨lane (.uint8 b), s, am, ?_, Nat.le_refl _, .refl _, mem, lane_rel (.uint8 b),
       Nat.le_refl _, Nat.le_add_right _ _⟩
     have hIo : (m.metaOf q.name).publicIO = false := by
-      obtain ⟨_, d, attr, _, _, found, ext, _⟩ := t
-      exact prog.priv q.name d found attr ext
+      obtain ⟨_, d, attr, _, _, found, ext, quiet, _⟩ := t
+      exact prog.priv q.name d found attr ext quiet
     rw [host_eq_scalar (stringCmp_not_arrayRead t.1) hIo]
-    exact scalar_target prog.priv wf live mem.heap vals (eq w).2
+    exact scalar_target hIo wf live mem.heap vals (eq w).2
 
 /-- The `Rooted` helper property for `stringCmpHelper n` directly from `Has out.functions (stringReadHelpers n)`. -/
 private theorem stringCmpHelper_rooted_of_has {out : FwModule} {n : Name}
@@ -1677,7 +1677,7 @@ noncomputable def stringCmpEntry : HelperEntry tablePrimitives tableHost where
       · have hKept : Kept (seen art hosted).linked.functions stringDecisionDeps := fun u hu there =>
           hDeps u (by simp [stringCmpAll, hu]) there
         exact @stringDecidableLT_operation mod (seen art hosted) hosted l hKept hOrd
-    have hIo : (mod.metaOf nm).publicIO = false := site.program.priv nm decl found attr ext
+    have hIo : (mod.metaOf nm).publicIO = false := site.program.priv nm decl found attr ext notPanic
     have op : ScalarHelperOperation (seen art hosted) hosted
         (typedTarget mod tables (tableHost mod)) nm l (stringCmpHelper nm) :=
       retarget (scalarTarget_agrees_canonicalLive (stringCmp_not_arrayRead hDecl) hIo) hRaw
@@ -1779,7 +1779,7 @@ theorem byteArrayUgetOperates :
   obtain ⟨_, decl, attr, _, _, _, found, ext, notPanic, _, _, _, _, hRet⟩ := typed
   have hOrd := ordinaryExternalImport_of_uint8 (l := l) site.program site.compiled site.imports
     found ext notPanic hRet
-  have hIo : (mod.metaOf nm).publicIO = false := site.program.priv nm decl found attr ext
+  have hIo : (mod.metaOf nm).publicIO = false := site.program.priv nm decl found attr ext notPanic
   subst hNm
   have op : ScalarHelperOperation (seen art hosted) hosted (typedTarget mod tables (tableHost mod))
       ``ByteArray.uget l byteArrayUgetTrusted :=
@@ -1861,11 +1861,11 @@ theorem byteArrayUget_answers {m : Spec.Module} {entry : Name} (prog : ProgramFa
     ∃ (b : UInt8), ∀ w,
       tablePrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none ∧
       scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none := by
-  obtain ⟨hName, d, attr, p0, p1, p2, found, ext, _, ps, hB0, hT1, hT2, hRet⟩ := t
+  obtain ⟨hName, d, attr, p0, p1, p2, found, ext, quiet, ps, hB0, hT1, hT2, hRet⟩ := t
   obtain ⟨_, d', found', ext', params, result, io, mode, env, bound⟩ := wf
   cases Option.some.inj (found.symm.trans found')
   have hPriv : q.publicIO = false := by
-    rw [← io]; exact prog.priv q.name d found attr ext
+    rw [← io]; exact prog.priv q.name d found attr ext quiet
   have hMode : q.resultMode = .owned := by
     have hM := (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found
     rw [← mode, hM, hName]; rfl
@@ -1984,10 +1984,10 @@ theorem byteArrayUgetServed : Served tablePrimitives tableHost ByteArrayUgetType
     refine .inr ⟨lane (.uint8 b), s, am, ?_, Nat.le_refl _, .refl _, mem, lane_rel (.uint8 b),
       Nat.le_refl _, Nat.le_add_right _ _⟩
     have hIo : (m.metaOf q.name).publicIO = false := by
-      obtain ⟨_, d, attr, _, _, _, found, ext, _⟩ := t
-      exact prog.priv q.name d found attr ext
+      obtain ⟨_, d, attr, _, _, _, found, ext, quiet, _⟩ := t
+      exact prog.priv q.name d found attr ext quiet
     rw [host_eq_scalar (by rw [t.1]; rfl) hIo]
-    exact scalar_target prog.priv wf live mem.heap vals (eq w).2
+    exact scalar_target hIo wf live mem.heap vals (eq w).2
 
 /-- **Complete `HelperEntry` for `ByteArray.uget`** with zero argument conditions in `covers`. -/
 noncomputable def byteArrayUgetEntry : HelperEntry tablePrimitives tableHost :=

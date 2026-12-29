@@ -421,7 +421,12 @@ theorem asked {mod : Spec.Module} {entry : Name} {r : Row} {q : Spec.Request .bi
   obtain ⟨_, d, found, ext, params, result, pub, mode, env, bound⟩ := wf
   have found' : mod.program.findDecl? r.name = some d := name ▸ found
   have shape := decl.shape found'
-  refine ⟨⟨pub.symm.trans (p.priv _ d found _ ext), ?_, ?_, by rw [params]; exact shape.2.1⟩, ?_⟩
+  have quiet : Spec.isPanicCore r.name q.attr = false := by
+    obtain ⟨_, _, known, body, quiet, _⟩ := decl
+    cases Option.some.inj (found'.symm.trans known)
+    cases ext.symm.trans body
+    exact quiet
+  refine ⟨⟨pub.symm.trans (p.priv _ d found _ ext (name ▸ quiet)), ?_, ?_, by rw [params]; exact shape.2.1⟩, ?_⟩
   · exact mode.symm.trans (((Spec.checkModule_sound (accepted_start p.accepted).1).mode found).trans (by rw [name]))
   · exact Option.some.inj (result.symm.trans shape.2.2)
   · have := congrArg List.length shape.2.1

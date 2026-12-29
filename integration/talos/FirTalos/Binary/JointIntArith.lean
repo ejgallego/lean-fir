@@ -142,9 +142,9 @@ theorem one_total {α γ : Type} [Leaf α] [Leaf γ] {S : Spec.ArgType} (first :
     (object : ∀ x : γ, (build h (Leaf.give x)).2.matchesType .tobject = true) :
     ∃ v h', tablePrimitives.meaning q h w = .ok v h' w none := by
   obtain ⟨_, d, found, ext, params, result, pub, mode, env, bound⟩ := wf
-  obtain ⟨d', _, found', _, _, tys, borrow, ret⟩ := decl
+  obtain ⟨d', _, found', ext', quiet, tys, borrow, ret⟩ := decl
   cases found.symm.trans found'
-  have io : q.publicIO = false := pub.symm.trans (p.priv _ d found _ ext)
+  have io : q.publicIO = false := pub.symm.trans (p.priv _ d found _ ext' quiet)
   have owned : q.resultMode = .owned :=
     mode.symm.trans (((Spec.checkModule_sound (accepted_start p.accepted).1).mode found).trans owned)
   have res : q.result = .tobject := Option.some.inj (result.symm.trans ret)
@@ -7925,10 +7925,10 @@ private theorem decode_tableHostIn_unary {α γ : Type} [Leaf α] [Leaf γ] {S :
       tableHostIn mod op.declName #[.word32 w] s world = answerIn s world (Leaf.give (f x)) := by
   obtain ⟨q, h, am, hName, wf, typed, live, memRel, vals⟩ := hTypedCall
   obtain ⟨_, d, found, ext, params, result, pub, mode, env, bound⟩ := wf
-  obtain ⟨d', _, found', _, _, tys, borrow, ret⟩ := hDecl
+  obtain ⟨d', _, found', ext', quiet, tys, borrow, ret⟩ := hDecl
   rw [hName] at found'
   cases found.symm.trans found'
-  have io : q.publicIO = false := pub.symm.trans (p.priv _ d found _ ext)
+  have io : q.publicIO = false := pub.symm.trans (p.priv _ d found _ ext' (hName ▸ quiet))
   have owned : q.resultMode = .owned :=
     mode.symm.trans (((Spec.checkModule_sound (accepted_start p.accepted).1).mode found).trans (hName ▸ hOwned))
   have res : q.result = .tobject := Option.some.inj (result.symm.trans ret)
@@ -7987,10 +7987,10 @@ private theorem decode_tableHostIn_binary {α β γ : Type} [Leaf α] [Leaf β] 
         answerIn s world (Leaf.give (f x y)) := by
   obtain ⟨q, h, am, hName, wf, typed, live, memRel, vals⟩ := hTypedCall
   obtain ⟨_, d, found, ext, params, result, pub, mode, env, bound⟩ := wf
-  obtain ⟨d', _, found', _, _, tys, borrow, ret⟩ := hDecl
+  obtain ⟨d', _, found', ext', quiet, tys, borrow, ret⟩ := hDecl
   rw [hName] at found'
   cases found.symm.trans found'
-  have io : q.publicIO = false := pub.symm.trans (p.priv _ d found _ ext)
+  have io : q.publicIO = false := pub.symm.trans (p.priv _ d found _ ext' (hName ▸ quiet))
   have owned : q.resultMode = .owned :=
     mode.symm.trans (((Spec.checkModule_sound (accepted_start p.accepted).1).mode found).trans (hName ▸ hOwned))
   have res : q.result = .tobject := Option.some.inj (result.symm.trans ret)

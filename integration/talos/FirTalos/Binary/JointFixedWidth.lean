@@ -47,8 +47,8 @@ theorem host_same {m : Spec.Module} {n : Name} (h : PureFixedWidthExt n) (io : (
 
 theorem Typed.priv {m : Spec.Module} {entry : Name} {n : Name} (p : ProgramFacts m entry) (t : Typed m n) :
     (m.metaOf n).publicIO = false :=
-  let ⟨d, attr, found, ext, _⟩ := t
-  p.priv n d found attr ext
+  let ⟨d, attr, found, ext, _, quiet, _⟩ := t
+  p.priv n d found attr ext quiet
 
 /-- The answer of the table at a typed request of the family. -/
 theorem answers {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry) {q : Spec.Request .bits32}
@@ -77,7 +77,7 @@ theorem served : Served tablePrimitives tableHost Typed where
     have pure : PureFixedWidthExt q.name := let ⟨_, _, _, _, supp, _⟩ := t; supp.1
     refine .inr ⟨lane x, s, am, ?_, Nat.le_refl _, .refl _, mem, lane_rel x, Nat.le_refl _, Nat.le_add_right _ _⟩
     rw [host_same pure (t.priv p)]
-    exact scalar_target p.priv wf live mem.heap vals (eq h w).2
+    exact scalar_target (t.priv p) wf live mem.heap vals (eq h w).2
 
 /-- Only the limit of one declaration matters at its calls. -/
 theorem bounded {m : Spec.Module} {q : Spec.Request .bits32} {am : AddrMap} {args : Array ConcreteValue}

@@ -60,10 +60,10 @@ theorem answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m entry) {
     (t : Typed m q.name) (wf : q.wellFormed m) (typed : q.typed h = true) (live : LiveArgs h q.args)
     (mem : MemRel true tables h s am) :
     ∃ n p, ∀ w, tablePrimitives.meaning q h w = .ok (.object (.tagged n p)) h w none := by
-  obtain ⟨name, d, attr, a, p, found, ext, _, ps, erased, lent, ret⟩ := t
+  obtain ⟨name, d, attr, a, p, found, ext, quiet, ps, erased, lent, ret⟩ := t
   obtain ⟨_, d', found', ext', params, result, io, mode, env, bound⟩ := wf
   cases Option.some.inj (found.symm.trans found')
-  have pub : q.publicIO = false := io.symm.trans (prog.priv _ d found _ ext)
+  have pub : q.publicIO = false := io.symm.trans (prog.priv _ d found _ ext quiet)
   have owned : q.resultMode = .owned := by
     rw [← mode, (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found, name]; rfl
   have res : q.result = .tagged := Option.some.inj (result.symm.trans ret)

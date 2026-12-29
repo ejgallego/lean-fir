@@ -5144,7 +5144,7 @@ private theorem natDecision_external_host {mod : Spec.Module} {entry : Name}
     (accepted : Accepted mod entry)
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
     (typed : NatDecisionDeclaration mod n)
-    (priv : PrivateScalarImports mod)
+    (priv : PrivatePrimitives mod)
     (same : hosted.symbolic.imports = art.source.imports)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
     (srcAt : hosted.symbolic.imports[l]? = some srcImp)
@@ -5162,7 +5162,7 @@ private theorem natDecision_external_host {mod : Spec.Module} {entry : Name}
     rw [← same]; exact Array.mem_of_getElem? srcAt
   obtain ⟨d, attr, found, ext, emitted⟩ := sourceExternal_of_key accepted compiled memSrc key
   obtain ⟨hNotPanic, _, hParamTys, _, hRetTy⟩ := typed d found attr ext
-  have hPrivN : (mod.metaOf n).publicIO = false := priv n d found attr ext
+  have hPrivN : (mod.metaOf n).publicIO = false := priv n d found attr ext hNotPanic
   have hDName : d.name = n := by
     have hK := (Fir.Wasm.externalImport_names emitted).1
     rw [key] at hK
@@ -5236,7 +5236,7 @@ theorem natDecision_operation_of_code {mod : Spec.Module} {entry : Name}
     (accepted : Accepted mod entry)
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
     (typed : NatDecisionDeclaration mod n)
-    (priv : PrivateScalarImports mod)
+    (priv : PrivatePrimitives mod)
     (d : Decoded art.linked art.bytes rows decoded)
     (same : hosted.symbolic.imports = art.source.imports)
     (base : before.imports = (BinaryNames.prepare art.source).imports)
@@ -5381,7 +5381,7 @@ theorem natDecision_operationAt {mod : Spec.Module} {entry : Name}
     obtain ⟨decl, attr, found, extVal, _⟩ :=
       sourceExternal_of_key accepted compiled (Array.mem_of_getElem? srcAtArt) key
     exact (typed.absent compiled n ⟨decl, found, attr, extVal⟩ _ mem eq).elim
-  · refine natDecision_operation_of_code accepted compiled (typed n) priv d same base resolved hTarget ?_
+  · refine natDecision_operation_of_code accepted compiled (typed n) priv.primitives d same base resolved hTarget ?_
       store low hit srcAt imported key hDec
     rintro kind rfl f mem calls
     refine cleanDec f mem kind ?_ calls
@@ -6180,7 +6180,7 @@ private theorem natDecision_witness_answer
   have hSrcSmall' : scalarPrimitives.meaning qSmall hSmall 0 = .ok (.scalar (.uint8 b)) hSmall 0 none :=
     hSrcSmall
   -- Apply `scalar_target` on `hSmall`
-  have hTarget := ExternalWords.scalar_target priv hQSmallWF hSmallLive
+  have hTarget := ExternalWords.scalar_target (priv.name hQSmallWF) hQSmallWF hSmallLive
     hBinRel.heap hValsRel hSrcSmall'
   -- Read `other qSmall hSmall 0` from `hosts.related`
   have hResp := hosts.related qSmall hSmall mem am #[cv0, cv1] 0 hQSmallWF hQSmallTyped

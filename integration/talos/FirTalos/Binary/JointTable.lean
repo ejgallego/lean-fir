@@ -84,7 +84,7 @@ noncomputable def typedTarget (m : Spec.Module) (tables : ClosureTables) (host :
 /-- What every entry may use of the program. -/
 structure ProgramFacts (m : Spec.Module) (entry : Name) : Prop where
   accepted : Accepted m entry
-  priv : PrivateScalarImports m
+  priv : PrivatePrimitives m
 
 /-- What the host answers for the primitives that `covers` selects. The heap
 relation includes the released blocks, so the host has to allocate exactly as
@@ -115,6 +115,10 @@ structure Served (prims : Primitives) (host : Spec.Module → TargetOracle)
 def CoversExternals (covers : Spec.Module → Name → Prop) (m : Spec.Module) : Prop :=
   ∀ n, ExternalDecl m n → covers m n
 
+/-- The family has no `panicCore`. `HelperEntry.quiet` proves it for an entry. -/
+def NoPanicCore (covers : Spec.Module → Name → Prop) : Prop :=
+  ∀ {m n d attr}, covers m n → m.program.findDecl? n = some d → d.value = .extern attr → Spec.isPanicCore n attr = false
+
 theorem external_of_wellFormed {m : Spec.Module} {q : Spec.Request .bits32}
     (wf : q.wellFormed m) : ExternalDecl m q.name :=
   let ⟨_, d, found, ext, _⟩ := wf
@@ -125,7 +129,7 @@ variable {prims : Primitives} {host : Spec.Module → TargetOracle}
   {covers : Spec.Module → Name → Prop} {m : Spec.Module} {src : Spec.ExternalOracle .bits32}
   {tables : ClosureTables} {entry : Name}
 
-theorem Served.source (served : Served prims host covers) (all : CoversExternals covers m)
+theorem Served.source (served : Served prims host covers) (quiet : NoPanicCore covers) (all : CoversExternals covers m)
     (prog : ProgramFacts m entry) (agrees : Interprets m prims src)
     {q : Spec.Request .bits32} {h : Spec.Heap .bits32} (w : Nat) (wf : q.wellFormed m)
     (typed : q.typed h = true) (live : LiveArgs h q.args)
@@ -133,20 +137,20 @@ theorem Served.source (served : Served prims host covers) (all : CoversExternals
     ∃ v h', prims.meaning q h w = .ok v h' w none ∧ src q h w = .ok v h' w none := by
   obtain ⟨v, h', ok⟩ := served.total w prog (all _ (external_of_wellFormed wf)) wf typed live mem
   have io : q.publicIO = false := by
-    obtain ⟨_, d, found, ext, _, _, same, _⟩ := wf
-    rw [← same]; exact prog.priv _ d found _ ext
+    obtain ⟨_, d, found, ext, _, _, same, _⟩ := id wf
+    rw [← same]; exact prog.priv _ d found _ ext (quiet (all _ (external_of_wellFormed wf)) found ext)
   exact ⟨v, h', ok, (agrees q h w wf io).trans ok⟩
 
 /-- The premise of the hosted contract follows for the whole program. -/
-theorem Served.oracleRel (served : Served prims host covers) (all : CoversExternals covers m)
+theorem Served.oracleRel (served : Served prims host covers) (quiet : NoPanicCore covers) (all : CoversExternals covers m)
     (prog : ProgramFacts m entry) (agrees : Interprets m prims src) :
     OracleRel m (MemRel true tables) src (typedTarget m tables (host m)) := by
   intro q h s am args w wf typed live mem vals
-  obtain ⟨v, h', ok, same⟩ := served.source all prog agrees w wf typed live mem
+  obtain ⟨v, h', ok, same⟩ := served.source quiet all prog agrees w wf typed live mem
   have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩
   have io : q.publicIO = false := by
-    obtain ⟨_, d, found, ext, _, _, same, _⟩ := wf
-    rw [← same]; exact prog.priv _ d found _ ext
+    obtain ⟨_, d, found, ext, _, _, same, _⟩ := id wf
+    rw [← same]; exact prog.priv _ d found _ ext (quiet (all _ (external_of_wellFormed wf)) found ext)
   rw [same]
   simp only [typedTarget, here, ↓reduceIte]
   rcases served.related prog (all _ (external_of_wellFormed wf)) wf typed live mem vals ok with
@@ -154,11 +158,11 @@ theorem Served.oracleRel (served : Served prims host covers) (all : CoversExtern
   · exact .inl ⟨e, out⟩
   · exact .inr ⟨x, t, am', none, out, size, ext, next, val, by simp [io]⟩
 
-theorem Served.frugal (served : Served prims host covers) (all : CoversExternals covers m)
+theorem Served.frugal (served : Served prims host covers) (quiet : NoPanicCore covers) (all : CoversExternals covers m)
     (prog : ProgramFacts m entry) (agrees : Interprets m prims src) :
     Frugal m (MemRel true tables) src (typedTarget m tables (host m)) := by
   intro q h s am args w wf typed live mem vals
-  obtain ⟨v, h', ok, same⟩ := served.source all prog agrees w wf typed live mem
+  obtain ⟨v, h', ok, same⟩ := served.source quiet all prog agrees w wf typed live mem
   have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩
   simp only [typedTarget, here, ↓reduceIte, same]
   rcases served.related prog (all _ (external_of_wellFormed wf)) wf typed live mem vals ok with
@@ -172,7 +176,7 @@ theorem Served.frugal (served : Served prims host covers) (all : CoversExternals
 
 /-- **A certificate of headroom exists** for every program that the table covers. The laws hold for the
 host itself, because `typedTarget` differs from it only on calls that the laws do not ask about. -/
-theorem Served.certificate (served : Served prims host covers) (all : CoversExternals covers m)
+theorem Served.certificate (served : Served prims host covers) (quiet : NoPanicCore covers) (all : CoversExternals covers m)
     (prog : ProgramFacts m entry) (admissible : Spec.ExternalOracle.Admissible m src)
     (agrees : Interprets m prims src) :
     Hosts m prims (MemRel true tables) src (host m) ∧ Frugal m (MemRel true tables) src (host m) := by
@@ -183,10 +187,10 @@ theorem Served.certificate (served : Served prims host covers) (all : CoversExte
     simp only [typedTarget, here, ↓reduceIte]
   refine ⟨⟨admissible, agrees, ?_⟩, ?_⟩
   · intro q h s am args w wf typed live mem vals
-    have := served.oracleRel all prog agrees q h s am args w wf typed live mem vals
+    have := served.oracleRel quiet all prog agrees q h s am args w wf typed live mem vals
     rwa [same w wf typed live mem vals] at this
   · intro q h s am args w wf typed live mem vals
-    have := served.frugal all prog agrees q h s am args w wf typed live mem vals
+    have := served.frugal quiet all prog agrees q h s am args w wf typed live mem vals
     rwa [same w wf typed live mem vals] at this
 
 /-- The third premise of the headroom theorem. -/
@@ -417,6 +421,9 @@ structure HelperEntry (prims : Primitives) (host : Spec.Module → TargetOracle)
   /-- The helper against the host, for every store relation `R` with the
   capabilities of `HelperStore`. `retarget` takes a proof for another target. -/
   operates : Operates host covers make scratch
+
+theorem HelperEntry.quiet {prims : Primitives} {host : Spec.Module → TargetOracle} (E : HelperEntry prims host) :
+    NoPanicCore fun m n => E.covers m (.declaration n) := E.ordinary
 
 /-! ## 8. Two entries make one
 

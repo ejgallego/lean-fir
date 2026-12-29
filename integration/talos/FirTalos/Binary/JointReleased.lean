@@ -393,9 +393,9 @@ theorem two_total {α β γ : Type} [Leaf α] [Leaf β] [Leaf γ] {S T : Spec.Ar
     (object : ∀ x : γ, (build h (Leaf.give x)).2.matchesType .tobject = true) :
     ∃ v h', tablePrimitives.meaning q h w = .ok v h' w none := by
   obtain ⟨_, d, found, ext, params, result, pub, mode, env, bound⟩ := wf
-  obtain ⟨d', _, found', _, _, tys, borrow, ret⟩ := decl
+  obtain ⟨d', _, found', ext', quiet, tys, borrow, ret⟩ := decl
   cases found.symm.trans found'
-  have io : q.publicIO = false := pub.symm.trans (p.priv _ d found _ ext)
+  have io : q.publicIO = false := pub.symm.trans (p.priv _ d found _ ext' quiet)
   have owned : q.resultMode = .owned :=
     mode.symm.trans (((Spec.checkModule_sound (accepted_start p.accepted).1).mode found).trans owned)
   have res : q.result = .tobject := Option.some.inj (result.symm.trans ret)

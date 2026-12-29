@@ -116,10 +116,12 @@ theorem host_same {m : Spec.Module} {n : Name} (h : IsPosRawReadDecl n)
   simp [tableHost, h.not_read, scalarExternalTarget, withPublicHost, io]
 
 theorem request_private {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry)
-    {q : Spec.Request .bits32} (wf : q.wellFormed m) :
+    {q : Spec.Request .bits32} (wf : q.wellFormed m)
+    (quiet : ∀ d, m.program.findDecl? q.name = some d → ∀ attr, d.value = .extern attr →
+      Spec.isPanicCore q.name attr = false) :
     (m.metaOf q.name).publicIO = false ∧ q.publicIO = false := by
   obtain ⟨_, d, found, ext, _, _, io, _⟩ := wf
-  have := p.priv _ d found _ ext
+  have := p.priv _ d found _ ext (quiet d found _ ext)
   exact ⟨this, io.symm.trans this⟩
 
 private theorem array_to_two {α : Type} {a : Array α} (h : a.size = 2) :
@@ -196,7 +198,7 @@ theorem answers {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry)
     ∃ x : Spec.ScalarValue .bits32,
       tablePrimitives.meaning q h w = .ok (.scalar x) h w none ∧
       scalarPrimitives.meaning q h w = .ok (.scalar x) h w none := by
-  have hPub : q.publicIO = false := (request_private p wf).2
+  have hPub : q.publicIO = false := (request_private p wf fun d found attr ext => (t.2 d found attr ext).1).2
   obtain ⟨_, d, found, ext, params, result, _, mode, _, bound⟩ := wf
   obtain ⟨hNotPanic, hParamTypes, hBorrow, hResType⟩ := t.2 d found _ ext
   have hSz : q.args.size = 2 := by
@@ -280,8 +282,8 @@ theorem served : Served tablePrimitives tableHost ReadTyped where
     cases ok
     refine .inr ⟨lane x, s, am, ?_, Nat.le_refl _, .refl _, mem, lane_rel x,
       Nat.le_refl _, Nat.le_add_right _ _⟩
-    rw [host_same t.1 (request_private p wf).1]
-    exact scalar_target p.priv wf live mem.heap vals reply
+    rw [host_same t.1 (request_private p wf fun d found attr ext => (t.2 d found attr ext).1).1]
+    exact scalar_target (request_private p wf fun d found attr ext => (t.2 d found attr ext).1).1 wf live mem.heap vals reply
 
 /-- **Unconditional `CanonicalNaturalHeap` from `MemRel true` and `Mirrors`.**
 Every live heap-backed `.natural n` cell in `h` satisfies `NaturalValidatorAdmission`
@@ -3021,7 +3023,7 @@ private theorem ReadTyped.importSig {mod : Spec.Module} {entry : Name} {entries 
 
 /-- Minimal-group `ScalarHelperOperation` for `String.Pos.Raw.get` (uses only `rawGetGroup`). -/
 private theorem rawGet_scalarOp {mod : Spec.Module} {art : BinaryArtifact} {hosted : HostedArtifact}
-    {l : Nat} (hPriv : PrivateScalarImports mod)
+    {l : Nat} (hPriv : (mod.metaOf ``String.Pos.Raw.get).publicIO = false)
     (hKept : Kept art.linked.functions rawGetGroup)
     (hHead : ∃ h ∈ art.linked.functions, h.name = ResidentString.rawGetFunction.name)
     (hSigImp : ∀ srcImp, hosted.symbolic.imports[l]? = some srcImp →
@@ -3129,9 +3131,7 @@ private theorem rawGet_scalarOp {mod : Spec.Module} {art : BinaryArtifact} {host
                   a.host.runtime.heap a.host.runtime.world := by
               have hQN : ``String.Pos.Raw.get = q.name := hNameEq
               rw [hQN]
-              have hP := privateScalarImports_request_private hPriv hWf
-              have hIO : (mod.metaOf q.name).publicIO = false := by
-                obtain ⟨_, _, _, _, _, _, hPub, _, _⟩ := hWf; rw [hPub, hP]
+              have hIO : (mod.metaOf q.name).publicIO = false := hQN ▸ hPriv
               simp [scalarExternalTarget, withPublicHost, hIO]
             rw [hTargetEq] at hCallBase
             rcases leafHost_agrees mod scalarTable a.host.runtime.world hWf hLive hMemRel.heap hVals with
@@ -3209,12 +3209,12 @@ private theorem rawGet_scalarOp {mod : Spec.Module} {art : BinaryArtifact} {host
                 rw [hTargetEq, hAns]; rfl
         · simp [trap] at hInv
   · intro a a' b args tail msg rel hTrap hEnds
-    exact (posRawRead_no_exhausted_trap hPriv (.inl rfl) hOrd (store.pinned rel) hTrap
+    exact (posRawRead_no_exhausted_trap (fun _ _ name => name ▸ hPriv) (.inl rfl) hOrd (store.pinned rel) hTrap
       (store.exhausted a' hEnds)).elim
 
 /-- Minimal-group `ScalarHelperOperation` for `String.Pos.Raw.isValid` (uses only `rawIsValidGroup`). -/
 private theorem rawIsValid_scalarOp {mod : Spec.Module} {art : BinaryArtifact} {hosted : HostedArtifact}
-    {l : Nat} (hPriv : PrivateScalarImports mod)
+    {l : Nat} (hPriv : (mod.metaOf ``String.Pos.Raw.isValid).publicIO = false)
     (hKept : Kept art.linked.functions rawIsValidGroup)
     (hHead : ∃ h ∈ art.linked.functions, h.name = ResidentString.rawIsValidFunction.name)
     (hSigImp : ∀ srcImp, hosted.symbolic.imports[l]? = some srcImp →
@@ -3320,9 +3320,7 @@ private theorem rawIsValid_scalarOp {mod : Spec.Module} {art : BinaryArtifact} {
                   a.host.runtime.heap a.host.runtime.world := by
               have hQN : ``String.Pos.Raw.isValid = q.name := hNameEq
               rw [hQN]
-              have hP := privateScalarImports_request_private hPriv hWf
-              have hIO : (mod.metaOf q.name).publicIO = false := by
-                obtain ⟨_, _, _, _, _, _, hPub, _, _⟩ := hWf; rw [hPub, hP]
+              have hIO : (mod.metaOf q.name).publicIO = false := hQN ▸ hPriv
               simp [scalarExternalTarget, withPublicHost, hIO]
             rw [hTargetEq] at hCallBase
             rcases leafHost_agrees mod scalarTable a.host.runtime.world hWf hLive hMemRel.heap hVals with
@@ -3407,7 +3405,7 @@ private theorem rawIsValid_scalarOp {mod : Spec.Module} {art : BinaryArtifact} {
                 rw [hTargetEq, hAns]; rfl
         · simp [trap] at hInv
   · intro a a' b args tail msg rel hTrap hEnds
-    exact (posRawRead_no_exhausted_trap hPriv (.inr rfl) hOrd (store.pinned rel) hTrap
+    exact (posRawRead_no_exhausted_trap (fun _ _ name => name ▸ hPriv) (.inr rfl) hOrd (store.pinned rel) hTrap
       (store.exhausted a' hEnds)).elim
 
 /-- **Complete unconditional `HelperEntry tablePrimitives tableHost` for `String.Pos.Raw.get`
@@ -3476,6 +3474,10 @@ noncomputable def entry : HelperEntry tablePrimitives tableHost where
     obtain ⟨_, atIndex', sameHead⟩ := HelperAt.of_mem_callIndex site.bytes.valid site.bytes.closed
       there (moved_same_of_still move hStillHead) idx
     cases Option.some.inj (atIndex.symm.trans atIndex')
+    have io : (mod.metaOf nm).publicIO = false := by
+      obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key site.program.accepted site.compiled
+        (Array.mem_of_getElem? srcAt) key
+      exact site.program.priv nm d found attr ext (typed.2 d found attr ext).1
     have base : heapBase ≤ start := store.allocating.startBase
     refine Operation.retarget
       (one := canonicalNatLiveTarget mod tables (scalarExternalTarget mod))
@@ -3486,9 +3488,6 @@ noncomputable def entry : HelperEntry tablePrimitives tableHost where
       by_cases here : TypedCall mod tables nm args a.host.runtime.heap
       · left
         have thereCall := canonicalNatLive_of_typedCall mir base here
-        have io : (mod.metaOf nm).publicIO = false := by
-          obtain ⟨q', _, _, rfl, wf', _⟩ := here
-          exact (request_private site.program wf').1
         simp [typedTarget, here, canonicalNatLiveTarget, thereCall, host_same hRead io]
       · exact .inr ⟨"no related typed arguments", by simp only [typedTarget, here, ↓reduceIte]⟩
     · intro R' ends' store' _
@@ -3507,7 +3506,7 @@ noncomputable def entry : HelperEntry tablePrimitives tableHost where
             rw [← site.imports.same]; exact Array.mem_of_getElem? hAtI
           simpa using typed.importSig site.program.accepted site.compiled hMemI hKI
         exact rawGet_scalarOp (art := seen art hosted) (hosted := hosted)
-          site.program.priv hKept ⟨k, memK, eqK⟩ hSigImp
+          io hKept ⟨k, memK, eqK⟩ hSigImp
           site.bytes rfl site.resolved row orig at_ key sameHead adaptK funcK site.frontier store'
       · have hNe : (``String.Pos.Raw.isValid : Name) ≠ ``String.Pos.Raw.get := by decide
         have hKept : Kept art.linked.functions rawIsValidGroup := by
@@ -3528,7 +3527,7 @@ noncomputable def entry : HelperEntry tablePrimitives tableHost where
         have hHeadValid : ∃ h ∈ art.linked.functions, h.name = ResidentString.rawIsValidFunction.name := by
           simpa [posRawHelper, hNe] using (⟨k, memK, eqK⟩ : ∃ h ∈ art.linked.functions, h.name = (posRawHelper ``String.Pos.Raw.isValid).name)
         exact rawIsValid_scalarOp (art := seen art hosted) (hosted := hosted)
-          site.program.priv hKept hHeadValid hSigImp
+          io hKept hHeadValid hSigImp
           site.bytes rfl site.resolved row orig at_ key sameHead' adaptK funcK site.frontier store'
 
 end EntrySide

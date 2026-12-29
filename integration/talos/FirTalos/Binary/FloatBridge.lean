@@ -102,6 +102,6 @@ theorem raw_agreement (op : FloatPrimitives.Op) (raw : Raw op) (x y : UInt64)
   have reply := float_reply op x y q heap world name input result mode
   obtain ⟨v, _, run, agree⟩ := installed (tail := tail) op x y same adapted localFn found pages
   rw [agree raw] at run
-  exact ⟨reply, ExternalWords.scalar_target priv wf live rel vals reply, run⟩
+  exact ⟨reply, ExternalWords.scalar_target (priv.name wf) wf live rel vals reply, run⟩
 
 end FirTalos.Binary.FloatBridge

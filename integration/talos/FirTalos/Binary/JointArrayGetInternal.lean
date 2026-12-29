@@ -113,7 +113,7 @@ private theorem getInternal_extract_typed {m : Spec.Module} {entry : Name} {tabl
     (prog : ProgramFacts m entry)
     (hName : q.name = `Array.getInternalBorrowed ∨ q.name = `Array.getInternal)
     (found : m.program.findDecl? q.name = some d)
-    (ext : d.value = .extern attr)
+    (ext : d.value = .extern attr) (quiet : Spec.isPanicCore q.name attr = false)
     (ps : d.params = #[a, arr, idx, prf])
     (hA : ImpureType.ofExpr? a.type = some .erased)
     (hPrf : ImpureType.ofExpr? prf.type = some .erased)
@@ -132,7 +132,7 @@ private theorem getInternal_extract_typed {m : Spec.Module} {entry : Name} {tabl
       LiveValue h v := by
   obtain ⟨_, d', found', _, params, result, io, mode, _, bound⟩ := wf
   cases Option.some.inj (found.symm.trans found')
-  have pub : q.publicIO = false := io.symm.trans (prog.priv _ d found _ ext)
+  have pub : q.publicIO = false := io.symm.trans (prog.priv _ d found _ ext quiet)
   have resMode : q.resultMode = (if q.name == `Array.getInternalBorrowed then .borrowed else .owned) := by
     rw [← mode, (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found]
     rcases hName with hN | hN <;> (rw [hN]; rfl)
@@ -259,10 +259,10 @@ theorem getInternalBorrowed_answers {m : Spec.Module} {entry : Name} (prog : Pro
     (t : GetInternalBorrowedTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
     (live : LiveArgs h q.args) (mem : MemRel true tables h s am) :
     ∃ v, ∀ w, tablePrimitives.meaning q h w = .ok v h w none := by
-  obtain ⟨name, d, attr, a, arr, idx, prf, found, ext, _, ps, hA, hArr, _, hPrf, hRet⟩ := t
+  obtain ⟨name, d, attr, a, arr, idx, prf, found, ext, quiet, ps, hA, hArr, _, hPrf, hRet⟩ := t
   obtain ⟨l, c, xs, k, hk, v, x0, x3, hArgs, hx0, hx3, at_, alive, obj, hElemOf,
     hPs, hRes, hMode, _⟩ :=
-    getInternal_extract_typed prog (.inl name) found ext ps hA hPrf hRet wf typed live mem
+    getInternal_extract_typed prog (.inl name) found ext quiet ps hA hPrf hRet wf typed live mem
   have arrFound : arrayAt h (.object (.heap l)) = some xs := by
     obtain ⟨_, _, _, _⟩ := c; simp only at alive obj; subst alive obj; simp only [arrayAt, at_]
   refine ⟨v, fun w => ?_⟩
@@ -456,10 +456,10 @@ theorem getInternal_answers {m : Spec.Module} {entry : Name} (prog : ProgramFact
     (live : LiveArgs h q.args) (mem : MemRel true tables h s am) :
     ∃ v h', v.matchesType .tobject = true ∧ Spec.retains h v 1 true = .ok h' ∧
       ∀ w, tablePrimitives.meaning q h w = .ok v h' w none := by
-  obtain ⟨name, d, attr, a, arr, idx, prf, found, ext, _, ps, hA, hArr, _, hPrf, hRet⟩ := t
+  obtain ⟨name, d, attr, a, arr, idx, prf, found, ext, quiet, ps, hA, hArr, _, hPrf, hRet⟩ := t
   obtain ⟨l, c, xs, k, hk, v, x0, x3, hArgs, hx0, hx3, at_, alive, obj, hElemOf,
     hPs, hRes, hMode, hLiveV⟩ :=
-    getInternal_extract_typed prog (.inr name) found ext ps hA hPrf hRet wf typed live mem
+    getInternal_extract_typed prog (.inr name) found ext quiet ps hA hPrf hRet wf typed live mem
   have arrFound : arrayAt h (.object (.heap l)) = some xs := by
     obtain ⟨_, _, _, _⟩ := c; simp only at alive obj; subst alive obj; simp only [arrayAt, at_]
   have hWord : v.matchesType .tobject = true := (elementOf_some hElemOf).2

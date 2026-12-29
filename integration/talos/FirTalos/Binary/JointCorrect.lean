@@ -35,19 +35,16 @@ structure Gaps {m : Spec.Module} {entries : Array Name} {entry : Name}
     RelatedStart (binaryHeapRel art.artifact) art input init →
     binaryHeadroom art.artifact tgt m entry input init → binaryHeadroom art.artifact (callHost m) m entry input init
 
-/-- A covered declaration is not `panicCore`, and the binary imports nothing. So `PublicImported` makes every
-external declaration private. -/
+/-- The binary imports nothing, so `PublicImported` makes every external declaration except `panicCore` private. -/
 theorem private_of_publicImported {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry)
-    (externals : CoversExternals (fun m n => All.entry.covers m (.declaration n)) m)
-    (visible : PublicImported m (binaryImports art.artifact)) : PrivateScalarImports m := by
-  intro f d found attr ext
+    (visible : PublicImported m (binaryImports art.artifact)) : PrivatePrimitives m := by
+  intro f d found attr ext quiet
   have name := Array.find?_some found
   change (d.name == f) = true at name
   rw [beq_iff_eq] at name
   subst name
-  have imported := visible d (Array.mem_of_find?_eq_some found) attr ext
-    (All.entry.ordinary (externals _ ⟨d, found, attr, ext⟩) found ext)
+  have imported := visible d (Array.mem_of_find?_eq_some found) attr ext quiet
   rw [(binaryArtifact_selfContained_invariants art).2.2.2.2.1] at imported
   exact Bool.eq_false_iff.mpr fun pub => by simpa using imported pub
 
@@ -58,7 +55,7 @@ theorem meetsContract_of_gaps {m : Spec.Module} {entries : Array Name} {entry : 
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     (hosts : Hosts m callPrimitives (binaryHostRel art.artifact) src tgt) : MeetsContract binaryModel art src tgt := by
   obtain ⟨refines, room, cut⟩ := tableContract art accepted
-    (private_of_publicImported art gaps.externals visible) hosts.admissible hosts.interprets gaps.externals gaps.imports
+    (private_of_publicImported art visible) hosts.admissible hosts.interprets gaps.externals gaps.imports
     gaps.unchanged
   exact ⟨refines, fun input init legal start fits => room input init legal start (gaps.certificate hosts legal start fits), cut⟩
 
@@ -72,12 +69,12 @@ theorem correct_of_gaps
 /-- A small run of the source host of the contract is a certificate for the host of the table. -/
 theorem headroom_of_source {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry) (accepted : Accepted m entry)
-    (priv : PrivateScalarImports m) (externals : CoversExternals (fun m n => All.entry.covers m (.declaration n)) m)
+    (priv : PrivatePrimitives m) (externals : CoversExternals (fun m n => All.entry.covers m (.declaration n)) m)
     {src : Spec.ExternalOracle .bits32} (admissible : Spec.ExternalOracle.Admissible m src)
     (agrees : Interprets m callPrimitives src) {input : SourceInput} {init : TargetInit}
     (base : ∃ base : Nat, base + floorBytes < Fir.Wasm.Concrete.wordModulus ∧ init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
     (small : SmallRun m src entry input) : binaryHeadroom art.artifact (callHost m) m entry input init :=
-  let ⟨hosts, frugal⟩ := All.entry.served.certificate externals ⟨accepted, priv⟩ admissible agrees
+  let ⟨hosts, frugal⟩ := All.entry.served.certificate All.entry.quiet externals ⟨accepted, priv⟩ admissible agrees
   ⟨base, callPrimitives, src, hosts, frugal, small⟩
 
 end FirTalos.Linking.Joint

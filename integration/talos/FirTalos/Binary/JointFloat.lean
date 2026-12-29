@@ -104,7 +104,7 @@ private theorem notRead (op : FloatPrimitives.Op) {n : Lean.Name} (name : n = op
     isArrayRead n = false := by rw [name]; cases op <;> rfl
 
 private theorem hostReply {m : Spec.Module} {entry : Lean.Name} (p : ProgramFacts m entry)
-    (op : FloatPrimitives.Op) {q : Spec.Request .bits32} {heap : Spec.Heap .bits32}
+    (op : FloatPrimitives.Op) (t : Typed m op) {q : Spec.Request .bits32} {heap : Spec.Heap .bits32}
     {tables : ClosureTables} {mem : MemoryState} {am : AddrMap} {args : Array ConcreteValue}
     {x : Spec.ScalarValue .bits32} {w : Nat}
     (name : q.name = op.entry.name) (wf : q.wellFormed m)
@@ -112,12 +112,11 @@ private theorem hostReply {m : Spec.Module} {entry : Lean.Name} (p : ProgramFact
     (vals : TraceRel (SpecValueRel am) args q.args)
     (ok : scalarPrimitives.meaning q heap w = .ok (.scalar x) heap w) :
     tableHost m q.name args mem w = .ok (lane x) mem w none := by
-  have io := privateScalarImports_request_private p.priv wf
   have priv : (m.metaOf q.name).publicIO = false := by
-    obtain ⟨_, _, _, _, _, _, e, _⟩ := wf
-    exact e.trans io
+    obtain ⟨d, attr, found, ext, quiet, _⟩ := t
+    rw [name]; exact p.priv _ d found attr ext quiet
   simpa [tableHost, notRead op name, scalarExternalTarget, withPublicHost, priv] using
-    scalar_target p.priv wf live rel.heap vals ok
+    scalar_target priv wf live rel.heap vals ok
 
 /-- A successful call of the typed private target has the exact physical
 arguments of a bound source request, including its length. -/
@@ -131,7 +130,7 @@ theorem follows {m : Spec.Module} {entry : Lean.Name} (p : ProgramFacts m entry)
     obtain ⟨q, h, am, eq, wf, _, live, mem, vals⟩ := here
     have nm := eq.symm.trans name
     obtain ⟨x, y, input, reply⟩ := answers p op t nm wf
-    have host := hostReply p op nm wf live mem vals (reply h rt.world)
+    have host := hostReply p op t nm wf live mem vals (reply h rt.world)
     rw [eq, host] at ok
     cases ok
     rw [input] at vals
@@ -169,7 +168,7 @@ theorem served (stage : FloatPrimitives.Op → Prop) :
     obtain ⟨x, y, _, reply⟩ := answers p op typed name wf
     rw [meaning op name, reply h w] at ok
     cases ok
-    exact .inr ⟨_, _, am, hostReply p op name wf live mem vals (reply h w),
+    exact .inr ⟨_, _, am, hostReply p op typed name wf live mem vals (reply h w),
       Nat.le_refl _, .refl _, mem, lane_rel _, Nat.le_refl _, Nat.le_add_right _ _⟩
 
 end FirTalos.Linking.Joint.Floats

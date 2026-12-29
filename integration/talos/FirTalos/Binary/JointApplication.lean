@@ -354,7 +354,7 @@ theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   let tables := ClosureTables.ofModule h.artifact.symbolic
   let tgt := typedTarget mod tables (host mod)
-  have oracle : OracleRel mod (MemRel true tables) src tgt := E.served.oracleRel covers prog agrees
+  have oracle : OracleRel mod (MemRel true tables) src tgt := E.served.oracleRel E.quiet covers prog agrees
   have operations {hosts rows decoded} (resolved : resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts)
       (d : Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded) (init : TargetInit) (g : Nat)
       (heap : Linker.HeapStart artifact.artifact.linked g) :

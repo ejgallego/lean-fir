@@ -90,7 +90,7 @@ theorem jointContract (E : HelperEntry prims host) : JointContract prims host E 
 theorem jointContract_bare (E : HelperEntry prims host) (K : ClosureEntry host) {mod : Spec.Module}
     {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry) (accepted : Accepted mod entry)
-    (priv : PrivateScalarImports mod) (admissible : Spec.ExternalOracle.Admissible mod src)
+    (priv : PrivatePrimitives mod) (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod prims src) (covers : CoversExternals (fun m n => E.covers m (.declaration n)) mod)
     (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source)
     (unchanged : WarmUnchanged artifact.artifact entries)
