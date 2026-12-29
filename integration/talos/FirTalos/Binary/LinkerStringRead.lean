@@ -7,6 +7,7 @@ import FirTalos.Binary.ExternalCombined
 import FirTalos.Binary.ExternalOracleBridge
 import FirTalos.Binary.ReadWriteOpsPlaced
 import FirTalos.ResidentArrayReads
+import FirTalos.Binary.LinkerDrop
 
 /-!
 # Resident `String` and `ByteArray` non-allocating read externals
@@ -6513,21 +6514,23 @@ private theorem parseFirstByte_threeMore_width (b : UInt8)
 /-! ### `String.getUTF8Byte` (`ResidentString.getUTF8ByteFunction`) -/
 
 /-- `ResidentString.getUTF8ByteFunction` returns the `i`-th UTF-8 byte of `str`
-without modifying memory (handling both immediate and 1-limb heap `Nat` positions). -/
+and releases the position, which is an immediate or a 1-limb heap `Nat`. -/
 theorem stringGetUTF8Byte_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
     {actual : Fir.Wasm.Function} {adapted : Wasm.Function}
-    {fnIdx valIdx natValIdx natLowIdx natHighIdx lenIdx : Nat}
-    {s : MemoryState} {b : Store Unit}
+    {fnIdx valIdx natValIdx natLowIdx natHighIdx lenIdx decIdx : Nat}
+    {s : MemoryState} {b b' : Store Unit}
     {strAddr : Word32} {strHdr : Header} {str : String}
     {posWord : UInt32} {erasedVal : Wasm.Value} {idx : Nat} {tail : List Wasm.Value}
     (memRel : ResidentMemoryRel s b.mem)
-    (hPages : 0 < b.mem.pages)
+    (hPages : 0 < b'.mem.pages)
+    (drops : Drops nMod decIdx b posWord b')
     (same : Same ResidentString.getUTF8ByteFunction actual)
     (hAdapt : FirTalos.function sm actual = .ok adapted)
     (hValIdx : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valIdx)
     (hNatValIdx : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some natValIdx)
     (hNatLowIdx : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some natLowIdx)
     (hNatHighIdx : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some natHighIdx)
+    (hDecIdx : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx)
     (hLenIdx : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
     (hValRuns : ∀ st, TerminatesWith {} nMod valIdx b (.i32 (UInt32.ofNat strAddr.value) :: st)
       (fun final values => final = b ∧ values = st))
@@ -6547,7 +6550,7 @@ theorem stringGetUTF8Byte_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
     (found : nMod.funcs[fnIdx - nMod.imports.length]? = some adapted) :
     TerminatesWith {} nMod fnIdx b
       (erasedVal :: .i32 posWord :: .i32 (UInt32.ofNat strAddr.value) :: tail)
-      (fun final values => final = b ∧
+      (fun final values => final = b' ∧
         values = .i32 ((stringUtf8Bytes str)[idx]'hIdxLt).toUInt32 :: tail) := by
   have hBodySpec : FirTalos.instructions sm ResidentString.getUTF8ByteFunction []
       ResidentString.getUTF8ByteFunction.body =
@@ -6559,7 +6562,9 @@ theorem stringGetUTF8Byte_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
            .localGet 0, .call lenIdx, .localSet 3,
            .localGet 4, .localGet 3, .ltU, .const 0, .eq, .iff 0 0 [.unreachable] [],
            .localGet 0, .localGet 4, .add, .load8U (UInt32.ofNat headerBytes),
-           .localSet 6, .const 0, .load32 0, .localSet 7,
+           .localSet 6, .localGet 1, .const 1, .and,
+           .iff 0 0 [] [.localGet 1, .const 0, .eq, .iff 0 0 [] [.localGet 1, .const 1, .call decIdx]],
+           .localGet 6, .localSet 6, .const 0, .load32 0, .localSet 7,
            .const 0, .localGet 6, .store32 0,
            .const 0, .load32 0, .localSet 8,
            .const 0, .localGet 7, .store32 0,
@@ -6586,6 +6591,12 @@ theorem stringGetUTF8Byte_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
          .localGet ResidentString.getUTF8ByteFunction.params[0]!.1,
          .localGet ResidentString.getUTF8ByteFunction.locals[1]!.1, .i32Add,
          .i32Load8U .uint32 (UInt32.ofNat headerBytes),
+         .localSet ResidentString.getUTF8ByteFunction.locals[3]!.1,
+         .localGet ResidentString.getUTF8ByteFunction.params[1]!.1, .i32Const .uint32 1, .i32And,
+         .ifElse [] [.localGet ResidentString.getUTF8ByteFunction.params[1]!.1, .i32Const .tobject 0, .i32Eq,
+           .ifElse [] [.localGet ResidentString.getUTF8ByteFunction.params[1]!.1, .i32Const .uint32 1,
+             .call (.declaration ResidentRelease.decrementOnceName)]],
+         .localGet ResidentString.getUTF8ByteFunction.locals[3]!.1,
          .localSet ResidentString.getUTF8ByteFunction.locals[3]!.1,
          .i32Const .uint32 0, .i32Load .uint32 0,
          .localSet ResidentString.getUTF8ByteFunction.locals[4]!.1,
@@ -6663,6 +6674,12 @@ theorem stringGetUTF8Byte_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
         Bind.bind, Except.bind, pure, Except.pure]
     have hC3 : FirTalos.instructions sm ResidentString.getUTF8ByteFunction []
         [.localSet ResidentString.getUTF8ByteFunction.locals[3]!.1,
+         .localGet ResidentString.getUTF8ByteFunction.params[1]!.1, .i32Const .uint32 1, .i32And,
+         .ifElse [] [.localGet ResidentString.getUTF8ByteFunction.params[1]!.1, .i32Const .tobject 0, .i32Eq,
+           .ifElse [] [.localGet ResidentString.getUTF8ByteFunction.params[1]!.1, .i32Const .uint32 1,
+             .call (.declaration ResidentRelease.decrementOnceName)]],
+         .localGet ResidentString.getUTF8ByteFunction.locals[3]!.1,
+         .localSet ResidentString.getUTF8ByteFunction.locals[3]!.1,
          .i32Const .uint32 0, .i32Load .uint32 0,
          .localSet ResidentString.getUTF8ByteFunction.locals[4]!.1,
          .i32Const .uint32 0, .localGet ResidentString.getUTF8ByteFunction.locals[3]!.1,
@@ -6670,12 +6687,14 @@ theorem stringGetUTF8Byte_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
          .localSet ResidentString.getUTF8ByteFunction.locals[5]!.1,
          .i32Const .uint32 0, .localGet ResidentString.getUTF8ByteFunction.locals[4]!.1,
          .i32Store .uint32 0, .localGet ResidentString.getUTF8ByteFunction.locals[5]!.1, .ret] =
-        .ok [.localSet 6, .const 0, .load32 0, .localSet 7,
+        .ok [.localSet 6, .localGet 1, .const 1, .and,
+             .iff 0 0 [] [.localGet 1, .const 0, .eq, .iff 0 0 [] [.localGet 1, .const 1, .call decIdx]],
+             .localGet 6, .localSet 6, .const 0, .load32 0, .localSet 7,
              .const 0, .localGet 6, .store32 0,
              .const 0, .load32 0, .localSet 8,
              .const 0, .localGet 7, .store32 0,
              .localGet 8, .ret] := by
-      simp only [FirTalos.instructions, FirTalos.instruction, hL3, hL4, hL5,
+      simp only [FirTalos.instructions, FirTalos.instruction, hP1, hL3, hL4, hL5, hDecIdx,
         Bind.bind, Except.bind, pure, Except.pure]
     have hAll := FirTalos.ResidentArrayReads.instructions_append hC1
       (FirTalos.ResidentArrayReads.instructions_append hC2 hC3)
@@ -6762,9 +6781,17 @@ theorem stringGetUTF8Byte_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
     ↓reduceIte, show (4 : Nat) - 3 = 1 by decide, List.getElem?_cons_succ, List.getElem?_cons_zero,
     Wasm.wp_add_cons, Wasm.wp_load8U_cons]
   rw [ite_eq_right hNotOob, hRead8]
+  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil, Nat.reduceAdd,
+    show ¬ ((6 : Nat) < 3) by decide, show (6 : Nat) < 9 by decide, ↓reduceIte, show (6 : Nat) - 3 = 3 by decide,
+    List.set_cons_succ, List.set_cons_zero]
+  refine wp_dropCode drops (fun _ => by simp [Wasm.Locals.get]) ?_
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil, Nat.reduceAdd,
+    show ¬ ((6 : Nat) < 3) by decide, show (6 : Nat) < 9 by decide, ↓reduceIte, show (6 : Nat) - 3 = 3 by decide,
+    List.getElem?_cons_succ, List.getElem?_cons_zero]
   refine wp_retypeRaw_ret
     (locals := ⟨[.i32 (UInt32.ofNat strAddr.value), .i32 posWord, erasedVal],
-                [.i32 strHdr.aux1, .i32 (UInt32.ofNat idx), .i32 0, .i32 0, .i32 0, .i32 0], []⟩)
+                [.i32 strHdr.aux1, .i32 (UInt32.ofNat idx), .i32 0, .i32 ((stringUtf8Bytes str)[idx]'hIdxLt).toUInt32,
+                  .i32 0, .i32 0], []⟩)
     (rawIdx := 6) (savedIdx := 7) (resIdx := 8)
     (val := ((stringUtf8Bytes str)[idx]'hIdxLt).toUInt32)
     (rest := functionTerminal sm actual) hPages
@@ -6777,68 +6804,30 @@ def stringGetUTF8ByteDeps : List Fir.Wasm.Function :=
    ResidentString.byteLengthFunction, ResidentNumeric.validateNaturalFunction,
    ResidentNumeric.naturalLowFunction, ResidentNumeric.naturalHighFunction]
 
-private theorem scalarTable_stringGetUTF8Byte_nonLeaf :
-    ∀ args c, scalarTable ``String.getUTF8Byte args = some c → ∀ o, c ≠ .leaf o := by
-  intro args c hTbl o
-  change (fn3? fun (s : String) (p : String.Pos.Raw) (_ : Gone) =>
-    if h : p < s.rawEndPos then some (s.getUTF8Byte p h) else none) args = some c at hTbl
-  match args with
-  | [c0, c1, c2] =>
-      unfold fn3? at hTbl
-      cases h0 : (Leaf.read c0 : Option String) with
-      | none => simp [h0] at hTbl
-      | some s =>
-          cases h1 : (Leaf.read c1 : Option String.Pos.Raw) with
-          | none => simp [h0, h1] at hTbl
-          | some p =>
-              cases h2 : (Leaf.read c2 : Option Gone) with
-              | none => simp [h0, h1, h2] at hTbl
-              | some _ =>
-                  simp only [h0, h1, h2, Bind.bind, Option.bind] at hTbl
-                  by_cases hLt : p < s.rawEndPos
-                  · simp only [hLt, ↓reduceDIte, Pure.pure, Option.some.injEq] at hTbl
-                    rw [← hTbl]; intro hE; cases hE
-                  · simp [hLt] at hTbl
-  | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => cases hTbl
-
-/-- **Binary `ScalarHelperOperation` for `String.getUTF8Byte`:**
-Handles both immediate (`< 2^31`) and 1-limb heap (`2^31 ≤ i < 2^32`) UTF-8 byte positions
-over `canonicalNatLiveTarget`, restoring scratch word 0 identically. -/
-theorem stringGetUTF8Byte_operation {mod : Spec.Module} {art : BinaryArtifact}
-    {hosted : HostedArtifact} {l : Nat}
-    (kept : Kept art.linked.functions stringGetUTF8ByteDeps)
-    (hExt : OrdinaryExternalImport hosted l ``String.getUTF8Byte) :
-    ScalarHelperOperation art hosted
-      (canonicalNatLiveTarget mod (ClosureTables.ofModule hosted.symbolic)
-        (scalarExternalTarget mod))
-      ``String.getUTF8Byte l ResidentString.getUTF8ByteFunction := by
-  intro rows decoded hosts d _ resolved imp srcImp srcAt impAt key i actual adapted
-    same hAdapt hFunc g hStart R ends store V view full z
-  have hResSz := hExt.1 srcImp srcAt key
-  obtain ⟨rKind, hResEq⟩ : ∃ rKind, srcImp.signature.results = #[rKind] := by
-    cases hR : srcImp.signature.results.toList with
-    | nil =>
-        have : srcImp.signature.results.size = 0 := by simpa using congrArg List.length hR
-        omega
-    | cons rk tl =>
-        cases tl with
-        | nil => exact ⟨rk, Array.toList_inj.mp (by simpa using hR)⟩
-        | cons _ _ =>
-            have : srcImp.signature.results.size ≥ 2 := by
-              have := congrArg List.length hR; simp at this; omega
-            omega
-  obtain ⟨types, hTypes, _, hHostAt⟩ := resolveHostsIn_external_at resolved srcAt key hResEq
-  let op : ExternalOperation := {
-    name := ``String.getUTF8Byte
-    signature := srcImp.signature
-    paramTypes := types.params
-    resultType := types.result
-    isPanicCore := types.isPanicCore }
-  have hOrd : op.isPanicCore = false := hExt.2 srcImp types srcAt key hTypes
+/-- **The code of `String.getUTF8Byte` at one call.** The string is lent. The position is an immediate or a number below
+`2^32` on the heap, and the code releases it. `b'` is the store after this release. -/
+theorem stringGetUTF8Byte_call {tables : ClosureTables} {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
+    (d : Decoded art.linked art.bytes rows decoded) (kept : Kept art.linked.functions stringGetUTF8ByteDeps)
+    {i decIdx g : Nat} {actual : Fir.Wasm.Function} {adapted : Wasm.Function}
+    (same : Same ResidentString.getUTF8ByteFunction actual) (hAdapt : FirTalos.function art.linked actual = .ok adapted)
+    (hFunc : (translated art.linked rows).funcs[i]? = some adapted) (hStart : Linker.HeapStart art.linked g)
+    (decAt : FirTalos.callIndex? art.linked (.declaration ResidentRelease.decrementOnceName) = some decIdx)
+    {s : MemoryState} {b : Store Unit}
+    (mirror : ∃ t, ResidentMemoryRel t b.mem ∧ Mirrors (linkedReportFinish art.linked) s t)
+    {args : List Wasm.Value} {ks : List AbiKind} {l0 l1 l2 : LaneValue}
+    (hDec : decodePhysicalLanes 0 ks args = .ok [l0, l1, l2])
+    {vs : Array (Spec.Value .bits32)} {hSpec : Spec.Heap .bits32} {am : AddrMap} (hLiveArgs : LiveArgs hSpec vs)
+    (hMemRel : MemRel true tables hSpec s am) (hCanon : CanonicalFrom 0 hSpec s am)
+    (hCanonNat : CanonicalOneLimbNaturals hSpec s am)
+    (hVals : TraceRel (SpecValueRel am) #[ConcreteValue.ofLaneValue l0, ConcreteValue.ofLaneValue l1, ConcreteValue.ofLaneValue l2] vs)
+    {v0 v1 v2 : Spec.Value .bits32} (hQArr : vs = #[v0, v1, v2]) {str : String} {pos : String.Pos.Raw} {c1 : Content}
+    (hContent0 : content hSpec v0 = some (.leaf (.string str))) (hContent1 : content hSpec v1 = some c1)
+    (hNatRead : (Leaf.read c1 : Option Nat) = some pos.byteIdx) (hLtPos : pos < str.rawEndPos) {tail : List Wasm.Value} :
+    ∃ posW : Word32, l1 = .word32 posW ∧ ∀ b', 0 < b'.mem.pages →
+      Drops (translated art.linked rows) decIdx b (UInt32.ofNat posW.value) b' →
+      TerminatesWith {} (translated art.linked rows) i b (args.reverse ++ tail) fun final out =>
+        final = b' ∧ out = physicalOfLane (lane (.uint8 (str.getUTF8Byte pos hLtPos))).toLaneValue :: tail := by
   have hClosed : (translated art.linked rows).imports = [] := by simp [translated, d.closed]
-  have hEmitted : Emitted (translated art.linked rows) := translated_emitted d
-  have hImpResLen : imp.results.length = 1 := by
-    rw [adapted_import_results_length srcAt impAt, hResEq]; rfl
   obtain ⟨valIdx, hValIdx⟩ := callIndex_of_same_contains (callee := ResidentString.validateName) same hAdapt (by decide)
   obtain ⟨natValIdx, hNatValIdx⟩ := callIndex_of_same_contains (callee := ResidentNumeric.validateNaturalName) same hAdapt (by decide)
   obtain ⟨natLowIdx, hNatLowIdx⟩ := callIndex_of_same_contains (callee := ResidentNumeric.naturalLowName) same hAdapt (by decide)
@@ -6857,178 +6846,92 @@ theorem stringGetUTF8Byte_operation {mod : Spec.Module} {art : BinaryArtifact}
   obtain ⟨expIdx, hExpIdx⟩ := callIndex_of_same_contains (callee := ResidentString.expectedAllocationName) sameVal hAdaptVal (by decide)
   obtain ⟨acExp, adExp, sameExp, hAdaptExp, hFuncExp⟩ :=
     kept_func_at (f := ResidentString.expectedAllocationFunction) d kept (by simp [stringGetUTF8ByteDeps]) hExpIdx
-  refine operation_helper hClosed hEmitted hFunc impAt hHostAt ?_ ?_
-  · intro a a' b args vs tail rel ran
-    refine .inl ?_
-    obtain ⟨lanes, res, mem', w', ev, hDec, hTgt, hResTy, hVs, hA'⟩ :=
-      externalFn_return_decomp (store.pinned rel) hOrd ran
-    have hLive : CanonicalNatLiveCall mod (ClosureTables.ofModule hosted.symbolic) ``String.getUTF8Byte
-        (lanes.toArray.map ConcreteValue.ofLaneValue) a.host.runtime.heap := by
-      by_contra hNot
-      dsimp only [op] at hTgt
-      simp only [canonicalNatLiveTarget, hNot, ↓reduceIte] at hTgt
-      cases hTgt
-    have hScalar : scalarExternalTarget mod ``String.getUTF8Byte
-        (lanes.toArray.map ConcreteValue.ofLaneValue)
-        a.host.runtime.heap a.host.runtime.world = .ok res mem' w' ev := by
-      dsimp only [op] at hTgt
-      rw [canonicalNatLiveTarget, ite_eq_left hLive] at hTgt
-      exact hTgt
-    obtain ⟨_, dDecl, cArgs, cRes, hFindD, _, _, hContentsAt, hTbl, _, _, hAns⟩ :=
-      scalarExternalTarget_ok_decomp hScalar
-    obtain ⟨q, hSpec, am, hQName, hWf, hLiveArgs, hMemRel, hCanon, hCanonNat, hVals⟩ := hLive
-    obtain ⟨_, dWf, hFindWf, _, hParamsWf, _, _, _, _, hBind⟩ := hWf
-    rw [← hQName] at hFindWf
-    cases hFindD.symm.trans hFindWf
-    have hSameArgs := arguments_eq hMemRel.1 (fun _ mem => LiveArgs.value hLiveArgs mem) hBind hVals
-    rw [← hParamsWf] at hContentsAt
-    rw [hSameArgs.1] at hContentsAt
-    change (fn3? fun (s : String) (p : String.Pos.Raw) (_ : Gone) =>
-      if h : p < s.rawEndPos then some (s.getUTF8Byte p h) else none) cArgs = some cRes at hTbl
-    match cArgs with
-    | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => cases hTbl
-    | [c0, c1, c2] =>
-        unfold fn3? at hTbl
-        cases hR0 : (Leaf.read c0 : Option String) with
-        | none => simp [hR0] at hTbl
-        | some str =>
-            cases hR1 : (Leaf.read c1 : Option String.Pos.Raw) with
-            | none => simp [hR0, hR1] at hTbl
-            | some pos =>
-                cases hR2 : (Leaf.read c2 : Option Gone) with
-                | none => simp [hR0, hR1, hR2] at hTbl
-                | some _ =>
-                    simp only [hR0, hR1, hR2, Bind.bind, Option.bind] at hTbl
-                    by_cases hLtPos : pos < str.rawEndPos
-                    · simp only [hLtPos, ↓reduceDIte, Pure.pure, Option.some.injEq] at hTbl
-                      have hC0 : c0 = .leaf (.string str) := by
-                        cases c0 with
-                        | leaf o => cases o <;> simp [Leaf.read] at hR0; subst hR0; rfl
-                        | _ => simp [Leaf.read] at hR0
-                      subst hC0
-                      have hNatRead : (Leaf.read c1 : Option Nat) = some pos.byteIdx := by
-                        change Option.map String.Pos.Raw.mk (Leaf.read c1 : Option Nat) = some pos at hR1
-                        cases hN : (Leaf.read c1 : Option Nat) with
-                        | none => simp [hN] at hR1
-                        | some n =>
-                            simp only [hN, Option.map_some, Option.some.injEq] at hR1
-                            rw [← hR1]
-                      have hCRes : cRes = .scalar (.uint8 (str.getUTF8Byte pos hLtPos)) := by
-                        rw [← hTbl]; rfl
-                      rw [hCRes] at hAns
-                      simp only [answer, lane, TargetReply.ok.injEq] at hAns
-                      obtain ⟨rfl, rfl, rfl, rfl⟩ := hAns
-                      obtain ⟨v0, v1, v2, hQList, hContent0, hContent1, _⟩ := list_mapM_eq_triple
-                        (by simpa [contents] using hContentsAt)
-                      have hQArr : q.args = #[v0, v1, v2] :=
-                        Array.toList_inj.mp (by simpa using hQList)
-                      have hLanesLen : lanes.length = 3 := by
-                        have h := hVals.1; rw [hQArr] at h; simpa using h
-                      obtain ⟨l0, l1, l2, rfl⟩ : ∃ l0 l1 l2, lanes = [l0, l1, l2] := by
-                        match lanes with
-                        | [l0, l1, l2] => exact ⟨l0, l1, l2, rfl⟩
-                        | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => simp at hLanesLen
-                      obtain ⟨k0, k1, k2, a0, a1, a2, _, hArgsEq, hDec0, hDec1, hDec2⟩ :=
-                        decodePhysicalLanes_triple hDec
-                      subst hArgsEq
-                      have hVal0 : SpecValueRel am (ConcreteValue.ofLaneValue l0) v0 := by
-                        have h := hVals.2 0 (by simp) (by rw [hQArr]; simp); simpa [hQArr] using h
-                      have hVal1 : SpecValueRel am (ConcreteValue.ofLaneValue l1) v1 := by
-                        have h := hVals.2 1 (by simp) (by rw [hQArr]; simp); simpa [hQArr] using h
-                      have hAlive0 : LiveValue hSpec v0 := LiveArgs.value hLiveArgs (by rw [hQArr]; simp)
-                      have hAlive1 : LiveValue hSpec v1 := LiveArgs.value hLiveArgs (by rw [hQArr]; simp)
-                      obtain ⟨t, hMemT, hMirr⟩ := store.mirror rel
-                      have hHeapT := hMirr.heapRel hMemRel.1 hMemRel.2.blocks
-                      have hCanonT := canonicalFrom_mirrors hMirr hMemRel.1 hMemRel.2.blocks hCanon
-                      have hCanonNatT := canonicalOneLimbNaturals_mirrors hMirr hMemRel.1 hMemRel.2.blocks hCanonNat
-                      have hFin : heapBase ≤ linkedReportFinish art.linked := by
-                        show heapBase ≤ linkedReportFinish art.linked; rw [hStart.finish]; decide
-                      obtain ⟨addr, loc, cell, hdr, rfl, _, map, _, atC, liveC, objC, readT, extT, rcC, objRel⟩ :=
-                        string_from_liveCall_arg hHeapT hAlive0 hVal0 hContent0
-                      have hGeBase : heapBase ≤ addr.value := by
-                        obtain ⟨a', m', _, hdrS, readS, _, _, _⟩ := hMemRel.1.live loc cell atC liveC
-                        cases map.symm.trans m'; have := hMirr.above readS; omega
-                      have hA0 : a0 = .i32 (UInt32.ofNat addr.value) := decodePhysicalLane_word32 hDec0
-                      subst hA0
-                      have hObjRel := objRel
-                      simp only [ObjectRel, objC] at objRel
-                      have hAux1 : hdr.aux1.toNat = (stringUtf8Bytes str).length := objRel.2.2.1
-                      have hCur := hHeapT.frontier.cursorInBounds
-                      have hSzLe := hMemT.size_le
-                      have hNoWrap : addr.value + headerBytes + (stringUtf8Bytes str).length ≤ UInt32.size := by
-                        have := objRel.2.2.2.2.2.2.1; omega
-                      have hIdxLt : pos.byteIdx < (stringUtf8Bytes str).length := by
-                        have hLtBA : pos.byteIdx < str.toByteArray.size := hLtPos
-                        rwa [string_toByteArray_size] at hLtBA
-                      have hIdxLt32 : pos.byteIdx < UInt32.size := by
-                        have : headerBytes = 32 := rfl; omega
-                      have hBaseT : ∀ loc cell a' hdr', hSpec[loc]? = some cell → cell.live = true →
-                          am loc = some a' → t.readLiveHeader a' = .ok hdr' → heapBase ≤ a'.value := by
-                        intro loc' cell' a' _ hAt' hLive' hMap' _
-                        obtain ⟨a'', m'', _, hdrS, readS, _, _, _⟩ := hMemRel.1.live loc' cell' hAt' hLive'
-                        cases hMap'.symm.trans m''
-                        have := hMirr.above readS; omega
-                      have hNat1 := nat_from_liveCall_arg hHeapT hAlive1 hVal1 hContent1 hNatRead
-                      obtain ⟨posW, hL1, hNatCalls⟩ :=
-                        naturalCalls_of_liveNat32 hMemT hCanonT hCanonNatT hBaseT hNat1 hIdxLt32
-                          sameC sameH sameL hAdaptC hAdaptH hAdaptL
-                          (by rw [hClosed]; rfl) (by rw [hClosed]; rfl) (by rw [hClosed]; rfl)
-                          (by rw [hClosed]; exact hFuncC) (by rw [hClosed]; exact hFuncH)
-                          (by rw [hClosed]; exact hFuncL)
-                      subst hL1
-                      have hA1 : a1 = .i32 (UInt32.ofNat posW.value) := decodePhysicalLane_word32 hDec1
-                      subst hA1
-                      have hNatValRuns := hNatCalls.check
-                      have hNatHighRuns := hNatCalls.high
-                      have hNatLowRuns := hNatCalls.low
-                      have hExpRuns : ∀ (n : UInt32) st, n.toNat + (headerBytes + target.heapAlignment - 1) < UInt32.size →
-                          TerminatesWith {} (translated art.linked rows) expIdx b (.i32 n :: st)
-                            (fun final values => final = b ∧
-                              values = .i32 (UInt32.ofNat (align8 (headerBytes + n.toNat))) :: st) :=
-                        fun n st hNW => expectedAllocation_runs sameExp hAdaptExp
-                          (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncExp) hNW
-                      have hValRuns : ∀ st, TerminatesWith {} (translated art.linked rows) valIdx b
-                          (.i32 (UInt32.ofNat addr.value) :: st)
-                          (fun final values => final = b ∧ values = st) :=
-                        fun st => stringValidate_runs hMemT hCanonT hGeBase atC liveC objC map readT
-                          rcC hObjRel sameVal hAdaptVal hExpIdx hExpRuns
-                          (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncVal)
-                      have hLenRuns : ∀ st, TerminatesWith {} (translated art.linked rows) lenIdx b
-                          (.i32 (UInt32.ofNat addr.value) :: st)
-                          (fun final values => final = b ∧ values = .i32 hdr.aux1 :: st) :=
-                        fun st => stringByteLength_runs hMemT sameLen hAdaptLen
-                          (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncLen) readT
-                      have hPages := zero_lt_pages_of_readLiveHeader hMemT readT
-                      have hRuns := stringGetUTF8Byte_runs (tail := tail) (erasedVal := a2)
-                        hMemT hPages same hAdapt hValIdx hNatValIdx hNatLowIdx hNatHighIdx hLenIdx
-                        hValRuns hNatValRuns hNatLowRuns hNatHighRuns hLenRuns
-                        hAux1 hNoWrap hIdxLt objRel.2.2.2.2.2.2.2
-                        (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
-                      have hByteEq : str.getUTF8Byte pos hLtPos = (stringUtf8Bytes str)[pos.byteIdx]'hIdxLt := by
-                        exact string_toByteArray_getElem str hLtPos
-                      have hPostRel : R a' b := by
-                        rw [hA']
-                        refine store.response rel rfl rfl ?_
-                        refine canonicalNatLive_observe_none ?_
-                        exact hostedServices_observe_scalar_none hOrd hScalar
-                      refine terminatesWith_mono hRuns ?_
-                      rintro final values ⟨rfl, rfl⟩
-                      refine ⟨?_, hPostRel⟩
-                      simp only [hVs, hImpResLen, List.take_succ_cons, List.take_zero,
-                        List.cons_append, List.nil_append, ConcreteValue.toLaneValue,
-                        physicalOfLane, Word32.ofUInt8, hByteEq]
-                      congr 2
-                      apply UInt32.toNat_inj.mp
-                      rw [UInt8.toNat_toUInt32,
-                        UInt32.toNat_ofNat_of_lt' (Nat.lt_trans (UInt8.toNat_lt _) (by decide))]
-                    · simp [hLtPos] at hTbl
-  · intro a a' b args tail msg rel trapped ended
-    have hNoEx := canonicalNatLiveTarget_noExhaust (mod := mod)
-      (tables := ClosureTables.ofModule hosted.symbolic)
-      (scalarExternalTarget_noExhaust_of_nonLeaf (mod := mod) (name := ``String.getUTF8Byte)
-        (fun args c hTbl _ o => scalarTable_stringGetUTF8Byte_nonLeaf args c hTbl o))
-    exact absurd (store.exhausted a' ended)
-      (externalFn_trap_not_exhausted (store.pinned rel) hOrd hNoEx trapped)
+  obtain ⟨k0, k1, k2, a0, a1, a2, _, hArgsEq, hDec0, hDec1, hDec2⟩ :=
+    decodePhysicalLanes_triple hDec
+  subst hArgsEq
+  have hVal0 : SpecValueRel am (ConcreteValue.ofLaneValue l0) v0 := by
+    have h := hVals.2 0 (by simp); simpa [hQArr] using h
+  have hVal1 : SpecValueRel am (ConcreteValue.ofLaneValue l1) v1 := by
+    have h := hVals.2 1 (by simp); simpa [hQArr] using h
+  have hAlive0 : LiveValue hSpec v0 := LiveArgs.value hLiveArgs (by rw [hQArr]; simp)
+  have hAlive1 : LiveValue hSpec v1 := LiveArgs.value hLiveArgs (by rw [hQArr]; simp)
+  obtain ⟨t, hMemT, hMirr⟩ := mirror
+  have hHeapT := hMirr.heapRel hMemRel.1 hMemRel.2.blocks
+  have hCanonT := canonicalFrom_mirrors hMirr hMemRel.1 hMemRel.2.blocks hCanon
+  have hCanonNatT := canonicalOneLimbNaturals_mirrors hMirr hMemRel.1 hMemRel.2.blocks hCanonNat
+  have hFin : heapBase ≤ linkedReportFinish art.linked := by
+    show heapBase ≤ linkedReportFinish art.linked; rw [hStart.finish]; decide
+  obtain ⟨addr, loc, cell, hdr, rfl, _, map, _, atC, liveC, objC, readT, extT, rcC, objRel⟩ :=
+    string_from_liveCall_arg hHeapT hAlive0 hVal0 hContent0
+  have hGeBase : heapBase ≤ addr.value := by
+    obtain ⟨a', m', _, hdrS, readS, _, _, _⟩ := hMemRel.1.live loc cell atC liveC
+    cases map.symm.trans m'; have := hMirr.above readS; omega
+  have hA0 : a0 = .i32 (UInt32.ofNat addr.value) := decodePhysicalLane_word32 hDec0
+  subst hA0
+  have hObjRel := objRel
+  simp only [ObjectRel, objC] at objRel
+  have hAux1 : hdr.aux1.toNat = (stringUtf8Bytes str).length := objRel.2.2.1
+  have hCur := hHeapT.frontier.cursorInBounds
+  have hSzLe := hMemT.size_le
+  have hNoWrap : addr.value + headerBytes + (stringUtf8Bytes str).length ≤ UInt32.size := by
+    have := objRel.2.2.2.2.2.2.1; omega
+  have hIdxLt : pos.byteIdx < (stringUtf8Bytes str).length := by
+    have hLtBA : pos.byteIdx < str.toByteArray.size := hLtPos
+    rwa [string_toByteArray_size] at hLtBA
+  have hIdxLt32 : pos.byteIdx < UInt32.size := by
+    have : headerBytes = 32 := rfl; omega
+  have hBaseT : ∀ loc cell a' hdr', hSpec[loc]? = some cell → cell.live = true →
+      am loc = some a' → t.readLiveHeader a' = .ok hdr' → heapBase ≤ a'.value := by
+    intro loc' cell' a' _ hAt' hLive' hMap' _
+    obtain ⟨a'', m'', _, hdrS, readS, _, _, _⟩ := hMemRel.1.live loc' cell' hAt' hLive'
+    cases hMap'.symm.trans m''
+    have := hMirr.above readS; omega
+  have hNat1 := nat_from_liveCall_arg hHeapT hAlive1 hVal1 hContent1 hNatRead
+  obtain ⟨posW, hL1, hNatCalls⟩ :=
+    naturalCalls_of_liveNat32 hMemT hCanonT hCanonNatT hBaseT hNat1 hIdxLt32
+      sameC sameH sameL hAdaptC hAdaptH hAdaptL
+      (by rw [hClosed]; rfl) (by rw [hClosed]; rfl) (by rw [hClosed]; rfl)
+      (by rw [hClosed]; exact hFuncC) (by rw [hClosed]; exact hFuncH)
+      (by rw [hClosed]; exact hFuncL)
+  subst hL1
+  have hA1 : a1 = .i32 (UInt32.ofNat posW.value) := decodePhysicalLane_word32 hDec1
+  subst hA1
+  have hNatValRuns := hNatCalls.check
+  have hNatHighRuns := hNatCalls.high
+  have hNatLowRuns := hNatCalls.low
+  have hExpRuns : ∀ (n : UInt32) st, n.toNat + (headerBytes + target.heapAlignment - 1) < UInt32.size →
+      TerminatesWith {} (translated art.linked rows) expIdx b (.i32 n :: st)
+        (fun final values => final = b ∧
+          values = .i32 (UInt32.ofNat (align8 (headerBytes + n.toNat))) :: st) :=
+    fun n st hNW => expectedAllocation_runs sameExp hAdaptExp
+      (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncExp) hNW
+  have hValRuns : ∀ st, TerminatesWith {} (translated art.linked rows) valIdx b
+      (.i32 (UInt32.ofNat addr.value) :: st)
+      (fun final values => final = b ∧ values = st) :=
+    fun st => stringValidate_runs hMemT hCanonT hGeBase atC liveC objC map readT
+      rcC hObjRel sameVal hAdaptVal hExpIdx hExpRuns
+      (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncVal)
+  have hLenRuns : ∀ st, TerminatesWith {} (translated art.linked rows) lenIdx b
+      (.i32 (UInt32.ofNat addr.value) :: st)
+      (fun final values => final = b ∧ values = .i32 hdr.aux1 :: st) :=
+    fun st => stringByteLength_runs hMemT sameLen hAdaptLen
+      (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncLen) readT
+  refine ⟨posW, rfl, fun b' hPages drops => ?_⟩
+  have hRuns := stringGetUTF8Byte_runs (tail := tail) (erasedVal := a2)
+    hMemT hPages drops same hAdapt hValIdx hNatValIdx hNatLowIdx hNatHighIdx decAt hLenIdx
+    hValRuns hNatValRuns hNatLowRuns hNatHighRuns hLenRuns
+    hAux1 hNoWrap hIdxLt objRel.2.2.2.2.2.2.2
+    (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
+  have hByteEq : str.getUTF8Byte pos hLtPos = (stringUtf8Bytes str)[pos.byteIdx]'hIdxLt := by
+    exact string_toByteArray_getElem str hLtPos
+  refine terminatesWith_mono hRuns ?_
+  rintro final values ⟨rfl, rfl⟩
+  refine ⟨rfl, ?_⟩
+  simp only [lane, ConcreteValue.toLaneValue, physicalOfLane, Word32.ofUInt8, hByteEq]
+  congr 2
+  apply UInt32.toNat_inj.mp
+  rw [UInt8.toNat_toUInt32,
+    UInt32.toNat_ofNat_of_lt' (Nat.lt_trans (UInt8.toNat_lt _) (by decide))]
 
 /-! ### `String.decodeChar` (`ResidentString.decodeCharFunction`) -/
 
@@ -8877,15 +8780,17 @@ theorem stringGetUTF8Byte_invariants : ReadHelperInvariants ResidentString.getUT
   have hList : declCalls ResidentString.getUTF8ByteFunction.body =
       [ResidentString.validateName, ResidentNumeric.validateNaturalName,
        ResidentNumeric.naturalLowName, ResidentNumeric.naturalHighName,
-       ResidentString.byteLengthName] := rfl
+       ResidentString.byteLengthName, ResidentRelease.decrementOnceName] := rfl
   rw [hList] at hn
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-  rcases hn with rfl | rfl | rfl | rfl | rfl
+  rcases hn with rfl | rfl | rfl | rfl | rfl | rfl
   · exact stringValidate_facts.1
   · exact numericValidate_facts.1
   · exact numericLow_facts.1
   · exact numericHigh_facts.1
   · exact stringByteLength_facts.1
+  · exact (simpleFir_isHelper_and_free "fir_dec_once" 'd' (by decide) (by decide)
+      (by decide) (by decide) (by decide)).1
 
 set_option maxRecDepth 2048 in
 theorem stringDecodeChar_invariants : ReadHelperInvariants ResidentString.decodeCharFunction := by

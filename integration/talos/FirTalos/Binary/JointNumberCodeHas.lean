@@ -146,12 +146,38 @@ theorem bigNumeric_step_has_numericHelper {m out : FwModule}
   obtain ⟨g, hGMem, hGName⟩ := hTrack.names f hFMem
   exact ⟨g, hGMem, hGName.trans hName⟩
 
-/-- Names of all `ResidentBigNumeric.internalFunctions` plus the three
-`ResidentNumeric` helpers called directly by `ResidentBigNumeric` external
-arithmetic functions (`naturalSum`, `makeNatural`, `makeInteger`). -/
+/-- The step also checks the decrement helper, so that helper stays present. -/
+theorem bigNumeric_step_has_decrement {m out : FwModule}
+    (ok : applyStep false .bigNumeric m = .ok out) :
+    ∃ g ∈ out.functions, g.name = ResidentRelease.decrementOnceName := by
+  have ok' : ResidentBigNumeric.internalize m false = .ok out := by
+    unfold applyStep at ok; dsimp only at ok
+    exact CompiledAbi.mapError_ok ok
+  have present : m.functions.any (·.name == ResidentRelease.decrementOnceName) = true := by
+    unfold ResidentBigNumeric.internalize at ok'
+    simp only [Bool.false_eq_true, ite_false] at ok'
+    cases hA : (m.functions.any (·.name == ResidentAllocator.allocateName) &&
+        m.functions.any (·.name == ResidentAllocator.oomTrapName)) with
+    | false => simp [hA, Bind.bind, Except.bind] at ok'
+    | true =>
+      cases hM : (m.memory == some ResidentRuntime.residentMemory) with
+      | false => simp [hA, hM, Bind.bind, Except.bind] at ok'
+      | true =>
+        simp only [hA, hM, ↓reduceIte, Bind.bind, Except.bind] at ok'
+        obtain ⟨_, _, rest⟩ := Linker.bind_ok ok'
+        cases has : m.functions.any (·.name == ResidentRelease.decrementOnceName) with
+        | false => simp [has, throw, throwThe, MonadExceptOf.throw] at rest
+        | true => rfl
+  obtain ⟨f, mem, eq⟩ := Array.any_eq_true'.mp present
+  obtain ⟨g, there, name⟩ := (step_track (W := fun _ => False) (by rfl) (fun _ h => h.elim) m out ok).names f mem
+  exact ⟨g, there, name.trans (beq_iff_eq.mp eq)⟩
+
+/-- Names of all `ResidentBigNumeric.internalFunctions`, the three `ResidentNumeric` helpers that the external
+arithmetic functions call directly (`naturalSum`, `makeNatural`, `makeInteger`), and the decrement helper. -/
 def bigArithDirectCallees : List Name :=
   ResidentBigNumeric.internalFunctions.toList.map (·.name) ++
-    [ResidentNumeric.naturalSumName, ResidentNumeric.makeNaturalName, ResidentNumeric.makeIntegerName]
+    [ResidentNumeric.naturalSumName, ResidentNumeric.makeNaturalName, ResidentNumeric.makeIntegerName,
+      ResidentRelease.decrementOnceName]
 
 theorem bigArithDirectCallees_isHelper :
     ∀ n ∈ bigArithDirectCallees, isHelper n = true := by
@@ -183,12 +209,13 @@ theorem bigArithDirectCallees_isHelper :
       `fir_big_numeric_integer_combine,
       `fir_numeric_natural_sum,
       `fir_numeric_make_natural,
-      `fir_numeric_make_integer] := by
+      `fir_numeric_make_integer,
+      `fir_dec_once] := by
     decide +kernel
   rw [hEq] at hMem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
   rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     exact isHelper_of_simple _ (by decide) (by decide)
 
 theorem bigNumeric_step_has_directCallee {m out : FwModule}
@@ -200,13 +227,14 @@ theorem bigNumeric_step_has_directCallee {m out : FwModule}
   · obtain ⟨f, hFMem, rfl⟩ := List.mem_map.mp hInt
     exact ⟨f, (LinkerNatArith.bigNumeric_step_installs_all ok).1 f (Array.mem_toList_iff.mp hFMem), rfl⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hNum
-    rcases hNum with rfl | rfl | rfl
+    rcases hNum with rfl | rfl | rfl | rfl
     · exact bigNumeric_step_has_numericHelper ok (by
         simp [ResidentNumeric.helperNames, ResidentNumeric.internalHelperNames])
     · exact bigNumeric_step_has_numericHelper ok (by
         simp [ResidentNumeric.helperNames, ResidentNumeric.internalHelperNames])
     · exact bigNumeric_step_has_numericHelper ok (by
         simp [ResidentNumeric.helperNames, ResidentNumeric.internalHelperNames])
+    · exact bigNumeric_step_has_decrement ok
 
 mutual
 private theorem noSelfTail_of_callsNe {f : FwFunction} :

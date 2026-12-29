@@ -19,6 +19,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary FirTalos.Binary.BinaryModel FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.ExternalWords FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.Linking FirTalos.Linking.Joint FirTalos.Linker
+open Fir.Compiler.PrimitiveSignatures (Row Declared declared? negSucc stringByte)
 open FirTalos.Binary.NatDecisionContract FirTalos.Linking.NatDecision FirTalos.Linking.FixedWidthNat
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
@@ -249,11 +250,13 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
     fun _ => some' (p := FixedWidthNat.AllocTyped m) ([.uint32ToNat, .uint64ToNat, .usizeToNat].findSome? (toNat? e))
   let internal := orElse (some' (element? e `Array.getInternalBorrowed .tobject))
     fun _ => some' (element? e `Array.getInternal .tobject)
-  let bytes := orElse (orElse (some' (byteAt? e ``ByteArray.get)) fun _ => some' (byteAt? e ``String.getUTF8Byte))
-    fun _ => some' (byteArraySize? e)
-  let ⟨h⟩ ← orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
-    fun _ => some' (p := IntArith.CleanIntTyped m) ([.natAbs, .neg, .negSucc, .add, .sub].findSome? (int? e)))
-    fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes
+  let bytes := orElse (some' (byteAt? e ``ByteArray.get)) fun _ => some' (byteArraySize? e)
+  let row (r : Row) : Proof (n = r.name ∧ Declared m r) := do
+    let ⟨a⟩ ← check (n = r.name); let ⟨h⟩ ← declared? m r; return ⟨a, h⟩
+  let owned := orElse (some' (row negSucc)) fun _ => some' (row stringByte)
+  let ⟨h⟩ ← orElse (orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
+    fun _ => some' (p := IntArith.CleanIntTyped m) ([.natAbs, .neg, .add, .sub].findSome? (int? e)))
+    fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes) fun _ => owned
   return ⟨h⟩
 end
 
@@ -261,7 +264,7 @@ end
 
 private def import? (mod : Spec.Module) (source : FwModule) (i : Fir.Wasm.Import) :
     Proof ((∃ op, i.key = .runtime op ∧ ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)) ∨
-      (All.entry.covers mod (targetOf source i) ∨ (ClosureEntry.pair tableHostIn).covers (targetOf source i))) :=
+      (All.entry.covers mod (targetOf source i) ∨ (ClosureEntry.pair callHost).covers (targetOf source i))) :=
   match key : i.key with
   | .external n => (covers? mod n).map fun ⟨h⟩ => ⟨.inr (.inl (by unfold targetOf; rw [key]; exact h))⟩
   | .runtime op =>
@@ -325,8 +328,8 @@ private def externals? (mod : Spec.Module) :
 /-- A compiled entry with its contract, for every source oracle that agrees with the table. -/
 structure Covered (mod : Spec.Module) (entries : Array Name) (entry : Name) where
   artifact : CompiledArtifact typedBinaryBackend mod.program entries entry
-  contract : ∀ src, Spec.ExternalOracle.Admissible mod src → Interprets mod tablePrimitives src →
-    MeetsContract binaryModel artifact src (tableHostIn mod)
+  contract : ∀ src, Spec.ExternalOracle.Admissible mod src → Interprets mod callPrimitives src →
+    MeetsContract binaryModel artifact src (callHost mod)
 
 /-- Compile the program and decide the premises of `tableContract`. The error names the first premise that fails. -/
 def tableContract? (mod : Spec.Module) (entries : Array Name) (entry : Name) : Except String (Covered mod entries entry) :=

@@ -1,4 +1,5 @@
 import FirTalos.Binary.JointStringSize
+import FirTalos.Binary.JointOwned
 
 /-!
 # `Nat`-Indexed `ByteArray` / `String` Read Entries for the Joint Table (`tableHostIn`)
@@ -11,13 +12,11 @@ Closes the three `Nat`-indexed `stringTable` read externals on top of
    Uses `Spec.provedIndex ``ByteArray.get = true` + `Spec.inRange`, `Leaf Gone.read`
    (`5136fd94a`), and `MemRel true` (`Free.numbers` / `natural_admission`) to discharge
    `CanonicalOneLimbNaturals` / `CanonicalNatLiveCall` directly from `TypedCall`.
-2. **`String.getUTF8Byte`** (`stringGetUTF8ByteEntry : HelperEntry tablePrimitives tableHostIn`) —
-   complete unconditional `HelperEntry` with **zero** argument conditions in `covers`.
+2. **`String.getUTF8Byte`** (`stringGetUTF8ByteEntry : HelperEntry callPrimitives callHost`) —
+   complete unconditional `HelperEntry` for the signature that Lean declares: the position is owned.
    Uses `Spec.provedIndex ``String.getUTF8Byte = true` + `Spec.inRange`, `Leaf Gone.read`,
    and `CanonicalNatLiveCall` from `TypedCall`.
-3. **`entry : HelperEntry tablePrimitives tableHostIn`** — disjoint union of
-   `byteArrayGetEntry` and `stringGetUTF8ByteEntry`.
-4. **`String.decodeChar`** — complete `stringDecodeCharInstalled`,
+3. **`String.decodeChar`** — complete `stringDecodeCharInstalled`,
    `compiled_stringDecodeChar_kept_deps`, `stringDecodeCharOperates` (against `tableHost`),
    `stringDecodeCharOperatesIn` (against `tableHostIn`), and mechanized counterexamples
    `stringDecodeChar_not_served_host` / `stringDecodeChar_not_served_hostIn` proving that
@@ -62,6 +61,7 @@ open private runtimeOpWithRewrites_keeps_import runtimeOp_keeps_import hasExtImp
   transform_ok mapError_ok from FirTalos.Binary.JointStringRead
 open private calls_of_declCalls declCalls outsideOtherFamilies_of_check string_selected_slots
   not_contains_of_not_mem not_contains_filter from FirTalos.Binary.LinkerStringRead
+open private checkPrerequisites rewriteFunction from Fir.Wasm.Emit.ResidentString
 open private installClosureApplicationGlobals validateInput validateOutput
   from Fir.Wasm.Emit.ResidentRuntime
 open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
@@ -1520,39 +1520,31 @@ noncomputable def byteArrayGetEntry : HelperEntry tablePrimitives tableHostIn :=
 
 def StringGetUTF8ByteOwn (n : Name) : Prop := n = ``String.getUTF8Byte
 
-/-- Signature-only typing predicate for `String.getUTF8Byte` (zero conditions on call arguments). -/
-def StringGetUTF8ByteTyped (m : Spec.Module) (n : Name) : Prop :=
-  n = ``String.getUTF8Byte ∧
-  ∃ d attr p0 p1 p2,
-    m.program.findDecl? n = some d ∧ d.value = .extern attr ∧
-    Spec.isPanicCore n attr = false ∧
-    d.params = #[p0, p1, p2] ∧ p0.borrow = true ∧ p1.borrow = true ∧
-    ImpureType.ofExpr? p2.type = some .erased ∧
-    ImpureType.ofExpr? d.type = some (.scalar .uint8)
+open Fir.Compiler.PrimitiveSignatures (Declared Row stringByte)
 
-/-- Unconditional `tablePrimitives` / `scalarPrimitives` meaning for `String.getUTF8Byte` on
-every well-formed typed request (accepting both immediate and heap `Nat` positions and both
-`.erased` and `.tagged` proof arguments via `Leaf Gone`). -/
-theorem stringGetUTF8Byte_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m entry)
-    {q : Spec.Request .bits32} {h : Spec.Heap .bits32}
-    (t : StringGetUTF8ByteTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
-    (live : LiveArgs h q.args) :
-    ∃ (b : UInt8), ∀ w,
-      tablePrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none ∧
-      scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none := by
-  obtain ⟨hName, d, attr, p0, p1, p2, found, ext, _, ps, hB0, hB1, hT2, hRet⟩ := t
-  obtain ⟨_, d', found', ext', params, result, io, mode, _, bound⟩ := wf
-  cases Option.some.inj (found.symm.trans found')
-  have hPriv : q.publicIO = false := by
-    rw [← io]; exact prog.priv q.name d found attr ext
-  have hMode : q.resultMode = .owned := by
-    have hM := (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found
-    rw [← mode, hM, hName]; rfl
-  have hRes : q.result = .scalar .uint8 := Option.some.inj (result.symm.trans hRet)
-  have hPs : q.params = #[p0, p1, p2] := params.trans ps
-  obtain ⟨hSzEq, hEach⟩ := Spec.RC.bindParams_typed bound
-  rw [hPs] at hSzEq hEach
-  have hSz : q.args.size = 3 := by simpa using hSzEq.symm
+/-- A typed call of `String.getUTF8Byte` has a string and a position inside it, and gives up the position. -/
+theorem stringGetUTF8Byte_gives {m : Spec.Module} {entry : Name} (prog : ProgramFacts m entry)
+    {q : Spec.Request .bits32} {h : Spec.Heap .bits32} (decl : Declared m stringByte) (hName : q.name = ``String.getUTF8Byte)
+    (wf : q.wellFormed m) (typed : q.typed h = true) (live : LiveArgs h q.args) :
+    ∃ v0 v1 v2 str c1 c2 idx, ∃ lt : (⟨idx⟩ : String.Pos.Raw) < str.rawEndPos, q.args = #[v0, v1, v2] ∧
+      content h v0 = some (.leaf (.string str)) ∧ content h v1 = some c1 ∧ (Leaf.read c1 : Option Nat) = some idx ∧
+      GivesOne q h v1 [.leaf (.string str), c1, c2] (.scalar (.uint8 (str.getUTF8Byte ⟨idx⟩ lt))) := by
+  obtain ⟨facts, hSz⟩ := asked prog decl hName wf
+  have hPriv := facts.private_
+  have hMode : q.resultMode = .owned := facts.mode
+  have hSz : q.args.size = 3 := hSz
+  obtain ⟨p0, p1, p2, hPs, hB0, hB1, hB2, hT2⟩ : ∃ p0 p1 p2, q.params = #[p0, p1, p2] ∧ p0.borrow = true ∧
+      p1.borrow = false ∧ p2.borrow = false ∧ ImpureType.ofExpr? p2.type = some .erased := by
+    have eq := facts.params
+    simp only [Spec.RC.signature, Row.expected, stringByte] at eq
+    match e : q.params.toList with
+    | [a, b, c] =>
+      rw [e] at eq
+      simp only [List.map_cons, List.map_nil, List.cons.injEq, Prod.mk.injEq, and_true] at eq
+      exact ⟨a, b, c, Array.toList_inj.mp e, eq.1.2, eq.2.1.2, eq.2.2.2, eq.2.2.1⟩
+    | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => rw [e] at eq; simp at eq
+  obtain ⟨_, _, _, _, _, _, _, _, _, bound⟩ := wf
+  obtain ⟨_, hEach⟩ := Spec.RC.bindParams_typed bound
   obtain ⟨v0, v1, v2, hArgs⟩ : ∃ v0 v1 v2, q.args = #[v0, v1, v2] := by
     cases hL : q.args.toList with
     | nil => simp [Array.size_eq_length_toList, hL] at hSz
@@ -1566,7 +1558,7 @@ theorem stringGetUTF8Byte_answers {m : Spec.Module} {entry : Name} (prog : Progr
           cases l3 with
           | nil => exact ⟨a, b, c, Array.toList_inj.mp (by simpa using hL)⟩
           | cons _ _ => simp [Array.size_eq_length_toList, hL] at hSz
-  rw [hArgs] at hEach
+  rw [hPs, hArgs] at hEach
   obtain ⟨t2, w2, hTy2, hChk2⟩ := hEach (p2, v2) (by simp)
   cases Option.some.inj (hT2.symm.trans hTy2)
   have hV2 := checkedValue_erased hChk2
@@ -1643,70 +1635,70 @@ theorem stringGetUTF8Byte_answers {m : Spec.Module} {entry : Name} (prog : Progr
     have hReadPos : (Leaf.read c1 : Option String.Pos.Raw) = some ⟨idx⟩ := by
       change (Leaf.read c1 : Option Nat).map (fun x => (⟨x⟩ : String.Pos.Raw)) = some ⟨idx⟩
       rw [hRead1]; rfl
-    have hCore : ∃ c2, allLent q.params q.args = true ∧
-        contents h q.args = some [.leaf (.string str), c1, c2] ∧
-        (leafTable q.name).bind (fun f => f [.leaf (.string str), c1, c2]) =
-          some (.scalar (.uint8 (str.getUTF8Byte ⟨idx⟩ hPosLt))) := by
-      rcases hV2 with hE | ⟨k, hB, hE⟩
-      · subst hE
-        refine ⟨.erased,
-          by simp [allLent, hPs, hArgs, hB0, hB1, Spec.Value.loc?],
-          by unfold contents; rw [hArgs]; change [_, _, _].mapM (content h) = _; simp only [List.mapM_cons, List.mapM_nil, hCont1]; simp [content, hCell, isLeaf], ?_⟩
-        rw [hName]
-        change fn3? (fun (s : String) (p : String.Pos.Raw) (_ : Gone) =>
-          if h : p < s.rawEndPos then some (s.getUTF8Byte p h) else none)
-          [.leaf (.string str), c1, .erased] =
-          some (.scalar (.uint8 (str.getUTF8Byte ⟨idx⟩ hPosLt)))
-        unfold fn3?
-        rw [show (Leaf.read (Content.leaf (.string str)) : Option String) = some str from rfl,
-          hReadPos, show (Leaf.read Content.erased : Option Gone) = some {} from rfl]
-        simp only [Bind.bind, Option.bind, pure]
-        rw [hIf]; rfl
-      · subst hE
-        refine ⟨.tagged k hB,
-          by simp [allLent, hPs, hArgs, hB0, hB1, Spec.Value.loc?],
-          by unfold contents; rw [hArgs]; change [_, _, _].mapM (content h) = _; simp only [List.mapM_cons, List.mapM_nil, hCont1]; simp [content, hCell, isLeaf], ?_⟩
-        rw [hName]
-        change fn3? (fun (s : String) (p : String.Pos.Raw) (_ : Gone) =>
-          if h : p < s.rawEndPos then some (s.getUTF8Byte p h) else none)
-          [.leaf (.string str), c1, .tagged k hB] =
-          some (.scalar (.uint8 (str.getUTF8Byte ⟨idx⟩ hPosLt)))
-        unfold fn3?
-        rw [show (Leaf.read (Content.leaf (.string str)) : Option String) = some str from rfl,
-          hReadPos, show (Leaf.read (Content.tagged k hB) : Option Gone) = some {} from rfl]
-        simp only [Bind.bind, Option.bind, pure]
-        rw [hIf]; rfl
-    obtain ⟨c2, hLent, hCont, hTab⟩ := hCore
-    refine ⟨str.getUTF8Byte ⟨idx⟩ hPosLt, fun w => ?_⟩
-    have hS : scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 (str.getUTF8Byte ⟨idx⟩ hPosLt))) h w none := by
-      change leafMeaning (fun args => do (← leafTable q.name) args) q h w = _
-      unfold leafMeaning
-      simp [hLent, hMode, hCont, hTab, answerable, build, hRes, Spec.Value.matchesType,
-        Spec.ScalarValue.type]
+    have hEnd : ∃ c2, v2.loc? = none ∧ content h v2 = some c2 ∧ (Leaf.read c2 : Option Gone) = some {} := by
+      rcases hV2 with hE | ⟨k, hB, hE⟩ <;> subst hE <;> exact ⟨_, rfl, rfl, rfl⟩
+    obtain ⟨c2, hNone, hCont2, hRead2⟩ := hEnd
+    have hCont0 : content h (.object (.heap l)) = some (.leaf (.string str)) := by simp [content, hCell, isLeaf]
+    refine ⟨_, v1, v2, str, c1, c2, idx, hPosLt, hArgs, hCont0, hCont1, hRead1,
+      ⟨fun x e => ?_, fun l1 hp => live l1 (.root (by rw [hArgs]; simp) hp), ?_, by rw [hName]; rfl, hMode, ?_, ?_, rfl,
+        by rw [facts.result]; rfl⟩⟩
+    · subst e
+      have := hAdm01.2
+      simp [Spec.ArgType.admits, Spec.ArgType.admits.kind] at this
+    · simp only [hPs, hArgs, taken, List.zip_cons_cons, List.zip_nil_right, List.filterMap_cons, hB0, hB1, hB2, hNone,
+        Bool.false_eq_true, ↓reduceIte, List.filterMap_nil]
+      cases v1.loc? <;> rfl
+    · unfold contents
+      rw [hArgs]
+      change [_, _, _].mapM (content h) = _
+      simp only [List.mapM_cons, List.mapM_nil, hCont0, hCont1, hCont2]
       rfl
-    have hNotArr : isArrayRead q.name = false := by rw [hName]; rfl
-    exact ⟨by simp only [tablePrimitives, Contract.Primitives.select, hNotArr, Bool.false_eq_true,
-      ↓reduceIte]; exact hS, hS⟩
+    · unfold scalarTable
+      rw [hName]
+      change fn3? (fun (s : String) (p : String.Pos.Raw) (_ : Gone) =>
+        if h : p < s.rawEndPos then some (s.getUTF8Byte p h) else none) [.leaf (.string str), c1, c2] = _
+      unfold fn3?
+      rw [show (Leaf.read (Content.leaf (.string str)) : Option String) = some str from rfl, hReadPos, hRead2]
+      simp only [Bind.bind, Option.bind, pure]
+      rw [hIf]; rfl
 
-/-- Complete unconditional `Served` proof over `tableHost` for `String.getUTF8Byte`. -/
-theorem stringGetUTF8ByteServed : Served tablePrimitives tableHost StringGetUTF8ByteTyped where
-  total w prog t wf typed live _ :=
-    let ⟨_, eq⟩ := stringGetUTF8Byte_answers prog t wf typed live
-    ⟨_, _, (eq w).1⟩
-  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
-    obtain ⟨b, eq⟩ := stringGetUTF8Byte_answers prog t wf typed live
-    rw [(eq w).1] at ok
-    cases ok
-    refine .inr ⟨lane (.uint8 b), s, am, ?_, Nat.le_refl _, .refl _, mem, lane_rel (.uint8 b),
-      Nat.le_refl _, Nat.le_add_right _ _⟩
-    have hIo : (m.metaOf q.name).publicIO = false := by
-      obtain ⟨_, d, found, ext, _⟩ := wf
-      exact prog.priv q.name d found _ ext
-    have hNotArr : isArrayRead q.name = false := by rw [t.1]; rfl
-    have hEq := scalar_target prog.priv wf live mem.heap vals (eq w).2
-    simp only [scalarExternalTarget, withPublicHost, hIo, Bool.false_eq_true, ↓reduceIte] at hEq
-    simp only [tableHost, hNotArr, Bool.false_eq_true, ↓reduceIte]
-    exact hEq
+/-- The string step refuses a module without the decrement helper. -/
+private theorem checkPrerequisites_decrement {m : FwModule} {u : Unit} (ok : checkPrerequisites m = .ok u) :
+    ∃ g ∈ m.functions, g.name = ResidentRelease.decrementOnceName := by
+  unfold checkPrerequisites at ok
+  obtain ⟨_, _, rest⟩ := bind_ok ok
+  cases has : m.functions.any (·.name == ResidentRelease.decrementOnceName) with
+  | false => rw [has] at rest; cases rest
+  | true =>
+    obtain ⟨i, lt, eq⟩ := Array.any_eq_true.mp has
+    exact ⟨_, Array.getElem_mem lt, eq_of_beq eq⟩
+
+private theorem Post.prerequisites {m : FwModule} {f : Unit → Except ResidentString.LinkError FwModule} {P : FwModule → Prop}
+    (next : (∃ g ∈ m.functions, g.name = ResidentRelease.decrementOnceName) → Post P (f ())) :
+    Post P (checkPrerequisites m >>= f) :=
+  Post.bind (fun _ => ∃ g ∈ m.functions, g.name = ResidentRelease.decrementOnceName)
+    (fun _ h => checkPrerequisites_decrement h) (fun _ h => next h)
+
+open private internalizeSelected from Fir.Wasm.Emit.ResidentString in
+private theorem string_selected_decrement {m out : FwModule} {ds : Array Name}
+    (ok : internalizeSelected m ds false = .ok out) : ∃ g ∈ out.functions, g.name = ResidentRelease.decrementOnceName := by
+  have post : Post (fun out => ∃ g ∈ out.functions, g.name = ResidentRelease.decrementOnceName)
+      (internalizeSelected m ds false) := by
+    unfold internalizeSelected
+    simp only [Bool.false_eq_true, ite_false]
+    repeat' with_reducible first
+      | refine Post.pure ?_
+      | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+      | exact Post.throwBind
+      | refine Post.prerequisites fun has => ?_
+      | refine Post.keep fun _ _ => ?_
+      | dsimp only
+    all_goals
+      obtain ⟨g, mem, name⟩ := has
+      refine ⟨rewriteFunction ds g,
+        Array.mem_append_left _ (Array.mem_append_left _ (Array.mem_map_of_mem mem)), ?_⟩
+      simp [rewriteFunction, name]
+  exact post out ok
 
 /-- String-family internal helpers installed at `.stringOperationsAvailable` needed by
 `String.getUTF8Byte` and `String.decodeChar`. -/
@@ -2029,7 +2021,20 @@ def stringGetUTF8ByteInstalled :
         obtain ⟨g, there, slot⟩ := rows i f at_
         exact ⟨g, there, (slot cells).2⟩
       by_cases hS2 : s = .stringOperationsAvailable
-      · rcases stringRead_step_installs (.inr hS2) hSD run with hId | ⟨hHas, hSl⟩
+      · have hDec : Slots ``String.getUTF8Byte ``String.getUTF8Byte m.functions out.functions ∨
+            ∃ g ∈ out.functions, g.name = ResidentRelease.decrementOnceName := by
+          have run' := run
+          rw [hS2] at run'
+          unfold applyStep at run'; dsimp only at run'
+          have run' := transform_ok run'
+          unfold ResidentString.internalizeAvailable at run'
+          dsimp only at run'
+          split at run'
+          · cases run'; exact .inl (.refl _ _)
+          · exact .inr (string_selected_decrement run')
+        rcases hDec with hId | hDec
+        · exact mkSame hId
+        rcases stringRead_step_installs (.inr hS2) hSD run with hId | ⟨hHas, hSl⟩
         · exact mkSame hId
         · have hNumM : HasNumericReadNames m := by
             rcases ready.2 with hIn | ⟨pre, post, hEq, _, hNoStr⟩
@@ -2053,15 +2058,16 @@ def stringGetUTF8ByteInstalled :
             have hL : declCalls ResidentString.getUTF8ByteFunction.body =
                 [ResidentString.validateName, ResidentNumeric.validateNaturalName,
                  ResidentNumeric.naturalLowName, ResidentNumeric.naturalHighName,
-                 ResidentString.byteLengthName] := rfl
+                 ResidentString.byteLengthName, ResidentRelease.decrementOnceName] := rfl
             rw [hL] at h
             simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-            rcases h with rfl | rfl | rfl | rfl | rfl
+            rcases h with rfl | rfl | rfl | rfl | rfl | rfl
             · exact hMem ResidentString.validateFunction (by simp [stringReadHelpers])
             · exact hNumOut.1
             · exact hNumOut.2.1
             · exact hNumOut.2.2
             · exact hMem ResidentString.byteLengthFunction (by simp [stringReadHelpers])
+            · exact hDec
           change Slots ``String.getUTF8Byte ResidentString.getUTF8ByteFunction.name m.functions out.functions at hSl
           refine ⟨_, .inr ⟨[ResidentString.getUTF8ByteFunction], ⟨``String.getUTF8Byte, rfl, rfl, rfl, rfl⟩,
             by simpa using hRoot, by simp [Calls, CallsOne]⟩, fun i f at_ cells => ?_⟩
@@ -2070,57 +2076,11 @@ def stringGetUTF8ByteInstalled :
       · exact mkSame (stringRead_other_step_slots_id nc light hNoStr1 hS2 hSD run))
     (by rintro _ _ _ _ _ _ ⟨_, _, _, _, rfl⟩ _ there; exact there _ rfl)
 
-/-- Complete `Operates` for `String.getUTF8Byte` against `tableHost`. -/
-theorem stringGetUTF8ByteOperates :
-    Operates tableHost (fun m t => ∃ n, t = .declaration n ∧ StringGetUTF8ByteTyped m n)
-      (fun _ t p fs => ∃ n, t = .declaration n ∧ StringGetUTF8ByteOwn n ∧
-        p = [.call (.declaration ResidentString.getUTF8ByteFunction.name)] ∧
-        fs = [ResidentString.getUTF8ByteFunction])
-      (fun _ => []) := by
-  intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site l row imp orig at_ t
-    covered fs made moved _ n T start tables j q hit V R view full cut ends env' store mode
-  obtain ⟨nm, eq, typed⟩ := covered
-  have key : row.key = .external nm := by
-    have eq : targetOf art.source row = .declaration nm := eq
-    unfold targetOf at eq
-    split at eq
-    · next k => cases eq; exact k
-    · cases eq
-  have teq : t = .declaration nm := eq
-  rw [teq] at made
-  obtain ⟨_, e, hOwn, call, rfl⟩ := made
-  cases e
-  rw [StringGetUTF8ByteOwn] at hOwn; subst hOwn
-  obtain ⟨_, _, hostRow, _, _, _, hostAt, _⟩ := Concrete.resolveHostsIn_external_at site.resolved orig key
-  have hostAt : hosts.env.funcs[l]? = some hostRow.function := by
-    simp [FirTalos.Concrete.ResolvedHosts.env, List.getElem?_map, hostAt]
-  refine mode.lift at_ hostAt ?_
-  have srcAt : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact orig
-  obtain ⟨i, rfl, idx⟩ := compiled_prepared_external_call_hit_at site.compiled site.imports.base srcAt key hit call
-  obtain ⟨k, fn, atIndex, mem, eq', adapt, func⟩ := decoded_func_of_callIndex site.bytes idx
-  obtain ⟨_, there, move⟩ := moved ResidentString.getUTF8ByteFunction (by simp) ⟨k, mem, eq'⟩
-  obtain ⟨_, atIndex', same⟩ := HelperAt.of_mem_callIndex site.bytes.valid site.bytes.closed there
-    (moved_same_of_still move stringGetUTF8Byte_invariants.still) idx
-  cases Option.some.inj (atIndex.symm.trans atIndex')
-  obtain ⟨_, decl, attr, _, _, _, found, ext, notPanic, _, _, _, _, hRet⟩ := typed
-  have hOrd := ordinaryExternalImport_of_uint8 (l := l) site.program site.compiled site.imports
-    found ext notPanic hRet
-  have hIo : (mod.metaOf ``String.getUTF8Byte).publicIO = false :=
-    site.program.priv ``String.getUTF8Byte decl found attr ext
-  have hKept : Kept art.linked.functions stringGetUTF8ByteDeps :=
-    compiled_stringGetUTF8Byte_kept_deps site.compiled srcAt key
-  have op : ScalarHelperOperation (seen art hosted) hosted (typedTarget mod tables (tableHost mod))
-      ``String.getUTF8Byte l ResidentString.getUTF8ByteFunction :=
-    retarget (scalarTarget_agrees_canonicalNatLive (n := ``String.getUTF8Byte) rfl hIo)
-      (stringGetUTF8Byte_operation (mod := mod) (art := seen art hosted) (hosted := hosted) (l := l)
-        hKept hOrd)
-  exact op site.bytes rfl site.resolved row orig at_ key same adapt func site.frontier store.scalar
-
-/-- Complete `HelperEntry tablePrimitives tableHost` for `String.getUTF8Byte`. -/
-noncomputable def stringGetUTF8ByteEntryHost : HelperEntry tablePrimitives tableHost where
-  covers m t := ∃ n, t = .declaration n ∧ StringGetUTF8ByteTyped m n
+/-- **The entry of `String.getUTF8Byte`** with Lean's signature: the string is lent and the position is owned. -/
+noncomputable def stringGetUTF8ByteEntry : HelperEntry callPrimitives callHost where
+  covers m t := ∃ n, t = .declaration n ∧ n = ``String.getUTF8Byte ∧ Declared m stringByte
   owns t := ∃ n, t = .declaration n ∧ StringGetUTF8ByteOwn n
-  owned := fun ⟨n, eq, t⟩ => ⟨n, eq, t.1⟩
+  owned := fun ⟨n, eq, h, _⟩ => ⟨n, eq, h⟩
   make _ t p fs := ∃ n, t = .declaration n ∧ StringGetUTF8ByteOwn n ∧
     p = [.call (.declaration ResidentString.getUTF8ByteFunction.name)] ∧
     fs = [ResidentString.getUTF8ByteFunction]
@@ -2128,11 +2088,11 @@ noncomputable def stringGetUTF8ByteEntryHost : HelperEntry tablePrimitives table
   reserved := by rintro _ _ h; cases h
   names := by rintro _ _ ⟨_, eq, h, _⟩ ⟨s, hs⟩; cases eq; rw [h] at hs; cases hs
   ordinary := by
-    rintro m n d attr ⟨_, eq, _, d', attr', _, _, _, found', ext', notPanic, _⟩ found ext
+    rintro m n d attr ⟨_, eq, rfl, d', attr', found', ext', quiet, _⟩ found ext
     cases eq
-    cases Option.some.inj (found'.symm.trans found)
-    cases (by injection ext'.symm.trans ext : attr' = attr)
-    exact notPanic
+    cases (show some d = some d' from found.symm.trans found')
+    cases ext.symm.trans ext'
+    exact quiet
   free := by
     rintro _ _ _ _ ⟨_, _, _, _, rfl⟩ g mem
     cases List.mem_singleton.mp mem
@@ -2141,27 +2101,59 @@ noncomputable def stringGetUTF8ByteEntryHost : HelperEntry tablePrimitives table
     rintro _ _ _ _ ⟨_, _, _, rfl, _⟩
     simp [Linker.Falls, Linker.flows, Linker.flowsOne]
   served := {
-    total := by rintro _ _ _ _ _ _ _ w prog ⟨_, eq, t⟩; cases eq; exact stringGetUTF8ByteServed.total w prog t
-    related := by rintro _ _ _ _ _ _ _ _ _ _ _ prog ⟨_, eq, t⟩; cases eq; exact stringGetUTF8ByteServed.related prog t }
+    total := by
+      rintro m entry tables q h s am w p ⟨_, eq, name, decl⟩ wf typed live mem
+      cases eq
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, G⟩ := stringGetUTF8Byte_gives p decl name wf typed live
+      exact G.answers w mem.heap
+    related := fun _ _ wf _ live mem vals ok => callHost_related _ wf live mem vals ok }
   installed := stringGetUTF8ByteInstalled
-  operates := stringGetUTF8ByteOperates
-
-/-- **Complete unconditional `HelperEntry tablePrimitives tableHostIn`** for `String.getUTF8Byte`. -/
-noncomputable def stringGetUTF8ByteEntry : HelperEntry tablePrimitives tableHostIn :=
-  stringGetUTF8ByteEntryHost.released (fun ⟨n, eq, _⟩ => ⟨n, eq⟩) fun w p ⟨_, eq, t⟩ wf typed live => by
-    cases eq
-    obtain ⟨b, hEq⟩ := stringGetUTF8Byte_answers p t wf typed live
-    exact .inr ⟨_, (hEq w).1⟩
-
-/-- **Combined unconditional `HelperEntry tablePrimitives tableHostIn`** uniting
-`ByteArray.get` and `String.getUTF8Byte` (zero argument conditions in `covers`). -/
-noncomputable def entry : HelperEntry tablePrimitives tableHostIn :=
-  byteArrayGetEntry.union stringGetUTF8ByteEntry (by
-    rintro t ⟨n1, rfl, h1⟩ ⟨n2, hEq, h2⟩
-    cases hEq
-    rw [ByteArrayGetOwn] at h1
-    rw [StringGetUTF8ByteOwn] at h2
-    exact absurd (h1.symm.trans h2) (by decide))
+  operates := by
+    intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site l row imp orig at_ t
+      covered fs made moved _ n T start tables j q hit V R view full cut ends env' store mode
+    obtain ⟨nm, eq, rfl, decl⟩ := covered
+    have key : row.key = .external ``String.getUTF8Byte := by
+      have eq : targetOf art.source row = _ := eq
+      unfold targetOf at eq
+      split at eq
+      · next k => cases eq; exact k
+      · cases eq
+    have teq : t = .declaration ``String.getUTF8Byte := eq
+    rw [teq] at made
+    obtain ⟨_, e, _, call, rfl⟩ := made
+    cases e
+    have srcAt : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact orig
+    obtain ⟨i, rfl, idx⟩ := compiled_prepared_external_call_hit_at site.compiled site.imports.base srcAt key hit call
+    obtain ⟨k, fn, atIndex, mem, eq', adapt, found⟩ := decoded_func_of_callIndex site.bytes idx
+    obtain ⟨_, there, move⟩ := moved ResidentString.getUTF8ByteFunction (by simp) ⟨k, mem, eq'⟩
+    obtain ⟨_, atIndex', same⟩ := HelperAt.of_mem_callIndex site.bytes.valid site.bytes.closed there
+      (moved_same_of_still move stringGetUTF8Byte_invariants.still) idx
+    cases Option.some.inj (atIndex.symm.trans atIndex')
+    obtain ⟨o, oname, sig, quiet, hostAt, one⟩ := site.called (r := stringByte) orig at_ key decl rfl
+    obtain ⟨decIdx, decAt⟩ := callIndex_of_same_contains (callee := ResidentRelease.decrementOnceName) same adapt (by decide)
+    refine operation_of_step store mode (by simp [n, translated, site.bytes.closed])
+      (FirTalos.Binary.BinaryModel.translated_emitted site.bytes) found at_ one hostAt quiet ?_
+    intro a b args lanes tail rel dec here
+    obtain ⟨q, h, am, qname, wf, typed, live, memRel, vals⟩ := here
+    obtain ⟨v0, v1, v2, str, c1, c2, pos, lt, argsEq, got0, got1, read, G⟩ :=
+      stringGetUTF8Byte_gives site.program decl (qname.symm.trans oname) wf typed live
+    obtain ⟨l0, l1, l2, rfl⟩ : ∃ l0 l1 l2, lanes = [l0, l1, l2] := by
+      have size := vals.1
+      rw [argsEq] at size
+      match lanes with
+      | [x, y, z] => exact ⟨x, y, z, rfl⟩
+      | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => simp at size
+    have view := store.allocating.store rel
+    obtain ⟨w, rfl, run⟩ := stringGetUTF8Byte_call site.bytes (compiled_stringGetUTF8Byte_kept_deps site.compiled srcAt key)
+      same adapt found site.frontier decAt view.memory dec live memRel memRel.2.headers
+      (canonicalOneLimbNaturals_of_memRel memRel) (by simpa using vals) argsEq got0 got1 read lt (tail := tail)
+    have val : SpecValueRel am (.word32 w) v1 := by
+      have := vals.2 1 (by simp)
+      simpa [argsEq, ConcreteValue.ofLaneValue] using this
+    rw [qname]
+    exact G.call store.writing (site.releases decAt) wf live memRel vals val
+      (.inl ⟨_, _, b, rfl, by rw [replaceHeap_self (store.clean rel)]; exact rel,
+        fun b'' ⟨_, after⟩ drops => run b'' (pages_pos_of_allocating store.allocating after) drops⟩)
 
 /-! ## Section 5: `String.decodeChar` (`installed`, `operates`, and Mechanized `¬Served` Witness) -/
 

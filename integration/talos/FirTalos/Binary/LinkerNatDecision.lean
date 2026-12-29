@@ -2388,6 +2388,7 @@ theorem bigNumeric_has_decisionHelpers {m out : Fir.Wasm.Module}
     split at ok; swap; · cases ok
     split at ok; swap; · cases ok
     split at ok; · cases ok
+    split at ok; swap; · cases ok
     split at ok; · cases ok
     split at ok; · cases ok
     cases ok; exact ⟨_, rfl⟩

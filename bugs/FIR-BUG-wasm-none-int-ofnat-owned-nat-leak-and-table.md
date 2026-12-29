@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-int-ofnat-owned-nat-leak-and-table
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-27
 reproduction: bugs/repro/IntOfNatOwnedNatLeakAndTable.lean
-regression: none
+regression: bugs/repro/IntOfNatOwnedNatLeakAndTable.lean
 ---
 
 # Summary
@@ -57,10 +57,10 @@ lake env lean bugs/repro/IntOfNatOwnedNatLeakAndTable.lean
 
 ## Proof or differential evidence
 
-`bugs/repro/IntOfNatOwnedNatLeakAndTable.lean` checks both that
+`bugs/repro/IntOfNatOwnedNatLeakAndTable.lean` showed both that
 `ResidentBigNumeric.intOfNatFunction.body` and `ResidentNumeric.intOfNatFunction.body`
-contain zero decrement calls, and that `scalarPrimitives.meaning` refuses
-`Int.ofNat (2^31)` with an owned parameter.
+contained zero decrement calls, and that `scalarPrimitives.meaning` refuses
+`Int.ofNat (2^31)` with an owned parameter. It now checks the repair.
 
 ## Semantic impact
 
@@ -85,4 +85,7 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed. The emitted helpers of `Int.ofNat`, `Int.negSucc` and `String.getUTF8Byte` release their owned number
+after the result is made. `callPrimitives` in `Fir/Compiler/OwnedArguments.lean` gives these calls a meaning and
+releases the number. The joint table proves this for `Int.negSucc` and `String.getUTF8Byte`. It has no entry for
+`Int.ofNat` yet, so the contract does not cover programs that call it.

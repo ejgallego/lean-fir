@@ -1,26 +1,21 @@
 import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.NumberAdmission
 import FirTalos.Binary.JointReleased
+import FirTalos.Binary.JointOwned
 import FirTalos.Binary.JointNumberCodeHas
 import FirTalos.Binary.LinkerIntArith
 import FirTalos.Binary.LinkerNatAddSubAlloc
 
 /-!
-# Joint table entries for all 5 clean borrowed-arg `Int` arithmetic primitives
+# Joint table entries for `Int` arithmetic
 
-This module packages all **5 clean borrowed-arg `Int` arithmetic primitives**
-from `Fir.Compiler.Primitives.intTable` into unconditional
-`HelperEntry tablePrimitives tableHostIn` entries with **ZERO extra premises**
-(skipping `Int.ofNat` due to open `bugs/FIR-BUG-wasm-none-int-ofnat-owned-nat-leak-and-table.md`
-and `Int.mul` due to quadratic intermediate memory allocation):
+- `entry` covers `Int.natAbs`, `Int.neg`, `Int.add` and `Int.sub`, which borrow their arguments. It is an entry over
+  `tablePrimitives` and `tableHostIn`.
+- `negSuccEntry` covers `Int.negSucc`, which consumes its argument. It is an entry over `callPrimitives` and `callHost`,
+  for the signature that Lean declares.
 
-1. `Int.natAbs` (`natAbsEntry`)
-2. `Int.neg` (`negEntry`)
-3. `Int.negSucc` (`negSuccEntry`)
-4. `Int.add` (`addEntry`)
-5. `Int.sub` (`subEntry`)
-6. Unified 5-op `entry : HelperEntry tablePrimitives tableHostIn` plus
-   disjointness from `Fixed.released`, `Decision.released`, and `NumberArith.IsNatArithDecl`.
+`Int.ofNat` and `Int.mul` have no entry. The proof of `Int.ofNat` for numbers of any size is open. `Int.mul` can use more
+intermediate memory than its charge.
 
 Every entry handles arbitrary-precision immediate, 1-limb, and multi-limb
 operands across free-list reuse, bump allocation, and marked OOM in both
@@ -68,11 +63,10 @@ open private writeNaturalLimbs_memRel zeroMemWords_eq_of_unusedZero writeHeader3
 
 /-! ## Section 1: Catalog, `Served tablePrimitives tableHostIn`, `HelperInstalled`, and disjointness -/
 
-/-- The 5 clean borrowed-arg `Int` arithmetic primitives in `scalarPrimitives`. -/
+/-- The 4 clean borrowed-arg `Int` arithmetic primitives in `scalarPrimitives`. -/
 inductive CleanIntOp where
   | natAbs
   | neg
-  | negSucc
   | add
   | sub
   deriving DecidableEq, Repr
@@ -81,7 +75,6 @@ inductive CleanIntOp where
 def CleanIntOp.declName : CleanIntOp → Name
   | .natAbs => ``Int.natAbs
   | .neg => ``Int.neg
-  | .negSucc => ``Int.negSucc
   | .add => ``Int.add
   | .sub => ``Int.sub
 
@@ -89,16 +82,15 @@ def CleanIntOp.declName : CleanIntOp → Name
 def CleanIntOp.helperFn : CleanIntOp → FwFunction
   | .natAbs => ResidentBigNumeric.intNatAbsFunction
   | .neg => ResidentBigNumeric.intNegFunction
-  | .negSucc => ResidentBigNumeric.intNegSuccFunction
   | .add => ResidentBigNumeric.intAddFunction
   | .sub => ResidentBigNumeric.intSubFunction
 
 /-- Whether the op takes one (`true`) or two (`false`) object arguments. -/
 def CleanIntOp.isUnary : CleanIntOp → Bool
-  | .natAbs | .neg | .negSucc => true
+  | .natAbs | .neg => true
   | .add | .sub => false
 
-/-- Ownership predicate for all 5 clean `Int` arithmetic ops. -/
+/-- Ownership predicate for all 4 clean `Int` arithmetic ops. -/
 def IsCleanIntOp (n : Name) : Prop := ∃ op : CleanIntOp, op.declName = n
 
 theorem CleanIntOp.isIntArith (op : CleanIntOp) : IsIntArithDecl op.declName := by
@@ -127,7 +119,7 @@ def OneObject (m : Spec.Module) (n : Name) : Prop :=
 def OpTyped (op : CleanIntOp) (m : Spec.Module) (n : Name) : Prop :=
   n = op.declName ∧ if op.isUnary then OneObject m n else TwoObjects m n
 
-/-- Typed source declaration predicate for all 5 clean `Int` ops. -/
+/-- Typed source declaration predicate for all 4 clean `Int` ops. -/
 def CleanIntTyped (m : Spec.Module) (n : Name) : Prop :=
   ∃ op : CleanIntOp, OpTyped op m n
 
@@ -193,10 +185,6 @@ theorem opServed (op : CleanIntOp) : Served tablePrimitives tableHostIn (OpTyped
       exact one_total reads_int (f := Int.neg) w p decl wf typed live
         (by rw [name]; rfl) (by rw [name]; decide) (by rw [name]; rfl) (by rw [name]; rfl)
         (leafGive_int_matches _)
-    | negSucc =>
-      exact one_total reads_nat (f := Int.negSucc) w p decl wf typed live
-        (by rw [name]; rfl) (by rw [name]; decide) (by rw [name]; rfl) (by rw [name]; rfl)
-        (leafGive_int_matches _)
     | add =>
       exact two_total reads_int reads_int (f := Int.add) w p decl wf typed live
         (by rw [name]; rfl) (by rw [name]; decide) (by rw [name]; rfl) (by rw [name]; rfl)
@@ -206,7 +194,7 @@ theorem opServed (op : CleanIntOp) : Served tablePrimitives tableHostIn (OpTyped
         (by rw [name]; rfl) (by rw [name]; decide) (by rw [name]; rfl) (by rw [name]; rfl)
         (leafGive_int_matches _)
 
-/-- **Unconditional `Served tablePrimitives tableHostIn`** for all 5 clean `Int` ops! -/
+/-- **Unconditional `Served tablePrimitives tableHostIn`** for all 4 clean `Int` ops! -/
 theorem served : Served tablePrimitives tableHostIn CleanIntTyped :=
   .released fun w p ⟨op, t⟩ wf typed live mem => (opServed op).total w p t wf typed live mem
 
@@ -224,7 +212,7 @@ def opInstalled (op : CleanIntOp) :
         IntArithHelper n f ∧ p = intArithTargetCode n ∧ fs = [f]) :=
   (subIntArithCode (fun {n} (h : n = op.declName) => h ▸ op.isIntArith)).installed
 
-/-- `HelperInstalled` for all 5 clean `Int` ops. -/
+/-- `HelperInstalled` for all 4 clean `Int` ops. -/
 def installed :
     HelperInstalled (fun t => ∃ n, t = .declaration n ∧ IsCleanIntOp n)
       (fun _ t p fs => ∃ n f, t = .declaration n ∧ IsCleanIntOp n ∧
@@ -2205,6 +2193,8 @@ structure NegSuccInstalled (sm : FwModule) (n : Wasm.Module) (g : Nat) where
   writeSumSame : Same ResidentBigNumeric.writeSumFromFunction writeSumActual
   writeSumAdapted : FirTalos.function sm writeSumActual = .ok writeSumFn
   writeSumFound : n.funcs[writeSumIdx]? = some writeSumFn
+  decIdx : Nat
+  decAt : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx
   negSuccIdx : Nat
   negSuccActual : FwFunction
   negSuccFn : Wasm.Function
@@ -2238,6 +2228,7 @@ theorem negSuccInstalled_of_compiled
     oomTrapName (by simp [intArithBigHelpers]) hBA (by decide +kernel)
   have hSC := coreCallee_trans d kept _ ResidentBigNumeric.sumCarryFromName hNS there (by decide +kernel)
   have hWS := coreCallee_trans d kept _ ResidentBigNumeric.writeSumFromName hNS there (by decide +kernel)
+  have hDecr := coreCallee_trans d kept _ ResidentRelease.decrementOnceName hNS there (by decide +kernel)
   have hML := coreCallee_trans d kept ResidentBigNumeric.sumCarryFromFunction
     ResidentBigNumeric.magnitudeLowName (by simp [intArithBigHelpers]) hSC (by decide +kernel)
   have hMH := coreCallee_trans d kept ResidentBigNumeric.sumCarryFromFunction
@@ -2251,6 +2242,7 @@ theorem negSuccInstalled_of_compiled
     helperEntry_of_adapt d mVN sVN
       (by rw [exact_of_same_validate d.valid d.closed mVN sVN mVC sVC (.inl rfl)]; exact fun _ h => h)
   obtain ⟨alI, alF, alAt, alAd, alIn⟩ := allocEntry_of_heapStart d frontier
+  obtain ⟨decI, decAt⟩ := callIndex_of_mem_closed d hDecr
   obtain ⟨oomI, oomAt⟩ := callIndex_of_mem_closed d hOom
   obtain ⟨oI, oF, oAt, oAd, _, oIn⟩ :=
     coreEntry_of_ret d kept ResidentNumeric.allocateOneLimbFunction
@@ -2286,6 +2278,7 @@ theorem negSuccInstalled_of_compiled
     sumCarrySame := scSame, sumCarryAdapted := scAd, sumCarryFound := scIn,
     writeSumIdx := wsI, writeSumActual := wsAct, writeSumFn := wsF, writeSumAt := wsAt,
     writeSumSame := wsSame, writeSumAdapted := wsAd, writeSumFound := wsIn,
+    decIdx := decI, decAt := decAt,
     negSuccIdx := nsI, negSuccActual := nsAct, negSuccFn := nsF, negSuccAt := nsAt,
     negSuccSame := nsSame, negSuccAdapted := nsAd, negSuccFound := nsIn }⟩
 
@@ -4823,7 +4816,7 @@ theorem writeDifferenceFrom_mag_runs {sm : FwModule} {n : Wasm.Module}
 
 end AccessorsAndLoops
 
-/-! ## Section 5: Arbitrary-precision allocating Wasm refinement for all 5 clean `Int` ops -/
+/-! ## Section 5: Arbitrary-precision allocating Wasm refinement for all 4 clean `Int` ops -/
 
 section AllocatingRefinement
 
@@ -4887,24 +4880,6 @@ inductive CleanNatOutcome {V : Type} (n : Wasm.Module)
       (hFull : full (setFrontierStore b g oomFrontierMark))
       (hView : view (setFrontierStore b g oomFrontierMark) = view b)
       (hTrap : Trapped)
-
-private theorem pages_pos_of_allocating {V : Type} {n : Wasm.Module}
-    {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
-    {full : Store Unit → Prop} {ends : Store Host → Prop} {start g : Nat}
-    {a : Store Host} {b : Store Unit}
-    (alloc : Allocating n R view full ends start g) (rel : R a b) :
-    0 < b.mem.pages := by
-  have hBase := alloc.startBase
-  have hStartLe := alloc.startLe rel
-  obtain ⟨t, hMem, hMirr⟩ := (alloc.store rel).memory
-  have hSizeEq := hMem.size_eq
-  have hCurLe : a.host.runtime.heap.heapCursor ≤ t.memory.size := by
-    rw [← hMirr.cursor]; exact hMirr.frontier.cursorInBounds
-  have hHb : heapBase = 1024 := rfl
-  have hP : wasmPageBytes = 65536 := rfl
-  rw [hHb] at hBase
-  rw [hP] at hSizeEq
-  omega
 
 private theorem u32_extend_wrap (w : UInt32) :
     UInt32.ofNat ((UInt64.ofNat w.toNat).toNat % 2 ^ 32) = w := by
@@ -5474,9 +5449,9 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
     (hLive : LiveNaturalBlock a.host.runtime.heap w v)
     (hCntSafe : (naturalLimbs v).length ≤ 536870780) :
     IntOpOutcome n R view full g a b (Int.negSucc v)
-      (fun b' wOut =>
+      (fun b' wOut => ∀ b'', Drops n inst.decIdx b' (UInt32.ofNat w.value) b'' →
         Wasm.TerminatesWith {} n inst.negSuccIdx b (.i32 (UInt32.ofNat w.value) :: tail)
-          (fun final out => final = b' ∧ out = .i32 (UInt32.ofNat wOut.value) :: tail))
+          (fun final out => final = b'' ∧ out = .i32 (UInt32.ofNat wOut.value) :: tail))
       (∃ N, ∀ fuel ≥ N,
         Wasm.run fuel n inst.negSuccIdx b (.i32 (UInt32.ofNat w.value) :: tail) {} =
           .Trap (setFrontierStore b g oomFrontierMark) "unreachable") := by
@@ -5487,10 +5462,11 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
     (ResidentBigNumeric.naturalCountName, inst.access.naturalCountIdx),
     (ResidentBigNumeric.sumCarryFromName, inst.sumCarryIdx),
     (ResidentBigNumeric.allocateName, inst.bigAllocIdx),
-    (ResidentBigNumeric.writeSumFromName, inst.writeSumIdx)]
+    (ResidentBigNumeric.writeSumFromName, inst.writeSumIdx),
+    (ResidentRelease.decrementOnceName, inst.decIdx)]
     inst.negSuccSame inst.negSuccAdapted
     (by simp [inst.makeIntAt, inst.validateNatAt, inst.access.naturalCountAt,
-      inst.sumCarryAt, inst.bigAllocAt, inst.writeSumAt])
+      inst.sumCarryAt, inst.bigAllocAt, inst.writeSumAt, inst.decAt])
     (prog := [
       .localGet 0, .const 1, .and,
       .iff 0 0
@@ -5519,6 +5495,8 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
             .localGet 8, .localGet 8, .add, .localSet 8,
             .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 0, .store32 4]
            [],
+         .localGet 0, .const 1, .and, .iff 0 0 []
+           [.localGet 0, .const 0, .eq, .iff 0 0 [] [.localGet 0, .const 1, .call inst.decIdx]],
          .localGet 1, .extendUI32, .wrapI64, .ret]]) rfl
   have hNP : inst.negSuccFn.numParams = 1 := by rw [Wasm.Function.numParams, hDec.1]; rfl
   have hNR : inst.negSuccFn.results.length = 1 := by rw [hDec.2.2.1]; rfl
@@ -5587,7 +5565,9 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
     · have hMkRun := makeInteger_immediate_runs inst.closed inst.oneLimbAt inst.makeIntAdapted
         inst.makeIntFound hSmall (b := b) (tail := [])
       rw [hMagNS, hSignNS] at hMkRun
-      refine .immediate hSmall (terminatesWith_of_wp_closed inst.closed inst.negSuccFound ?_)
+      refine .immediate hSmall fun b'' drops => ?_
+      cases drops.same (by rw [hOdd]; decide)
+      refine terminatesWith_of_wp_closed inst.closed inst.negSuccFound ?_
       rw [hDec.2.2.2, hInitEq]
       simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_const_cons,
         Wasm.wp_and_cons, List.length_cons, List.length_nil, show 0 < 1 by decide, ↓reduceIte,
@@ -5617,8 +5597,9 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
           hBig hLt64 hAllocRun (by simpa [UInt32.toNat_ofNat_of_lt' addr.isLt] using Nat.le_of_lt hAddrFit)
           (by simpa [UInt32.toNat_ofNat_of_lt' addr.isLt] using hAddrIn) (tail := [])
         rw [hLoEq, hHiEq, hSignNS] at hMakeRun
-        refine .allocated hBig s' rest addr _ hHost hRel'
-          (terminatesWith_of_wp_closed inst.closed inst.negSuccFound ?_)
+        refine .allocated hBig s' rest addr _ hHost hRel' fun b'' drops => ?_
+        cases drops.same (by rw [hOdd]; decide)
+        refine terminatesWith_of_wp_closed inst.closed inst.negSuccFound ?_
         rw [hDec.2.2.2, hInitEq]
         simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_const_cons,
           Wasm.wp_and_cons, List.length_cons, List.length_nil, show 0 < 1 by decide, ↓reduceIte,
@@ -5702,7 +5683,7 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
       (fun j hj => inst.access.magnitudeHigh_runs inst.closed hMemRel
         (MagWordRel.ofNat (hWord3 _)) (by simp [UInt32.size]; omega) (idx := j) (tail := [])) (tail := [])
     have hHeapPrefix : ∀ (Q : Wasm.Assertion Unit),
-        Wasm.wp n [
+        Wasm.wp n ([
           .const ObjectKind.integer.code, .const integerSignMagnitudeMarker, .const 1, .localGet 6,
           .call inst.bigAllocIdx, .localSet 1,
           .localGet 0, .const 0, .const 3, .const 0, .localGet 1, .const 0, .localGet 4, .const 0,
@@ -5718,8 +5699,7 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
              .localGet 8, .localGet 8, .add, .localSet 8,
              .localGet 8, .localGet 8, .add, .localSet 8,
              .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 0, .store32 4]
-            [],
-          .localGet 1, .extendUI32, .wrapI64, .ret]
+            []] ++ (dropCode 0 inst.decIdx ++ [.localGet 1, .extendUI32, .wrapI64, .ret]))
           (fun cont => match cont with | .Fallthrough _ _ => False | .Break _ _ _ => False | other => Q other) b
           { params := [.i32 (UInt32.ofNat w.value)],
             locals := [.i32 0, .i32 0, .i32 0, .i32 (UInt32.ofNat count),
@@ -5819,9 +5799,9 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
           have hF := hFrame cur (by simpa [mHdr] using hPc) (by simpa [hAddrToNat] using hOc)
           exact inst.access.magnitudeHigh_runs inst.closed hF.1 (MagWordRel.ofNat (hWord3 _))
             (by simp [UInt32.size]; omega) (idx := j) (tail := [])) (tail := [])
-      refine .allocated hBig s' rest addr _ hHost hRel'
-        (terminatesWith_of_wp_closed inst.closed inst.negSuccFound (hHeapPrefix _ ?_))
-      simp only [Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
+      refine .allocated hBig s' rest addr _ hHost hRel' fun b'' drops =>
+        terminatesWith_of_wp_closed inst.closed inst.negSuccFound (hHeapPrefix _ ?_)
+      simp only [List.cons_append, List.nil_append, Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
         List.length_cons, List.length_nil, show ¬ (6 < 1) by decide, show 6 < 1 + 8 by decide,
         show 6 - 1 = 5 by decide, ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ]
       refine Wasm.wp_call_tw hBigRun ?_
@@ -5859,6 +5839,8 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
           have hEq := writeLimbs32_writeIntHeader32_eq_writeIntegerBytes b1.mem (UInt32.ofNat addr.value)
             (Int.negSucc v) (by rw [hAddrToNat, hMagNS, hAlEq]; exact Nat.le_of_lt hAddrFit)
           simpa only [mHdr, hMagNS, hSignNS, hAlEq] using hEq
+        simp only [List.take_zero, List.drop_zero, List.nil_append, hSR1, hFinalMem]
+        refine wp_dropCode drops (fun _ => by simp [Wasm.Locals.get]) ?_
         simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons,
           Wasm.Locals.get, Wasm.wp_extendUI32_cons, Wasm.wp_wrapI64_cons, Wasm.wp_ret_cons,
           List.length_cons, List.length_nil, show ¬ (1 < 1) by decide, show 1 < 1 + 8 by decide,
@@ -5935,9 +5917,12 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
           show ¬ (4 < 1) by decide, show 4 < 1 + 8 by decide, show 4 - 1 = 3 by decide,
           show ¬ (8 < 1) by decide, show 8 < 1 + 8 by decide, show 8 - 1 = 7 by decide,
           ↓reduceIte, List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_zero, List.getElem?_cons_succ,
-          hSR1, hScale8, hAddrEq, ite_eq_right hIn0, ite_eq_right hIn4, UInt32.add_zero, hFinalMem,
-          u32_extend_wrap, FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
-          List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append]
+          hSR1, hScale8, hAddrEq, ite_eq_right hIn0, ite_eq_right hIn4, UInt32.add_zero, hFinalMem]
+        refine wp_dropCode drops (fun _ => by simp [Wasm.Locals.get]) ?_
+        simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_extendUI32_cons, Wasm.wp_wrapI64_cons,
+          Wasm.wp_ret_cons, List.length_cons, List.length_nil, show ¬ (1 < 1) by decide, show 1 < 1 + 8 by decide,
+          show 1 - 1 = 0 by decide, ↓reduceIte, List.getElem?_cons_zero, u32_extend_wrap, FunctionBodyPost, hNP, hNR,
+          List.drop_succ_cons, List.drop_zero, List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append]
         exact ⟨trivial, trivial⟩
     · rw [hMagNS, hAlEq] at hAllocOom
       have hBigOom := bigAllocate_oom_alloc_runs inst.closed inst.oomAt inst.allocAt
@@ -5945,7 +5930,7 @@ theorem intNegSucc_allocating_refines {V : Type} {sm : FwModule} {n : Wasm.Modul
         (k := ObjectKind.integer.code) (mk := integerSignMagnitudeMarker) (sg := 1) (tail := [])
       refine .oom hBig (by rw [hMagNS]; exact hResCountLt) ⟨hTakeNone, hNoRoomInner⟩ hFull hView
         (run_trap_of_wp_closed inst.closed inst.negSuccFound (hHeapPrefix _ ?_))
-      simp only [Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
+      simp only [List.cons_append, List.nil_append, Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
         List.length_cons, List.length_nil, show ¬ (6 < 1) by decide, show 6 < 1 + 8 by decide,
         show 6 - 1 = 5 by decide, ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ]
       exact wp_call_trap hBigOom rfl
@@ -8131,7 +8116,7 @@ private theorem decodePhysicalLanes_not_runtime {idx : Nat} {ks : List AbiKind}
         | ok _ => simp [h2, pure, Except.pure] at hD
 
 /-- Unified `LinkerCall.operation_helper` bridge for any `Int`-returning clean op
-(`Int.neg`, `Int.negSucc`, `Int.add`, `Int.sub`) — handles BOTH observing AND bounded modes! -/
+(`Int.neg`, `Int.add`, `Int.sub`) — handles BOTH observing AND bounded modes! -/
 private theorem operation_of_intOutcome {V : Type} {mod : Spec.Module} {tables : ClosureTables}
     {m n : Wasm.Module} {env env' : HostEnv Host}
     {start g l i : Nat} {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
@@ -8611,24 +8596,6 @@ theorem opOperates (op : CleanIntOp) :
     have hRef := intNatAbs_allocating_refines inst store.allocating rel hResMem hRep hLiveBlk hCntSafe (tail := tail)
     rw [hIdxEq] at hRef
     exact ⟨Int.natAbs x, by simpa [o, ConcreteValue.ofLaneValue] using hTgt, hRef⟩
-  | negSucc =>
-    obtain ⟨inst⟩ := negSuccInstalled_of_compiled site.compiled site.bytes site.frontier ⟨k, memK, eqK⟩
-    have hIdxEq : inst.negSuccIdx = i := Option.some.inj (inst.negSuccAt.symm.trans idx)
-    refine operation_of_intOutcome store mode hClosed hEmitted funcK at_ hImpRes hEnvAt hOrd ?_
-    intro a b args lanes tail rel hDec hHere
-    have hDec1 : decodePhysicalLanes 0 [.tobject] args = .ok lanes := by
-      simpa [o, hSigParams, CleanIntOp.isUnary] using hDec
-    obtain ⟨w, rfl, rfl⟩ := decodePhysicalLanes_one_tobject hDec1
-    obtain ⟨h, am, v0, c0, x, hMemRelT, hVal0, hLive0, hC0, hR0, hTgt⟩ :=
-      decode_tableHostIn_unary (op := .negSucc) (f := Int.negSucc) (S := .nat)
-        site.program opTyped.2 reads_nat rfl rfl rfl leafGive_int_matches
-        (by simpa [o, ConcreteValue.ofLaneValue] using hHere)
-    obtain ⟨tMem, hResMem, hMirr⟩ := (store.allocating.store rel).memory
-    obtain ⟨hRep, hLiveBlk, hCntSafe⟩ := liveNatBlock_of_specValueRel hMirr hBaseStart hResMem
-      hMemRelT hVal0 hLive0 (content_readNat_elim hC0 hR0)
-    have hRef := intNegSucc_allocating_refines inst store.allocating rel hResMem hRep hLiveBlk hCntSafe (tail := tail)
-    rw [hIdxEq] at hRef
-    exact ⟨Int.negSucc x, by simpa [o, ConcreteValue.ofLaneValue] using hTgt, hRef⟩
   | neg =>
     have hCBThere := coreCallee_trans site.bytes hKept ResidentBigNumeric.intNegFunction
       ResidentBigNumeric.integerCombineName hInBig ⟨k, memK, eqK⟩ (by decide +kernel)
@@ -8691,7 +8658,7 @@ theorem opOperates (op : CleanIntOp) :
       hRepL hRepR hLiveL hLiveR hCntL hCntR (tail := tail)
     exact ⟨Int.sub x y, by simpa [o, ConcreteValue.ofLaneValue] using hTgt, hRef⟩
 
-/-- **Unconditional `Operates tableHostIn`** for all 5 clean `Int` ops! -/
+/-- **Unconditional `Operates tableHostIn`** for all 4 clean `Int` ops! -/
 theorem operates :
     Operates tableHostIn (fun m t => ∃ n, t = .declaration n ∧ CleanIntTyped m n)
       (fun _ t p fs => ∃ n f, t = .declaration n ∧ IsCleanIntOp n ∧
@@ -8750,17 +8717,14 @@ noncomputable def natAbsEntry : HelperEntry tablePrimitives tableHostIn := opEnt
 /-- Unconditional `HelperEntry tablePrimitives tableHostIn` for `Int.neg`. -/
 noncomputable def negEntry : HelperEntry tablePrimitives tableHostIn := opEntry .neg
 
-/-- Unconditional `HelperEntry tablePrimitives tableHostIn` for `Int.negSucc`. -/
-noncomputable def negSuccEntry : HelperEntry tablePrimitives tableHostIn := opEntry .negSucc
-
 /-- Unconditional `HelperEntry tablePrimitives tableHostIn` for `Int.add`. -/
 noncomputable def addEntry : HelperEntry tablePrimitives tableHostIn := opEntry .add
 
 /-- Unconditional `HelperEntry tablePrimitives tableHostIn` for `Int.sub`. -/
 noncomputable def subEntry : HelperEntry tablePrimitives tableHostIn := opEntry .sub
 
-/-- **Unified unconditional `HelperEntry tablePrimitives tableHostIn` for all 5 clean borrowed-arg
-`Int` arithmetic primitives (`Int.natAbs`, `Int.neg`, `Int.negSucc`, `Int.add`, `Int.sub`)** —
+/-- **Unified unconditional `HelperEntry tablePrimitives tableHostIn` for all 4 clean borrowed-arg
+`Int` arithmetic primitives (`Int.natAbs`, `Int.neg`, `Int.add`, `Int.sub`)** —
 ZERO extra premises, covering arbitrary-precision immediate, 1-limb, and multi-limb operands
 across free-list reuse, bump allocation, and marked OOM in both observing and bounded runs! -/
 noncomputable def entry : HelperEntry tablePrimitives tableHostIn where
@@ -8795,6 +8759,121 @@ noncomputable def withFixedAndDecisions : HelperEntry tablePrimitives tableHostI
     rintro t (hFix | hDec) hInt
     · exact apart_fixed t hInt hFix
     · exact apart_decision t hInt hDec)
+
+/-! ## `Int.negSucc`, which consumes its argument -/
+
+/-- What an allocating `Int` helper does is an `AnswerStep`, if the release is the last part of its code. -/
+private theorem IntOpOutcome.answer {V : Type} {n : Wasm.Module} {R : Store Host → Store Unit → Prop}
+    {view : Store Unit → V} {full cut : Store Unit → Prop} {i g self : Nat} {a : Store Host} {b : Store Unit}
+    {res : Int} {vs tail : List Wasm.Value} {word : Word32}
+    (out : IntOpOutcome n R view full g a b res
+      (fun b' x => ∀ b'', Drops n self b' (UInt32.ofNat word.value) b'' →
+        Wasm.TerminatesWith {} n i b vs fun final out => final = b'' ∧ out = .i32 (UInt32.ofNat x.value) :: tail)
+      (∃ N, ∀ fuel ≥ N, Wasm.run fuel n i b vs {} = .Trap (setFrontierStore b g oomFrontierMark) "unreachable"))
+    (rel : R a b) (clean : a.host.failure? = none) (frontier : a.host.runtime.heap.FrontierInvariant) :
+    AnswerStep n i g self R view cut a b vs tail word
+      (answerIn a.host.runtime.heap a.host.runtime.world (Leaf.give res)) := by
+  rw [answerIn_leafInt_eq]
+  rcases out with ⟨small, run⟩ | ⟨big, s', rest, addr, b', alloc, rel', run⟩ | ⟨big, count, room, _, seen, trap⟩
+  · rw [ite_eq_left small]
+    exact .inl ⟨_, _, b, rfl, by rw [replaceHeap_self clean]; exact rel, fun b'' _ drops => run b'' drops⟩
+  · rw [ite_eq_right (by rw [big]; decide)]
+    unfold Primitives.place
+    rw [alloc]
+    exact .inl ⟨_, _, b', rfl, by rw [clearFailure_eq_self clean] at rel'; exact rel', fun b'' _ drops => run b'' drops⟩
+  · rw [ite_eq_right (by rw [big]; decide)]
+    refine .inr ⟨trap, seen, fun x t w _ ok bound => ?_⟩
+    unfold Primitives.place at ok
+    cases alloc : allocateIn (allocateInteger · res) a.host.runtime.heap.released a.host.runtime.heap with
+    | error _ => rw [alloc] at ok; dsimp only at ok; split at ok <;> cases ok
+    | ok made =>
+      obtain ⟨s₁, rest₁, addr₁⟩ := made
+      rw [alloc] at ok
+      cases ok
+      exact alloc_oom_forces_cut (a' := replaceHeap a { s₁ with released := rest₁ }) room.2
+        (allocateInteger_bump_of_takeNone frontier count room.1 alloc).2 bound
+
+open Fir.Compiler.PrimitiveSignatures (Declared)
+
+theorem negSucc_gives {mod : Spec.Module} {entry : Name} {q : Spec.Request .bits32} {h : Spec.Heap .bits32}
+    (p : ProgramFacts mod entry) (decl : Declared mod PrimitiveSignatures.negSucc) (name : q.name = ``Int.negSucc)
+    (wf : q.wellFormed mod) (typed : q.typed h = true) (live : LiveArgs h q.args) :
+    ∃ v c x, q.args = #[v] ∧ content h v = some c ∧ Leaf.read (α := Nat) c = some x ∧
+      GivesOne q h v [c] (Leaf.give (Int.negSucc x)) :=
+  unary_gives reads_nat p decl name rfl wf typed live rfl (by decide) rfl rfl (leafGive_int_matches _)
+
+/-- The helper of `Int.negSucc` with Lean's signature: the number is owned. -/
+noncomputable def negSuccEntry : HelperEntry callPrimitives callHost where
+  covers m t := ∃ n, t = .declaration n ∧ n = ``Int.negSucc ∧ Declared m PrimitiveSignatures.negSucc
+  owns t := ∃ n, t = .declaration n ∧ n = ``Int.negSucc
+  owned := fun ⟨n, eq, h, _⟩ => ⟨n, eq, h⟩
+  make _ t p fs := ∃ n f, t = .declaration n ∧ n = ``Int.negSucc ∧
+    IntArithHelper n f ∧ p = intArithTargetCode n ∧ fs = [f]
+  scratch _ := []
+  reserved h := (List.not_mem_nil h).elim
+  names := by rintro m n ⟨_, eq, h, _⟩; cases eq; rw [h]; exact intArith_names (by simp [IsIntArithDecl])
+  ordinary := by
+    rintro m n d attr ⟨_, eq, rfl, d', attr', found', ext', quiet, _⟩ found ext
+    cases eq
+    cases (show some d = some d' from found.symm.trans found')
+    cases ext.symm.trans ext'
+    exact quiet
+  free := by
+    rintro _ _ _ _ ⟨n, f, _, _, helper, _, rfl⟩ g mem
+    cases List.mem_singleton.mp mem
+    exact intArith_free helper
+  falls := by
+    rintro _ _ _ _ ⟨n, f, _, rfl, _, rfl, _⟩
+    exact intArith_falls
+  served := {
+    total := by
+      rintro m entry tables q h s am w p ⟨_, eq, name, decl⟩ wf typed live mem
+      cases eq
+      obtain ⟨_, _, _, _, _, _, G⟩ := negSucc_gives p decl name wf typed live
+      exact G.answers w mem.heap
+    related := fun _ _ wf _ live mem vals ok => callHost_related _ wf live mem vals ok }
+  installed := (subIntArithCode (P := (· = ``Int.negSucc)) (fun h => by rw [h]; simp [IsIntArithDecl])).installed
+  operates := by
+    intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site l row imp orig at_ t
+      covered fs made moved _ n T start tables j q hit V R view full cut ends env' store mode
+    obtain ⟨nm, eq, rfl, decl⟩ := covered
+    have key : row.key = .external ``Int.negSucc := by
+      have eq : targetOf art.source row = _ := eq
+      unfold targetOf at eq
+      split at eq
+      · next k => cases eq; exact k
+      · cases eq
+    have teq : t = .declaration ``Int.negSucc := eq
+    rw [teq] at made
+    obtain ⟨_, f, e, _, helper, call, rfl⟩ := made
+    cases e
+    obtain rfl : f = ResidentBigNumeric.intNegSuccFunction := by simpa [IntArithHelper] using helper
+    have code : c (.declaration ``Int.negSucc) =
+        [.call (.declaration ResidentBigNumeric.intNegSuccFunction.name)] := by rw [call]; rfl
+    have srcAt : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact orig
+    obtain ⟨i, rfl, idx⟩ :=
+      compiled_prepared_external_call_hit_at site.compiled site.imports.base srcAt key hit code
+    obtain ⟨k, fn, _, mem, name, _, found⟩ := decoded_func_of_callIndex site.bytes idx
+    obtain ⟨o, oname, sig, quiet, hostAt, one⟩ := site.called (r := PrimitiveSignatures.negSucc) orig at_ key decl rfl
+    obtain ⟨inst⟩ := negSuccInstalled_of_compiled site.compiled site.bytes site.frontier ⟨k, mem, name⟩
+    obtain rfl : inst.negSuccIdx = i := Option.some.inj (inst.negSuccAt.symm.trans idx)
+    refine operation_of_step store mode (by simp [n, translated, site.bytes.closed])
+      (BinaryModel.translated_emitted site.bytes) found at_ one hostAt quiet ?_
+    intro a b args lanes tail rel dec here
+    have dec : decodePhysicalLanes 0 [.tobject] args = .ok lanes := by rw [sig] at dec; exact dec
+    obtain ⟨w, rfl, rfl⟩ := decodePhysicalLanes_one_tobject dec
+    obtain ⟨q, h, am, qname, wf, typed, live, memRel, vals⟩ := here
+    obtain ⟨v, x, y, argsEq, got, read, G⟩ := negSucc_gives site.program decl (qname.symm.trans oname) wf typed live
+    have val : SpecValueRel am (.word32 w) v := by
+      have := vals.2 0 (by simp)
+      simpa [argsEq, ConcreteValue.ofLaneValue] using this
+    obtain ⟨tMem, resident, mirror⟩ := (store.allocating.store rel).memory
+    obtain ⟨rep, block, count⟩ := liveNatBlock_of_specValueRel mirror store.allocating.startBase resident
+      memRel val G.alive (content_readNat_elim got read)
+    rw [qname]
+    exact G.call store.writing (site.releases inst.decAt) wf live memRel vals val
+      ((intNegSucc_allocating_refines inst store.allocating rel resident rep block count (tail := tail)).answer rel
+        (store.clean rel) memRel.heap.frontier)
 
 end OperatesAndEntries
 

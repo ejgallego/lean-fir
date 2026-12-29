@@ -1,13 +1,11 @@
 import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Compiler.PrimitiveTable
+import Fir.Compiler.OwnedArguments
 
 /-!
-Reproduces `bugs/FIR-BUG-wasm-none-int-ofnat-owned-nat-leak-and-table.md`:
-1. `ResidentBigNumeric.intOfNatFunction` and `ResidentNumeric.intOfNatFunction`
-   never decrement their owned `valueParam` argument.
-2. `scalarPrimitives` (`PrimitiveTable.intTable` -> `leafPrimitives`) refuses
-   `Int.ofNat (2^31)` when the parameter is owned (`borrow = false`), matching
-   Lean 4.37.1's actual LCNF signature.
+Checks `bugs/FIR-BUG-wasm-none-int-ofnat-owned-nat-leak-and-table.md`:
+1. The emitted helpers of `Int.ofNat` release their owned `valueParam`.
+2. `callPrimitives` answers `Int.ofNat (2^31)` when the parameter is owned, as in Lean's signature, and releases the
+   number. The table for calls that only borrow still refuses this call.
 -/
 
 open Lean Fir.LeanIR Fir.Compiler.Primitives Fir.Wasm Fir.Wasm.Emit
@@ -15,7 +13,7 @@ open Lean.Compiler.LCNF
 
 namespace IntOfNatOwnedNatLeakAndTable
 
-private def hasDecrement : List Instruction → Bool
+private partial def hasDecrement : List Instruction → Bool
   | [] => false
   | .call (.declaration n) :: rest =>
       (n == ResidentRelease.decrementOnceName) || hasDecrement rest
@@ -25,8 +23,8 @@ private def hasDecrement : List Instruction → Bool
   | .ifElse t e :: rest => hasDecrement t || hasDecrement e || hasDecrement rest
   | _ :: rest => hasDecrement rest
 
-#guard hasDecrement ResidentBigNumeric.intOfNatFunction.body == false
-#guard hasDecrement ResidentNumeric.intOfNatFunction.body == false
+#guard hasDecrement ResidentBigNumeric.intOfNatFunction.body
+#guard hasDecrement ResidentNumeric.intOfNatFunction.body
 
 private def heapWithBigNat : Spec.Heap .bits32 :=
   #[{ object := .natural (2 ^ 31), rc := 1, live := true, persistent := false }]
@@ -42,6 +40,10 @@ private def ownedIntOfNatReq : Spec.Request .bits32 :=
 
 #guard match scalarPrimitives.meaning ownedIntOfNatReq heapWithBigNat 0 with
   | .refuse _ => true
+  | _ => false
+
+#guard match callPrimitives.meaning ownedIntOfNatReq heapWithBigNat 0 with
+  | .ok _ heap _ none => heap[0]?.any (!·.live)
   | _ => false
 
 end IntOfNatOwnedNatLeakAndTable

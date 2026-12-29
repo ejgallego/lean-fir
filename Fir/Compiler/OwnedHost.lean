@@ -105,6 +105,19 @@ theorem releaseWords_related {ws : List Word32} {ls : List Location} (words : Wo
     rw [List.foldlM_cons, ran]
     exact rest
 
+/-- One release, whatever closure table the caller uses. -/
+theorem releaseWords_one {w : Word32} {l : Location} {c : HeapCell .bits32} {d : ClosureDescriptorTable}
+    {blocks : ReleasedBlockIndex} (rel : HeapRel tables h s am) (val : SpecObjectRel am w (.object (.heap l)))
+    (cell : h[l]? = some c) (alive : c.live = true) (leaf : isLeaf c.object = true)
+    (ran : releaseOnce (s, s.released) w true d = .ok (t, blocks)) :
+    releaseWords s [w] = .ok { t with released := blocks } := by
+  cases val with
+  | heap _ _ map heap =>
+  obtain ⟨hdr, read, _, _, obj⟩ := rel.at_live cell alive map
+  unfold releaseWords
+  rw [List.foldlM_cons, (releaseOnce_leaf (r := (s, s.released)) heap read (leaf_kind leaf obj) true _ _).trans ran]
+  rfl
+
 /-! ## The host -/
 
 /-- Release the consumed arguments after the answer. -/
@@ -252,5 +265,37 @@ theorem releaseAll_one (rel : HeapRel tables h s am) {l : Location} {c : HeapCel
       · omega
     rw [ite_eq_right this]
     split <;> exact ⟨_, rfl⟩
+
+/-- **A call that gives up at most one argument has an answer.** -/
+theorem callPrimitives_answers {q : Request .bits32} (w : Nat) (rel : HeapRel tables h s am) {v : Value .bits32}
+    (alive : LiveValue h v) (one : taken q.params.toList q.args.toList = v.loc?.toList) (scalar : isArrayRead q.name = false)
+    (mode : q.resultMode = .owned) {cs : List Content} {c : Content} (read : contents h q.args = some cs)
+    (row : scalarTable q.name cs = some c) (fine : answerable c = true) (fits : (build h c).2.matchesType q.result = true) :
+    ∃ u k, callPrimitives.meaning q h w = .ok u k w none := by
+  have owned : (q.resultMode == ResultMode.owned) = true := by rw [mode]; rfl
+  cases lends : allLent q.params q.args with
+  | true =>
+    refine ⟨(build h c).2, (build h c).1, ?_⟩
+    simp only [callPrimitives, tablePrimitives, Contract.Primitives.select, scalar, lends, Bool.false_eq_true, ↓reduceIte]
+    change leafMeaning (scalarTable q.name) q h w = _
+    simp only [leafMeaning, lends, owned, read, row, fine, fits, Option.bind_some, Bool.and_self, ↓reduceIte]
+  | false =>
+    have ran : ∃ k, releaseAll (build h c).1 (taken q.params.toList q.args.toList) = .ok k := by
+      rw [one]
+      cases at_ : v.loc? with
+      | none => exact ⟨_, rfl⟩
+      | some l =>
+        have points : pointsTo v l := by
+          cases v with
+          | object r => cases r <;> cases at_; rfl
+          | _ => cases at_
+        obtain ⟨cell, there, up⟩ := alive l points
+        obtain ⟨d, there', leaf⟩ := taken_isLeaf read l (by rw [one, at_]; simp)
+        cases there.symm.trans there'
+        exact releaseAll_one rel there up (isLeaf_fields leaf) c
+    obtain ⟨k, ran⟩ := ran
+    refine ⟨(build h c).2, k, ?_⟩
+    simp only [callPrimitives, lends, Bool.false_eq_true, ↓reduceIte, ownedMeaning, owned, read, row, fine, fits,
+      Option.bind_some, Bool.and_self, ran]
 
 end Fir.Compiler.Primitives

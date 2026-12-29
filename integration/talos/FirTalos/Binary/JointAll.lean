@@ -9,9 +9,9 @@ import FirTalos.Binary.JointByteArraySizeAndReads
 /-!
 # Master Unified Joint-Table Entry (`FirTalos.Linking.Joint.All.entry`)
 
-Assembles ONE single master unconditional **`HelperEntry tablePrimitives tableHostIn`**
-(with ZERO extra premises and ZERO argument conditions in `covers`) uniting ALL **12**
-landed primitive families on `tableHostIn` via `HelperEntry.union`:
+One **`HelperEntry callPrimitives callHost`** for all proved primitives, without premises on the arguments.
+The operations of 1 to 12 do not give up a reference. They are proved for `tablePrimitives` and `tableHostIn`, and
+`HelperEntry.owning` lifts their union. The operations of 13 own an argument and release it.
 
 1. **`JointFixedWidth.Fixed.released`** — all pure fixed-width ops (via `JointNatAddSub.all`)
 2. **`JointFixedWidthNat.FixedWidthNat.entry`** — all **15** `Nat ↔ FixedWidth` conversions
@@ -20,7 +20,7 @@ landed primitive families on `tableHostIn` via `HelperEntry.union`:
 3. **`JointNatDecision.Decision.released`** — all **6** `Nat`/`Int` decisions
    (`Nat.{decEq, decLt, decLe}`, `Int.{decEq, decLt, decLe}`, via `JointNatAddSub.all`)
 4. **`JointNatAddSub.NatAddSub.entry`** — `Nat.add`, `Nat.sub` (via `JointNatAddSub.all`)
-5. **`JointIntArith.IntArith.entry`** — `Int.{natAbs, neg, negSucc, add, sub}`
+5. **`JointIntArith.IntArith.entry`** — `Int.{natAbs, neg, add, sub}`
 6. **`JointArrayRead.ArrayRead.entry`** — `Array.{size, usize, ugetBorrowed, uget}`
    (via `JointNatAddSub.all`)
 7. **`JointArrayGetInternal.ArrayGetInternal.entry`** — `Array.{getInternalBorrowed, getInternal}`
@@ -29,9 +29,10 @@ landed primitive families on `tableHostIn` via `HelperEntry.union`:
 9. **`JointStringSize.StringSize.entry`** — `String.{utf8ByteSize, length}`
 10. **`JointStringPosRaw.StringPosRaw.entry`** — `String.Pos.Raw.{get, isValid}`
     (via `JointNatAddSub.all`)
-11. **`JointByteArraySizeAndReads.ByteArraySizeAndReads.entry`** — `ByteArray.get`,
-    `String.getUTF8Byte`
+11. **`JointByteArraySizeAndReads.ByteArraySizeAndReads.byteArrayGetEntry`** — `ByteArray.get`
 12. **`JointByteArraySize.ByteArraySize.entry`** — `ByteArray.size`
+13. **`IntArith.negSuccEntry`**, **`ByteArraySizeAndReads.stringGetUTF8ByteEntry`** — `Int.negSucc`,
+    `String.getUTF8Byte`
 -/
 
 set_option autoImplicit false
@@ -107,10 +108,10 @@ private theorem fixedWidthNat_owns_mem {t : CallTarget} (h : FixedWidthNat.entry
   · refine ⟨a.declName, rfl, ?_⟩
     cases a <;> simp [FixedWidthNat.AllocNatConv.declName]
 
-/-- Every target owned by `IntArith.entry` is one of the 5 clean borrowed-arg `Int` ops. -/
+/-- Every target owned by `IntArith.entry` is one of the 4 `Int` operations that borrow. -/
 private theorem intArith_owns_mem {t : CallTarget} (h : IntArith.entry.owns t) :
     ∃ n, t = .declaration n ∧
-      n ∈ ([``Int.natAbs, ``Int.neg, ``Int.negSucc, ``Int.add, ``Int.sub] : List Name) := by
+      n ∈ ([``Int.natAbs, ``Int.neg, ``Int.add, ``Int.sub] : List Name) := by
   obtain ⟨n, rfl, op, rfl⟩ := h
   refine ⟨op.declName, rfl, ?_⟩
   cases op <;> simp [IntArith.CleanIntOp.declName]
@@ -131,25 +132,20 @@ private theorem stringSize_owns_mem {t : CallTarget} (h : StringSize.entry.owns 
   · exact ⟨``String.utf8ByteSize, rfl, by simp⟩
   · exact ⟨``String.length, rfl, by simp⟩
 
-/-- `ByteArray.get`, `String.getUTF8Byte`, and `ByteArray.size`. -/
+/-- `ByteArray.get` and `ByteArray.size`. -/
 private noncomputable def byteReads : HelperEntry tablePrimitives tableHostIn :=
-  ByteArraySizeAndReads.entry.union ByteArraySize.entry (by
-    rintro t (⟨n, rfl, hB⟩ | ⟨n, rfl, hS⟩) ⟨_, eq, hZ⟩
-    · cases eq
-      exact absurd (hB.symm.trans hZ : ``ByteArray.get = ``ByteArray.size) (by decide)
-    · cases eq
-      exact absurd (hS.symm.trans hZ : ``String.getUTF8Byte = ``ByteArray.size) (by decide))
+  ByteArraySizeAndReads.byteArrayGetEntry.union ByteArraySize.entry (by
+    rintro t ⟨n, rfl, hB⟩ ⟨_, eq, hZ⟩
+    cases eq
+    exact absurd (hB.symm.trans hZ : ``ByteArray.get = ``ByteArray.size) (by decide))
 
-/-- Every target owned by `byteReads` is `ByteArray.get`, `String.getUTF8Byte`, or
-`ByteArray.size`. -/
+/-- Every target owned by `byteReads` is `ByteArray.get` or `ByteArray.size`. -/
 private theorem byteReads_owns_mem {t : CallTarget} (h : byteReads.owns t) :
     ∃ n, t = .declaration n ∧
-      n ∈ ([``ByteArray.get, ``String.getUTF8Byte, ``ByteArray.size] : List Name) := by
-  rcases h with (⟨n, rfl, hB⟩ | ⟨n, rfl, hS⟩) | ⟨n, rfl, hZ⟩
+      n ∈ ([``ByteArray.get, ``ByteArray.size] : List Name) := by
+  rcases h with ⟨n, rfl, hB⟩ | ⟨n, rfl, hZ⟩
   · rw [ByteArraySizeAndReads.ByteArrayGetOwn] at hB; subst hB
     exact ⟨``ByteArray.get, rfl, by simp⟩
-  · rw [ByteArraySizeAndReads.StringGetUTF8ByteOwn] at hS; subst hS
-    exact ⟨``String.getUTF8Byte, rfl, by simp⟩
   · rw [ByteArraySize.ByteArraySizeOwn] at hZ; subst hZ
     exact ⟨``ByteArray.size, rfl, by simp⟩
 
@@ -181,7 +177,7 @@ private noncomputable def stage2 : HelperEntry tablePrimitives tableHostIn :=
       cases eq; subst hBA
       exact list_not_contains_ne hMem (by decide +kernel) rfl)
 
-/-- Step 3: `stage2 ∪ IntArith.entry` (+ all 5 clean borrowed-arg `Int` arithmetic ops). -/
+/-- Step 3: `stage2 ∪ IntArith.entry` (+ the 4 `Int` operations that borrow). -/
 private noncomputable def stage3 : HelperEntry tablePrimitives tableHostIn :=
   stage2.union IntArith.entry (by
     intro t hL hR
@@ -238,12 +234,8 @@ private noncomputable def stage5 : HelperEntry tablePrimitives tableHostIn :=
       cases eq
       exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hAMem) rfl)
 
-/-- **Master unified unconditional `HelperEntry tablePrimitives tableHostIn`** uniting ALL **12**
-landed primitive families (`Fixed`, `FixedWidthNat` [15], `Decision` [6], `NatAddSub` [2],
-`IntArith` [5], `ArrayRead` [4], `ArrayGetInternal` [2], `StringRead` [3 + `ByteArray.uget`],
-`StringSize` [2], `StringPosRaw` [2], `ByteArraySizeAndReads` [2], `ByteArraySize`) — ZERO extra premises and
-ZERO argument conditions in `covers`! -/
-noncomputable def entry : HelperEntry tablePrimitives tableHostIn :=
+/-- The operations that keep the ownership of the caller. -/
+private noncomputable def lent : HelperEntry tablePrimitives tableHostIn :=
   stage5.union byteReads (by
     intro t hL hR
     obtain ⟨n, rfl, hMem⟩ := byteReads_owns_mem hR
@@ -266,5 +258,58 @@ noncomputable def entry : HelperEntry tablePrimitives tableHostIn :=
     · obtain ⟨_, eq, hSMem⟩ := stringSize_owns_mem hStr
       cases eq
       exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hSMem) rfl)
+
+private theorem lent_declared {t : CallTarget} (h : lent.owns t) : ∃ n, t = .declaration n := by
+  rcases h with (((((hAll | ⟨n, eq, _⟩) | hFWN) | hInt) | hArr) | hStr) | hBytes
+  · rcases hAll with ((((⟨n, eq, _⟩ | ⟨n, eq, _⟩) |
+        (((⟨n, eq, _⟩ | ⟨n, eq, _⟩) | ⟨n, eq, _⟩) | eq)) |
+        ⟨n, eq, _⟩) | ⟨n, eq, _⟩) | (⟨n, eq, _⟩ | ⟨n, eq, _⟩) <;> exact ⟨_, eq⟩
+  · exact ⟨n, eq⟩
+  · obtain ⟨n, eq, _⟩ := fixedWidthNat_owns_mem hFWN; exact ⟨n, eq⟩
+  · obtain ⟨n, eq, _⟩ := intArith_owns_mem hInt; exact ⟨n, eq⟩
+  · obtain ⟨n, eq, _⟩ := arrayGetInternal_owns_mem hArr; exact ⟨n, eq⟩
+  · obtain ⟨n, eq, _⟩ := stringSize_owns_mem hStr; exact ⟨n, eq⟩
+  · obtain ⟨n, eq, _⟩ := byteReads_owns_mem hBytes; exact ⟨n, eq⟩
+
+/-- `Int.negSucc` and `String.getUTF8Byte` release their owned argument. -/
+private noncomputable def owned : HelperEntry callPrimitives callHost :=
+  IntArith.negSuccEntry.union ByteArraySizeAndReads.stringGetUTF8ByteEntry (by
+    rintro t ⟨n, rfl, hI⟩ ⟨_, eq, hS⟩
+    cases eq
+    exact absurd (hI.symm.trans hS : ``Int.negSucc = ``String.getUTF8Byte) (by decide))
+
+private theorem owned_owns_mem {t : CallTarget} (h : owned.owns t) :
+    ∃ n, t = .declaration n ∧ n ∈ ([``Int.negSucc, ``String.getUTF8Byte] : List Name) := by
+  rcases h with ⟨n, rfl, hI⟩ | ⟨n, rfl, hS⟩
+  · exact ⟨n, rfl, by rw [show n = ``Int.negSucc from hI]; simp⟩
+  · exact ⟨n, rfl, by rw [show n = ``String.getUTF8Byte from hS]; simp⟩
+
+/-- **The table of helpers.** It covers each operation at the signature that Lean declares. -/
+noncomputable def entry : HelperEntry callPrimitives callHost :=
+  (lent.owning fun c => lent_declared (lent.owned c)).union owned (by
+    intro t hL hR
+    obtain ⟨n, rfl, hMem⟩ := owned_owns_mem hR
+    rcases hL with (((((hAll | ⟨_, eq, hBA⟩) | hFWN) | hInt) | hArr) | hStr) | hBytes
+    · exact not_natAddSubAll_owns
+        (mem_list_all_false (by decide +kernel) hMem)
+        (mem_list_all_false (by decide +kernel) hMem) hAll
+    · change _ = ``ByteArray.uget at hBA
+      cases eq; subst hBA
+      exact list_not_contains_ne hMem (by decide +kernel) rfl
+    · obtain ⟨_, eq, hM⟩ := fixedWidthNat_owns_mem hFWN
+      cases eq
+      exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
+    · obtain ⟨_, eq, hM⟩ := intArith_owns_mem hInt
+      cases eq
+      exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
+    · obtain ⟨_, eq, hM⟩ := arrayGetInternal_owns_mem hArr
+      cases eq
+      exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
+    · obtain ⟨_, eq, hM⟩ := stringSize_owns_mem hStr
+      cases eq
+      exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl
+    · obtain ⟨_, eq, hM⟩ := byteReads_owns_mem hBytes
+      cases eq
+      exact list_not_contains_ne hMem (mem_list_all_false (by decide +kernel) hM) rfl)
 
 end FirTalos.Linking.Joint.All

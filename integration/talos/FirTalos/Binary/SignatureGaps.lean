@@ -9,9 +9,8 @@ import FirTalos.Binary.JointByteArraySizeAndReads
 /-!
 # Coverage at Lean's actual signatures
 
-The table covers the size functions as Lean declares them. The other theorems are
-gaps: each incompatibility is quantified over all modules with that declaration.
-Replace a gap by a coverage proof when the helper and the ownership argument are ready.
+The table covers each function below as Lean declares it, in every module with that declaration.
+`String.getUTF8Byte` and `Int.negSucc` own an argument, and their helpers release it.
 -/
 
 set_option autoImplicit false
@@ -44,22 +43,16 @@ theorem length (decl : Declared m stringLength) :
 theorem byteArraySize (decl : Declared m arrayBytes) :
     ByteArraySize.ByteArraySizeTyped m arrayBytes.name := ⟨rfl, sizeShape decl rfl rfl⟩
 
-theorem getUTF8Byte (decl : Declared m stringByte) :
-    ¬ ByteArraySizeAndReads.StringGetUTF8ByteTyped m stringByte.name := by
-  rintro ⟨_, d, _, p, q, z, found, _, _, ps, _, borrowed, _⟩
-  have mismatch := (decl.import_and_borrows found).2
-  simp [ps, stringByte, borrowed] at mismatch
+theorem getUTF8Byte (decl : Declared m stringByte) : All.entry.covers m (.declaration stringByte.name) :=
+  .inr (.inr ⟨_, rfl, rfl, decl⟩)
 
-theorem intNegSucc (decl : Declared m negSucc) :
-    ¬ IntArith.OneObject m negSucc.name := by
-  rintro ⟨d, _, found, _, _, _, borrowed, _⟩
-  have mismatch := congrArg (fun flags => List.all flags id) ((decl.import_and_borrows found).2)
-  simp [List.all_map, negSucc, borrowed] at mismatch
+theorem intNegSucc (decl : Declared m negSucc) : All.entry.covers m (.declaration negSucc.name) :=
+  .inr (.inl ⟨_, rfl, rfl, decl⟩)
 
 /-! ## The same through Lean's pipeline
 
 Each function calls one declaration. The check answers with the contract of the
-joint table for the compiled function, or refuses its external declarations. -/
+joint table for the compiled function. -/
 
 namespace Pipeline
 
@@ -71,7 +64,7 @@ def negate (n : Nat) : Int := .negSucc n
 
 open Lean in
 run_cmd Elab.Command.liftCoreM do
-  for (entry, covered) in [(``bytes, true), (``chars, true), (``size, true), (``byteAt, false), (``negate, false)] do
+  for (entry, covered) in [(``bytes, true), (``chars, true), (``size, true), (``byteAt, true), (``negate, true)] do
     let artifact ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry entry
     let mod := Spec.Module.ofProgram artifact.program (fun _ => { publicIO := false })
     match Check.tableContract? mod #[entry] entry with

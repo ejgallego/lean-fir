@@ -2001,6 +2001,8 @@ theorem bigNumeric_step_installs_all {m out : Fir.Wasm.Module}
     | true =>
       simp only [hA, hM, ↓reduceIte, Bind.bind, Except.bind] at ok'
       obtain ⟨_, _, ok'⟩ := bind_ok ok'
+      split at ok'
+      case isFalse => cases ok'
       obtain ⟨_, _, ok'⟩ := bind_ok ok'
       obtain ⟨_, _, ok'⟩ := bind_ok ok'
       cases ok'

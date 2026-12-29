@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-contract-primitive-signature-gaps
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -14,14 +14,13 @@ regression: integration/talos/FirTalos/Binary/SignatureGaps.lean
 
 # Summary
 
-Two family predicates cannot apply to the declarations Lean produces.
-The linker's ABI check succeeds for each of those declarations. Three more,
-for the size functions, had the same problem and are fixed.
+Five family predicates could not apply to the declarations Lean produces.
+The linker's ABI check succeeded for each of those declarations.
 
 ## Minimal reproduction
 
 Fetch the impure signature of `Int.negSucc`. Its argument is owned.
-The unary predicate `IntArith.OneObject` requires a borrowed argument.
+The unary predicate `IntArith.OneObject` requires a borrowed argument, and it covered this function.
 Both have the same lowered parameter lane.
 
 ## Exact commands
@@ -40,11 +39,11 @@ restricts the declarations to which the proof can be applied.
 
 ## Actual behavior
 
-| Declaration | Lean | Family predicate |
+| Declaration | Lean | Former family predicate |
 | --- | --- | --- |
-| `String.utf8ByteSize` | tagged result | tagged result (fixed) |
-| `String.length` | tagged result | tagged result (fixed) |
-| `ByteArray.size` | tagged result | tagged result (fixed) |
+| `String.utf8ByteSize` | tagged result | general object result |
+| `String.length` | tagged result | general object result |
+| `ByteArray.size` | tagged result | general object result |
 | `String.getUTF8Byte` | owned position | borrowed position |
 | `Int.negSucc` | owned input | borrowed input |
 
@@ -58,12 +57,12 @@ registered signature against Lean, lower the real declaration and test a
 generated caller. They flip each borrow flag individually, preserving the
 ABI while breaking the signature check. They also reject a general object
 result for each tagged row. [The proofs](../integration/talos/FirTalos/Binary/SignatureGaps.lean)
-show that any module with the registered declaration fails the predicate of
-the last two rows, and satisfies the predicate of the size functions.
+show that `All.entry` covers each registered declaration in any module, and check one
+function for each row through Lean's pipeline.
 
 ## Semantic impact
 
-This is a coverage gap. It does not refute a theorem whose premises exclude
+This was a coverage gap. It did not refute a theorem whose premises exclude
 these declarations. See also the [owned Nat](FIR-BUG-wasm-none-int-ofnat-owned-nat-leak-and-table.md)
 and [container size](FIR-BUG-wasm-none-string-bytearray-2gb-tagged-limit.md) issues.
 
@@ -74,8 +73,7 @@ registry checks the required shape without asserting that coverage holds.
 
 ## Workaround
 
-None. Preserve the existing predicates until the stronger conclusions are
-proved for real calls.
+None needed.
 
 ## Upstream tracking
 
@@ -83,10 +81,10 @@ Local.
 
 ## Resolution and regression
 
-The size functions are resolved. The heap relation bounds a string and a byte
+Fixed for the five declarations. For the size functions, the heap relation bounds a string and a byte
 array by `2^31 - 1` bytes, so their size is a tagged number, and the family
-predicates require the tagged result. `utf8ByteSize`, `length` and
-`byteArraySize` in the proofs are positive coverage theorems.
+predicates require the tagged result.
 
-For the other two, account for the last owned reference on both host and
-helper paths. Then replace the negative result with a coverage theorem.
+`String.getUTF8Byte` and `Int.negSucc` own an argument. `callPrimitives` and `callHost` release it after the
+result is made, the emitted helpers do the same, and `stringGetUTF8ByteEntry` and `negSuccEntry` prove that they
+agree. All five results in `SignatureGaps.lean` are coverage theorems.

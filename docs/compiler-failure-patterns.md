@@ -32,10 +32,9 @@ also shows why a linker ABI check cannot establish coverage by the proof table.
    [probes](../Fir/Compiler/PrimitiveSignatureProbes.lean) compare each
    row with the pinned compiler and the resident implementation. Changing
    a borrow flag breaks the source check even though the ABI stays the same.
-   The [negative proofs](../integration/talos/FirTalos/Binary/SignatureGaps.lean)
-   identify the exact family predicates to replace as their preconditions
-   are established. The helpers still need to account for owned arguments
-   and tagged result ranges. Keep value conditions in `Spec.argTypes`.
+   The [coverage proofs](../integration/talos/FirTalos/Binary/SignatureGaps.lean)
+   show that the table covers each registered signature, with its owned
+   arguments and tagged results. Keep value conditions in `Spec.argTypes`.
 2. **Allocated block size.** Derive host allocations and emitted requests
    from the same concrete layout, with explicit capacity for growable
    containers. Check exact fits and shortfalls at payloads 0, 1, 8 and 9

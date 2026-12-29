@@ -8,6 +8,7 @@ import FirTalos.Binary.HelperStays
 import FirTalos.Binary.HostedStoreRel
 import FirTalos.Binary.LinkerAllocBlock
 import FirTalos.Binary.LinkerSameMemory
+import FirTalos.Binary.LinkerDrop
 import FirTalos.Binary.LinkerNumericWords
 import FirTalos.ConcreteResidentBigNumeric
 import FirTalos.ConcreteResidentBigNumericAllocator
@@ -1066,6 +1067,7 @@ theorem numericAvailable_has_helpers {m out : Fir.Wasm.Module}
       throw, throwThe, MonadExceptOf.throw] at ok
     split at ok; swap; · cases ok
     split at ok; swap; · cases ok
+    split at ok; swap; · cases ok
     split at ok; · cases ok
     split at ok; · cases ok
     cases ok; exact ⟨_, rfl⟩
@@ -1095,6 +1097,7 @@ theorem bigNumeric_has_helpers {m out : Fir.Wasm.Module}
     split at ok; swap; · cases ok
     split at ok; swap; · cases ok
     split at ok; · cases ok
+    split at ok; swap; · cases ok
     split at ok; · cases ok
     split at ok; · cases ok
     cases ok; exact ⟨_, rfl⟩
@@ -4298,7 +4301,7 @@ theorem terminatesWith_integerCombine_oneLimb_alloc
 
 /-! ### 5.1 `Int.ofNat` (`ResidentBigNumeric.intOfNatFunction`) -/
 
-private def intOfNatProgram (valNatIdx magCntIdx magLowIdx magHighIdx makeIntIdx allocIdx copyFromIdx : Nat) :
+private def intOfNatProgram (valNatIdx magCntIdx magLowIdx magHighIdx makeIntIdx allocIdx copyFromIdx decIdx : Nat) :
     Wasm.Program := [
   .const 0, .localSet 4,
   .localGet 0, .call valNatIdx,
@@ -4307,26 +4310,26 @@ private def intOfNatProgram (valNatIdx magCntIdx magLowIdx magHighIdx makeIntIdx
   .iff 0 0
     ([.localGet 0, .localGet 4, .const 0, .call magLowIdx, .localSet 6,
       .localGet 0, .localGet 4, .const 0, .call magHighIdx, .localSet 7,
-      .const 0, .localGet 6, .localGet 7, .call makeIntIdx] ++
-      retypeRawProgram 1 2 3)
+      .const 0, .localGet 6, .localGet 7, .call makeIntIdx, .localSet 1] ++
+      (dropCode 0 decIdx ++ ([.localGet 1] ++ retypeRawProgram 1 2 3)))
     ([.const ObjectKind.integer.code, .const integerSignMagnitudeMarker, .const 0, .localGet 5,
       .call allocIdx, .localSet 1,
-      .localGet 0, .localGet 4, .localGet 1, .const 0, .localGet 5, .call copyFromIdx,
-      .localGet 1] ++
-      retypeRawProgram 1 2 3)]
+      .localGet 0, .localGet 4, .localGet 1, .const 0, .localGet 5, .call copyFromIdx] ++
+      (dropCode 0 decIdx ++ ([.localGet 1] ++ retypeRawProgram 1 2 3)))]
 
 private theorem instructions_intOfNat {sm : Fir.Wasm.Module}
-    {valNatIdx magCntIdx magLowIdx magHighIdx makeIntIdx allocIdx copyFromIdx : Nat}
+    {valNatIdx magCntIdx magLowIdx magHighIdx makeIntIdx allocIdx copyFromIdx decIdx : Nat}
     (hVal : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.validateNaturalName) = some valNatIdx)
     (hCnt : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.magnitudeCountName) = some magCntIdx)
     (hLo : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.magnitudeLowName) = some magLowIdx)
     (hHi : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.magnitudeHighName) = some magHighIdx)
     (hMk : FirTalos.callIndex? sm (.declaration ResidentNumeric.makeIntegerName) = some makeIntIdx)
     (hAl : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.allocateName) = some allocIdx)
-    (hCp : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.copyFromName) = some copyFromIdx) :
+    (hCp : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.copyFromName) = some copyFromIdx)
+    (hDec : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx) :
     FirTalos.instructions sm ResidentBigNumeric.intOfNatFunction []
       ResidentBigNumeric.intOfNatFunction.body =
-      .ok (intOfNatProgram valNatIdx magCntIdx magLowIdx magHighIdx makeIntIdx allocIdx copyFromIdx) := by
+      .ok (intOfNatProgram valNatIdx magCntIdx magLowIdx magHighIdx makeIntIdx allocIdx copyFromIdx decIdx) := by
   let fn := ResidentBigNumeric.intOfNatFunction
   have h0 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) valueParam = some 0 := by decide
   have h1 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) rawLocal = some 1 := by decide
@@ -4341,27 +4344,33 @@ private theorem instructions_intOfNat {sm : Fir.Wasm.Module}
     simp only [retypeRawResult, retypeRawProgram, ResidentNat.retypeRawObjectResultProgram,
       FirTalos.instructions, FirTalos.instruction,
       h1, h2, h3, Bind.bind, Except.bind, pure, Except.pure]
+  have hEnd : FirTalos.instructions sm fn [none]
+      (ResidentRelease.checkedDecrementLocal valueParam ++ ([.localGet rawLocal] ++ retypeRawResult .tobject objectResultLocal)) =
+      .ok (dropCode 0 decIdx ++ ([.localGet 1] ++ retypeRawProgram 1 2 3)) :=
+    FirTalos.Linking.instructions_append_ok (instructions_drop h0 hDec) (FirTalos.Linking.instructions_append_ok
+      (by simp only [FirTalos.instructions, FirTalos.instruction, h1, Bind.bind, Except.bind, pure, Except.pure]) hRetype)
   have hThen : FirTalos.instructions sm fn [none]
       (loadFirstMagnitude valueParam flavorParam lowLocal highLocal ++
         [.i32Const .uint32 0, .localGet lowLocal, .localGet highLocal,
-         .call (.declaration ResidentNumeric.makeIntegerName)] ++
-        retypeRawResult .tobject objectResultLocal) =
+         .call (.declaration ResidentNumeric.makeIntegerName), .localSet rawLocal] ++
+        (ResidentRelease.checkedDecrementLocal valueParam ++ ([.localGet rawLocal] ++ retypeRawResult .tobject objectResultLocal))) =
       .ok ([.localGet 0, .localGet 4, .const 0, .call magLowIdx, .localSet 6,
             .localGet 0, .localGet 4, .const 0, .call magHighIdx, .localSet 7,
-            .const 0, .localGet 6, .localGet 7, .call makeIntIdx] ++ retypeRawProgram 1 2 3) := by
-    refine FirTalos.Linking.instructions_append_ok ?_ hRetype
+            .const 0, .localGet 6, .localGet 7, .call makeIntIdx, .localSet 1] ++
+            (dropCode 0 decIdx ++ ([.localGet 1] ++ retypeRawProgram 1 2 3))) := by
+    refine FirTalos.Linking.instructions_append_ok ?_ hEnd
     simp only [loadFirstMagnitude, List.cons_append, List.nil_append,
-      FirTalos.instructions, FirTalos.instruction, h0, h4, h6, h7, hLo, hHi, hMk,
+      FirTalos.instructions, FirTalos.instruction, h0, h1, h4, h6, h7, hLo, hHi, hMk,
       Bind.bind, Except.bind, pure, Except.pure]
   have hElse : FirTalos.instructions sm fn [none]
       (allocateIntegerConst 0 countLocal ++ [.localSet rawLocal] ++
-        copyInto valueParam flavorParam rawLocal countLocal ++ [.localGet rawLocal] ++
-        retypeRawResult .tobject objectResultLocal) =
+        copyInto valueParam flavorParam rawLocal countLocal ++
+        (ResidentRelease.checkedDecrementLocal valueParam ++ ([.localGet rawLocal] ++ retypeRawResult .tobject objectResultLocal))) =
       .ok ([.const ObjectKind.integer.code, .const integerSignMagnitudeMarker, .const 0, .localGet 5,
             .call allocIdx, .localSet 1,
-            .localGet 0, .localGet 4, .localGet 1, .const 0, .localGet 5, .call copyFromIdx,
-            .localGet 1] ++ retypeRawProgram 1 2 3) := by
-    refine FirTalos.Linking.instructions_append_ok ?_ hRetype
+            .localGet 0, .localGet 4, .localGet 1, .const 0, .localGet 5, .call copyFromIdx] ++
+            (dropCode 0 decIdx ++ ([.localGet 1] ++ retypeRawProgram 1 2 3))) := by
+    refine FirTalos.Linking.instructions_append_ok ?_ hEnd
     simp only [allocateIntegerConst, copyInto, List.cons_append, List.nil_append,
       FirTalos.instructions, FirTalos.instruction, h0, h1, h4, h5, hAl, hCp,
       Bind.bind, Except.bind, pure, Except.pure]
@@ -4373,23 +4382,25 @@ private theorem instructions_intOfNat {sm : Fir.Wasm.Module}
       .ifElse
         (loadFirstMagnitude valueParam flavorParam lowLocal highLocal ++
           [.i32Const .uint32 0, .localGet lowLocal, .localGet highLocal,
-           .call (.declaration ResidentNumeric.makeIntegerName)] ++
-          retypeRawResult .tobject objectResultLocal)
+           .call (.declaration ResidentNumeric.makeIntegerName), .localSet rawLocal] ++
+          (ResidentRelease.checkedDecrementLocal valueParam ++ ([.localGet rawLocal] ++ retypeRawResult .tobject objectResultLocal)))
         (allocateIntegerConst 0 countLocal ++ [.localSet rawLocal] ++
-          copyInto valueParam flavorParam rawLocal countLocal ++ [.localGet rawLocal] ++
-          retypeRawResult .tobject objectResultLocal)] := rfl
+          copyInto valueParam flavorParam rawLocal countLocal ++
+          (ResidentRelease.checkedDecrementLocal valueParam ++ ([.localGet rawLocal] ++ retypeRawResult .tobject objectResultLocal)))] := rfl
   show FirTalos.instructions sm fn [] fn.body = _
   rw [hBodyEq]
-  simp only [loadCount, intOfNatProgram, List.cons_append, List.nil_append,
+  simp only [List.append_assoc, List.cons_append, List.nil_append] at hThen hElse
+  simp only [loadCount, intOfNatProgram, List.append_assoc, List.cons_append, List.nil_append,
     FirTalos.instructions, FirTalos.instruction, h0, h4, h5, hVal, hCnt, hThen, hElse,
     Bind.bind, Except.bind, pure, Except.pure]
 
 theorem terminatesWith_intOfNat_oneLimb
     {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
     (natCore : NatDecisionCoreInstalled sm n) (smallMake : SmallMakeInstalled sm n)
-    {ofNatIdx allocIdx copyFromIdx : Nat} {ofNatFn : Wasm.Function}
+    {ofNatIdx allocIdx copyFromIdx decIdx : Nat} {ofNatFn : Wasm.Function}
     (hAl : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.allocateName) = some allocIdx)
     (hCp : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.copyFromName) = some copyFromIdx)
+    (hDec : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx)
     (hAdapted : FirTalos.function sm ResidentBigNumeric.intOfNatFunction = .ok ofNatFn)
     (hNotImport : n.imports[ofNatIdx]? = none)
     (hInstalled : n.funcs[ofNatIdx - n.imports.length]? = some ofNatFn)
@@ -4397,7 +4408,7 @@ theorem terminatesWith_intOfNat_oneLimb
     {w resWord : UInt32} {v : Nat} {tail : List Value}
     (memRel : ResidentMemoryRel s store.mem)
     (vRel : NatWordRel s w v)
-    (hLt : v < 2 ^ 64)
+    (hLt : v < 2 ^ 64) (hOdd : 1 &&& w ≠ 0)
     (hResPagesPos : 0 < resultStore.mem.pages)
     (hMake :
       TerminatesWith env n smallMake.makeIntegerIdx store
@@ -4409,7 +4420,7 @@ theorem terminatesWith_intOfNat_oneLimb
     FirTalos.Correctness.function_preserves_signature hAdapted
   have hBody := ResidentPrimitives.adaptedFunction_body_of_exact hAdapted
     (instructions_intOfNat natCore.validateNaturalAt natCore.magnitudeCountAt
-      natCore.magnitudeLowAt natCore.magnitudeHighAt smallMake.makeIntegerAt hAl hCp)
+      natCore.magnitudeLowAt natCore.magnitudeHighAt smallMake.makeIntegerAt hAl hCp hDec)
   apply FirTalos.Correctness.terminatesWith_of_wp_body_at hNotImport hInstalled
   rw [hBody]
   have hP : ofNatFn.params.length = 1 := by rw [paramsEq]; rfl
@@ -4446,7 +4457,15 @@ theorem terminatesWith_intOfNat_oneLimb
   simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons,
     List.set_cons_succ, Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get]
   apply Wasm.wp_call_tw hMake; rintro _ _ ⟨rfl, rfl⟩
-  refine wp_retypeRaw_append hResPagesPos (by decide) (by decide) rfl rfl rfl ?_
+  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.set_cons_succ]
+  refine wp_dropCode (.inl ⟨.inr hOdd, rfl⟩) (fun _ => by simp [Wasm.Locals.get]) ?_
+  rw [← List.append_nil (retypeRawProgram 1 2 3)]
+  simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
+    List.length_nil, List.length_set, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, Nat.lt_irrefl, ↓reduceIte,
+    List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_zero, List.getElem?_cons_succ]
+  refine wp_retypeRaw_append (rawIndex := 1) (savedIndex := 2) (resultIndex := 3) (rest := []) (rawValue := resWord) (tail := [])
+    (initial := ⟨[.i32 w], [.i32 resWord, .i32 0, .i32 0, .i32 0, .i32 1, .i32 (limbLow (UInt64.ofNat v)),
+      .i32 (limbHigh (UInt64.ofNat v))], []⟩) hResPagesPos (by decide) (by decide) rfl rfl rfl ?_
   simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hP, hR]
 
 /-- Non-allocating `Int.ofNat`: for `v < 2 ^ 30`, returns `smallIntWord (Int.ofNat v)` with
@@ -4454,9 +4473,10 @@ theorem terminatesWith_intOfNat_oneLimb
 theorem intOfNat_immediate_runs
     {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
     (natCore : NatDecisionCoreInstalled sm n) (smallMake : SmallMakeInstalled sm n)
-    {ofNatIdx allocIdx copyFromIdx : Nat} {ofNatFn : Wasm.Function}
+    {ofNatIdx allocIdx copyFromIdx decIdx : Nat} {ofNatFn : Wasm.Function}
     (hAl : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.allocateName) = some allocIdx)
     (hCp : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.copyFromName) = some copyFromIdx)
+    (hDec : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx)
     (hAdapted : FirTalos.function sm ResidentBigNumeric.intOfNatFunction = .ok ofNatFn)
     (hNotImport : n.imports[ofNatIdx]? = none)
     (hInstalled : n.funcs[ofNatIdx - n.imports.length]? = some ofNatFn)
@@ -4486,57 +4506,18 @@ theorem intOfNat_immediate_runs
   obtain ⟨hSmall', hMk⟩ := terminatesWith_makeInteger_immediate (env := env) smallMake
     (store := store) (sign := 0) (low := limbLow (UInt64.ofNat v)) (.inl rfl)
     (by rw [hLow]; have h0 : (0 : UInt32).toNat = 0 := rfl; rw [h0]; omega) (tail := [])
-  refine terminatesWith_intOfNat_oneLimb natCore smallMake hAl hCp hAdapted hNotImport hInstalled
-    memRel vRel hVLt64 hPagesPos ?_
+  have hOdd : 1 &&& w ≠ 0 := by
+    cases vRel with
+    | immediate _ hv => rw [immediate_word_odd _ hv]; decide
+    | heap _ _ _ adm => exact absurd adm.heapBacked (by
+      have : Fir.LeanIR.Impure.maxTaggedPayload = 2 ^ 31 - 1 := by decide
+      omega)
+  refine terminatesWith_intOfNat_oneLimb natCore smallMake hAl hCp hDec hAdapted hNotImport hInstalled
+    memRel vRel hVLt64 hOdd hPagesPos ?_
   rw [hHigh]
   have hEq := smallIntWord_congr hSmall' hSmall (by simp [hLow])
   rw [hEq] at hMk
   exact hMk
-
-/-- 1-limb allocating `Int.ofNat`: for `2 ^ 30 ≤ v < 2 ^ 64` (covers both immediate
-`[2^30, 2^31)` and 1-limb heap `[2^31, 2^64)` `Nat` inputs!), allocates 40 bytes and writes
-the canonical 1-limb `Integer`. -/
-theorem intOfNat_oneLimb_alloc_runs
-    {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
-    (natCore : NatDecisionCoreInstalled sm n) (smallMake : SmallMakeInstalled sm n)
-    (alloc : AllocOneLimbInstalled sm n)
-    {ofNatIdx allocIdx copyFromIdx : Nat} {ofNatFn : Wasm.Function}
-    (hAl : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.allocateName) = some allocIdx)
-    (hCp : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.copyFromName) = some copyFromIdx)
-    (hAdapted : FirTalos.function sm ResidentBigNumeric.intOfNatFunction = .ok ofNatFn)
-    (hNotImport : n.imports[ofNatIdx]? = none)
-    (hInstalled : n.funcs[ofNatIdx - n.imports.length]? = some ofNatFn)
-    {s : MemoryState} {store allocStore : Wasm.Store host}
-    {w addr : UInt32} {v : Nat} {tail : List Value}
-    (memRel : ResidentMemoryRel s store.mem)
-    (vRel : NatWordRel s w v)
-    (hBig : 2 ^ 30 ≤ v) (hLt : v < 2 ^ 64)
-    (hAllocRun : TerminatesWith env n alloc.allocIdx store [.i32 40]
-      (fun final values => final = allocStore ∧ values = [.i32 addr]))
-    (hBounds : addr.toNat + 40 ≤ allocStore.mem.pages * 65536) :
-    TerminatesWith env n ofNatIdx store (.i32 w :: tail)
-      (fun final values =>
-        final = { allocStore with mem := (writeOneLimbMem allocStore.mem addr
-          ObjectKind.integer.code liveFlag 1 integerSignMagnitudeMarker 0
-          (limbLow (UInt64.ofNat v)) (limbHigh (UInt64.ofNat v))) } ∧
-        values = .i32 addr :: tail) := by
-  have hNonImm : limbHigh (UInt64.ofNat v) ≠ 0 ∨ 2 ^ 30 + (0 : UInt32).toNat ≤ (limbLow (UInt64.ofNat v)).toNat := by
-    by_cases hHi0 : limbHigh (UInt64.ofNat v) = 0
-    · right
-      have hDec := limb_toNat_decomp (UInt64.ofNat v)
-      rw [UInt64.toNat_ofNat_of_lt' (by simpa [UInt64.size] using hLt), hHi0] at hDec
-      have h0 : (0 : UInt32).toNat = 0 := rfl
-      rw [h0] at hDec ⊢; omega
-    · exact .inl hHi0
-  have hMk := terminatesWith_makeInteger_alloc (env := env) smallMake alloc
-    (store := store) (store1 := allocStore) (sign := 0)
-    (low := limbLow (UInt64.ofNat v)) (high := limbHigh (UInt64.ofNat v)) (addr := addr)
-    (tail := []) (.inl rfl) hNonImm hAllocRun hBounds
-  have hPagesPos : 0 < (writeOneLimbMem allocStore.mem addr ObjectKind.integer.code liveFlag 1
-      integerSignMagnitudeMarker 0 (limbLow (UInt64.ofNat v)) (limbHigh (UInt64.ofNat v))).pages := by
-    rw [writeOneLimbMem_pages]; omega
-  exact terminatesWith_intOfNat_oneLimb natCore smallMake hAl hCp hAdapted hNotImport hInstalled
-    memRel vRel hLt hPagesPos hMk
 
 /-! ### 5.2 `Int.natAbs` (`ResidentBigNumeric.intNatAbsFunction`) -/
 
@@ -5069,958 +5050,6 @@ theorem intNeg_oneLimb_alloc_runs
     refine wp_retypeRaw_append hPagesPos (by decide) (by decide) rfl rfl rfl ?_
     simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hP, hR]
 
-/-! ### 5.4 `Int.negSucc` (`ResidentBigNumeric.intNegSuccFunction`): Single-Block Refinement -/
-
-/-- Positive structural guarantee (`FIR-BUG-wasm-none-int-negsucc-heap-leak` fixed):
-`ResidentBigNumeric.intNegSuccFunction` allocates a single negative `Integer` directly
-and makes ZERO calls to `Nat.add`, `Int.ofNat`, or `integerCombine`. -/
-theorem intNegSucc_single_block_no_intermediate_calls :
-    FirTalos.Binary.HelperStays.Calls
-      (fun name =>
-        name ≠ ResidentBigNumeric.externalName `Nat.add ∧
-        name ≠ ResidentBigNumeric.externalName `Int.ofNat ∧
-        name ≠ ResidentBigNumeric.integerCombineName)
-      ResidentBigNumeric.intNegSuccFunction.body := by
-  have hCheck :
-      callsWithinNames
-        [ResidentNumeric.makeIntegerName, ResidentBigNumeric.validateNaturalName,
-         ResidentBigNumeric.naturalCountName, ResidentBigNumeric.sumCarryFromName,
-         ResidentBigNumeric.allocateName, ResidentBigNumeric.writeSumFromName]
-        ResidentBigNumeric.intNegSuccFunction.body = true := by
-    decide +kernel
-  refine FirTalos.Binary.HelperStays.Calls.imp ?_ _ (calls_of_callsWithinNames _ _ hCheck)
-  intro n hn
-  rw [bigExtName_natAdd, bigExtName_intOfNat]
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-  rcases hn with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-
-private def intNegSuccProgram
-    (makeIntIdx valNatIdx natCntIdx sumCarryIdx allocObjIdx writeSumIdx : Nat) : Wasm.Program := [
-  .localGet 0, .const 1, .and,
-  .iff 0 0
-    ([.const 1, .localGet 0, .const 1, .shrU, .const 1, .add, .const 0, .call makeIntIdx] ++
-      retypeRawProgram 1 2 3)
-    [.localGet 0, .call valNatIdx,
-     .localGet 0, .call natCntIdx, .localSet 4,
-     .localGet 0, .const 0, .const 3, .const 0, .const 0, .localGet 4, .const 0,
-     .call sumCarryIdx, .localSet 5,
-     .localGet 4, .localGet 5, .add, .localSet 6,
-     .const ObjectKind.integer.code, .const integerSignMagnitudeMarker, .const 1,
-     .localGet 6, .call allocObjIdx, .localSet 1,
-     .localGet 0, .const 0, .const 3, .const 0, .localGet 1, .const 0, .localGet 4, .const 0,
-     .call writeSumIdx, .localSet 7,
-     .localGet 7, .localGet 5, .eq, .const 0, .eq, .iff 0 0 [.unreachable] [],
-     .localGet 5,
-     .iff 0 0
-       [.localGet 4, .localGet 4, .add, .localSet 8,
-        .localGet 8, .localGet 8, .add, .localSet 8,
-        .localGet 8, .localGet 8, .add, .localSet 8,
-        .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 1, .store32 0,
-        .localGet 4, .localGet 4, .add, .localSet 8,
-        .localGet 8, .localGet 8, .add, .localSet 8,
-        .localGet 8, .localGet 8, .add, .localSet 8,
-        .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 0, .store32 4]
-       [],
-     .localGet 1, .extendUI32, .wrapI64, .ret]]
-
-private theorem instructions_intNegSucc {sm : Fir.Wasm.Module}
-    {makeIntIdx valNatIdx natCntIdx sumCarryIdx allocObjIdx writeSumIdx : Nat}
-    (hMk : FirTalos.callIndex? sm (.declaration ResidentNumeric.makeIntegerName) = some makeIntIdx)
-    (hVal : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.validateNaturalName) = some valNatIdx)
-    (hCnt : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.naturalCountName) = some natCntIdx)
-    (hSC : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.sumCarryFromName) = some sumCarryIdx)
-    (hAl : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.allocateName) = some allocObjIdx)
-    (hWS : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.writeSumFromName) = some writeSumIdx) :
-    FirTalos.instructions sm ResidentBigNumeric.intNegSuccFunction []
-      ResidentBigNumeric.intNegSuccFunction.body =
-      .ok (intNegSuccProgram makeIntIdx valNatIdx natCntIdx sumCarryIdx allocObjIdx writeSumIdx) := by
-  let fn := ResidentBigNumeric.intNegSuccFunction
-  have h0 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) valueParam = some 0 := by decide
-  have h1 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) rawLocal = some 1 := by decide
-  have h2 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) savedScratchLocal = some 2 := by decide
-  have h3 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) objectResultLocal = some 3 := by decide
-  have h4 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) countLocal = some 4 := by decide
-  have h5 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) carryLocal = some 5 := by decide
-  have h6 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) resultCountLocal = some 6 := by decide
-  have h7 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) carryExtraLocal = some 7 := by decide
-  have h8 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) scaledLocal = some 8 := by decide
-  have hRetype : FirTalos.instructions sm fn [none] (retypeRawResult .tobject objectResultLocal) =
-      .ok (retypeRawProgram 1 2 3) := by
-    simp only [retypeRawResult, retypeRawProgram, ResidentNat.retypeRawObjectResultProgram,
-      FirTalos.instructions, FirTalos.instruction,
-      h1, h2, h3, Bind.bind, Except.bind, pure, Except.pure]
-  have hThen : FirTalos.instructions sm fn [none]
-      ([.i32Const .uint32 1, .localGet valueParam, .i32Const .uint32 1, .i32ShrU,
-        .i32Const .uint32 1, .i32Add, .i32Const .uint32 0,
-        .call (.declaration ResidentNumeric.makeIntegerName)] ++
-       retypeRawResult .tobject objectResultLocal) =
-      .ok ([.const 1, .localGet 0, .const 1, .shrU, .const 1, .add, .const 0, .call makeIntIdx] ++
-        retypeRawProgram 1 2 3) := by
-    refine FirTalos.Linking.instructions_append_ok ?_ hRetype
-    simp only [FirTalos.instructions, FirTalos.instruction, h0, hMk, Bind.bind, Except.bind, pure, Except.pure]
-  have hStore1 : storeConstantLimbPart rawLocal countLocal scaledLocal 1 0 =
-      [.localGet countLocal, .localGet countLocal, .i32Add, .localSet scaledLocal,
-       .localGet scaledLocal, .localGet scaledLocal, .i32Add, .localSet scaledLocal,
-       .localGet scaledLocal, .localGet scaledLocal, .i32Add, .localSet scaledLocal,
-       .localGet rawLocal, .i32Const .uint32 (u32 headerBytes), .i32Add,
-       .localGet scaledLocal, .i32Add, .i32Const .uint32 1, .i32Store .uint32 (u32 0)] := rfl
-  have hStore2 : storeConstantLimbPart rawLocal countLocal scaledLocal 0 4 =
-      [.localGet countLocal, .localGet countLocal, .i32Add, .localSet scaledLocal,
-       .localGet scaledLocal, .localGet scaledLocal, .i32Add, .localSet scaledLocal,
-       .localGet scaledLocal, .localGet scaledLocal, .i32Add, .localSet scaledLocal,
-       .localGet rawLocal, .i32Const .uint32 (u32 headerBytes), .i32Add,
-       .localGet scaledLocal, .i32Add, .i32Const .uint32 0, .i32Store .uint32 (u32 4)] := rfl
-  have hElse1 : FirTalos.instructions sm fn [none]
-      ([.localGet valueParam,
-        .call (.declaration ResidentBigNumeric.validateNaturalName),
-        .localGet valueParam,
-        .call (.declaration ResidentBigNumeric.naturalCountName),
-        .localSet countLocal,
-        .localGet valueParam,
-        .i32Const .uint32 0,
-        .i32Const .tobject 3,
-        .i32Const .uint32 0,
-        .i32Const .uint32 0,
-        .localGet countLocal,
-        .i32Const .uint32 0,
-        .call (.declaration ResidentBigNumeric.sumCarryFromName),
-        .localSet carryLocal,
-        .localGet countLocal,
-        .localGet carryLocal,
-        .i32Add,
-        .localSet resultCountLocal] ++
-        allocateIntegerConst 1 resultCountLocal) =
-      .ok [.localGet 0, .call valNatIdx,
-           .localGet 0, .call natCntIdx, .localSet 4,
-           .localGet 0, .const 0, .const 3, .const 0, .const 0, .localGet 4, .const 0,
-           .call sumCarryIdx, .localSet 5,
-           .localGet 4, .localGet 5, .add, .localSet 6,
-           .const ObjectKind.integer.code, .const integerSignMagnitudeMarker, .const 1,
-           .localGet 6, .call allocObjIdx] := by
-    simp only [allocateIntegerConst, List.cons_append, List.nil_append,
-      FirTalos.instructions, FirTalos.instruction,
-      h0, h4, h5, h6, hVal, hCnt, hSC, hAl,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hElse2 : FirTalos.instructions sm fn [none]
-      ([.localSet rawLocal,
-        .localGet valueParam,
-        .i32Const .uint32 0,
-        .i32Const .tobject 3,
-        .i32Const .uint32 0,
-        .localGet rawLocal,
-        .i32Const .uint32 0,
-        .localGet countLocal,
-        .i32Const .uint32 0,
-        .call (.declaration ResidentBigNumeric.writeSumFromName),
-        .localSet carryExtraLocal] ++
-        trapUnlessTrue [
-          .localGet carryExtraLocal,
-          .localGet carryLocal,
-          .i32Eq]) =
-      .ok [.localSet 1,
-           .localGet 0, .const 0, .const 3, .const 0, .localGet 1, .const 0, .localGet 4, .const 0,
-           .call writeSumIdx, .localSet 7,
-           .localGet 7, .localGet 5, .eq, .const 0, .eq, .iff 0 0 [.unreachable] []] := by
-    simp only [trapUnlessTrue, trapWhenTrue, equalsConst, List.cons_append, List.nil_append,
-      FirTalos.instructions, FirTalos.instruction,
-      h0, h1, h4, h5, h7, hWS,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hStore1Ok : FirTalos.instructions sm fn [none, none]
-      (storeConstantLimbPart rawLocal countLocal scaledLocal 1 0) =
-      .ok [.localGet 4, .localGet 4, .add, .localSet 8,
-           .localGet 8, .localGet 8, .add, .localSet 8,
-           .localGet 8, .localGet 8, .add, .localSet 8,
-           .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 1, .store32 0] := by
-    rw [hStore1]
-    simp only [u32, show UInt32.ofNat 0 = 0 from rfl, FirTalos.instructions, FirTalos.instruction,
-      h1, h4, h8, Bind.bind, Except.bind, pure, Except.pure]
-  have hStore2Ok : FirTalos.instructions sm fn [none, none]
-      (storeConstantLimbPart rawLocal countLocal scaledLocal 0 4) =
-      .ok [.localGet 4, .localGet 4, .add, .localSet 8,
-           .localGet 8, .localGet 8, .add, .localSet 8,
-           .localGet 8, .localGet 8, .add, .localSet 8,
-           .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 0, .store32 4] := by
-    rw [hStore2]
-    simp only [u32, show UInt32.ofNat 4 = 4 from rfl, FirTalos.instructions, FirTalos.instruction,
-      h1, h4, h8, Bind.bind, Except.bind, pure, Except.pure]
-  have hStoreBoth : FirTalos.instructions sm fn [none, none]
-      (storeConstantLimbPart rawLocal countLocal scaledLocal 1 0 ++
-        storeConstantLimbPart rawLocal countLocal scaledLocal 0 4) =
-      .ok [.localGet 4, .localGet 4, .add, .localSet 8,
-           .localGet 8, .localGet 8, .add, .localSet 8,
-           .localGet 8, .localGet 8, .add, .localSet 8,
-           .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 1, .store32 0,
-           .localGet 4, .localGet 4, .add, .localSet 8,
-           .localGet 8, .localGet 8, .add, .localSet 8,
-           .localGet 8, .localGet 8, .add, .localSet 8,
-           .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 0, .store32 4] :=
-    FirTalos.Linking.instructions_append_ok hStore1Ok hStore2Ok
-  have hElse3 : FirTalos.instructions sm fn [none]
-      ([.localGet carryLocal,
-        .ifElse
-          (storeConstantLimbPart rawLocal countLocal scaledLocal 1 0 ++
-            storeConstantLimbPart rawLocal countLocal scaledLocal 0 4)
-          [],
-        .localGet rawLocal] ++
-        retypeKnownObjectResult) =
-      .ok [.localGet 5,
-           .iff 0 0
-             [.localGet 4, .localGet 4, .add, .localSet 8,
-              .localGet 8, .localGet 8, .add, .localSet 8,
-              .localGet 8, .localGet 8, .add, .localSet 8,
-              .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 1, .store32 0,
-              .localGet 4, .localGet 4, .add, .localSet 8,
-              .localGet 8, .localGet 8, .add, .localSet 8,
-              .localGet 8, .localGet 8, .add, .localSet 8,
-              .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 0, .store32 4]
-             [],
-           .localGet 1, .extendUI32, .wrapI64, .ret] := by
-    simp only [retypeKnownObjectResult, List.cons_append, List.nil_append,
-      FirTalos.instructions, FirTalos.instruction, h1, h5, hStoreBoth,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hElse : FirTalos.instructions sm fn [none]
-      ([.localGet valueParam,
-        .call (.declaration ResidentBigNumeric.validateNaturalName),
-        .localGet valueParam,
-        .call (.declaration ResidentBigNumeric.naturalCountName),
-        .localSet countLocal,
-        .localGet valueParam,
-        .i32Const .uint32 0,
-        .i32Const .tobject 3,
-        .i32Const .uint32 0,
-        .i32Const .uint32 0,
-        .localGet countLocal,
-        .i32Const .uint32 0,
-        .call (.declaration ResidentBigNumeric.sumCarryFromName),
-        .localSet carryLocal,
-        .localGet countLocal,
-        .localGet carryLocal,
-        .i32Add,
-        .localSet resultCountLocal] ++
-        allocateIntegerConst 1 resultCountLocal ++ [
-        .localSet rawLocal,
-        .localGet valueParam,
-        .i32Const .uint32 0,
-        .i32Const .tobject 3,
-        .i32Const .uint32 0,
-        .localGet rawLocal,
-        .i32Const .uint32 0,
-        .localGet countLocal,
-        .i32Const .uint32 0,
-        .call (.declaration ResidentBigNumeric.writeSumFromName),
-        .localSet carryExtraLocal] ++
-        trapUnlessTrue [
-          .localGet carryExtraLocal,
-          .localGet carryLocal,
-          .i32Eq] ++ [
-        .localGet carryLocal,
-        .ifElse
-          (storeConstantLimbPart rawLocal countLocal scaledLocal 1 0 ++
-            storeConstantLimbPart rawLocal countLocal scaledLocal 0 4)
-          [],
-        .localGet rawLocal] ++
-        retypeKnownObjectResult) =
-      .ok [.localGet 0, .call valNatIdx,
-           .localGet 0, .call natCntIdx, .localSet 4,
-           .localGet 0, .const 0, .const 3, .const 0, .const 0, .localGet 4, .const 0,
-           .call sumCarryIdx, .localSet 5,
-           .localGet 4, .localGet 5, .add, .localSet 6,
-           .const ObjectKind.integer.code, .const integerSignMagnitudeMarker, .const 1,
-           .localGet 6, .call allocObjIdx, .localSet 1,
-           .localGet 0, .const 0, .const 3, .const 0, .localGet 1, .const 0, .localGet 4, .const 0,
-           .call writeSumIdx, .localSet 7,
-           .localGet 7, .localGet 5, .eq, .const 0, .eq, .iff 0 0 [.unreachable] [],
-           .localGet 5,
-           .iff 0 0
-             [.localGet 4, .localGet 4, .add, .localSet 8,
-              .localGet 8, .localGet 8, .add, .localSet 8,
-              .localGet 8, .localGet 8, .add, .localSet 8,
-              .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 1, .store32 0,
-              .localGet 4, .localGet 4, .add, .localSet 8,
-              .localGet 8, .localGet 8, .add, .localSet 8,
-              .localGet 8, .localGet 8, .add, .localSet 8,
-              .localGet 1, .const (UInt32.ofNat headerBytes), .add, .localGet 8, .add, .const 0, .store32 4]
-             [],
-           .localGet 1, .extendUI32, .wrapI64, .ret] := by
-    have hJoin := FirTalos.Linking.instructions_append_ok
-      (FirTalos.Linking.instructions_append_ok hElse1 hElse2) hElse3
-    simpa only [List.append_assoc, List.cons_append, List.nil_append] using hJoin
-  have hBodyEq : fn.body = [
-      .localGet valueParam, .i32Const .uint32 1, .i32And,
-      .ifElse
-        ([.i32Const .uint32 1, .localGet valueParam, .i32Const .uint32 1, .i32ShrU,
-          .i32Const .uint32 1, .i32Add, .i32Const .uint32 0,
-          .call (.declaration ResidentNumeric.makeIntegerName)] ++
-         retypeRawResult .tobject objectResultLocal)
-        ([.localGet valueParam,
-          .call (.declaration ResidentBigNumeric.validateNaturalName),
-          .localGet valueParam,
-          .call (.declaration ResidentBigNumeric.naturalCountName),
-          .localSet countLocal,
-          .localGet valueParam,
-          .i32Const .uint32 0,
-          .i32Const .tobject 3,
-          .i32Const .uint32 0,
-          .i32Const .uint32 0,
-          .localGet countLocal,
-          .i32Const .uint32 0,
-          .call (.declaration ResidentBigNumeric.sumCarryFromName),
-          .localSet carryLocal,
-          .localGet countLocal,
-          .localGet carryLocal,
-          .i32Add,
-          .localSet resultCountLocal] ++
-          allocateIntegerConst 1 resultCountLocal ++ [
-          .localSet rawLocal,
-          .localGet valueParam,
-          .i32Const .uint32 0,
-          .i32Const .tobject 3,
-          .i32Const .uint32 0,
-          .localGet rawLocal,
-          .i32Const .uint32 0,
-          .localGet countLocal,
-          .i32Const .uint32 0,
-          .call (.declaration ResidentBigNumeric.writeSumFromName),
-          .localSet carryExtraLocal] ++
-          trapUnlessTrue [
-            .localGet carryExtraLocal,
-            .localGet carryLocal,
-            .i32Eq] ++ [
-          .localGet carryLocal,
-          .ifElse
-            (storeConstantLimbPart rawLocal countLocal scaledLocal 1 0 ++
-              storeConstantLimbPart rawLocal countLocal scaledLocal 0 4)
-            [],
-          .localGet rawLocal] ++
-          retypeKnownObjectResult)] := rfl
-  show FirTalos.instructions sm fn [] fn.body = _
-  rw [hBodyEq]
-  simp only [intNegSuccProgram, FirTalos.instructions, FirTalos.instruction, h0, hThen, hElse,
-    Bind.bind, Except.bind, pure, Except.pure]
-
-/-- Non-allocating `Int.negSucc`: for `v < 2 ^ 30`, returns `smallIntWord (Int.negSucc v)`
-with 0 allocations and unchanged store. -/
-theorem intNegSucc_immediate_runs
-    {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
-    (smallMake : SmallMakeInstalled sm n)
-    {negSuccIdx valNatIdx natCntIdx sumCarryIdx allocObjIdx writeSumIdx : Nat}
-    {negSuccFn : Wasm.Function}
-    (hVal : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.validateNaturalName) = some valNatIdx)
-    (hCnt : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.naturalCountName) = some natCntIdx)
-    (hSC : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.sumCarryFromName) = some sumCarryIdx)
-    (hAl : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.allocateName) = some allocObjIdx)
-    (hWS : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.writeSumFromName) = some writeSumIdx)
-    (hAdapted : FirTalos.function sm ResidentBigNumeric.intNegSuccFunction = .ok negSuccFn)
-    (hNotImport : n.imports[negSuccIdx]? = none)
-    (hInstalled : n.funcs[negSuccIdx - n.imports.length]? = some negSuccFn)
-    {s : MemoryState} {store : Wasm.Store host}
-    {w : UInt32} {v : Nat} {tail : List Value}
-    (hPagesPos : 0 < store.mem.pages)
-    (vRel : NatWordRel s w v)
-    (hSmall : WordSize.bits32.isSmallInt (Int.negSucc v) = true) :
-    TerminatesWith env n negSuccIdx store (.i32 w :: tail)
-      (fun final values => final = store ∧ values = .i32 (smallIntWord (Int.negSucc v) hSmall) :: tail) := by
-  have hBnd := smallInt_bounds hSmall
-  have hVLt30 : v < 2 ^ 30 := by omega
-  cases vRel with
-  | heap addr _ hdr adm =>
-    have hGe : 2 ^ 31 ≤ v := by
-      have := adm.heapBacked
-      have : Fir.LeanIR.Impure.maxTaggedPayload = 2 ^ 31 - 1 := by decide
-      omega
-    omega
-  | immediate _ hImm =>
-    obtain ⟨paramsEq, localsEq, resultsEq⟩ :=
-      FirTalos.Correctness.function_preserves_signature hAdapted
-    have hBody := ResidentPrimitives.adaptedFunction_body_of_exact hAdapted
-      (instructions_intNegSucc smallMake.makeIntegerAt hVal hCnt hSC hAl hWS)
-    apply FirTalos.Correctness.terminatesWith_of_wp_body_at hNotImport hInstalled
-    rw [hBody]
-    have hP : negSuccFn.params.length = 1 := by rw [paramsEq]; rfl
-    have hL : negSuccFn.locals.map Wasm.ValueType.zero =
-        [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0] := by
-      rw [localsEq]; rfl
-    have hR : negSuccFn.results.length = 1 := by rw [resultsEq]; rfl
-    have hOdd : (1 : UInt32) &&& smallNatWord v hImm = 1 := by
-      rw [UInt32.and_comm]; exact smallNatWord_and_one v hImm
-    have hSucc : (1 : UInt32) + (smallNatWord v hImm >>> 1) = UInt32.ofNat (v + 1) := by
-      rw [smallNatWord_shr_one v hImm]
-      apply UInt32.toNat_inj.mp
-      rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega),
-          UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega)]
-      have h1 : (1 : UInt32).toNat = 1 := rfl; rw [h1]; omega
-    have hLowToNat : (UInt32.ofNat (v + 1)).toNat = v + 1 :=
-      UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega)
-    have hFold : UInt32.ofNat (Word32.encodeImmediate v hImm).value = smallNatWord v hImm := rfl
-    obtain ⟨hSmall', hMk⟩ := terminatesWith_makeInteger_immediate (env := env) smallMake
-      (store := store) (sign := 1) (low := UInt32.ofNat (v + 1)) (.inr rfl)
-      (by rw [hLowToNat]; have h1 : (1 : UInt32).toNat = 1 := rfl; rw [h1]; omega) (tail := [])
-    simp only [Wasm.Function.numParams, hP, Wasm.Function.toLocals, hL,
-      List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
-      List.nil_append, List.cons_append, intNegSuccProgram, Wasm.wp_localGet_cons, Wasm.Locals.get,
-      List.length_cons, List.length_nil, List.getElem?_cons_zero,
-      Wasm.wp_const_cons, Wasm.wp_and_cons]
-    apply Wasm.wp_iff_cons rfl
-    rw [hFold, hOdd, ifTrue (by decide : (1 : UInt32) ≠ 0)]
-    simp only [Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
-      List.length_cons, Nat.zero_lt_succ, ite_true, List.getElem?_cons_zero,
-      Wasm.wp_shrU_cons, Wasm.wp_add_cons]
-    rw [show (1 % 32 : UInt32) = 1 from rfl, hSucc]
-    apply Wasm.wp_call_tw hMk; rintro _ _ ⟨rfl, rfl⟩
-    have hEq := smallIntWord_congr hSmall' hSmall (by
-      rw [ifFalse (by decide : (1 : UInt32) ≠ 0), hLowToNat, intNegSucc_eq_neg_succ])
-    rw [hEq]
-    refine wp_retypeRaw_append hPagesPos (by decide) (by decide) rfl rfl rfl ?_
-    simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hP, hR]
-
-/-- 1-limb allocating `Int.negSucc` on immediate `Nat` in `[2^30, 2^31)`: allocates 40 bytes
-with zero leaks and writes the canonical 1-limb `Integer` for `-(v + 1)`. -/
-theorem intNegSucc_immediate_alloc_runs
-    {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
-    (smallMake : SmallMakeInstalled sm n) (alloc : AllocOneLimbInstalled sm n)
-    {negSuccIdx valNatIdx natCntIdx sumCarryIdx allocObjIdx writeSumIdx : Nat}
-    {negSuccFn : Wasm.Function}
-    (hVal : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.validateNaturalName) = some valNatIdx)
-    (hCnt : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.naturalCountName) = some natCntIdx)
-    (hSC : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.sumCarryFromName) = some sumCarryIdx)
-    (hAl : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.allocateName) = some allocObjIdx)
-    (hWS : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.writeSumFromName) = some writeSumIdx)
-    (hAdapted : FirTalos.function sm ResidentBigNumeric.intNegSuccFunction = .ok negSuccFn)
-    (hNotImport : n.imports[negSuccIdx]? = none)
-    (hInstalled : n.funcs[negSuccIdx - n.imports.length]? = some negSuccFn)
-    {store allocStore : Wasm.Store host}
-    {addr : UInt32} {v : Nat} {tail : List Value}
-    (hImm : v ≤ Fir.LeanIR.Impure.maxTaggedPayload) (hGe : 2 ^ 30 ≤ v)
-    (hAllocRun : TerminatesWith env n alloc.allocIdx store [.i32 40]
-      (fun final values => final = allocStore ∧ values = [.i32 addr]))
-    (hBounds : addr.toNat + 40 ≤ allocStore.mem.pages * 65536) :
-    TerminatesWith env n negSuccIdx store (.i32 (smallNatWord v hImm) :: tail)
-      (fun final values =>
-        final = { allocStore with mem := (writeOneLimbMem allocStore.mem addr
-          ObjectKind.integer.code liveFlag 1 integerSignMagnitudeMarker 1
-          (UInt32.ofNat (v + 1)) 0) } ∧
-        values = .i32 addr :: tail) := by
-  obtain ⟨paramsEq, localsEq, resultsEq⟩ :=
-    FirTalos.Correctness.function_preserves_signature hAdapted
-  have hBody := ResidentPrimitives.adaptedFunction_body_of_exact hAdapted
-    (instructions_intNegSucc smallMake.makeIntegerAt hVal hCnt hSC hAl hWS)
-  apply FirTalos.Correctness.terminatesWith_of_wp_body_at hNotImport hInstalled
-  rw [hBody]
-  have hP : negSuccFn.params.length = 1 := by rw [paramsEq]; rfl
-  have hL : negSuccFn.locals.map Wasm.ValueType.zero =
-      [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0] := by
-    rw [localsEq]; rfl
-  have hR : negSuccFn.results.length = 1 := by rw [resultsEq]; rfl
-  have hMax : Fir.LeanIR.Impure.maxTaggedPayload = 2 ^ 31 - 1 := by decide
-  have hOdd : (1 : UInt32) &&& smallNatWord v hImm = 1 := by
-    rw [UInt32.and_comm]; exact smallNatWord_and_one v hImm
-  have hSucc : (1 : UInt32) + (smallNatWord v hImm >>> 1) = UInt32.ofNat (v + 1) := by
-    rw [smallNatWord_shr_one v hImm]
-    apply UInt32.toNat_inj.mp
-    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega),
-        UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega)]
-    have h1 : (1 : UInt32).toNat = 1 := rfl; rw [h1]; omega
-  have hLowToNat : (UInt32.ofNat (v + 1)).toNat = v + 1 :=
-    UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega)
-  have hMk := terminatesWith_makeInteger_alloc (env := env) smallMake alloc
-    (store := store) (store1 := allocStore) (sign := 1) (low := UInt32.ofNat (v + 1)) (high := 0)
-    (addr := addr) (tail := []) (.inr rfl)
-    (.inr (by rw [hLowToNat]; have h1 : (1 : UInt32).toNat = 1 := rfl; rw [h1]; omega))
-    hAllocRun hBounds
-  simp only [Wasm.Function.numParams, hP, Wasm.Function.toLocals, hL,
-    List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.cons_append, intNegSuccProgram, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, List.getElem?_cons_zero,
-    Wasm.wp_const_cons, Wasm.wp_and_cons]
-  apply Wasm.wp_iff_cons rfl
-  rw [hOdd, ifTrue (by decide : (1 : UInt32) ≠ 0)]
-  simp only [Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, Nat.zero_lt_succ, ite_true, List.getElem?_cons_zero,
-    Wasm.wp_shrU_cons, Wasm.wp_add_cons]
-  rw [show (1 % 32 : UInt32) = 1 from rfl, hSucc]
-  apply Wasm.wp_call_tw hMk; rintro _ _ ⟨rfl, rfl⟩
-  have hPagesPos : 0 < (writeOneLimbMem allocStore.mem addr ObjectKind.integer.code liveFlag 1
-      integerSignMagnitudeMarker 1 (UInt32.ofNat (v + 1)) 0).pages := by
-    rw [writeOneLimbMem_pages]; omega
-  refine wp_retypeRaw_append hPagesPos (by decide) (by decide) rfl rfl rfl ?_
-  simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hP, hR]
-
-private theorem terminatesWith_allocateObject_oneLimb
-    {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
-    {allocFnIdx rawAllocIdx : Nat} {allocObjFn : Wasm.Function}
-    {store allocStore : Wasm.Store host}
-    {kind marker sign addr : UInt32} {tail : List Value}
-    (hRawAt : FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some rawAllocIdx)
-    (hObjAdapted : FirTalos.function sm ResidentBigNumeric.allocateFunction = .ok allocObjFn)
-    (hObjNotImport : n.imports[allocFnIdx]? = none)
-    (hObjFound : n.funcs[allocFnIdx - n.imports.length]? = some allocObjFn)
-    (hAllocRun : TerminatesWith env n rawAllocIdx store [.i32 40]
-      (fun final values => final = allocStore ∧ values = [.i32 addr]))
-    (hBounds : addr.toNat + headerBytes ≤ allocStore.mem.pages * wasmPageBytes) :
-    TerminatesWith env n allocFnIdx store
-      ([.i32 1, .i32 sign, .i32 marker, .i32 kind] ++ tail)
-      (fun final values =>
-        final = ResidentBigNumericAllocator.writeHeaderStore allocStore addr kind marker sign 1 ∧
-        values = .i32 addr :: tail) := by
-  obtain ⟨oomIdx, _, hShape⟩ :=
-    ResidentBigNumericAllocator.adaptedAllocateObjectFunction_eq hRawAt hObjAdapted
-  rw [hShape] at hObjFound
-  apply FirTalos.Correctness.terminatesWith_of_wp_body_at hObjNotImport hObjFound
-  have hReq : UInt32.ofNat headerBytes + ResidentBigNumericAllocator.scale8Word 1 = 40 := by
-    decide
-  have hEntry :
-      (ResidentBigNumericAllocator.allocateObjectTargetFunction rawAllocIdx oomIdx
-        (FirTalos.functionTerminal sm ResidentBigNumeric.allocateFunction)).toLocals
-        ((([Value.i32 1, Value.i32 sign, Value.i32 marker, Value.i32 kind] ++ tail).take
-          (ResidentBigNumericAllocator.allocateObjectTargetFunction rawAllocIdx oomIdx
-            (FirTalos.functionTerminal sm ResidentBigNumeric.allocateFunction)).numParams).reverse) =
-        ResidentBigNumericAllocator.allocateObjectEntry kind marker sign 1 := by
-    simp [ResidentBigNumericAllocator.allocateObjectTargetFunction,
-      ResidentBigNumericAllocator.allocateObjectEntry, Wasm.Function.toLocals,
-      Wasm.Function.numParams, Wasm.ValueType.zero]
-  rw [hEntry]
-  let targetFn := ResidentBigNumericAllocator.allocateObjectTargetFunction rawAllocIdx oomIdx
-    (FirTalos.functionTerminal sm ResidentBigNumeric.allocateFunction)
-  have hCore := ResidentBigNumericAllocator.wp_allocateObjectProgram (env := env)
-    (module := n) (allocatorIndex := rawAllocIdx) (oomIndex := oomIdx)
-    (kind := kind) (marker := marker) (sign := sign) (count := 1) (address := addr)
-    (store := store) (allocatedStore := allocStore)
-    (Q := fun c => c = .Return
-      (ResidentBigNumericAllocator.writeHeaderStore allocStore addr kind marker sign 1)
-      [.i32 addr])
-    (by decide) (by rwa [hReq]) hBounds rfl
-  have hFull : Wasm.wp n targetFn.body
-      (fun c => c = .Return
-        (ResidentBigNumericAllocator.writeHeaderStore allocStore addr kind marker sign 1)
-        [.i32 addr])
-      store (ResidentBigNumericAllocator.allocateObjectEntry kind marker sign 1) env := by
-    change Wasm.wp n (ResidentBigNumericAllocator.allocateObjectProgram rawAllocIdx oomIdx ++
-      FirTalos.functionTerminal sm ResidentBigNumeric.allocateFunction) _ _ _ _
-    exact FirTalos.Correctness.Wasm.wp_append_of_no_fallthrough (by intros; simp) hCore
-  apply Wasm.wp.conseq _ hFull
-  intro c hc; subst hc
-  simp [FirTalos.Correctness.FunctionBodyPost,
-    ResidentBigNumericAllocator.allocateObjectTargetFunction, Wasm.Function.numParams]
-
-private theorem writeSumFinalStore_writeHeaderStore_eq_writeOneLimbMem
-    {host : Type} (allocStore : Wasm.Store host) (addr kind marker sign lo hi : UInt32) :
-    ResidentNat.writeSumFinalStore
-      (ResidentBigNumericAllocator.writeHeaderStore allocStore addr kind marker sign 1)
-      addr 0 lo hi =
-    { allocStore with mem := writeOneLimbMem allocStore.mem addr kind liveFlag 1 marker sign lo hi } := by
-  have hScale0 : ResidentPrimitives.scale8Word 0 = 0 := by decide
-  have hBase0 : ResidentNat.checkedLimbBase addr 0 = addr + 32 := by
-    simp only [ResidentNat.checkedLimbBase, ResidentNat.checkedScale8Word, hScale0,
-      show UInt32.ofNat headerBytes = 32 from rfl, UInt32.zero_add, UInt32.add_comm]
-  have hAdd36 : addr + 32 + UInt32.ofNat 4 = addr + 36 := by
-    rw [UInt32.add_assoc]; rfl
-  have hScale : ResidentBigNumericAllocator.scale8Word 1 + UInt32.ofNat headerBytes = 40 := by
-    decide
-  have h0 : UInt32.ofNat headerKindOffset = 0 := rfl
-  have h4 : UInt32.ofNat headerFlagsOffset = 4 := rfl
-  have h8 : UInt32.ofNat headerRefCountOffset = 8 := rfl
-  have h12 : UInt32.ofNat headerAllocationBytesOffset = 12 := rfl
-  have h16 : UInt32.ofNat headerAux0Offset = 16 := rfl
-  have h20 : UInt32.ofNat headerAux1Offset = 20 := rfl
-  have h24 : UInt32.ofNat headerAux2Offset = 24 := rfl
-  have h28 : UInt32.ofNat headerAux3Offset = 28 := rfl
-  have hZ : UInt32.ofNat 0 = 0 := rfl
-  simp only [ResidentNat.writeSumFinalStore, ResidentNat.writeSumLowStore,
-    ResidentBigNumericAllocator.writeHeaderStore, ResidentMemoryRel.write32Store,
-    writeOneLimbMem, hBase0, hAdd36, hScale, h0, h4, h8, h12, h16, h20, h24, h28, hZ,
-    UInt32.add_zero]
-
-private theorem memStateOf_memRel_prefix
-    {host : Type} {s : MemoryState} {store : Wasm.Store host} {mem' : Wasm.Mem}
-    (memRel : ResidentMemoryRel s store.mem)
-    (hPagesLe : store.mem.pages ≤ mem'.pages)
-    (hPagesCap : mem'.pages * wasmPageBytes ≤ UInt32.size)
-    (hBelow : ∀ x, x < s.heapCursor → mem'.bytes x = store.mem.bytes x)
-    (hCurLe : s.heapCursor ≤ s.memory.size) :
-    ∃ s' : MemoryState, ResidentMemoryRel s' mem' ∧ s.PrefixExtension s' := by
-  let bytes' : LinearMemory := Array.ofFn (fun i : Fin (mem'.pages * wasmPageBytes) => mem'.bytes i.1)
-  let s' : MemoryState := { s with memory := bytes' }
-  have hSz' : s'.memory.size = mem'.pages * wasmPageBytes := Array.size_ofFn
-  have hMemRel' : ResidentMemoryRel s' mem' := {
-    size_eq := hSz'
-    size_le := by rw [hSz']; exact hPagesCap
-    byte_eq := fun x hx => by
-      have hx' : x < mem'.pages * wasmPageBytes := by rw [hSz'] at hx; exact hx
-      change mem'.bytes x = bytes'[x]'(by simp [bytes', hx'])
-      simp [bytes']
-  }
-  have hExt : s.PrefixExtension s' := {
-    cursor := Nat.le_refl _
-    memorySize := by
-      rw [memRel.size_eq, hSz']
-      exact Nat.mul_le_mul_right wasmPageBytes hPagesLe
-    readByte := fun x hx => by
-      have hxS : x < s.memory.size := Nat.lt_of_lt_of_le hx hCurLe
-      have hxS' : x < s'.memory.size := by
-        rw [hSz']; rw [memRel.size_eq] at hxS
-        exact Nat.lt_of_lt_of_le hxS (Nat.mul_le_mul_right wasmPageBytes hPagesLe)
-      simp only [LinearMemory.readByte, Array.getElem?_eq_getElem hxS, Array.getElem?_eq_getElem hxS',
-        Except.ok.injEq]
-      have hb1 := memRel.byte_eq x hxS
-      have hb2 := hMemRel'.byte_eq x hxS'
-      rw [← hb2, ← hb1, hBelow x hx]
-  }
-  exact ⟨s', hMemRel', hExt⟩
-
-private theorem addLimbWords_one_succ {v : Nat} (hLt : v + 1 < 2 ^ 64) :
-    ResidentNat.addLimbWords (magLimbWords v 1) (magLimbWords 1 1) 0 =
-      ([(limbLow (UInt64.ofNat (v + 1)), limbHigh (UInt64.ofNat (v + 1)))], 0) := by
-  have hVLt : v < 2 ^ 64 := by omega
-  have h1Lt : (1 : Nat) < 2 ^ 64 := by decide
-  have hLV : (naturalLimbs v).length = 1 := naturalLimbs_length_one_of_lt_pow64 hVLt
-  have hL1 : (naturalLimbs 1).length = 1 := naturalLimbs_length_one_of_lt_pow64 h1Lt
-  have hSpec := ResidentNat.addLimbWords_spec (magLimbWords v 1) (magLimbWords 1 1) 0
-    (by simp [magLimbWords_length]) (.inl rfl)
-  have hValV := limbWordsListValue_magLimbWords v 1 (by rw [hLV])
-  have hVal1 := limbWordsListValue_magLimbWords 1 1 (by rw [hL1])
-  rw [hValV, hVal1, magLimbWords_length] at hSpec
-  have h0 : (0 : UInt32).toNat = 0 := rfl
-  rw [h0, Nat.add_zero] at hSpec
-  have hC0 : (ResidentNat.addLimbWords (magLimbWords v 1) (magLimbWords 1 1) 0).2 = 0 := by
-    rcases hSpec.2 with hZ | hOne
-    · exact hZ
-    · rw [hOne] at hSpec; have h1 : (1 : UInt32).toNat = 1 := rfl; rw [h1] at hSpec; omega
-  have hLen : (ResidentNat.addLimbWords (magLimbWords v 1) (magLimbWords 1 1) 0).1.length = 1 := by
-    rw [ResidentNat.addLimbWords_length (magLimbWords v 1) (magLimbWords 1 1) 0
-      (by simp [magLimbWords_length]), magLimbWords_length]
-  cases hRes : ResidentNat.addLimbWords (magLimbWords v 1) (magLimbWords 1 1) 0 with
-  | mk ws carry =>
-    rw [hRes] at hC0 hLen hSpec
-    dsimp only at hC0 hLen hSpec
-    subst hC0
-    cases ws with
-    | nil => simp at hLen
-    | cons p ps =>
-      cases ps with
-      | cons _ _ => simp at hLen
-      | nil =>
-        rcases p with ⟨lo, hi⟩
-        simp only [ResidentNat.limbWordsListValue, ResidentNat.limbWordsValue,
-          ResidentNat.naturalWordsValue, h0, Nat.add_zero, Nat.mul_zero] at hSpec
-        have hEqNat : lo.toNat + 2 ^ 32 * hi.toNat = v + 1 := by omega
-        have hLoLt : lo.toNat < 2 ^ 32 := lo.toBitVec.isLt
-        have hHiLt : hi.toNat < 2 ^ 32 := hi.toBitVec.isLt
-        have hLoEq : lo = limbLow (UInt64.ofNat (v + 1)) := by
-          apply UInt32.toNat_inj.mp
-          unfold limbLow
-          rw [UInt64.toNat_toUInt32, UInt64.toNat_ofNat_of_lt' (by simpa [UInt64.size] using hLt)]
-          omega
-        have hHiEq : hi = limbHigh (UInt64.ofNat (v + 1)) := by
-          apply UInt32.toNat_inj.mp
-          unfold limbHigh
-          have h32 : (32 : UInt64).toNat % 64 = 32 := by decide
-          rw [UInt64.toNat_toUInt32, UInt64.toNat_shiftRight,
-            UInt64.toNat_ofNat_of_lt' (by simpa [UInt64.size] using hLt),
-            h32, Nat.shiftRight_eq_div_pow]
-          have hDiv : (v + 1) / 2 ^ 32 = hi.toNat := by omega
-          rw [hDiv, Nat.mod_eq_of_lt hHiLt]
-        rw [hLoEq, hHiEq]
-
-/-- **Single-Block Heap `Int.negSucc` Refinement (`FIR-BUG-wasm-none-int-negsucc-heap-leak` fixed):**
-On any canonical 1-limb heap `BigNat` (`2^31 ≤ v`, `v + 1 < 2^64`),
-`ResidentBigNumeric.intNegSuccFunction` allocates a **single** 40-byte negative `Integer`
-directly via `allocateFunction` + `writeSumFromFunction` (ZERO intermediate `Nat.add` /
-`Int.ofNat` / `integerCombine` allocations!), writing `-(v + 1)` with exact 1-limb layout. -/
-theorem intNegSucc_heap_oneLimb_alloc_runs
-    {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
-    (natCore : NatDecisionCoreInstalled sm n) (combCore : IntCombineCoreInstalled sm n)
-    (alloc : AllocOneLimbInstalled sm n)
-    {negSuccIdx : Nat} {negSuccFn allocObjFn writeSumFn : Wasm.Function}
-    (hObjAdapted : FirTalos.function sm ResidentBigNumeric.allocateFunction = .ok allocObjFn)
-    (hObjNotImport : n.imports[combCore.allocateIdx]? = none)
-    (hObjFound : n.funcs[combCore.allocateIdx - n.imports.length]? = some allocObjFn)
-    (hWSAdapted : FirTalos.function sm ResidentBigNumeric.writeSumFromFunction = .ok writeSumFn)
-    (hWSNotImport : n.imports[combCore.writeSumFromIdx]? = none)
-    (hWSFound : n.funcs[combCore.writeSumFromIdx - n.imports.length]? = some writeSumFn)
-    (hAdapted : FirTalos.function sm ResidentBigNumeric.intNegSuccFunction = .ok negSuccFn)
-    (hNotImport : n.imports[negSuccIdx]? = none)
-    (hInstalled : n.funcs[negSuccIdx - n.imports.length]? = some negSuccFn)
-    {s : MemoryState} {store allocStore : Wasm.Store host}
-    {w addr : UInt32} {v : Nat} {tail : List Value}
-    (memRel : ResidentMemoryRel s store.mem)
-    (hCurLe : s.heapCursor ≤ s.memory.size)
-    (vRel : NatWordRel s w v)
-    (hHeap : Fir.LeanIR.Impure.maxTaggedPayload < v) (hLt : v + 1 < 2 ^ 64)
-    (hAllocRun : TerminatesWith env n alloc.allocIdx store [.i32 40]
-      (fun final values => final = allocStore ∧ values = [.i32 addr]))
-    (hPagesLe : store.mem.pages ≤ allocStore.mem.pages)
-    (hPagesCap : allocStore.mem.pages * wasmPageBytes ≤ UInt32.size)
-    (hAddrGe : s.heapCursor ≤ addr.toNat)
-    (hBelowAlloc : ∀ x, x < s.heapCursor → allocStore.mem.bytes x = store.mem.bytes x)
-    (hBounds : addr.toNat + 40 ≤ allocStore.mem.pages * 65536) :
-    TerminatesWith env n negSuccIdx store (.i32 w :: tail)
-      (fun final values =>
-        final = { allocStore with mem := (writeOneLimbMem allocStore.mem addr
-          ObjectKind.integer.code liveFlag 1 integerSignMagnitudeMarker 1
-          (limbLow (UInt64.ofNat (v + 1))) (limbHigh (UInt64.ofNat (v + 1)))) } ∧
-        values = .i32 addr :: tail) := by
-  cases vRel with
-  | immediate _ hImm => omega
-  | heap addrW _ hdrW admW =>
-    have hWRel : NatWordRel s (UInt32.ofNat addrW.value) v := .heap addrW v hdrW admW
-    have hMagV : MagWordRel s 0 (UInt32.ofNat addrW.value) v := .inl ⟨rfl, hWRel⟩
-    have hImm1 : (1 : Nat) ≤ Fir.LeanIR.Impure.maxTaggedPayload := by decide
-    have hW1 : smallNatWord 1 hImm1 = 3 := rfl
-    have hMag1 : MagWordRel s 0 3 1 := .inl ⟨rfl, hW1 ▸ .immediate 1 hImm1⟩
-    have hEven : (1 : UInt32) &&& UInt32.ofNat addrW.value = 0 := by
-      have hCls := (MemoryState.PrefixExtension.readLiveHeader_facts s addrW hdrW admW.headerRead).1
-      have hMod2 : addrW.value % 2 = 0 := by
-        unfold Word32.classify at hCls
-        split at hCls
-        · cases hCls
-        · split at hCls
-          · cases hCls
-          · omega
-      have hLt32 : addrW.value < UInt32.size := addrW.isLt
-      apply UInt32.toNat_inj.mp
-      rw [UInt32.toNat_and, UInt32.toNat_ofNat_of_lt' hLt32]
-      have h1 : (1 : UInt32).toNat = 1 := rfl
-      have h0 : (0 : UInt32).toNat = 0 := rfl
-      rw [h1, h0, Nat.and_comm, Nat.and_one_is_mod]
-      exact hMod2
-    have hVLt : v < 2 ^ 64 := by omega
-    have hLen1 : (naturalLimbs v).length = 1 := naturalLimbs_length_one_of_lt_pow64 hVLt
-    have hAdd1 := addLimbWords_one_succ hLt
-    have hCarry0 : (ResidentNat.addLimbWords (magLimbWords v 1) (magLimbWords 1 1) 0).2 = 0 := by
-      rw [hAdd1]
-    obtain ⟨paramsEq, localsEq, resultsEq⟩ :=
-      FirTalos.Correctness.function_preserves_signature hAdapted
-    have hBody := ResidentPrimitives.adaptedFunction_body_of_exact hAdapted
-      (instructions_intNegSucc combCore.smallMake.makeIntegerAt
-        natCore.validateNaturalAt natCore.naturalCountAt
-        combCore.sumCarryAt combCore.allocateAt combCore.writeSumFromAt)
-    apply FirTalos.Correctness.terminatesWith_of_wp_body_at hNotImport hInstalled
-    rw [hBody]
-    have hP : negSuccFn.params.length = 1 := by rw [paramsEq]; rfl
-    have hL : negSuccFn.locals.map Wasm.ValueType.zero =
-        [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0] := by
-      rw [localsEq]; rfl
-    have hR : negSuccFn.results.length = 1 := by rw [resultsEq]; rfl
-    simp only [Wasm.Function.numParams, hP, Wasm.Function.toLocals, hL,
-      List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
-      List.nil_append, List.cons_append, intNegSuccProgram, Wasm.wp_localGet_cons, Wasm.Locals.get,
-      List.length_cons, List.length_nil, List.getElem?_cons_zero,
-      Wasm.wp_const_cons, Wasm.wp_and_cons]
-    apply Wasm.wp_iff_cons rfl
-    rw [hEven, ifFalse (by decide : ¬((0 : UInt32) ≠ 0))]
-    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-      Nat.zero_lt_succ, ite_true, List.getElem?_cons_zero]
-    have hValRun := terminatesWith_validateNatural (env := env) natCore memRel hWRel (tail := [])
-    apply Wasm.wp_call_tw hValRun; rintro _ _ ⟨hEq1, rfl⟩; rw [hEq1]
-    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-      Nat.zero_lt_succ, ite_true, List.getElem?_cons_zero]
-    have hCntRun := terminatesWith_naturalCount (env := env)
-      natCore.toCompareCoreInstalled memRel hWRel (tail := [])
-    rw [hLen1, show UInt32.ofNat 1 = 1 from rfl] at hCntRun
-    apply Wasm.wp_call_tw hCntRun; rintro _ _ ⟨hEq2, rfl⟩; rw [hEq2]
-    simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-      Wasm.wp_const_cons, List.length_cons, List.length_nil,
-      show ¬ (4 < 1) by decide, show 4 < 1 + 8 by decide, show 4 - 1 = 3 by decide,
-      Nat.zero_lt_succ, ↓reduceIte,
-      List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_zero, List.getElem?_cons_succ]
-    have hSCRun := terminatesWith_sumCarryFrom_mag (env := env)
-      combCore.decCore.toCompareCoreInstalled
-      combCore.sumCarryAdapted combCore.sumCarryNotImport combCore.sumCarryFound
-      memRel hMagV hMag1 (count := 1) (tail := [])
-    rw [show (1 : UInt32).toNat = 1 from rfl, hCarry0] at hSCRun
-    apply Wasm.wp_call_tw hSCRun; rintro _ _ ⟨hEq3, rfl⟩; rw [hEq3]
-    simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-      Wasm.wp_add_cons, Wasm.wp_const_cons, List.length_cons, List.length_nil,
-      show ¬ (4 < 1) by decide, show 4 < 1 + 8 by decide, show 4 - 1 = 3 by decide,
-      show ¬ (5 < 1) by decide, show 5 < 1 + 8 by decide, show 5 - 1 = 4 by decide,
-      show ¬ (6 < 1) by decide, show 6 < 1 + 8 by decide, show 6 - 1 = 5 by decide,
-      ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
-      List.getElem?_cons_zero, List.getElem?_cons_succ]
-    rw [show (0 : UInt32) + 1 = 1 by decide]
-    have hAllocObj := terminatesWith_allocateObject_oneLimb (env := env)
-      (kind := ObjectKind.integer.code) (marker := integerSignMagnitudeMarker) (sign := 1)
-      alloc.allocAt hObjAdapted hObjNotImport hObjFound hAllocRun
-      (by unfold headerBytes wasmPageBytes; omega) (tail := [])
-    apply Wasm.wp_call_tw hAllocObj; rintro _ _ ⟨rfl, rfl⟩
-    let hdrStore := ResidentBigNumericAllocator.writeHeaderStore allocStore addr
-      ObjectKind.integer.code integerSignMagnitudeMarker 1 1
-    have hHdrPages : hdrStore.mem.pages = allocStore.mem.pages := by
-      simp [hdrStore, ResidentBigNumericAllocator.writeHeaderStore, ResidentMemoryRel.write32Store]
-    have hHdrBelow : ∀ x, x < s.heapCursor → hdrStore.mem.bytes x = store.mem.bytes x := by
-      intro x hx
-      have hFit : addr.toNat + 32 ≤ UInt32.size := by
-        have := hPagesCap; unfold wasmPageBytes at this; omega
-      have hAdd : ∀ (d : UInt32) (k : Nat), d.toNat = k → k ≤ 28 → (addr + d).toNat = addr.toNat + k :=
-        fun d k hk hle => by rw [UInt32.toNat_add, hk, Nat.mod_eq_of_lt (by unfold UInt32.size at hFit; omega)]
-      have hOut : hdrStore.mem.bytes x = allocStore.mem.bytes x := by
-        unfold hdrStore ResidentBigNumericAllocator.writeHeaderStore ResidentMemoryRel.write32Store
-        rw [mem_write32_byte_outside (by rw [hAdd (UInt32.ofNat headerAux3Offset) 28 rfl (by omega)]; omega),
-            mem_write32_byte_outside (by rw [hAdd (UInt32.ofNat headerAux2Offset) 24 rfl (by omega)]; omega),
-            mem_write32_byte_outside (by rw [hAdd (UInt32.ofNat headerAux1Offset) 20 rfl (by omega)]; omega),
-            mem_write32_byte_outside (by rw [hAdd (UInt32.ofNat headerAux0Offset) 16 rfl (by omega)]; omega),
-            mem_write32_byte_outside (by rw [hAdd (UInt32.ofNat headerAllocationBytesOffset) 12 rfl (by omega)]; omega),
-            mem_write32_byte_outside (by rw [hAdd (UInt32.ofNat headerRefCountOffset) 8 rfl (by omega)]; omega),
-            mem_write32_byte_outside (by rw [hAdd (UInt32.ofNat headerFlagsOffset) 4 rfl (by omega)]; omega),
-            mem_write32_byte_outside (by rw [show UInt32.ofNat headerKindOffset = 0 from rfl, UInt32.add_zero]; omega)]
-      rw [hOut, hBelowAlloc x hx]
-    obtain ⟨sHdr, hMemRelHdr, hExtHdr⟩ := memStateOf_memRel_prefix memRel
-      (by rw [hHdrPages]; exact hPagesLe) (by rw [hHdrPages]; exact hPagesCap) hHdrBelow hCurLe
-    have hMagVHdr : MagWordRel sHdr 0 (UInt32.ofNat addrW.value) v :=
-      .inl ⟨rfl, .heap addrW v hdrW (admW.prefixExtension hExtHdr)⟩
-    have hMag1Hdr : MagWordRel sHdr 0 3 1 := .inl ⟨rfl, hW1 ▸ .immediate 1 hImm1⟩
-    have hScale0 : ResidentPrimitives.scale8Word 0 = 0 := by decide
-    have hBase0 : ResidentNat.checkedLimbBase addr 0 = addr + 32 := by
-      simp only [ResidentNat.checkedLimbBase, ResidentNat.checkedScale8Word, hScale0,
-        show UInt32.ofNat headerBytes = 32 from rfl, UInt32.zero_add, UInt32.add_comm]
-    have hBase0Nat : (ResidentNat.checkedLimbBase addr 0).toNat = addr.toNat + 32 := by
-      rw [hBase0, UInt32.toNat_add, show (32 : UInt32).toNat = 32 from rfl,
-        Nat.mod_eq_of_lt (by have := hPagesCap; unfold wasmPageBytes UInt32.size at this; omega)]
-    have hIdxZero : ∀ idx : UInt32, idx.toNat < (1 : UInt32).toNat → idx = 0 := fun idx h =>
-      UInt32.toNat_inj.mp (by have h0 : (0 : UInt32).toNat = 0 := rfl; have h1 : (1 : UInt32).toNat = 1 := rfl; omega)
-    have hWSRun := ResidentNat.terminatesWith_writeSumFromFunction_of_exactPrefix
-      (env := env) (module := n) (sourceModule := sm) (initialStore := hdrStore)
-      (left := UInt32.ofNat addrW.value) (leftFlavor := 0)
-      (right := 3) (rightFlavor := 0) (result := addr) (count := 1) (initialCarry := 0)
-      (tail := []) (leftWords := magLimbWords v 1) (rightWords := magLimbWords 1 1)
-      hWSAdapted combCore.decCore.magnitudeLowAt combCore.decCore.magnitudeHighAt
-      hWSNotImport hWSFound
-      (magLimbWords_length v 1) (magLimbWords_length 1 1)
-      (fun idx cur hIdxLt hPref => by
-        have hIdx0 := hIdxZero idx hIdxLt
-        subst hIdx0; cases hPref
-        have h := terminatesWith_magnitudeLimb_any (env := env)
-          combCore.decCore.toCompareCoreInstalled hMemRelHdr hMagVHdr (idx := 0) (part := .low) (tail := [])
-        simpa [magLimbWords_getElem v 1 0 (by decide)] using h)
-      (fun idx cur hIdxLt hPref => by
-        have hIdx0 := hIdxZero idx hIdxLt
-        subst hIdx0; cases hPref
-        have h := terminatesWith_magnitudeLimb_any (env := env)
-          combCore.decCore.toCompareCoreInstalled hMemRelHdr hMagVHdr (idx := 0) (part := .high) (tail := [])
-        simpa [magLimbWords_getElem v 1 0 (by decide)] using h)
-      (fun idx cur hIdxLt hPref => by
-        have hIdx0 := hIdxZero idx hIdxLt
-        subst hIdx0; cases hPref
-        have h := terminatesWith_magnitudeLimb_any (env := env)
-          combCore.decCore.toCompareCoreInstalled hMemRelHdr hMag1Hdr (idx := 0) (part := .low) (tail := [])
-        simpa [magLimbWords_getElem 1 1 0 (by decide)] using h)
-      (fun idx cur hIdxLt hPref => by
-        have hIdx0 := hIdxZero idx hIdxLt
-        subst hIdx0; cases hPref
-        have h := terminatesWith_magnitudeLimb_any (env := env)
-          combCore.decCore.toCompareCoreInstalled hMemRelHdr hMag1Hdr (idx := 0) (part := .high) (tail := [])
-        simpa [magLimbWords_getElem 1 1 0 (by decide)] using h)
-      (fun idx cur hIdxLt hPref => by
-        have hIdx0 := hIdxZero idx hIdxLt
-        subst hIdx0; cases hPref
-        rw [hBase0Nat, hHdrPages]; omega)
-    simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-      Wasm.wp_const_cons, List.length_cons, List.length_nil,
-      show ¬ (1 < 1) by decide, show 1 < 1 + 8 by decide, show 1 - 1 = 0 by decide,
-      show ¬ (4 < 1) by decide, show 4 < 1 + 8 by decide, show 4 - 1 = 3 by decide,
-      Nat.zero_lt_succ, ↓reduceIte,
-      List.set_cons_zero, List.getElem?_cons_zero, List.getElem?_cons_succ]
-    apply Wasm.wp_call_tw hWSRun
-    rintro finalStore _ ⟨hWritten, rfl⟩
-    rw [hAdd1] at hWritten
-    cases hWritten with
-    | step hW0 hAt0 =>
-      cases hW0
-      simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hAt0
-      rcases hAt0 with ⟨rfl, rfl⟩
-      rw [hCarry0]
-      simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-        Wasm.wp_eq_cons, Wasm.wp_const_cons, List.length_cons, List.length_nil,
-        show ¬ (5 < 1) by decide, show 5 < 1 + 8 by decide, show 5 - 1 = 4 by decide,
-        show ¬ (7 < 1) by decide, show 7 < 1 + 8 by decide, show 7 - 1 = 6 by decide,
-        show (if (1 : UInt32) = 0 then (1 : UInt32) else 0) = 0 by decide,
-        ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
-        List.getElem?_cons_zero, List.getElem?_cons_succ]
-      apply Wasm.wp_iff_cons rfl
-      rw [ifFalse (by decide : ¬((0 : UInt32) ≠ 0))]
-      simp only [Wasm.wp_nil, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
-        List.length_nil, show ¬ (5 < 1) by decide, show 5 < 1 + 8 by decide, show 5 - 1 = 4 by decide,
-        ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ]
-      apply Wasm.wp_iff_cons rfl
-      rw [ifFalse (by decide : ¬((0 : UInt32) ≠ 0))]
-      simp only [Wasm.wp_nil, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
-        List.length_nil, show ¬ (1 < 1) by decide, show 1 < 1 + 8 by decide, show 1 - 1 = 0 by decide,
-        ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
-        Wasm.wp_extendUI32_cons, Wasm.wp_wrapI64_cons, Wasm.wp_ret_cons]
-      have hWrap : UInt32.ofNat ((UInt64.ofNat addr.toNat).toNat % 2 ^ 32) = addr := by
-        apply UInt32.toNat_inj.mp
-        have hLt32 : addr.toNat < 2 ^ 32 := addr.toBitVec.isLt
-        rw [UInt64.toNat_ofNat_of_lt' (by unfold UInt64.size; omega),
-          Nat.mod_eq_of_lt hLt32, UInt32.toNat_ofNat_of_lt' hLt32]
-      rw [hWrap, show UInt32.ofNat 0 = 0 from rfl,
-        writeSumFinalStore_writeHeaderStore_eq_writeOneLimbMem]
-      simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hP, hR]
-
-/-- **Unified 1-Limb Allocating `Int.negSucc` Refinement** (covering BOTH immediate
-`[2^30, 2^31)` AND 1-limb heap `[2^31, 2^64 - 1)` `Nat` inputs — matching
-`intOfNat_oneLimb_alloc_runs` and `intNeg_oneLimb_alloc_runs`!): allocates a single
-40-byte negative `Integer` with zero leaks. -/
-theorem intNegSucc_oneLimb_alloc_runs
-    {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
-    (natCore : NatDecisionCoreInstalled sm n) (combCore : IntCombineCoreInstalled sm n)
-    (alloc : AllocOneLimbInstalled sm n)
-    {negSuccIdx : Nat} {negSuccFn allocObjFn writeSumFn : Wasm.Function}
-    (hObjAdapted : FirTalos.function sm ResidentBigNumeric.allocateFunction = .ok allocObjFn)
-    (hObjNotImport : n.imports[combCore.allocateIdx]? = none)
-    (hObjFound : n.funcs[combCore.allocateIdx - n.imports.length]? = some allocObjFn)
-    (hWSAdapted : FirTalos.function sm ResidentBigNumeric.writeSumFromFunction = .ok writeSumFn)
-    (hWSNotImport : n.imports[combCore.writeSumFromIdx]? = none)
-    (hWSFound : n.funcs[combCore.writeSumFromIdx - n.imports.length]? = some writeSumFn)
-    (hAdapted : FirTalos.function sm ResidentBigNumeric.intNegSuccFunction = .ok negSuccFn)
-    (hNotImport : n.imports[negSuccIdx]? = none)
-    (hInstalled : n.funcs[negSuccIdx - n.imports.length]? = some negSuccFn)
-    {s : MemoryState} {store allocStore : Wasm.Store host}
-    {w addr : UInt32} {v : Nat} {tail : List Value}
-    (memRel : ResidentMemoryRel s store.mem)
-    (hCurLe : s.heapCursor ≤ s.memory.size)
-    (vRel : NatWordRel s w v)
-    (hGe30 : 2 ^ 30 ≤ v) (hLt : v + 1 < 2 ^ 64)
-    (hAllocRun : TerminatesWith env n alloc.allocIdx store [.i32 40]
-      (fun final values => final = allocStore ∧ values = [.i32 addr]))
-    (hPagesLe : store.mem.pages ≤ allocStore.mem.pages)
-    (hPagesCap : allocStore.mem.pages * wasmPageBytes ≤ UInt32.size)
-    (hAddrGe : s.heapCursor ≤ addr.toNat)
-    (hBelowAlloc : ∀ x, x < s.heapCursor → allocStore.mem.bytes x = store.mem.bytes x)
-    (hBounds : addr.toNat + 40 ≤ allocStore.mem.pages * 65536) :
-    TerminatesWith env n negSuccIdx store (.i32 w :: tail)
-      (fun final values =>
-        final = { allocStore with mem := (writeOneLimbMem allocStore.mem addr
-          ObjectKind.integer.code liveFlag 1 integerSignMagnitudeMarker 1
-          (limbLow (UInt64.ofNat (v + 1))) (limbHigh (UInt64.ofNat (v + 1)))) } ∧
-        values = .i32 addr :: tail) := by
-  cases vRel with
-  | immediate _ hImm =>
-    have hMax : Fir.LeanIR.Impure.maxTaggedPayload = 2 ^ 31 - 1 := by decide
-    have hLo : limbLow (UInt64.ofNat (v + 1)) = UInt32.ofNat (v + 1) := by
-      apply UInt32.toNat_inj.mp
-      unfold limbLow
-      rw [UInt64.toNat_toUInt32, UInt64.toNat_ofNat_of_lt' (by unfold UInt64.size; omega),
-        UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega),
-        Nat.mod_eq_of_lt (by omega)]
-    have hHi : limbHigh (UInt64.ofNat (v + 1)) = 0 := by
-      apply UInt32.toNat_inj.mp
-      unfold limbHigh
-      have h32 : (32 : UInt64).toNat % 64 = 32 := by decide
-      rw [UInt64.toNat_toUInt32, UInt64.toNat_shiftRight,
-        UInt64.toNat_ofNat_of_lt' (by unfold UInt64.size; omega),
-        h32, Nat.shiftRight_eq_div_pow]
-      have hDiv : (v + 1) / 2 ^ 32 = 0 := by omega
-      rw [hDiv]; rfl
-    rw [hLo, hHi]
-    exact intNegSucc_immediate_alloc_runs combCore.smallMake alloc
-      natCore.validateNaturalAt natCore.naturalCountAt
-      combCore.sumCarryAt combCore.allocateAt combCore.writeSumFromAt
-      hAdapted hNotImport hInstalled hImm hGe30 hAllocRun hBounds
-  | heap addrW _ hdrW admW =>
-    exact intNegSucc_heap_oneLimb_alloc_runs natCore combCore alloc
-      hObjAdapted hObjNotImport hObjFound hWSAdapted hWSNotImport hWSFound
-      hAdapted hNotImport hInstalled memRel hCurLe (.heap addrW v hdrW admW)
-      admW.heapBacked hLt hAllocRun hPagesLe hPagesCap hAddrGe hBelowAlloc hBounds
-
 /-! ### 5.5 `Int.add` & `Int.sub` (`ResidentBigNumeric.intAddFunction`, `intSubFunction`) -/
 
 private def intAddSubProgram (combIdx : Nat) (invert : UInt32) : Wasm.Program :=
@@ -6295,7 +5324,6 @@ private def intMulProgram (valIntIdx intSignIdx natAbsIdx natMulIdx ofNatIdx int
   checkedDecProgram 5 decIdx ++
   checkedDecProgram 6 decIdx ++
   [.localGet 7, .call ofNatIdx, .localSet 8] ++
-  checkedDecProgram 7 decIdx ++
   [.localGet 4,
    .iff 0 0
      ([.localGet 8, .call intNegIdx, .localSet 9] ++ checkedDecProgram 8 decIdx)
@@ -6385,18 +5413,16 @@ private theorem instructions_intMul {sm : Fir.Wasm.Module}
       Bind.bind, Except.bind, pure, Except.pure]
   have hAll := FirTalos.Linking.instructions_append_ok
     (FirTalos.Linking.instructions_append_ok
-      (FirTalos.Linking.instructions_append_ok
         (FirTalos.Linking.instructions_append_ok
           (FirTalos.Linking.instructions_append_ok hPre (hDecOf leftNaturalLocal 5 [] h5))
           (hDecOf rightNaturalLocal 6 [] h6))
-        hOfStep)
-      (hDecOf productLocal 7 [] h7))
+          hOfStep)
     hTail
   simpa [fn, ResidentNatArithmetic.intMulFunction, intMulProgram, List.append_assoc] using hAll
 
 /-- General compositional execution theorem for `ResidentNatArithmetic.intMulFunction`:
 holds for ANY canonical `Int` operands `(x, y)` given the subcall runs of `Int.natAbs`,
-`Nat.mul`, `Int.ofNat`, `Int.neg`, and the checked decrements on the 4 intermediate words. -/
+`Nat.mul`, `Int.ofNat`, `Int.neg`, and the checked decrements on the intermediate words. `Int.ofNat` releases the product itself. -/
 theorem terminatesWith_intMul_of_subcalls
     {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
     (intCore : IntDecisionCoreInstalled sm n)
@@ -6409,7 +5435,7 @@ theorem terminatesWith_intMul_of_subcalls
     (hAdapted : FirTalos.function sm ResidentNatArithmetic.intMulFunction = .ok intMulFn)
     (hNotImport : n.imports[intMulIdx]? = none)
     (hInstalled : n.funcs[intMulIdx - n.imports.length]? = some intMulFn)
-    {s : MemoryState} {st0 st1 st2 st3 st4 st5 st6 st7 st8 st9 : Wasm.Store host}
+    {s : MemoryState} {st0 st1 st2 st3 st4 st5 st7 st8 st9 : Wasm.Store host}
     {lw rw lNat rNat prodWord intWord resWord : UInt32} {x y : Int} {tail : List Value}
     (memRel : ResidentMemoryRel s st0.mem)
     (lRel : IntWordRel s lw x) (rRel : IntWordRel s rw y)
@@ -6420,9 +5446,7 @@ theorem terminatesWith_intMul_of_subcalls
       (lNat &&& 1 = 0 ∧ lNat ≠ 0 ∧ TerminatesWith env n decIdx st3 [.i32 1, .i32 lNat] (fun st vs => st = st4 ∧ vs = [])))
     (hDecR : (rNat &&& 1 = 1 ∧ st5 = st4) ∨
       (rNat &&& 1 = 0 ∧ rNat ≠ 0 ∧ TerminatesWith env n decIdx st4 [.i32 1, .i32 rNat] (fun st vs => st = st5 ∧ vs = [])))
-    (hOfRun : TerminatesWith env n ofNatIdx st5 [.i32 prodWord] (fun st vs => st = st6 ∧ vs = [.i32 intWord]))
-    (hDecP : (prodWord &&& 1 = 1 ∧ st7 = st6) ∨
-      (prodWord &&& 1 = 0 ∧ prodWord ≠ 0 ∧ TerminatesWith env n decIdx st6 [.i32 1, .i32 prodWord] (fun st vs => st = st7 ∧ vs = [])))
+    (hOfRun : TerminatesWith env n ofNatIdx st5 [.i32 prodWord] (fun st vs => st = st7 ∧ vs = [.i32 intWord]))
     (hSignOut :
       ((integerSign x ^^^ integerSign y) = 0 ∧ st9 = st7 ∧ resWord = intWord) ∨
       ((integerSign x ^^^ integerSign y) ≠ 0 ∧
@@ -6513,7 +5537,6 @@ theorem terminatesWith_intMul_of_subcalls
   simp only [Wasm.wp_localGet_cons, g7]
   apply Wasm.wp_call_tw hOfRun; rintro _ _ ⟨rfl, rfl⟩
   simp only [Wasm.wp_localSet_cons, s8]
-  refine hCheckedDec (slot := 7) rfl rfl hDecP ?_
   simp only [Wasm.wp_localGet_cons, g4]
   apply Wasm.wp_iff_cons rfl
   rcases hSignOut with ⟨hZero, rfl, rfl⟩ | ⟨hNe0, hNegRun, hDecInt⟩
@@ -6699,7 +5722,7 @@ theorem intMul_immediate_runs
       smallNatWord y.natAbs hYImm := rfl
   rw [hXWordEq, hYWordEq, hMulWordEq, List.append_nil] at hMulRaw
   have hOfRun := intOfNat_immediate_runs (env := env) core.decCore.toNatDecisionCoreInstalled
-    core.smallMake core.combCore.allocateAt core.copyFromAt core.ofNatAdapted
+    core.smallMake core.combCore.allocateAt core.copyFromAt core.decOnceAt core.ofNatAdapted
     core.ofNatNotImport core.ofNatInstalled memRel hPagesPos
     (.immediate _ hProdImm) hProdSmall (tail := [])
   refine terminatesWith_intMul_of_subcalls (st8 := store) core.decCore.toIntDecisionCoreInstalled
@@ -6709,7 +5732,6 @@ theorem intMul_immediate_runs
     (.inl ⟨smallNatWord_and_one _ hXImm, rfl⟩)
     (.inl ⟨smallNatWord_and_one _ hYImm, rfl⟩)
     hOfRun
-    (.inl ⟨smallNatWord_and_one _ hProdImm, rfl⟩)
     ?_
   by_cases hSame : (integerSign x ^^^ integerSign y) = 0
   · left
@@ -7564,143 +6586,6 @@ private theorem pagesPos_of_hostedStoreRel {n : Wasm.Module} {T : Table} {start 
   unfold wasmPageBytes at hIn; omega
 
 /-! ### 6.1 Non-Allocating Immediate-Result `Linking.Operation` for ALL 7 `Int` Primitives -/
-
-/-- `Linking.Operation` for `Int.ofNat` on Astra's exact `Pinned` `HostedStoreRel`
-whenever the result fits in a small tagged `Int` (`n < 2^30`). -/
-theorem operation_intOfNat_immediate_pinned
-    {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
-    {T : Table} {start g world0 : Nat}
-    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {mod : Spec.Module} {view : Store Unit → V} {full : Store Unit → Prop}
-    {z : Shape} {k i : Nat} {imp : ImportDecl} {op : ExternalOperation}
-    {resultKind k0 : AbiKind} {sm : Fir.Wasm.Module} {fn : Wasm.Function}
-    {allocIdx copyIdx : Nat}
-    (closed : n.imports = []) (emitted : Emitted n)
-    (natCore : NatDecisionCoreInstalled sm n) (smallMake : SmallMakeInstalled sm n)
-    (hAlloc : callIndex? sm (.declaration ResidentBigNumeric.allocateName) = some allocIdx)
-    (hCopy : callIndex? sm (.declaration ResidentBigNumeric.copyFromName) = some copyIdx)
-    (adapted : FirTalos.function sm ResidentBigNumeric.intOfNatFunction = .ok fn)
-    (found : n.funcs[i]? = some fn)
-    (imported : m.imports[k]? = some imp) (resultsLen : imp.results.length = 1)
-    (host : env.funcs[k]? = some (externalFn op resultKind))
-    (hName : op.name = ``Int.ofNat)
-    (hNotPanic : op.isPanicCore = false)
-    (hPriv : (mod.metaOf op.name).publicIO = false)
-    (hParams : op.signature.params.toList = [k0]) (hK0 : k0.valueType = .i32)
-    (hImm : ∀ s d w c0 x, mod.program.findDecl? ``Int.ofNat = some d →
-      contentsAt s d.params #[.word32 (Word32.ofUInt32 w)] = some [c0] →
-      Leaf.read (α := Nat) c0 = some x → WordSize.bits32.isSmallInt (Int.ofNat x) = true) :
-    Linking.Operation m n env
-      (fun a b => Pinned (hostedServices.externals (scalarTargetOracle mod))
-        (HostedStoreRel n T start g world0 dispatch descriptors
-          (ReportImage n (hostedServices.observe (scalarTargetOracle mod)))) a b ∧
-        CanonicalBigNums start a.host.runtime.heap)
-      view full HostedExhausted z k [.call i] := by
-  have hArity : ∀ cs c, scalarTable op.name cs = some c → cs.length = 1 := by
-    intro cs c hT; rw [hName] at hT
-    obtain ⟨_, _, rfl, _, _⟩ := scalarTable_intOfNat_some hT; rfl
-  refine operation_helper closed emitted found imported host ?_ ?_
-  · intro a a' b args vs tail ⟨⟨hRel, hPin⟩, hCanon⟩ ran
-    obtain ⟨tMem, hMemRel, hMir⟩ := hRel.store.memory
-    obtain ⟨w, d, c0, resC, rfl, hFind, hCs, hTab, _, hTag, _⟩ :=
-      externalStep_pinned_unary_tagged hPin hNotPanic hPriv hParams hK0 hArity ran
-    rw [hName] at hFind hTab
-    obtain ⟨c0', x, hEqC, hRead, rfl⟩ := scalarTable_intOfNat_some hTab
-    cases hEqC
-    obtain ⟨p0, hDec0⟩ := contentsAt_one_eq hCs
-    have hWRel : NatWordRel tMem w x := by
-      simpa [Word32.ofUInt32] using decode_natWordRel hMir (hCanon.1 (Word32.ofUInt32 w)) hDec0 hRead
-    have hSmall : WordSize.bits32.isSmallInt (Int.ofNat x) = true := hImm _ d w c0 x hFind hCs hRead
-    obtain ⟨e, rfl, rfl, hSilent⟩ := hTag _ (smallInt_bound (Int.ofNat x)) (leafGive_int_immediate hSmall)
-    refine .inl ?_
-    have hRuns := intOfNat_immediate_runs (env := {}) natCore smallMake hAlloc hCopy adapted
-      (by rw [closed]; rfl) (by rw [closed]; exact found) hMemRel (pagesPos_of_hostedStoreRel hRel)
-      hWRel hSmall (tail := tail)
-    obtain ⟨N, hRuns⟩ := hRuns
-    refine ⟨N, fun fuel hle => ?_⟩
-    obtain ⟨out, st, hRun, hSt, hOut⟩ := hRuns fuel hle
-    subst st
-    exact ⟨out, b, hRun, by simp [hOut, resultsLen, smallIntWord],
-      ⟨pinned_hostedStoreRel_silent_event ⟨hRel, hPin⟩ hSilent, hCanon⟩⟩
-  · intro a a' b args tail msg ⟨⟨_, hPin⟩, _⟩ hTrap hEnd
-    refine absurd hEnd (externalStep_pinned_not_exhausted_at hPin hNotPanic hPriv ?_ hTrap)
-    intro d lanes cs c hDec hFind hCs hTab
-    rw [hParams] at hDec
-    obtain ⟨w, _, rfl⟩ := decodePhysicalLanes_one_i32 hK0 hDec
-    rw [hName] at hFind hTab
-    obtain ⟨c0, x, rfl, hRead, rfl⟩ := scalarTable_intOfNat_some hTab
-    have hSmall := hImm _ d w c0 x hFind (by simpa [ConcreteValue.ofLaneValue] using hCs) hRead
-    exact ⟨_, smallInt_bound (Int.ofNat x), leafGive_int_immediate hSmall⟩
-
-/-- `Linking.Operation` for `Int.negSucc` on Astra's exact `Pinned` `HostedStoreRel`
-whenever `Int.negSucc x` fits in a small tagged `Int` (`x < 2^30`). -/
-theorem operation_intNegSucc_immediate_pinned
-    {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
-    {T : Table} {start g world0 : Nat}
-    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {mod : Spec.Module} {view : Store Unit → V} {full : Store Unit → Prop}
-    {z : Shape} {k i : Nat} {imp : ImportDecl} {op : ExternalOperation}
-    {resultKind k0 : AbiKind} {sm : Fir.Wasm.Module} {fn : Wasm.Function}
-    {valNatIdx natCntIdx sumCarryIdx allocObjIdx writeSumIdx : Nat}
-    (closed : n.imports = []) (emitted : Emitted n)
-    (smallMake : SmallMakeInstalled sm n)
-    (hVal : callIndex? sm (.declaration ResidentBigNumeric.validateNaturalName) = some valNatIdx)
-    (hCnt : callIndex? sm (.declaration ResidentBigNumeric.naturalCountName) = some natCntIdx)
-    (hSC : callIndex? sm (.declaration ResidentBigNumeric.sumCarryFromName) = some sumCarryIdx)
-    (hAl : callIndex? sm (.declaration ResidentBigNumeric.allocateName) = some allocObjIdx)
-    (hWS : callIndex? sm (.declaration ResidentBigNumeric.writeSumFromName) = some writeSumIdx)
-    (adapted : FirTalos.function sm ResidentBigNumeric.intNegSuccFunction = .ok fn)
-    (found : n.funcs[i]? = some fn)
-    (imported : m.imports[k]? = some imp) (resultsLen : imp.results.length = 1)
-    (host : env.funcs[k]? = some (externalFn op resultKind))
-    (hName : op.name = ``Int.negSucc)
-    (hNotPanic : op.isPanicCore = false)
-    (hPriv : (mod.metaOf op.name).publicIO = false)
-    (hParams : op.signature.params.toList = [k0]) (hK0 : k0.valueType = .i32)
-    (hImm : ∀ s d w c0 x, mod.program.findDecl? ``Int.negSucc = some d →
-      contentsAt s d.params #[.word32 (Word32.ofUInt32 w)] = some [c0] →
-      Leaf.read (α := Nat) c0 = some x → WordSize.bits32.isSmallInt (Int.negSucc x) = true) :
-    Linking.Operation m n env
-      (fun a b => Pinned (hostedServices.externals (scalarTargetOracle mod))
-        (HostedStoreRel n T start g world0 dispatch descriptors
-          (ReportImage n (hostedServices.observe (scalarTargetOracle mod)))) a b ∧
-        CanonicalBigNums start a.host.runtime.heap)
-      view full HostedExhausted z k [.call i] := by
-  have hArity : ∀ cs c, scalarTable op.name cs = some c → cs.length = 1 := by
-    intro cs c hT; rw [hName] at hT
-    obtain ⟨_, _, rfl, _, _⟩ := scalarTable_intNegSucc_some hT; rfl
-  refine operation_helper closed emitted found imported host ?_ ?_
-  · intro a a' b args vs tail ⟨⟨hRel, hPin⟩, hCanon⟩ ran
-    obtain ⟨tMem, _, hMir⟩ := hRel.store.memory
-    obtain ⟨w, d, c0, resC, rfl, hFind, hCs, hTab, _, hTag, _⟩ :=
-      externalStep_pinned_unary_tagged hPin hNotPanic hPriv hParams hK0 hArity ran
-    rw [hName] at hFind hTab
-    obtain ⟨c0', x, hEqC, hRead, hRes⟩ := scalarTable_intNegSucc_some hTab
-    cases hEqC
-    obtain ⟨p0, hDec0⟩ := contentsAt_one_eq hCs
-    have hWRel : NatWordRel tMem w x := by
-      simpa [Word32.ofUInt32] using decode_natWordRel hMir (hCanon.1 (Word32.ofUInt32 w)) hDec0 hRead
-    have hSmall : WordSize.bits32.isSmallInt (Int.negSucc x) = true := hImm _ d w c0 x hFind hCs hRead
-    obtain ⟨e, rfl, rfl, hSilent⟩ := hTag _ (smallInt_bound (Int.negSucc x)) (hRes.trans (leafGive_int_immediate hSmall))
-    refine .inl ?_
-    have hRuns := intNegSucc_immediate_runs (env := {}) smallMake hVal hCnt hSC hAl hWS adapted
-      (by rw [closed]; rfl) (by rw [closed]; exact found) (pagesPos_of_hostedStoreRel hRel)
-      hWRel hSmall (tail := tail)
-    obtain ⟨N, hRuns⟩ := hRuns
-    refine ⟨N, fun fuel hle => ?_⟩
-    obtain ⟨out, st, hRun, hSt, hOut⟩ := hRuns fuel hle
-    subst st
-    exact ⟨out, b, hRun, by simp [hOut, resultsLen, smallIntWord],
-      ⟨pinned_hostedStoreRel_silent_event ⟨hRel, hPin⟩ hSilent, hCanon⟩⟩
-  · intro a a' b args tail msg ⟨⟨_, hPin⟩, _⟩ hTrap hEnd
-    refine absurd hEnd (externalStep_pinned_not_exhausted_at hPin hNotPanic hPriv ?_ hTrap)
-    intro d lanes cs c hDec hFind hCs hTab
-    rw [hParams] at hDec
-    obtain ⟨w, _, rfl⟩ := decodePhysicalLanes_one_i32 hK0 hDec
-    rw [hName] at hFind hTab
-    obtain ⟨c0, x, rfl, hRead, hRes⟩ := scalarTable_intNegSucc_some hTab
-    have hSmall := hImm _ d w c0 x hFind (by simpa [ConcreteValue.ofLaneValue] using hCs) hRead
-    exact ⟨_, smallInt_bound (Int.negSucc x), hRes.trans (leafGive_int_immediate hSmall)⟩
 
 /-- `Linking.Operation` for `Int.natAbs` on Astra's exact `Pinned` `HostedStoreRel`
 whenever the result fits in a tagged `Nat` (`x.natAbs ≤ maxTaggedPayload`, covering BOTH
@@ -8599,190 +7484,6 @@ theorem intAddSub_oneLimb_bump_step
         hAllocRuns (by rw [hCurToNat]; exact hInside) (tail := tail)
       simpa [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
         hRunEq, hAddrWordEq] using hRuns
-  · exact .inr hOom
-
-/-- End-to-end 1-limb bump-allocating `HostedStoreRel` step for `Int.ofNat`
-(on any 1-limb `Nat` with `2^30 ≤ x < 2^64` whose parameter satisfies `allLentAt`,
-either bumping `HostedStoreRel` by 40 bytes or trapping on OOM; note that when `Int.ofNat`
-is declared with an owned `Nat` parameter `p.borrow = false`, `allLentAt` holds for all
-immediate `Nat`s `2^30 ≤ x < 2^31` and refuses heap `Nat`s `x ≥ 2^31`). -/
-theorem intOfNat_oneLimb_bump_step
-    {sm : Fir.Wasm.Module} {n : Wasm.Module} {T : Table} {start g world0 : Nat}
-    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {mod : Spec.Module} {a a' : Store Host} {b : Store Unit}
-    {op : ExternalOperation} {resultKind k0 : AbiKind}
-    {args out tail : List Value} {allocIdx copyIdx fnIdx : Nat}
-    {fn gAlloc : Wasm.Function}
-    (closed : n.imports = [])
-    (rel : HostedStoreRel n T start g world0 dispatch descriptors
-      (ReportImage n (hostedServices.observe (scalarTargetOracle mod))) a b)
-    (hPin : a.host.externals = hostedServices.externals (scalarTargetOracle mod))
-    (hCanon : CanonicalBigNums start a.host.runtime.heap)
-    (hLow : heapBase ≤ (reportDescriptor n).start)
-    (hHigh : (reportDescriptor n).finish ≤ start)
-    (hFitsStart : start ≤ UInt32.size)
-    (natCore : NatDecisionCoreInstalled sm n) (smallMake : SmallMakeInstalled sm n)
-    (allocOne : AllocOneLimbInstalled sm n)
-    (allocAdapted : FirTalos.function sm (ResidentAllocator.allocateFunction g) = .ok gAlloc)
-    (allocFound : n.funcs[allocOne.allocIdx]? = some gAlloc)
-    (memory32 : n.memIs64 = false)
-    (hTake : ReleasedBlockIndex.takeExact a.host.runtime.heap.released 40 = none)
-    (hAllocAt : callIndex? sm (.declaration ResidentBigNumeric.allocateName) = some allocIdx)
-    (hCopyAt : callIndex? sm (.declaration ResidentBigNumeric.copyFromName) = some copyIdx)
-    (hFnAdapted : FirTalos.function sm ResidentBigNumeric.intOfNatFunction = .ok fn)
-    (hFnInstalled : n.funcs[fnIdx]? = some fn)
-    (hName : op.name = ``Int.ofNat)
-    (hNotPanic : op.isPanicCore = false)
-    (hPriv : (mod.metaOf op.name).publicIO = false)
-    (hParams : op.signature.params.toList = [k0]) (hK0 : k0.valueType = .i32)
-    (hRet : externalStep op resultKind a args = .Return out a')
-    (hBig1 : ∀ d w c0 x, mod.program.findDecl? ``Int.ofNat = some d →
-      contentsAt a.host.runtime.heap d.params #[.word32 (Word32.ofUInt32 w)] = some [c0] →
-      Leaf.read (α := Nat) c0 = some x →
-      WordSize.bits32.isSmallInt (Int.ofNat x) = false ∧ x < 2 ^ 64) :
-    (∃ b', TerminatesWith {} n fnIdx b (args.reverse ++ tail)
-        (fun final values => final = b' ∧ values = out ++ tail) ∧
-      HostedStoreRel n T start g world0 dispatch descriptors
-        (ReportImage n (hostedServices.observe (scalarTargetOracle mod))) a' b') ∨
-    (∃ fuel, ∀ more ≥ fuel,
-      Wasm.run more n allocOne.allocIdx b [.i32 40] {} =
-        .Trap (ResidentAllocator.setFrontierStore b g oomFrontierMark) "unreachable") := by
-  have hArity : ∀ cs c, scalarTable op.name cs = some c → cs.length = 1 := by
-    intro cs c hT; rw [hName] at hT
-    obtain ⟨_, _, rfl, _, _⟩ := scalarTable_intOfNat_some hT; rfl
-  obtain ⟨tMem, hMemRel, hMir⟩ := rel.store.memory
-  obtain ⟨w, d, c0, resC, rfl, hFind, hCs, hTab, _, _, hLeaf⟩ :=
-    externalStep_pinned_unary_tagged hPin hNotPanic hPriv hParams hK0 hArity hRet
-  rw [hName] at hFind hTab
-  obtain ⟨c0', x, hEqC, hRead, rfl⟩ := scalarTable_intOfNat_some hTab
-  cases hEqC
-  obtain ⟨p0, hDec0⟩ := contentsAt_one_eq hCs
-  have hWRel : NatWordRel tMem w x := by
-    simpa [Word32.ofUInt32] using decode_natWordRel hMir (hCanon.1 (Word32.ofUInt32 w)) hDec0 hRead
-  obtain ⟨hBig, hLt⟩ := hBig1 d w c0 x hFind hCs hRead
-  have hGe30 : 2 ^ 30 ≤ x := by
-    by_contra hSmallLt
-    have hS : WordSize.bits32.isSmallInt (Int.ofNat x) = true :=
-      (isSmallInt_iff _).mpr (by rw [Int.ofNat_eq_natCast]; omega)
-    rw [hS] at hBig; cases hBig
-  obtain ⟨s', addr, e, _, hAlloc, rfl, rfl, hSilent⟩ := hLeaf _ (leafGive_int_heap hBig)
-  have hMagLt : integerMagnitude (Int.ofNat x) < 2 ^ 64 := hLt
-  rcases allocateOneLimb_integer_bump_or_oom rel hLow hHigh hFitsStart allocAdapted
-      (by rw [closed]; rfl) (by rw [closed]; exact allocFound) memory32 hTake hMagLt hAlloc hSilent
-    with ⟨b', hB'Eq, hFits, hInside, hAllocRuns, hAddrWordEq, hRel2⟩ | hOom
-  · left
-    refine ⟨b', ?_, hRel2⟩
-    have hCurToNat : (UInt32.ofNat a.host.runtime.heap.heapCursor).toNat = a.host.runtime.heap.heapCursor :=
-      UInt32.toNat_ofNat_of_lt' (by omega)
-    have hRuns := intOfNat_oneLimb_alloc_runs (env := {}) natCore smallMake allocOne
-      hAllocAt hCopyAt hFnAdapted (by rw [closed]; rfl) (by rw [closed]; exact hFnInstalled)
-      hMemRel hWRel hGe30 hLt
-      (addr := UInt32.ofNat a.host.runtime.heap.heapCursor)
-      (allocStore := bumped b g (a.host.runtime.heap.heapCursor + 40))
-      hAllocRuns (by rw [hCurToNat]; exact hInside) (tail := tail)
-    simpa [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
-      hB'Eq, hAddrWordEq, integerMagnitude, integerSign] using hRuns
-  · exact .inr hOom
-
-/-- End-to-end 1-limb bump-allocating `HostedStoreRel` step for `Int.negSucc`
-(covering BOTH immediate `2^30 ≤ x < 2^31` AND 1-limb heap `2^31 ≤ x < 2^64 - 1`,
-allocating a single 40-byte negative `Integer` with zero leaks or trapping on OOM). -/
-theorem intNegSucc_oneLimb_bump_step
-    {sm : Fir.Wasm.Module} {n : Wasm.Module} {T : Table} {start g world0 : Nat}
-    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {mod : Spec.Module} {a a' : Store Host} {b : Store Unit}
-    {op : ExternalOperation} {resultKind k0 : AbiKind}
-    {args out tail : List Value} {fnIdx : Nat}
-    {fn allocObjFn writeSumFn gAlloc : Wasm.Function}
-    (closed : n.imports = [])
-    (rel : HostedStoreRel n T start g world0 dispatch descriptors
-      (ReportImage n (hostedServices.observe (scalarTargetOracle mod))) a b)
-    (hPin : a.host.externals = hostedServices.externals (scalarTargetOracle mod))
-    (hCanon : CanonicalBigNums start a.host.runtime.heap)
-    (hLow : heapBase ≤ (reportDescriptor n).start)
-    (hHigh : (reportDescriptor n).finish ≤ start)
-    (hFitsStart : start ≤ UInt32.size)
-    (natCore : NatDecisionCoreInstalled sm n) (combCore : IntCombineCoreInstalled sm n)
-    (allocOne : AllocOneLimbInstalled sm n)
-    (allocAdapted : FirTalos.function sm (ResidentAllocator.allocateFunction g) = .ok gAlloc)
-    (allocFound : n.funcs[allocOne.allocIdx]? = some gAlloc)
-    (hObjAdapted : FirTalos.function sm ResidentBigNumeric.allocateFunction = .ok allocObjFn)
-    (hObjFound : n.funcs[combCore.allocateIdx]? = some allocObjFn)
-    (hWSAdapted : FirTalos.function sm ResidentBigNumeric.writeSumFromFunction = .ok writeSumFn)
-    (hWSFound : n.funcs[combCore.writeSumFromIdx]? = some writeSumFn)
-    (memory32 : n.memIs64 = false)
-    (hTake : ReleasedBlockIndex.takeExact a.host.runtime.heap.released 40 = none)
-    (hFnAdapted : FirTalos.function sm ResidentBigNumeric.intNegSuccFunction = .ok fn)
-    (hFnInstalled : n.funcs[fnIdx]? = some fn)
-    (hName : op.name = ``Int.negSucc)
-    (hNotPanic : op.isPanicCore = false)
-    (hPriv : (mod.metaOf op.name).publicIO = false)
-    (hParams : op.signature.params.toList = [k0]) (hK0 : k0.valueType = .i32)
-    (hRet : externalStep op resultKind a args = .Return out a')
-    (hBig1 : ∀ d w c0 x, mod.program.findDecl? ``Int.negSucc = some d →
-      contentsAt a.host.runtime.heap d.params #[.word32 (Word32.ofUInt32 w)] = some [c0] →
-      Leaf.read (α := Nat) c0 = some x →
-      WordSize.bits32.isSmallInt (Int.negSucc x) = false ∧ x + 1 < 2 ^ 64) :
-    (∃ b', TerminatesWith {} n fnIdx b (args.reverse ++ tail)
-        (fun final values => final = b' ∧ values = out ++ tail) ∧
-      HostedStoreRel n T start g world0 dispatch descriptors
-        (ReportImage n (hostedServices.observe (scalarTargetOracle mod))) a' b') ∨
-    (∃ fuel, ∀ more ≥ fuel,
-      Wasm.run more n allocOne.allocIdx b [.i32 40] {} =
-        .Trap (ResidentAllocator.setFrontierStore b g oomFrontierMark) "unreachable") := by
-  have hArity : ∀ cs c, scalarTable op.name cs = some c → cs.length = 1 := by
-    intro cs c hT; rw [hName] at hT
-    obtain ⟨_, _, rfl, _, _⟩ := scalarTable_intNegSucc_some hT; rfl
-  obtain ⟨tMem, hMemRel, hMir⟩ := rel.store.memory
-  obtain ⟨w, d, c0, resC, rfl, hFind, hCs, hTab, _, _, hLeaf⟩ :=
-    externalStep_pinned_unary_tagged hPin hNotPanic hPriv hParams hK0 hArity hRet
-  rw [hName] at hFind hTab
-  obtain ⟨c0', x, hEqC, hRead, hRes⟩ := scalarTable_intNegSucc_some hTab
-  cases hEqC
-  obtain ⟨p0, hDec0⟩ := contentsAt_one_eq hCs
-  have hWRel : NatWordRel tMem w x := by
-    simpa [Word32.ofUInt32] using decode_natWordRel hMir (hCanon.1 (Word32.ofUInt32 w)) hDec0 hRead
-  obtain ⟨hBig, hLt⟩ := hBig1 d w c0 x hFind hCs hRead
-  have hGe30 : 2 ^ 30 ≤ x := by
-    by_contra hSmallLt
-    have hS : WordSize.bits32.isSmallInt (Int.negSucc x) = true :=
-      (isSmallInt_iff _).mpr (by rw [Int.negSucc_eq]; omega)
-    rw [hS] at hBig; cases hBig
-  obtain ⟨s', addr, e, _, hAlloc, rfl, rfl, hSilent⟩ := hLeaf _ (hRes.trans (leafGive_int_heap hBig))
-  have hMagLt : integerMagnitude (Int.negSucc x) < 2 ^ 64 := by
-    simpa [integerMagnitude] using hLt
-  rcases allocateOneLimb_integer_bump_or_oom rel hLow hHigh hFitsStart allocAdapted
-      (by rw [closed]; rfl) (by rw [closed]; exact allocFound) memory32 hTake hMagLt hAlloc hSilent
-    with ⟨b', hB'Eq, hFits, hInside, hAllocRuns, hAddrWordEq, hRel2⟩ | hOom
-  · left
-    refine ⟨b', ?_, hRel2⟩
-    have hCurToNat : (UInt32.ofNat a.host.runtime.heap.heapCursor).toNat = a.host.runtime.heap.heapCursor :=
-      UInt32.toNat_ofNat_of_lt' (by omega)
-    have hTCurLe : tMem.heapCursor ≤ tMem.memory.size := by
-      rw [hMir.cursor]; exact Nat.le_trans rel.frontier.cursorInBounds hMir.size
-    have hBumpedPages : b.mem.pages ≤ (bumped b g (a.host.runtime.heap.heapCursor + 40)).mem.pages := by
-      simp [bumped, ResidentAllocator.setFrontierStore]
-    have hBumpedCap : (bumped b g (a.host.runtime.heap.heapCursor + 40)).mem.pages * wasmPageBytes ≤ UInt32.size := by
-      have hOld : b.mem.pages * wasmPageBytes ≤ UInt32.size := by
-        rw [← hMemRel.size_eq]; exact hMemRel.size_le
-      have hNeed : pagesFor (a.host.runtime.heap.heapCursor + 40) * wasmPageBytes ≤ UInt32.size := by
-        simp only [pagesFor, wasmPageBytes, UInt32.size] at hFits ⊢; omega
-      simp only [bumped, ResidentAllocator.setFrontierStore]
-      rcases max_choice b.mem.pages (pagesFor (a.host.runtime.heap.heapCursor + 40)) with hM | hM <;>
-        rw [hM]
-      · exact hOld
-      · exact hNeed
-    have hBelowBumped : ∀ y, y < tMem.heapCursor →
-        (bumped b g (a.host.runtime.heap.heapCursor + 40)).mem.bytes y = b.mem.bytes y := fun _ _ => by
-      simp [bumped, ResidentAllocator.setFrontierStore]
-    have hRuns := intNegSucc_oneLimb_alloc_runs (env := {}) natCore combCore allocOne
-      hObjAdapted (by rw [closed]; rfl) (by rw [closed]; exact hObjFound)
-      hWSAdapted (by rw [closed]; rfl) (by rw [closed]; exact hWSFound)
-      hFnAdapted (by rw [closed]; rfl) (by rw [closed]; exact hFnInstalled)
-      hMemRel hTCurLe hWRel hGe30 hLt hAllocRuns hBumpedPages hBumpedCap
-      (by rw [hMir.cursor, hCurToNat]) hBelowBumped (by rw [hCurToNat]; exact hInside) (tail := tail)
-    simpa [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
-      hB'Eq, hAddrWordEq, integerMagnitude, integerSign] using hRuns
   · exact .inr hOom
 
 /-- End-to-end 1-limb bump-allocating `HostedStoreRel` step for `Int.natAbs`
