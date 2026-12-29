@@ -68,6 +68,17 @@ private def checkedWord (label : String) (value : Nat) :
   else
     throw (.metadataOverflow label value)
 
+/-- The byte count of a string literal. A literal above the size limit of
+strings is rejected, since `stringFunction` allocates its block directly. -/
+private def checkedByteCount (value : Nat) : Except LinkError UInt32 :=
+  if value ≤ maxImmediatePayload then
+    pure (u32 value)
+  else
+    throw (.metadataOverflow "string UTF-8 byte count" value)
+
+#guard (checkedByteCount maxImmediatePayload).toOption == some 0x7fffffff
+#guard (checkedByteCount (maxImmediatePayload + 1)).toOption == none
+
 private def store32 (value : List Instruction) (offset : UInt32) :
     List Instruction :=
   [.localGet addressLocal] ++ value ++ [.i32Store .uint32 offset]
@@ -173,7 +184,7 @@ private def stringFunction (name : Name) (value : String)
   unless result == .object || result == .tobject do
     throw .unsupportedOperation
   let bytes := value.toUTF8.data.toList
-  let byteCount ← checkedWord "string UTF-8 byte count" bytes.length
+  let byteCount ← checkedByteCount bytes.length
   let allocationSize := align8 (headerBytes + bytes.length)
   let allocationBytes ← checkedWord "string allocation bytes" allocationSize
   return {
