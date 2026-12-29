@@ -54,7 +54,7 @@ variable {prims : Primitives} {host : Spec.Module → TargetOracle}
 
 /-- The strict, selected host follows using only the table's existing
 per-request answers. This statement does not require CoversExternals. -/
-theorem Served.selected (served : Served prims host covers)
+theorem Served.selected (served : Served prims host covers) (quiet : NoPanicCore covers)
     (prog : ProgramFacts mod entry) (agrees : Interprets mod prims src)
     (tables : ClosureTables) (reason : String) :
     OracleRel mod (MemRel true tables) (restrict (covers mod) (strict reason src))
@@ -64,7 +64,7 @@ theorem Served.selected (served : Served prims host covers)
   by_cases sel : covers mod q.name
   · have io : q.publicIO = false := by
       obtain ⟨_, d, found, ext, _, _, same, _⟩ := wf
-      exact same.symm.trans (prog.priv _ d found _ ext)
+      exact same.symm.trans (prog.priv _ d found _ ext (quiet sel found ext))
     obtain ⟨v, h', ok⟩ := served.total w prog sel wf typed live mem
     have same : strict reason src q h w = .ok v h' w none := strict_ok.mpr ⟨(agrees q h w wf io).trans ok, rfl⟩
     simp only [restrict, restrictTarget, typedTarget, here, sel, ↓reduceIte, same]
@@ -77,7 +77,7 @@ theorem Served.selected (served : Served prims host covers)
 /-- The selected transfer obtains coverage only at executed dispatches.
 The existing table still takes ProgramFacts, including its privacy field. -/
 theorem transferable_of_selected_table
-    (served : Served prims host covers)
+    (served : Served prims host covers) (quiet : NoPanicCore covers)
     {entries : Array Name} {calls : CallGuard}
     [FirTalos.ClosureShapes.Serves mod.program (.lists calls)]
     (bin : CompiledArtifact typedBinaryBackend mod.program entries entry)
@@ -96,6 +96,6 @@ theorem transferable_of_selected_table
     {u : SourceBehavior} (behavior : SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input u) :
     Transferable input.rt.world b u :=
   transferable_selected bin visible h prog.accepted request admissible legal start selected
-    (served.selected prog agrees _) runs behavior
+    (served.selected quiet prog agrees _) runs behavior
 
 end FirTalos.Linking.Joint

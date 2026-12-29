@@ -1,4 +1,5 @@
 import FirTalos.Binary.JointTheorem
+import FirTalos.Binary.ExternalWordSource
 
 /-!
 # From the joint contract to `Correct`
@@ -18,14 +19,14 @@ namespace FirTalos.Linking.Joint
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.HostedSteps
 open FirTalos.Binary FirTalos.Binary.BinaryModel FirTalos.Binary.ExternalOracleBridge
+open private lowerExternalImport lower_success_externalImports from FirTalos.HostedCacheABI
+open private filterMapM_extern_mem from FirTalos.HostedGeneralExternalCall
 
 /-- What `tableContract` asks of one compiled program and `Correct` does not give. -/
 structure Gaps {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry) : Prop where
-  /-- The table has an entry for each external declaration. Too strong: an accepted program can declare a function
-  that it never calls, for example a public `panicCore`. -/
-  externals : CoversExternals (fun m n => All.entry.covers m (.declaration n)) m
-  /-- Each import of the lowered module has a helper. -/
+  /-- Each import of the lowered module has a helper. Too strong: the module keeps an import for a declaration that no
+  function calls, for example `panicCore`. -/
   imports : ImportsCovered (fun m t => All.entry.covers m t ∨ (ClosureEntry.pair callHost).covers t) m art.artifact.source
   /-- The pass that drops decrements changes nothing. -/
   unchanged : WarmUnchanged art.artifact entries
@@ -48,15 +49,47 @@ theorem private_of_publicImported {m : Spec.Module} {entries : Array Name} {entr
   rw [(binaryArtifact_selfContained_invariants art).2.2.2.2.1] at imported
   exact Bool.eq_false_iff.mpr fun pub => by simpa using imported pub
 
+/-- Lowering keeps one import for each external declaration, whether a function calls it or not. -/
+theorem external_imported {mod : Spec.Module} {entries : Array Name} {art : BinaryArtifact}
+    (compiled : compileBinaryArtifact mod.program entries = .ok art) {n : Name} {d : Spec.Decl} {attr : ExternAttrData}
+    (found : mod.program.findDecl? n = some d) (ext : d.value = .extern attr) :
+    ∃ imp ∈ art.source.imports, imp.key = .external n := by
+  obtain ⟨raw, rawLower, importsEq, _⟩ :=
+    Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables (compileBinaryArtifact_source compiled)
+  obtain ⟨externals, rows, shape⟩ := lower_success_externalImports rawLower
+  have name : d.name = n := by simpa [Program.findDecl?] using Array.find?_some found
+  have list : mod.program.decls.toList.filterMapM lowerExternalImport = .ok externals.toList := by
+    rw [← Array.toList_filterMapM, rows]; rfl
+  obtain ⟨imp, mem, made⟩ := filterMapM_extern_mem list
+    (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found)) ext
+  exact ⟨imp, by rw [importsEq, shape]; exact Array.mem_append.mpr (.inr (Array.mem_toList_iff.mp mem)),
+    by rw [(Fir.Wasm.externalImport_names made).1, name]⟩
+
+/-- So the premise on the imports already covers the external declarations. -/
+theorem externals_of_imports {m : Spec.Module} {entries : Array Name} {art : BinaryArtifact}
+    {E : HelperEntry callPrimitives callHost} {K : ClosureEntry callHost}
+    (compiled : compileBinaryArtifact m.program entries = .ok art)
+    (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) m art.source) :
+    CoversExternals (fun m n => E.covers m (.declaration n)) m := by
+  rintro n ⟨d, found, attr, ext⟩
+  obtain ⟨imp, mem, key⟩ := external_imported compiled found ext
+  have covered := imports imp mem
+  simp only [targetOf, key] at covered
+  rcases covered with ⟨_, no, _⟩ | covered | closure
+  · cases no
+  · exact covered
+  · obtain ⟨_, no, _⟩ := K.runtime closure
+    cases no
+
 /-- **One program, any related hosts.** -/
 theorem meetsContract_of_gaps {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry) (accepted : Accepted m entry)
     (visible : PublicImported m (binaryImports art.artifact)) (gaps : Gaps art)
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     (hosts : Hosts m callPrimitives (binaryHostRel art.artifact) src tgt) : MeetsContract binaryModel art src tgt := by
-  obtain ⟨refines, room, cut⟩ := tableContract art accepted
-    (private_of_publicImported art visible) hosts.admissible hosts.interprets gaps.externals gaps.imports
-    gaps.unchanged
+  have compiled := (CompilerImports.binaryBackend_compile_ok_decomp CompiledDecode.typedExportLookup art.compiled).1
+  obtain ⟨refines, room, cut⟩ := tableContract art accepted (private_of_publicImported art visible) hosts.admissible
+    hosts.interprets (externals_of_imports compiled gaps.imports) gaps.imports gaps.unchanged
   exact ⟨refines, fun input init legal start fits => room input init legal start (gaps.certificate hosts legal start fits), cut⟩
 
 /-- **The bridge**: if no accepted program has a gap, the compiler is correct for the binary model. -/
