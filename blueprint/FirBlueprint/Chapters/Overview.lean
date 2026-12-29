@@ -262,8 +262,8 @@ node to complete in `vbp` and drops the live count by 1.
 *
   * Part 3: Runtime / primitive helper families open
   * `count-3-helpers`
-  * All core runtime ops, closures (`ClosureEntry.pair`), 12 unconditional primitive families in `All.entry` ({bpref "v2-joint-table-contract"}[]), and 3/5 Lean `v4.37.1` signature gaps closed ({bpref "v2-signature-gaps"}[])
-  * {bpref "open-part3-helper-owned-signature-gaps"}[], {bpref "open-part3-helper-wide-nat-div-mod-pow"}[], {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-container-writes"}[]
+  * All core runtime ops, closures (`ClosureEntry.pair`), 12 unconditional primitive families in `All.entry` ({bpref "v2-joint-table-contract"}[]), and all 5 registered Lean `v4.37.1` signatures covered ({bpref "v2-signature-gaps"}[])
+  * {bpref "open-part3-helper-int-of-nat"}[], {bpref "open-part3-helper-wide-nat-div-mod-pow"}[], {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-container-writes"}[]
 *
   * Part 3: Linking theorem bridge & hypotheses beyond helpers
   * `count-3-hypotheses`
@@ -304,9 +304,9 @@ Every entry below points directly to kernel-checked Lean declarations on
   * {bpref "v2-joint-table-contract"}[], {bpref "v2-joint-closure-operations"}[]
 *
   * Lean `v4.37.1` signature coverage
-  * *3/5 closed; 2/5 owned-arg gaps open*
+  * *5/5 closed, with owned arguments; `Int.ofNat` has no table entry*
   * `Joint.SignatureGaps.{utf8ByteSize, length, byteArraySize, getUTF8Byte, intNegSucc}`
-  * {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-owned-signature-gaps"}[]
+  * {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[]
 *
   * Hosted artifact recovery from checked binary
   * *Proved (unconditional)*

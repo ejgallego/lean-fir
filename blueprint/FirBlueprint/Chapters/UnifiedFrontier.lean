@@ -1202,12 +1202,13 @@ external helper, and closure obligations.
 :::theorem "v2-joint-table-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.All.entry, FirTalos.Linking.Joint.tableContract, FirTalos.Linking.Joint.Check.covers?, FirTalos.Linking.Joint.Check.Covered, FirTalos.Linking.Joint.Check.tableContract?")
 *Unified joint-table binary contract with closures (`JointAll`, `JointTheorem`,
 `JointCheck`):* `All.entry` unites *12* unconditional `HelperEntry` families
-on `ddbbbb2d9`—fixed-width ops, 15 `Nat ↔ FixedWidth` conversions, 6
+— fixed-width ops, 15 `Nat ↔ FixedWidth` conversions, 6
 `Nat`/`Int` decisions, `Nat.{add, sub}`, 5 `Int` ops, 6 `Array` read ops,
 `String.{compare, decEq, decidableLT, utf8ByteSize, length, getUTF8Byte}`,
 `ByteArray.{size, uget, get}`, and `String.Pos.Raw.{get, isValid}`—together
 with `ClosureEntry.pair` and warm/cold caches in one extensible theorem
-(`Joint.tableContract`), paired with diagnostic probe `Joint.Check.tableContract?`
+(`Joint.tableContract`) over `callPrimitives` and `callHost`, which release
+consumed arguments (`String.getUTF8Byte`, `Int.negSucc`), paired with diagnostic probe `Joint.Check.tableContract?`
 (premises checked by execution, not a general proof). Bridging `Joint.tableContract`
 to `Correct binaryModel` and discharging its per-program premises are tracked
 in {bpref "open-part2-warm-unchanged"}[],
@@ -1217,12 +1218,13 @@ in {bpref "open-part2-warm-unchanged"}[],
 :::
 
 :::theorem "v2-signature-gaps" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.SignatureGaps.utf8ByteSize, FirTalos.Linking.Joint.SignatureGaps.length, FirTalos.Linking.Joint.SignatureGaps.byteArraySize, FirTalos.Linking.Joint.SignatureGaps.getUTF8Byte, FirTalos.Linking.Joint.SignatureGaps.intNegSucc")
-*Lean `v4.37.1` signature coverage (`SignatureGaps`):* Closes *3 of 5*
-signature gaps unconditionally at Lean's actual `.tagged` signatures
-(`String.utf8ByteSize`, `String.length`, `ByteArray.size`) with permanent
-Lean-pipeline regression checks, and documents the final 2 owned-argument gaps
-(`String.getUTF8Byte`, `Int.negSucc` + `Int.ofNat`), tracked in
-{bpref "open-part3-helper-owned-signature-gaps"}[].
+*Lean `v4.37.1` signature coverage (`SignatureGaps`):* `All.entry` covers
+all five registered declarations at Lean's actual signatures, in every module
+that declares them: the `.tagged` results of `String.utf8ByteSize`,
+`String.length` and `ByteArray.size`, and the owned arguments of
+`String.getUTF8Byte` and `Int.negSucc`. Each has a regression check through
+Lean's pipeline. `Int.ofNat` is not in the registry and is tracked in
+{bpref "open-part3-helper-int-of-nat"}[].
 :::
 
 :::theorem "v2-main-theorem-facade" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.MainTheorem.selfContained_binaryModel, FirTalos.Binary.MainTheorem.bytesOnlyRuns_binaryModel, FirTalos.Binary.MainTheorem.hosted_correct_unconditional, FirTalos.Binary.MainTheorem.covers_stage1_lowering, FirTalos.Binary.MainTheorem.covers_stage2_routing, FirTalos.Binary.MainTheorem.covers_stage3_prepare_encode, FirTalos.Binary.MainTheorem.covers_stage3_post_link_encode, FirTalos.Binary.MainTheorem.binary_constants_meetsContract, FirTalos.Binary.MainTheorem.binary_decrement_allResults_meetsContract, FirTalos.Binary.MainTheorem.binary_core_and_unemitted_meetsContract, FirTalos.Binary.MainTheorem.binary_fixedWidth_meetsContract, FirTalos.Binary.MainTheorem.binary_fixedWidthNat_meetsContract, FirTalos.Binary.MainTheorem.binary_stringRead_meetsContract, FirTalos.Binary.MainTheorem.binary_natDecision_meetsContract, FirTalos.Binary.MainTheorem.binary_natDecision_immediate_meetsContract, FirTalos.Binary.MainTheorem.binary_natLog2_mixedPlacement")
@@ -1264,11 +1266,11 @@ immediate"; `SmallRun` restricted to headroom), validated on a changed routed
 row with a closure and warm caches.
 :::
 
-:::theorem "open-part3-helper-owned-signature-gaps" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-signature-gaps")
-*Part 3 helper family (`count-3-helpers`):* Close the final 2/5 Lean `v4.37.1`
-owned-argument signature gaps (`String.getUTF8Byte` and `Int.negSucc` /
-`Int.ofNat`, including `Int.ofNat` table membership) on `CallState` /
-`callPrimitives`.
+:::theorem "open-part3-helper-int-of-nat" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-signature-gaps")
+*Part 3 helper family (`count-3-helpers`):* Prove `All.entry` membership of
+`Int.ofNat` at Lean's owned signature for numbers of any size. The emitted
+helper already releases its argument, and `callPrimitives` gives the call its
+meaning. `JointOwned` has the shared proof for one consumed argument.
 :::
 
 :::theorem "open-part3-helper-wide-nat-div-mod-pow" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
@@ -1349,13 +1351,13 @@ modifying the source semantics or top-level theorem.
 On `ddbbbb2d9`: `SelfContained binaryModel`, `BytesOnlyRuns binaryModel`,
 Tier 1 `hosted_wide_correct` ({bpref "tier1-core-refinement"}[]), the unified
 12-family + closure `Joint.tableContract` ({bpref "v2-joint-table-contract"}[]),
-3/5 closed Lean `v4.37.1` signature gaps ({bpref "v2-signature-gaps"}[]), and
+all five registered Lean `v4.37.1` signatures ({bpref "v2-signature-gaps"}[]), and
 Stages 1–3 + closed-scalar Stage 4 `Covers` ({bpref "v2-main-theorem-facade"}[],
 {bpref "v2-link-coverage-partial"}[]) are kernel-proved. Closing the tagged
 five-count open obligations ({bpref "open-part1-unrefined-lowering"}[],
 {bpref "open-part1-public-report-boundary"}[],
 {bpref "open-part2-warm-unchanged"}[],
-{bpref "open-part3-helper-owned-signature-gaps"}[],
+{bpref "open-part3-helper-int-of-nat"}[],
 {bpref "open-part3-helper-wide-nat-div-mod-pow"}[],
 {bpref "open-part3-helper-int-mul"}[],
 {bpref "open-part3-helper-float-and-nat-staged"}[],
@@ -1366,7 +1368,7 @@ five-count open obligations ({bpref "open-part1-unrefined-lowering"}[],
 {bpref "open-covers-stage4-link"}[]) completes the goal.
 :::
 
-:::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, v2-joint-table-contract, v2-main-theorem-facade, open-part1-unrefined-lowering, open-part1-public-report-boundary, open-part2-warm-unchanged, open-part3-helper-owned-signature-gaps, open-part3-helper-wide-nat-div-mod-pow, open-part3-helper-int-mul, open-part3-helper-float-and-nat-staged, open-part3-helper-container-writes, open-part3-bridge-to-correct, open-part3-imports-covered, open-part3-public-io-and-privacy, open-covers-stage4-link, behavior-refines-trans")
+:::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, v2-joint-table-contract, v2-main-theorem-facade, open-part1-unrefined-lowering, open-part1-public-report-boundary, open-part2-warm-unchanged, open-part3-helper-int-of-nat, open-part3-helper-wide-nat-div-mod-pow, open-part3-helper-int-mul, open-part3-helper-float-and-nat-staged, open-part3-helper-container-writes, open-part3-bridge-to-correct, open-part3-imports-covered, open-part3-public-io-and-privacy, open-covers-stage4-link, behavior-refines-trans")
 Assemble source preservation, Pure Wasm32 lowering and sticky RC, Tier 1 hosted
 simulation ({bpref "tier1-core-refinement"}[]), the unified joint-table binary
 contract ({bpref "v2-joint-table-contract"}[]), and Stages 1–3 `Covers`
