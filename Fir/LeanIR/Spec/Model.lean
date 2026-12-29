@@ -267,6 +267,7 @@ def argTypes (a : WordSize) : Name → Option (List ArgType)
   | ``ByteArray.uget => some [.bytes,.any,.any]
   | ``String.getUTF8Byte | ``String.decodeChar => some [.string,.nat,.any]
   | `Array.size | `Array.usize => some [.any,.array]
+  | `Array.mkEmpty | `Array.emptyWithCapacity => some [.any,.nat]
   | `Array.getInternal | `Array.getInternalBorrowed => some [.any,.array,.nat,.any]
   | `Array.uget | `Array.ugetBorrowed => some [.any,.array,.any,.any]
   | `Array.get!Internal | `Array.get!InternalBorrowed => some [.any,.any,.array,.nat]
