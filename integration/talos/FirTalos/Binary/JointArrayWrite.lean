@@ -2,6 +2,8 @@ import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.ArrayPushSignature
 import FirTalos.Binary.ArraySlotRead
 import FirTalos.Binary.JointArrayAllocCore
+import FirTalos.Binary.JointArrayRead
+import FirTalos.Binary.JointStringRead
 import FirTalos.Binary.JointTable
 import FirTalos.Binary.LinkerArrayWrite
 import FirTalos.Binary.LinkerArrayWriteFull
@@ -24,6 +26,8 @@ open FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.NonAllocatingCoreContr
 open FirTalos.Binary.HelperExports FirTalos.Binary.CoreHelperStays
 open FirTalos.Binary.LinkerArrayWrite FirTalos.Binary.LinkerArrayWriteFull
 open FirTalos.Linking.Joint.ArrayAlloc
+open FirTalos.Linking.Joint.ArrayRead (NoOtherArraySteps noOtherArraySteps_planInvariant
+  noOtherArraySteps_start)
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open FirTalos.ResidentArrayReads (HeaderAt)
 open FirTalos.Linker (HeapStart)
@@ -182,11 +186,8 @@ def arrayWriteOutOfLineInstalled (owns : Name → Prop)
     (clean : ∀ {n}, owns n → ArrayWriteOutOfLineDecl n) :
     HelperInstalled (fun t => ∃ n, t = .declaration n ∧ owns n)
       (arrayWriteOutOfLineMake owns) :=
-  HelperInstalled.of_steps ArrayStepsReady ArrayStepsReady
-    arrayStepsReady_invariant
-    (fun source => (arrayStepsReady_invariant source).run)
-    (fun ok hInst hFront => ⟨arrayStepsReady_start ok hInst hFront,
-      arrayStepsReady_start ok hInst hFront⟩)
+  .of_steps NoOtherArraySteps (fun _ _ _ => True) noOtherArraySteps_planInvariant (fun _ => .any)
+    (fun ok install front => ⟨noOtherArraySteps_start ok install front, trivial⟩)
     (by
       rintro source _ ⟨n, rfl, hOwn⟩ s hNC hPlain ss m out hReady ok
       have hDecl := clean hOwn
@@ -207,7 +208,7 @@ def arrayWriteOutOfLineInstalled (owns : Name → Prop)
           obtain ⟨g, atg, sl⟩ := hCall i fn at_
           rw [← hNameEq] at sl
           exact ⟨g, atg, (sl cf).2⟩
-      · have hNoOther := hReady.1 s (by simp)
+      · have hNoOther := hReady s (List.mem_cons_self ..)
         have hSame := arrayWrite_other_step_slots_id (.inl hDecl) hNC hPlain
           hNoOther.1 hNoOther.2.1 hNoOther.2.2 hArr ok
         refine ⟨_, .inl rfl, fun i f at_ cf => ?_⟩
