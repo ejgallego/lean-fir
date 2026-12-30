@@ -469,7 +469,7 @@ private theorem mapRights {rt : Runtime .bits32} {rs : Roots}
   simp [moved] at op
   obtain ⟨rfl,rfl⟩ := op
   refine ⟨count,noIn,by simp [loans],fun c eq => ?_⟩
-  rw [last] at eq; cases eq; exact ⟨rfl,rfl,_,rfl,by decide⟩
+  rw [last] at eq; cases eq; exact ⟨rfl,rfl,_,rfl,.inl (by decide)⟩
 
 private theorem mapABI : boxedABI ident = true := by
   simp [boxedABI,ident,fn,param]; rfl
@@ -969,7 +969,7 @@ def audit : CoreM Unit := do
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
   reportOwnership "Strict" (326,560) strict.reverse
-  reportOwnership "Tier 1" (383,629) results.reverse
+  reportOwnership "Tier 1" (394,640) results.reverse
   unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
       pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set and checker coverage"
