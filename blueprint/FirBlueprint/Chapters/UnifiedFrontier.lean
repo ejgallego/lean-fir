@@ -156,17 +156,7 @@ unconditionally along the execution path.
 The strict checker constructs the control invariant. Given `EntryArgs`,
 `Owned` at the start with host-held shares `base`, and an admissible leaf
 oracle, `source_preservation` and `checked_executes` yield step permissions
-and a unique safe public behavior. At the A6 checkpoint the checker accepts
-326 of 443 entries and 560 of 725 cases at both word sizes.
-:::
-
-:::theorem "v2-framed-retain" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.DataRule.retainProgressAt, Fir.LeanIR.Spec.RC.Fields.noOpenReceiver_mask, Fir.LeanIR.Spec.RC.Walk.retainSimple, Fir.LeanIR.Spec.RC.Walk.simpleFrameInvokeAt, Fir.LeanIR.Spec.RC.Fields.sendAt")
-A borrowed callee can retain a value and return it while the caller has
-an open field. The arguments cannot reach the open receiver. The frame
-preserves saved roots and the unfinished update across the call. A7
-checks this case on a compiled two-string record at both widths. The
-corpus counts are unchanged. Passing an owned recursive argument during
-the update is still outside this rule.
+and a unique safe public behavior.
 :::
 
 :::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.checkTier1Ownership, Fir.LeanIR.Spec.Preserved, Fir.LeanIR.Spec.tier1_preservation, Fir.LeanIR.Spec.tier1_safe")
@@ -178,21 +168,22 @@ whole run. Each reachable state is owned, every continuing step has
 Ruling out those guards gives `tier1_safe`. The producer still owes the
 data-shape facts, including exact constructor arity for erased `del`.
 
-At A6 the checker accepts 383 of 443 entries and 629 of 725 cases at
-both word sizes. It tracks loans by parent and field, preserves caller
-loans through read-only recursion, and checks lexical jumps using the
-remaining register context. An owned recursive call during an unfinished
-destructive update remains a separate obligation.
+The check rejects a `del` of an object whose number of fields it does not
+know, and a call of `panicCore`.
 :::
 
-:::theorem "v2-ownership-loans" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.RC.Fields.LoanState.keep, Fir.LeanIR.Spec.RC.Fields.Known.keep, Fir.LeanIR.Spec.RC.Fields.hostReply, Fir.LeanIR.Spec.RC.Fields.ask, Fir.LeanIR.Spec.RC.Fields.LoanState.lend, Fir.LeanIR.Spec.RC.Fields.lentKnown, Fir.LeanIR.Spec.RC.Fields.lend")
-Persistent parent-backed field loans and borrowed external-call results
-(`OwnershipLoans` and `OwnershipLend`): after each share-spending step,
-`LoanState.keep` recomputes surviving field loans from parent readability so
-field loans outlast sequences of reads while their parent remains held
-(`Known.keep`), and `LoanState.lend` / `lend` tracks borrowed array-element or
-default-argument results returned by external imports (`hostReply`, `ask`,
-`lentKnown`).
+:::theorem "v2-ownership-loans" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.RC.Anchored, Fir.LeanIR.Spec.RC.Here, Fir.LeanIR.Spec.RC.Body, Fir.LeanIR.Spec.RC.steady_anchored, Fir.LeanIR.Spec.RC.Stack.lift, Fir.LeanIR.Spec.RC.lend, Fir.LeanIR.Spec.RC.openField, Fir.LeanIR.Spec.RC.storeField, Fir.LeanIR.Spec.RC.delete, Fir.LeanIR.Spec.RC.passToken, Fir.LeanIR.Spec.RC.jumpConstant")
+One invariant for a function body (`Body`, with `Here` for the current state)
+covers borrowed values, open fields and calls. Every borrowed location has a
+path from a held share through fields that are not open (`Anchored`).
+`steady_anchored` keeps the loans of a step from facts that the checker
+records about names, and `Stack.lift` keeps the loans of the callers.
+
+Rules for single instructions build on it: a borrowed result of an import
+(`lend`), taking a field out of an exclusive object and storing it back
+(`openField`, `storeField`), freeing an object with a known number of fields
+(`delete`), and passing a reset token or a constant to a join point
+(`passToken`, `jumpConstant`).
 :::
 
 :::theorem "v2-ownership-closure-rules" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.applyClosure_outcome, Fir.LeanIR.Spec.RC.PendingClosures, Fir.LeanIR.Spec.RC.closure_rules")
