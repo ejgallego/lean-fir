@@ -1200,9 +1200,10 @@ families—100% of pure fixed-width ops (including `UInt8.toNat`,
 `word32Table`), all 16 IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth` conversions,
 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor,
 shiftRight}`, 6 `Int` ops (`natAbs, neg, add, sub, negSucc, ofNat`), 6 `Array`
-read ops, `String.{compare, decEq, decidableLT, utf8ByteSize, length,
-getUTF8Byte}`, `ByteArray.{size, uget, get}`, all 5 `String.Pos.Raw.{get,
-isValid, next, prev, extract}`, and `USize.repr`—together with
+read ops plus `Array.{mkEmpty, emptyWithCapacity, push}` (growth, reuse,
+reference updates, and marked OOM), `String.{compare, decEq, decidableLT,
+utf8ByteSize, length, getUTF8Byte}`, `ByteArray.{size, uget, get}`, all 5
+`String.Pos.Raw.{get, isValid, next, prev, extract}`, and `USize.repr`—together with
 `ClosureEntry.pair` and warm/cold caches in one extensible theorem
 (`Joint.tableContract`) over `callPrimitives` and `callHost`, paired with
 diagnostic probe `Joint.Check.tableContract?` (premises checked by execution,
@@ -1305,14 +1306,14 @@ in `All.entry`).
 :::
 
 :::theorem "open-part3-helper-container-writes" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
-*Part 3 helper families (`count-3-helpers`):* Source and host semantics for
-`Array.push`, `Array.mkEmpty`, and `Array.emptyWithCapacity` (`ArrayWrites`,
-`ArrayWriteHost`, `callRoute`) and the `< 2^31` container cap + 8-byte
-`i64.store` tail-zeroing emitter and linked zero-tail proofs (`ContainerTail`,
-`ArrayTail`, `ByteArrayTail`, `StringTailGrowth`, `LinkerByteArray`) are
-landed. Remaining work wires the binary `HelperEntry` proofs for `Array`,
-`String`, and `ByteArray` constructors and writes into `All.entry`, plus any
-additional resident externals prioritized by the real-program sweep.
+*Part 3 helper families (`count-3-helpers`):* `Array.push`, `Array.mkEmpty`, and
+`Array.emptyWithCapacity` (source/host semantics via `callRoute`, `< 2^31` cap
++ 8-byte `i64.store` tail-zeroing proofs, and linked `HelperEntry` coverage in
+`All.entry` including growth, reuse, ref updates, and marked OOM) are landed.
+Remaining work wires the remaining `Array` (`set`, `uset`, `pop`, `swap`, `mk`,
+`replicate`, `toList`), `String`, and `ByteArray` constructor/write helpers
+into `All.entry`, plus any additional resident externals prioritized by the
+real-program sweep.
 :::
 
 :::theorem "open-part3-bridge-to-correct" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.Joint.meetsContract_of_gaps, FirTalos.Linking.Joint.correct_of_gaps") (uses := "v2-joint-table-contract, v2-binary-target-model")
