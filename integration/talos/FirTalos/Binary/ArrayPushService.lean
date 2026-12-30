@@ -48,8 +48,9 @@ theorem push_total
     (wf : q.wellFormed m) (typed : q.typed h = true)
     (live : LiveArgs h q.args) (mem : MemRel true tables h s am) :
     ∃ v h', arrayWriteMeaning q h w = .ok v h' w none := by
-  obtain ⟨name, d, attr, p0, p1, p2, found, ext, ordinary, sigParams, p0Ty, _,
-    p1Owned, p2Ty, p2Owned, resultTy⟩ := sig
+  have name := sig.1
+  obtain ⟨d, attr, p0, p1, p2, found, ext, ordinary, sigParams, p0Ty, _,
+    p1Owned, p2Ty, p2Owned, resultTy⟩ := sig.params
   obtain ⟨_, d', found', _, params, result, publicIO, mode, _, bound⟩ := wf
   cases Option.some.inj (found.symm.trans found')
   have hResult : q.result = .object := Option.some.inj (result.symm.trans resultTy)
@@ -123,7 +124,6 @@ theorem push_total
   rw [hAdmits]
   simp only [ite_true, hPush, Option.bind_some, hPlan]
   exact ⟨v, h', run⟩
-
 
 /-- A successful push owns at least the receiver. This rules out the lent
 dispatch using exactly the same source execution that establishes totality. -/
