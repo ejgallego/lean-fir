@@ -1,3 +1,4 @@
+import FirTalos.Binary.HelperTrap
 import Fir.Wasm.Emit.ResidentString
 import Interpreter.Wasm.Syntax
 import FirTalos.Correctness.Semantics
@@ -63,20 +64,6 @@ theorem uint32_ofNat_lt_of_lt {a b : Nat} (ha : a < UInt32.size) (hb : b < UInt3
   rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' ha, UInt32.toNat_ofNat_of_lt' hb]
   exact hab
 
-/-- A call known to trap establishes any postcondition that accepts that trap;
-the following instructions are unreachable. -/
-private theorem wp_call_trap {n : Wasm.Module} {id : Nat} {rest : Wasm.Program}
-    {Q : Wasm.Assertion Unit} {st st' : Wasm.Store Unit} {s : Wasm.Locals}
-    {msg : String}
-    (hTrap : ∃ N, ∀ fuel ≥ N, Wasm.run fuel n id st s.values {} = .Trap st' msg)
-    (hQ : Q (.Trap st' msg)) : Wasm.wp n (.call id :: rest) Q st s {} := by
-  unfold Wasm.wp
-  obtain ⟨N, hN⟩ := hTrap
-  refine ⟨N + 1, fun fuel hle => ?_⟩
-  obtain ⟨f, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
-  rw [Wasm.exec_call_cons, hN f (by omega)]
-  exact hQ
-
 /-- If the generated total exceeds the shared container cap, the first guard
 in `selectGrowthCapacityProg` calls OOM and traps. The theorem covers any
 suffix because the trap is the returned continuation. This fixed emitter
@@ -116,7 +103,7 @@ theorem wp_selectGrowthCapacity_oversize
       Wasm.Locals.get, hGetTotal']
     apply Wasm.wp_iff_cons rfl
     rw [ite_eq_left hTotal]
-    exact wp_call_trap hOomTrap (by simpa using hQTrap)
+    exact FirTalos.Linking.wp_call_trap hOomTrap (by simpa using hQTrap)
   simpa [selectGrowthCapacityProg, List.append_assoc] using hGuard
 
 end FirTalos.Binary.StringTailGrowth

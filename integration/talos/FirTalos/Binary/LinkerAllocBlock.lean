@@ -1,3 +1,4 @@
+import FirTalos.Binary.HelperTrap
 import FirTalos.Binary.HostedView
 import FirTalos.Binary.LinkerCall
 import FirTalos.Resident.FreeListsCode
@@ -55,18 +56,6 @@ theorem instructions_append_ok {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function}
     FirTalos.instructions sm f labels (xs ++ ys) = .ok (a ++ b) :=
   FirTalos.Correctness.instructions_append sm f labels xs ys ▸ by
     simp [hx, hy, Bind.bind, Except.bind, pure, Except.pure]
-
-theorem wp_call_trap {n : Wasm.Module} {id : Nat} {rest : Wasm.Program}
-    {Q : Wasm.Assertion Unit} {st st' : Store Unit} {s : Wasm.Locals} {msg : String}
-    (hTrap : ∃ N, ∀ fuel ≥ N, Wasm.run fuel n id st s.values {} = .Trap st' msg)
-    (hQ : Q (.Trap st' msg)) :
-    Wasm.wp n (.call id :: rest) Q st s {} := by
-  unfold Wasm.wp
-  obtain ⟨N, hN⟩ := hTrap
-  refine ⟨N + 1, fun fuel hle => ?_⟩
-  obtain ⟨f, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
-  rw [Wasm.exec_call_cons, hN f (by omega)]
-  exact hQ
 
 theorem u32_add_toNat {a b : Nat} (h : a + b < UInt32.size) :
     (UInt32.ofNat a + UInt32.ofNat b).toNat = a + b := by
@@ -904,6 +893,13 @@ theorem Allocating.not_ends_refused {V : Type} {n : Wasm.Module}
   rcases alloc.endsIsOom h with ⟨_, hEq⟩ | ⟨_, hEq⟩ <;>
     simp [refused, ConcreteError.toTrap] at hEq
 
+private theorem push_const_step {n : Wasm.Module} {b : Store Unit} {s : Locals}
+    {rest : Program} {frames : List StructuredWasmFrame} {c : UInt32} :
+    StructuredWasmStep n {}
+      ⟨b, .running s (.const c :: rest), frames⟩
+      ⟨b, .running { s with values := .i32 c :: s.values } rest, frames⟩ :=
+  .atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def])
+
 /-- Lift a helper-call proof where the call site pushes two `i32` constants
 before calling `i` (`[.const c1, .const c2, .call i]`, as emitted by
 `ResidentClosureAllocation` for `.partialApply`) to `Linking.Operation`. -/
@@ -932,61 +928,19 @@ theorem operation_push2_call {H V : Type} {m n : Wasm.Module} {env : HostEnv H}
     have hSplit : (s.values.take imp.params.length).reverse.reverse ++ s.values.drop imp.params.length =
         t.values := by
       rw [List.reverse_reverse, List.take_append_drop, more.values]
-    have hExecConst : ∀ (l : Locals) (c : UInt32),
-        execOne 1 n b l (.const c) {} = .Fallthrough b { l with values := .i32 c :: l.values } :=
-      fun _ _ => by rw [execOne.eq_def]
-    have hStep1 : ∀ rest frames,
-        StructuredWasmStep n {}
-          ⟨b, .running t (.const c1 :: .const c2 :: .call i :: rest), frames⟩
-          ⟨b, .running { t with values := .i32 c1 :: t.values } (.const c2 :: .call i :: rest), frames⟩ :=
-      fun rest frames => .atomic (by trivial) (hExecConst t c1)
-    have hStep2 : ∀ rest frames,
-        StructuredWasmStep n {}
-          ⟨b, .running { t with values := .i32 c1 :: t.values } (.const c2 :: .call i :: rest), frames⟩
-          ⟨b, .running { t with values := .i32 c2 :: .i32 c1 :: t.values } (.call i :: rest), frames⟩ :=
-      fun rest frames => .atomic (by trivial) (hExecConst _ c2)
     rcases returns (tail := s.values.drop imp.params.length) rel invoked with hTerm | hOom
     · obtain ⟨N, hTerm⟩ := hTerm
       obtain ⟨out, b', ran', rfl, rel'⟩ := hTerm N (Nat.le_refl _)
       rw [List.cons_append, List.cons_append, hSplit] at ran'
       refine .inl ⟨b', { t with values := vs.take imp.results.length ++ s.values.drop imp.params.length },
         rel', more.withValues _, fun rest frames => ?_⟩
-      let s2 : Locals := { t with values := .i32 c2 :: .i32 c1 :: t.values }
-      have hCallWalk : ∀ (l : Locals) (hEq : l = s2),
-          Walk n (Quiet view (callDepth frames) b') (Quiet view (callDepth frames) b)
-            ⟨b, .running l (.call i :: rest), frames⟩
-            ⟨b', .running { l with values := vs.take imp.results.length ++ s.values.drop imp.params.length } rest, frames⟩ := by
-        intro l hEq
-        have ran'' : Wasm.run N n i b l.values {} =
-            .Success (vs.take imp.results.length ++ s.values.drop imp.params.length) b' := by
-          rw [hEq]; exact ran'
-        obtain ⟨count, path⟩ := run_steps (s := l) (rest := []) (frames := []) emitted ran''
-        generalize e :
-          (⟨b', .running { l with values := vs.take imp.results.length ++ s.values.drop imp.params.length } [], []⟩ :
-            StructuredWasmState Unit) = y at path
-        have hSt : y.store = b' := by rw [← e]
-        cases path with
-        | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
-        | cons first tail =>
-          cases first with
-          | atomic atom => exact atom.elim
-          | importedCall imp' => rw [closed] at imp'; simp at imp'
-          | enterCall none' found' =>
-            have hLift := lift_path tail (by rw [← e]) rest frames
-              (old := Quiet view (callDepth frames) b)
-              (new := Quiet view (callDepth frames) b') (fun z h => .inl h) (fs := []) rfl
-            rw [hSt] at hLift
-            exact .before (.enterCall none' found') (.inl (by simp [callDepth])) hLift
-      exact .before (hStep1 rest frames) (.inr rfl)
-        (.before (hStep2 rest frames) (.inr rfl) (hCallWalk s2 rfl))
+      refine walk_before_step push_const_step rfl (walk_before_step push_const_step rfl ?_)
+      exact walk_call closed emitted ran'
     · obtain ⟨N, b', msg, ran', full', same⟩ := hOom
       rw [List.cons_append, List.cons_append, hSplit] at ran'
       refine .inr fun rest frames => ?_
-      obtain ⟨last, ⟨count, path⟩, trap⟩ := run_traps
-        (s := { t with values := .i32 c2 :: .i32 c1 :: t.values }) (rest := rest) (frames := frames)
-        emitted ran'
-      exact ⟨last, b', msg, ⟨count + 2, .cons (hStep1 rest frames) (.cons (hStep2 rest frames) path)⟩,
-        trap, full', same⟩
+      refine exhausts_step push_const_step (exhausts_step push_const_step ?_)
+      exact exhausts_call_trap emitted ran' full' same
   traps {a a' b s t fuel msg} rel more done ended rest frames := by
     have invoked := execOne_host_trap imported host done
     have hSplit : (s.values.take imp.params.length).reverse.reverse ++ s.values.drop imp.params.length =
@@ -994,22 +948,7 @@ theorem operation_push2_call {H V : Type} {m n : Wasm.Module} {env : HostEnv H}
       rw [List.reverse_reverse, List.take_append_drop, more.values]
     obtain ⟨N, b', msg', ran', full', same⟩ := traps (tail := s.values.drop imp.params.length) rel invoked ended
     rw [List.cons_append, List.cons_append, hSplit] at ran'
-    have hExecConst : ∀ (l : Locals) (c : UInt32),
-        execOne 1 n b l (.const c) {} = .Fallthrough b { l with values := .i32 c :: l.values } :=
-      fun _ _ => by rw [execOne.eq_def]
-    have hStep1 :
-        StructuredWasmStep n {}
-          ⟨b, .running t (.const c1 :: .const c2 :: .call i :: rest), frames⟩
-          ⟨b, .running { t with values := .i32 c1 :: t.values } (.const c2 :: .call i :: rest), frames⟩ :=
-      .atomic (by trivial) (hExecConst t c1)
-    have hStep2 :
-        StructuredWasmStep n {}
-          ⟨b, .running { t with values := .i32 c1 :: t.values } (.const c2 :: .call i :: rest), frames⟩
-          ⟨b, .running { t with values := .i32 c2 :: .i32 c1 :: t.values } (.call i :: rest), frames⟩ :=
-      .atomic (by trivial) (hExecConst _ c2)
-    obtain ⟨last, ⟨count, path⟩, trap⟩ := run_traps
-      (s := { t with values := .i32 c2 :: .i32 c1 :: t.values }) (rest := rest) (frames := frames)
-      emitted ran'
-    exact ⟨last, b', msg', ⟨count + 2, .cons hStep1 (.cons hStep2 path)⟩, trap, full', same⟩
+    refine exhausts_step push_const_step (exhausts_step push_const_step ?_)
+    exact exhausts_call_trap emitted ran' full' same
 
 end FirTalos.Linking
