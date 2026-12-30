@@ -2130,6 +2130,16 @@ private theorem heapValue_matchesType {l : Location} {t : ImpureType}
     (ht : t = .object ∨ t = .tobject) : (Value.object (.heap l) : Value .bits32).matchesType t = true := by
   rcases ht with rfl | rfl <;> rfl
 
+/-- The allocation branch borrows every parameter with a heap location. -/
+theorem planWrite_alloc_lent {h : Heap .bits32} {op : WriteOp} {ps : Array Spec.Param}
+    {vs : Array (Value .bits32)} {plan : WritePlan (Value .bits32)}
+    (kind : op = .mkEmpty ∨ op = .emptyWithCapacity)
+    (planned : planWrite (sourceWriteReader h) op (ps.toList.zip vs.toList) = some plan) :
+    ∃ cap, plan = .alloc cap ∧ allLent ps vs = true := by
+  obtain ⟨cap, rfl, _, _, _, _, shape, erased, lent, _⟩ := planWrite_of_alloc kind planned
+  simp only [sourceWriteReader] at erased lent
+  exact ⟨cap, rfl, by simp [allLent, shape, erased, lent]⟩
+
 /-- Unconditional `LeafPost` for `Array.mkEmpty` and `Array.emptyWithCapacity`
 (both take only lent arguments). -/
 theorem arrayAlloc_preserves (m : Spec.Module) (rt : Runtime .bits32) (caller : Roots)
@@ -2145,12 +2155,7 @@ theorem arrayAlloc_preserves (m : Spec.Module) (rt : Runtime .bits32) (caller : 
     simp only [ite_true] at reply
     obtain ⟨fine, op, plan, hop, hplan, hexec⟩ := arrayWriteMeaning_ok reply
     obtain ⟨modeEq, tyDisj⟩ := arrayWrite_result_owned fine
-    obtain ⟨cap, rfl, _, _, _, _, shape, erased, lent, _⟩ :=
-      planWrite_of_alloc ((isArrayAlloc_op hop).mp ha) hplan
-    have hLent : (q.params.toList.zip q.args.toList).all (fun (p, v) => p.borrow || v.loc?.isNone) = true := by
-      rw [shape]
-      simp only [sourceWriteReader] at erased lent
-      simp [erased, lent]
+    obtain ⟨cap, rfl, hLent⟩ := planWrite_alloc_lent ((isArrayAlloc_op hop).mp ha) hplan
     simp only [execWrite, Spec.alloc, Reply.ok.injEq] at hexec
     obtain ⟨rfl, rfl, rfl, rfl⟩ := hexec
     have roots := requestRoots_lent caller q.params.toList q.args.toList hLent

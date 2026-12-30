@@ -9,7 +9,7 @@ For a scalar primitive that takes ownership of an argument, the host reads
 the contents, builds the result and releases the consumed leaf objects.
 `Array.push` can transfer references into the result. Its array plan accounts
 for that transfer, including when a shared receiver requires a copy.
-A call that only lends its arguments keeps its meaning in `tablePrimitives`.
+Empty-array constructors borrow their capacity and share the array planner.
 
 `CallState` provides the ownership and loan invariants used by both paths.
 -/
@@ -694,30 +694,81 @@ theorem consumingArrayWrite_iff {n : Name} : consumingArrayWrite n = true ↔ n 
   · rintro rfl
     rfl
 
-/-- A scalar row has its own release rule. No such row can select an array write. -/
-theorem scalarTable_not_arrayWrite {n : Name} {cs : List Content} {c : Content}
-    (row : scalarTable n cs = some c) : consumingArrayWrite n = false := by
-  apply Bool.eq_false_iff.mpr
-  intro yes
-  rw [consumingArrayWrite_iff.mp yes] at row
-  have absent : leafTable ``Array.push = none := rfl
-  simp [scalarTable, absent] at row
+/-- The source and host choose one route from the same name and ownership
+test. The array branch carries the evidence needed for purity and for
+running independently of the closure descriptor table. -/
+inductive CallRoute (n : Name) where
+  | table
+  | scalar
+  | array (supported : isArrayAlloc n = true ∨ n = ``Array.push)
 
-/-- Calls that lend all arguments keep their old meaning. An owned array
-write transfers its arguments directly instead of releasing them as leaves. -/
+def callRoute (n : Name) (lent : Bool) : CallRoute n :=
+  if lent then
+    if alloc : isArrayAlloc n then .array (.inl alloc) else .table
+  else
+    if push : consumingArrayWrite n then .array (.inr (consumingArrayWrite_iff.mp push)) else .scalar
+
+theorem callRoute_alloc {n : Name} (alloc : isArrayAlloc n = true) :
+    callRoute n true = .array (.inl alloc) := by
+  simp [callRoute, alloc]
+
+theorem callRoute_push {n : Name} (push : n = ``Array.push) :
+    callRoute n false = .array (.inr push) := by
+  subst n
+  rfl
+
+/-- A successful scalar row can never be an array operation. -/
+theorem callRoute_scalar {n : Name} {cs : List Content} {c : Content}
+    (row : scalarTable n cs = some c) (lent : Bool) :
+    callRoute n lent = if lent then .table else .scalar := by
+  have other : ¬ (isArrayAlloc n = true ∨ n = ``Array.push) := by
+    rw [isArrayAlloc_iff]
+    intro array
+    have absent : leafTable n = none := by
+      rcases array with (rfl | rfl) | rfl <;> rfl
+    simp [scalarTable, absent] at row
+  have noAlloc : ¬ isArrayAlloc n = true := fun a => other (.inl a)
+  have noPush : ¬ consumingArrayWrite n = true := fun p => other (.inr (consumingArrayWrite_iff.mp p))
+  simp [callRoute, noAlloc, noPush]
+
+/-- Every answer of the original borrowing table still selects that table. -/
+theorem callRoute_table {q : Request .bits32} {h h' : Heap .bits32} {w w' : Nat} {v : Value .bits32}
+    {r : Option String} (ok : tablePrimitives.meaning q h w = .ok v h' w' r) :
+    allLent q.params q.args = true ∧ callRoute q.name true = .table := by
+  cases read : isArrayRead q.name with
+  | true =>
+    have ok : arrayMeaning q h w = .ok v h' w' r := by
+      simp only [tablePrimitives, Contract.Primitives.select, read, ite_true] at ok
+      exact ok
+    have no : ¬ isArrayAlloc q.name = true := by
+      intro alloc
+      rcases isArrayAlloc_iff.mp alloc with e | e <;> rw [e] at read <;> cases read
+    refine ⟨?_, by simp [callRoute, no]⟩
+    unfold arrayMeaning at ok
+    split at ok
+    · assumption
+    · cases ok
+  | false =>
+    have ok : leafMeaning (scalarTable q.name) q h w = .ok v h' w' r := by
+      simp only [tablePrimitives, Contract.Primitives.select, read, Bool.false_eq_true, ite_false] at ok
+      exact ok
+    obtain ⟨lent, _, _, _, _, row, _⟩ := leafMeaning_ok ok
+    exact ⟨lent, callRoute_scalar row true⟩
+
+/-- The array plan handles both borrowed capacities and ownership transfer. -/
 def callPrimitives : Primitives where
   meaning q h w :=
-    if allLent q.params q.args then tablePrimitives.meaning q h w
-    else if consumingArrayWrite q.name then arrayWriteMeaning q h w
-    else ownedMeaning (scalarTable q.name) q h w
+    match callRoute q.name (allLent q.params q.args) with
+    | .table => tablePrimitives.meaning q h w
+    | .scalar => ownedMeaning (scalarTable q.name) q h w
+    | .array _ => arrayWriteMeaning q h w
   admissible m := by
     constructor
     · intro rt caller q o wf pre v h w r reply
       split at reply
       · exact (tablePrimitives.admissible m).preserves rt caller q o wf pre v h w r reply
-      · split at reply
-        · exact arrayWrite_preserves m rt caller q o wf pre.owned pre.closed pre.backed v h w r reply
-        · exact owned_preserves _ rt caller q pre v h w r reply
+      · exact owned_preserves _ rt caller q pre v h w r reply
+      · exact arrayWrite_preserves m rt caller q o wf pre.owned pre.closed pre.backed v h w r reply
     · intro ρ q args h k w heaps related
       have lent := allLent_congr (R := ρ.value) (fun v w rel => by
         unfold Renaming.value at rel
@@ -725,39 +776,41 @@ def callPrimitives : Primitives where
         · rfl
         · rw [rel]) q.params related
       rw [← lent]
-      split
-      · exact (tablePrimitives.admissible m).equivariant ρ q args h k w heaps related
-      · cases consumingArrayWrite q.name with
-        | true => exact arrayWrite_equivariant ρ q args h k w heaps related
-        | false => exact owned_equivariant _ ρ q args h k w heaps related
+      cases callRoute q.name (allLent q.params q.args) with
+      | table => exact (tablePrimitives.admissible m).equivariant ρ q args h k w heaps related
+      | scalar => exact owned_equivariant _ ρ q args h k w heaps related
+      | array _ => exact arrayWrite_equivariant ρ q args h k w heaps related
   pure m q ys := fun {rt rt' _ _ _ _} wf wf' call call' related => by
     have lent := allLent_congr (R := Same rt.heap rt'.heap) (fun v w rel => by cases rel <;> rfl) q.params related
     simp only [← lent]
-    cases allLent q.params q.args with
-    | true => exact tablePrimitives.pure m q ys wf wf' call call' related
-    | false =>
-      cases write : consumingArrayWrite q.name with
-      | true => exact arrayWrite_pure_push (consumingArrayWrite_iff.mp write) wf wf' call call' related
-      | false => exact owned_pure (scalarTable q.name) q ys call call' related
+    cases callRoute q.name (allLent q.params q.args) with
+    | table => exact tablePrimitives.pure m q ys wf wf' call call' related
+    | scalar => exact owned_pure (scalarTable q.name) q ys call call' related
+    | array supported =>
+      rcases supported with alloc | push
+      · have both := arrayAlloc_pure q ys rt.heap rt'.heap rt.world rt'.world related
+        simp only [arrayAllocMeaning, alloc, ite_true] at both
+        exact both
+      · exact arrayWrite_pure_push push wf wf' call call' related
 
 /-- The table refuses a call that consumes an object, so its answers are answers of `callPrimitives`. -/
 theorem callPrimitives_of_table {q : Request .bits32} {h h' : Heap .bits32} {w w' : Nat} {v : Value .bits32}
     {r : Option String} (ok : tablePrimitives.meaning q h w = .ok v h' w' r) :
     allLent q.params q.args = true ∧ callPrimitives.meaning q h w = .ok v h' w' r := by
-  have lent : allLent q.params q.args = true := by
-    cases read : isArrayRead q.name with
-    | true =>
-      have ok : arrayMeaning q h w = .ok v h' w' r := by
-        simp only [tablePrimitives, Contract.Primitives.select, read, ite_true] at ok; exact ok
-      unfold arrayMeaning at ok
-      split at ok
-      · assumption
-      · cases ok
-    | false =>
-      have ok : leafMeaning (scalarTable q.name) q h w = .ok v h' w' r := by
-        simp only [tablePrimitives, Contract.Primitives.select, read, Bool.false_eq_true, ite_false] at ok; exact ok
-      exact (leafMeaning_ok ok).1
-  exact ⟨lent, by simpa only [callPrimitives, lent, ite_true] using ok⟩
+  obtain ⟨lent, path⟩ := callRoute_table ok
+  exact ⟨lent, by simpa only [callPrimitives, lent, path] using ok⟩
+
+/-- A successful allocation plan lends its two parameters. -/
+theorem callPrimitives_of_alloc {q : Request .bits32} {h h' : Heap .bits32} {w w' : Nat}
+    {v : Value .bits32} {r : Option String} (ok : arrayAllocMeaning q h w = .ok v h' w' r) :
+    allLent q.params q.args = true ∧ callPrimitives.meaning q h w = .ok v h' w' r := by
+  unfold arrayAllocMeaning at ok
+  split at ok
+  · next alloc =>
+    obtain ⟨_, op, plan, row, planned, _⟩ := arrayWriteMeaning_ok ok
+    obtain ⟨_, _, lends⟩ := planWrite_alloc_lent ((isArrayAlloc_op row).mp alloc) planned
+    exact ⟨lends, by simpa only [callPrimitives, lends, callRoute_alloc alloc] using ok⟩
+  · cases ok
 
 /-- The parser can only accept an owned heap array as the receiver of a
 push. Thus every successful push reaches the write branch of the call table. -/
@@ -774,7 +827,6 @@ theorem callPrimitives_of_push {q : Request .bits32} {h h' : Heap .bits32} {w w'
   obtain ⟨rfl, _⟩ := arrayCellAt_some at_
   have gives : allLent q.params q.args = false := by
     simp [allLent, shape, owned, Value.loc?]
-  exact ⟨gives, by simpa only [callPrimitives, gives, Bool.false_eq_true, ite_false,
-    consumingArrayWrite_iff.mpr name, ite_true] using ok⟩
+  exact ⟨gives, by simpa only [callPrimitives, gives, callRoute_push name] using ok⟩
 
 end Fir.Compiler.Primitives

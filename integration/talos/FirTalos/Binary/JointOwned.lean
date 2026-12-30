@@ -7,8 +7,9 @@ import FirTalos.Binary.LinkerDrop
 /-!
 # Helpers that consume arguments
 
-`callPrimitives` and `callHost` extend `tablePrimitives` and `tableHostIn` to calls that give
-up a share of an argument. This file has what every such family needs.
+`callPrimitives` and `callHost` use the borrowing table on all its successful
+calls. They also handle array constructors and calls that give up a share of
+an argument.
 
 - `HelperEntry.owning` moves an entry that only borrows to the extended table, without a new proof.
 - `drops_of_release` relates the emitted release of a local variable to the release of the host.
@@ -43,8 +44,8 @@ def HelperEntry.owning (E : HelperEntry tablePrimitives tableHostIn)
     exact ⟨v, h', ok, callPrimitives_of_table ok⟩
   let M := E.move (host' := callHost) declared fun {_ _ _ _ args _} w p c ⟨q, _, _, eq, wf, typed, live, mem, vals⟩ => by
     subst eq
-    obtain ⟨_, _, _, lent, _⟩ := lends w p c wf typed live mem
-    exact callHost_lent _ w wf live mem.heap vals lent
+    obtain ⟨_, _, ok, lent, _⟩ := lends w p c wf typed live mem
+    exact callHost_lent _ w wf live mem.heap vals lent (callRoute_table ok).2
   { covers := M.covers
     owns := M.owns
     owned := M.owned
@@ -389,7 +390,7 @@ theorem AnswerStep.call {mod : Spec.Module} {cut : Store Unit → Prop} {i : Nat
       · simp [this]
     have answer : callHost mod q.name args a.host.runtime.heap a.host.runtime.world =
         answerIn a.host.runtime.heap a.host.runtime.world c := by
-      rw [callHost_lent mod _ wf live mem.heap vals lends]
+      rw [callHost_lent mod _ wf live mem.heap vals lends (callRoute_scalar row true)]
       have unread : tableHostIn mod q.name = leafHostIn mod scalarTable q.name := by
         funext x y z; simp [tableHostIn, scalar]
       rw [unread]

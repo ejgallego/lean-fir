@@ -4,9 +4,9 @@ import Fir.Compiler.ArrayWriteHost
 /-!
 # The host for primitives that consume arguments
 
-`callHost` preserves `tableHostIn` for lent calls. It passes consuming array
-writes to the array host. For other consuming calls it releases the arguments
-after building the scalar result. The allocator can reuse those blocks.
+`callHost` uses the same `CallRoute` as the source. Array allocation and
+push use the array host. Other borrowed calls use `tableHostIn`, and
+consuming scalar calls release their arguments after building the result.
 `callHost_related` proves refinement for all three cases.
 -/
 
@@ -136,10 +136,24 @@ def ownedHost (m : Spec.Module) (table : Name → List Content → Option Conten
     | none => .refuse "unsupported arguments"
     | some c => settle (takenAt d.params.toList args.toList) (answerIn s w c)
 
+def CallRoute.host {n : Name} (route : CallRoute n) (m : Spec.Module)
+    (args : Array ConcreteValue) (s : MemoryState) (w : Nat) :=
+  match route with
+  | .table => tableHostIn m n args s w
+  | .scalar => ownedHost m scalarTable n args s w
+  | .array _ => arrayWriteHostIn #[] m n args s w
+
 def callHost (m : Spec.Module) : TargetOracle := fun f args s w =>
-  if (m.program.findDecl? f).any fun d => !allLentAt d.params args then
-    if consumingArrayWrite f then arrayWriteHostIn #[] m f args s w else ownedHost m scalarTable f args s w
-  else tableHostIn m f args s w
+  (callRoute f ((m.program.findDecl? f).all fun d => allLentAt d.params args)).host m args s w
+
+/-- On a related call, the source route determines the exact host branch. -/
+theorem callHost_route (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
+    (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
+    (vals : TraceRel (SpecValueRel am) args q.args) :
+    callHost m q.name args s w = (callRoute q.name (allLent q.params q.args)).host m args s w := by
+  obtain ⟨_, d, found, _, params, _, _, _, _, typed⟩ := wf
+  obtain ⟨_, lent⟩ := arguments_eq rel (fun _ mem => LiveArgs.value live mem) typed vals
+  simp only [callHost, found, ← params, Option.all_some, lent]
 
 theorem taken_words {ps : Array Spec.Param} {vs : Array (Value .bits32)} {cs : Array ConcreteValue}
     {env out : Env .bits32} (rel : HeapRel tables h s am) (live : LiveArgs h vs)
@@ -192,10 +206,25 @@ theorem callHost_push (m : Spec.Module) {q : Request .bits32} {args : Array Conc
     (vals : TraceRel (SpecValueRel am) args q.args) (gives : allLent q.params q.args = false)
     (name : q.name = ``Array.push) :
     callHost m q.name args s w = arrayWriteHostIn #[] m q.name args s w := by
+  rw [callHost_route m w wf live rel vals, gives, callRoute_push name]
+  rfl
+
+theorem callHost_alloc (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
+    (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
+    (vals : TraceRel (SpecValueRel am) args q.args) (lends : allLent q.params q.args = true)
+    (alloc : isArrayAlloc q.name = true) :
+    callHost m q.name args s w = arrayAllocHostIn m q.name args s w := by
+  rw [callHost_route m w wf live rel vals, lends, callRoute_alloc alloc]
+  simp only [CallRoute.host, arrayAllocHostIn, alloc, ite_true]
+
+private theorem ownedHost_answer (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
+    (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
+    (vals : TraceRel (SpecValueRel am) args q.args) {cs : List Content}
+    {c : Content} (read : contents h q.args = some cs) (row : scalarTable q.name cs = some c) :
+    ownedHost m scalarTable q.name args s w = settle (takenAt q.params.toList args.toList) (answerIn s w c) := by
   obtain ⟨_, d, found, _, params, _, _, _, _, typed⟩ := wf
-  obtain ⟨_, lent⟩ := arguments_eq rel (fun _ mem => LiveArgs.value live mem) typed vals
-  simp only [callHost, found, ← params, lent, gives, Option.any_some, Bool.not_false,
-    consumingArrayWrite_iff.mpr name, ite_true]
+  obtain ⟨same, _⟩ := arguments_eq rel (fun _ mem => LiveArgs.value live mem) typed vals
+  simp only [ownedHost, found, ← params, same, read, row, Option.bind_some]
 
 /-- For a consuming scalar call, release the arguments after building the result. -/
 theorem callHost_owned (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
@@ -203,20 +232,16 @@ theorem callHost_owned (m : Spec.Module) {q : Request .bits32} {args : Array Con
     (vals : TraceRel (SpecValueRel am) args q.args) (gives : allLent q.params q.args = false) {cs : List Content}
     {c : Content} (read : contents h q.args = some cs) (row : scalarTable q.name cs = some c) :
     callHost m q.name args s w = settle (takenAt q.params.toList args.toList) (answerIn s w c) := by
-  obtain ⟨_, d, found, _, params, type, _, mode, env, typed⟩ := wf
-  obtain ⟨same, lent⟩ := arguments_eq rel (fun _ mem => LiveArgs.value live mem) typed vals
-  unfold callHost ownedHost
-  simp only [found, ← params, lent, gives, same, read, row, Option.any_some, Bool.not_false,
-    scalarTable_not_arrayWrite row, Bool.false_eq_true, ↓reduceIte, Option.bind_some]
+  rw [callHost_route m w wf live rel vals, gives, callRoute_scalar row]
+  exact ownedHost_answer m w wf live rel vals read row
 
 theorem callHost_lent (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
     (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
-    (vals : TraceRel (SpecValueRel am) args q.args) (lends : allLent q.params q.args = true) :
+    (vals : TraceRel (SpecValueRel am) args q.args) (lends : allLent q.params q.args = true)
+    (path : callRoute q.name true = .table) :
     callHost m q.name args s w = tableHostIn m q.name args s w := by
-  obtain ⟨_, d, found, _, params, type, _, mode, env, typed⟩ := wf
-  obtain ⟨_, lent⟩ := arguments_eq rel (fun _ mem => LiveArgs.value live mem) typed vals
-  unfold callHost
-  simp only [found, ← params, lent, lends, Option.any_some, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [callHost_route m w wf live rel vals, lends, path]
+  rfl
 
 /-- **The refinement for every call of the table**, whether it lends its arguments or consumes them. -/
 theorem callHost_related (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} {w : Nat}
@@ -228,31 +253,30 @@ theorem callHost_related (m : Spec.Module) {q : Request .bits32} {args : Array C
     ∃ x t am', callHost m q.name args s w = .ok x t w none ∧ h.size ≤ h'.size ∧ am.Extends am' ∧
       MemRel true tables h' t am' ∧ SpecValueRel am' x v ∧ s.heapCursor ≤ t.heapCursor ∧
       t.heapCursor + heapBytes h ≤ s.heapCursor + heapBytes h' + requestBytes h q := by
-  cases lends : allLent q.params q.args with
-  | true =>
-    simp only [callPrimitives, lends, ↓reduceIte] at ok
-    rw [callHost_lent m w wf live rel.heap vals lends]
+  rw [callHost_route m w wf live rel.heap vals]
+  simp only [callPrimitives] at ok
+  cases route : callRoute q.name (allLent q.params q.args) with
+  | table =>
+    rw [route] at ok
     exact tableHostIn_related m wf live rel vals ok
-  | false =>
-    simp only [callPrimitives, lends, Bool.false_eq_true, ↓reduceIte] at ok
-    by_cases write : consumingArrayWrite q.name = true
-    · simp only [write, ite_true] at ok
-      have name := consumingArrayWrite_iff.mp write
-      have same := arrayWriteHostIn_push_descriptors #[] tables.descriptors m args s w
-      rw [← name] at same
-      rw [callHost_push m w wf live rel.heap vals lends name, same]
-      rcases arrayWriteHostIn_related m w wf live rel vals (.inr (.inl ⟨_, _, _, _, ok⟩)) with
-        ⟨_, refused, _⟩ | ⟨_, _, e, ran, exhausted, short⟩ |
-        ⟨_, _, x, t, am', ran, out, sz, ext, mem, val, grow, cost⟩
-      · rw [refused] at ok
-        cases ok
-      · cases ran.symm.trans ok
-        exact .inl ⟨e, exhausted, short⟩
-      · cases ran.symm.trans ok
-        exact .inr ⟨x, t, am', out, sz, ext, mem, val, grow, cost⟩
-    simp only [write] at ok
+  | array supported =>
+    rw [route] at ok
+    change arrayWriteMeaning q h w = .ok v h' w none at ok
+    simp only [CallRoute.host, arrayWriteHostIn_descriptors #[] tables.descriptors m supported]
+    rcases arrayWriteHostIn_related m w wf live rel vals (.inr (.inl ⟨_, _, _, _, ok⟩)) with
+      ⟨_, refused, _⟩ | ⟨_, _, e, ran, exhausted, short⟩ |
+      ⟨_, _, x, t, am', ran, out, sz, ext, mem, val, grow, cost⟩
+    · rw [refused] at ok
+      cases ok
+    · cases ran.symm.trans ok
+      exact .inl ⟨e, exhausted, short⟩
+    · cases ran.symm.trans ok
+      exact .inr ⟨x, t, am', out, sz, ext, mem, val, grow, cost⟩
+  | scalar =>
+    rw [route] at ok
+    change ownedMeaning (scalarTable q.name) q h w = .ok v h' w none at ok
     obtain ⟨_, cs, c, read, row, fine, _, rfl, ran, _, _⟩ := ownedMeaning_ok ok
-    rw [callHost_owned m w wf live rel.heap vals lends read row]
+    simp only [CallRoute.host, ownedHost_answer m w wf live rel.heap vals read row]
     have dropped := releaseAll_dropped ((taken_leaves read).built c) ran
     have bytes : heapBytes h' = heapBytes (build h c).1 := heapBytes_objects dropped.size fun i x at_ =>
       let ⟨d, there, object, _⟩ := dropped.cell i x at_
@@ -306,7 +330,8 @@ theorem callPrimitives_answers {q : Request .bits32} (w : Nat) (rel : HeapRel ta
   cases lends : allLent q.params q.args with
   | true =>
     refine ⟨(build h c).2, (build h c).1, ?_⟩
-    simp only [callPrimitives, tablePrimitives, Contract.Primitives.select, scalar, lends, Bool.false_eq_true, ↓reduceIte]
+    simp only [callPrimitives, callRoute_scalar row, tablePrimitives, Contract.Primitives.select, scalar, lends,
+      Bool.false_eq_true, ↓reduceIte]
     change leafMeaning (scalarTable q.name) q h w = _
     simp only [leafMeaning, lends, owned, read, row, fine, fits, Option.bind_some, Bool.and_self, ↓reduceIte]
   | false =>
@@ -325,7 +350,7 @@ theorem callPrimitives_answers {q : Request .bits32} (w : Nat) (rel : HeapRel ta
         exact releaseAll_one rel there up (isLeaf_fields leaf) c
     obtain ⟨k, ran⟩ := ran
     refine ⟨(build h c).2, k, ?_⟩
-    simp only [callPrimitives, lends, scalarTable_not_arrayWrite row, Bool.false_eq_true, ↓reduceIte,
+    simp only [callPrimitives, lends, callRoute_scalar row, Bool.false_eq_true, ↓reduceIte,
       ownedMeaning, owned, read, row, fine, fits, Option.bind_some, Bool.and_self, ran]
 
 end Fir.Compiler.Primitives
