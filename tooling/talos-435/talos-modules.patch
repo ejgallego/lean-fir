@@ -1,0 +1,2290 @@
+diff --git a/interpreter/Interpreter/Wasm/Continuation.lean b/interpreter/Interpreter/Wasm/Continuation.lean
+index de8f1ae33..4e68ca775 100644
+--- a/interpreter/Interpreter/Wasm/Continuation.lean
++++ b/interpreter/Interpreter/Wasm/Continuation.lean
+@@ -1,5 +1,7 @@
+-import Interpreter.Wasm.Syntax
+-import Interpreter.Wasm.Locals
++module
++
++public import Interpreter.Wasm.Syntax
++public import Interpreter.Wasm.Locals
+ 
+ /-!
+ # Continuation and Result types
+@@ -11,6 +13,8 @@ the caller of `run` — it collapses the in-flight control-flow variants
+ (`Fallthrough`, `Break`, `Return`) into a single `Success`.
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ inductive Continuation (α : Type) where
+diff --git a/interpreter/Interpreter/Wasm/Decoder/ProofEval.lean b/interpreter/Interpreter/Wasm/Decoder/ProofEval.lean
+index eca0425e6..f7070ceba 100644
+--- a/interpreter/Interpreter/Wasm/Decoder/ProofEval.lean
++++ b/interpreter/Interpreter/Wasm/Decoder/ProofEval.lean
+@@ -1,6 +1,13 @@
+-import Interpreter.Wasm.Decoder.Wat
+-import Interpreter.Wasm.Validate
+-import Lean
++module
++
++public import Interpreter.Wasm.Decoder.Wat
++public import Interpreter.Wasm.Validate
++public import Lean
++public meta import Interpreter.Wasm.Decoder.Wat
++public meta import Lean
++import all Lean.Meta.Tactic.Cbv.ControlFlow
++-- The cached opcode equations below reduce the decoder, which splits strings.
++import all Init.Data.List.SplitOn.Basic
+ 
+ /-!
+ Kernel-checked evaluation support for WAT proofs.
+@@ -15,13 +22,15 @@ no native-evaluation proof axiom is introduced.
+ The runtime decoder does not import this module.
+ -/
+ 
++@[expose] public section
++
+ open Lean Meta Elab Command
+ namespace Wasm.Decoder.Wat.ProofEval
+ 
+ /-- Keep Boolean conditions out of the generic decidable-`ite` evaluator.
+ Its instance normalization can repeat the full decoder computation. Boolean
+ case analysis proves the replacement for every result type and instance. -/
+-private theorem boolIte_eq_cond {α : Sort u} (b : Bool) (inst : Decidable (b = true)) (t f : α) :
++theorem boolIte_eq_cond {α : Sort u} (b : Bool) (inst : Decidable (b = true)) (t f : α) :
+     @ite α (b = true) inst t f = (bif b then t else f) := by
+   cases b <;> simp
+ local macro "originalBoolIte" : term => pure <| mkIdent <| mkPrivateNameCore `Lean.Meta.Tactic.Cbv.ControlFlow `Lean.Meta.Sym.Simp.simpIteCbv
+@@ -56,14 +65,14 @@ call equals it by reflexivity. `addDecl` checks that equality in the kernel
+ before `cbv` may use it; a wrong evaluator result cannot produce a theorem.
+ Use the checked string encoding and round-trip theorem to obtain the character
+ list; reducing UTF-8 decoding directly would create enormous kernel terms. -/
+-private def sexprListExpr (xs : List Expr) : Expr :=
++private meta def sexprListExpr (xs : List Expr) : Expr :=
+   xs.foldr (fun x acc => mkApp3 (mkConst ``List.cons [.zero]) (mkConst ``Wasm.Decoder.Wat.Sexpr) x acc)
+     (mkApp (mkConst ``List.nil [.zero]) (mkConst ``Wasm.Decoder.Wat.Sexpr))
+-private partial def quoteSexpr : Wasm.Decoder.Wat.Sexpr → Expr
++private meta partial def quoteSexpr : Wasm.Decoder.Wat.Sexpr → Expr
+   | .atom a => mkApp (mkConst ``Wasm.Decoder.Wat.Sexpr.atom) (toExpr a)
+   | .list xs => mkApp (mkConst ``Wasm.Decoder.Wat.Sexpr.list)
+       (sexprListExpr (xs.map quoteSexpr))
+-private def quoteResult (r : Except String (List Wasm.Decoder.Wat.Sexpr)) : Expr :=
++private meta def quoteResult (r : Except String (List Wasm.Decoder.Wat.Sexpr)) : Expr :=
+   let ty := mkApp (mkConst ``List [.zero]) (mkConst ``Wasm.Decoder.Wat.Sexpr)
+   match r with
+   | .ok xs => mkApp3 (mkConst ``Except.ok [.zero,.zero]) (mkConst ``String) ty
+@@ -71,16 +80,14 @@ private def quoteResult (r : Except String (List Wasm.Decoder.Wat.Sexpr)) : Expr
+   | .error err => mkApp3 (mkConst ``Except.error [.zero,.zero]) (mkConst ``String) ty (toExpr err)
+ 
+ 
+-local macro "proofStrip" : term => pure <| mkIdent <| mkPrivateNameCore `Interpreter.Wasm.Decoder.Wat `Wasm.Decoder.Wat.stripCommentsAux
+-local macro "proofTokenize" : term => pure <| mkIdent <| mkPrivateNameCore `Interpreter.Wasm.Decoder.Wat `Wasm.Decoder.Wat.tokenizeAux
+-private def parseChars (cs : List Char) : Except String (List Wasm.Decoder.Wat.Sexpr) := do
+-  let (xs, rest) ← Wasm.Decoder.Wat.parseSexprs (proofTokenize (proofStrip cs []) [])
++def parseChars (cs : List Char) : Except String (List Wasm.Decoder.Wat.Sexpr) := do
++  let (xs, rest) ← Wasm.Decoder.Wat.parseSexprs (Wasm.Decoder.Wat.tokenizeAux (Wasm.Decoder.Wat.stripCommentsAux cs []) [])
+   match rest with
+   | [] => .ok xs
+   | _ => .error "unexpected ')'"
+-private theorem parseAll_eq_parseChars (s : String) :
++theorem parseAll_eq_parseChars (s : String) :
+     Wasm.Decoder.Wat.parseAll s = parseChars s.toList := by rfl
+-private def checkedProof (e result : Expr) : MetaM Expr := do
++private meta def checkedProof (e result : Expr) : MetaM Expr := do
+   let name ← mkAuxDeclName `kernel_lexical_reduction
+   let type ← mkEq e result
+   let value ← mkEqRefl e
+@@ -101,10 +108,10 @@ cbv_simproc cbv_eval lexChecked (Wasm.Decoder.Wat.parseAll _) := fun e => do
+   return .step (← Sym.share result) proof
+ 
+ 
+-private def decoderDecl (name : Name) : Name :=
+-  mkPrivateNameCore `Interpreter.Wasm.Decoder.Wat (`Wasm.Decoder.Wat ++ name)
++private meta def decoderDecl (name : Name) : Name :=
++  `Wasm.Decoder.Wat ++ name
+ 
+-private def cacheOpcode (opcode : String) : CommandElabM Unit := do
++private meta def cacheOpcode (opcode : String) : CommandElabM Unit := do
+   for (parser, category) in [(`parseInstr, `instruction), (`parseFolded, `folded)] do
+     let declName := Name.str (`Wasm.Decoder.Wat.ProofEval ++ category) opcode
+     liftTermElabM do
+@@ -197,7 +204,7 @@ run_cmd do
+ 
+ /-- Specializing the validator's signature match also avoids generating a
+ large unused generic splitter when evaluating a concrete instruction. -/
+-private def cacheSignature (ctor : Name) : CommandElabM Unit := do
++private meta def cacheSignature (ctor : Name) : CommandElabM Unit := do
+   let name := `Wasm.Decoder.Wat.ProofEval.signature ++ ctor
+   liftTermElabM do
+     let sig ← getConstInfoDefn ``Wasm.Instruction.straightSig
+diff --git a/interpreter/Interpreter/Wasm/Decoder/Wat.lean b/interpreter/Interpreter/Wasm/Decoder/Wat.lean
+index dc264e697..b9bda69d6 100644
+--- a/interpreter/Interpreter/Wasm/Decoder/Wat.lean
++++ b/interpreter/Interpreter/Wasm/Decoder/Wat.lean
+@@ -1,7 +1,11 @@
+-import Interpreter.Wasm.Syntax
+-import Interpreter.Wasm.IEEE754
+-import Init.Internal.Order.While
+-import Init.Data.List.SplitOn.Basic
++module
++
++public import Interpreter.Wasm.Syntax
++public import Interpreter.Wasm.IEEE754
++public import Init.Internal.Order.While
++public import Init.Data.List.SplitOn.Basic
++
++@[expose] public section
+ 
+ -- Evaluate `while` through Lean's checked unfolding equation.
+ attribute [cbv_eval] Lean.Loop.forIn_eq_of_monadTail
+@@ -66,36 +70,36 @@ def NameMap.toList (names : NameMap) : List (String × Nat) := names.entries
+ 
+ /-- Split on one character, retaining empty fields. The list formulation is
+ kernel-reducible and avoids the raw byte-position machinery of `String.splitOn`. -/
+-private def splitChar (separator : Char) (s : String) : List String :=
++def splitChar (separator : Char) (s : String) : List String :=
+   (s.toList.splitOn separator).map String.ofList
+ 
+ /-- Character-list prefix and suffix checks avoid the standard string
+ search iterator's fixed-point equations during kernel evaluation. -/
+-private def startsWith (s pref : String) : Bool :=
++def startsWith (s pref : String) : Bool :=
+   pref.toList.isPrefixOf s.toList
+ 
+-private def endsWith (s suffix : String) : Bool :=
++def endsWith (s suffix : String) : Bool :=
+   suffix.toList.reverse.isPrefixOf s.toList.reverse
+ 
+-private def isWatSpace (c : Char) : Bool :=
++def isWatSpace (c : Char) : Bool :=
+   c = ' ' || c = '\t' || c = '\n' || c = '\r'
+ 
+-private def isAtomChar (c : Char) : Bool :=
++def isAtomChar (c : Char) : Bool :=
+   ¬ (isWatSpace c || c = '(' || c = ')')
+ 
+-private def dropLine : List Char → List Char
++def dropLine : List Char → List Char
+   | [] => []
+   | '\n' :: r => '\n' :: r
+   | _ :: r => dropLine r
+ 
+-private def dropBlock : Nat → List Char → List Char
++def dropBlock : Nat → List Char → List Char
+   | _,         [] => []
+   | depth,     '(' :: ';' :: r => dropBlock (depth + 1) r
+   | 0,         ';' :: ')' :: r => r
+   | depth + 1, ';' :: ')' :: r => dropBlock depth r
+   | depth,     _ :: r => dropBlock depth r
+ 
+-private def copyString (cs : List Char) (acc : List Char) : List Char × List Char :=
++def copyString (cs : List Char) (acc : List Char) : List Char × List Char :=
+   match cs with
+   | [] => ([], acc)
+   | '"' :: rest => (rest, '"' :: acc)
+@@ -114,12 +118,12 @@ private theorem copyString_length_le (cs acc : List Char) :
+     (copyString cs acc).1.length ≤ cs.length := by
+   fun_induction copyString cs acc <;> simp_all <;> omega
+ 
+-private inductive CommentMode where
++inductive CommentMode where
+   | normal | line | block (depth : Nat) | quoted
+ 
+ /-- Consume characters structurally, retaining the exact old comment and
+ quoted-string behavior without a well-founded recursion wrapper. -/
+-private def stripCommentsLoop (cs : List Char) (mode : CommentMode)
++def stripCommentsLoop (cs : List Char) (mode : CommentMode)
+     (acc : List Char) : List Char :=
+   match cs, mode with
+   | [], _ => acc.reverse
+@@ -138,13 +142,13 @@ private def stripCommentsLoop (cs : List Char) (mode : CommentMode)
+   | c :: rest, .quoted => stripCommentsLoop rest .quoted (c :: acc)
+ termination_by structural cs
+ 
+-private def stripCommentsAux (cs : List Char) (acc : List Char) : List Char :=
++def stripCommentsAux (cs : List Char) (acc : List Char) : List Char :=
+   stripCommentsLoop cs .normal acc
+ 
+-private def stripComments (s : String) : String :=
++def stripComments (s : String) : String :=
+   String.ofList (stripCommentsAux s.toList [])
+ 
+-private def readTokenString : List Char → List Char → String × List Char
++def readTokenString : List Char → List Char → String × List Char
+   | [], acc => (String.ofList ('"' :: acc.reverse), [])
+   | '"' :: rest, acc =>
+     (String.ofList ('"' :: (acc.reverse ++ ['"'])), rest)
+@@ -162,7 +166,7 @@ private theorem span_snd_length_le {α : Type} (p : α → Bool) (xs : List α)
+     fun_induction List.span.loop p xs acc <;> simp_all <;> omega
+   exact aux xs []
+ 
+-private theorem span_lengths {α : Type} (p : α → Bool) (xs : List α) :
++theorem span_lengths {α : Type} (p : α → Bool) (xs : List α) :
+     (xs.span p).1.length + (xs.span p).2.length = xs.length := by
+   have aux (xs acc : List α) :
+       (List.span.loop p xs acc).1.length + (List.span.loop p xs acc).2.length =
+@@ -170,12 +174,12 @@ private theorem span_lengths {α : Type} (p : α → Bool) (xs : List α) :
+     fun_induction List.span.loop p xs acc <;> simp_all <;> omega
+   simpa [List.span] using aux xs []
+ 
+-private inductive TokenMode where
++inductive TokenMode where
+   | normal
+   | atom (reversed : List Char)
+   | quoted (reversed : List Char)
+ 
+-private def tokenizeLoop (cs : List Char) (mode : TokenMode)
++def tokenizeLoop (cs : List Char) (mode : TokenMode)
+     (acc : List String) : List String :=
+   match cs, mode with
+   | [], .normal => acc.reverse
+@@ -201,10 +205,10 @@ private def tokenizeLoop (cs : List Char) (mode : TokenMode)
+   | c :: rest, .quoted chars => tokenizeLoop rest (.quoted (c :: chars)) acc
+ termination_by structural cs
+ 
+-private def tokenizeAux (cs : List Char) (acc : List String) : List String :=
++def tokenizeAux (cs : List Char) (acc : List String) : List String :=
+   tokenizeLoop cs .normal acc
+ 
+-private def tokenize (s : String) : List String :=
++def tokenize (s : String) : List String :=
+   tokenizeAux (stripCommentsAux s.toList []) []
+ 
+ /-- Parse siblings until the first unmatched closing parenthesis. Each frame
+@@ -235,7 +239,7 @@ def parseAll (s : String) : Except Err (List Sexpr) := do
+ 
+ /-- Decimal parsing over characters. A separator must have a digit on each
+ side, matching String.toNat? without its iterator fixed-point machinery. -/
+-private def fromDecimalChars? : List Char → Nat → Bool → Option Nat
++def fromDecimalChars? : List Char → Nat → Bool → Option Nat
+   | [], acc, lastWasDigit => if lastWasDigit then some acc else none
+   | c :: cs, acc, lastWasDigit =>
+     if c == '_' then
+@@ -243,10 +247,10 @@ private def fromDecimalChars? : List Char → Nat → Bool → Option Nat
+     else if c.isDigit then fromDecimalChars? cs (acc * 10 + (c.toNat - '0'.toNat)) true
+     else none
+ 
+-private def fromDecimalString? (s : String) : Option Nat :=
++def fromDecimalString? (s : String) : Option Nat :=
+   fromDecimalChars? s.toList 0 false
+ 
+-private def fromHexString? (s : String) : Option Nat := Id.run do
++def fromHexString? (s : String) : Option Nat := Id.run do
+   if s.isEmpty then return none
+   let mut acc := 0
+   for c in s.toList do
+@@ -259,10 +263,10 @@ private def fromHexString? (s : String) : Option Nat := Id.run do
+     | some d => acc := acc * 16 + d
+   return some acc
+ 
+-private def stripUnderscores (s : String) : String :=
++def stripUnderscores (s : String) : String :=
+   String.ofList (s.toList.filter (· ≠ '_'))
+ 
+-private def parseUnsignedNat (s : String) : Except Err Nat :=
++def parseUnsignedNat (s : String) : Except Err Nat :=
+   if s.isEmpty then .error "empty integer literal"
+   else if startsWith s "0x" || startsWith s "0X" then
+     match fromHexString? (s.drop 2).toString with
+@@ -278,11 +282,11 @@ def parseU32 (s : String) : Except Err UInt32 := do
+   if n ≥ 2 ^ 32 then .error s!"integer out of range: {s}"
+   else .ok (UInt32.ofNat n)
+ 
+-private def parseNat (s : String) : Except Err Nat := do
++def parseNat (s : String) : Except Err Nat := do
+   let v ← parseU32 s
+   .ok v.toNat
+ 
+-private def parseIntLiteral (s : String) (bits : Nat) : Except Err Nat := do
++def parseIntLiteral (s : String) (bits : Nat) : Except Err Nat := do
+   let (neg, body0) :=
+     if startsWith s "-" then (true, (s.drop 1).toString)
+     else if startsWith s "+" then (false, (s.drop 1).toString)
+@@ -314,11 +318,11 @@ Both syntaxes retain an exact integer significand and exponent. Conversion
+ rounds directly to the destination IEEE format using pure integer arithmetic,
+ so literal decoding is kernel-reducible and f32 avoids double rounding. -/
+ 
+-private inductive FloatMagnitude where
++inductive FloatMagnitude where
+   | binary (significand : Nat) (exponent : Int)
+   | decimal (significand : Nat) (exponent : Int)
+ 
+-private def FloatMagnitude.encode (mag : FloatMagnitude)
++def FloatMagnitude.encode (mag : FloatMagnitude)
+     (format : IEEE754.Format) (negative : Bool) : Nat :=
+   match mag with
+   | .binary m e => IEEE754.encodeRatio format negative m 1 e
+@@ -333,7 +337,7 @@ private def FloatMagnitude.encode (mag : FloatMagnitude)
+     else IEEE754.encodeRatio format negative m (5 ^ (-e).toNat) e
+ 
+ /-- Exponent after an explicit separator; an empty exponent is malformed. -/
+-private def parseDecExp (cs : List Char) : Except Err Int :=
++def parseDecExp (cs : List Char) : Except Err Int :=
+   let (negative, digits) := match cs with
+     | '-' :: rest => (true, rest)
+     | '+' :: rest => (false, rest)
+@@ -342,7 +346,7 @@ private def parseDecExp (cs : List Char) : Except Err Int :=
+   | some n => .ok (if negative then -(n : Int) else n)
+   | none => .error s!"bad float exponent: {String.ofList cs}"
+ 
+-private def fromHexChars? : List Char → Nat → Option Nat
++def fromHexChars? : List Char → Nat → Option Nat
+   | [], acc => some acc
+   | c :: cs, acc =>
+     let digit := if c.isDigit then some (c.toNat - '0'.toNat)
+@@ -354,7 +358,7 @@ private def fromHexChars? : List Char → Nat → Option Nat
+     | none => none
+ 
+ /-- Parse a hex magnitude exactly, allowing at most one dot and exponent. -/
+-private def parseHexFloatMag (body : List Char) : Except Err FloatMagnitude := do
++def parseHexFloatMag (body : List Char) : Except Err FloatMagnitude := do
+   let (mant, expS?) ← match (body.map fun c => if c == 'P' then 'p' else c).splitOn 'p' with
+     | [m] => .ok (m, none)
+     | [m, e] => .ok (m, some e)
+@@ -374,7 +378,7 @@ private def parseHexFloatMag (body : List Char) : Except Err FloatMagnitude := d
+     .ok (.binary m (e - 4 * (fracH.length : Int)))
+ 
+ /-- Parse a decimal magnitude exactly, using the same strict field checks. -/
+-private def parseDecFloatMag (body : List Char) : Except Err FloatMagnitude := do
++def parseDecFloatMag (body : List Char) : Except Err FloatMagnitude := do
+   let (mant, expS?) ← match (body.map fun c => if c == 'E' then 'e' else c).splitOn 'e' with
+     | [m] => .ok (m, none)
+     | [m, e] => .ok (m, some e)
+@@ -391,12 +395,12 @@ private def parseDecFloatMag (body : List Char) : Except Err FloatMagnitude := d
+   .ok (.decimal m (de - (fracP.length : Int)))
+ 
+ /-- Sign and width-independent body of a float literal. -/
+-private inductive FloatLitBody where
++inductive FloatLitBody where
+   | finite (mag : FloatMagnitude)
+   | inf
+   | nan (payload : Option Nat)
+ 
+-private def classifyFloatLit (s : String) : Except Err (Bool × FloatLitBody) := do
++def classifyFloatLit (s : String) : Except Err (Bool × FloatLitBody) := do
+   let (negative, body) := match s.toList with
+     | '-' :: rest => (true, rest)
+     | '+' :: rest => (false, rest)
+@@ -444,7 +448,7 @@ their own constructor; the GC abstract reference types (`anyref`,
+ nullable `ValueType.ref` form over the matching `GcHeapType`.
+ `nullfuncref` / `nullexternref` collapse onto `funcref` / `externref`,
+ which already carry their own null. -/
+-private def atomToValueType? : String → Option Wasm.ValueType
++def atomToValueType? : String → Option Wasm.ValueType
+   | "i32"       => some .i32
+   | "i64"       => some .i64
+   | "f32"       => some .f32
+@@ -463,10 +467,10 @@ private def atomToValueType? : String → Option Wasm.ValueType
+   | "nullexternref" => some .externref
+   | _     => none
+ 
+-private def isNullFuncrefHeapType (ht : String) : Bool :=
++def isNullFuncrefHeapType (ht : String) : Bool :=
+   ht == "func" || ht == "nofunc"
+ 
+-private def isNullExternrefHeapType (ht : String) : Bool :=
++def isNullExternrefHeapType (ht : String) : Bool :=
+   ht == "extern" || ht == "noextern"
+ 
+ /-- Decode a heap-type atom: the `func` of `(ref func)`, the `extern` of
+@@ -474,7 +478,7 @@ private def isNullExternrefHeapType (ht : String) : Bool :=
+ map to their own `GcHeapType` constructor; symbolic (`$t`) and numeric
+ atoms refer to the module's type table and become `.named` / `.concrete`,
+ resolved to an index during validation. -/
+-private def atomToHeapType (ht : String) : Wasm.GcHeapType :=
++def atomToHeapType (ht : String) : Wasm.GcHeapType :=
+   if ht == "any" then .any
+   else if ht == "eq" then .eq
+   else if ht == "i31" then .i31
+@@ -492,7 +496,7 @@ private def atomToHeapType (ht : String) : Wasm.GcHeapType :=
+     | some index => .concrete index
+     | none => .named ht
+ 
+-private def listToValueType (xs : List Sexpr) : Wasm.ValueType :=
++def listToValueType (xs : List Sexpr) : Wasm.ValueType :=
+   match xs with
+   | [.atom "ref", .atom ht] =>
+       .ref false (atomToHeapType ht)
+@@ -503,7 +507,7 @@ private def listToValueType (xs : List Sexpr) : Wasm.ValueType :=
+ /-- The heap type of an explicit `(ref …)`, or `none` when the atom is not
+ one. Unlike `atomToHeapType`, a bare atom that is neither an abstract heap
+ type, a `$t` name nor a decimal index is rejected, not read as a type name. -/
+-private def atomToHeapType? (ht : String) : Option Wasm.GcHeapType :=
++def atomToHeapType? (ht : String) : Option Wasm.GcHeapType :=
+   match atomToHeapType ht with
+   | .named name => if startsWith ht "$" then some (.named name) else none
+   | heap => some heap
+@@ -511,7 +515,7 @@ private def atomToHeapType? (ht : String) : Option Wasm.GcHeapType :=
+ /-- Decode one value-type token strictly: an atom accepted by
+ `atomToValueType?`, `(ref ht)` or `(ref null ht)`. Anything else is `none`
+ rather than a default type, so a caller can report it as malformed. -/
+-private def sexprToValueType? : Sexpr → Option Wasm.ValueType
++def sexprToValueType? : Sexpr → Option Wasm.ValueType
+   | .atom a => atomToValueType? a
+   | .list [.atom "ref", .atom ht] => (.ref false ·) <$> atomToHeapType? ht
+   | .list [.atom "ref", .atom "null", .atom ht] => (.ref true ·) <$> atomToHeapType? ht
+@@ -529,7 +533,7 @@ abbrev BlockTypeResolver :=
+ /-- Skip block/loop/if type annotations and collect explicit param/result
+ types. `(type N)` references are resolved through the module type table so
+ the structured instruction retains both exact types and cached arities. -/
+-private def skipBlockType (resolveType : BlockTypeResolver) :
++def skipBlockType (resolveType : BlockTypeResolver) :
+     List Wasm.ValueType → List Wasm.ValueType → List Sexpr →
+     List Wasm.ValueType × List Wasm.ValueType × List Sexpr
+   | ps, rs, .list (.atom "result" :: ts) :: r =>
+@@ -574,7 +578,7 @@ present (the untyped `select`). A token inside `(result …)` that is not a
+ value type is malformed and fails decoding: dropping it, or defaulting it to
+ `i32`, would hand validation an annotation other than the one written. The
+ number of types is left to validation (`invalid result arity`). -/
+-private def collectSelectResults :
++def collectSelectResults :
+     List Sexpr → Except Err (Option (List Wasm.ValueType) × List Sexpr)
+   | .list (.atom "result" :: ts) :: r => do
+     let here ← ts.mapM fun t => match sexprToValueType? t with
+@@ -590,7 +594,7 @@ Returns the label (if any), parameter types, result types, and the
+ remaining tokens. `resolveType` looks up `(type N)` references against
+ the module's type table; pass `fun _ => none` (or `Ctx.empty`'s default)
+ when no type table is available. -/
+-private def parseBlockHeader (resolveType : BlockTypeResolver) (xs : List Sexpr)
++def parseBlockHeader (resolveType : BlockTypeResolver) (xs : List Sexpr)
+     : Option String × List Wasm.ValueType × List Wasm.ValueType × List Sexpr :=
+   match xs with
+   | .atom a :: r =>
+@@ -608,7 +612,7 @@ private def parseBlockHeader (resolveType : BlockTypeResolver) (xs : List Sexpr)
+ the signature, if it has one we can model. Pulled up before `Ctx` so the
+ ctx can carry the collected type table for `call_indirect (type N)`
+ resolution. -/
+-private structure TypeEntry where
++structure TypeEntry where
+   symId : Option String
+   sig   : Option (List Wasm.ValueType × List Wasm.ValueType)
+   /-- GC composite type (struct/array/func) for this entry, if recognised
+@@ -665,7 +669,7 @@ def Ctx.empty : Ctx := { funcIds := {}, localIds := {} }
+ def Ctx.pushLabel (ctx : Ctx) (name : Option String) : Ctx :=
+   { ctx with labelNames := name :: ctx.labelNames }
+ 
+-private def resolveNamed (table : NameMap) (kind : String)
++def resolveNamed (table : NameMap) (kind : String)
+     (s : String) : Except Err Nat :=
+   if startsWith s "$" then
+     match table.find? (s.drop 1).toString with
+@@ -676,7 +680,7 @@ private def resolveNamed (table : NameMap) (kind : String)
+ /-- Decode a `ref.null ht` heap-type immediate into the matching null-ref
+ push. Heap types from proposals we don't model decode to `unreachable`
+ (consistent with their other instructions). -/
+-private def refNullInstr (types : Array TypeEntry) (ht : String) : Wasm.Instruction :=
++def refNullInstr (types : Array TypeEntry) (ht : String) : Wasm.Instruction :=
+   let staticType := Wasm.ValueType.ref true (atomToHeapType ht)
+   if isNullFuncrefHeapType ht then .refNull staticType
+   else if isNullExternrefHeapType ht then .refNullExtern staticType
+@@ -699,11 +703,11 @@ private def refNullInstr (types : Array TypeEntry) (ht : String) : Wasm.Instruct
+     | _ => .refNull staticType
+   else .unreachable
+ 
+-private def dropTrailingLabel : List Sexpr → List Sexpr
++def dropTrailingLabel : List Sexpr → List Sexpr
+   | .atom a :: r => if startsWith a "$" then r else .atom a :: r
+   | xs => xs
+ 
+-private def resolveLabel (ctx : Ctx) (s : String) : Except Err Nat :=
++def resolveLabel (ctx : Ctx) (s : String) : Except Err Nat :=
+   if startsWith s "$" then
+     let name := (s.drop 1).toString
+     match ctx.labelNames.findIdx? (fun n => n = some name) with
+@@ -712,7 +716,7 @@ private def resolveLabel (ctx : Ctx) (s : String) : Except Err Nat :=
+   else parseNat s
+ 
+ /-- Parse a single bare-op atom (no immediate, no folded operands). -/
+-private def parsePlainOp (rejectUnsupported : Bool) : String → Except Err Wasm.Instruction
++def parsePlainOp (rejectUnsupported : Bool) : String → Except Err Wasm.Instruction
+   | "i32.add"   => .ok .add
+   | "i32.sub"   => .ok .sub
+   | "i32.mul"   => .ok .mul
+@@ -897,7 +901,7 @@ private def parsePlainOp (rejectUnsupported : Bool) : String → Except Err Wasm
+ /-- Memory ops that take an offset immediate, mapped to their natural
+ alignment (byte width). `offset=`/`align=` attributes are parsed off the
+ token stream; `memOpToInstruction` then emits the real load/store. -/
+-private def isMemOp (op : String) : Option Nat :=
++def isMemOp (op : String) : Option Nat :=
+   match op with
+   | "i32.load"     => some 4
+   | "i32.load8_u"  | "i32.load8_s"  => some 1
+@@ -931,7 +935,7 @@ private def isMemOp (op : String) : Option Nat :=
+   | "v128.load64_lane" | "v128.store64_lane" => some 8
+   | _              => none
+ 
+-private def parseEqImmediate (pref : String) (s : String) : Option Nat :=
++def parseEqImmediate (pref : String) (s : String) : Option Nat :=
+   if startsWith s pref then
+     let body := stripUnderscores (s.drop pref.length).toString
+     match parseUnsignedNat body with
+@@ -939,12 +943,12 @@ private def parseEqImmediate (pref : String) (s : String) : Option Nat :=
+     | .error _ => none
+   else none
+ 
+-private def isPowerOfTwo (n : Nat) : Bool :=
++def isPowerOfTwo (n : Nat) : Bool :=
+   n ≠ 0 && n &&& (n - 1) = 0
+ 
+ /-- Pull optional `offset=N` and `align=N` atoms off the front of `toks`.
+ Returns the parsed byte offset (default 0) and the remaining tokens. -/
+-private def consumeMemAttrs (natAlign : Nat) (toks : List Sexpr)
++def consumeMemAttrs (natAlign : Nat) (toks : List Sexpr)
+     : Except Err (UInt32 × List Sexpr) :=
+   let rec loop (offset : UInt32) (toks : List Sexpr) : Except Err (UInt32 × List Sexpr) :=
+     match toks with
+@@ -969,7 +973,7 @@ Shape-prefixed mnemonics (`i8x16.add`, `f64x2.pmin`, …) decode through
+ `simdOp?`; the per-shape availability of an op (e.g. `mul` only on
+ i16x8/i32x4/i64x2) is validation's concern, not the decoder's. -/
+ 
+-private def simdShapeOfPrefix? : String → Option Wasm.Simd.Shape
++def simdShapeOfPrefix? : String → Option Wasm.Simd.Shape
+   | "i8x16" => some .i8x16
+   | "i16x8" => some .i16x8
+   | "i32x4" => some .i32x4
+@@ -978,11 +982,11 @@ private def simdShapeOfPrefix? : String → Option Wasm.Simd.Shape
+   | "f64x2" => some .f64x2
+   | _ => none
+ 
+-private def simdShapeIsFloat : Wasm.Simd.Shape → Bool
++def simdShapeIsFloat : Wasm.Simd.Shape → Bool
+   | .f32x4 | .f64x2 => true
+   | _ => false
+ 
+-private def simdICmp? : String → Option Wasm.Simd.ICmp
++def simdICmp? : String → Option Wasm.Simd.ICmp
+   | "eq" => some .eq | "ne" => some .ne
+   | "lt_s" => some .ltS | "lt_u" => some .ltU
+   | "gt_s" => some .gtS | "gt_u" => some .gtU
+@@ -990,14 +994,14 @@ private def simdICmp? : String → Option Wasm.Simd.ICmp
+   | "ge_s" => some .geS | "ge_u" => some .geU
+   | _ => none
+ 
+-private def simdFCmp? : String → Option Wasm.Simd.FCmp
++def simdFCmp? : String → Option Wasm.Simd.FCmp
+   | "eq" => some .eq | "ne" => some .ne
+   | "lt" => some .lt | "gt" => some .gt
+   | "le" => some .le | "ge" => some .ge
+   | _ => none
+ 
+ /-- Decode a no-immediate SIMD mnemonic. -/
+-private def simdOp? (op : String) : Option Wasm.Instruction :=
++def simdOp? (op : String) : Option Wasm.Instruction :=
+   match op with
+   | "v128.not"       => some (.vUnOp .not)
+   | "v128.and"       => some (.vBinOp .and)
+@@ -1093,7 +1097,7 @@ private def simdOp? (op : String) : Option Wasm.Instruction :=
+ 
+ /-- Parse the immediates of a `v128.const`: a shape atom followed by the
+ shape's lane count of literals. -/
+-private def parseV128Const (toks : List Sexpr)
++def parseV128Const (toks : List Sexpr)
+     : Except Err (BitVec 128 × List Sexpr) := do
+   match toks with
+   | .atom shapeName :: r =>
+@@ -1121,7 +1125,7 @@ private def parseV128Const (toks : List Sexpr)
+ 
+ /-- Decode the lane-immediate SIMD ops (`extract_lane`, `replace_lane`):
+ returns the constructor to apply to the parsed lane index. -/
+-private def simdLaneOp? (op : String) : Option (Nat → Wasm.Instruction) :=
++def simdLaneOp? (op : String) : Option (Nat → Wasm.Instruction) :=
+   match splitChar '.' op with
+   | [pre, name] =>
+     match simdShapeOfPrefix? pre with
+@@ -1136,7 +1140,7 @@ private def simdLaneOp? (op : String) : Option (Nat → Wasm.Instruction) :=
+   | _ => none
+ 
+ /-- Map a memory op name and byte offset to the appropriate instruction. -/
+-private def memOpToInstruction (op : String) (offset : UInt32) : Wasm.Instruction :=
++def memOpToInstruction (op : String) (offset : UInt32) : Wasm.Instruction :=
+   match op with
+   | "i32.load"     => .load32  offset
+   | "i32.load8_u"  => .load8U  offset
+@@ -1179,7 +1183,7 @@ private def memOpToInstruction (op : String) (offset : UInt32) : Wasm.Instructio
+ 
+ /-- Map a lane-indexed v128 memory op (`v128.load8_lane` …) to its
+ instruction. Returns `none` for non-lane ops. -/
+-private def memLaneOpToInstruction (op : String) (offset : UInt32) (lane : Nat)
++def memLaneOpToInstruction (op : String) (offset : UInt32) (lane : Nat)
+     : Option Wasm.Instruction :=
+   match op with
+   | "v128.load8_lane"   => some (.v128LoadLane  8  lane offset)
+@@ -1192,7 +1196,7 @@ private def memLaneOpToInstruction (op : String) (offset : UInt32) (lane : Nat)
+   | "v128.store64_lane" => some (.v128StoreLane 64 lane offset)
+   | _ => none
+ 
+-private def looksLikeLabel (s : String) : Bool :=
++def looksLikeLabel (s : String) : Bool :=
+   if startsWith s "$" then true
+   else if s.isEmpty then false
+   else if startsWith s "0x" || startsWith s "0X" then
+@@ -1206,7 +1210,7 @@ private def looksLikeLabel (s : String) : Bool :=
+ or a numeric literal when present and defaults to table `0` when omitted;
+ we only consume a leading atom that `looksLikeLabel` (so an immediately
+ following bare instruction op is left for the next parse step). -/
+-private def parseOptTableIdx (ctx : Ctx) (mk : Nat → Wasm.Instruction)
++def parseOptTableIdx (ctx : Ctx) (mk : Nat → Wasm.Instruction)
+     : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
+   | .atom a :: rest' =>
+     if looksLikeLabel a then do
+@@ -1216,7 +1220,7 @@ private def parseOptTableIdx (ctx : Ctx) (mk : Nat → Wasm.Instruction)
+ 
+ /-- `table.copy` carries 0 or 2 table-index immediates: none for the
+ default `(0, 0)` pair, or `dst src` when either table is non-default. -/
+-private def parseTableCopy (ctx : Ctx)
++def parseTableCopy (ctx : Ctx)
+     : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
+   | .atom a :: .atom b :: rest' =>
+     if looksLikeLabel a && looksLikeLabel b then do
+@@ -1228,7 +1232,7 @@ private def parseTableCopy (ctx : Ctx)
+ 
+ /-- `table.init` carries 1 or 2 immediates: `elemIdx` alone for the
+ default table, or `tableIdx elemIdx` when the table is non-default. -/
+-private def parseTableInit (ctx : Ctx)
++def parseTableInit (ctx : Ctx)
+     : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
+   | .atom a :: .atom b :: rest' =>
+     if looksLikeLabel a && looksLikeLabel b then do
+@@ -1246,7 +1250,7 @@ private def parseTableInit (ctx : Ctx)
+ 
+ /-- Resolve a type-index immediate (`$t` or numeric) against the
+ module's type table. Used by `call_ref` / `return_call_ref`. -/
+-private def resolveTypeIdx (ctx : Ctx) (n : String) : Except Err Nat :=
++def resolveTypeIdx (ctx : Ctx) (n : String) : Except Err Nat :=
+   if startsWith n "$" then
+     let name := (n.drop 1).toString
+     match ctx.types.findIdx? (fun te => te.symId = some name) with
+@@ -1257,7 +1261,7 @@ private def resolveTypeIdx (ctx : Ctx) (n : String) : Except Err Nat :=
+ /-- Resolve a heap-type token (`any`/`eq`/`i31`/`struct`/`array`/`none`,
+ the `func`/`extern` families, or a concrete `$t`/index) to a
+ `GcHeapType`. -/
+-private def heapTypeOfAtom (ctx : Ctx) (a : String) : Except Err Wasm.GcHeapType :=
++def heapTypeOfAtom (ctx : Ctx) (a : String) : Except Err Wasm.GcHeapType :=
+   match a with
+   | "any"      => .ok .any
+   | "eq"       => .ok .eq
+@@ -1274,7 +1278,7 @@ private def heapTypeOfAtom (ctx : Ctx) (a : String) : Except Err Wasm.GcHeapType
+ /-- Parse a `ref.test`/`ref.cast` target reference-type immediate into its
+ nullability and heap type. Accepts the `…ref` abbreviations (all nullable),
+ the explicit `(ref ht)` (non-nullable), and `(ref null ht)` (nullable). -/
+-private def parseRefTypeImmediate (ctx : Ctx) : Sexpr → Except Err (Bool × Wasm.GcHeapType)
++def parseRefTypeImmediate (ctx : Ctx) : Sexpr → Except Err (Bool × Wasm.GcHeapType)
+   | .atom "anyref"        => .ok (true, .any)
+   | .atom "eqref"         => .ok (true, .eq)
+   | .atom "i31ref"        => .ok (true, .i31)
+@@ -1290,13 +1294,13 @@ private def parseRefTypeImmediate (ctx : Ctx) : Sexpr → Except Err (Bool × Wa
+   | _ => .error "unsupported ref-type immediate"
+ 
+ /-- Wrap a memory instruction for a non-default memory (multi-memory). -/
+-private def wrapMem (k : Nat) (i : Wasm.Instruction) : Wasm.Instruction :=
++def wrapMem (k : Nat) (i : Wasm.Instruction) : Wasm.Instruction :=
+   if k = 0 then i else .memOp k i
+ 
+ /-- Parse the optional memory-index immediate of `memory.size` /
+ `memory.grow` / `memory.fill` (default 0), wrapping for non-default
+ memories. -/
+-private def parseOptMemIdx (ctx : Ctx) (i : Wasm.Instruction)
++def parseOptMemIdx (ctx : Ctx) (i : Wasm.Instruction)
+     : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
+   | .atom a :: rest' =>
+     if looksLikeLabel a then do
+@@ -1306,7 +1310,7 @@ private def parseOptMemIdx (ctx : Ctx) (i : Wasm.Instruction)
+ 
+ /-- `memory.copy` carries 0 or 2 memory-index immediates. Distinct (or
+ non-default) memories decode to the cross-memory instruction. -/
+-private def parseMemCopy (ctx : Ctx)
++def parseMemCopy (ctx : Ctx)
+     : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
+   | .atom a :: .atom b :: rest' =>
+     if looksLikeLabel a && looksLikeLabel b then do
+@@ -1319,7 +1323,7 @@ private def parseMemCopy (ctx : Ctx)
+ 
+ /-- `memory.init` carries 1 or 2 immediates: `dataIdx` alone for the
+ default memory, or `memIdx dataIdx`. -/
+-private def parseMemInit (ctx : Ctx)
++def parseMemInit (ctx : Ctx)
+     : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
+   | .atom a :: .atom b :: rest' =>
+     if looksLikeLabel a && looksLikeLabel b then do
+@@ -1363,7 +1367,7 @@ local instance : MonoBind (Except Err) where
+ 
+ mutual
+ 
+-private def parseInstr (ctx : Ctx) (toks : List Sexpr)
++def parseInstr (ctx : Ctx) (toks : List Sexpr)
+     : Except Err (List Wasm.Instruction × List Sexpr) :=
+   match toks with
+   | [] => .error "unexpected end of instruction stream"
+@@ -1582,7 +1586,7 @@ private def parseInstr (ctx : Ctx) (toks : List Sexpr)
+         | .ok i => .ok ([i], rest)
+ partial_fixpoint
+ 
+-private def parseFolded (ctx : Ctx) (xs : List Sexpr)
++def parseFolded (ctx : Ctx) (xs : List Sexpr)
+     : Except Err (List Wasm.Instruction) :=
+   match xs with
+   | [] => .error "empty folded form"
+@@ -1685,7 +1689,7 @@ element of `ops` must be a `(...)` form; each is parsed as a nested folded
+ form and the results are concatenated in source order, yielding the operand
+ prefix that precedes the folded head instruction. `what` names the form
+ being parsed in the error message for a stray atom operand. -/
+-private def foldedOperands (ctx : Ctx) (what : String)
++def foldedOperands (ctx : Ctx) (what : String)
+     (ops : List Sexpr) : Except Err (List Wasm.Instruction) := do
+   let mut acc : List Wasm.Instruction := []
+   for s in ops do
+@@ -1697,7 +1701,7 @@ private def foldedOperands (ctx : Ctx) (what : String)
+   .ok acc
+ partial_fixpoint
+ 
+-private def foldedStructured (ctx : Ctx)
++def foldedStructured (ctx : Ctx)
+     (mk : List Wasm.ValueType → List Wasm.ValueType →
+       List Wasm.Instruction → Wasm.Instruction)
+     (xs : List Sexpr) : Except Err (List Wasm.Instruction) := do
+@@ -1706,7 +1710,7 @@ private def foldedStructured (ctx : Ctx)
+   .ok [mk ps rs body]
+ partial_fixpoint
+ 
+-private def foldedIfCondition (ctx : Ctx) (xs : List Sexpr)
++def foldedIfCondition (ctx : Ctx) (xs : List Sexpr)
+     (acc : List Wasm.Instruction) : Except Err (List Wasm.Instruction × List Sexpr) := do
+   match xs with
+   | .list (.atom "then" :: _) :: _ => return (acc, xs)
+@@ -1717,7 +1721,7 @@ private def foldedIfCondition (ctx : Ctx) (xs : List Sexpr)
+   | .atom a :: _ => throw s!"folded if: unexpected atom '{a}' before (then …)"
+ partial_fixpoint
+ 
+-private def foldedIf (ctx : Ctx) (xs : List Sexpr)
++def foldedIf (ctx : Ctx) (xs : List Sexpr)
+     : Except Err (List Wasm.Instruction) := do
+   let (label, ps, rs, xs') := parseBlockHeader ctx.resolveBlockType xs
+   let bodyCtx := ctx.pushLabel label
+@@ -1736,7 +1740,7 @@ private def foldedIf (ctx : Ctx) (xs : List Sexpr)
+   | _ => .error "folded if: missing (then …)"
+ partial_fixpoint
+ 
+-private def foldedWithImmediate (ctx : Ctx)
++def foldedWithImmediate (ctx : Ctx)
+     (resolve : String → Except Err Nat)
+     (mkInstrs : Nat → List Wasm.Instruction)
+     : List Sexpr → Except Err (List Wasm.Instruction)
+@@ -1749,7 +1753,7 @@ partial_fixpoint
+ /-- Folded form of `table.get` / `table.size`. The table-index immediate is
+ optional (a leading `$name`/numeric atom, default 0); everything after it
+ is the folded index-operand sub-expression(s). -/
+-private def foldedOptTableIdx (ctx : Ctx) (mk : Nat → Wasm.Instruction)
++def foldedOptTableIdx (ctx : Ctx) (mk : Nat → Wasm.Instruction)
+     (xs : List Sexpr) : Except Err (List Wasm.Instruction) := do
+   match xs with
+   | .atom a :: rest =>
+@@ -1763,7 +1767,7 @@ private def foldedOptTableIdx (ctx : Ctx) (mk : Nat → Wasm.Instruction)
+     .ok (acc ++ [mk 0])
+ partial_fixpoint
+ 
+-private def parseBrTable (ctx : Ctx) (toks : List Sexpr)
++def parseBrTable (ctx : Ctx) (toks : List Sexpr)
+     : Except Err (List Wasm.Instruction × List Sexpr) := do
+   let mut labels : List Nat := []
+   let mut cur := toks
+@@ -1780,7 +1784,7 @@ private def parseBrTable (ctx : Ctx) (toks : List Sexpr)
+   | [] => .error "br_table requires at least one label"
+   | dflt :: revRest => .ok ([.brTable revRest.reverse dflt], cur)
+ 
+-private def foldedBrTable (ctx : Ctx) (xs : List Sexpr)
++def foldedBrTable (ctx : Ctx) (xs : List Sexpr)
+     : Except Err (List Wasm.Instruction) := do
+   let mut labels : List Nat := []
+   let mut cur := xs
+@@ -1804,14 +1808,14 @@ private def foldedBrTable (ctx : Ctx) (xs : List Sexpr)
+   .ok (acc ++ [.brTable targets dflt])
+ partial_fixpoint
+ 
+-private def foldedSelect (ctx : Ctx) (xs : List Sexpr)
++def foldedSelect (ctx : Ctx) (xs : List Sexpr)
+     : Except Err (List Wasm.Instruction) := do
+   let (resultTypes, xs') ← collectSelectResults xs
+   let acc ← foldedOperands ctx "folded select" xs'
+   .ok (acc ++ [.select resultTypes])
+ partial_fixpoint
+ 
+-private def parseLocalTee (ctx : Ctx) (toks : List Sexpr)
++def parseLocalTee (ctx : Ctx) (toks : List Sexpr)
+     : Except Err (List Wasm.Instruction × List Sexpr) := do
+   match toks with
+   | .atom n :: rest => do
+@@ -1819,13 +1823,13 @@ private def parseLocalTee (ctx : Ctx) (toks : List Sexpr)
+     .ok ([.localTee i], rest)
+   | _ => .error "local.tee expects an immediate"
+ 
+-private def parseImmediateConst {α} (mk : α → Wasm.Instruction)
++def parseImmediateConst {α} (mk : α → Wasm.Instruction)
+     (parseV : String → Except Err α) (op : String)
+     : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
+   | .atom n :: rest' => do .ok ([mk (← parseV n)], rest')
+   | _ => .error s!"{op} expects an immediate"
+ 
+-private def parseImmediateNat (resolve : String → Except Err Nat)
++def parseImmediateNat (resolve : String → Except Err Nat)
+     (mk : Nat → Wasm.Instruction) (op : String)
+     : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
+   | .atom n :: rest' => do .ok ([mk (← resolve n)], rest')
+@@ -1836,7 +1840,7 @@ are `call_indirect [$t | (table T)] (type N)`; raw `.wat` may instead
+ carry an inline `(param …)* (result …)*` signature, which we resolve to
+ the first matching entry of the module's type table (wasm-tools'
+ canonical encoding always materialises such an entry). -/
+-private def parseCallIndirect (ctx : Ctx)
++def parseCallIndirect (ctx : Ctx)
+     (mk : Nat → Nat → Wasm.Instruction) (toks : List Sexpr)
+     : Except Err (List Wasm.Instruction × List Sexpr) := do
+   let mut rest := toks
+@@ -1908,7 +1912,7 @@ depths relative to the scope *enclosing* the `try_table` (label 0 is the
+ construct surrounding it), matching the binary format: a caught
+ exception behaves like a branch executed at the position of the
+ `try_table` instruction itself. -/
+-private def parseCatchClauses (ctx bodyCtx : Ctx)
++def parseCatchClauses (ctx bodyCtx : Ctx)
+     : List Sexpr → Except Err (List Wasm.CatchClause × List Sexpr)
+   | .list (.atom "catch" :: .atom t :: .atom l :: _) :: r => do
+     let tag ← resolveNamed ctx.tagNames "tag" t
+@@ -1931,7 +1935,7 @@ private def parseCatchClauses (ctx bodyCtx : Ctx)
+   | r => .ok ([], r)
+ partial_fixpoint
+ 
+-private def parseTryTable (ctx : Ctx) (toks : List Sexpr)
++def parseTryTable (ctx : Ctx) (toks : List Sexpr)
+     : Except Err (List Wasm.Instruction × List Sexpr) := do
+   let (label, ps, rs, toks') := parseBlockHeader ctx.resolveBlockType toks
+   let bodyCtx := ctx.pushLabel label
+@@ -1944,7 +1948,7 @@ private def parseTryTable (ctx : Ctx) (toks : List Sexpr)
+   | [] => .error "unterminated try_table"
+ partial_fixpoint
+ 
+-private def foldedTryTable (ctx : Ctx) (xs : List Sexpr)
++def foldedTryTable (ctx : Ctx) (xs : List Sexpr)
+     : Except Err (List Wasm.Instruction) := do
+   let (label, ps, rs, xs') := parseBlockHeader ctx.resolveBlockType xs
+   let bodyCtx := ctx.pushLabel label
+@@ -1953,7 +1957,7 @@ private def foldedTryTable (ctx : Ctx) (xs : List Sexpr)
+   .ok [.tryTable ps.length rs.length clauses body ps rs]
+ partial_fixpoint
+ 
+-private def parseStructured (ctx : Ctx)
++def parseStructured (ctx : Ctx)
+     (mk : List Wasm.ValueType → List Wasm.ValueType →
+       List Wasm.Instruction → Wasm.Instruction)
+     (stops : List String) (toks : List Sexpr)
+@@ -1965,7 +1969,7 @@ private def parseStructured (ctx : Ctx)
+   | [] => .error "unterminated structured instruction"
+ partial_fixpoint
+ 
+-private def parseIf (ctx : Ctx) (toks : List Sexpr)
++def parseIf (ctx : Ctx) (toks : List Sexpr)
+     : Except Err (List Wasm.Instruction × List Sexpr) := do
+   let (label, ps, rs, toks') := parseBlockHeader ctx.resolveBlockType toks
+   let bodyCtx := ctx.pushLabel label
+@@ -1983,7 +1987,7 @@ private def parseIf (ctx : Ctx) (toks : List Sexpr)
+   | _ => .error "if without else/end"
+ partial_fixpoint
+ 
+-private def parseInstrsUntil (ctx : Ctx) (toks : List Sexpr)
++def parseInstrsUntil (ctx : Ctx) (toks : List Sexpr)
+     (stops : List String) (acc : List Wasm.Instruction := [])
+     : Except Err (List Wasm.Instruction × List Sexpr) := do
+   match toks with
+@@ -1998,7 +2002,7 @@ private def parseInstrsUntil (ctx : Ctx) (toks : List Sexpr)
+     parseInstrsUntil ctx rest stops (acc ++ is)
+ partial_fixpoint
+ 
+-private def parseInstrSeq (ctx : Ctx) (toks : List Sexpr)
++def parseInstrSeq (ctx : Ctx) (toks : List Sexpr)
+     (acc : List Wasm.Instruction := []) : Except Err (List Wasm.Instruction) := do
+   match toks with
+   | [] => return acc
+@@ -2012,14 +2016,14 @@ end
+ 
+ end
+ 
+-private structure FuncDecl where
++structure FuncDecl where
+   symId         : Option String
+   inlineExports : List String
+   func          : Wasm.Function
+ 
+ /-- Resolve a `(type N)` / `(type $sig)` reference to its type-table
+ index. -/
+-private def resolveTypeIdxRef (types : Array TypeEntry) (s : String)
++def resolveTypeIdxRef (types : Array TypeEntry) (s : String)
+     : Except Err Nat :=
+   if startsWith s "$" then
+     let name := (s.drop 1).toString
+@@ -2029,7 +2033,7 @@ private def resolveTypeIdxRef (types : Array TypeEntry) (s : String)
+   else
+     parseNat s
+ 
+-private def resolveTypeRef (types : Array TypeEntry) (s : String)
++def resolveTypeRef (types : Array TypeEntry) (s : String)
+     : Except Err (List Wasm.ValueType × List Wasm.ValueType) := do
+   let idx ← resolveTypeIdxRef types s
+   match types[idx]? with
+@@ -2040,7 +2044,7 @@ private def resolveTypeRef (types : Array TypeEntry) (s : String)
+ 
+ /-- Parse a storage type (`i8`/`i16` packed, a numeric/value type, or a
+ reference type) for a struct field or array element (GC proposal). -/
+-private def parseStorageType : Sexpr → Wasm.StorageType
++def parseStorageType : Sexpr → Wasm.StorageType
+   | .atom "i8"  => .packed 8
+   | .atom "i16" => .packed 16
+   | .atom a     => match atomToValueType? a with
+@@ -2050,27 +2054,27 @@ private def parseStorageType : Sexpr → Wasm.StorageType
+   | .list l                  => .val (listToValueType l)
+ 
+ /-- Parse a field type `st` or `(mut st)` into a `FieldType`. -/
+-private def parseFieldType : Sexpr → Wasm.FieldType
++def parseFieldType : Sexpr → Wasm.FieldType
+   | .list [.atom "mut", st] => { storage := parseStorageType st, isMut := true }
+   | st                      => { storage := parseStorageType st, isMut := false }
+ 
+ /-- Parse a `(field …)` form into its declared fields, each paired with its
+ optional name. A `(field $x st)` is one named field; `(field st …)` is one
+ anonymous field per storage type. -/
+-private def parseFieldDecl : Sexpr → List (Option String × Wasm.FieldType)
++def parseFieldDecl : Sexpr → List (Option String × Wasm.FieldType)
+   | .list (.atom "field" :: .atom name :: [ft]) =>
+     if startsWith name "$" then [(some (name.drop 1).toString, parseFieldType ft)]
+     else [(none, parseFieldType (.atom name)), (none, parseFieldType ft)]
+   | .list (.atom "field" :: fs) => fs.map (fun ft => (none, parseFieldType ft))
+   | _                           => []
+ 
+-private def parseFields (s : Sexpr) : List Wasm.FieldType :=
++def parseFields (s : Sexpr) : List Wasm.FieldType :=
+   (parseFieldDecl s).map (·.2)
+ 
+ /-- Recognise the GC composite type `(struct …)` / `(array …)` / `(func …)`
+ and, for `(sub $super …)`, peel the supertype reference. Returns the
+ composite together with the unresolved super name. -/
+-private def parseComposite : Sexpr → Option Wasm.CompositeType × Option String
++def parseComposite : Sexpr → Option Wasm.CompositeType × Option String
+   | .list (.atom "struct" :: fieldForms) =>
+     (some (.struct (fieldForms.flatMap parseFields)), none)
+   | .list [.atom "array", ft] =>
+@@ -2087,7 +2091,7 @@ private def parseComposite : Sexpr → Option Wasm.CompositeType × Option Strin
+ /-- The `(func …)` signature forms of a type body, peeling a `(sub …)`
+ wrapper. In GC modules `wasm-tools print` wraps function types as
+ `(sub final (func …))`, so a bare-`(func …)` match alone misses them. -/
+-private def funcSigForms? : Sexpr → Option (List Sexpr)
++def funcSigForms? : Sexpr → Option (List Sexpr)
+   | .list (.atom "func" :: sigForms) => some sigForms
+   | .list [.atom "sub", .atom "final", _, comp]
+   | .list [.atom "sub", _, comp]
+@@ -2095,7 +2099,7 @@ private def funcSigForms? : Sexpr → Option (List Sexpr)
+   | _ => none
+ 
+ /-- Positional field names of a struct composite (peeling any `(sub …)`). -/
+-private def compositeFieldNames : Sexpr → List (Option String)
++def compositeFieldNames : Sexpr → List (Option String)
+   | .list (.atom "struct" :: fieldForms) =>
+     fieldForms.flatMap (fun f => (parseFieldDecl f).map (·.1))
+   | .list [.atom "sub", .atom "final", _, comp]
+@@ -2103,7 +2107,7 @@ private def compositeFieldNames : Sexpr → List (Option String)
+   | .list [.atom "sub", comp] => compositeFieldNames comp
+   | _ => []
+ 
+-private def parseTypeField (xs : List Sexpr) : TypeEntry := Id.run do
++def parseTypeField (xs : List Sexpr) : TypeEntry := Id.run do
+   let mut symId : Option String := none
+   let mut rest := xs
+   match rest with
+@@ -2160,19 +2164,19 @@ private def parseTypeField (xs : List Sexpr) : TypeEntry := Id.run do
+     | none => none
+   return { symId, sig, comp, superRef, fieldNames, isFinal }
+ 
+-private def stripQuotes (s : String) : String :=
++def stripQuotes (s : String) : String :=
+   if s.length ≥ 2 && startsWith s "\"" && endsWith s "\"" then
+     ((s.drop 1).dropEnd 1).toString
+   else s
+ 
+-private def hexDigitVal (c : Char) : Option Nat :=
++def hexDigitVal (c : Char) : Option Nat :=
+   if c.isDigit then some (c.toNat - '0'.toNat)
+   else if 'a' ≤ c && c ≤ 'f' then some (10 + c.toNat - 'a'.toNat)
+   else if 'A' ≤ c && c ≤ 'F' then some (10 + c.toNat - 'A'.toNat)
+   else none
+ 
+ -- decode WAT string escapes to a String (for export/import names)
+-private def decodeWatStringChars (cs : List Char) : String :=
++def decodeWatStringChars (cs : List Char) : String :=
+   match cs with
+   | []                       => ""
+   | '\\' :: 'n'  :: r       => "\n" ++ decodeWatStringChars r
+@@ -2202,12 +2206,12 @@ private def decodeWatStringChars (cs : List Char) : String :=
+ termination_by cs.length
+ decreasing_by all_goals simp_all <;> omega
+ 
+-private def decodeWatString (s : String) : String :=
++def decodeWatString (s : String) : String :=
+   if s.length ≥ 2 && startsWith s "\"" && endsWith s "\"" then
+     decodeWatStringChars ((s.drop 1).dropEnd 1).toString.toList
+   else s
+ 
+-private def parseFunc (funcIds : NameMap)
++def parseFunc (funcIds : NameMap)
+     (globalIds : NameMap)
+     (tableNames : NameMap)
+     (elemNames : NameMap)
+@@ -2342,7 +2346,7 @@ private def parseFunc (funcIds : NameMap)
+              typeIdx := declaredTypeIdx
+            } }
+ 
+-private def resolveFuncRef (idOf : NameMap) (s : String)
++def resolveFuncRef (idOf : NameMap) (s : String)
+     : Except Err Nat := do
+   if startsWith s "$" then
+     match idOf.find? (s.drop 1).toString with
+@@ -2351,7 +2355,7 @@ private def resolveFuncRef (idOf : NameMap) (s : String)
+   else
+     parseNat s
+ 
+-private def collectFuncNames (fields : List Sexpr)
++def collectFuncNames (fields : List Sexpr)
+     : Except Err (NameMap) := do
+   let mut idOf : NameMap := {}
+   let mut i := 0
+@@ -2367,7 +2371,7 @@ private def collectFuncNames (fields : List Sexpr)
+     | _ => pure ()
+   return idOf
+ 
+-private def collectGlobalNames (fields : List Sexpr)
++def collectGlobalNames (fields : List Sexpr)
+     : Except Err (NameMap) := do
+   let mut idOf : NameMap := {}
+   let mut i := 0
+@@ -2394,7 +2398,7 @@ private def collectGlobalNames (fields : List Sexpr)
+     | _ => pure ()
+   return idOf
+ 
+-private def decodeWatBytes : List Char → Except Err (List UInt8)
++def decodeWatBytes : List Char → Except Err (List UInt8)
+   | []                   => .ok []
+   | '\\' :: 'n'  :: r   => (0x0A :: ·) <$> decodeWatBytes r
+   | '\\' :: 't'  :: r   => (0x09 :: ·) <$> decodeWatBytes r
+@@ -2409,7 +2413,7 @@ private def decodeWatBytes : List Char → Except Err (List UInt8)
+   | '\\' :: c :: _ => .error s!"invalid escape '\\{c}' in data string"
+   | c :: r               => (c.toNat.toUInt8 :: ·) <$> decodeWatBytes r
+ 
+-private def parseWatString (s : String) : Except Err (List UInt8) :=
++def parseWatString (s : String) : Except Err (List UInt8) :=
+   if !startsWith s "\"" then .error s!"expected string literal, got: {s}"
+   else decodeWatBytes (stripQuotes s).toList
+ 
+@@ -2447,7 +2451,7 @@ def initExprAllocates : Sexpr → Bool :=
+           "array.new", "array.new_default", "array.new_fixed",
+           "array.new_data", "array.new_elem"]
+ 
+-private def parseGlobalDecl (ctx : Ctx) (xs : List Sexpr) :
++def parseGlobalDecl (ctx : Ctx) (xs : List Sexpr) :
+     Except Err Wasm.GlobalDecl := do
+   let xs := match xs with
+     | .atom a :: r => if startsWith a "$" then r else xs
+@@ -2548,7 +2552,7 @@ private def parseGlobalDecl (ctx : Ctx) (xs : List Sexpr) :
+         isMut := isMut
+         sourceInit := some sourceInit }
+ 
+-private def parseMemDecl (xs : List Sexpr) : Except Err Wasm.MemDecl := do
++def parseMemDecl (xs : List Sexpr) : Except Err Wasm.MemDecl := do
+   let xs := match xs with
+     | .atom a :: r => if startsWith a "$" then r else xs
+     | _ => xs
+@@ -2582,7 +2586,7 @@ private def parseMemDecl (xs : List Sexpr) : Except Err Wasm.MemDecl := do
+ 
+ /-- Parse a `(data ...)` body. Active segments produce `offset := some n`;
+ passive segments (no offset expression) produce `offset := none`. -/
+-private def parseDataSegment (ctx : Ctx)
++def parseDataSegment (ctx : Ctx)
+     (xs : List Sexpr) : Except Err Wasm.DataSegment := do
+   let memNames := ctx.memNames
+   -- Strip an optional segment id ($name).
+@@ -2651,7 +2655,7 @@ private def parseDataSegment (ctx : Ctx)
+ 
+ /-- Collect names declared by `(table $name ...)` forms in source order.
+ Same pattern as `collectFuncNames` / `collectGlobalNames`. -/
+-private def collectTableNames (fields : List Sexpr) : NameMap := Id.run do
++def collectTableNames (fields : List Sexpr) : NameMap := Id.run do
+   let mut idOf : NameMap := {}
+   let mut i := 0
+   -- Imported tables occupy the low indices, in import order.
+@@ -2679,7 +2683,7 @@ private def collectTableNames (fields : List Sexpr) : NameMap := Id.run do
+ 
+ /-- Collect names declared by `(memory $name ...)` forms in source order
+ (multi-memory). -/
+-private def collectMemNames (fields : List Sexpr) : NameMap := Id.run do
++def collectMemNames (fields : List Sexpr) : NameMap := Id.run do
+   let mut idOf : NameMap := {}
+   let mut i := 0
+   -- Imported memorys occupy the low indices, in import order.
+@@ -2710,7 +2714,7 @@ way `parseModule` numbers element segments: an inline `(table … (elem …))`
+ initializer occupies one (anonymous) slot in the element index space at
+ the table's source position, exactly as the spec's inline-elem
+ abbreviation expands to a leading active segment. -/
+-private def collectElemNames (fields : List Sexpr) : NameMap := Id.run do
++def collectElemNames (fields : List Sexpr) : NameMap := Id.run do
+   let mut idOf : NameMap := {}
+   let mut i := 0
+   for f in fields do
+@@ -2744,7 +2748,7 @@ The second value returned is an inline element segment (for the third
+ form) or `none`. Non-funcref element types are accepted lexically with
+ a zero-size declaration so unrelated modules still decode; nothing
+ references those tables. -/
+-private def parseTableDecl (funcIds : NameMap) (tableIdx : Nat)
++def parseTableDecl (funcIds : NameMap) (tableIdx : Nat)
+     (xs : List Sexpr) : Except Err (Wasm.TableDecl × Option Wasm.ElementSegment) := do
+   let xs := match xs with
+     | .atom a :: r => if startsWith a "$" then r else xs
+@@ -2831,7 +2835,7 @@ element types keep the funcref/externref `funcs` path; every other ref
+ type (GC abstract heap types and concrete `$t` typed references) takes the
+ const-expr path, whose evaluator handles `ref.func`/`ref.i31`/`struct.new`
+ uniformly. -/
+-private def elemRefIsGc (inner : List Sexpr) : Bool :=
++def elemRefIsGc (inner : List Sexpr) : Bool :=
+   match inner with
+   | [.atom ht] | [.atom "null", .atom ht] =>
+     !(isNullFuncrefHeapType ht || isNullExternrefHeapType ht)
+@@ -2847,7 +2851,7 @@ Inside the function-ref list each entry is one of:
+ * `(ref.null func)` — null entry
+ * `(item …)` — canonical wrapper; we look one level inside
+ -/
+-private def parseElemSegment (ctx : Ctx)
++def parseElemSegment (ctx : Ctx)
+     (xs : List Sexpr) : Except Err Wasm.ElementSegment := do
+   let funcIds := ctx.funcIds
+   let tableNames := ctx.tableNames
+@@ -2981,7 +2985,7 @@ import, so resolving it here is the difference between a typed import
+ and a `params := [], results := []` stub. Named param/local ids inside
+ an import are ignored (they're never referenced by id from the wasm
+ body — imports have no body). -/
+-private def parseImportSig (types : Array TypeEntry) (xs : List Sexpr)
++def parseImportSig (types : Array TypeEntry) (xs : List Sexpr)
+     : Except Err (List Wasm.ValueType × List Wasm.ValueType) := do
+   let mut params : List Wasm.ValueType := []
+   let mut results : List Wasm.ValueType := []
+@@ -3016,7 +3020,7 @@ private def parseImportSig (types : Array TypeEntry) (xs : List Sexpr)
+   return (params, results)
+ 
+ /-- Collect `$name → tag index` (imports first, then declarations). -/
+-private def collectTagNames (fields : List Sexpr) : NameMap := Id.run do
++def collectTagNames (fields : List Sexpr) : NameMap := Id.run do
+   let mut idOf : NameMap := {}
+   let mut i := 0
+   for f in fields do
+@@ -3041,7 +3045,7 @@ private def collectTagNames (fields : List Sexpr) : NameMap := Id.run do
+ 
+ /-- Parse a tag's signature: `(tag $id? (type N))` or inline
+ `(param …)*` forms (tags have no results). -/
+-private def parseTagSig (types : Array TypeEntry) (xs : List Sexpr)
++def parseTagSig (types : Array TypeEntry) (xs : List Sexpr)
+     : Except Err Wasm.FuncType := do
+   let xs := match xs with
+     | .atom a :: r => if startsWith a "$" then r else xs
+@@ -3069,7 +3073,7 @@ private def parseTagSig (types : Array TypeEntry) (xs : List Sexpr)
+ 
+ /-- Parse the type body of an imported global (`(global $id? <gt>)`) into
+ a zero-initialised `GlobalDecl`. -/
+-private def parseImportedGlobal (xs : List Sexpr) : Wasm.GlobalDecl :=
++def parseImportedGlobal (xs : List Sexpr) : Wasm.GlobalDecl :=
+   let xs := match xs with
+     | .atom a :: r => if startsWith a "$" then r else xs
+     | _ => xs
+@@ -3087,7 +3091,7 @@ private def parseImportedGlobal (xs : List Sexpr) : Wasm.GlobalDecl :=
+ /-- Collect imported non-function entities, in import order: zero-content
+ decl slots for the low indices of each index space, plus the
+ (module, name) pairs the harness uses to substitute real values. -/
+-private def collectEntityImports (funcIds : NameMap)
++def collectEntityImports (funcIds : NameMap)
+     (fields : List Sexpr)
+     : Except Err (List ((String × String) × Wasm.GlobalDecl)
+                 × List ((String × String) × Wasm.TableDecl)
+@@ -3113,7 +3117,7 @@ private def collectEntityImports (funcIds : NameMap)
+ forms. Each function import gets a positional unified-index `0 … N-1`
+ and is recorded in `idOf` if it carries a `$name`. Imports of memory,
+ global, and table are silently dropped (unsupported). -/
+-private def collectImports (types : Array TypeEntry) (fields : List Sexpr)
++def collectImports (types : Array TypeEntry) (fields : List Sexpr)
+     : Except Err (List Wasm.ImportDecl × NameMap) := do
+   let mut imports : List Wasm.ImportDecl := []
+   let mut idOf : NameMap := {}
+@@ -3153,7 +3157,7 @@ Function imports occupy the low end of the unified function index space
+ are collected by `collectEntityImports` into placeholder decls at the low
+ end of the global/table/memory index spaces and recorded in
+ `importedGlobals`/`importedTables`/`importedMemories`. -/
+-private def parseModuleWith (rejectUnsupported : Bool)
++def parseModuleWith (rejectUnsupported : Bool)
+     (xs : List Sexpr) : Except Err Wasm.Module := do
+   let mut rest := xs
+   match rest with
+@@ -3412,7 +3416,7 @@ private def parseModuleWith (rejectUnsupported : Bool)
+ def parseModule (xs : List Sexpr) : Except Err Wasm.Module :=
+   parseModuleWith false xs
+ 
+-private def decodeWith (rejectUnsupported : Bool) (s : String) : Except Err Wasm.Module := do
++def decodeWith (rejectUnsupported : Bool) (s : String) : Except Err Wasm.Module := do
+   let xs ← parseAll s
+   match xs with
+   | [.list (.atom "module" :: body)] => parseModuleWith rejectUnsupported body
+diff --git a/interpreter/Interpreter/Wasm/Examples/Harness.lean b/interpreter/Interpreter/Wasm/Examples/Harness.lean
+index 6b0495ec3..f7abf3091 100644
+--- a/interpreter/Interpreter/Wasm/Examples/Harness.lean
++++ b/interpreter/Interpreter/Wasm/Examples/Harness.lean
+@@ -1,5 +1,7 @@
+-import Interpreter.Wasm.Decoder.ProofEval
+-import Interpreter.Wasm.SmallStep
++module
++
++public import Interpreter.Wasm.Decoder.ProofEval
++public import Interpreter.Wasm.SmallStep
+ 
+ /-!
+ # `Wasm.Examples` — shared harness for the worked examples
+@@ -16,13 +18,15 @@ runner; they do not call the retained big-step semantics.
+   so the fallback is never actually hit).
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm.Examples
+ open Wasm.SmallStep
+ 
+ /-- Legacy example fuel counted recursive big steps rather than individual
+ machine transitions. Compatibility projections deliberately over-approximate
+ it; no specification may depend on this scaling. -/
+-private def smallStepFuel (fuel : Nat) : Nat := fuel * 16
++def smallStepFuel (fuel : Nat) : Nat := fuel * 16
+ 
+ /-- Run `m`'s function `idx` and keep the returned stack, or `[]` on any
+ non-`Success` outcome. Total, so proof-producing evaluation can use it without
+@@ -68,7 +72,7 @@ def decodeOrDefault (wat : String) : Wasm.Module :=
+ /-- Use a canonical error type in the matcher's motive. `cbv` unfolds the
+ decoder's `Err` alias to `String`; comparing that normalized matcher with the
+ original equation can make the kernel evaluate the whole decoder again. -/
+-private def moduleOrDefault (result : Except String Wasm.Module) : Wasm.Module :=
++def moduleOrDefault (result : Except String Wasm.Module) : Wasm.Module :=
+   match result with
+   | .ok m => m
+   | .error _ => default
+diff --git a/interpreter/Interpreter/Wasm/Float.lean b/interpreter/Interpreter/Wasm/Float.lean
+index c50e4d270..4c5fb88d5 100644
+--- a/interpreter/Interpreter/Wasm/Float.lean
++++ b/interpreter/Interpreter/Wasm/Float.lean
+@@ -1,10 +1,14 @@
+-import Interpreter.Wasm.IEEE754
++module
++
++public import Interpreter.Wasm.IEEE754
+ 
+ /-!
+ Wasm floating-point values retain their exact IEEE-754 encodings. Numeric
+ operations use the pure integer-ratio model; sign operations preserve NaN
+ payloads, while numeric NaN results use the existing canonical-NaN policy.
+ -/
++
++@[expose] public section
+ namespace Wasm
+ 
+ def f32CanonicalNaN : UInt32 := 0x7FC00000
+diff --git a/interpreter/Interpreter/Wasm/Host.lean b/interpreter/Interpreter/Wasm/Host.lean
+index 81cc3c8c9..65f1658d5 100644
+--- a/interpreter/Interpreter/Wasm/Host.lean
++++ b/interpreter/Interpreter/Wasm/Host.lean
+@@ -1,4 +1,6 @@
+-import Interpreter.Wasm.Syntax
++module
++
++public import Interpreter.Wasm.Syntax
+ 
+ /-!
+ # Host environment
+@@ -20,6 +22,8 @@ constrain what the host is *allowed* to do, without committing to a
+ particular implementation.
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ inductive HostResult (α : Type) where
+diff --git a/interpreter/Interpreter/Wasm/IEEE754.lean b/interpreter/Interpreter/Wasm/IEEE754.lean
+index fc8486b17..b1d4e6e91 100644
+--- a/interpreter/Interpreter/Wasm/IEEE754.lean
++++ b/interpreter/Interpreter/Wasm/IEEE754.lean
+@@ -1,5 +1,7 @@
+-import Init.Data.Nat.Sqrt
+-import Init.Data.Nat.Log2
++module
++
++public import Init.Data.Nat.Sqrt
++public import Init.Data.Nat.Log2
+ 
+ /-!
+ Pure binary floating-point arithmetic for the reference Wasm interpreter.
+@@ -8,6 +10,8 @@ rounds exact integer ratios to the destination format, using nearest with
+ ties to even. No operation evaluates a native `Float` or `Float32`.
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm.IEEE754
+ 
+ structure Format where
+diff --git a/interpreter/Interpreter/Wasm/Locals.lean b/interpreter/Interpreter/Wasm/Locals.lean
+index b9f36ba82..541666606 100644
+--- a/interpreter/Interpreter/Wasm/Locals.lean
++++ b/interpreter/Interpreter/Wasm/Locals.lean
+@@ -1,4 +1,6 @@
+-import Interpreter.Wasm.Syntax
++module
++
++public import Interpreter.Wasm.Syntax
+ 
+ /-!
+ # Local variables and call-frame state
+@@ -8,6 +10,8 @@ variable slots, and the operand stack — together with indexed get/set
+ operations used by the interpreter.
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-- Per-call frame: parameter slots, non-param local slots, and the operand
+diff --git a/interpreter/Interpreter/Wasm/Mem.lean b/interpreter/Interpreter/Wasm/Mem.lean
+index 4381a1e79..1ced30205 100644
+--- a/interpreter/Interpreter/Wasm/Mem.lean
++++ b/interpreter/Interpreter/Wasm/Mem.lean
+@@ -1,3 +1,5 @@
++module
++
+ /-! ## Linear memory model
+ 
+ A `Mem` is a function from byte addresses to `UInt8`, together with a
+@@ -14,6 +16,8 @@ The simplicity-of-reasoning convention applies: writes update the
+ underlying `bytes` function pointwise via `fun i => if i ∈ range then …
+ else m.bytes i`, which is trivially easy to `simp` through. -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-- A function-model linear memory. `pages` counts 64 KiB pages; `bytes`
+diff --git a/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean b/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean
+index 5ace9fe2f..6cb91b3fc 100644
+--- a/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean
++++ b/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean
+@@ -1,4 +1,6 @@
+-import Interpreter.Wasm.Semantics
++module
++
++public import Interpreter.Wasm.Semantics
+ 
+ /-!
+ # Bridge lemmas between the interpreter and the wp framework
+@@ -7,6 +9,8 @@ Operational facts about `exec`, `execOne`, and `run` that the wp framework
+ factors through.
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-! ## Fuel monotonicity
+diff --git a/interpreter/Interpreter/Wasm/Semantics.lean b/interpreter/Interpreter/Wasm/Semantics.lean
+index 8d4561d65..97eb373c7 100644
+--- a/interpreter/Interpreter/Wasm/Semantics.lean
++++ b/interpreter/Interpreter/Wasm/Semantics.lean
+@@ -1,8 +1,12 @@
+-import Interpreter.Wasm.Syntax
+-import Interpreter.Wasm.Float
+-import Interpreter.Wasm.Locals
+-import Interpreter.Wasm.Continuation
+-import Interpreter.Wasm.Host
++module
++
++public import Interpreter.Wasm.Syntax
++public import Interpreter.Wasm.Float
++public import Interpreter.Wasm.Locals
++public import Interpreter.Wasm.Continuation
++public import Interpreter.Wasm.Host
++
++@[expose] public section
+ 
+ namespace Wasm
+ 
+diff --git a/interpreter/Interpreter/Wasm/Simd.lean b/interpreter/Interpreter/Wasm/Simd.lean
+index 91fe7aeaf..fc0e2d84b 100644
+--- a/interpreter/Interpreter/Wasm/Simd.lean
++++ b/interpreter/Interpreter/Wasm/Simd.lean
+@@ -1,4 +1,6 @@
+-import Interpreter.Wasm.Float
++module
++
++public import Interpreter.Wasm.Float
+ 
+ /-!
+ # SIMD (v128) lane semantics
+@@ -22,6 +24,8 @@ as in the scalar semantics (`pmin`/`pmax` excepted: per spec they return
+ one operand unchanged).
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm.Simd
+ 
+ abbrev V128 := BitVec 128
+@@ -137,13 +141,13 @@ def FCmp.eval64 (op : FCmp) (a b : UInt64) : Bool :=
+ 
+ /-! ## Float lane wrappers (bit-pattern in, bit-pattern out, as `Nat`) -/
+ 
+-private def f32LaneUn (f : UInt32 → UInt32) (n : Nat) : Nat :=
++def f32LaneUn (f : UInt32 → UInt32) (n : Nat) : Nat :=
+   (f (UInt32.ofNat n)).toNat
+-private def f64LaneUn (f : UInt64 → UInt64) (n : Nat) : Nat :=
++def f64LaneUn (f : UInt64 → UInt64) (n : Nat) : Nat :=
+   (f (UInt64.ofNat n)).toNat
+-private def f32LaneBin (f : UInt32 → UInt32 → UInt32) (a b : Nat) : Nat :=
++def f32LaneBin (f : UInt32 → UInt32 → UInt32) (a b : Nat) : Nat :=
+   (f (UInt32.ofNat a) (UInt32.ofNat b)).toNat
+-private def f64LaneBin (f : UInt64 → UInt64 → UInt64) (a b : Nat) : Nat :=
++def f64LaneBin (f : UInt64 → UInt64 → UInt64) (a b : Nat) : Nat :=
+   (f (UInt64.ofNat a) (UInt64.ofNat b)).toNat
+ 
+ /-- The `pmin`/`pmax` family (f32 and f64): `pmin a b = b < a ? b : a` and
+@@ -176,7 +180,7 @@ inductive UnOp where
+   | f64x2PromoteLowF32x4
+ deriving Repr, DecidableEq, Inhabited
+ 
+-private def popcntNat : Nat → Nat
++def popcntNat : Nat → Nat
+   | 0 => 0
+   | n + 1 => (n + 1) % 2 + popcntNat ((n + 1) / 2)
+ 
+diff --git a/interpreter/Interpreter/Wasm/SmallStep.lean b/interpreter/Interpreter/Wasm/SmallStep.lean
+index 503f51900..82e26c92a 100644
+--- a/interpreter/Interpreter/Wasm/SmallStep.lean
++++ b/interpreter/Interpreter/Wasm/SmallStep.lean
+@@ -1,4 +1,8 @@
+-import Interpreter.Wasm.Semantics
++module
++
++public import Interpreter.Wasm.Semantics
++
++@[expose] public section
+ 
+ set_option maxHeartbeats 2000000
+ 
+@@ -237,7 +241,7 @@ structure InternalError where
+   message : String
+ deriving Repr, Inhabited, DecidableEq
+ 
+-private def gcTrapReasonOfMessage : String → TrapReason
++def gcTrapReasonOfMessage : String → TrapReason
+   | "null i31 reference" => .nullI31Reference
+   | "null structure reference" => .nullStructureReference
+   | "null array reference" => .nullArrayReference
+@@ -247,7 +251,7 @@ private def gcTrapReasonOfMessage : String → TrapReason
+   | "out of bounds table access" => .outOfBoundsTable
+   | message => .gc message
+ 
+-private def returnedValues (thread : ThreadState α) : List Value :=
++def returnedValues (thread : ThreadState α) : List Value :=
+   thread.locals.values.take thread.resultArity ++ thread.callerRemainder
+ 
+ /-- Restore a suspended caller and prepend the callee's declared results to
+@@ -265,7 +269,7 @@ def resumeCaller (callee : ThreadState α) (caller : CallFrame)
+     control := caller.control
+     calls }
+ 
+-private def resumeExceptionCaller
++def resumeExceptionCaller
+     (throwingFrame : ControlFrame) (caller : CallFrame)
+     (calls : List CallFrame) : ThreadState α :=
+   { locals := caller.locals
+@@ -298,7 +302,7 @@ def globalAt? (store : MachineStore α) (index : Nat) : Option Value :=
+ @[simp] theorem canonicalGlobalIndex_zero (store : MachineStore α) :
+     canonicalGlobalIndex store 0 = 0 := rfl
+ 
+-private def canonicalTagIndex (store : MachineStore α) (index : Nat) : Nat :=
++def canonicalTagIndex (store : MachineStore α) (index : Nat) : Nat :=
+   match store.wasm.tagIds[index]? with
+   | some id => (store.wasm.tagIds.findIdx? (· = id)).getD index
+   | none => index
+@@ -309,7 +313,7 @@ theorem canonicalTagIndex_eq (store : MachineStore α) (index : Nat) :
+     | some id => (store.wasm.tagIds.findIdx? (· = id)).getD index
+     | none => index := rfl
+ 
+-private def setGlobal (store : MachineStore α) (index : Nat) (value : Value) :
++def setGlobal (store : MachineStore α) (index : Nat) (value : Value) :
+     MachineStore α :=
+   let index := canonicalGlobalIndex store index
+   { store with wasm :=
+@@ -331,7 +335,7 @@ theorem setGlobal_eq_of_canonical
+               { globals := store.wasm.globals.globals.set index value } } } := by
+   simp [setGlobal, h]
+ 
+-private def setMemory (store : MachineStore α) (memory : Mem) : MachineStore α :=
++def setMemory (store : MachineStore α) (memory : Mem) : MachineStore α :=
+   { store with wasm := { store.wasm with mem := memory } }
+ 
+ /-- Public unfolding equation for proof layers that frame the primary memory.
+@@ -342,11 +346,11 @@ theorem setMemory_eq (store : MachineStore α) (memory : Mem) :
+       { store with wasm := { store.wasm with mem := memory } } :=
+   rfl
+ 
+-private def rawMemoryAt? (store : MachineStore α) (index : Nat) : Option Mem :=
++def rawMemoryAt? (store : MachineStore α) (index : Nat) : Option Mem :=
+   if index = 0 then some store.wasm.mem
+   else store.wasm.extraMems[index - 1]?
+ 
+-private def canonicalMemoryIndex (store : MachineStore α) (index : Nat) : Nat :=
++def canonicalMemoryIndex (store : MachineStore α) (index : Nat) : Nat :=
+   match store.wasm.memoryIds[index]? with
+   | some id => (store.wasm.memoryIds.findIdx? (· = id)).getD index
+   | none => index
+@@ -363,7 +367,7 @@ def setMemoryAt
+         { store.wasm with
+           extraMems := store.wasm.extraMems.set (index - 1) memory } }
+ 
+-private def enterIndexedMemory?
++def enterIndexedMemory?
+     (store : MachineStore α) (index : Nat) : Option (MachineStore α) :=
+   match memoryAt? store index,
+       store.runtime.currentModule.extraMemories[index - 1]? with
+@@ -383,7 +387,7 @@ private def enterIndexedMemory?
+               memoryIds := selectedId.toList } }
+   | _, _ => none
+ 
+-private def leaveIndexedMemory
++def leaveIndexedMemory
+     (original stepped : MachineStore α) (index : Nat) : MachineStore α :=
+   let restored : MachineStore α :=
+     { runtime := original.runtime
+@@ -395,7 +399,7 @@ private def leaveIndexedMemory
+           extraMems := original.wasm.extraMems } }
+   setMemoryAt restored index stepped.wasm.mem
+ 
+-private def resumeAfterIndexedMemory
++def resumeAfterIndexedMemory
+     (rest : Program) (original : MachineStore α) (index : Nat)
+     (config : Config α) : Config α :=
+   let expr :=
+@@ -405,26 +409,26 @@ private def resumeAfterIndexedMemory
+     | .trapped reason => .trapped reason
+   { expr, store := leaveIndexedMemory original config.store index }
+ 
+-private def isMemOp : Instruction → Bool
++def isMemOp : Instruction → Bool
+   | .memOp _ _ => true
+   | _ => false
+ 
+-private def firstMemOpDepth : Config α → Nat
++def firstMemOpDepth : Config α → Nat
+   | ⟨.running thread, _⟩ =>
+       match thread.code with
+       | instruction :: _ => if isMemOp instruction then 1 else 0
+       | [] => 0
+   | _ => 0
+ 
+-private def setDataSegments (store : MachineStore α)
++def setDataSegments (store : MachineStore α)
+     (segments : List (Option (List UInt8))) : MachineStore α :=
+   { store with wasm := { store.wasm with dataSegments := segments } }
+ 
+-private def setTables (store : MachineStore α) (tables : List TableInst) :
++def setTables (store : MachineStore α) (tables : List TableInst) :
+     MachineStore α :=
+   { store with wasm := { store.wasm with tables := tables } }
+ 
+-private def setElementSegments (store : MachineStore α)
++def setElementSegments (store : MachineStore α)
+     (segments : List (Option (List (Option Nat)))) : MachineStore α :=
+   { store with wasm := { store.wasm with elementSegments := segments } }
+ 
+@@ -436,7 +440,7 @@ def elementSegmentValues (store : MachineStore α) (elementIndex : Nat)
+     (store.runtime.currentModule.elements[elementIndex]?.map
+       ElementSegment.values).getD []
+ 
+-private def rotateLeft32 (value count : UInt32) : UInt32 :=
++def rotateLeft32 (value count : UInt32) : UInt32 :=
+   let count := count % 32
+   if count = 0 then value
+   else (value <<< count) ||| (value >>> (32 - count))
+@@ -446,7 +450,7 @@ theorem rotateLeft32_eq (value count : UInt32) : rotateLeft32 value count =
+     if count = 0 then value
+     else (value <<< count) ||| (value >>> (32 - count)) := rfl
+ 
+-private def rotateRight32 (value count : UInt32) : UInt32 :=
++def rotateRight32 (value count : UInt32) : UInt32 :=
+   let count := count % 32
+   if count = 0 then value
+   else (value >>> count) ||| (value <<< (32 - count))
+@@ -456,7 +460,7 @@ theorem rotateRight32_eq (value count : UInt32) : rotateRight32 value count =
+     if count = 0 then value
+     else (value >>> count) ||| (value <<< (32 - count)) := rfl
+ 
+-private def rotateLeft64 (value count : UInt64) : UInt64 :=
++def rotateLeft64 (value count : UInt64) : UInt64 :=
+   let count := count % 64
+   if count = 0 then value
+   else (value <<< count) ||| (value >>> (64 - count))
+@@ -466,7 +470,7 @@ theorem rotateLeft64_eq (value count : UInt64) : rotateLeft64 value count =
+     if count = 0 then value
+     else (value <<< count) ||| (value >>> (64 - count)) := rfl
+ 
+-private def rotateRight64 (value count : UInt64) : UInt64 :=
++def rotateRight64 (value count : UInt64) : UInt64 :=
+   let count := count % 64
+   if count = 0 then value
+   else (value >>> count) ||| (value <<< (64 - count))
+@@ -476,77 +480,77 @@ theorem rotateRight64_eq (value count : UInt64) : rotateRight64 value count =
+     if count = 0 then value
+     else (value >>> count) ||| (value <<< (64 - count)) := rfl
+ 
+-private def signedDiv32 (dividend divisor : UInt32) : UInt32 :=
++def signedDiv32 (dividend divisor : UInt32) : UInt32 :=
+   (Int32.ofInt
+     (Int.tdiv dividend.toInt32.toInt divisor.toInt32.toInt)).toUInt32
+ 
+ theorem signedDiv32_eq (dividend divisor : UInt32) : signedDiv32 dividend divisor =
+     (Int32.ofInt (Int.tdiv dividend.toInt32.toInt divisor.toInt32.toInt)).toUInt32 := rfl
+ 
+-private def signedRem32 (dividend divisor : UInt32) : UInt32 :=
++def signedRem32 (dividend divisor : UInt32) : UInt32 :=
+   (Int32.ofInt
+     (Int.tmod dividend.toInt32.toInt divisor.toInt32.toInt)).toUInt32
+ 
+ theorem signedRem32_eq (dividend divisor : UInt32) : signedRem32 dividend divisor =
+     (Int32.ofInt (Int.tmod dividend.toInt32.toInt divisor.toInt32.toInt)).toUInt32 := rfl
+ 
+-private def signedDiv64 (dividend divisor : UInt64) : UInt64 :=
++def signedDiv64 (dividend divisor : UInt64) : UInt64 :=
+   (Int64.ofInt
+     (Int.tdiv dividend.toInt64.toInt divisor.toInt64.toInt)).toUInt64
+ 
+ theorem signedDiv64_eq (dividend divisor : UInt64) : signedDiv64 dividend divisor =
+     (Int64.ofInt (Int.tdiv dividend.toInt64.toInt divisor.toInt64.toInt)).toUInt64 := rfl
+ 
+-private def signedRem64 (dividend divisor : UInt64) : UInt64 :=
++def signedRem64 (dividend divisor : UInt64) : UInt64 :=
+   (Int64.ofInt
+     (Int.tmod dividend.toInt64.toInt divisor.toInt64.toInt)).toUInt64
+ 
+ theorem signedRem64_eq (dividend divisor : UInt64) : signedRem64 dividend divisor =
+     (Int64.ofInt (Int.tmod dividend.toInt64.toInt divisor.toInt64.toInt)).toUInt64 := rfl
+ 
+-private def wrap64To32 (value : UInt64) : UInt32 :=
++def wrap64To32 (value : UInt64) : UInt32 :=
+   UInt32.ofNat (value.toNat % 2 ^ 32)
+ 
+ theorem wrap64To32_eq (value : UInt64) : wrap64To32 value =
+     UInt32.ofNat (value.toNat % 2 ^ 32) := rfl
+ 
+-private def extendSigned32To64 (value : UInt32) : UInt64 :=
++def extendSigned32To64 (value : UInt32) : UInt64 :=
+   (Int64.ofInt value.toInt32.toInt).toUInt64
+ 
+ theorem extendSigned32To64_eq (value : UInt32) : extendSigned32To64 value =
+     (Int64.ofInt value.toInt32.toInt).toUInt64 := rfl
+ 
+-private def extendUnsigned32To64 (value : UInt32) : UInt64 :=
++def extendUnsigned32To64 (value : UInt32) : UInt64 :=
+   UInt64.ofNat value.toNat
+ 
+ theorem extendUnsigned32To64_eq (value : UInt32) : extendUnsigned32To64 value =
+     UInt64.ofNat value.toNat := rfl
+ 
+-private def extend8To32 (value : UInt32) : UInt32 :=
++def extend8To32 (value : UInt32) : UInt32 :=
+   (Int32.ofInt (signExtend (value.toNat % 256) 8)).toUInt32
+ 
+ theorem extend8To32_eq (value : UInt32) :
+     extend8To32 value = (Int32.ofInt (signExtend (value.toNat % 256) 8)).toUInt32 := rfl
+ 
+-private def extend16To32 (value : UInt32) : UInt32 :=
++def extend16To32 (value : UInt32) : UInt32 :=
+   (Int32.ofInt (signExtend (value.toNat % 65536) 16)).toUInt32
+ 
+ theorem extend16To32_eq (value : UInt32) :
+     extend16To32 value = (Int32.ofInt (signExtend (value.toNat % 65536) 16)).toUInt32 := rfl
+ 
+-private def extend8To64 (value : UInt64) : UInt64 :=
++def extend8To64 (value : UInt64) : UInt64 :=
+   (Int64.ofInt (signExtend (value.toNat % 256) 8)).toUInt64
+ 
+ theorem extend8To64_eq (value : UInt64) : extend8To64 value =
+     (Int64.ofInt (signExtend (value.toNat % 256) 8)).toUInt64 := rfl
+ 
+-private def extend16To64 (value : UInt64) : UInt64 :=
++def extend16To64 (value : UInt64) : UInt64 :=
+   (Int64.ofInt (signExtend (value.toNat % 65536) 16)).toUInt64
+ 
+ theorem extend16To64_eq (value : UInt64) : extend16To64 value =
+     (Int64.ofInt (signExtend (value.toNat % 65536) 16)).toUInt64 := rfl
+ 
+-private def extend32To64 (value : UInt64) : UInt64 :=
++def extend32To64 (value : UInt64) : UInt64 :=
+   (Int64.ofInt (signExtend (value.toNat % 2 ^ 32) 32)).toUInt64
+ 
+ theorem extend32To64_eq (value : UInt64) : extend32To64 value =
+@@ -555,7 +559,7 @@ theorem extend32To64_eq (value : UInt64) : extend32To64 value =
+ /-- The mathematical address used for bounds checks and the current reference
+ memory's physical UInt32 index. Memory64 addresses above the implementation
+ limit fail the bounds check before the truncated physical index is observed. -/
+-private def memoryAddress? : Value → Option (Nat × UInt32)
++def memoryAddress? : Value → Option (Nat × UInt32)
+   | .i32 address => some (address.toNat, address)
+   | .i64 address => some (address.toNat, address.toUInt32)
+   | _ => none
+@@ -652,7 +656,7 @@ def evalScalarTrunc? :
+             .invalidConversionToInteger else .integerOverflow)
+   | _, _ => none
+ 
+-private def simdExtractLane
++def simdExtractLane
+     (shape : Simd.Shape) (signed : Bool) (lane : Nat)
+     (value : BitVec 128) : Value :=
+   let laneValue := Simd.getLane shape.laneBits lane value
+@@ -683,7 +687,7 @@ theorem simdExtractLane_eq (shape : Simd.Shape) (signed : Bool) (lane : Nat)
+     | .f32x4 => .f32 (UInt32.ofNat laneValue)
+     | .f64x2 => .f64 (UInt64.ofNat laneValue) := rfl
+ 
+-private def readV128 (memory : Mem) (address : UInt32) : BitVec 128 :=
++def readV128 (memory : Mem) (address : UInt32) : BitVec 128 :=
+   let lo := memory.read64 address
+   let hi := memory.read64 (address + 8)
+   BitVec.ofNat 128 (lo.toNat + hi.toNat * 2 ^ 64)
+@@ -693,7 +697,7 @@ theorem readV128_eq (memory : Mem) (address : UInt32) : readV128 memory address
+     let hi := memory.read64 (address + 8)
+     BitVec.ofNat 128 (lo.toNat + hi.toNat * 2 ^ 64) := rfl
+ 
+-private def writeV128
++def writeV128
+     (memory : Mem) (address : UInt32) (value : BitVec 128) : Mem :=
+   let lo := UInt64.ofNat (value.toNat % 2 ^ 64)
+   let hi := UInt64.ofNat (value.toNat / 2 ^ 64)
+@@ -705,7 +709,7 @@ theorem writeV128_eq (memory : Mem) (address : UInt32) (value : BitVec 128) :
+     let hi := UInt64.ofNat (value.toNat / 2 ^ 64)
+     (memory.write64 address lo).write64 (address + 8) hi := rfl
+ 
+-private def readLaneNat (memory : Mem) (address : UInt32) (bits : Nat) : Nat :=
++def readLaneNat (memory : Mem) (address : UInt32) (bits : Nat) : Nat :=
+   match bits with
+   | 8 => (memory.read8 address).toNat
+   | 16 => (memory.read16 address).toNat
+@@ -720,7 +724,7 @@ theorem readLaneNat_eq (memory : Mem) (address : UInt32) (bits : Nat) :
+     | 32 => (memory.read32 address).toNat
+     | _ => (memory.read64 address).toNat := rfl
+ 
+-private def writeLaneNat
++def writeLaneNat
+     (memory : Mem) (address : UInt32) (bits value : Nat) : Mem :=
+   match bits with
+   | 8 => memory.write8 address (UInt8.ofNat value)
+@@ -740,7 +744,7 @@ theorem writeLaneNat_eq_32 (memory : Mem) (address : UInt32) (value : Nat) :
+ theorem writeLaneNat_eq_64 (memory : Mem) (address : UInt32) (value : Nat) :
+     writeLaneNat memory address 64 value = memory.write64 address (UInt64.ofNat value) := rfl
+ 
+-private def loadV128Ext
++def loadV128Ext
+     (memory : Mem) (address : UInt32) (srcBits : Nat) (signed : Bool) :
+     BitVec 128 :=
+   let word := memory.read64 address
+@@ -889,7 +893,7 @@ theorem prepareCatch_eq (tag : Nat) (arguments : List Value) (clause : CatchClau
+ /-- Checked executable presentation. Unsupported and malformed configurations
+ remain diagnostic errors until validation and the corresponding `Step`
+ constructors are added. -/
+-private def stepPlainChecked?
++def stepPlainChecked?
+     (config : Config α) : Except InternalError (Option (StepKind × Config α)) :=
+   match config with
+   | ⟨.done _, _⟩ | ⟨.trapped _, _⟩ => .ok none
+@@ -3375,7 +3379,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+           store⟩
+   | callCrossInstance
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hnoHost : store.runtime.currentHost.funcs.length ≤ functionIndex)
+       (hresolved : store.runtime.currentInstance.resolvedImports[functionIndex]? =
+           some (.wasm calleeId localIdx))
+@@ -3556,7 +3560,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+             arity, remainder, targetControl, calls⟩, store⟩
+   | callHostReturn
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -3572,7 +3576,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+           { store with wasm }⟩
+   | callHostTrap
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -3584,7 +3588,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+         ⟨.trapped (.host message), { store with wasm }⟩
+   | callHostThrow
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -3625,7 +3629,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+           store⟩
+   | returnCallHostReturn
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -3640,7 +3644,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+           { store with wasm }⟩
+   | returnCallHostTrap
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -3652,7 +3656,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+         ⟨.trapped (.host message), { store with wasm }⟩
+   | returnCallHostThrow
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -3795,7 +3799,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+       (htable : store.wasm.tables[tableIndex]? = some table)
+       (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
+       (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
+@@ -3811,7 +3815,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+       (htable : store.wasm.tables[tableIndex]? = some table)
+       (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
+       (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
+@@ -3833,7 +3837,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+       (htable : store.wasm.tables[tableIndex]? = some table)
+       (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
+       (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
+@@ -3852,7 +3856,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+       (htable : store.wasm.tables[tableIndex]? = some table)
+       (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
+       (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
+@@ -3882,7 +3886,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+       (htable : store.wasm.tables[tableIndex]? = some table)
+       (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hnoHost : store.runtime.currentHost.funcs.length ≤ functionIndex)
+       (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
+       (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
+@@ -3900,7 +3904,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+       (htable : store.wasm.tables[tableIndex]? = some table)
+       (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hnoHost : store.runtime.currentHost.funcs.length ≤ functionIndex)
+       (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
+       (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
+@@ -3993,7 +3997,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+       (htable : store.wasm.tables[tableIndex]? = some table)
+       (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
+       (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
+@@ -4009,7 +4013,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+       (htable : store.wasm.tables[tableIndex]? = some table)
+       (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
+       (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
+@@ -4031,7 +4035,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+       (htable : store.wasm.tables[tableIndex]? = some table)
+       (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
+       (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
+@@ -4050,7 +4054,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+       (htable : store.wasm.tables[tableIndex]? = some table)
+       (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
+       (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
+@@ -4144,7 +4148,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+         ⟨.trapped .nullFunctionReference, store⟩
+   | callRefHostReturn
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -4159,7 +4163,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+           { store with wasm }⟩
+   | callRefHostTrap
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -4171,7 +4175,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+         ⟨.trapped (.host message), { store with wasm }⟩
+   | callRefHostThrow
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -4218,7 +4222,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+         ⟨.trapped .nullFunctionReference, store⟩
+   | returnCallRefHostReturn
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -4234,7 +4238,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+           { store with wasm }⟩
+   | returnCallRefHostTrap
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+@@ -4247,7 +4251,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+         ⟨.trapped (.host message), { store with wasm }⟩
+   | returnCallRefHostThrow
+       (himports : functionIndex < store.runtime.currentModule.imports.length)
+-      (himport : store.runtime.currentModule.imports[functionIndex] = imp)
++      (himport : store.runtime.currentModule.imports[functionIndex]'himports = imp)
+       (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
+       (hinvoke :
+         hostFunction.invoke store.wasm
+diff --git a/interpreter/Interpreter/Wasm/Spec/Defs.lean b/interpreter/Interpreter/Wasm/Spec/Defs.lean
+index 49e5ae3d5..3436b92f1 100644
+--- a/interpreter/Interpreter/Wasm/Spec/Defs.lean
++++ b/interpreter/Interpreter/Wasm/Spec/Defs.lean
+@@ -1,5 +1,7 @@
+-import Interpreter.Wasm.Semantics
+-import Interpreter.Wasm.Semantics.Lemmas
++module
++
++public import Interpreter.Wasm.Semantics
++public import Interpreter.Wasm.Semantics.Lemmas
+ 
+ /-!
+ # Fuel-free spec predicates
+@@ -26,6 +28,8 @@ staged ahead of their first corpus consumer (a target whose termination is
+ input-dependent, e.g. the recursive `merge_sort` work).
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-! ## Definitions -/
+diff --git a/interpreter/Interpreter/Wasm/Spec/Termination.lean b/interpreter/Interpreter/Wasm/Spec/Termination.lean
+index b26f488bb..4d379da7b 100644
+--- a/interpreter/Interpreter/Wasm/Spec/Termination.lean
++++ b/interpreter/Interpreter/Wasm/Spec/Termination.lean
+@@ -1,5 +1,7 @@
+-import Interpreter.Wasm.Spec.Defs
+-import Interpreter.Wasm.Wp.Call
++module
++
++public import Interpreter.Wasm.Spec.Defs
++public import Interpreter.Wasm.Wp.Call
+ 
+ /-!
+ # Fuel-free spec predicate bridges
+@@ -8,6 +10,8 @@ This module re-exports `Spec.Defs` and adds bridges between
+ `TerminatesWith`, `FuncSpec`, and the weakest-precondition layer.
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-- A `FuncSpec` instantiated at concrete args satisfying its precondition
+diff --git a/interpreter/Interpreter/Wasm/Syntax.lean b/interpreter/Interpreter/Wasm/Syntax.lean
+index c4de86a8d..6f28a2d66 100644
+--- a/interpreter/Interpreter/Wasm/Syntax.lean
++++ b/interpreter/Interpreter/Wasm/Syntax.lean
+@@ -1,5 +1,9 @@
+-import Interpreter.Wasm.Mem
+-import Interpreter.Wasm.Simd
++module
++
++public import Interpreter.Wasm.Mem
++public import Interpreter.Wasm.Simd
++
++@[expose] public section
+ 
+ namespace Wasm
+ 
+@@ -1126,29 +1130,29 @@ def Module.gcRecGroup (m : Module) (x : Nat) : List Nat :=
+       | none   => false
+   | _ => [x]
+ 
+-private def gcHeapTypeEquivWith
++def gcHeapTypeEquivWith
+     (typeEquiv : Nat → Nat → Bool) : GcHeapType → GcHeapType → Bool
+   | .concrete a, .concrete b => typeEquiv a b
+   | a, b => a == b
+ 
+-private def gcValueTypeEquivWith
++def gcValueTypeEquivWith
+     (typeEquiv : Nat → Nat → Bool) : ValueType → ValueType → Bool
+   | .ref nullableA heapA, .ref nullableB heapB =>
+       nullableA == nullableB && gcHeapTypeEquivWith typeEquiv heapA heapB
+   | a, b => a == b
+ 
+-private def gcStorageTypeEquivWith
++def gcStorageTypeEquivWith
+     (typeEquiv : Nat → Nat → Bool) : StorageType → StorageType → Bool
+   | .val a, .val b => gcValueTypeEquivWith typeEquiv a b
+   | .packed a, .packed b => a == b
+   | _, _ => false
+ 
+-private def gcFieldTypeEquivWith
++def gcFieldTypeEquivWith
+     (typeEquiv : Nat → Nat → Bool) (a b : FieldType) : Bool :=
+   a.isMut == b.isMut &&
+   gcStorageTypeEquivWith typeEquiv a.storage b.storage
+ 
+-private def gcCompositeEquivWith
++def gcCompositeEquivWith
+     (typeEquiv : Nat → Nat → Bool) : CompositeType → CompositeType → Bool
+   | .func a, .func b =>
+       a.params.length == b.params.length &&
+diff --git a/interpreter/Interpreter/Wasm/Validate.lean b/interpreter/Interpreter/Wasm/Validate.lean
+index 581c972c0..5954083fd 100644
+--- a/interpreter/Interpreter/Wasm/Validate.lean
++++ b/interpreter/Interpreter/Wasm/Validate.lean
+@@ -1,4 +1,6 @@
+-import Interpreter.Wasm.Syntax
++module
++
++public import Interpreter.Wasm.Syntax
+ 
+ /-!
+ # A partial static validator (GC proposal)
+@@ -19,6 +21,8 @@ as `Module.validate`'s last step), itself partial: it gives up and accepts
+ the function as soon as it meets an instruction it does not model.
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-- Whether composite `a` is a structural subtype of composite `b`
+diff --git a/interpreter/Interpreter/Wasm/Wp/Atomic.lean b/interpreter/Interpreter/Wasm/Wp/Atomic.lean
+index 090fcb2d3..ac19b7d1f 100644
+--- a/interpreter/Interpreter/Wasm/Wp/Atomic.lean
++++ b/interpreter/Interpreter/Wasm/Wp/Atomic.lean
+@@ -1,4 +1,6 @@
+-import Interpreter.Wasm.Wp.Defs
++module
++
++public import Interpreter.Wasm.Wp.Defs
+ 
+ /-! ### Atomic equations.
+ 
+@@ -11,6 +13,8 @@ import Interpreter.Wasm.Wp.Defs
+     unfolds `wp`, `exec`, and `execOne` and splits on the relevant `match`/`if`
+     structure of the instruction. -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-- Solve a `wp` atomic-instruction goal whose RHS may contain `match`/`if`
+diff --git a/interpreter/Interpreter/Wasm/Wp/Block.lean b/interpreter/Interpreter/Wasm/Wp/Block.lean
+index d32d1b5e2..b7467bdde 100644
+--- a/interpreter/Interpreter/Wasm/Wp/Block.lean
++++ b/interpreter/Interpreter/Wasm/Wp/Block.lean
+@@ -1,5 +1,7 @@
+-import Interpreter.Wasm.Wp.Structural
+-import Interpreter.Wasm.Semantics.Lemmas
++module
++
++public import Interpreter.Wasm.Wp.Structural
++public import Interpreter.Wasm.Semantics.Lemmas
+ 
+ /-! ### Block / if-then-else: structural, no measure required.
+ 
+@@ -13,6 +15,8 @@ import Interpreter.Wasm.Semantics.Lemmas
+     the three continuations a structured construct interprets are handled
+     here. -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ theorem wp_block_cons {ps rs : Nat} {body rest : Program} {Q : Assertion α}
+diff --git a/interpreter/Interpreter/Wasm/Wp/Call.lean b/interpreter/Interpreter/Wasm/Wp/Call.lean
+index 8bd7cd7c3..575b5897c 100644
+--- a/interpreter/Interpreter/Wasm/Wp/Call.lean
++++ b/interpreter/Interpreter/Wasm/Wp/Call.lean
+@@ -1,6 +1,8 @@
+-import Interpreter.Wasm.Wp.Defs
+-import Interpreter.Wasm.Semantics.Lemmas
+-import Interpreter.Wasm.Spec.Defs
++module
++
++public import Interpreter.Wasm.Wp.Defs
++public import Interpreter.Wasm.Semantics.Lemmas
++public import Interpreter.Wasm.Spec.Defs
+ 
+ /-! ### Function specifications and `call`.
+ 
+@@ -9,6 +11,8 @@ import Interpreter.Wasm.Spec.Defs
+     satisfy `Post`. Mutually-recursive specs share a single measure encoded
+     inside `Pre` (e.g., `Pre args ↔ args = [n] ∧ n < bound`). -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ def FuncSpec (env : HostEnv α) (m : Module) (id : Nat)
+diff --git a/interpreter/Interpreter/Wasm/Wp/Defs.lean b/interpreter/Interpreter/Wasm/Wp/Defs.lean
+index 22eca678b..76a5dded8 100644
+--- a/interpreter/Interpreter/Wasm/Wp/Defs.lean
++++ b/interpreter/Interpreter/Wasm/Wp/Defs.lean
+@@ -1,5 +1,9 @@
+-import Mathlib.Tactic
+-import Interpreter.Wasm.Semantics
++module
++
++public import Mathlib.Tactic
++public import Interpreter.Wasm.Semantics
++
++@[expose] public section
+ 
+ /-- Simp set used by the `wp_run` tactic to symbolically execute straight-line
+     code. Tag each new atomic `wp_*_cons` lemma with `@[wp_simp]` so it is
+diff --git a/interpreter/Interpreter/Wasm/Wp/Loop.lean b/interpreter/Interpreter/Wasm/Wp/Loop.lean
+index 927981212..0375f21e9 100644
+--- a/interpreter/Interpreter/Wasm/Wp/Loop.lean
++++ b/interpreter/Interpreter/Wasm/Wp/Loop.lean
+@@ -1,5 +1,7 @@
+-import Interpreter.Wasm.Wp.Structural
+-import Interpreter.Wasm.Semantics.Lemmas
++module
++
++public import Interpreter.Wasm.Wp.Structural
++public import Interpreter.Wasm.Semantics.Lemmas
+ 
+ /-! ### Loop with a variant.
+ 
+@@ -12,6 +14,8 @@ import Interpreter.Wasm.Semantics.Lemmas
+     Infinite loops are excluded: `[.loop 0 0 [.br 0]]` cannot satisfy `μ st' s' < μ st s`
+     for any measure, so no instance of this rule applies. -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-- One-step unfolding of `exec` on a `.loop ps rs body :: rest` program.
+diff --git a/interpreter/Interpreter/Wasm/Wp/Structural.lean b/interpreter/Interpreter/Wasm/Wp/Structural.lean
+index e5dadeb8e..558af68c7 100644
+--- a/interpreter/Interpreter/Wasm/Wp/Structural.lean
++++ b/interpreter/Interpreter/Wasm/Wp/Structural.lean
+@@ -1,5 +1,7 @@
+-import Interpreter.Wasm.Wp.Defs
+-import Interpreter.Wasm.Semantics.Lemmas
++module
++
++public import Interpreter.Wasm.Wp.Defs
++public import Interpreter.Wasm.Semantics.Lemmas
+ 
+ /-! ### The skeleton shared by the structural rules.
+ 
+@@ -20,6 +22,8 @@ the construct and carries on with the rest of the program) or
+ `wp_of_eventually_const` (an outer break, which sheds one level and so is no
+ more the identity than the other two). -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-- The continuations a structured construct forwards unchanged.
+diff --git a/interpreter/Interpreter/Wasm/Wp/Tactic.lean b/interpreter/Interpreter/Wasm/Wp/Tactic.lean
+index 0649dd817..70b1c6d43 100644
+--- a/interpreter/Interpreter/Wasm/Wp/Tactic.lean
++++ b/interpreter/Interpreter/Wasm/Wp/Tactic.lean
+@@ -1,5 +1,7 @@
+-import Interpreter.Wasm.Wp.Atomic
+-import Interpreter.Wasm.Wp.Block
++module
++
++public import Interpreter.Wasm.Wp.Atomic
++public import Interpreter.Wasm.Wp.Block
+ 
+ /-! ### Tactics.
+ 
+@@ -8,6 +10,8 @@ import Interpreter.Wasm.Wp.Block
+     `loop`, `iff`, `call`), where the user supplies invariants / specs
+     explicitly. -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-- Symbolically execute straight-line code: reduce the atomic `wp_*_cons`

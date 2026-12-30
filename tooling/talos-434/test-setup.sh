@@ -84,4 +84,35 @@ for dependency in talos mathlib; do
   rg -q "$dependency source differs from pinned revision" "$test_dir/negative.log"
 done
 
+carried="$test_dir/carried"
+git -C "$test_dir" init -q carried
+printf 'one\n' > "$carried/A.lean"
+printf 'other\n' > "$carried/B.lean"
+git -C "$carried" add .
+git -C "$carried" -c commit.gpgsign=false \
+  -c user.name=FIR -c user.email=fir@example.invalid commit -q -m pinned
+revision="$(git -C "$carried" rev-parse HEAD)"
+for version in first second; do
+  printf '%s\n' "$version" > "$carried/A.lean"
+  git -C "$carried" diff > "$test_dir/$version.patch"
+  git -C "$carried" checkout -q -- A.lean
+done
+expect_failure check_patched_revision "$revision" "$carried" carried "$test_dir/first.patch"
+# Apply, repeat, and move to a new version of the patch.
+for version in first first second; do
+  apply_carried_patch "$revision" "$carried" carried "$test_dir/$version.patch"
+  check_patched_revision "$revision" "$carried" carried "$test_dir/$version.patch"
+  test "$(cat "$carried/A.lean")" = "$version"
+done
+expect_failure check_patched_revision "$revision" "$carried" carried "$test_dir/first.patch"
+expect_failure apply_carried_patch 0000000000000000000000000000000000000000 \
+  "$carried" carried "$test_dir/second.patch"
+# A local edit is refused and kept.
+printf 'local edit\n' >> "$carried/B.lean"
+expect_failure check_patched_revision "$revision" "$carried" carried "$test_dir/second.patch"
+expect_failure apply_carried_patch "$revision" "$carried" carried "$test_dir/first.patch"
+rg -q 'changes that are not the carried patch' "$test_dir/negative.log"
+test "$(tail -n 1 "$carried/B.lean")" = 'local edit'
+test "$(cat "$carried/A.lean")" = second
+
 echo "PASS Talos source mirror and pinned identity controls"

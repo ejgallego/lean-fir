@@ -15,7 +15,7 @@ python3 "$root/scripts/validate_trusted_assumptions.py" \
 lake -d "$root/.deps/talos-434/project" build FirTalos
 python3 "$root/integration/talos/check-proof-trust.py" --already-prepared
 source "$root/tooling/talos-434/identity-checks.sh"
-check_pristine_revision 80644390de3ad4db3055445259a034413ae41577 \
-  "$root/.deps/talos-434/talos" Talos
+check_patched_revision 80644390de3ad4db3055445259a034413ae41577 \
+  "$root/.deps/talos-434/talos" Talos "$root/tooling/talos-435/talos-modules.patch"
 check_revision 58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf \
   "$root/.deps/talos-434/talos/.lake/packages/mathlib" Mathlib

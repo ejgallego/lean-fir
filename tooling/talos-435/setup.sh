@@ -35,7 +35,7 @@ if [[ ! -e "$talos/.git" ]]; then
   git -C "$talos" fetch origin "$talos_rev"
   git -C "$talos" checkout --detach "$talos_rev"
 fi
-check_pristine_revision "$talos_rev" "$talos" Talos
+apply_carried_patch "$talos_rev" "$talos" Talos "$overlay/talos-modules.patch"
 
 tc="$talos/interpreter/lean-toolchain"
 lakefile="$talos/interpreter/lakefile.toml"

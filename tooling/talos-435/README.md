@@ -3,7 +3,16 @@
 Run `make talos-setup` from the repository root, then `make talos-check`.
 The [setup script](setup.sh) checks the upstream Talos revision, the
 [Lean toolchain](lean-toolchain) and the [dependency lock](lake-manifest.json).
-It mirrors FIR proof sources into the worktree's `.deps/talos-434/project`.
+It then applies [our carried patch](talos-modules.patch), which converts the
+24 Talos files FirTalos needs to Lean modules, without changing a statement.
+The patch contains Talos code and is under Talos's license, the AGPL version 3,
+not FIR's Apache license. See [the notice](talos-modules.NOTICE).
+Setup accepts the pinned source or an earlier version of the patch, and
+refuses any other local change.
+To set up an older FIR commit in the same worktree, first run
+`git checkout -- .` in `.deps/talos-434/talos`.
+
+The script mirrors FIR proof sources into the worktree's `.deps/talos-434/project`.
 The directory suffixes are historical. The toolchain file selects Lean.
 
 The [check script](check.sh) runs the setup tests and trusted-assumption
