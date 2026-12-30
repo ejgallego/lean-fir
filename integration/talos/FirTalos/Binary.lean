@@ -195,6 +195,10 @@ import FirTalos.Binary.NatPowerPlaced
 import FirTalos.Binary.NatHost
 import FirTalos.Binary.JointByteArraySize
 import FirTalos.Binary.JointUSizeRepr
+import FirTalos.Binary.FloatNumericAgreement
+import FirTalos.Binary.JointFloatEntry
+import FirTalos.Binary.JointNatMul
+import FirTalos.Binary.JointIntOfNat
 import FirTalos.Binary.JointAll
 import FirTalos.Binary.JointTheorem
 import FirTalos.Binary.JointCheck

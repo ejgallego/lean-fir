@@ -247,6 +247,18 @@ private def usizeRepr? : Proof (USizeRepr.USizeReprTyped m n) := do
     return ⟨name, e.d, e.attr, a, e.found, e.ext, e.quiet, ps, h⟩
   | _ => none
 
+private def float? : Proof (Floats.Covers (fun _ => True) m n) :=
+  match FloatPrimitives.find? n with
+  | none => none
+  | some op =>
+    if name : n = op.entry.name then
+      let _ : Decidable (DeclSignature e.d (ResidentFloat.helper op)) := by
+        unfold DeclSignature; infer_instance
+      if sig : DeclSignature e.d (ResidentFloat.helper op) then
+        some ⟨op, name, trivial, e.d, e.attr, name ▸ e.found, e.ext, name ▸ e.quiet, sig⟩
+      else none
+    else none
+
 variable (m n)
 
 /-- The table covers an external declaration. The order is that of `All.entry`. -/
@@ -284,18 +296,22 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
   let extract := posAlloc? e ``String.Pos.Raw.extract [some .object, some .tobject, some .tobject] .object
   let bitwiseAndStrings := orElse (orElse (orElse bitwise fun _ => move)
     fun _ => some' extract) fun _ => some' (usizeRepr? e)
-  let owned := orElse (some' (row negSucc)) fun _ => some' (row stringByte)
+  let floatsAndMul := orElse (some' (p := Floats.Covers (fun _ => True) m) (float? e))
+    fun _ => some' (p := NatMul.Mul.Typed m) (named ``Nat.mul fun _ => objects? e 2)
+  let owned := orElse (orElse (some' (row negSucc)) fun _ => some' (row stringByte))
+    fun _ => some' (row IntOfNat.intOfNatRow)
   let initial := orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
     fun _ => some' (p := IntArith.CleanIntTyped m) ([.natAbs, .neg, .add, .sub].findSome? (int? e)))
     fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes
-  let ⟨h⟩ ← orElse (orElse initial fun _ => bitwiseAndStrings) fun _ => owned
+  let lent := orElse (orElse initial fun _ => bitwiseAndStrings) fun _ => floatsAndMul
+  let ⟨h⟩ ← orElse lent fun _ => owned
   return ⟨h⟩
 end
 
-/-! ## Signature checks for the additional borrowing rows -/
+/-! ## Signature checks for the additional borrowing and owned rows -/
 
 section
-open Lean.Compiler.LCNF.ImpureType (object tobject usize)
+open Lean.Compiler.LCNF.ImpureType (object tobject usize uint8 uint64 float)
 
 private def checksSignature (n : Name) (types : List Expr) (result : Expr)
     (borrow := true) : Bool :=
@@ -307,17 +323,35 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
   (covers? m n).isSome
 
 #guard checksSignature ``Nat.log2 [tobject] tobject
-#guard [``Nat.add, ``Nat.sub, ``Nat.land, ``Nat.lor, ``Nat.shiftRight].all fun n =>
+#guard [``Nat.add, ``Nat.sub, ``Nat.mul, ``Nat.land, ``Nat.lor, ``Nat.shiftRight].all fun n =>
   checksSignature n [tobject, tobject] tobject
 #guard [``String.Pos.Raw.next, ``String.Pos.Raw.prev].all fun n =>
   checksSignature n [object, tobject] tobject
 #guard checksSignature ``String.Pos.Raw.extract [object, tobject, tobject] object
 #guard checksSignature ``USize.repr [usize] object
+#guard [``UInt64.toFloat, `Float.ofModel, ``Float.ofBits].all fun n =>
+  checksSignature n [uint64] float
+#guard [``Float.add, ``Float.sub, ``Float.mul, ``Float.div].all fun n =>
+  checksSignature n [float, float] float
+#guard [``Float.neg, ``Float.abs, ``Float.sqrt, ``Float.floor, ``Float.round].all fun n =>
+  checksSignature n [float] float
+#guard [``Float.beq, ``Float.decLt, ``Float.decLe].all fun n =>
+  checksSignature n [float, float] uint8
+#guard checksSignature ``Float.toUInt64 [float] uint64
+#guard checksSignature ``Int.ofNat [tobject] tobject false
 #guard !(checksSignature ``Nat.log2 [tobject, tobject] tobject)
+#guard !(checksSignature ``Nat.mul [tobject, tobject] tobject false)
+#guard !(checksSignature ``Nat.mul [tobject] tobject)
 #guard !(checksSignature ``Nat.land [tobject, tobject] tobject false)
 #guard !(checksSignature ``String.Pos.Raw.next [object, tobject] tobject false)
 #guard !(checksSignature ``String.Pos.Raw.extract [object, tobject] object)
 #guard !(checksSignature ``USize.repr [usize] tobject)
+#guard !(checksSignature ``Float.add [float] float)
+#guard !(checksSignature ``Float.beq [float, float] float)
+#guard !(checksSignature ``Float.toUInt64 [uint64] float)
+#guard !(checksSignature ``UInt64.toFloat [float] float)
+#guard !(checksSignature ``Int.ofNat [tobject] tobject true)
+#guard !(checksSignature ``Int.ofNat [tobject, tobject] tobject false)
 
 end
 

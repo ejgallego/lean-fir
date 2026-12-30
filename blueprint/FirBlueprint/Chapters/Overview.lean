@@ -262,8 +262,8 @@ is the authoritative reference for open linking conditions rather than
 *
   * Part 3: Runtime / primitive helper families open
   * `count-3-helpers`
-  * Core runtime ops, closures (`ClosureEntry.pair`), `All.entry` (covering fixed-width, 15 `Nat ↔ FixedWidth`, 6 `Nat`/`Int` decisions, `Nat.{add, sub, log2, land, lor, shiftRight}`, 5 `Int` ops, 6 `Array` reads, 6 `String` ops, 3 `ByteArray` ops, all 5 `String.Pos.Raw.*`, `USize.repr`), and 5/5 registered Lean `v4.37.1` signatures ({bpref "v2-joint-table-contract"}[], {bpref "v2-signature-gaps"}[])
-  * {bpref "open-part3-helper-int-of-nat"}[], {bpref "open-part3-helper-wide-nat-div-mod-pow"}[], {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-container-writes"}[]
+  * Core runtime ops, closures (`ClosureEntry.pair`), `All.entry` (covering fixed-width, all 16 IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth`, 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor, shiftRight}`, 6 `Int` ops including `Int.ofNat`, 6 `Array` reads, 6 `String` ops, 3 `ByteArray` ops, all 5 `String.Pos.Raw.*`, `USize.repr`), and 5/5 registered Lean `v4.37.1` signatures + `Int.ofNat` ({bpref "v2-joint-table-contract"}[], {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[] closed)
+  * {bpref "open-part3-helper-wide-nat-div-mod-pow"}[], {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-container-writes"}[]
 *
   * Part 3: Linking theorem bridge & hypotheses beyond helpers
   * `count-3-hypotheses`
@@ -304,8 +304,8 @@ Every entry below points directly to kernel-checked Lean declarations via
   * {bpref "v2-table-correct"}[], {bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[], {bpref "v2-joint-closure-operations"}[]
 *
   * Lean `v4.37.1` signature coverage
-  * *5/5 closed, with owned arguments; `Int.ofNat` has no table entry*
-  * `Joint.SignatureGaps.{utf8ByteSize, length, byteArraySize, getUTF8Byte, intNegSucc}`
+  * *5/5 registered closed + `Int.ofNat` proved at Lean's owned signature*
+  * `Joint.SignatureGaps.{utf8ByteSize, length, byteArraySize, getUTF8Byte, intNegSucc}`, `Joint.IntOfNat.entry`
   * {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[]
 *
   * Binary constants & checked-decrement adaptation

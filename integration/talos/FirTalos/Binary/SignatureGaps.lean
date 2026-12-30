@@ -44,10 +44,10 @@ theorem byteArraySize (decl : Declared m arrayBytes) :
     ByteArraySize.ByteArraySizeTyped m arrayBytes.name := ⟨rfl, sizeShape decl rfl rfl⟩
 
 theorem getUTF8Byte (decl : Declared m stringByte) : All.entry.covers m (.declaration stringByte.name) :=
-  .inr (.inr ⟨_, rfl, rfl, decl⟩)
+  .inr (.inl (.inr ⟨_, rfl, rfl, decl⟩))
 
 theorem intNegSucc (decl : Declared m negSucc) : All.entry.covers m (.declaration negSucc.name) :=
-  .inr (.inl ⟨_, rfl, rfl, decl⟩)
+  .inr (.inl (.inl ⟨_, rfl, rfl, decl⟩))
 
 /-! ## The same through Lean's pipeline
 

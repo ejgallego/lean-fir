@@ -8,6 +8,9 @@ import FirTalos.Binary.JointByteArraySizeAndReads
 import FirTalos.Binary.JointNatBitwise
 import FirTalos.Binary.JointStringPosRawExtract
 import FirTalos.Binary.JointUSizeRepr
+import FirTalos.Binary.JointFloatEntry
+import FirTalos.Binary.JointNatMul
+import FirTalos.Binary.JointIntOfNat
 
 /-!
 # Master Unified Joint-Table Entry (`FirTalos.Linking.Joint.All.entry`)
@@ -34,12 +37,15 @@ The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
     (via `JointNatAddSub.all`)
 11. **`JointByteArraySizeAndReads.ByteArraySizeAndReads.byteArrayGetEntry`** — `ByteArray.get`
 12. **`JointByteArraySize.ByteArraySize.entry`** — `ByteArray.size`
-13. **`IntArith.negSuccEntry`**, **`ByteArraySizeAndReads.stringGetUTF8ByteEntry`** — `Int.negSucc`,
-    `String.getUTF8Byte`
+13. **`IntArith.negSuccEntry`**, **`ByteArraySizeAndReads.stringGetUTF8ByteEntry`**,
+    **`IntOfNat.entry`** — `Int.negSucc`, `String.getUTF8Byte`, `Int.ofNat`
 14. `NatBitwise.entry` covers `Nat.log2`, `Nat.land`, `Nat.lor` and `Nat.shiftRight`.
 15. `StringPosRawAlloc.entry` covers `String.Pos.Raw.next` and `String.Pos.Raw.prev`.
 16. `StringPosRawExtract.extractEntry` covers `String.Pos.Raw.extract`.
 17. `USizeRepr.entry` covers `USize.repr`.
+18. `Floats.released` covers all **16** IEEE-754 `Float` primitives (`UInt64.toFloat`,
+    `Float.{ofModel, ofBits, add, sub, mul, div, neg, beq, decLt, decLe, abs, sqrt, floor, round, toUInt64}`).
+19. `NatMul.entry` covers arbitrary-precision `Nat.mul`.
 -/
 
 set_option autoImplicit false
@@ -278,18 +284,25 @@ private theorem stage6_declared {t : CallTarget} (h : stage6.owns t) : ∃ n, t 
   · obtain ⟨n, eq, _⟩ := stringSize_owns_mem hStr; exact ⟨n, eq⟩
   · obtain ⟨n, eq, _⟩ := byteReads_owns_mem hBytes; exact ⟨n, eq⟩
 
-/-- `Int.negSucc` and `String.getUTF8Byte` release their owned argument. -/
+/-- `Int.negSucc`, `String.getUTF8Byte`, and `Int.ofNat` release their owned argument. -/
 private noncomputable def owned : HelperEntry callPrimitives callHost :=
-  IntArith.negSuccEntry.union ByteArraySizeAndReads.stringGetUTF8ByteEntry (by
+  (IntArith.negSuccEntry.union ByteArraySizeAndReads.stringGetUTF8ByteEntry (by
     rintro t ⟨n, rfl, hI⟩ ⟨_, eq, hS⟩
     cases eq
-    exact absurd (hI.symm.trans hS : ``Int.negSucc = ``String.getUTF8Byte) (by decide))
+    exact absurd (hI.symm.trans hS : ``Int.negSucc = ``String.getUTF8Byte) (by decide))).union
+    IntOfNat.entry (by
+      rintro t (⟨n, rfl, hI⟩ | ⟨n, rfl, hS⟩) ⟨_, eq, hO⟩
+      · cases eq
+        exact absurd (hI.symm.trans hO : ``Int.negSucc = ``Int.ofNat) (by decide)
+      · cases eq
+        exact absurd (hS.symm.trans hO : ``String.getUTF8Byte = ``Int.ofNat) (by decide))
 
 private theorem owned_owns_mem {t : CallTarget} (h : owned.owns t) :
-    ∃ n, t = .declaration n ∧ n ∈ ([``Int.negSucc, ``String.getUTF8Byte] : List Name) := by
-  rcases h with ⟨n, rfl, hI⟩ | ⟨n, rfl, hS⟩
+    ∃ n, t = .declaration n ∧ n ∈ ([``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat] : List Name) := by
+  rcases h with (⟨n, rfl, hI⟩ | ⟨n, rfl, hS⟩) | ⟨n, rfl, hO⟩
   · exact ⟨n, rfl, by rw [show n = ``Int.negSucc from hI]; simp⟩
   · exact ⟨n, rfl, by rw [show n = ``String.getUTF8Byte from hS]; simp⟩
+  · exact ⟨n, rfl, by rw [show n = ``Int.ofNat from hO]; simp⟩
 
 /-- These operations preserve the caller's shares. The existing read table
 already owns the get and isValid operations on raw string positions. -/
@@ -316,8 +329,27 @@ private theorem bitwiseAndStrings_mem {t : CallTarget} (h : bitwiseAndStrings.ow
   subst n
   exact ⟨_, rfl, by decide +kernel⟩
 
+/-- All 16 IEEE-754 `Float` primitives and arbitrary-precision `Nat.mul`. -/
+private noncomputable def floatsAndMul : HelperEntry tablePrimitives tableHostIn :=
+  Floats.released.union NatMul.entry (by
+    rintro t ⟨n, eq, hPure⟩ rfl
+    cases eq
+    have hF : LinkerFloat.pureFloatDecls.contains ``Nat.mul = false := by decide +kernel
+    have hT : LinkerFloat.pureFloatDecls.contains ``Nat.mul = true := hPure
+    rw [hT] at hF; cases hF)
+
+private def floatsAndMulNames : List Name :=
+  LinkerFloat.pureFloatDecls.toList ++ [``Nat.mul]
+
+private theorem floatsAndMul_mem {t : CallTarget} (h : floatsAndMul.owns t) :
+    ∃ n, t = .declaration n ∧ n ∈ floatsAndMulNames := by
+  rcases h with ⟨n, rfl, hPure⟩ | rfl
+  · exact ⟨n, rfl, List.mem_append_left _ (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp hPure))⟩
+  · exact ⟨``Nat.mul, rfl, List.mem_append_right _ (by simp)⟩
+
 private theorem outside_stage6 {n : Name}
-    (hMem : n ∈ [``Int.negSucc, ``String.getUTF8Byte] ++ bitwiseAndStringNames) :
+    (hMem : n ∈ [``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat] ++
+      bitwiseAndStringNames ++ floatsAndMulNames) :
     ¬ stage6.owns (.declaration n) := by
   intro hL
   rcases hL with (((((hAll | ⟨_, eq, hBA⟩) | hFWN) | hInt) | hArr) | hStr) | hBytes
@@ -345,15 +377,27 @@ private theorem outside_stage6 {n : Name}
 
 /-- Combine the borrowing operations before lifting to the owned table. -/
 private noncomputable def lent : HelperEntry tablePrimitives tableHostIn :=
-  stage6.union bitwiseAndStrings (by
+  (stage6.union bitwiseAndStrings (by
     intro t l r
     obtain ⟨n, rfl, mem⟩ := bitwiseAndStrings_mem r
-    exact outside_stage6 (List.mem_append_right _ mem) l)
+    exact outside_stage6 (List.mem_append_left _ (List.mem_append_right _ mem)) l)).union
+  floatsAndMul (by
+    intro t l r
+    obtain ⟨n, rfl, mem⟩ := floatsAndMul_mem r
+    rcases l with l6 | lBS
+    · exact outside_stage6 (List.mem_append_right _ mem) l6
+    · obtain ⟨k, eq, also⟩ := bitwiseAndStrings_mem lBS
+      cases eq
+      exact Bool.false_ne_true ((mem_list_all_false
+        (p := bitwiseAndStringNames.contains) (by decide +kernel) mem).symm.trans
+          (List.contains_iff_mem.mpr also)))
 
 private theorem lent_declared {t : CallTarget} (h : lent.owns t) : ∃ n, t = .declaration n := by
-  rcases h with l | r
+  rcases h with (l | r) | fm
   · exact stage6_declared l
   · obtain ⟨n, eq, _⟩ := bitwiseAndStrings_mem r
+    exact ⟨n, eq⟩
+  · obtain ⟨n, eq, _⟩ := floatsAndMul_mem fm
     exact ⟨n, eq⟩
 
 /-- The table covers each operation at the signature that Lean declares. -/
@@ -361,12 +405,17 @@ noncomputable def entry : HelperEntry callPrimitives callHost :=
   (lent.owning fun c => lent_declared (lent.owned c)).union owned (by
     intro t l r
     obtain ⟨n, rfl, mem⟩ := owned_owns_mem r
-    rcases l with old | added
-    · exact outside_stage6 (List.mem_append_left _ mem) old
+    rcases l with (old | added) | fm
+    · exact outside_stage6 (List.mem_append_left _ (List.mem_append_left _ mem)) old
     · obtain ⟨k, eq, also⟩ := bitwiseAndStrings_mem added
       cases eq
       exact Bool.false_ne_true ((mem_list_all_false
         (p := bitwiseAndStringNames.contains) (by decide +kernel) mem).symm.trans
+          (List.contains_iff_mem.mpr also))
+    · obtain ⟨k, eq, also⟩ := floatsAndMul_mem fm
+      cases eq
+      exact Bool.false_ne_true ((mem_list_all_false
+        (p := floatsAndMulNames.contains) (by decide +kernel) mem).symm.trans
           (List.contains_iff_mem.mpr also)))
 
 /-- The table covers declarations only. -/

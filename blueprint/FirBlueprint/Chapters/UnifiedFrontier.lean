@@ -1202,9 +1202,10 @@ external helper, and closure obligations.
 :::theorem "v2-joint-table-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.All.entry, FirTalos.Linking.Joint.tableContract, FirTalos.Linking.Joint.Check.covers?, FirTalos.Linking.Joint.Check.Covered, FirTalos.Linking.Joint.Check.tableContract?, FirTalos.Linking.Joint.private_of_publicImported")
 *Unified joint-table binary contract with closures (`JointAll`, `JointTheorem`,
 `JointCheck`, `JointCorrect`):* `All.entry` unites unconditional `HelperEntry`
-families—fixed-width ops, 15 `Nat ↔ FixedWidth` conversions, 6 `Nat`/`Int`
-decisions, `Nat.{add, sub, log2, land, lor, shiftRight}`, 5 `Int` ops, 6
-`Array` read ops, `String.{compare, decEq, decidableLT, utf8ByteSize, length,
+families—fixed-width ops, all 16 IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth`
+conversions, 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor,
+shiftRight}`, 6 `Int` ops (`natAbs, neg, add, sub, negSucc, ofNat`), 6 `Array`
+read ops, `String.{compare, decEq, decidableLT, utf8ByteSize, length,
 getUTF8Byte}`, `ByteArray.{size, uget, get}`, all 5 `String.Pos.Raw.{get,
 isValid, next, prev, extract}`, and `USize.repr`—together with
 `ClosureEntry.pair` and warm/cold caches in one extensible theorem
@@ -1236,8 +1237,8 @@ all five registered declarations at Lean's actual signatures, in every module
 that declares them: the `.tagged` results of `String.utf8ByteSize`,
 `String.length` and `ByteArray.size`, and the owned arguments of
 `String.getUTF8Byte` and `Int.negSucc`. Each has a regression check through
-Lean's pipeline. `Int.ofNat` is not in the registry and is tracked in
-{bpref "open-part3-helper-int-of-nat"}[].
+Lean's pipeline. `Int.ofNat` is also now proved at Lean's owned signature and
+wired into `All.entry` ({bpref "open-part3-helper-int-of-nat"}[]).
 :::
 
 :::theorem "v2-main-theorem-facade" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.MainTheorem.selfContained_binaryModel, FirTalos.Binary.MainTheorem.bytesOnlyRuns_binaryModel, FirTalos.Binary.MainTheorem.hosted_correct_unconditional, FirTalos.Binary.MainTheorem.covers_stage1_lowering, FirTalos.Binary.MainTheorem.covers_stage2_routing, FirTalos.Binary.MainTheorem.covers_stage3_prepare_encode, FirTalos.Binary.MainTheorem.covers_stage3_post_link_encode, FirTalos.Binary.MainTheorem.binary_constants_meetsContract, FirTalos.Binary.MainTheorem.binary_decrement_allResults_meetsContract, FirTalos.Binary.MainTheorem.binary_core_and_unemitted_meetsContract, FirTalos.Binary.MainTheorem.binary_fixedWidth_meetsContract, FirTalos.Binary.MainTheorem.binary_fixedWidthNat_meetsContract, FirTalos.Binary.MainTheorem.binary_stringRead_meetsContract, FirTalos.Binary.MainTheorem.binary_natDecision_meetsContract, FirTalos.Binary.MainTheorem.binary_natDecision_immediate_meetsContract, FirTalos.Binary.MainTheorem.binary_natLog2_mixedPlacement")
@@ -1279,11 +1280,13 @@ unconditionally for every binary artifact. Re-enabling the `tagged`-local
 decrement optimization later requires its semantic refinement proof.
 :::
 
-:::theorem "open-part3-helper-int-of-nat" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-signature-gaps")
-*Part 3 helper family (`count-3-helpers`):* Prove `All.entry` membership of
-`Int.ofNat` at Lean's owned signature for numbers of any size. The emitted
-helper already releases its argument, and `callPrimitives` gives the call its
-meaning. `JointOwned` has the shared proof for one consumed argument.
+:::theorem "open-part3-helper-int-of-nat" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (lean := "FirTalos.Linking.Joint.IntOfNat.entry") (uses := "v2-signature-gaps")
+*Part 3 helper family (`count-3-helpers`, closed):*
+`FirTalos.Linking.Joint.IntOfNat.entry` proves unconditional `All.entry`
+membership of `Int.ofNat` at Lean's owned signature (`(x : tobject) → tobject`,
+`borrow = false`) across immediate, one-limb, and multi-limb `Nat` operands
+with free-list reuse, bump allocation, and marked OOM in both observing and
+bounded runs.
 :::
 
 :::theorem "open-part3-helper-wide-nat-div-mod-pow" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
@@ -1300,8 +1303,8 @@ transient frontier bump and prove linked `All.entry` membership for `Int.mul`.
 
 :::theorem "open-part3-helper-float-and-nat-staged" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
 *Part 3 helper families (`count-3-helpers`):* Integrate the remaining staged
-proved helper families into `All.entry`: all 16/16 IEEE-754 `Float` ops, Comba
-`Nat.mul`, and 64-bit `Nat.shiftLeft` (`Nat.{log2, land, lor, shiftRight}`,
+proved helper family into `All.entry`: 64-bit `Nat.shiftLeft` (all 16/16
+IEEE-754 `Float` ops, Comba `Nat.mul`, `Nat.{log2, land, lor, shiftRight}`,
 `String.Pos.Raw.{next, prev, extract}`, and `USize.repr` are already integrated
 in `All.entry`).
 :::
