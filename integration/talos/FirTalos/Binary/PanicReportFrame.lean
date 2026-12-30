@@ -26,8 +26,6 @@ theorem hostedStoreRel_reportImage_push
       (ReportImage n observe) a b)
     (hReportLow : heapBase ≤ (reportDescriptor n).start)
     (hReportHigh : (reportDescriptor n).finish ≤ start)
-    (hReportPages : (reportDescriptor n).finish ≤ b.mem.pages * wasmPageBytes)
-    (hReportU32 : (reportDescriptor n).finish ≤ UInt32.size)
     (observed : observe e = some (.report msg))
     (samePages : finalMem.pages = b.mem.pages)
     (frame : ∀ addr : Nat,
@@ -44,6 +42,13 @@ theorem hostedStoreRel_reportImage_push
     HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
       (replaceRuntime a {a.host.runtime with trace := a.host.runtime.trace.push e})
       {b with mem := finalMem} := by
+  have hReportPages : (reportDescriptor n).finish ≤ b.mem.pages * wasmPageBytes := by
+    obtain ⟨_, resident, mirror⟩ := rel.store.memory
+    have size := mirror.frontier.cursorInBounds
+    rw [mirror.cursor, resident.size_eq] at size
+    exact hReportHigh.trans (rel.startLe.trans size)
+  have hReportU32 : (reportDescriptor n).finish ≤ UInt32.size :=
+    hReportHigh.trans (rel.startLe.trans (Nat.le_of_lt rel.store.lists.fits))
   let a' := replaceRuntime a {a.host.runtime with trace := a.host.runtime.trace.push e}
   let b' : Store Unit := {b with mem := finalMem}
   have heapEq : a'.host.runtime.heap = a.host.runtime.heap := by
