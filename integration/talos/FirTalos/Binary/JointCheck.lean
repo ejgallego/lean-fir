@@ -308,8 +308,12 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
     let ⟨yes⟩ ← check (isArrayAlloc n = true)
     let ⟨decl⟩ ← declared? m (ArrayAlloc.allocRow n erasedBorrow)
     return ⟨ArrayAlloc.arrayAllocTyped_iff.mpr ⟨isArrayAlloc_iff.mp yes, erasedBorrow, decl⟩⟩
+  let push (_ : Unit) : Proof (ArrayWrite.ArrayPushTyped m n) := do
+    let ⟨typed⟩ ← row (ArrayWrite.pushRow erasedBorrow)
+    return ⟨typed.1, erasedBorrow, typed.2⟩
   let owned := orElse (orElse (some' (row negSucc)) fun _ => some' (row stringByte))
-    fun _ => orElse (some' (row IntOfNat.intOfNatRow)) fun _ => some' (alloc ())
+    fun _ => orElse (some' (row IntOfNat.intOfNatRow)) fun _ =>
+      orElse (some' (alloc ())) fun _ => some' (push ())
   let initial := orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
     fun _ => some' (p := IntArith.CleanIntTyped m) ([.natAbs, .neg, .add, .sub].findSome? (int? e)))
     fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes
@@ -358,6 +362,9 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
   !(checksSignature n [erased, tobject] object false) &&
   !(checksSignature n [object, tobject] object) &&
   !(checksSignature n [erased, tobject] tobject)
+#guard checksSignature ``Array.push [erased, object, tobject] object false
+#guard !(checksSignature ``Array.push [erased, object, tobject] object)
+#guard !(checksSignature ``Array.push [object, object, tobject] object false)
 #guard !(checksSignature ``Nat.log2 [tobject, tobject] tobject)
 #guard !(checksSignature ``Nat.mul [tobject, tobject] tobject false)
 #guard !(checksSignature ``Nat.mul [tobject] tobject)

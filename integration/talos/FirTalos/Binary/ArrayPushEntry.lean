@@ -18,14 +18,13 @@ open FirTalos.Linking FirTalos.Linking.Joint.ArrayPushSite
 open FirTalos.Binary.LinkerArrayWrite
 
 /-- The compiler's consuming host implements push on either erased binder. -/
-noncomputable def pushEntry
-    (domain : Spec.argTypes .bits32 ``Array.push = some [.any, .array, .any]) :
+noncomputable def pushEntry :
     HelperEntry callPrimitives callHost :=
   outOfLineEntry (owns := (· = ``Array.push)) (typed := ArrayPushTyped)
     (by rintro _ rfl; exact .inr (.inr (.inl rfl)))
     (by
       rintro m _ ⟨rfl, erased, declared⟩
       exact ⟨rfl, pushRow erased, rfl, declared⟩)
-    (push_served domain) (arrayPushOperates (push_served domain)) (push_same domain)
+    push_served (arrayPushOperates push_served) push_same
 
 end FirTalos.Linking.Joint.ArrayWrite

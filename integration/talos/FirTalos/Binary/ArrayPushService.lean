@@ -42,7 +42,6 @@ private theorem array_of_admission {value : Spec.Value .bits32}
 
 /-- No totality assumption about a different array write is needed. -/
 theorem push_total
-    (domain : Spec.argTypes .bits32 ``Array.push = some [.any, .array, .any])
     (w : Nat) (prog : ProgramFacts m entry)
     (sig : ArrayPushTyped m q.name)
     (wf : q.wellFormed m) (typed : q.typed h = true)
@@ -88,7 +87,9 @@ theorem push_total
     | true => rfl
   have privateCall := publicIO.symm.trans (prog.priv _ _ found _ ext ordinary)
   have admitted : Spec.ArgType.array.admits h v1 = true := by
-    rw [← name] at domain
+    have domain : Spec.argTypes .bits32 q.name = some [.any, .array, .any] := by
+      rw [name]
+      rfl
     simp only [Spec.Request.typed, privateCall, domain, Bool.false_or,
       Bool.and_eq_true] at typed
     apply List.all_eq_true.mp typed.1.2 (Spec.ArgType.array, v1)
@@ -128,39 +129,36 @@ theorem push_total
 /-- A successful push owns at least the receiver. This rules out the lent
 dispatch using exactly the same source execution that establishes totality. -/
 theorem push_owned
-    (domain : Spec.argTypes .bits32 ``Array.push = some [.any, .array, .any])
     (w : Nat) (prog : ProgramFacts m entry)
     (sig : ArrayPushTyped m q.name)
     (wf : q.wellFormed m) (typed : q.typed h = true)
     (live : LiveArgs h q.args) (mem : MemRel true tables h s am) :
     allLent q.params q.args = false ∧
       ∃ v h', callPrimitives.meaning q h w = .ok v h' w none := by
-  obtain ⟨v, h', ok⟩ := push_total domain w prog sig wf typed live mem
+  obtain ⟨v, h', ok⟩ := push_total w prog sig wf typed live mem
   obtain ⟨owned, dispatched⟩ := callPrimitives_of_push sig.1 ok
   exact ⟨owned, v, h', dispatched⟩
 
 /-- Dispatch to the private push helper is identical on every typed call.
 The witness includes the request on which the ownership test is made. -/
-theorem push_same
-    (domain : Spec.argTypes .bits32 ``Array.push = some [.any, .array, .any]) :
+theorem push_same :
     SameOn (fun m => arrayWriteHostIn #[] m) callHost
       (fun m t => ∃ n, t = .declaration n ∧ ArrayPushTyped m n) := by
   rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, typed, live, mem, vals⟩
   cases eq
   subst n
   exact callHost_push m w wf live mem.1 vals
-    (push_owned domain w prog sig wf typed live mem).1 sig.1
+    (push_owned w prog sig wf typed live mem).1 sig.1
 
 /-- The host-side obligations for the private helper, including both
 the success bound and the exhaustion bound from the owned host. -/
-theorem push_served
-    (domain : Spec.argTypes .bits32 ``Array.push = some [.any, .array, .any]) :
+theorem push_served :
     Served callPrimitives (fun m => arrayWriteHostIn #[] m) ArrayPushTyped where
   total w prog sig wf typed live mem :=
-    (push_owned domain w prog sig wf typed live mem).2
+    (push_owned w prog sig wf typed live mem).2
   related := by
     intro m entry tables q h h' s am args w v prog sig wf typed live mem vals ok
-    have same := push_same domain w prog ⟨q.name, rfl, sig⟩
+    have same := push_same w prog ⟨q.name, rfl, sig⟩
       (show TypedCall m tables q.name args s from ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩)
     dsimp only at same
     rw [← same]

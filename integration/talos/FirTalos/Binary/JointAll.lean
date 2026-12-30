@@ -14,6 +14,7 @@ import FirTalos.Binary.JointIntOfNat
 import FirTalos.Binary.JointUInt32DecEq
 import FirTalos.Binary.JointSmallToNat
 import FirTalos.Binary.ArrayEmptyEntry
+import FirTalos.Binary.ArrayPushEntry
 
 /-!
 # Master Unified Joint-Table Entry (`FirTalos.Linking.Joint.All.entry`)
@@ -53,6 +54,7 @@ The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
 21. `SmallToNat.entry` covers `UInt8.toNat`, `UInt8.toBitVec`, and `UInt16.toNat`
     (closing 100% of `LinkerFixedWidth.allPureFixedWidthDecls`).
 22. `ArrayAlloc.allocEntry` covers `Array.mkEmpty` and `Array.emptyWithCapacity`.
+23. `ArrayWrite.pushEntry` covers `Array.push` with an owned array and element.
 -/
 
 set_option autoImplicit false
@@ -302,21 +304,23 @@ private theorem stage6_declared {t : CallTarget} (h : stage6.owns t) : ∃ n, t 
 /-- These rows are selected directly in the owned table. The two
 constructors borrow their capacity and accept either erased borrow bit. -/
 private def ownedNames : List Name :=
-  [``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat, ``Array.mkEmpty, ``Array.emptyWithCapacity]
+  [``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat, ``Array.mkEmpty, ``Array.emptyWithCapacity, ``Array.push]
 
 private noncomputable def owned : HelperEntry callPrimitives callHost :=
   (IntArith.negSuccEntry.union ByteArraySizeAndReads.stringGetUTF8ByteEntry (by
     rintro t ⟨_, rfl, rfl⟩ ⟨_, eq, rfl⟩
     exact absurd (CallTarget.declaration.inj eq) (by decide))).union
-  (IntOfNat.entry.union ArrayAlloc.allocEntry (by
-    rintro t ⟨_, rfl, rfl⟩ ⟨_, eq, rfl | rfl⟩ <;>
+  (IntOfNat.entry.union (ArrayAlloc.allocEntry.union ArrayWrite.pushEntry (by
+      rintro t ⟨_, rfl, rfl | rfl⟩ ⟨_, eq, rfl⟩ <;>
+        exact absurd (CallTarget.declaration.inj eq) (by decide))) (by
+    rintro t ⟨_, rfl, rfl⟩ (⟨_, eq, rfl | rfl⟩ | ⟨_, eq, rfl⟩) <;>
       exact absurd (CallTarget.declaration.inj eq) (by decide))) (by
-    rintro t (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) (⟨_, eq, rfl⟩ | ⟨_, eq, rfl | rfl⟩) <;>
+    rintro t (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) (⟨_, eq, rfl⟩ | (⟨_, eq, rfl | rfl⟩ | ⟨_, eq, rfl⟩)) <;>
       exact absurd (CallTarget.declaration.inj eq) (by decide))
 
 private theorem owned_owns_mem {t : CallTarget} (h : owned.owns t) :
     ∃ n, t = .declaration n ∧ n ∈ ownedNames := by
-  rcases h with (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) | ⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl | rfl⟩ <;>
+  rcases h with (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) | ⟨_, rfl, rfl⟩ | (⟨_, rfl, rfl | rfl⟩ | ⟨_, rfl, rfl⟩) <;>
     exact ⟨_, rfl, by decide +kernel⟩
 
 /-- These operations preserve the caller's shares. The existing read table
