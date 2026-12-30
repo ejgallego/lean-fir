@@ -1974,6 +1974,7 @@ private noncomputable def routed_openStepObligations
     oracleRel := oracleRel
     frugalOfGuard := frugalOfGuard
     ordinaryService := hostedServices_ordinaryExternalServiceLaw mod tgt
+    panicService := hostedServices_panicCoreReporterLaw mod _ tgt _
   }
   exact {
     customFrameMono := fun h hExt => GeneralFrameV2.mono h hExt

@@ -27,6 +27,10 @@ def ReadShape (h : Heap a) (v : Value a) (t : ImpureType) :
   | .isShared _ => v.loc?.isSome
   | _ => False
 
+/-- A live string. -/
+def Message (h : Heap a) (v : Value a) : Prop :=
+  ∃ i c s, v = .object (.heap i) ∧ h[i]? = some c ∧ c.live ∧ c.object = .string s
+
 inductive ShapeGuard (m : Module) : State a → Prop where
   | cases {rt : Runtime a} {sc : Scope a} {fr} {cs : LCNF.Cases .impure} {v} : sc.get cs.discr = .ok v → Readable rt v →
       (¬ ∃ n alt, discriminator rt.heap v = .ok n ∧ cs.alts.find? (chooses n) = some alt ∧
@@ -59,6 +63,10 @@ inductive ShapeGuard (m : Module) : State a → Prop where
   /-- A private primitive on arguments that Lean's typing excludes. -/
   | domain {rt : Runtime a} {fr} (q : Request a) :
       HostRule m q → q.typed rt.heap = false → ShapeGuard m ⟨.call q.name q.args,fr,rt⟩
+  /-- The message of a panic report is no live string. -/
+  | report {rt : Runtime a} {fr} (q : Request a) {v msg} :
+      Dispatched m q.name q.args q → isPanicCore q.name q.attr = true → q.args.toList = [.erased,v,msg] →
+      ¬ Message rt.heap msg → ShapeGuard m ⟨.call q.name q.args,fr,rt⟩
   | jump {rt : Runtime a} {sc : Scope a} {fr j} {args : Array Arg} {vs : Array (Value a)} {jc : Join a} :
       sc.joins.lookup j = some jc → args.mapM sc.arg = .ok vs →
       RC.Mismatch jc.decl.params.toList vs.toList →
@@ -123,7 +131,7 @@ theorem HostRule.closed {m : Module} {q : Request a} {γ : Locals a} {fr : List 
   have args : State.roots ⟨.call q.name q.args,fr,rt⟩ m (locals γ base) =
       requestRoots (codeRoots m fr γ base) q := by
     simp only [State.roots,Roots.arguments,find,requestRoots,ps]
-  exact requestClosed rule.valid reserve (args ▸ pre.heap)
+  exact requestClosed rule.valid.binds reserve (args ▸ pre.heap)
 
 /-- A call whose arguments do not fit is not an external call. -/
 theorem CallReady.mismatch {m : Module} {f : Name} {d : Decl} {args : Array (Value a)}
@@ -144,12 +152,12 @@ def Final (fr : List (Frame a)) : Prop := fr = [] ∨ fr = [.ground] ∨ ∃ f, 
 def ClosedReturn (s : State a) (o : OpenSlots) : Prop :=
   ∀ v mode, s.control = .ret v mode → Final s.frames → o = noSlots
 
-/-- An import whose arguments bind is one that the host answers: it has
-parameters and a value, and is not the panic report. -/
+/-- An import whose arguments bind has parameters and a value. The host answers
+it, or it is the panic report, which the machine answers itself. -/
 def Importable (m : Module) (s : State a) : Prop :=
   ∀ f xs, s.control = .call f xs → ∀ d attr, m.program.findDecl? f = some d → d.value = .extern attr →
     ∀ env, bindParams [] d.params xs = .ok env →
-      isPanicCore f attr = false ∧ d.params.isEmpty = false ∧
+      d.params.isEmpty = false ∧
         ∀ t, ImpureType.ofExpr? d.type = some t → (t == .erased || t == .void) = false
 
 /-- What every state of a checked run satisfies where it meets the host. The
@@ -203,7 +211,7 @@ theorem Boundary.of_host {m : Module} {q : Request a} {fr : List (Frame a)} {rt 
   obtain ⟨_,d,find',ext',ps,ty,_⟩ := rule.dispatch
   cases find.symm.trans find'
   cases ext.symm.trans ext'
-  refine ⟨rule.leaf,?_,fun t h => ?_⟩
+  refine ⟨?_,fun t h => ?_⟩
   · have size := (RC.bindParams_typed bound).1
     have some := rule.nonempty
     simpa [Array.isEmpty,size] using some

@@ -1,4 +1,5 @@
 import Fir.LeanIR.Spec.OwnershipBody
+import Fir.LeanIR.Spec.OwnershipReport
 
 /-! Total, proof-producing ownership checker for Final Impure LCNF.
 The structural module check and the ownership analysis are separate
@@ -11,6 +12,28 @@ open Lean Lean.Compiler
 set_option backward.do.legacy true
 
 local instance : DecidableEq FVarId := fun x y => decidable_of_iff (x == y) beq_iff_eq
+
+/-- The declaration of the panic report: `panicCore`, or an import of the same C function. -/
+def checkReport (a : WordSize) (m : Module) (f : Name) (d : Decl) (attr : ExternAttrData) (t : ImpureType)
+    (found : m.program.findDecl? f = some d) (kind : d.value = .extern attr)
+    (result : ImpureType.ofExpr? d.type = some t) : CheckResult (Report a m f d attr t) := do
+  let panics ← require (isPanicCore f attr = true) "import"
+  let regular ← require ((m.metaOf f).initClass = .regular) "panicCore initializer"
+  let mode ← require ((m.metaOf f).resultMode = .owned) "panicCore result"
+  let free ← require (unconditioned a f (m.metaOf f).publicIO = true) "panicCore condition"
+  let word ← require (isWord t = true) "panicCore type"
+  let unique ← require (d.params.toList.map (·.fvarId)).Nodup "duplicate parameter"
+  match ps : d.params with
+  | ⟨[p,i,x]⟩ =>
+    let ⟨u,ty₂⟩ ← get (ImpureType.ofExpr? x.type) "panicCore message"
+    let ty₀ ← require (ImpureType.ofExpr? p.type = some .erased) "panicCore type argument"
+    let ty₁ ← require (ImpureType.ofExpr? i.type = some t) "panicCore default"
+    let wm ← require (isWord u = true) "panicCore message"
+    let lent ← require (i.borrow = true) "panicCore default"
+    let own ← require (x.borrow = false) "panicCore message"
+    return ⟨⟨found,kind,panics.down,regular.down,mode.down,free.down,result,word.down,unique.down,
+      p,i,x,u,ps,ty₀.down,ty₁.down,ty₂,wm.down,lent.down,own.down⟩⟩
+  | _ => throw "panicCore parameters"
 
 /-- Check a body for a certificate with closures. The wider rules are tried
 first without the representation of case scrutinees and then with it. A narrower
@@ -70,8 +93,16 @@ def checkDecl (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (f :
       intro R calls
       exact regular found reg.down ne.down ty kind (proof.down R calls)⟩
   | .extern attr =>
+    if panics : isPanicCore f attr = true then
+      let soft ← require (tier = true) "panicCore"
+      let ok ← checkReport a m f d attr t found kind ty
+      return ⟨by
+        intro d' t' found' ty'
+        rw [found] at found'; cases found'
+        rw [ty] at ty'; cases ty'
+        exact ⟨fun e => by rw [ne.down] at e; contradiction,fun R _ => reports soft.down ok.down⟩⟩
+    else
     let unique ← require (d.params.toList.map (·.fvarId)).Nodup "duplicate parameter"
-    let leaf ← require (isPanicCore f attr = false) "panicCore"
     let value ← require ((t == .erased || t == .void) = false) "void import"
     let mode ← require ((m.metaOf f).resultMode = .owned) "borrowed import result"
     let free ← require ((tier || unconditioned a f (m.metaOf f).publicIO) = true) "typed primitive"
@@ -81,7 +112,7 @@ def checkDecl (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (f :
       rw [ty] at ty'; cases ty'
       refine ⟨fun e => by rw [ne.down] at e; contradiction,?_⟩
       intro R _
-      exact foreign found reg.down ne.down ty kind unique.down leaf.down value.down mode.down free.down⟩
+      exact foreign found reg.down ne.down ty kind unique.down (Bool.eq_false_iff.mpr panics) value.down mode.down free.down⟩
 
 def checkAll (tier : Bool) (a : WordSize) (m : Module) (names : List Name) :
     (fs : List Name) → CheckResult (∀ f ∈ fs, Good tier a m names f)
@@ -296,8 +327,16 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
       exact ⟨regular found reg.down ne.down ty kind (proof.down R calls),fun _ abi _ =>
         regularBoxed found reg.down ne.down ty kind (boxedABI_owned abi) (proof.down R calls)⟩⟩
   | .extern attr =>
+    if panics : isPanicCore f attr = true then
+      let ok ← checkReport a m f d attr t found kind ty
+      return ⟨by
+        intro d' t' found' ty'
+        rw [found] at found'; cases found'
+        rw [ty] at ty'; cases ty'
+        exact ⟨fun e => by rw [ne.down] at e; contradiction,fun R _ => ⟨reports rfl ok.down,
+          fun _ abi => by rw [import_plain kind] at abi; contradiction⟩⟩⟩
+    else
     let unique ← require (d.params.toList.map (·.fvarId)).Nodup "duplicate parameter"
-    let leaf ← require (isPanicCore f attr = false) "panicCore"
     let value ← require ((t == .erased || t == .void) = false) "void import"
     let mode ← require ((m.metaOf f).resultMode = .owned) "borrowed import result"
     let free ← require ((true || unconditioned a f (m.metaOf f).publicIO) = true) "typed primitive"
@@ -307,7 +346,7 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
       rw [ty] at ty'; cases ty'
       refine ⟨fun e => by rw [ne.down] at e; contradiction,?_⟩
       intro R _
-      exact ⟨foreign found reg.down ne.down ty kind unique.down leaf.down value.down mode.down free.down,
+      exact ⟨foreign found reg.down ne.down ty kind unique.down (Bool.eq_false_iff.mpr panics) value.down mode.down free.down,
         fun _ abi => by rw [import_plain kind] at abi; contradiction⟩⟩
 
 def checkAllClosures (wide app : Bool) (a : WordSize) (m : Module) (names : List Name)

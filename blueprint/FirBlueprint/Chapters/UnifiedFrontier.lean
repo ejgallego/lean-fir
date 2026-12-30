@@ -159,7 +159,7 @@ oracle, `source_preservation` and `checked_executes` yield step permissions
 and a unique safe public behavior.
 :::
 
-:::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.checkTier1Ownership, Fir.LeanIR.Spec.Preserved, Fir.LeanIR.Spec.tier1_preservation, Fir.LeanIR.Spec.tier1_safe")
+:::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.checkTier1Ownership, Fir.LeanIR.Spec.Preserved, Fir.LeanIR.Spec.tier1_preservation, Fir.LeanIR.Spec.tier1_safe, Fir.LeanIR.Spec.RC.Report, Fir.LeanIR.Spec.RC.reports")
 For every entry accepted by `checkTier1Ownership`, supply canonical entry
 arguments, initial ownership and an admissible oracle. For any exclusivity
 policy, `tier1_preservation` gives one sequence of ownership cuts for the
@@ -168,8 +168,10 @@ whole run. Each reachable state is owned, every continuing step has
 Ruling out those guards gives `tier1_safe`. The producer still owes the
 data-shape facts, including exact constructor arity for erased `del`.
 
-The check rejects a `del` of an object whose number of fields it does not
-know, and a call of `panicCore`.
+A call of `panicCore` is an ordinary step (`RC.reports`): it consumes the
+message and returns the default with a share of its own. A message that is no
+live string is a `ShapeGuard`. The check rejects a `del` of an object whose
+number of fields it does not know.
 :::
 
 :::theorem "v2-ownership-loans" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.RC.Anchored, Fir.LeanIR.Spec.RC.Here, Fir.LeanIR.Spec.RC.Body, Fir.LeanIR.Spec.RC.steady_anchored, Fir.LeanIR.Spec.RC.Stack.lift, Fir.LeanIR.Spec.RC.lend, Fir.LeanIR.Spec.RC.openField, Fir.LeanIR.Spec.RC.storeField, Fir.LeanIR.Spec.RC.delete, Fir.LeanIR.Spec.RC.passToken, Fir.LeanIR.Spec.RC.jumpConstant")

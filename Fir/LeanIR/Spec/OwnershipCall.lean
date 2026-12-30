@@ -523,6 +523,10 @@ theorem Ready.uncanonical (soft : tier = true) {xs ws : Array (Value a)} {rt : R
         obtain ⟨_,_,find,ext,_⟩ := host.dispatch
         cases found.symm.trans find
         rw [body] at ext; cases ext
+      | report q dispatch =>
+        obtain ⟨_,_,find,ext,_⟩ := dispatch
+        cases found.symm.trans find
+        rw [body] at ext; cases ext
 
 /-- A declaration that is entered with values of its types is entered with
 every argument array that a call admits. -/

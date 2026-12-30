@@ -432,6 +432,7 @@ theorem hostedServices_externalCallContext {reuse : FirTalos.Concrete.Hosting}
   oracleRel := oracleRel
   frugalOfGuard := frugalOfGuard
   ordinaryService := hostedServices_ordinaryExternalServiceLaw mod tgt
+  panicService := hostedServices_panicCoreReporterLaw mod _ tgt _
 
 /-- Concrete consumer theorem discharging `OpenStepObligations.externalCall` on
 `hostedServices` for any compiled hosted artifact and any `reuse : FirTalos.Concrete.Hosting`. -/

@@ -104,8 +104,8 @@ theorem wide_cacheReturn (checked : checkTier1Wide a m entry = .ok ())
 
 /-! ### 3. The calls of imports -/
 
-/-- A reached call of an import whose arguments bind is one that the host
-answers: it has parameters and a value, and is not the panic report. -/
+/-- A reached call of an import whose arguments bind has parameters and a
+value. It may be the panic report. -/
 theorem wide_import (checked : checkTier1Wide a m entry = .ok ())
     (args : EntryArgs m entry xs base) (init : Owned m (Spec.start m entry xs rt) [] noSlots base)
     (adm : ExternalOracle.Admissible m o) {n : Nat} {f : Name} {vs : Array (Value a)}
@@ -113,7 +113,7 @@ theorem wide_import (checked : checkTier1Wide a m entry = .ok ())
     (at_ : atTime m p o (Spec.start m entry xs rt) n = .inr ⟨.call f vs,fr,now⟩)
     (found : m.program.findDecl? f = some d) (kind : d.value = .extern attr)
     (bound : bindParams [] d.params vs = .ok env) :
-    isPanicCore f attr = false ∧ d.params.isEmpty = false ∧
+    d.params.isEmpty = false ∧
       ∀ t, ImpureType.ofExpr? d.type = some t → (t == .erased || t == .void) = false := by
   obtain ⟨_,_,_,ok,_⟩ := wide_preservation checked args init adm p
   exact (ok.boundary n _ at_).importable f vs rfl d attr found kind env bound

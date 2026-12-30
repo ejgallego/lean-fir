@@ -1668,6 +1668,8 @@ structure HostedExternalCallContext
   frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse tables) oracle tgt
   /-- Host service implementation & observer/trap classification for ordinary external calls. -/
   ordinaryService : OrdinaryExternalServiceLaw services mod tgt
+  /-- The panic report of the host services, for calls of `panicCore`. -/
+  panicService : PanicCoreReporterLaw services mod tables tgt reuse
 
 /-! ## 5. Shared Source Suspension & Binding Helper -/
 
@@ -2876,7 +2878,22 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
       hBind, hCalleeTy, hReg, hLoad, hAt1, hInvokeEq⟩ | ⟨faultN, hFault⟩
   · have checked := WideCheck.wide_import accepted.1 ctxExt.entryArgs ctxExt.initialOwned admissible
       hAt1 hFind hExtern hBind
-    have hNotPanic := checked.1
+    have hRep := checked_representation accepted ctxExt.entryArgs ctxExt.initialOwned admissible
+      (hBody ▸ st.sourceAt)
+    have hErasedArgs : ∀ (i : Nat) p a, calleeDecl.params[i]? = some p → args[i]? = some a →
+        ImpureType.ofExpr? p.type = some .erased → st.sc.arg a = .ok .erased := by
+      intro i p a hp ha he
+      simp only [Spec.RC.Represented, Spec.RC.bindingCheck, Spec.RC.KeptProducer,
+        Option.getD_some, hVal] at hRep
+      exact named_erased_argument hRep.1 hFind hp ha he
+    -- The machine answers `panicCore` itself. Its result is not erased in a checked run.
+    by_cases hPanic : Spec.isPanicCore callee attr = true
+    · exact panicCore_externalCall_outcome (caches := caches) (closureCands := closureCands)
+        (CustomFrame := CustomFrame) (budgetGuard := budgetGuard) hCheckedMod resolved customFrameMono
+        ctxExt.externalImports ctxExt.initialExternals ctxExt.panicService st d callee args tail
+        calleeDecl attr hBody hVal hNonempty hFind hExtern hPanic hErasedArgs
+        (fun _ _ he _ => absurd (checked.2 _ he) (by decide))
+    have hNotPanic : Spec.isPanicCore callee attr = false := Bool.eq_false_iff.mpr hPanic
     -- Lowering, emission, validation, external import resolution, and argument evaluation
     have hComp := st.compiled; rw [hBody] at hComp
     obtain ⟨calleeDecl', argCode, argKinds, restCode, hFind', hArgsComp, hRestComp, hCodeEq⟩ :=
@@ -2925,14 +2942,6 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
           (argProg ++ ([.call callIndex, .localSet dest] ++ restProg ++ st.outer)),
           st.curLabels ++ st.restWasm⟩ := by
       simpa [hProgEq, hAfterEq, List.append_assoc] using st.targetAt
-    have hRep := checked_representation accepted ctxExt.entryArgs ctxExt.initialOwned admissible
-      (hBody ▸ st.sourceAt)
-    have hErasedArgs : ∀ (i : Nat) p a, calleeDecl.params[i]? = some p → args[i]? = some a →
-        ImpureType.ofExpr? p.type = some .erased → st.sc.arg a = .ok .erased := by
-      intro i p a hp ha he
-      simp only [Spec.RC.Represented, Spec.RC.bindingCheck, Spec.RC.KeptProducer,
-        Option.getD_some, hVal] at hRep
-      exact named_erased_argument hRep.1 hFind hp ha he
     obtain ⟨concreteArgs, boundVals, hCSLen, hBVLen, hEnvShape, hArgTrace, hAtCall⟩ :=
       directCall_eval_args_general hArgsComp hArgsEmit st.image st.emptyStack
         hRaw hBind hErasedArgs hTargetStart
@@ -2969,7 +2978,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
     have rule : Spec.HostRule mod q :=
       ⟨hReg, by simpa only [q, hExtRaw] using hRawNonempty,
        ⟨rfl, calleeDecl, hFind, hExtern, rfl, hCalleeTy, rfl, rfl, calleeEnv, hQBind, hLoad⟩,
-       hNotPanic, checked.2.2 _ hCalleeTy⟩
+       hNotPanic, checked.2 _ hCalleeTy⟩
     have reached := hAt1
     rw [← hExtRaw] at reached
     obtain ⟨hLive, caller, slots, hCallState⟩ :=

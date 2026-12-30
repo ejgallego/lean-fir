@@ -71,13 +71,19 @@ theorem reservedClosed {r : Roots} {l : Nat} (init : Ownership m rt r slots)
     exact False.elim (by have := arg.resolve_left no; omega)
   · exact Bool.eq_false_iff.mpr op
 
-theorem requestClosed (req : q.wellFormed m) (reserve : Reserved slots caller.shares)
+/-- Lean's binder accepts the arguments of the request. -/
+def Request.binds (q : Request a) : Prop := ∃ env, bindParams [] q.params q.args = .ok env
+
+theorem Request.wellFormed.binds (req : q.wellFormed m) : q.binds := by
+  obtain ⟨_,_,_,_,_,_,_,_,bound⟩ := req; exact bound
+
+theorem requestClosed (req : q.binds) (reserve : Reserved slots caller.shares)
     (init : Ownership m rt (requestRoots caller q) slots) :
     ∀ l, Reachable rt.heap q.args l → Closed slots l := by
   intro l path
   induction path with
   | root mem pt =>
-    obtain ⟨_,_,_,_,_,_,_,_,env,e⟩ := req
+    obtain ⟨env,e⟩ := req
     unfold bindParams at e
     obtain ⟨_,test,_⟩ := bind_ok e
     have arity := beq_iff_eq.mp (ensure_ok test)
@@ -91,11 +97,11 @@ theorem requestClosed (req : q.wellFormed m) (reserve : Reserved slots caller.sh
     apply init.edgeClosed
     exact edge_count cell lc (by rw [Array.getElem?_eq_getElem lt,ev]) (ih j) pt
 
-private theorem arguments_observable (req : q.wellFormed m)
+theorem arguments_observable (req : q.binds)
     (ok : Ownership m rt (requestRoots caller q) slots) (reserve : Reserved slots caller.shares) :
     ∃ obs, q.args.mapM (observe rt.heap) = .ok obs := by
   have reqCopy := req
-  obtain ⟨_,_,_,_,_,_,_,_,env,e⟩ := req
+  obtain ⟨env,e⟩ := req
   unfold bindParams at e
   obtain ⟨_,test,_⟩ := bind_ok e
   have arity := beq_iff_eq.mp (ensure_ok test)
@@ -120,9 +126,9 @@ theorem HostRule.valid (rule : HostRule m q) : q.wellFormed m := by
   obtain ⟨_,d,find,kind,ps,ty,io,mode,env,bound,_⟩ := rule.dispatch
   exact ⟨rule.leaf,d,find,kind,ps,ty,io,mode,env,by rw [ps]; exact bound⟩
 
-theorem HostRule.unique {q' : Request a} (rule : HostRule m q)
+theorem Dispatched.unique {q' : Request a} (dispatch : Dispatched m q.name q.args q)
     (other : Dispatched m q.name q.args q') : q' = q := by
-  obtain ⟨_,d,find,kind,ps,ty,io,mode,env,bound,args⟩ := rule.dispatch
+  obtain ⟨_,d,find,kind,ps,ty,io,mode,env,bound,args⟩ := dispatch
   obtain ⟨name,d',find',kind',ps',ty',io',mode',env',bound',args'⟩ := other
   rw [find] at find'; cases find'
   rw [kind] at kind'; injection kind' with attr
@@ -131,18 +137,28 @@ theorem HostRule.unique {q' : Request a} (rule : HostRule m q)
   rw [ty] at ty'
   cases q; cases q'; simp_all
 
-theorem HostRule.advance_eq (rule : HostRule m q) :
+theorem HostRule.unique {q' : Request a} (rule : HostRule m q)
+    (other : Dispatched m q.name q.args q') : q' = q := rule.dispatch.unique other
+
+theorem Dispatched.advance_eq (dispatch : Dispatched m q.name q.args q)
+    (regular : (m.metaOf q.name).initClass = .regular) (nonempty : q.args.isEmpty = false) :
     advance m policy oracle ⟨.call q.name q.args,fr,rt⟩ = (do
       let (out,v) ← external oracle q rt
       return .inr ⟨.ret v q.resultMode,fr,out⟩) := by
-  obtain ⟨_,d,find,kind,ps,ty,io,mode,env,bound,args⟩ := rule.dispatch
+  obtain ⟨_,d,find,kind,ps,ty,io,mode,env,bound,args⟩ := dispatch
   have eq : Request.mk q.name d.params q.result q.args (m.metaOf q.name).publicIO q.attr
       (m.metaOf q.name).resultMode = q := by
     rw [← ps,io,mode]
   unfold need at args
-  simp [advance,invoke,rule.regular,rule.nonempty,find,kind,ty,bound,args,need,ensure,
+  simp [advance,invoke,regular,nonempty,find,kind,ty,bound,args,need,ensure,
     bind,Except.bind,eq]
   rw [mode]; cases external oracle q rt <;> rfl
+
+theorem HostRule.advance_eq (rule : HostRule m q) :
+    advance m policy oracle ⟨.call q.name q.args,fr,rt⟩ = (do
+      let (out,v) ← external oracle q rt
+      return .inr ⟨.ret v q.resultMode,fr,out⟩) :=
+  rule.dispatch.advance_eq rule.regular rule.nonempty
 
 private theorem host_reply (adm : ExternalOracle.Admissible m oracle) (rule : HostRule m q)
     (typed : q.typed rt.heap = true) (call : CallState m rt caller q slots)
@@ -157,7 +173,7 @@ private theorem host_reply (adm : ExternalOracle.Admissible m oracle) (rule : Ho
   | panic msg => exact .inl ⟨_,rfl⟩
   | ok v h w report =>
     have post := adm.preserves rt caller q slots rule.valid call v h w report reply
-    obtain ⟨xs,read⟩ := arguments_observable rule.valid call.owned reserve
+    obtain ⟨xs,read⟩ := arguments_observable rule.valid.binds call.owned reserve
     have safe (l) (pt : pointsTo v l) : LiveAt h l :=
       post.preserved.rootsLive l (Roots.add_live pt)
     obtain ⟨obs,see⟩ := post.preserved.snapshot (v := v)
@@ -189,7 +205,7 @@ theorem HostRule.progressReserved (wf : m.WF a) (adm : ExternalOracle.Admissible
   have initial := pre.heap
   rw [args] at initial
   have call : CallState m rt caller q slots :=
-    ⟨initial,requestClosed rule.valid reserve initial,back⟩
+    ⟨initial,requestClosed rule.valid.binds reserve initial,back⟩
   rcases host_reply adm rule typed call reserve with ⟨why,error⟩ | ⟨out,v,run,changed⟩
   · exact .done (b := .definedFail rt.trace rt.world why)
       (by rw [step,rule.advance_eq,error]; rfl) trivial

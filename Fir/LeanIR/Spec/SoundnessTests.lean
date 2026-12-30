@@ -1348,7 +1348,26 @@ def lastsAlone (ps : Array Param) (body : Code) : String := wideAlone (fn `lasts
 #guard lastsAlone #[own k,own q] (field t k (field t q (dec q (ask r t (dec k (.return r)))))) == "call arguments"
 -- A panic is not a call of an import. A call of a declaration with a body and a construction keep the loans.
 #guard wideAlone (fn `lasts #[lend k,own q] (dec q (field t k (bind r (.fap `panicCore #[.fvar t]) (.return r)))))
-  #[foreign `panicCore #[lend p]] == "panicCore"
+  #[foreign `panicCore #[lend p]] == "panicCore parameters"
+
+/-! The panic report consumes its message and returns the default, which it borrows. -/
+def panicDecl : Decl :=
+  {fn `panicCore #[ty k erasedType,lend v,ty p object] done with type := tobject, value := .extern ⟨[]⟩}
+def reporting (after : Code → Code) (def_ : Param := lend v) : Decl := fn `reporting #[def_,ty p object]
+  (bind r (.fap `panicCore #[.erased,.fvar v,.fvar p]) (after (.return r)))
+#guard wideAlone (reporting id) #[panicDecl] == "ok"
+-- An owned default stays with the caller, which releases it.
+#guard wideAlone (reporting (dec v) (own v)) #[panicDecl] == "ok"
+#guard wideAlone (reporting id (own v)) #[panicDecl] == "outstanding shares"
+-- The message is gone.
+#guard wideAlone (reporting (dec p)) #[panicDecl] == "release without ownership"
+-- The declaration must be the one that the machine reports.
+#guard wideAlone (reporting id) #[{panicDecl with params := #[ty k erasedType,own v,ty p object]}] == "panicCore default"
+#guard wideAlone (reporting id) #[{panicDecl with params := #[ty k erasedType,lend v,lend p]}] == "panicCore message"
+
+/-- The certificate, evaluated by the kernel. -/
+example : (RC.certify true .bits32 (Module.ofProgram ⟨#[panicDecl,reporting id]⟩) `reporting).isOk = true := by
+  decide +kernel
 #guard wideAlone (fn `lasts #[lend k,own q] (dec q (field t k (bind r (.fap `body #[.fvar t]) (.return r)))))
   #[fn `body #[lend p] (inc p (.return p))] == "ok"
 #guard lastsAlone #[lend k,own q] (field t k (.let ⟨o,`o,object,.ctor oneField #[.fvar q]⟩

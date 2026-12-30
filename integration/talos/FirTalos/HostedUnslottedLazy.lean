@@ -1458,6 +1458,7 @@ private theorem unslotted_step
       oracleRel := oracleRel
       frugalOfGuard := frugalOfGuard
       ordinaryService := hostedServices_ordinaryExternalServiceLaw mod tgt
+      panicService := hostedServices_panicCoreReporterLaw mod _ tgt _
     }
     have hNotTopOfRet : ∀ x, st.body = .return x → ¬ (st.sFrames = [.cache entry] ∧ st.restWasm = []) := by
       intro x hBody hPair

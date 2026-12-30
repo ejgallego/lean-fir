@@ -34,7 +34,9 @@ One invariant for a function body (`Body`, `OwnershipInvariant`) covers all thes
    has this slot (`Openable`), so nothing leaves the object. The slot records that the object has one owner.
 7. **Constants.** A constant is never freed, so its binding has spare shares. When a jump lends it to a join, the parameter
    becomes an owner with spare shares (`jumpConstant`).
-8. **Branches.** With a known enumeration type, only the arms that a value of the type can reach are checked.
+8. **The panic report.** The machine answers `panicCore` itself. The call consumes the message and returns the default with
+   a share of its own (`reports`).
+9. **Branches.** With a known enumeration type, only the arms that a value of the type can reach are checked.
 
 The check runs in the kernel. `decide +kernel` proves `Accepted` for small programs.
 
@@ -45,13 +47,13 @@ Rejected functions, with the captures of the sweep of 2026-12-30:
 | Program | Functions | Before | Now |
 | --- | ---: | ---: | ---: |
 | con-leche | 4051 | not measured | 235 |
-| lean-zip (4 programs) | 1144 | 149 | 24 |
-| fir-selfhost-encode | 1013 | 168 | 18 |
+| lean-zip (4 programs) | 1144 | 149 | 22 |
+| fir-selfhost-encode | 1013 | 168 | 17 |
 | bv-bitblast | 328 | 103 | 3 |
-| lean-json | 310 | 25 | 10 |
-| prettyM | 44 | 5 | 3 |
-| fir-selfhost-lower | 1503 | not measured | 36 |
-| illuminate | 1056 | not measured | 10 |
+| lean-json | 310 | 25 | 9 |
+| prettyM | 44 | 5 | 2 |
+| fir-selfhost-lower | 1503 | not measured | 35 |
+| illuminate | 1056 | not measured | 9 |
 
 Of the 725 corpus programs, 719 are accepted (691 before). Of the real applications, `lean-zip:deflateStored` is accepted.
 
@@ -61,7 +63,6 @@ Of the 725 corpus programs, 719 are accepted (691 before). Of the real applicati
 | --- | ---: |
 | `del` of an object with an unknown number of fields | 327 |
 | a loan into a join whose parent goes out of scope (all in con-leche) | 10 |
-| `panicCore` | 7 |
 | an import without parameters | 1 |
 
 A function that several programs share counts once for each.
