@@ -1,3 +1,4 @@
+import FirTalos.Binary.LinkerCall
 import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.PrimitiveHost
 import Fir.Compiler.PrimitiveTable
@@ -932,49 +933,18 @@ def natDecisionCallSiteProgram (fallbackIdx leftIdx rightIdx resIdx : Nat)
     [.localGet leftIdx, .localGet rightIdx, .call fallbackIdx, .localSet resIdx],
   .localGet resIdx]
 
-private theorem walk_step {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {depth : Nat} {b : Store Unit} {x y z : StructuredWasmState Unit}
-    (step : StructuredWasmStep n {} x y) (hStore : y.store = b)
-    (rest : Walk n (Quiet view depth b) (Quiet view depth b) y z) :
-    Walk n (Quiet view depth b) (Quiet view depth b) x z :=
-  .before step (.inr (congrArg view hStore)) rest
-
-private theorem walk_call_same {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {b : Store Unit} {i fuel : Nat} {s : Locals} {vs' : List Value}
-    {rest : Wasm.Program} {frames : List StructuredWasmFrame}
-    (closed : n.imports = []) (emitted : Emitted n)
-    (ran : Wasm.run fuel n i b s.values {} = .Success vs' b) :
-    Walk n (Quiet view (Binary.Endless.callDepth frames) b)
-      (Quiet view (Binary.Endless.callDepth frames) b)
-      ⟨b, .running s (.call i :: rest), frames⟩
-      ⟨b, .running { s with values := vs' } rest, frames⟩ := by
-  obtain ⟨count, path⟩ := run_steps (rest := []) (frames := []) emitted ran
-  generalize e : (⟨b, .running { s with values := vs' } [], []⟩ : StructuredWasmState Unit) = y at path
-  have store : y.store = b := by rw [← e]
-  cases path with
-  | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
-  | cons first tail =>
-    cases first with
-    | atomic atom => exact atom.elim
-    | importedCall imp => rw [closed] at imp; simp at imp
-    | enterCall none' found' =>
-      have := lift_path tail (by rw [← e]) rest frames
-        (old := Quiet view (Binary.Endless.callDepth frames) b)
-        (new := Quiet view (Binary.Endless.callDepth frames) b)
-        (fun z h => .inl h) (fs := []) rfl
-      rw [store] at this
-      exact .before (.enterCall none' found') (.inl (by simp [Binary.Endless.callDepth])) this
-
 /-- Inline call-site `Linking.Operation` for `ResidentBigNumeric.callSiteRewrites`
 (`Nat.decEq`, `Nat.decLt`, `Nat.decLe`): handles the fast two-immediate branch inline
 and falls back to `.call i` (`natDecisionFunction kind`) for any heap operand. -/
-theorem operation_natDecision_inline {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+theorem operation_natDecision_inline_of_operands {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     {R : Store Host → Store Unit → Prop}
     {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
     {z : Shape} {k i leftIdx rightIdx resIdx : Nat} {kind : DecisionKind}
     {imp : ImportDecl} {hf : HostFn Host} {sm : Fir.Wasm.Module} {g : Wasm.Function}
-    (memory : ∀ {a b}, R a b → ResidentMemoryRel a.host.runtime.heap b.mem)
-    (spec : NatDecisionHostSpec R kind hf)
+    (operands : ∀ {a a' b args vs}, R a b → hf.invoke a args = .Return vs a' →
+      ∃ t lw rw x y, ResidentMemoryRel t b.mem ∧
+        args = [.i32 lw, .i32 rw] ∧ NatWordRel t lw x ∧ NatWordRel t rw y ∧
+        vs = [.i32 (boolWord (natDecisionBool kind x y))] ∧ R a' b)
     (fault : ReadFault R ends hf)
     (closed : n.imports = []) (emitted : Emitted n)
     (core : NatDecisionCoreInstalled sm n)
@@ -1002,7 +972,7 @@ theorem operation_natDecision_inline {V : Type} {m n : Wasm.Module} {env : HostE
         split at ran
         · next out st0 invoked =>
           cases ran
-          obtain ⟨lw, rw, x, y, hArgs, hL, hR, hOutEq, rel'⟩ := spec rel invoked
+          obtain ⟨_, lw, rw, x, y, memory, hArgs, hL, hR, hOutEq, rel'⟩ := operands rel invoked
           let tail := s.values.drop 2
           have hVals : s.values = .i32 rw :: .i32 lw :: tail := by
             have hRev := congrArg List.reverse hArgs
@@ -1073,19 +1043,19 @@ theorem operation_natDecision_inline {V : Type} {m n : Wasm.Module} {env : HostE
                   ⟨b, .running { t3 with values := tail } [],
                     .label 0 tail (.localGet resIdx :: rest) :: frames⟩
                   ⟨b, .running { t3 with values := .i32 res :: tail } rest, frames⟩ := by
-              apply walk_step .leaveLabel rfl
+              apply walk_before_step .leaveLabel rfl
               exact .one (.atomic (by trivial) hStepGetRes)
-            apply walk_step (.atomic (by trivial) hStepSetR) rfl
-            apply walk_step (.atomic (by trivial) hStepSetL) rfl
-            apply walk_step (.atomic (by trivial) (hStepGetL tail)) rfl
-            apply walk_step (.atomic (by trivial) (hStepConst 1 (.i32 lw :: tail))) rfl
-            apply walk_step (.atomic (by trivial) (hStepAnd lw 1 tail)) rfl
-            apply walk_step (.atomic (by trivial) (hStepGetR (.i32 (1 &&& lw) :: tail))) rfl
-            apply walk_step (.atomic (by trivial) (hStepConst 1 (.i32 rw :: .i32 (1 &&& lw) :: tail))) rfl
-            apply walk_step (.atomic (by trivial) (hStepAnd rw 1 (.i32 (1 &&& lw) :: tail))) rfl
-            apply walk_step (.atomic (by trivial) (hStepAnd (1 &&& lw) (1 &&& rw) tail)) rfl
+            apply walk_before_step (.atomic (by trivial) hStepSetR) rfl
+            apply walk_before_step (.atomic (by trivial) hStepSetL) rfl
+            apply walk_before_step (.atomic (by trivial) (hStepGetL tail)) rfl
+            apply walk_before_step (.atomic (by trivial) (hStepConst 1 (.i32 lw :: tail))) rfl
+            apply walk_before_step (.atomic (by trivial) (hStepAnd lw 1 tail)) rfl
+            apply walk_before_step (.atomic (by trivial) (hStepGetR (.i32 (1 &&& lw) :: tail))) rfl
+            apply walk_before_step (.atomic (by trivial) (hStepConst 1 (.i32 rw :: .i32 (1 &&& lw) :: tail))) rfl
+            apply walk_before_step (.atomic (by trivial) (hStepAnd rw 1 (.i32 (1 &&& lw) :: tail))) rfl
+            apply walk_before_step (.atomic (by trivial) (hStepAnd (1 &&& lw) (1 &&& rw) tail)) rfl
             by_cases hBoth : ((1 &&& rw) &&& (1 &&& lw)) ≠ 0
-            · apply walk_step (.enterIffThen hBoth) rfl
+            · apply walk_before_step (.enterIffThen hBoth) rfl
               simp only [List.drop_zero]
               cases hL with
               | heap addr _ hdr adm =>
@@ -1099,8 +1069,8 @@ theorem operation_natDecision_inline {V : Type} {m n : Wasm.Module} {env : HostE
                 | immediate y hy =>
                   have hImm := immediate_nat_decision_eq_semantic kind x y hx hy
                   dsimp only at hImm
-                  apply walk_step (.atomic (by trivial) (hStepGetL tail)) rfl
-                  apply walk_step (.atomic (by trivial)
+                  apply walk_before_step (.atomic (by trivial) (hStepGetL tail)) rfl
+                  apply walk_before_step (.atomic (by trivial)
                     (hStepGetR (.i32 (UInt32.ofNat (Word32.encodeImmediate x hx).value) :: tail))) rfl
                   have hAfterCmp :
                       Walk n (Quiet view (Binary.Endless.callDepth frames) b)
@@ -1121,9 +1091,9 @@ theorem operation_natDecision_inline {V : Type} {m n : Wasm.Module} {env : HostE
                         rw [UInt64.toNat_ofNat_of_lt' (by simp [UInt64.size]; omega),
                           Nat.mod_eq_of_lt hLt, UInt32.toNat_ofNat_of_lt' (by simpa [UInt32.size] using hLt)]
                       rw [hEq]
-                    apply walk_step (.atomic (by trivial) hExtStep) rfl
-                    apply walk_step (.atomic (by trivial) hWrapStep) rfl
-                    apply walk_step (.atomic (by trivial) hStepSetRes) rfl
+                    apply walk_before_step (.atomic (by trivial) hExtStep) rfl
+                    apply walk_before_step (.atomic (by trivial) hWrapStep) rfl
+                    apply walk_before_step (.atomic (by trivial) hStepSetRes) rfl
                     exact hAfterIf
                   cases kind with
                   | eq =>
@@ -1133,7 +1103,7 @@ theorem operation_natDecision_inline {V : Type} {m n : Wasm.Module} {env : HostE
                             .i32 (UInt32.ofNat (Word32.encodeImmediate x hx).value) :: tail) } .eq {} =
                         .Fallthrough b { t2 with values := .i32 (boolWord (natDecisionBool .eq x y)) :: tail } := by
                       rw [execOne.eq_def]; dsimp only; rw [hImm]
-                    apply walk_step (.atomic (by trivial) hCmp) rfl
+                    apply walk_before_step (.atomic (by trivial) hCmp) rfl
                     exact hAfterCmp
                   | lt =>
                     dsimp only [res] at hImm hAfterCmp ⊢
@@ -1142,7 +1112,7 @@ theorem operation_natDecision_inline {V : Type} {m n : Wasm.Module} {env : HostE
                             .i32 (UInt32.ofNat (Word32.encodeImmediate x hx).value) :: tail) } .ltU {} =
                         .Fallthrough b { t2 with values := .i32 (boolWord (natDecisionBool .lt x y)) :: tail } := by
                       rw [execOne.eq_def]; dsimp only; rw [hImm]
-                    apply walk_step (.atomic (by trivial) hCmp) rfl
+                    apply walk_before_step (.atomic (by trivial) hCmp) rfl
                     exact hAfterCmp
                   | le =>
                     dsimp only [res] at hImm hAfterCmp ⊢
@@ -1151,26 +1121,26 @@ theorem operation_natDecision_inline {V : Type} {m n : Wasm.Module} {env : HostE
                             .i32 (UInt32.ofNat (Word32.encodeImmediate x hx).value) :: tail) } .leU {} =
                         .Fallthrough b { t2 with values := .i32 (boolWord (natDecisionBool .le x y)) :: tail } := by
                       rw [execOne.eq_def]; dsimp only; rw [hImm]
-                    apply walk_step (.atomic (by trivial) hCmp) rfl
+                    apply walk_before_step (.atomic (by trivial) hCmp) rfl
                     exact hAfterCmp
             · have hZero : ((1 &&& rw) &&& (1 &&& lw)) = 0 := Classical.byContradiction hBoth
               rw [hZero]
-              apply walk_step .enterIffElse rfl
+              apply walk_before_step .enterIffElse rfl
               simp only [List.drop_zero]
-              apply walk_step (.atomic (by trivial) (hStepGetL tail)) rfl
-              apply walk_step (.atomic (by trivial) (hStepGetR (.i32 lw :: tail))) rfl
+              apply walk_before_step (.atomic (by trivial) (hStepGetL tail)) rfl
+              apply walk_before_step (.atomic (by trivial) (hStepGetR (.i32 lw :: tail))) rfl
               have hRuns := natDecision_runs (env := {}) core (kind := kind) (g := g) (i := i) (tail := tail)
-                (memory rel) adapted (by rw [closed]; rfl) (by rw [closed]; exact found) hL hR
+                memory adapted (by rw [closed]; rfl) (by rw [closed]; exact found) hL hR
               obtain ⟨N, hRuns⟩ := hRuns
               obtain ⟨out', st', hRun, rfl, hOut'⟩ := hRuns N (Nat.le_refl _)
               rw [hOut'] at hRun
-              have hCallWalk := walk_call_same (view := view)
+              have hCallWalk := walk_call (view := view)
                 (s := { t2 with values := .i32 rw :: .i32 lw :: tail })
                 (rest := [.localSet resIdx])
                 (frames := .label 0 tail (.localGet resIdx :: rest) :: frames)
                 closed emitted hRun
               refine Walk.trans_same hCallWalk (.inr rfl) ?_
-              apply walk_step (.atomic (by trivial) hStepSetRes) rfl
+              apply walk_before_step (.atomic (by trivial) hStepSetRes) rfl
               exact hAfterIf
         all_goals cases ran
       all_goals cases done
@@ -1189,6 +1159,35 @@ theorem operation_natDecision_inline {V : Type} {m n : Wasm.Module} {env : HostE
           exact absurd ended (fault rel invoked)
         all_goals cases ran
       all_goals cases done
+
+/-- The special case where the host heap is itself the binary memory model. -/
+theorem operation_natDecision_inline {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+    {R : Store Host → Store Unit → Prop}
+    {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
+    {z : Shape} {k i leftIdx rightIdx resIdx : Nat} {kind : DecisionKind}
+    {imp : ImportDecl} {hf : HostFn Host} {sm : Fir.Wasm.Module} {g : Wasm.Function}
+    (memory : ∀ {a b}, R a b → ResidentMemoryRel a.host.runtime.heap b.mem)
+    (spec : NatDecisionHostSpec R kind hf)
+    (fault : ReadFault R ends hf)
+    (closed : n.imports = []) (emitted : Emitted n)
+    (core : NatDecisionCoreInstalled sm n)
+    (adapted : FirTalos.function sm (natDecisionFunction kind) = .ok g)
+    (found : n.funcs[i]? = some g)
+    (imported : m.imports[k]? = some imp)
+    (paramsLen : imp.params.length = 2)
+    (resultsLen : imp.results.length = 1)
+    (host : env.funcs[k]? = some hf)
+    (hLeftLo : z.own ≤ leftIdx) (hLeftHi : leftIdx < z.own + z.extra)
+    (hRightLo : z.own ≤ rightIdx) (hRightHi : rightIdx < z.own + z.extra)
+    (hResLo : z.own ≤ resIdx) (hResHi : resIdx < z.own + z.extra)
+    (hLeftNeRight : leftIdx ≠ rightIdx) :
+    Operation m n env R view full ends z k
+      (natDecisionCallSiteProgram i leftIdx rightIdx resIdx kind) := by
+  refine operation_natDecision_inline_of_operands ?_ fault closed emitted core adapted found imported
+    paramsLen resultsLen host hLeftLo hLeftHi hRightLo hRightHi hResLo hResHi hLeftNeRight
+  intro a a' b args vs rel invoked
+  obtain ⟨lw, rw, x, y, lanes, l, r, result, next⟩ := spec rel invoked
+  exact ⟨_, lw, rw, x, y, memory rel, lanes, l, r, result, next⟩
 
 /-! ### 3d. `Pinned` `HostedStoreRel` + `hostedServices.externals` interface (Astra consumer) -/
 
@@ -1942,219 +1941,18 @@ theorem operation_natDecision_inline_pinned
           (ReportImage n (hostedServices.observe (scalarTargetOracle mod)))) a b ∧
         CanonicalBigNums start a.host.runtime.heap)
       view full HostedExhausted z k
-      (natDecisionCallSiteProgram i leftIdx rightIdx resIdx kind) where
-  returns {a a' b s s' t fuel} rel more done := by
+      (natDecisionCallSiteProgram i leftIdx rightIdx resIdx kind) := by
+  refine operation_natDecision_inline_of_operands ?_ ?_ closed emitted core adapted found imported
+    paramsLen resultsLen host hLeftLo hLeftHi hRightLo hRightHi hResLo hResHi hLeftNeRight
+  · intro a a' b args vs rel invoked
     obtain ⟨⟨hRel, hPin⟩, hCanon⟩ := rel
-    obtain ⟨tMem, hMemRel, hMir⟩ := hRel.store.memory
-    cases fuel with
-    | zero => rw [execOne.eq_def] at done; cases done
-    | succ fuel =>
-      rw [execOne_call_eq] at done
-      split at done
-      case h_1 out st ran =>
-        cases done
-        simp only [run, imported, host] at ran
-        split at ran
-        case h_1 out0 st0 invoked =>
-          cases ran
-          obtain ⟨lw, rw, x, y, e, hArgs, hL, hR, hOutEq, rfl, hSilent⟩ :=
-            externalStep_pinned_natDecision hPin hMir hCanon hName hNotPanic hPriv
-              hParams hK0 hK1 invoked
-          let tail := s.values.drop 2
-          let res := boolWord (natDecisionBool kind x y)
-          have hVals : s.values = .i32 rw :: .i32 lw :: tail := by
-            have hTake : s.values.take 2 = [.i32 rw, .i32 lw] := by
-              rw [paramsLen] at hArgs
-              have := congrArg List.reverse hArgs
-              simpa using this
-            have hSplit := (List.take_append_drop 2 s.values).symm
-            rw [hTake] at hSplit
-            simpa [tail] using hSplit
-          have hTvals : t.values = .i32 rw :: .i32 lw :: tail := by
-            rw [more.values, hVals]
-          obtain ⟨t1, hSetRight, hGetRight1, _, hMore1⟩ :=
-            more.setExtra (v := .i32 rw) hRightLo hRightHi
-          obtain ⟨t2, hSetLeft, hGetLeft, hOtherLeft, hMore2⟩ :=
-            hMore1.setExtra (v := .i32 lw) hLeftLo hLeftHi
-          obtain ⟨t3, hSetRes, hGetRes, _, hMore3⟩ :=
-            hMore2.setExtra (v := .i32 res) hResLo hResHi
-          have hGetRight : t2.get rightIdx = some (.i32 rw) :=
-            (hOtherLeft rightIdx hLeftNeRight.symm).trans hGetRight1
-          have hSetWith : ∀ {u u' : Locals} {idx : Nat} {v : Value} (vs : List Value),
-              u.set? idx v = some u' →
-              ({ u with values := vs } : Locals).set? idx v = some { u' with values := vs } := by
-            intro u u' idx v vs hSet
-            unfold Wasm.Locals.set? at hSet ⊢
-            split at hSet
-            · cases hSet; simp_all
-            · split at hSet
-              · cases hSet; simp_all
-              · cases hSet
-          have hSetLeft' := hSetWith (.i32 lw :: tail) hSetLeft
-          have hSetRes' := hSetWith (.i32 res :: tail) hSetRes
-          refine .inl ⟨b, { t3 with values := .i32 res :: tail },
-            ⟨pinned_hostedStoreRel_silent_event ⟨hRel, hPin⟩ hSilent, hCanon⟩,
-            ?_, fun rest frames => ?_⟩
-          · have hTakeOut : out0.take imp.results.length ++ s.values.drop imp.params.length =
-                .i32 res :: tail := by
-              rw [hOutEq]; simp [resultsLen, paramsLen, tail, res]
-            rw [hTakeOut]
-            exact hMore3.withValues (.i32 res :: tail)
-          · unfold natDecisionCallSiteProgram
-            simp only [List.cons_append, List.nil_append]
-            have hStepSetR : execOne 1 n b t (.localSet rightIdx) {} =
-                .Fallthrough b { t1 with values := .i32 lw :: tail } := by
-              rw [execOne.eq_def]; simp only [hTvals]; rw [hSetRight]
-            have hStepSetL : execOne 1 n b { t1 with values := .i32 lw :: tail } (.localSet leftIdx) {} =
-                .Fallthrough b { t2 with values := tail } := by
-              rw [execOne.eq_def]; dsimp only; rw [hSetLeft']
-            have hStepGetL : ∀ vs, execOne 1 n b { t2 with values := vs } (.localGet leftIdx) {} =
-                .Fallthrough b { t2 with values := .i32 lw :: vs } := fun vs => by
-              rw [execOne.eq_def]; dsimp only
-              rw [show ({ t2 with values := vs } : Locals).get leftIdx = some (.i32 lw) from hGetLeft]
-            have hStepGetR : ∀ vs, execOne 1 n b { t2 with values := vs } (.localGet rightIdx) {} =
-                .Fallthrough b { t2 with values := .i32 rw :: vs } := fun vs => by
-              rw [execOne.eq_def]; dsimp only
-              rw [show ({ t2 with values := vs } : Locals).get rightIdx = some (.i32 rw) from hGetRight]
-            have hStepConst : ∀ c vs, execOne 1 n b { t2 with values := vs } (.const c) {} =
-                .Fallthrough b { t2 with values := .i32 c :: vs } := fun c vs => by
-              rw [execOne.eq_def]
-            have hStepAnd : ∀ u v vs, execOne 1 n b { t2 with values := .i32 v :: .i32 u :: vs } .and {} =
-                .Fallthrough b { t2 with values := .i32 (v &&& u) :: vs } := fun u v vs => by
-              rw [execOne.eq_def]
-            have hStepSetRes : execOne 1 n b { t2 with values := .i32 res :: tail } (.localSet resIdx) {} =
-                .Fallthrough b { t3 with values := tail } := by
-              rw [execOne.eq_def]; dsimp only; rw [hSetRes']
-            have hStepGetRes : execOne 1 n b { t3 with values := tail } (.localGet resIdx) {} =
-                .Fallthrough b { t3 with values := .i32 res :: tail } := by
-              rw [execOne.eq_def]; dsimp only
-              rw [show ({ t3 with values := tail } : Locals).get resIdx = some (.i32 res) from hGetRes]
-            have hAfterIf :
-                Walk n (Quiet view (Binary.Endless.callDepth frames) b)
-                  (Quiet view (Binary.Endless.callDepth frames) b)
-                  ⟨b, .running { t3 with values := tail } [],
-                    .label 0 tail (.localGet resIdx :: rest) :: frames⟩
-                  ⟨b, .running { t3 with values := .i32 res :: tail } rest, frames⟩ := by
-              apply walk_step .leaveLabel rfl
-              exact .one (.atomic (by trivial) hStepGetRes)
-            apply walk_step (.atomic (by trivial) hStepSetR) rfl
-            apply walk_step (.atomic (by trivial) hStepSetL) rfl
-            apply walk_step (.atomic (by trivial) (hStepGetL tail)) rfl
-            apply walk_step (.atomic (by trivial) (hStepConst 1 (.i32 lw :: tail))) rfl
-            apply walk_step (.atomic (by trivial) (hStepAnd lw 1 tail)) rfl
-            apply walk_step (.atomic (by trivial) (hStepGetR (.i32 (1 &&& lw) :: tail))) rfl
-            apply walk_step (.atomic (by trivial) (hStepConst 1 (.i32 rw :: .i32 (1 &&& lw) :: tail))) rfl
-            apply walk_step (.atomic (by trivial) (hStepAnd rw 1 (.i32 (1 &&& lw) :: tail))) rfl
-            apply walk_step (.atomic (by trivial) (hStepAnd (1 &&& lw) (1 &&& rw) tail)) rfl
-            by_cases hBoth : ((1 &&& rw) &&& (1 &&& lw)) ≠ 0
-            · apply walk_step (.enterIffThen hBoth) rfl
-              simp only [List.drop_zero]
-              cases hL with
-              | heap addr _ hdr adm =>
-                have hHeap := (MemoryState.PrefixExtension.readLiveHeader_facts _ addr hdr adm.headerRead).1
-                rw [ResidentBigNumeric.heapWord_selected addr hHeap] at hBoth; simp at hBoth
-              | immediate x hx =>
-                cases hR with
-                | heap addr _ hdr adm =>
-                  have hHeap := (MemoryState.PrefixExtension.readLiveHeader_facts _ addr hdr adm.headerRead).1
-                  rw [ResidentBigNumeric.heapWord_selected addr hHeap] at hBoth; simp at hBoth
-                | immediate y hy =>
-                  have hImm := immediate_nat_decision_eq_semantic kind x y hx hy
-                  dsimp only at hImm
-                  apply walk_step (.atomic (by trivial) (hStepGetL tail)) rfl
-                  apply walk_step (.atomic (by trivial)
-                    (hStepGetR (.i32 (UInt32.ofNat (Word32.encodeImmediate x hx).value) :: tail))) rfl
-                  have hAfterCmp :
-                      Walk n (Quiet view (Binary.Endless.callDepth frames) b)
-                        (Quiet view (Binary.Endless.callDepth frames) b)
-                        ⟨b, .running { t2 with values := .i32 res :: tail }
-                          [.extendUI32, .wrapI64, .localSet resIdx],
-                          .label 0 tail (.localGet resIdx :: rest) :: frames⟩
-                        ⟨b, .running { t3 with values := .i32 res :: tail } rest, frames⟩ := by
-                    have hExtStep : execOne 1 n b { t2 with values := .i32 res :: tail } .extendUI32 {} =
-                        .Fallthrough b { t2 with values := .i64 (UInt64.ofNat res.toNat) :: tail } := by
-                      rw [execOne.eq_def]
-                    have hWrapStep : execOne 1 n b { t2 with values := .i64 (UInt64.ofNat res.toNat) :: tail } .wrapI64 {} =
-                        .Fallthrough b { t2 with values := .i32 res :: tail } := by
-                      rw [execOne.eq_def]; dsimp only
-                      have hEq : UInt32.ofNat ((UInt64.ofNat res.toNat).toNat % 2 ^ 32) = res := by
-                        apply UInt32.toNat_inj.mp
-                        have hLt : res.toNat < 2 ^ 32 := res.toBitVec.isLt
-                        rw [UInt64.toNat_ofNat_of_lt' (by simp [UInt64.size]; omega),
-                          Nat.mod_eq_of_lt hLt, UInt32.toNat_ofNat_of_lt' (by simpa [UInt32.size] using hLt)]
-                      rw [hEq]
-                    apply walk_step (.atomic (by trivial) hExtStep) rfl
-                    apply walk_step (.atomic (by trivial) hWrapStep) rfl
-                    apply walk_step (.atomic (by trivial) hStepSetRes) rfl
-                    exact hAfterIf
-                  cases kind with
-                  | eq =>
-                    dsimp only [res] at hImm hAfterCmp ⊢
-                    have hCmp : execOne 1 n b
-                        { t2 with values := (.i32 (UInt32.ofNat (Word32.encodeImmediate y hy).value) ::
-                            .i32 (UInt32.ofNat (Word32.encodeImmediate x hx).value) :: tail) } .eq {} =
-                        .Fallthrough b { t2 with values := .i32 (boolWord (natDecisionBool .eq x y)) :: tail } := by
-                      rw [execOne.eq_def]; dsimp only; rw [hImm]
-                    apply walk_step (.atomic (by trivial) hCmp) rfl
-                    exact hAfterCmp
-                  | lt =>
-                    dsimp only [res] at hImm hAfterCmp ⊢
-                    have hCmp : execOne 1 n b
-                        { t2 with values := (.i32 (UInt32.ofNat (Word32.encodeImmediate y hy).value) ::
-                            .i32 (UInt32.ofNat (Word32.encodeImmediate x hx).value) :: tail) } .ltU {} =
-                        .Fallthrough b { t2 with values := .i32 (boolWord (natDecisionBool .lt x y)) :: tail } := by
-                      rw [execOne.eq_def]; dsimp only; rw [hImm]
-                    apply walk_step (.atomic (by trivial) hCmp) rfl
-                    exact hAfterCmp
-                  | le =>
-                    dsimp only [res] at hImm hAfterCmp ⊢
-                    have hCmp : execOne 1 n b
-                        { t2 with values := (.i32 (UInt32.ofNat (Word32.encodeImmediate y hy).value) ::
-                            .i32 (UInt32.ofNat (Word32.encodeImmediate x hx).value) :: tail) } .leU {} =
-                        .Fallthrough b { t2 with values := .i32 (boolWord (natDecisionBool .le x y)) :: tail } := by
-                      rw [execOne.eq_def]; dsimp only; rw [hImm]
-                    apply walk_step (.atomic (by trivial) hCmp) rfl
-                    exact hAfterCmp
-            · have hZero : ((1 &&& rw) &&& (1 &&& lw)) = 0 := Classical.byContradiction hBoth
-              rw [hZero]
-              apply walk_step .enterIffElse rfl
-              simp only [List.drop_zero]
-              apply walk_step (.atomic (by trivial) (hStepGetL tail)) rfl
-              apply walk_step (.atomic (by trivial) (hStepGetR (.i32 lw :: tail))) rfl
-              have hRuns := natDecision_runs (env := {}) core (kind := kind) (g := fn) (i := i)
-                (tail := tail) hMemRel adapted
-                (by rw [closed]; rfl) (by rw [closed]; exact found) hL hR
-              obtain ⟨N, hRuns⟩ := hRuns
-              obtain ⟨out', st', hRun, rfl, hOut'⟩ := hRuns N (Nat.le_refl _)
-              rw [hOut'] at hRun
-              have hCallWalk := walk_call_same (view := view)
-                (s := { t2 with values := .i32 rw :: .i32 lw :: tail })
-                (rest := [.localSet resIdx])
-                (frames := .label 0 tail (.localGet resIdx :: rest) :: frames)
-                closed emitted hRun
-              refine Walk.trans_same hCallWalk (.inr rfl) ?_
-              apply walk_step (.atomic (by trivial) hStepSetRes) rfl
-              exact hAfterIf
-        all_goals cases ran
-      all_goals cases done
-  traps {a a' b s t fuel msg} rel more done ended rest frames := by
-    obtain ⟨⟨_, hPin⟩, _⟩ := rel
-    cases fuel with
-    | zero => rw [execOne.eq_def] at done; cases done
-    | succ fuel =>
-      rw [execOne_call_eq] at done
-      split at done
-      case h_2 st msg' ran =>
-        cases done
-        simp only [run, imported, host] at ran
-        split at ran
-        case h_2 st0 msg0 invoked =>
-          cases ran
-          exact absurd ended
-            (externalStep_pinned_decision_not_exhausted hPin (.inl ⟨kind, hName⟩)
-              hNotPanic hPriv invoked)
-        all_goals cases ran
-      all_goals cases done
+    obtain ⟨t, mem, mirror⟩ := hRel.store.memory
+    obtain ⟨lw, rw, x, y, e, lanes, l, r, result, rfl, silent⟩ :=
+      externalStep_pinned_natDecision hPin mirror hCanon hName hNotPanic hPriv hParams hK0 hK1 invoked
+    exact ⟨t, lw, rw, x, y, mem, lanes, l, r, result,
+      pinned_hostedStoreRel_silent_event ⟨hRel, hPin⟩ silent, hCanon⟩
+  · intro a b args a' msg rel invoked
+    exact externalStep_pinned_decision_not_exhausted rel.1.2 (.inl ⟨kind, hName⟩) hNotPanic hPriv invoked
 
 /-- `Linking.Operation` for `Int.decEq` / `Int.decLt` / `Int.decLe` on Astra's exact
 `Pinned (hostedServices.externals (scalarTargetOracle mod))` `HostedStoreRel`

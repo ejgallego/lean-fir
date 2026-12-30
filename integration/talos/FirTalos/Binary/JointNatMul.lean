@@ -89,8 +89,7 @@ open private natPair_external_host bounded_contradicts_oom natRep_imm_of_odd
   natRep_odd_left_of_both natRep_odd_right_of_both bitwiseCoreInstalled_of_mem
   natArith_present_nonempty natArith_required_names policy_has_natArithmetic
   callee_mem_of_valid kept_decode_same findFVar_mem_prefix_eq find?_func_of_mem_valid
-  findFVar_inj_of_ne findFVar_bounds walk_before_step walk_after_step walk_trans_after
-  walk_call_alloc exhausts_step exhausts_call_trap setWith_values
+  findFVar_inj_of_ne findFVar_bounds setWith_values
   closedFamily_split bigCoreHelpers
   from FirTalos.Binary.JointNatBitwise
 open private link_tail_batch_ships from FirTalos.Binary.JointNatAddSub
@@ -3805,7 +3804,7 @@ private theorem operation_mul_inline {mod : Spec.Module} {entries : Array Name} 
                   simp only [List.drop_zero]
                   refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tProd with values := tail } : Wasm.Locals).get leftIdx = some (.i32 uL) from hGetLP])) rfl ?_
                   refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tProd with values := .i32 uL :: tail } : Wasm.Locals).get rightIdx = some (.i32 uR) from hGetRP])) rfl ?_
-                  have hCW := walk_call_alloc (view := view) (s := { tProd with values := .i32 uR :: .i32 uL :: tail })
+                  have hCW := walk_call (view := view) (s := { tProd with values := .i32 uR :: .i32 uL :: tail })
                     (rest := [.localSet resIdx])
                     (frames := .label 0 tail [] :: .label 0 tail (.localGet resIdx :: rest) :: frames)
                     hClosed emitted hRan
@@ -3813,9 +3812,9 @@ private theorem operation_mul_inline {mod : Spec.Module} {entries : Array Name} 
                       Binary.Endless.callDepth frames := rfl
                   rw [hD] at hCW
                   refine walk_trans_after hCW (.inr rfl) ?_
-                  refine walk_after_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [setWith_values (.i32 (UInt32.ofNat addrW.value) :: tail) hSetRes])) rfl ?_
-                  refine walk_after_step .leaveLabel rfl ?_
-                  refine walk_after_step .leaveLabel rfl ?_
+                  refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [setWith_values (.i32 (UInt32.ofNat addrW.value) :: tail) hSetRes])) rfl ?_
+                  refine walk_before_step .leaveLabel rfl ?_
+                  refine walk_before_step .leaveLabel rfl ?_
                   simp only [List.take_zero, List.nil_append]
                   exact .one (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tRes with values := tail } : Wasm.Locals).get resIdx = some (.i32 (UInt32.ofNat addrW.value)) from hGetRes]))
             | oom hLarge hNoRoom _ hViewOom hTrap =>
@@ -3882,7 +3881,7 @@ private theorem operation_mul_inline {mod : Spec.Module} {entries : Array Name} 
                 Binary.Endless.callDepth frames := rfl
             rw [hDepth] at hBodyW
             refine walk_trans_after hBodyW (.inr rfl) ?_
-            refine walk_after_step .leaveLabel rfl ?_
+            refine walk_before_step .leaveLabel rfl ?_
             simp only [List.take_zero, List.nil_append]
             exact .one (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tRes with values := tail } : Wasm.Locals).get resIdx = some (.i32 (UInt32.ofNat wOut.value)) from hGetRes]))
           cases hRef with
@@ -3906,7 +3905,7 @@ private theorem operation_mul_inline {mod : Spec.Module} {entries : Array Name} 
                 simp only [List.cons_append, List.nil_append]
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ t2 with values := tail } : Wasm.Locals).get leftIdx = some (.i32 uL) from hGetL])) rfl ?_
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ t2 with values := .i32 uL :: tail } : Wasm.Locals).get rightIdx = some (.i32 uR) from hGetR])) rfl ?_
-                have hCW := walk_call_alloc (view := view) (s := { t2 with values := .i32 uR :: .i32 uL :: tail })
+                have hCW := walk_call (view := view) (s := { t2 with values := .i32 uR :: .i32 uL :: tail })
                   (rest := .localSet resIdx :: rest0) (frames := frames0) hClosed emitted hRan
                 refine walk_trans_after hCW (.inr rfl) ?_
                 exact .one (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [setWith_values (.i32 (UInt32.ofNat resW.value) :: tail) hSetRes]))
@@ -3932,7 +3931,7 @@ private theorem operation_mul_inline {mod : Spec.Module} {entries : Array Name} 
                 simp only [List.cons_append, List.nil_append]
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ t2 with values := tail } : Wasm.Locals).get leftIdx = some (.i32 uL) from hGetL])) rfl ?_
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ t2 with values := .i32 uL :: tail } : Wasm.Locals).get rightIdx = some (.i32 uR) from hGetR])) rfl ?_
-                have hCW := walk_call_alloc (view := view) (s := { t2 with values := .i32 uR :: .i32 uL :: tail })
+                have hCW := walk_call (view := view) (s := { t2 with values := .i32 uR :: .i32 uL :: tail })
                   (rest := .localSet resIdx :: rest0) (frames := frames0) hClosed emitted hRan
                 refine walk_trans_after hCW (.inr rfl) ?_
                 exact .one (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [setWith_values (.i32 (UInt32.ofNat addrW.value) :: tail) hSetRes]))

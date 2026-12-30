@@ -1,3 +1,4 @@
+import FirTalos.Binary.LinkerCall
 import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.NumberAdmission
 import FirTalos.Binary.FixedWidthNatContract
@@ -2536,52 +2537,6 @@ private theorem canonicalNaturalHeap_of_memRel {tables : ClosureTables} {h : Spe
 
 /-! ### 4A. Shared signature, `Walk`, inline-slot, and decoded-group helpers -/
 
-private theorem walk_trans_after {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {depth : Nat} {b' : Store Unit} {old : StructuredWasmState Unit → Prop}
-    {x y z : StructuredWasmState Unit}
-    (h1 : Walk n (Quiet view depth b') old x y)
-    (hY : Quiet view depth b' y)
-    (h2 : Walk n (Quiet view depth b') (Quiet view depth b') y z) :
-    Walk n (Quiet view depth b') old x z := by
-  induction h1 with
-  | one step => exact .after step hY h2
-  | before step hO _ ih => exact .before step hO (ih hY h2)
-  | after step hNew _ ih => exact .after step hNew (ih hY h2)
-
-private theorem walk_step_before {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {depth : Nat} {b b' : Store Unit} {s1 s2 s3 : StructuredWasmState Unit}
-    (hStep : StructuredWasmStep n {} s1 s2) (hStore : s2.store = b)
-    (hRest : Walk n (Quiet view depth b') (Quiet view depth b) s2 s3) :
-    Walk n (Quiet view depth b') (Quiet view depth b) s1 s3 :=
-  .before hStep (.inr (by rw [hStore])) hRest
-
-private theorem walk_call_any {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {b b' : Store Unit} {s : Locals} {vs' : List Value} {i N : Nat}
-    {rest : Program} {frames : List StructuredWasmFrame}
-    (closed : n.imports = []) (emitted : Emitted n)
-    (hRun : Wasm.run N n i b s.values {} = .Success vs' b') :
-    Walk n (Quiet view (Binary.Endless.callDepth frames) b')
-      (Quiet view (Binary.Endless.callDepth frames) b)
-      ⟨b, .running s (.call i :: rest), frames⟩
-      ⟨b', .running { s with values := vs' } rest, frames⟩ := by
-  obtain ⟨_, path⟩ := run_steps (s := s) (rest := []) (frames := []) emitted hRun
-  generalize e :
-    (⟨b', .running { s with values := vs' } [], []⟩ : StructuredWasmState Unit) = y at path
-  have hSt : y.store = b' := by rw [← e]
-  cases path with
-  | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
-  | cons first tailPath =>
-    cases first with
-    | atomic atom => exact atom.elim
-    | importedCall imp' => rw [closed] at imp'; simp at imp'
-    | enterCall none' found' =>
-      have hLift := lift_path tailPath (by rw [← e]) rest frames
-        (old := Quiet view (Binary.Endless.callDepth frames) b)
-        (new := Quiet view (Binary.Endless.callDepth frames) b')
-        (fun w hw => .inl hw) (fs := []) rfl
-      rw [hSt] at hLift
-      exact .before (.enterCall none' found') (.inl (by simp [Binary.Endless.callDepth])) hLift
-
 private theorem set?_withValues {t t' : Locals} {idx : Nat} {v : Value} (vs : List Value)
     (h : t.set? idx v = some t') :
     ({ t with values := vs }).set? idx v = some { t' with values := vs } := by
@@ -3107,32 +3062,32 @@ private theorem operation_usizeOfNat_inline
                       ⟨b, .running { t2 with values := tail } [],
                         .label 0 tail (.localGet resIdx :: rest) :: frames⟩
                       ⟨b, .running { t2 with values := .i32 (UInt32.ofNat nVal) :: tail } rest, frames⟩ :=
-                  walk_step_before .leaveLabel rfl (.one (.atomic (by trivial) hStepGetRes))
+                  walk_before_step .leaveLabel rfl (.one (.atomic (by trivial) hStepGetRes))
                 simp only [usizeOfNatInlineProgram, List.cons_append, List.nil_append]
-                apply walk_step_before (.atomic (by trivial) hStepSetVal) rfl
-                apply walk_step_before (.atomic (by trivial) (hStepGetVal tail)) rfl
-                apply walk_step_before (.atomic (by trivial) (hStepConst 1 _)) rfl
-                apply walk_step_before (.atomic (by trivial) (hStepAnd 1 _ tail)) rfl
+                apply walk_before_step (.atomic (by trivial) hStepSetVal) rfl
+                apply walk_before_step (.atomic (by trivial) (hStepGetVal tail)) rfl
+                apply walk_before_step (.atomic (by trivial) (hStepConst 1 _)) rfl
+                apply walk_before_step (.atomic (by trivial) (hStepAnd 1 _ tail)) rfl
                 cases hNatRel with
                 | immediate _ hBnd =>
                   have hOdd := encodeImmediate_and_one nVal hBnd
                   rw [hOdd]
-                  apply walk_step_before (.enterIffThen (by decide)) rfl
+                  apply walk_before_step (.enterIffThen (by decide)) rfl
                   simp only [List.drop_zero]
-                  apply walk_step_before (.atomic (by trivial) (hStepGetVal tail)) rfl
-                  apply walk_step_before (.atomic (by trivial) (hStepConst 1 _)) rfl
+                  apply walk_before_step (.atomic (by trivial) (hStepGetVal tail)) rfl
+                  apply walk_before_step (.atomic (by trivial) (hStepConst 1 _)) rfl
                   have hShr : execOne 1 n b
                       { t1 with values := .i32 1 :: .i32 (UInt32.ofNat (Word32.encodeImmediate nVal hBnd).value) :: tail }
                       .shrU {} =
                       .Fallthrough b { t1 with values := .i32 (UInt32.ofNat nVal) :: tail } := by
                     rw [execOne.eq_def]; dsimp only
                     rw [show (1 % 32 : UInt32) = 1 from rfl, encodeImmediate_shr_one nVal hBnd]
-                  apply walk_step_before (.atomic (by trivial) hShr) rfl
+                  apply walk_before_step (.atomic (by trivial) hShr) rfl
                   have hExt : execOne 1 n b { t1 with values := .i32 (UInt32.ofNat nVal) :: tail }
                       .extendUI32 {} =
                       .Fallthrough b { t1 with values := .i64 (UInt64.ofNat (UInt32.ofNat nVal).toNat) :: tail } := by
                     rw [execOne.eq_def]
-                  apply walk_step_before (.atomic (by trivial) hExt) rfl
+                  apply walk_before_step (.atomic (by trivial) hExt) rfl
                   have hWrap : UInt32.ofNat ((UInt64.ofNat (UInt32.ofNat nVal).toNat).toNat % 2 ^ 32) =
                       UInt32.ofNat nVal := by
                     apply UInt32.toNat_inj.mp
@@ -3146,17 +3101,17 @@ private theorem operation_usizeOfNat_inline
                       .wrapI64 {} =
                       .Fallthrough b { t1 with values := .i32 (UInt32.ofNat nVal) :: tail } := by
                     rw [execOne.eq_def]; dsimp only; rw [hWrap]
-                  apply walk_step_before (.atomic (by trivial) hWrp) rfl
-                  apply walk_step_before (.atomic (by trivial) hStepSetRes) rfl
+                  apply walk_before_step (.atomic (by trivial) hWrp) rfl
+                  apply walk_before_step (.atomic (by trivial) hStepSetRes) rfl
                   exact hAfterIf
                 | heap addr _ hdr adm =>
                   have hFacts := MemoryState.PrefixExtension.readLiveHeader_facts tm addr hdr adm.headerRead
                   have hEven : (1 : UInt32) &&& UInt32.ofNat addr.value = 0 :=
                     FirTalos.Concrete.ResidentBigNumeric.heapWord_selected addr hFacts.1
                   rw [hEven]
-                  apply walk_step_before .enterIffElse rfl
+                  apply walk_before_step .enterIffElse rfl
                   simp only [List.drop_zero]
-                  apply walk_step_before (.atomic (by trivial) (hStepGetVal tail)) rfl
+                  apply walk_before_step (.atomic (by trivial) (hStepGetVal tail)) rfl
                   have hTerm := terminatesWith_usizeOfNatKind (kind := .plain) (tail := tail)
                     H adapted notImport found hResMem (.heap addr nVal hdr adm)
                   obtain ⟨N, hN⟩ := hTerm
@@ -3164,13 +3119,13 @@ private theorem operation_usizeOfNat_inline
                   simp only [FirTalos.Concrete.ResidentUSize.callArguments, List.cons_append,
                     List.nil_append] at hRunOk
                   rw [hOutEq] at hRunOk
-                  have hCallWalk := walk_call_any (view := view)
+                  have hCallWalk := walk_call (view := view)
                     (s := { t1 with values := .i32 (UInt32.ofNat addr.value) :: tail })
                     (rest := [.localSet resIdx])
                     (frames := .label 0 tail (.localGet resIdx :: rest) :: frames)
                     closed emitted hRunOk
                   refine walk_trans_after hCallWalk (.inr rfl) ?_
-                  apply walk_step_before (.atomic (by trivial) hStepSetRes) rfl
+                  apply walk_before_step (.atomic (by trivial) hStepSetRes) rfl
                   exact hAfterIf
             | _ =>
               simp only [decodePhysicalLanes, decodePhysicalLane, AbiKind.valueType,
@@ -4713,37 +4668,37 @@ theorem allocOperates :
                     · intro rest frames
                       have hWLt : w < 2147483648 := UInt32.lt_iff_toNat_lt.mpr hLow
                       simp only [usizeToNatInlineProgram, List.cons_append, List.nil_append]
-                      apply walk_step_before (.atomic (by trivial) hStepSetVal) rfl
-                      apply walk_step_before (.atomic (by trivial) (hStepGetVal tail)) rfl
-                      apply walk_step_before (.atomic (by trivial) (hStepConst 2147483648 _)) rfl
-                      apply walk_step_before (.atomic (by trivial) hStepLtU) rfl
+                      apply walk_before_step (.atomic (by trivial) hStepSetVal) rfl
+                      apply walk_before_step (.atomic (by trivial) (hStepGetVal tail)) rfl
+                      apply walk_before_step (.atomic (by trivial) (hStepConst 2147483648 _)) rfl
+                      apply walk_before_step (.atomic (by trivial) hStepLtU) rfl
                       rw [ite_eq_left hWLt]
-                      apply walk_step_before (.enterIffThen (by decide)) rfl
+                      apply walk_before_step (.enterIffThen (by decide)) rfl
                       simp only [List.drop_zero]
-                      apply walk_step_before (.atomic (by trivial) (hStepGetVal tail)) rfl
-                      apply walk_step_before (.atomic (by trivial) (hStepConst 1 _)) rfl
+                      apply walk_before_step (.atomic (by trivial) (hStepGetVal tail)) rfl
+                      apply walk_before_step (.atomic (by trivial) (hStepConst 1 _)) rfl
                       have hShl : execOne 1 n b { t1 with values := .i32 1 :: .i32 w :: tail } .shl {} =
                           .Fallthrough b { t1 with values := .i32 (w <<< (1 % 32)) :: tail } := by
                         rw [execOne.eq_def]
-                      apply walk_step_before (.atomic (by trivial) hShl) rfl
-                      apply walk_step_before (.atomic (by trivial) (hStepConst 1 _)) rfl
+                      apply walk_before_step (.atomic (by trivial) hShl) rfl
+                      apply walk_before_step (.atomic (by trivial) (hStepConst 1 _)) rfl
                       have hOr : execOne 1 n b { t1 with values := .i32 1 :: .i32 (w <<< (1 % 32)) :: tail } .or {} =
                           .Fallthrough b { t1 with values := .i32 ((w <<< (1 % 32)) ||| (1 : UInt32)) :: tail } := by
                         rw [execOne.eq_def]
-                      apply walk_step_before (.atomic (by trivial) hOr) rfl
+                      apply walk_before_step (.atomic (by trivial) hOr) rfl
                       have hExt : execOne 1 n b { t1 with values := .i32 ((w <<< (1 % 32)) ||| (1 : UInt32)) :: tail } .extendUI32 {} =
                           .Fallthrough b { t1 with values := .i64 (UInt64.ofNat ((w <<< (1 % 32)) ||| (1 : UInt32)).toNat) :: tail } := by
                         rw [execOne.eq_def]
-                      apply walk_step_before (.atomic (by trivial) hExt) rfl
+                      apply walk_before_step (.atomic (by trivial) hExt) rfl
                       have hWrp : execOne 1 n b { t1 with values := .i64 (UInt64.ofNat ((w <<< (1 % 32)) ||| (1 : UInt32)).toNat) :: tail } .wrapI64 {} =
                           .Fallthrough b { t1 with values := .i32 encW :: tail } := by
                         rw [execOne.eq_def]; dsimp only; rw [hBoxEq]
-                      apply walk_step_before (.atomic (by trivial) hWrp) rfl
+                      apply walk_before_step (.atomic (by trivial) hWrp) rfl
                       have hSetResStep : execOne 1 n b { t1 with values := .i32 encW :: tail } (.localSet resIdx) {} =
                           .Fallthrough b { t2 with values := tail } := by
                         rw [execOne.eq_def]; dsimp only; rw [hSetResPush]
-                      apply walk_step_before (.atomic (by trivial) hSetResStep) rfl
-                      apply walk_step_before .leaveLabel rfl
+                      apply walk_before_step (.atomic (by trivial) hSetResStep) rfl
+                      apply walk_before_step .leaveLabel rfl
                       have hGetResStep : execOne 1 n b { t2 with values := tail } (.localGet resIdx) {} =
                           .Fallthrough b { t2 with values := .i32 encW :: tail } := by
                         rw [execOne.eq_def]; dsimp only; rw [hGetRes2']
@@ -4786,15 +4741,15 @@ theorem allocOperates :
                         exact hMore2.withValues (.i32 resW :: tail)
                       · intro rest' frames
                         simp only [usizeToNatInlineProgram, List.cons_append, List.nil_append]
-                        apply walk_step_before (.atomic (by trivial) hStepSetVal) rfl
-                        apply walk_step_before (.atomic (by trivial) (hStepGetVal tail)) rfl
-                        apply walk_step_before (.atomic (by trivial) (hStepConst 2147483648 _)) rfl
-                        apply walk_step_before (.atomic (by trivial) hStepLtU) rfl
+                        apply walk_before_step (.atomic (by trivial) hStepSetVal) rfl
+                        apply walk_before_step (.atomic (by trivial) (hStepGetVal tail)) rfl
+                        apply walk_before_step (.atomic (by trivial) (hStepConst 2147483648 _)) rfl
+                        apply walk_before_step (.atomic (by trivial) hStepLtU) rfl
                         rw [ite_eq_right hNotLt]
-                        apply walk_step_before .enterIffElse rfl
+                        apply walk_before_step .enterIffElse rfl
                         simp only [List.drop_zero]
-                        apply walk_step_before (.atomic (by trivial) (hStepGetVal tail)) rfl
-                        have hCW := walk_call_any (view := view)
+                        apply walk_before_step (.atomic (by trivial) (hStepGetVal tail)) rfl
+                        have hCW := walk_call (view := view)
                           (s := { t1 with values := .i32 w :: tail })
                           (rest := [.localSet resIdx])
                           (frames := .label 0 tail (.localGet resIdx :: rest') :: frames)
@@ -4803,8 +4758,8 @@ theorem allocOperates :
                         have hSetResStep : execOne 1 n b' { t1 with values := .i32 resW :: tail } (.localSet resIdx) {} =
                             .Fallthrough b' { t2 with values := tail } := by
                           rw [execOne.eq_def]; dsimp only; rw [hSetResPush]
-                        apply walk_step_before (.atomic (by trivial) hSetResStep) rfl
-                        apply walk_step_before .leaveLabel rfl
+                        apply walk_before_step (.atomic (by trivial) hSetResStep) rfl
+                        apply walk_before_step .leaveLabel rfl
                         have hGetResStep : execOne 1 n b' { t2 with values := tail } (.localGet resIdx) {} =
                             .Fallthrough b' { t2 with values := .i32 resW :: tail } := by
                           rw [execOne.eq_def]; dsimp only; rw [hGetRes2']
@@ -4831,15 +4786,15 @@ theorem allocOperates :
                         exact hMore2.withValues (.i32 resW :: tail)
                       · intro rest' frames
                         simp only [usizeToNatInlineProgram, List.cons_append, List.nil_append]
-                        apply walk_step_before (.atomic (by trivial) hStepSetVal) rfl
-                        apply walk_step_before (.atomic (by trivial) (hStepGetVal tail)) rfl
-                        apply walk_step_before (.atomic (by trivial) (hStepConst 2147483648 _)) rfl
-                        apply walk_step_before (.atomic (by trivial) hStepLtU) rfl
+                        apply walk_before_step (.atomic (by trivial) hStepSetVal) rfl
+                        apply walk_before_step (.atomic (by trivial) (hStepGetVal tail)) rfl
+                        apply walk_before_step (.atomic (by trivial) (hStepConst 2147483648 _)) rfl
+                        apply walk_before_step (.atomic (by trivial) hStepLtU) rfl
                         rw [ite_eq_right hNotLt]
-                        apply walk_step_before .enterIffElse rfl
+                        apply walk_before_step .enterIffElse rfl
                         simp only [List.drop_zero]
-                        apply walk_step_before (.atomic (by trivial) (hStepGetVal tail)) rfl
-                        have hCW := walk_call_any (view := view)
+                        apply walk_before_step (.atomic (by trivial) (hStepGetVal tail)) rfl
+                        have hCW := walk_call (view := view)
                           (s := { t1 with values := .i32 w :: tail })
                           (rest := [.localSet resIdx])
                           (frames := .label 0 tail (.localGet resIdx :: rest') :: frames)
@@ -4848,8 +4803,8 @@ theorem allocOperates :
                         have hSetResStep : execOne 1 n b' { t1 with values := .i32 resW :: tail } (.localSet resIdx) {} =
                             .Fallthrough b' { t2 with values := tail } := by
                           rw [execOne.eq_def]; dsimp only; rw [hSetResPush]
-                        apply walk_step_before (.atomic (by trivial) hSetResStep) rfl
-                        apply walk_step_before .leaveLabel rfl
+                        apply walk_before_step (.atomic (by trivial) hSetResStep) rfl
+                        apply walk_before_step .leaveLabel rfl
                         have hGetResStep : execOne 1 n b' { t2 with values := tail } (.localGet resIdx) {} =
                             .Fallthrough b' { t2 with values := .i32 resW :: tail } := by
                           rw [execOne.eq_def]; dsimp only; rw [hGetRes2']

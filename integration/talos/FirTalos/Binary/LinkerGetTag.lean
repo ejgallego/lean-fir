@@ -1,3 +1,4 @@
+import FirTalos.Binary.LinkerCall
 import Batteries.Tactic.OpenPrivate
 import Fir.Wasm.Emit.ResidentRuntime
 import FirTalos.Binary.LinkerSameMemory
@@ -376,40 +377,6 @@ private theorem set?_withValues {t t' : Locals} {idx : Nat} {v : Value} (vs : Li
           · next h2 => cases h; simp [h1, h2]
           · cases h
 
-private theorem walk_step {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {b : Store Unit} {s1 s2 s3 : StructuredWasmState Unit} {depth : Nat}
-    (hStep : StructuredWasmStep n {} s1 s2) (hStore : s2.store = b)
-    (hRest : Walk n (Quiet view depth b) (Quiet view depth b) s2 s3) :
-    Walk n (Quiet view depth b) (Quiet view depth b) s1 s3 :=
-  .before hStep (.inr (by rw [hStore])) hRest
-
-private theorem walk_call_same {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {b : Store Unit} {s : Locals} {vs' : List Value} {i N : Nat}
-    {rest : Program} {frames : List StructuredWasmFrame}
-    (closed : n.imports = []) (emitted : Emitted n)
-    (hRun : run N n i b s.values {} = .Success vs' b) :
-    Walk n (Quiet view (Binary.Endless.callDepth frames) b)
-      (Quiet view (Binary.Endless.callDepth frames) b)
-      ⟨b, .running s (.call i :: rest), frames⟩
-      ⟨b, .running { s with values := vs' } rest, frames⟩ := by
-  obtain ⟨count, path⟩ := run_steps (s := s) (rest := []) (frames := []) emitted hRun
-  generalize e :
-    (⟨b, .running { s with values := vs' } [], []⟩ : StructuredWasmState Unit) = y at path
-  have hStoreY : y.store = b := by rw [← e]
-  cases path with
-  | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
-  | cons first tailPath =>
-      cases first with
-      | atomic atom => exact atom.elim
-      | importedCall imp' => rw [closed] at imp'; simp at imp'
-      | enterCall none' found' =>
-          have hLift := lift_path tailPath (by rw [← e]) rest frames
-            (old := Quiet view (Binary.Endless.callDepth frames) b)
-            (new := Quiet view (Binary.Endless.callDepth frames) b)
-            (fun w hw => .inl hw) (fs := []) rfl
-          rw [hStoreY] at hLift
-          exact .before (.enterCall none' found') (.inl (by simp [Binary.Endless.callDepth])) hLift
-
 /-- **`Linking.Operation` for the actual `ResidentRuntime.getTagCallSiteBody` inline rewrite!**
 Covers EVERY input where `getTagFn` succeeds (immediates on the inline fast path,
 live constructors on the inline fast path, and promoted tags via the fallback `.call i`
@@ -517,14 +484,14 @@ theorem operation_getTag_inline {V : Type} {m n : Wasm.Module} {env : HostEnv Ho
                                     ⟨b, .running { t2 with values := tail } [],
                                       .label 0 tail (.localGet resIdx :: rest) :: frames⟩
                                     ⟨b, .running { t2 with values := .i64 tag :: tail } rest, frames⟩ := by
-                                apply walk_step .leaveLabel rfl
+                                apply walk_before_step .leaveLabel rfl
                                 simpa using walk_atomic (view := view) (depth := Binary.Endless.callDepth frames)
                                   (by trivial) hStepGetRes
                               simp only [getTagInlineProgram, List.cons_append, List.nil_append]
-                              apply walk_step (.atomic (by trivial) hStepSetObj) rfl
-                              apply walk_step (.atomic (by trivial) (hStepGetObj tail)) rfl
-                              apply walk_step (.atomic (by trivial) (hStepConst 1 (.i32 bits :: tail))) rfl
-                              apply walk_step (.atomic (by trivial) (hStepAnd 1 bits tail)) rfl
+                              apply walk_before_step (.atomic (by trivial) hStepSetObj) rfl
+                              apply walk_before_step (.atomic (by trivial) (hStepGetObj tail)) rfl
+                              apply walk_before_step (.atomic (by trivial) (hStepConst 1 (.i32 bits :: tail))) rfl
+                              apply walk_before_step (.atomic (by trivial) (hStepAnd 1 bits tail)) rfl
                               have hReadCopy := hRead
                               unfold readTag at hReadCopy
                               cases hCls : (Word32.ofUInt32 bits).classify with
@@ -537,15 +504,15 @@ theorem operation_getTag_inline {V : Type} {m n : Wasm.Module} {env : HostEnv Ho
                                       simp only [hDec, pure, Except.pure, Except.ok.injEq] at hReadCopy
                                       have hImm := immediateWord_checks hCls hDec
                                       rw [hImm.1]
-                                      apply walk_step (.enterIffThen (by decide)) rfl
+                                      apply walk_before_step (.enterIffThen (by decide)) rfl
                                       simp only [List.drop_zero]
-                                      apply walk_step (.atomic (by trivial) (hStepGetObj tail)) rfl
-                                      apply walk_step (.atomic (by trivial) (hStepConst 1 (.i32 bits :: tail))) rfl
+                                      apply walk_before_step (.atomic (by trivial) (hStepGetObj tail)) rfl
+                                      apply walk_before_step (.atomic (by trivial) (hStepConst 1 (.i32 bits :: tail))) rfl
                                       have hShr : execOne 1 n b
                                           { t1 with values := .i32 1 :: .i32 bits :: tail } .shrU {} =
                                           .Fallthrough b { t1 with values := .i32 (bits >>> 1) :: tail } := by
                                         rw [execOne.eq_def]; rfl
-                                      apply walk_step (.atomic (by trivial) hShr) rfl
+                                      apply walk_before_step (.atomic (by trivial) hShr) rfl
                                       have hImmVal : UInt64.ofNat (bits >>> (1 % 32)).toNat = tag := by
                                         rw [← hReadCopy, show (1 % 32 : UInt32) = 1 from rfl,
                                           ← UInt32.toNat_toUInt64, hImm.2]
@@ -556,8 +523,8 @@ theorem operation_getTag_inline {V : Type} {m n : Wasm.Module} {env : HostEnv Ho
                                           .Fallthrough b { t1 with values := .i64 tag :: tail } := by
                                         rw [execOne.eq_def]; dsimp only
                                         rw [show (bits >>> 1) = (bits >>> (1 % 32)) from rfl, hImmVal]
-                                      apply walk_step (.atomic (by trivial) hExt) rfl
-                                      apply walk_step (.atomic (by trivial) hStepSetRes) rfl
+                                      apply walk_before_step (.atomic (by trivial) hExt) rfl
+                                      apply walk_before_step (.atomic (by trivial) hStepSetRes) rfl
                                       exact hAfterOuterIf
                               | heap =>
                                   rw [hCls] at hReadCopy
@@ -575,9 +542,9 @@ theorem operation_getTag_inline {V : Type} {m n : Wasm.Module} {env : HostEnv Ho
                                       have hKdOff : (UInt32.ofNat headerKindOffset).toNat = 0 := rfl
                                       have hA0Off : (UInt32.ofNat headerAux0Offset).toNat = 16 := rfl
                                       rw [hChecks.1]
-                                      apply walk_step .enterIffElse rfl
+                                      apply walk_before_step .enterIffElse rfl
                                       simp only [List.drop_zero]
-                                      apply walk_step (.atomic (by trivial) (hStepGetObj tail)) rfl
+                                      apply walk_before_step (.atomic (by trivial) (hStepGetObj tail)) rfl
                                       have hLoadKind : execOne 1 n b
                                           { t1 with values := .i32 bits :: tail }
                                           (.load32 (UInt32.ofNat headerKindOffset)) {} =
@@ -588,8 +555,8 @@ theorem operation_getTag_inline {V : Type} {m n : Wasm.Module} {env : HostEnv Ho
                                         simpa [headerKindOffset] using congrArg
                                           (fun w => Continuation.Fallthrough b { t1 with values := .i32 w :: tail })
                                           hLiveMem.kind
-                                      apply walk_step (.atomic (by trivial) hLoadKind) rfl
-                                      apply walk_step (.atomic (by trivial)
+                                      apply walk_before_step (.atomic (by trivial) hLoadKind) rfl
+                                      apply walk_before_step (.atomic (by trivial)
                                         (hStepConst ObjectKind.constructor.code (.i32 hdr.kind.code :: tail))) rfl
                                       have hEqStep : execOne 1 n b
                                           { t1 with values := (.i32 ObjectKind.constructor.code :: .i32 hdr.kind.code :: tail) }
@@ -597,14 +564,14 @@ theorem operation_getTag_inline {V : Type} {m n : Wasm.Module} {env : HostEnv Ho
                                           .Fallthrough b { t1 with values :=
                                               (.i32 (if hdr.kind.code = ObjectKind.constructor.code then 1 else 0) :: tail) } := by
                                         rw [execOne.eq_def]
-                                      apply walk_step (.atomic (by trivial) hEqStep) rfl
+                                      apply walk_before_step (.atomic (by trivial) hEqStep) rfl
                                       have hAfterInnerIf :
                                           Walk n (Quiet view (Binary.Endless.callDepth frames) b)
                                             (Quiet view (Binary.Endless.callDepth frames) b)
                                             ⟨b, .running { t2 with values := tail } [],
                                               .label 0 tail [] :: .label 0 tail (.localGet resIdx :: rest) :: frames⟩
                                             ⟨b, .running { t2 with values := .i64 tag :: tail } rest, frames⟩ := by
-                                        apply walk_step .leaveLabel rfl
+                                        apply walk_before_step .leaveLabel rfl
                                         simpa using hAfterOuterIf
                                       cases hKind : hdr.kind with
                                       | constructor =>
@@ -612,9 +579,9 @@ theorem operation_getTag_inline {V : Type} {m n : Wasm.Module} {env : HostEnv Ho
                                           simp only [hKind, hCtorEq, ↓reduceIte,
                                             pure, Except.pure, Except.ok.injEq] at hReadCopy
                                           rw [ite_eq_left rfl]
-                                          apply walk_step (.enterIffThen (by decide)) rfl
+                                          apply walk_before_step (.enterIffThen (by decide)) rfl
                                           simp only [List.drop_zero]
-                                          apply walk_step (.atomic (by trivial) (hStepGetObj tail)) rfl
+                                          apply walk_before_step (.atomic (by trivial) (hStepGetObj tail)) rfl
                                           have hLoadA0 : execOne 1 n b
                                               { t1 with values := .i32 bits :: tail }
                                               (.load32 (UInt32.ofNat headerAux0Offset)) {} =
@@ -625,34 +592,34 @@ theorem operation_getTag_inline {V : Type} {m n : Wasm.Module} {env : HostEnv Ho
                                             simpa [headerAux0Offset] using congrArg
                                               (fun w => Continuation.Fallthrough b { t1 with values := .i32 w :: tail })
                                               hLiveMem.aux0
-                                          apply walk_step (.atomic (by trivial) hLoadA0) rfl
+                                          apply walk_before_step (.atomic (by trivial) hLoadA0) rfl
                                           have hExt : execOne 1 n b
                                               { t1 with values := .i32 hdr.aux0 :: tail } .extendUI32 {} =
                                               .Fallthrough b { t1 with values := .i64 tag :: tail } := by
                                             rw [execOne.eq_def]; dsimp only; rw [hReadCopy]
-                                          apply walk_step (.atomic (by trivial) hExt) rfl
-                                          apply walk_step (.atomic (by trivial) hStepSetRes) rfl
+                                          apply walk_before_step (.atomic (by trivial) hExt) rfl
+                                          apply walk_before_step (.atomic (by trivial) hStepSetRes) rfl
                                           exact hAfterInnerIf
                                       | natural =>
                                           have hNeCtor : ObjectKind.natural.code ≠ ObjectKind.constructor.code := by
                                             decide
                                           rw [ite_eq_right hNeCtor]
-                                          apply walk_step .enterIffElse rfl
+                                          apply walk_before_step .enterIffElse rfl
                                           simp only [List.drop_zero]
-                                          apply walk_step (.atomic (by trivial) (hStepGetObj tail)) rfl
+                                          apply walk_before_step (.atomic (by trivial) (hStepGetObj tail)) rfl
                                           have hRuns := getTag_runs (n := n) (g := g) (i := i) (tail := tail)
                                             (memory rel) adapted (by rw [closed]; rfl) (by rw [closed]; exact found) hRead
                                           obtain ⟨N, hRuns⟩ := hRuns
                                           obtain ⟨out, st', hRun, hSt', hOut⟩ := hRuns N (Nat.le_refl _)
                                           subst st'
                                           rw [hOut] at hRun
-                                          have hCallWalk := walk_call_same
+                                          have hCallWalk := walk_call
                                             (view := view) (s := { t1 with values := .i32 bits :: tail })
                                             (rest := [.localSet resIdx])
                                             (frames := .label 0 tail [] :: .label 0 tail (.localGet resIdx :: rest) :: frames)
                                             closed emitted hRun
                                           refine Walk.trans_same hCallWalk (.inr rfl) ?_
-                                          apply walk_step (.atomic (by trivial) hStepSetRes) rfl
+                                          apply walk_before_step (.atomic (by trivial) hStepSetRes) rfl
                                           exact hAfterInnerIf
                                       | closure | boxed | string | byteArray | integer | «opaque» | freed =>
                                           have hNe1 : (hdr.kind == ObjectKind.constructor) = false := by rw [hKind]; rfl

@@ -69,10 +69,77 @@ theorem lift_path {n : Module} {count : Nat} {x y : StructuredWasmState Unit} (p
         | refl => cases last
         | cons third _ => cases third
 
+/-- Take one step that leaves the old view unchanged. The two views may
+coincide when the helper preserves memory. -/
+theorem walk_before_step {V : Type} {n : Wasm.Module} {view : Store Unit → V}
+    {depth : Nat} {b b' : Store Unit} {x y z : StructuredWasmState Unit}
+    (hStep : StructuredWasmStep n {} x y) (hStore : y.store = b)
+    (hRest : Walk n (Quiet view depth b') (Quiet view depth b) y z) :
+    Walk n (Quiet view depth b') (Quiet view depth b) x z :=
+  .before hStep (.inr (congrArg view hStore)) hRest
+
+/-- Join two paths at a state that already satisfies the new invariant. -/
+theorem walk_trans_after {n : Wasm.Module} {new old : StructuredWasmState Unit → Prop}
+    {x y z : StructuredWasmState Unit}
+    (h1 : Walk n new old x y) (hNew : new y) (h2 : Walk n new new y z) :
+    Walk n new old x z := by
+  induction h1 with
+  | one step => exact .after step hNew h2
+  | before step hOld _ ih => exact .before step hOld (ih hNew h2)
+  | after step hN _ ih => exact .after step hN (ih hNew h2)
+
+/-- An internal call that returns gives a walk in every caller context.
+Only states at the caller's depth expose the observer's view of the store. -/
+theorem walk_call {V : Type} {n : Wasm.Module} {view : Store Unit → V}
+    {b b' : Store Unit} {s : Locals} {vs' : List Value} {i N : Nat}
+    {rest : Program} {frames : List StructuredWasmFrame}
+    (closed : n.imports = []) (emitted : Emitted n)
+    (hRun : Wasm.run N n i b s.values {} = .Success vs' b') :
+    Walk n (Quiet view (callDepth frames) b')
+      (Quiet view (callDepth frames) b)
+      ⟨b, .running s (.call i :: rest), frames⟩
+      ⟨b', .running { s with values := vs' } rest, frames⟩ := by
+  obtain ⟨_, path⟩ := run_steps (s := s) (rest := []) (frames := []) emitted hRun
+  generalize e :
+    (⟨b', .running { s with values := vs' } [], []⟩ : StructuredWasmState Unit) = y at path
+  have hSt : y.store = b' := by rw [← e]
+  cases path with
+  | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
+  | cons first tailPath =>
+    cases first with
+    | atomic atom => exact atom.elim
+    | importedCall imp' => rw [closed] at imp'; simp at imp'
+    | enterCall none' found' =>
+      have hLift := lift_path tailPath (by rw [← e]) rest frames
+        (old := Quiet view (callDepth frames) b)
+        (new := Quiet view (callDepth frames) b')
+        (fun _ hw => .inl hw) (fs := []) rfl
+      rw [hSt] at hLift
+      exact .before (.enterCall none' found') (.inl (by simp [callDepth])) hLift
+
+/-- An exhaustion trace extends backwards over a single step. -/
+theorem exhausts_step {V : Type} {n : Wasm.Module} {view : Store Unit → V}
+    {cut : Store Unit → Prop} {b : Store Unit} {x y : StructuredWasmState Unit}
+    (hStep : StructuredWasmStep n {} x y)
+    (hEx : Exhausts n view cut b y) : Exhausts n view cut b x := by
+  obtain ⟨last, st, msg, path, trap, hCut, hView⟩ := hEx
+  exact ⟨last, st, msg, (finiteReaches_of_step hStep).trans path, trap, hCut, hView⟩
+
+/-- The trap case of a call in an arbitrary caller context. -/
+theorem exhausts_call_trap {V : Type} {n : Wasm.Module} {view : Store Unit → V}
+    {cut : Store Unit → Prop} {b b' : Store Unit} {s : Wasm.Locals} {i N : Nat} {msg : String}
+    {rest : Wasm.Program} {frames : List StructuredWasmFrame}
+    (emitted : Emitted n)
+    (hRun : Wasm.run N n i b s.values {} = .Trap b' msg)
+    (hCut : cut b') (hView : view b' = view b) :
+    Exhausts n view cut b ⟨b, .running s (.call i :: rest), frames⟩ := by
+  obtain ⟨last, path, trap⟩ := run_traps (rest := rest) (frames := frames) emitted hRun
+  exact ⟨last, b', msg, path, trap, hCut, hView⟩
+
 /-- An operation whose code is a call of the function `i` of the linked module. -/
 theorem operation_call {H V : Type} {m n : Module} {env : HostEnv H} {R : Store H → Store Unit → Prop} {view : Store Unit → V}
     {full : Store Unit → Prop} {ends : Store H → Prop} {z : Shape} {k i : Nat} {g : Function}
-    (closed : n.imports = []) (emitted : Emitted n) (found : n.funcs[i]? = some g)
+    (closed : n.imports = []) (emitted : Emitted n) (_found : n.funcs[i]? = some g)
     (returns : ∀ {a a' : Store H} {b : Store Unit} {vs vs' : List Value} {fuel : Nat}, R a b →
       run fuel m k a vs env = .Success vs' a' →
       (∃ fuel b', run fuel n i b vs {} = .Success vs' b' ∧ R a' b') ∨
@@ -92,24 +159,9 @@ theorem operation_call {H V : Type} {m n : Module} {env : HostEnv H} {R : Store 
       rw [← more.values] at ran
       obtain ⟨f, b', ran', rel'⟩ | ⟨f, b', msg, ran', full', same⟩ := returns rel ran
       · refine .inl ⟨b', { t with values := vs' }, rel', more.withValues _, fun rest frames => ?_⟩
-        obtain ⟨count, path⟩ := run_steps (rest := []) (frames := []) emitted ran'
-        have at_ : n.funcs[i - n.imports.length]? = some g := by rw [closed]; exact found
-        generalize e : (⟨b', .running { t with values := vs' } [], []⟩ : StructuredWasmState Unit) = y at path
-        have store : y.store = b' := by rw [← e]
-        cases path with
-        | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
-        | cons first tail =>
-          cases first with
-          | atomic atom => exact atom.elim
-          | importedCall imp => rw [closed] at imp; simp at imp
-          | enterCall none' found' =>
-            have := lift_path tail (by rw [← e]) rest frames (old := Quiet view (callDepth frames) b)
-              (new := Quiet view (callDepth frames) b') (fun z h => .inl h) (fs := []) rfl
-            rw [store] at this
-            exact .before (.enterCall none' found') (.inl (by simp [callDepth])) this
+        exact walk_call closed emitted ran'
       · refine .inr fun rest frames => ?_
-        obtain ⟨last, path, trap⟩ := run_traps (rest := rest) (frames := frames) emitted ran'
-        exact ⟨last, b', msg, path, trap, full', same⟩
+        exact exhausts_call_trap emitted ran' full' same
     all_goals cases done
   traps {a a' b s t fuel msg} rel more done ended rest frames := by
     cases fuel with
@@ -121,8 +173,7 @@ theorem operation_call {H V : Type} {m n : Module} {env : HostEnv H} {R : Store 
       cases done
       rw [← more.values] at ran
       obtain ⟨f, b', msg', ran', full', same⟩ := traps rel ran ended
-      obtain ⟨last, path, trap⟩ := run_traps (rest := rest) (frames := frames) emitted ran'
-      exact ⟨last, b', msg', path, trap, full', same⟩
+      exact exhausts_call_trap emitted ran' full' same
     all_goals cases done
 
 /-- The same for a host function: `args` are its arguments in order, and `tail` is the

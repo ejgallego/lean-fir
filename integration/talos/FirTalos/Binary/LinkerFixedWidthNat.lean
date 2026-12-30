@@ -1,3 +1,4 @@
+import FirTalos.Binary.LinkerCall
 import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.PrimitiveHost
 import Fir.Compiler.PrimitiveTable
@@ -1601,33 +1602,6 @@ theorem NonAllocNatConv.scalarTarget_ok {mod : Spec.Module} (k : NonAllocNatConv
             · simp at ok
       · simp at ok
 
-private theorem walk_call_same_store {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {b : Store Unit} {s : Wasm.Locals} {vs' : List Wasm.Value} {i N : Nat}
-    {rest : Wasm.Program} {frames : List StructuredWasmFrame}
-    (closed : n.imports = []) (emitted : Emitted n)
-    (hRun : Wasm.run N n i b s.values {} = .Success vs' b) :
-    Walk n (Quiet view (Binary.Endless.callDepth frames) b)
-      (Quiet view (Binary.Endless.callDepth frames) b)
-      ⟨b, .running s (.call i :: rest), frames⟩
-      ⟨b, .running { s with values := vs' } rest, frames⟩ := by
-  obtain ⟨count, path⟩ := run_steps (s := s) (rest := []) (frames := []) emitted hRun
-  generalize e :
-    (⟨b, .running { s with values := vs' } [], []⟩ : StructuredWasmState Unit) = y at path
-  have hStoreY : y.store = b := by rw [← e]
-  cases path with
-  | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
-  | cons first tailPath =>
-    cases first with
-    | atomic atom => exact atom.elim
-    | importedCall imp' => rw [closed] at imp'; simp at imp'
-    | enterCall none' found' =>
-      have hLift := lift_path tailPath (by rw [← e]) rest frames
-        (old := Quiet view (Binary.Endless.callDepth frames) b)
-        (new := Quiet view (Binary.Endless.callDepth frames) b)
-        (fun w hw => .inl hw) (fs := []) rfl
-      rw [hStoreY] at hLift
-      exact .before (.enterCall none' found') (.inl (by simp [Binary.Endless.callDepth])) hLift
-
 /-- `Linking.Operation` for every `NonAllocNatConv` over ANY `ScalarStore`
 against `canonicalNatTarget mod tables (scalarExternalTarget mod)` — covering
 BOTH `HostedStoreRel` (resident) and `RoomStore` (headroom) simultaneously! -/
@@ -2022,7 +1996,7 @@ theorem NonAllocNatConv.operation_of_scalarStore
           · intro rest frames
             have hRunT : Wasm.run fuelN n fnIdx b t.values {} = .Success (k.evalValue nVal :: restStack) b := by
               rw [more.values]; exact hRunOk
-            exact walk_call_same_store closed emitted hRunT
+            exact walk_call closed emitted hRunT
         · simp [trap] at hInv
   traps {a a' b s t fuel msg} rel _ done ends' := by
     have hExh : HostedExhausted a' := store.exhausted a' ends'

@@ -1,3 +1,4 @@
+import FirTalos.Binary.LinkerCall
 import FirTalos.Binary.JointReleased
 import FirTalos.Binary.JointNumberCodeHas
 import FirTalos.Binary.JointStringPosRaw
@@ -1643,75 +1644,6 @@ private theorem instructions_natSubCallSite_decode {out : FwModule}
 
 /-! ### 3a. Clean `Walk` and `Exhausts` combinators for inline allocating calls -/
 
-private theorem walk_before_step {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {depth : Nat} {b b' : Store Unit} {x y z : StructuredWasmState Unit}
-    (hStep : StructuredWasmStep n {} x y) (hStore : y.store = b)
-    (hRest : Walk n (Quiet view depth b') (Quiet view depth b) y z) :
-    Walk n (Quiet view depth b') (Quiet view depth b) x z :=
-  .before hStep (.inr (congrArg view hStore)) hRest
-
-private theorem walk_after_step {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {depth : Nat} {b' : Store Unit} {x y z : StructuredWasmState Unit}
-    (hStep : StructuredWasmStep n {} x y) (hStore : y.store = b')
-    (hRest : Walk n (Quiet view depth b') (Quiet view depth b') y z) :
-    Walk n (Quiet view depth b') (Quiet view depth b') x z :=
-  .after hStep (.inr (congrArg view hStore)) hRest
-
-/-- Stitch a `Walk n new old x y` with a post-phase `Walk n new new y z` whenever `new y`. -/
-private theorem walk_trans_after {n : Wasm.Module} {new old : StructuredWasmState Unit → Prop}
-    {x y z : StructuredWasmState Unit}
-    (h1 : Walk n new old x y) (hNew : new y) (h2 : Walk n new new y z) :
-    Walk n new old x z := by
-  induction h1 with
-  | one step => exact .after step hNew h2
-  | before step hOld _ ih => exact .before step hOld (ih hNew h2)
-  | after step hN _ ih => exact .after step hN (ih hNew h2)
-
-/-- Lift an allocating helper call `Wasm.run N n i b s.values {} = .Success vs' b'`
-(where `b'` may differ from `b`) into `Walk` transitioning cleanly from `b` to `b'`. -/
-private theorem walk_call_alloc {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {b b' : Store Unit} {s : Wasm.Locals} {vs' : List Wasm.Value} {i N : Nat}
-    {rest : Wasm.Program} {frames : List StructuredWasmFrame}
-    (closed : n.imports = []) (emitted : FirTalos.ExecSteps.Emitted n)
-    (hRun : Wasm.run N n i b s.values {} = .Success vs' b') :
-    Walk n (Quiet view (Binary.Endless.callDepth frames) b')
-      (Quiet view (Binary.Endless.callDepth frames) b)
-      ⟨b, .running s (.call i :: rest), frames⟩
-      ⟨b', .running { s with values := vs' } rest, frames⟩ := by
-  obtain ⟨count, path⟩ := FirTalos.ExecSteps.run_steps (rest := []) (frames := []) emitted hRun
-  generalize e : (⟨b', .running { s with values := vs' } [], []⟩ : StructuredWasmState Unit) = y at path
-  have hStoreY : y.store = b' := by rw [← e]
-  cases path with
-  | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
-  | cons first tailPath =>
-    cases first with
-    | atomic atom => exact atom.elim
-    | importedCall imp' => rw [closed] at imp'; simp at imp'
-    | enterCall none' found' =>
-      have hLift := lift_path tailPath (by rw [← e]) rest frames
-        (old := Quiet view (Binary.Endless.callDepth frames) b')
-        (new := Quiet view (Binary.Endless.callDepth frames) b')
-        (fun w hw => .inl hw) (fs := []) rfl
-      rw [hStoreY] at hLift
-      exact .after (.enterCall none' found') (.inl (by simp [Binary.Endless.callDepth])) hLift
-
-private theorem exhausts_step {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {cut : Store Unit → Prop} {b : Store Unit} {x y : StructuredWasmState Unit}
-    (hStep : StructuredWasmStep n {} x y)
-    (hEx : Exhausts n view cut b y) : Exhausts n view cut b x := by
-  obtain ⟨last, st, msg, path, trap, hCut, hView⟩ := hEx
-  exact ⟨last, st, msg, (finiteReaches_of_step hStep).trans path, trap, hCut, hView⟩
-
-private theorem exhausts_call_trap {V : Type} {n : Wasm.Module} {view : Store Unit → V}
-    {cut : Store Unit → Prop} {b b' : Store Unit} {s : Wasm.Locals} {i N : Nat} {msg : String}
-    {rest : Wasm.Program} {frames : List StructuredWasmFrame}
-    (emitted : FirTalos.ExecSteps.Emitted n)
-    (hRun : Wasm.run N n i b s.values {} = .Trap b' msg)
-    (hCut : cut b') (hView : view b' = view b) :
-    Exhausts n view cut b ⟨b, .running s (.call i :: rest), frames⟩ := by
-  obtain ⟨last, path, trap⟩ := FirTalos.ExecSteps.run_traps (rest := rest) (frames := frames) emitted hRun
-  exact ⟨last, b', msg, path, trap, hCut, hView⟩
-
 private theorem setWith_values {u u' : Wasm.Locals} {idx : Nat} {v : Wasm.Value}
     (vs : List Wasm.Value) (hSet : u.set? idx v = some u') :
     ({ u with values := vs } : Wasm.Locals).set? idx v = some { u' with values := vs } := by
@@ -2177,7 +2109,7 @@ private theorem operation_natAdd_inline {V : Type} {m n : Wasm.Module} {env env'
                 simp only [List.cons_append, List.nil_append]
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tBase with values := tail } : Wasm.Locals).get leftIdx = some (.i32 uL) from hBaseL])) rfl ?_
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tBase with values := .i32 uL :: tail } : Wasm.Locals).get rightIdx = some (.i32 uR) from hBaseR])) rfl ?_
-                have hCW := walk_call_alloc (view := view) (s := { tBase with values := .i32 uR :: .i32 uL :: tail })
+                have hCW := walk_call (view := view) (s := { tBase with values := .i32 uR :: .i32 uL :: tail })
                   (rest := .localSet resIdx :: rest0) (frames := frames0) hClosed emitted hRan
                 refine walk_trans_after hCW (.inr rfl) ?_
                 exact .one (.atomic (fuel := 1) (by trivial) (by
@@ -2205,7 +2137,7 @@ private theorem operation_natAdd_inline {V : Type} {m n : Wasm.Module} {env env'
                 simp only [List.cons_append, List.nil_append]
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tBase with values := tail } : Wasm.Locals).get leftIdx = some (.i32 uL) from hBaseL])) rfl ?_
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tBase with values := .i32 uL :: tail } : Wasm.Locals).get rightIdx = some (.i32 uR) from hBaseR])) rfl ?_
-                have hCW := walk_call_alloc (view := view) (s := { tBase with values := .i32 uR :: .i32 uL :: tail })
+                have hCW := walk_call (view := view) (s := { tBase with values := .i32 uR :: .i32 uL :: tail })
                   (rest := .localSet resIdx :: rest0) (frames := frames0) hClosed emitted hRan
                 refine walk_trans_after hCW (.inr rfl) ?_
                 exact .one (.atomic (fuel := 1) (by trivial) (by
@@ -2352,8 +2284,8 @@ private theorem operation_natAdd_inline {V : Type} {m n : Wasm.Module} {env env'
               have hW := hCallW [] (.label 0 tail [] :: .label 0 tail (.localGet resIdx :: rest) :: frames)
               simp only [List.append_nil, Binary.Endless.callDepth] at hW
               refine walk_trans_after hW (.inr rfl) ?_
-              refine walk_after_step .leaveLabel rfl ?_
-              refine walk_after_step .leaveLabel rfl ?_
+              refine walk_before_step .leaveLabel rfl ?_
+              refine walk_before_step .leaveLabel rfl ?_
               simp only [List.take_zero, List.nil_append]
               exact .one (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tRes with values := tail } : Wasm.Locals).get resIdx = some (.i32 (UInt32.ofNat wOut.value)) from hGetRes]))
             · intro rest frames hCallE
@@ -2389,7 +2321,7 @@ private theorem operation_natAdd_inline {V : Type} {m n : Wasm.Module} {env env'
             have hW := hCallW [] (.label 0 tail (.localGet resIdx :: rest) :: frames)
             simp only [List.append_nil, Binary.Endless.callDepth] at hW
             refine walk_trans_after hW (.inr rfl) ?_
-            refine walk_after_step .leaveLabel rfl ?_
+            refine walk_before_step .leaveLabel rfl ?_
             simp only [List.take_zero, List.nil_append]
             exact .one (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tRes with values := tail } : Wasm.Locals).get resIdx = some (.i32 (UInt32.ofNat wOut.value)) from hGetRes]))
           · intro rest frames hCallE
@@ -2710,13 +2642,13 @@ private theorem operation_natSub_inline {V : Type} {m n : Wasm.Module} {env env'
                 simp only [List.drop_zero]
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ t2 with values := tail } : Wasm.Locals).get leftIdx = some (.i32 uL) from hGetL])) rfl ?_
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ t2 with values := .i32 uL :: tail } : Wasm.Locals).get rightIdx = some (.i32 uR) from hGetR])) rfl ?_
-                have hCW := walk_call_alloc (view := view) (s := { t2 with values := .i32 uR :: .i32 uL :: tail })
+                have hCW := walk_call (view := view) (s := { t2 with values := .i32 uR :: .i32 uL :: tail })
                   (rest := [.localSet resIdx]) (frames := .label 0 tail (.localGet resIdx :: rest) :: frames)
                   hClosed emitted hRan
                 simp only [Binary.Endless.callDepth] at hCW
                 refine walk_trans_after hCW (.inr rfl) ?_
-                refine walk_after_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [setWith_values (.i32 (UInt32.ofNat resW.value) :: tail) hSetRes])) rfl ?_
-                refine walk_after_step .leaveLabel rfl ?_
+                refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [setWith_values (.i32 (UInt32.ofNat resW.value) :: tail) hSetRes])) rfl ?_
+                refine walk_before_step .leaveLabel rfl ?_
                 simp only [List.take_zero, List.nil_append]
                 exact .one (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tRes with values := tail } : Wasm.Locals).get resIdx = some (.i32 (UInt32.ofNat resW.value)) from hGetRes]))
             · omega
@@ -2743,13 +2675,13 @@ private theorem operation_natSub_inline {V : Type} {m n : Wasm.Module} {env env'
                 simp only [List.drop_zero]
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ t2 with values := tail } : Wasm.Locals).get leftIdx = some (.i32 uL) from hGetL])) rfl ?_
                 refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ t2 with values := .i32 uL :: tail } : Wasm.Locals).get rightIdx = some (.i32 uR) from hGetR])) rfl ?_
-                have hCW := walk_call_alloc (view := view) (s := { t2 with values := .i32 uR :: .i32 uL :: tail })
+                have hCW := walk_call (view := view) (s := { t2 with values := .i32 uR :: .i32 uL :: tail })
                   (rest := [.localSet resIdx]) (frames := .label 0 tail (.localGet resIdx :: rest) :: frames)
                   hClosed emitted hRan
                 simp only [Binary.Endless.callDepth] at hCW
                 refine walk_trans_after hCW (.inr rfl) ?_
-                refine walk_after_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [setWith_values (.i32 (UInt32.ofNat addrW.value) :: tail) hSetRes])) rfl ?_
-                refine walk_after_step .leaveLabel rfl ?_
+                refine walk_before_step (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [setWith_values (.i32 (UInt32.ofNat addrW.value) :: tail) hSetRes])) rfl ?_
+                refine walk_before_step .leaveLabel rfl ?_
                 simp only [List.take_zero, List.nil_append]
                 exact .one (.atomic (fuel := 1) (by trivial) (by rw [execOne.eq_def]; dsimp only; rw [show ({ tRes with values := tail } : Wasm.Locals).get resIdx = some (.i32 (UInt32.ofNat addrW.value)) from hGetRes]))
           | oom hLarge hNoRoom _ hViewOom hTrap =>
