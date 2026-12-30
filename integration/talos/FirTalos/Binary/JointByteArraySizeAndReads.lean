@@ -54,17 +54,11 @@ open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCa
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open private content_of_admits_nat from FirTalos.Binary.NatDecisionContract
 open private checkedValue_erased from FirTalos.Binary.JointStringRead
-open private runtimeOpWithRewrites_keeps_import runtimeOp_keeps_import hasExtImport_of_decl_filter
-  hasExtImport_of_runtime_filter hasExtImport_of_contains_filter not_contains_of_filter_subset
-  scalarBox_keeps_import fixedWidthAvailable_keeps_import arraysTrustedAvailable_keeps_import
-  Post.runtimeOpsUnchecked_of Post.mutBindings Post.cacheRewind_of Post.floatRt
-  transform_ok mapError_ok from FirTalos.Binary.JointStringRead
+open private arraysTrustedAvailable_keeps_import transform_ok mapError_ok
+  from FirTalos.Binary.JointStringRead
 open private calls_of_declCalls declCalls outsideOtherFamilies_of_check string_selected_slots
   not_contains_of_not_mem not_contains_filter from FirTalos.Binary.LinkerStringRead
 open private checkPrerequisites rewriteFunction from Fir.Wasm.Emit.ResidentString
-open private installClosureApplicationGlobals validateInput validateOutput
-  from Fir.Wasm.Emit.ResidentRuntime
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
 
 /-! ## Section 1: `CanonicalOneLimbNaturals` / `CanonicalNatLiveCall` from `MemRel true` and `TypedCall` -/
 
@@ -874,172 +868,15 @@ def PreByteArrayStep (s : ResidentLinker.Step) : Prop :=
 private theorem preByteArrayStep_keeps_import {s : ResidentLinker.Step} (hPre : PreByteArrayStep s)
     {m out : FwModule} (h : HasExtImport ``ByteArray.get m) (ok : applyStep false s m = .ok out) :
     HasExtImport ``ByteArray.get out := by
-  have hNeTag : ``ByteArray.get ≠ ResidentRuntime.getObjTagNatDeclaration := by decide
-  have hNeU32 : ``ByteArray.get ≠ `UInt32.decEq := by decide
   rcases hPre with hCommon | hFam
-  · simp only [ResidentLinker.commonSteps, List.mem_cons, List.not_mem_nil, or_false] at hCommon
-    rcases hCommon with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · unfold applyStep at ok; dsimp only at ok; exact runtimeOpWithRewrites_keeps_import h (transform_ok ok)
-    · unfold applyStep at ok; dsimp only at ok; exact runtimeOp_keeps_import h (transform_ok ok)
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentRuntime.internalizeGetObjTagNat m false) := by
-        unfold ResidentRuntime.internalizeGetObjTagNat validateInput validateOutput
-        simp only [Bool.false_eq_true, ite_false]
-        post
-        · exact h
-        · exact hasExtImport_of_decl_filter h fun imp hKey => by
-            simp [Fir.Wasm.Import.declaration?, hKey, hNeTag]
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentRuntime.internalizeReadProjections m false) := by
-        unfold ResidentRuntime.internalizeReadProjections validateInput validateOutput
-        simp only [Bool.false_eq_true, ite_false]
-        repeat' with_reducible first
-          | refine Post.pure ?_ | refine Post.pureBind ?_
-          | refine Post.runtimeOpsUnchecked_of h rfl fun _ h1 => ?_
-          | refine Post.keep fun _ _ => ?_
-        exact h1
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentAllocator.install m false) := by
-        unfold ResidentAllocator.install; simp only [Bool.false_eq_true, ite_false]; post; all_goals exact h
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hG : ∀ (b : Bool) (g), (if b then installClosureApplicationGlobals m else (m, g)).1.imports = m.imports :=
-        fun b _ => by cases b <;> rfl
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentRuntime.internalizeClosureProjections m false) := by
-        unfold ResidentRuntime.internalizeClosureProjections validateInput validateOutput
-        simp only [Bool.false_eq_true, ite_false]
-        repeat' with_reducible first
-          | refine Post.pure ?_ | refine Post.pureBind ?_
-          | refine Post.runtimeOpsUnchecked_of h (hG _ _) fun _ h1 => ?_
-          | refine Post.keep fun _ _ => ?_
-        exact h1
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentRuntime.internalizeClosureMatches m false) := by
-        unfold ResidentRuntime.internalizeClosureMatches validateInput validateOutput
-        simp only [Bool.false_eq_true, ite_false]
-        repeat' with_reducible first
-          | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
-          | exact Post.throwBind | refine Post.pureBind ?_
-          | refine Post.runtimeOpsUnchecked_of h rfl fun _ h1 => ?_
-          | refine Post.keep fun _ _ => ?_
-        · exact h
-        · exact h1
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentConstructor.internalizeConstructors m false) := by
-        unfold ResidentConstructor.internalizeConstructors; simp only [Bool.false_eq_true, ite_false]; post
-        exact hasExtImport_of_runtime_filter h _
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentLiteral.internalizeImmediateNaturals m false) := by
-        unfold ResidentLiteral.internalizeImmediateNaturals internalizeMatching
-        simp only [Bool.false_eq_true, ite_false]; post
-        exact hasExtImport_of_runtime_filter h _
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentClosureAllocation.internalizePartialApplications m false) := by
-        unfold ResidentClosureAllocation.internalizePartialApplications; simp only [Bool.false_eq_true, ite_false]; post
-        exact hasExtImport_of_runtime_filter h _
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentMutation.internalizeSetters m false) := by
-        unfold ResidentMutation.internalizeSetters; simp only [Bool.false_eq_true, ite_false]
-        repeat' with_reducible first
-          | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
-          | exact Post.throwBind | refine Post.mutBindings h fun _ h1 => ?_
-          | refine Post.keep fun _ _ => ?_
-        exact h1
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentReferenceCount.internalizeIncrements m false) := by
-        unfold ResidentReferenceCount.internalizeIncrements; simp only [Bool.false_eq_true, ite_false]; post
-        exact hasExtImport_of_runtime_filter h _
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hSpec : HasExtImport ``ByteArray.get (ResidentRelease.specializeCheckedDecrements m) :=
-        hasExtImport_of_runtime_filter h _
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentRelease.internalizeReleases m false) := by
-        unfold ResidentRelease.internalizeReleases; simp only [Bool.false_eq_true, ite_false]; post
-        exact hasExtImport_of_runtime_filter hSpec _
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentMutation.internalizeTagSetters m false) := by
-        unfold ResidentMutation.internalizeTagSetters; simp only [Bool.false_eq_true, ite_false]
-        repeat' with_reducible first
-          | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
-          | exact Post.throwBind | refine Post.mutBindings h fun _ h1 => ?_
-          | refine Post.keep fun _ _ => ?_
-        exact h1
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentCache.internalizeCacheSets m false) := by
-        unfold ResidentCache.internalizeCacheSets; simp only [Bool.false_eq_true, ite_false]
-        repeat' with_reducible first
-          | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
-          | exact Post.throwBind | refine Post.pureBind ?_
-          | refine Post.cacheRewind_of h rfl fun _ h1 => ?_
-          | refine Post.keep fun _ _ => ?_ | split
-        all_goals first | exact h | exact h1 | exact hasExtImport_of_runtime_filter h _
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      exact scalarBox_keeps_import hNeU32 h (transform_ok ok)
-  · rcases hFam with rfl | rfl | rfl | rfl | rfl | rfl
-    · have hNot : ResidentNumeric.externalDeclarations.contains ``ByteArray.get = false := by decide +kernel
-      unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentNumeric.internalizeAvailable m false) := by
-        unfold ResidentNumeric.internalizeAvailable; simp only [Bool.false_eq_true, ite_false]; post
-        exact hasExtImport_of_contains_filter h (not_contains_of_filter_subset hNot)
-      exact hP out ok'
-    · unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentBigNumeric.internalize m false) := by
-        unfold ResidentBigNumeric.internalize; simp only [Bool.false_eq_true, ite_false]; post
-        obtain ⟨imp, hMem, hKey⟩ := h; exact ⟨imp, hMem, hKey⟩
-      exact hP out ok'
-    · have hNot : ResidentNatArithmetic.externalDeclarations.contains ``ByteArray.get = false := by decide +kernel
-      unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentNatArithmetic.internalizeAvailable m false) := by
-        unfold ResidentNatArithmetic.internalizeAvailable; simp only [Bool.false_eq_true, ite_false]; post
-        all_goals first
-          | (obtain ⟨imp, hMem, hKey⟩ := h; exact ⟨imp, hMem, hKey⟩)
-          | exact hasExtImport_of_contains_filter h (not_contains_of_filter_subset hNot)
-      exact hP out ok'
-    · have hNot : ResidentFixedWidth.externalDeclarations.contains ``ByteArray.get = false := by decide +kernel
-      unfold applyStep at ok; dsimp only at ok
-      exact fixedWidthAvailable_keeps_import hNot h (transform_ok ok)
-    · have hNot : ResidentFloat.externalDeclarations.contains ``ByteArray.get = false := by decide +kernel
-      unfold applyStep at ok; dsimp only at ok
-      have ok' := transform_ok ok
-      have hP : Post (HasExtImport ``ByteArray.get) (ResidentFloat.internalizeAvailable m false) := by
-        unfold ResidentFloat.internalizeAvailable; simp only [Bool.false_eq_true, ite_false]
-        repeat' with_reducible first
-          | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
-          | exact Post.throwBind | refine Post.floatRt h fun _ h1 => ?_
-          | refine Post.keep fun _ _ => ?_
-        all_goals first | exact h | exact hasExtImport_of_contains_filter h1 (not_contains_of_filter_subset hNot)
-      exact hP out ok'
-    · have hNot : ResidentArray.availableExternalDeclarations.contains ``ByteArray.get = false := by decide +kernel
-      unfold applyStep at ok; dsimp only at ok
-      exact arraysTrustedAvailable_keeps_import hNot h (transform_ok ok)
+  · exact common_keeps_import (by unfold OutsideCommon; decide) hCommon h ok
+  have split : PreArrayFamilyStep s ∨ s = .arraysTrustedAvailable := by
+    simpa only [PreArrayFamilyStep, PreByteArrayFamilyStep, or_assoc] using hFam
+  rcases split with earlier | rfl
+  · exact preArrayFamily_keeps_import (by unfold OutsideNumeric; decide +kernel) earlier h ok
+  · unfold applyStep at ok
+    dsimp only at ok
+    exact arraysTrustedAvailable_keeps_import (by decide +kernel) h (transform_ok ok)
 
 private theorem applyPersistentPlan_keeps_byteArrayGet
     {xs : Array ResidentLinker.Step} {m out : FwModule}
@@ -1047,29 +884,7 @@ private theorem applyPersistentPlan_keeps_byteArrayGet
     (h : HasExtImport ``ByteArray.get m)
     (ok : applyPersistentPlan xs m = .ok out) :
     HasExtImport ``ByteArray.get out := by
-  have hLoop : ∀ (ss : List ResidentLinker.Step) {a b : FwModule},
-      (∀ s ∈ ss, PreByteArrayStep s) → HasExtImport ``ByteArray.get a →
-      applySteps false ss a = .ok b → HasExtImport ``ByteArray.get b := by
-    intro ss
-    induction ss with
-    | nil => intro a b _ hA okS; rw [applySteps] at okS; cases okS; exact hA
-    | cons s tl ih =>
-      intro a b hP hA okS
-      rw [applySteps] at okS
-      obtain ⟨mid, h1, h2⟩ := bind_ok okS
-      exact ih (fun t ht => hP t (List.mem_cons_of_mem s ht))
-        (preByteArrayStep_keeps_import (hP s (by simp)) hA h1) h2
-  unfold applyPersistentPlan at ok
-  split at ok
-  · cases ok; exact h
-  · split at ok
-    · simp [throw, Except.bind, bind] at ok
-    · dsimp only at ok
-      obtain ⟨planned, okSteps, ok⟩ := bind_ok ok
-      have hPlanned := hLoop xs.toList (fun s hs => hPre s (by simpa using hs)) (a := probeModule m) h okSteps
-      refine (show Post (HasExtImport ``ByteArray.get) _ from ?_) out ok
-      post
-      exact hasExtImport_of_runtime_filter hPlanned _
+  exact plan_keeps_import_of preByteArrayStep_keeps_import hPre h ok
 
 open private internalizeSelected trustedCalls selectedInternalHelperNames functionsFor
   from Fir.Wasm.Emit.ResidentByteArray in

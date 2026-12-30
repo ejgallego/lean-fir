@@ -555,15 +555,16 @@ private theorem scalarBox_keeps_import {n : Name} (hNe : n ≠ `UInt32.decEq)
       simp [Fir.Wasm.Import.operation?, Fir.Wasm.Import.declaration?, hKey, hNe]
   exact hP out ok
 
+/-- Names left untouched by the two common steps that can remove a declaration. -/
+def OutsideCommon (n : Name) : Prop :=
+  n ≠ ResidentRuntime.getObjTagNatDeclaration ∧ n ≠ `UInt32.decEq
+
 open private installClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime in
-theorem preStringCommon_keeps_import {n : Name} (hDecl : StringReadDecl n)
+theorem common_keeps_import {n : Name} (outside : OutsideCommon n)
     {s : ResidentLinker.Step} (hMem : s ∈ ResidentLinker.commonSteps.toList)
     {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
     HasExtImport n out := by
-  have hNeTag : n ≠ ResidentRuntime.getObjTagNatDeclaration := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have hNeU32 : n ≠ `UInt32.decEq := by
-    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  obtain ⟨hNeTag, hNeU32⟩ := outside
   simp only [ResidentLinker.commonSteps, List.mem_cons, List.not_mem_nil, or_false] at hMem
   rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -722,6 +723,16 @@ theorem preStringCommon_keeps_import {n : Name} (hDecl : StringReadDecl n)
     unfold applyStep at ok; dsimp only at ok
     exact scalarBox_keeps_import hNeU32 h (transform_ok ok)
 
+private theorem string_outside_common {n : Name} (hDecl : StringReadDecl n) :
+    OutsideCommon n := by
+  rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> unfold OutsideCommon <;> decide
+
+theorem preStringCommon_keeps_import {n : Name} (hDecl : StringReadDecl n)
+    {s : ResidentLinker.Step} (hMem : s ∈ ResidentLinker.commonSteps.toList)
+    {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
+    HasExtImport n out := by
+  exact common_keeps_import (string_outside_common hDecl) hMem h ok
+
 /-- The 11 family steps in `closedApplicationFamilySteps` strictly before `.stringOperationsAvailable`. -/
 def PreStringFamilyStep (s : ResidentLinker.Step) : Prop :=
   s = .numericAvailable ∨ s = .bigNumeric ∨ s = .natArithmeticAvailable ∨
@@ -811,15 +822,25 @@ private theorem byteArraysTrustedAvailable_keeps_import {n : Name}
       all_goals exact hasExtImport_of_contains_filter hM (not_contains_of_filter_subset hNot)
     exact hP out hSel
 
-theorem preStringFamily_keeps_import {n : Name} (hDecl : StringReadDecl n)
-    {s : ResidentLinker.Step} (hPre : PreStringFamilyStep s)
+/-- The arithmetic steps before the first container family. -/
+def PreArrayFamilyStep (s : ResidentLinker.Step) : Prop :=
+  s = .numericAvailable ∨ s = .bigNumeric ∨ s = .natArithmeticAvailable ∨
+    s = .fixedWidthAvailable ∨ s = .floatAvailable
+
+def OutsideNumeric (n : Name) : Prop :=
+  ResidentNumeric.externalDeclarations.contains n = false ∧
+  ResidentNatArithmetic.externalDeclarations.contains n = false ∧
+  ResidentFixedWidth.externalDeclarations.contains n = false ∧
+  ResidentFloat.externalDeclarations.contains n = false
+
+theorem preArrayFamily_keeps_import {n : Name} (outside : OutsideNumeric n)
+    {s : ResidentLinker.Step} (hPre : PreArrayFamilyStep s)
     {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
     HasExtImport n out := by
-  have hNeU32 : n ≠ `UInt32.decEq := by rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  rcases hPre with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  obtain ⟨num, nat, fixed, float⟩ := outside
+  rcases hPre with rfl | rfl | rfl | rfl | rfl
   · -- numericAvailable
-    have hNot : ResidentNumeric.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    have hNot := num
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentNumeric.internalizeAvailable m false) := by
@@ -839,8 +860,7 @@ theorem preStringFamily_keeps_import {n : Name} (hDecl : StringReadDecl n)
       exact ⟨imp, hMem, hKey⟩
     exact hP out ok'
   · -- natArithmeticAvailable
-    have hNot : ResidentNatArithmetic.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    have hNot := nat
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentNatArithmetic.internalizeAvailable m false) := by
@@ -852,13 +872,11 @@ theorem preStringFamily_keeps_import {n : Name} (hDecl : StringReadDecl n)
         | exact hasExtImport_of_contains_filter h (not_contains_of_filter_subset hNot)
     exact hP out ok'
   · -- fixedWidthAvailable
-    have hNot : ResidentFixedWidth.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    have hNot := fixed
     unfold applyStep at ok; dsimp only at ok
     exact fixedWidthAvailable_keeps_import hNot h (transform_ok ok)
   · -- floatAvailable
-    have hNot : ResidentFloat.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    have hNot := float
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentFloat.internalizeAvailable m false) := by
@@ -870,18 +888,40 @@ theorem preStringFamily_keeps_import {n : Name} (hDecl : StringReadDecl n)
         | refine Post.keep fun _ _ => ?_
       all_goals first | exact h | exact hasExtImport_of_contains_filter h1 (not_contains_of_filter_subset hNot)
     exact hP out ok'
+
+/-- Conditions shared by all clients of the resident string step. -/
+def OutsidePreString (n : Name) : Prop :=
+  OutsideCommon n ∧ OutsideNumeric n ∧
+  ResidentArray.availableExternalDeclarations.contains n = false ∧
+  ResidentByteArray.externalDeclarations.contains n = false ∧
+  n ≠ ResidentNatMod.declaration ∧ n ≠ ResidentNatShift.declaration ∧
+  n ≠ ResidentNatShift.log2Declaration ∧ n ≠ ResidentPlatform.declaration ∧
+  ResidentUSize.externalDeclarations.contains n = false
+
+theorem stringRead_outside {n : Name} (hDecl : StringReadDecl n) : OutsidePreString n := by
+  rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    unfold OutsidePreString OutsideCommon OutsideNumeric <;> decide +kernel
+
+theorem preStringFamily_keeps_import {n : Name} (outside : OutsidePreString n)
+    {s : ResidentLinker.Step} (hPre : PreStringFamilyStep s)
+    {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
+    HasExtImport n out := by
+  obtain ⟨⟨_, hNeU32⟩, num, arr, bytes, hNeMod, hNeSr, hNeLog, hNePlat, usize⟩ := outside
+  have split : PreArrayFamilyStep s ∨ s = .arraysTrustedAvailable ∨
+      s = .byteArraysTrustedAvailable ∨ s = .natModAvailable ∨ s = .natShiftAvailable ∨
+      s = .platformAvailable ∨ s = .usizeAvailable := by
+    simpa only [PreArrayFamilyStep, PreStringFamilyStep, or_assoc] using hPre
+  rcases split with earlier | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact preArrayFamily_keeps_import num earlier h ok
   · -- arraysTrustedAvailable
-    have hNot : ResidentArray.availableExternalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    have hNot := arr
     unfold applyStep at ok; dsimp only at ok
     exact arraysTrustedAvailable_keeps_import hNot h (transform_ok ok)
   · -- byteArraysTrustedAvailable
-    have hNot : ResidentByteArray.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    have hNot := bytes
     unfold applyStep at ok; dsimp only at ok
     exact byteArraysTrustedAvailable_keeps_import hNeU32 hNot h (transform_ok ok)
   · -- natModAvailable
-    have hNeMod : n ≠ ResidentNatMod.declaration := by rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentNatMod.internalizeAvailable m false) := by
@@ -894,8 +934,6 @@ theorem preStringFamily_keeps_import {n : Name} (hDecl : StringReadDecl n)
             simp [Fir.Wasm.Import.declaration?, hKey, hNeMod])
     exact hP out ok'
   · -- natShiftAvailable
-    have hNeSr : n ≠ ResidentNatShift.declaration := by rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-    have hNeLog : n ≠ ResidentNatShift.log2Declaration := by rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentNatShift.internalizeAvailable m false) := by
@@ -908,7 +946,6 @@ theorem preStringFamily_keeps_import {n : Name} (hDecl : StringReadDecl n)
             simp [Fir.Wasm.Import.declaration?, hKey, hNeSr, hNeLog])
     exact hP out ok'
   · -- platformAvailable
-    have hNePlat : n ≠ ResidentPlatform.declaration := by rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentPlatform.internalizeAvailable m false) := by
@@ -921,8 +958,7 @@ theorem preStringFamily_keeps_import {n : Name} (hDecl : StringReadDecl n)
             simp [Fir.Wasm.Import.declaration?, hKey, hNePlat])
     exact hP out ok'
   · -- usizeAvailable
-    have hNot : ResidentUSize.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    have hNot := usize
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentUSize.internalizeAvailable m false) := by
@@ -1242,12 +1278,18 @@ theorem front_keeps_import {n : Name} {policy : ResidentLinker.Policy} {p s : Fw
 def PreStringStep (s : ResidentLinker.Step) : Prop :=
   s ∈ ResidentLinker.commonSteps.toList ∨ PreStringFamilyStep s
 
+theorem outside_preString_keeps_import {n : Name} (outside : OutsidePreString n)
+    {s : ResidentLinker.Step} (hPre : PreStringStep s)
+    {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
+    HasExtImport n out :=
+  hPre.elim (fun hC => common_keeps_import outside.1 hC h ok)
+    (fun hF => preStringFamily_keeps_import outside hF h ok)
+
 theorem preStringStep_keeps_import {n : Name} (hDecl : StringReadDecl n)
     {s : ResidentLinker.Step} (hPre : PreStringStep s)
     {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
     HasExtImport n out :=
-  hPre.elim (fun hC => preStringCommon_keeps_import hDecl hC h ok)
-    (fun hF => preStringFamily_keeps_import hDecl hF h ok)
+  outside_preString_keeps_import (stringRead_outside hDecl) hPre h ok
 
 theorem plan_probed_helper_local {xs : Array ResidentLinker.Step}
     {m out p : FwModule} {plan : RewritePlan}
@@ -1311,55 +1353,18 @@ theorem plan_keeps_rooted {xs : Array ResidentLinker.Step}
     PlanInvariant.any [] (fun s mem => ⟨light s mem, fun _ h => h.elim⟩) trivial r 0
   exact st.roots f root
 
-/-- Across a straight-line `applySteps` sequence where `.stringOperationsAvailable` occurs once
-and every step before it is a `PreStringStep`, `HasExtImport n` either survives (if
-`.stringOperationsAvailable` has not run yet) or yields `∀ d ∈ stringCmpAll n, Rooted out.functions d`. -/
-private theorem steps_stringCmp_progress {n : Name} (hDecl : StringCmpDecl n)
-    (steps : List ResidentLinker.Step)
-    (light : ∀ s ∈ steps, isTailCallStep s = false) :
-    ∀ {m out : FwModule},
-      applySteps false steps m = .ok out →
-      ((∀ s ∈ steps, PreStringStep s) → HasExtImport n m → HasExtImport n out) ∧
-      (∀ pre post, steps = pre ++ .stringOperationsAvailable :: post →
-        (∀ s ∈ pre, PreStringStep s) → HasExtImport n m →
-        ∀ d ∈ stringCmpAll n, Rooted out.functions d) := by
-  induction steps with
-  | nil =>
-    intro m out ok
-    rw [applySteps] at ok; cases ok
-    refine ⟨fun _ h => h, fun pre post hEq _ _ => ?_⟩
-    cases pre <;> simp at hEq
-  | cons s xs ih =>
-    intro m out ok
-    rw [applySteps] at ok
-    obtain ⟨a, first, rest⟩ := bind_ok ok
-    have lightRest : ∀ t ∈ xs, isTailCallStep t = false := fun t ht => light t (List.mem_cons_of_mem s ht)
-    obtain ⟨ihKeep, ihInst⟩ := ih lightRest rest
-    refine ⟨fun hAll hM => ihKeep (fun t ht => hAll t (List.mem_cons_of_mem s ht))
-        (preStringStep_keeps_import (stringCmp_to_stringRead hDecl) (hAll s (by simp)) hM first), ?_⟩
-    intro pre post hEq hPre hM
-    cases pre with
-    | nil =>
-      simp only [List.nil_append, List.cons.injEq] at hEq
-      obtain ⟨rfl, rfl⟩ := hEq
-      have hRootA := stringOpAvailable_installs_of_hasExtImport hDecl hM first
-      have track := steps_track (W := fun _ => False) xs
-        (fun t mem => ⟨lightRest t mem, fun _ h => h.elim⟩) a out rest
-      exact fun d hd => (hRootA d hd).next track.stay track.names
-    | cons p0 pre' =>
-      simp only [List.cons_append, List.cons.injEq] at hEq
-      obtain ⟨rfl, rfl⟩ := hEq
-      have hA := preStringStep_keeps_import (stringCmp_to_stringRead hDecl) (hPre s (by simp)) hM first
-      exact ihInst pre' post rfl (fun t ht => hPre t (List.mem_cons_of_mem s ht)) hA
-
-theorem applyPersistentPlan_keeps_import {n : Name} (hDecl : StringReadDecl n)
+/-- A plan preserves an import when each of its steps does. The probe
+starts with the real imports, and only runtime imports can be removed
+when the plan is materialized. -/
+theorem plan_keeps_import_of {n : Name} {before : ResidentLinker.Step → Prop}
+    (keep : ∀ {s}, before s → ∀ {m out : FwModule}, HasExtImport n m →
+      applyStep false s m = .ok out → HasExtImport n out)
     {xs : Array ResidentLinker.Step} {m out : FwModule}
-    (_light : ∀ s ∈ xs, isTailCallStep s = false)
-    (hPre : ∀ s ∈ xs, PreStringStep s)
+    (hPre : ∀ s ∈ xs, before s)
     (hImp : HasExtImport n m)
     (ok : applyPersistentPlan xs m = .ok out) : HasExtImport n out := by
   have hSteps : ∀ (steps : List ResidentLinker.Step) {a b : FwModule},
-      (∀ s ∈ steps, PreStringStep s) → HasExtImport n a →
+      (∀ s ∈ steps, before s) → HasExtImport n a →
       applySteps false steps a = .ok b → HasExtImport n b := by
     intro steps
     induction steps with
@@ -1369,7 +1374,7 @@ theorem applyPersistentPlan_keeps_import {n : Name} (hDecl : StringReadDecl n)
       rw [applySteps] at ok
       obtain ⟨mid, h1, h2⟩ := bind_ok ok
       exact ih (fun t ht => hP t (List.mem_cons_of_mem s ht))
-        (preStringStep_keeps_import hDecl (hP s (by simp)) h h1) h2
+        (keep (hP s (by simp)) h h1) h2
   unfold applyPersistentPlan at ok
   split at ok
   · cases ok; exact hImp
@@ -1383,31 +1388,84 @@ theorem applyPersistentPlan_keeps_import {n : Name} (hDecl : StringReadDecl n)
       post
       exact hasExtImport_of_runtime_filter hPlanned _
 
-/-- Across `applyStepsPlanned`, if `.stringOperationsAvailable` occurs in `pending ++ steps`
-preceded only by `PreStringStep`s, then `HasExtImport n m` yields `∀ d ∈ stringCmpAll n, Rooted out.functions d`. -/
-private theorem planned_stringCmp_rooted {n : Name} (hDecl : StringCmpDecl n) (k : Nat)
+theorem applyPersistentPlan_keeps_import {n : Name} (hDecl : StringReadDecl n)
+    {xs : Array ResidentLinker.Step} {m out : FwModule}
+    (_light : ∀ s ∈ xs, isTailCallStep s = false)
+    (hPre : ∀ s ∈ xs, PreStringStep s)
+    (hImp : HasExtImport n m)
+    (ok : applyPersistentPlan xs m = .ok out) : HasExtImport n out := by
+  exact plan_keeps_import_of (preStringStep_keeps_import hDecl) hPre hImp ok
+
+/-- The family-specific obligations for an import handled by one resident
+step. Earlier steps keep the import. The installing step yields the entire
+helper group with all its callees. -/
+structure ImportPlan (n : Name) (group : List FwFunction) (target : ResidentLinker.Step)
+    (before : ResidentLinker.Step → Prop) : Prop where
+  plain : isTailCallStep target = false
+  uncached : target ≠ .cacheSets
+  keep : ∀ {s}, before s → ∀ {m out : FwModule}, HasExtImport n m →
+    applyStep false s m = .ok out → HasExtImport n out
+  install : ∀ {m out : FwModule}, HasExtImport n m →
+    applyStep false target m = .ok out → ∀ d ∈ group, Rooted out.functions d
+
+section
+variable {n : Name} {group : List FwFunction} {target : ResidentLinker.Step}
+    {before : ResidentLinker.Step → Prop}
+
+private theorem ImportPlan.steps (route : ImportPlan n group target before)
+    (steps : List ResidentLinker.Step)
+    (light : ∀ s ∈ steps, isTailCallStep s = false) :
+    ∀ {m out : FwModule},
+      applySteps false steps m = .ok out →
+      ∀ pre post, steps = pre ++ target :: post →
+        (∀ s ∈ pre, before s) → HasExtImport n m →
+        ∀ d ∈ group, Rooted out.functions d := by
+  induction steps with
+  | nil =>
+    intro m out ok pre _ hEq _ _
+    cases pre <;> simp at hEq
+  | cons s xs ih =>
+    intro m out ok pre post hEq hPre hM
+    rw [applySteps] at ok
+    obtain ⟨a, first, rest⟩ := bind_ok ok
+    have lightRest : ∀ t ∈ xs, isTailCallStep t = false := fun t ht => light t (List.mem_cons_of_mem s ht)
+    cases pre with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq] at hEq
+      obtain ⟨rfl, rfl⟩ := hEq
+      have hRootA := route.install hM first
+      have track := steps_track (W := fun _ => False) xs
+        (fun t mem => ⟨lightRest t mem, fun _ h => h.elim⟩) a out rest
+      exact fun d hd => (hRootA d hd).next track.stay track.names
+    | cons p0 pre' =>
+      simp only [List.cons_append, List.cons.injEq] at hEq
+      obtain ⟨rfl, rfl⟩ := hEq
+      have hA := route.keep (hPre s (by simp)) hM first
+      exact ih lightRest rest pre' post rfl (fun t ht => hPre t (List.mem_cons_of_mem s ht)) hA
+
+private theorem ImportPlan.planned (route : ImportPlan n group target before) (k : Nat)
     (steps : List ResidentLinker.Step) :
     ∀ (pending : Array ResidentLinker.Step) {m out : FwModule},
       (∀ s ∈ pending, isTailCallStep s = false) →
       applyStepsPlanned k steps pending m = .ok out →
-      (∀ pre post, pending.toList ++ steps = pre ++ .stringOperationsAvailable :: post →
-        (∀ s ∈ pre, PreStringStep s) → HasExtImport n m →
-        ∀ d ∈ stringCmpAll n, Rooted out.functions d) ∧
-      ((∀ d ∈ stringCmpAll n, Rooted m.functions d) →
-        ∀ d ∈ stringCmpAll n, Rooted out.functions d) := by
+      (∀ pre post, pending.toList ++ steps = pre ++ target :: post →
+        (∀ s ∈ pre, before s) → HasExtImport n m →
+        ∀ d ∈ group, Rooted out.functions d) ∧
+      ((∀ d ∈ group, Rooted m.functions d) →
+        ∀ d ∈ group, Rooted out.functions d) := by
   have batchRoot : ∀ {xs : Array ResidentLinker.Step} {a b : FwModule},
       (∀ s ∈ xs, isTailCallStep s = false) → applyPersistentPlan xs a = .ok b →
-      (∀ d ∈ stringCmpAll n, Rooted a.functions d) → ∀ d ∈ stringCmpAll n, Rooted b.functions d := by
+      (∀ d ∈ group, Rooted a.functions d) → ∀ d ∈ group, Rooted b.functions d := by
     intro xs a b light ok hR d hd
     rcases persistentPlan xs a b ok with ⟨_, rfl⟩ | ⟨p, plan, r⟩
     · exact hR d hd
     · exact plan_keeps_rooted r light (hR d hd)
   have batchInstall : ∀ {xs : Array ResidentLinker.Step} {a b : FwModule} {pre post},
       (∀ s ∈ xs, isTailCallStep s = false) →
-      xs.toList = pre ++ .stringOperationsAvailable :: post →
-      (∀ s ∈ pre, PreStringStep s) →
+      xs.toList = pre ++ target :: post →
+      (∀ s ∈ pre, before s) →
       applyPersistentPlan xs a = .ok b → HasExtImport n a →
-      ∀ d ∈ stringCmpAll n, Rooted b.functions d := by
+      ∀ d ∈ group, Rooted b.functions d := by
     intro xs a b pre post light hEq hPre ok hImp d hd
     rcases persistentPlan xs a b ok with ⟨hE, rfl⟩ | ⟨p, plan, r⟩
     · have hNil : xs.toList = [] := by simp [Array.isEmpty_iff.mp hE]
@@ -1415,8 +1473,8 @@ private theorem planned_stringCmp_rooted {n : Name} (hDecl : StringCmpDecl n) (k
       cases pre
       · cases hEq
       · cases hEq
-    · have hRootP := (steps_stringCmp_progress hDecl xs.toList
-        (fun s hs => light s (by simpa using hs)) r.steps).2
+    · have hRootP := route.steps xs.toList
+        (fun s hs => light s (by simpa using hs)) r.steps
         pre post hEq hPre hImp d hd
       exact plan_rooted_of_probe_local r light hRootP
   have splitList : ∀ {α : Type} {a b pre post : List α} {x : α},
@@ -1455,7 +1513,7 @@ private theorem planned_stringCmp_rooted {n : Name} (hDecl : StringCmpDecl n) (k
     · next hTail =>
       obtain ⟨a, first, run⟩ := bind_ok ok
       obtain ⟨ihInst, ihKeep⟩ := ih #[] (by simp) run
-      have hTailKeep : ∀ d ∈ stringCmpAll n, Rooted a.functions d →
+      have hTailKeep : ∀ d ∈ group, Rooted a.functions d →
           Rooted (helperTailCalls k a).functions d := fun d _ hR =>
         (tails_stage (G := fun _ _ _ => False) (D := fun _ => False) k a).roots d hR
       refine ⟨fun pre post hEq hPre hImp => ?_,
@@ -1466,13 +1524,13 @@ private theorem planned_stringCmp_rooted {n : Name} (hDecl : StringCmpDecl n) (k
         | nil =>
           simp only [List.nil_append, List.cons.injEq] at hTailEq
           obtain ⟨rfl, _⟩ := hTailEq
-          simp [isTailCallStep] at hTail
+          simp [route.plain] at hTail
         | cons s0 pre2' =>
           simp only [List.cons_append, List.cons.injEq] at hTailEq
           obtain ⟨rfl, hXs⟩ := hTailEq
-          have hPrePend : ∀ t ∈ pending, PreStringStep t := fun t ht =>
+          have hPrePend : ∀ t ∈ pending, before t := fun t ht =>
             hPre t (List.mem_append_left _ (Array.mem_toList_iff.mpr ht))
-          have hImpA := applyPersistentPlan_keeps_import (stringCmp_to_stringRead hDecl) light hPrePend hImp first
+          have hImpA := plan_keeps_import_of route.keep hPrePend hImp first
           have hImpTail : HasExtImport n (helperTailCalls k a) := hImpA
           exact ihInst pre2' post (by simpa using hXs)
             (fun t ht => hPre t (List.mem_append_right _ (List.mem_cons_of_mem s ht))) hImpTail
@@ -1487,7 +1545,7 @@ private theorem planned_stringCmp_rooted {n : Name} (hDecl : StringCmpDecl n) (k
           (simp only [isTailCallStep, not_true_eq_false] at plain)
       subst hCache
       obtain ⟨ihInst, ihKeep⟩ := ih #[] (by simp) run
-      have hCacheKeep : ∀ d ∈ stringCmpAll n, Rooted a.functions d → Rooted b.functions d := by
+      have hCacheKeep : ∀ d ∈ group, Rooted a.functions d → Rooted b.functions d := by
         obtain ⟨_, st, _, _⟩ := cache_stage_marked (G := fun _ _ _ => False) (D := fun _ => False)
           (fun _ h => h.elim) second k
         exact fun d _ hR => st.roots d hR
@@ -1498,14 +1556,14 @@ private theorem planned_stringCmp_rooted {n : Name} (hDecl : StringCmpDecl n) (k
       · cases pre2 with
         | nil =>
           simp only [List.nil_append, List.cons.injEq] at hTailEq
-          cases hTailEq.1
+          exact (route.uncached hTailEq.1.symm).elim
         | cons s0 pre2' =>
           simp only [List.cons_append, List.cons.injEq] at hTailEq
           obtain ⟨rfl, hXs⟩ := hTailEq
-          have hPrePend : ∀ t ∈ pending, PreStringStep t := fun t ht =>
+          have hPrePend : ∀ t ∈ pending, before t := fun t ht =>
             hPre t (List.mem_append_left _ (Array.mem_toList_iff.mpr ht))
-          have hImpA := applyPersistentPlan_keeps_import (stringCmp_to_stringRead hDecl) light hPrePend hImp first
-          have hImpB := preStringCommon_keeps_import (stringCmp_to_stringRead hDecl) (by simp [ResidentLinker.commonSteps]) hImpA second
+          have hImpA := plan_keeps_import_of route.keep hPrePend hImp first
+          have hImpB := route.keep (hPre .cacheSets (List.mem_append_right _ (by simp))) hImpA second
           exact ihInst pre2' post (by simpa using hXs)
             (fun t ht => hPre t (List.mem_append_right _ (List.mem_cons_of_mem .cacheSets ht))) hImpB
     · rename_i notMat
@@ -1519,17 +1577,24 @@ private theorem planned_stringCmp_rooted {n : Name} (hDecl : StringCmpDecl n) (k
       obtain ⟨ihInst, ihKeep⟩ := ih (pending.push s) lightPush ok
       exact ⟨fun pre post hEq hPre hImp => ihInst pre post (hPush.trans hEq) hPre hImp, ihKeep⟩
 
-/-- **Compiled dependency shipping for `String.{compare, decEq, decidableLT}`:**
-whenever `compileBinaryArtifact` succeeds on a module with an external import for
-`nm ∈ {String.compare, String.decEq, String.decidableLT}`, every helper in `stringCmpAll nm`
-(hence `stringCompareDeps` / `stringDecisionDeps`) is shipped intact (`Kept`) in `art.linked.functions`. -/
-theorem compiled_stringCmp_kept_deps {program : ImpureProgram} {entries : Array Name}
+end
+
+/-- Recover a complete resident group from the actual source import.
+This follows the probe, the plan, pruning, and report placement once for
+all single-step helper groups. -/
+theorem ImportPlan.compiled {group : List FwFunction} {target : ResidentLinker.Step}
+    {before : ResidentLinker.Step → Prop} {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {nm : Name}
+    (route : ImportPlan nm group target before)
+    (inv : ∀ f ∈ group, ReadHelperInvariants f)
+    (hNePanic : nm ≠ ResidentPanicReport.panicFunction.name)
+    (placed : ∃ pre post, (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+      (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList = pre ++ target :: post ∧
+      ∀ st ∈ pre, before st)
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
-    (key : row.key = .external nm)
-    (hDecl : StringCmpDecl nm) :
-    Kept art.linked.functions (stringCmpAll nm) := by
+    (key : row.key = .external nm) :
+    Kept art.linked.functions group := by
   have hImpPrep : HasExtImport nm (prepare art.source) := by
     have hIdx := compiled_prepared_external_import_index compiled srcAt key
     unfold FirTalos.findImportTarget? at hIdx
@@ -1556,10 +1621,43 @@ theorem compiled_stringCmp_kept_deps {program : ImpureProgram} {entries : Array 
     | error => intro h; cases h
     | ok => intro h; cases h; rfl
   obtain ⟨s, x, hFront, hSteps, hEnding⟩ := linkModule_runs rfl hLink'
-  have hNePanic : nm ≠ ResidentPanicReport.panicFunction.name := by
-    rcases hDecl with rfl | rfl | rfl <;> decide
   have hImpS : HasExtImport nm s :=
     front_keeps_import (installFunctions_keeps_import hNePanic hImpPrep hInst) hFront
+  obtain ⟨_, _, hSplit, hPreAll⟩ := placed
+  have hRootX : ∀ u ∈ group, Rooted x.functions u :=
+    (route.planned s.functions.size _ #[] (by simp) hSteps).1 _ _
+      (by simpa using hSplit) hPreAll hImpS
+  obtain ⟨ρ, moves, _⟩ := FirTalos.Linker.last_places hEnding
+  intro u hu there
+  have hInv := inv u hu
+  obtain ⟨g, memG, sameG⟩ := (hRootX u hu).here
+  have back : ∃ h ∈ lMod.functions, h.name = u.name := by
+    obtain ⟨g1, mem1, eq1⟩ := there
+    obtain ⟨h1, memH1, eqH1⟩ := reserveRange_names hRes mem1
+    rcases installBounds_names memH1 with bad | ⟨k1, memK1, eqK1⟩
+    · exact absurd ((eq1.symm.trans eqH1.symm).trans bad) hInv.free.2.1
+    · exact ⟨k1, memK1, eqK1.trans (eqH1.trans eq1)⟩
+  obtain ⟨h1, memH1, eqH1⟩ := back
+  have atL := moves g memG ⟨h1, memH1, eqH1.trans sameG.name.symm⟩
+  have atOut := reserveRange_keeps hRes
+    (installBounds_keeps _ _ atL (by show Linker.Free g.name; rw [sameG.name]; exact hInv.free))
+    (by show g.name ≠ ResidentAllocator.rewindName; rw [sameG.name]; exact hInv.free.1)
+  exact ⟨_, atOut, sameG.name, sameG.params, sameG.results, sameG.locals,
+    by dsimp only; rw [sameG.body, hInv.still ρ]⟩
+
+/-- A string-family helper whose implementation is determined by this step. -/
+theorem compiled_stringGroup_kept {group : List FwFunction}
+    {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {nm : Name}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (srcAt : art.source.imports[l]? = some row) (key : row.key = .external nm)
+    (outside : OutsidePreString nm)
+    (quiet : nm ≠ ResidentPanicReport.panicFunction.name)
+    (install : ∀ {m out : FwModule}, HasExtImport nm m →
+      applyStep false .stringOperationsAvailable m = .ok out →
+      ∀ d ∈ group, Rooted out.functions d)
+    (inv : ∀ f ∈ group, ReadHelperInvariants f) :
+    Kept art.linked.functions group := by
   have hSplit : (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
       (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList =
       ((ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
@@ -1585,26 +1683,26 @@ theorem compiled_stringCmp_kept_deps {program : ImpureProgram} {entries : Array 
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hF
       rcases hF with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
         simp [PreStringFamilyStep]
-  have hRootX : ∀ u ∈ stringCmpAll nm, Rooted x.functions u :=
-    (planned_stringCmp_rooted hDecl s.functions.size _ #[] (by simp) hSteps).1 _ _
-      (by simpa using hSplit) hPreAll hImpS
-  obtain ⟨ρ, moves, _⟩ := FirTalos.Linker.last_places hEnding
-  intro u hu there
-  have hInv := stringCmpAll_invariants hDecl u hu
-  obtain ⟨g, memG, sameG⟩ := (hRootX u hu).here
-  have back : ∃ h ∈ lMod.functions, h.name = u.name := by
-    obtain ⟨g1, mem1, eq1⟩ := there
-    obtain ⟨h1, memH1, eqH1⟩ := reserveRange_names hRes mem1
-    rcases installBounds_names memH1 with bad | ⟨k1, memK1, eqK1⟩
-    · exact absurd ((eq1.symm.trans eqH1.symm).trans bad) hInv.free.2.1
-    · exact ⟨k1, memK1, eqK1.trans (eqH1.trans eq1)⟩
-  obtain ⟨h1, memH1, eqH1⟩ := back
-  have atL := moves g memG ⟨h1, memH1, eqH1.trans sameG.name.symm⟩
-  have atOut := reserveRange_keeps hRes
-    (installBounds_keeps _ _ atL (by show Linker.Free g.name; rw [sameG.name]; exact hInv.free))
-    (by show g.name ≠ ResidentAllocator.rewindName; rw [sameG.name]; exact hInv.free.1)
-  exact ⟨_, atOut, sameG.name, sameG.params, sameG.results, sameG.locals,
-    by dsimp only; rw [sameG.body, hInv.still ρ]⟩
+  have route : ImportPlan nm group .stringOperationsAvailable PreStringStep :=
+    ⟨rfl, nofun, outside_preString_keeps_import outside, install⟩
+  exact route.compiled inv quiet ⟨_, _, hSplit, hPreAll⟩ compiled srcAt key
+
+/-- **Compiled dependency shipping for `String.{compare, decEq, decidableLT}`:**
+whenever `compileBinaryArtifact` succeeds on a module with an external import for
+`nm ∈ {String.compare, String.decEq, String.decidableLT}`, every helper in `stringCmpAll nm`
+(hence `stringCompareDeps` / `stringDecisionDeps`) is shipped intact (`Kept`) in `art.linked.functions`. -/
+theorem compiled_stringCmp_kept_deps {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {nm : Name}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (srcAt : art.source.imports[l]? = some row)
+    (key : row.key = .external nm)
+    (hDecl : StringCmpDecl nm) :
+    Kept art.linked.functions (stringCmpAll nm) := by
+  exact compiled_stringGroup_kept compiled srcAt key
+    (stringRead_outside (stringCmp_to_stringRead hDecl))
+    (by rcases hDecl with rfl | rfl | rfl <;> decide)
+    (stringOpAvailable_installs_of_hasExtImport hDecl)
+    (stringCmpAll_invariants hDecl)
 
 /-! ## Section 4: Complete `stringCmpEntry` and unified `all` entry -/
 
