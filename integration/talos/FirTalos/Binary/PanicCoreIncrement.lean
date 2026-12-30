@@ -87,7 +87,6 @@ theorem panicCore_increment_run
   have targetRel : HeapRel tables h targetHeap am := mirrors.heapRel source.heap source.2.blocks
   have fine : Fine tables h am a [.i32 default] (.inc 1 true) := by
     refine ⟨Word32.ofUInt32 default, v, h', ?_, object, retain⟩
-    change [.i32 default] = [objectArg (Word32.ofUInt32 default)]
     simp [objectArg]
   obtain ⟨values, sourceMid, targetMid, sourceInvoke, targetInvoke,
       sourceInside, targetInside, shares, targetFrontier⟩ :=
