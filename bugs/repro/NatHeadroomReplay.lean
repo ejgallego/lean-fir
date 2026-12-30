@@ -274,9 +274,8 @@ private theorem refutes {a : BinaryArtifact} {m : Wasm.Module}
   let art : CompiledArtifact typedBinaryBackend source.program #[`zero] `zero :=
     ⟨a, idx, abi, compiled, exported⟩
   have hosts := NatHost.hosts_in (art := a) ops
-  have bound : binaryHeadroom a (leafHostIn source scalarTable) source `zero input (fill seed bytes cursor) :=
-    ⟨⟨wordModulus - floorBytes - 8, by decide, budget⟩,
-      scalarPrimitives, scalarPrimitives.meaning, hosts, NatHost.frugal_in source, small⟩
+  have bound : binaryHeadroom scalarPrimitives.meaning source `zero input (fill seed bytes cursor) :=
+    ⟨⟨wordModulus - floorBytes - 8, by decide, budget⟩, small⟩
   have related := extend_start (source := source) eq (ready art low seed built) size fits aligned
   obtain ⟨tr, ev, actual⟩ := exhausted eq (by omega) emitted closed hit
   have run : binaryRuns (leafHostIn source scalarTable) a idx (fill seed bytes cursor)

@@ -380,7 +380,7 @@ def wrongTarget (backend : TargetBackend .bits32) : TargetModel backend where
   AbiMatches _ _ _ := True
   Runs _ _ _ _ b := b = .goesWrong #[]
   ValidCut _ _ _ _ _ _ _ := False
-  FitsHeadroom _ _ _ _ _ _ := True
+  FitsHeadroom _ _ _ _ _ _ _ := True
   imports _ := []
   slots _ := []
   closures _ := []

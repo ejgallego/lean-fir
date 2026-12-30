@@ -54,30 +54,16 @@ theorem ValidGuard.hosts {prims : Primitives} (valid : ValidGuard m check) :
 variable {entries : Array Name} {entry : Name}
 
 /-- `MeetsContract` is invariant under a valid guard for every typed binary
-artifact. Binary execution ignores the oracle. The only oracle-dependent
-clause is headroom, whose hosted and frugal witnesses transport by the laws
-above. -/
+artifact: neither execution nor the headroom certificate sees the target
+oracle. -/
 theorem ValidGuard.binary_iff
-    {check : ArgumentGuard} (valid : ValidGuard m check)
+    {check : ArgumentGuard} (_valid : ValidGuard m check)
     (art : CompiledArtifact typedBinaryBackend m.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) :
     MeetsContract binaryModel art src tgt ↔
       MeetsContract binaryModel art src (guardedTarget check tgt) := by
-  have headroom_iff (input : SourceInput) (init : TargetInit) :
-      binaryHeadroom art.artifact tgt m entry input init ↔
-        binaryHeadroom art.artifact (guardedTarget check tgt) m entry input init := by
-    unfold binaryHeadroom
-    constructor
-    · rintro ⟨bound, prims, source, hosts, frugal, small⟩
-      exact ⟨bound, prims, source, (valid.hosts (HeapRel := binaryHostRel art.artifact)).mp hosts,
-        (valid.frugal (HeapRel := binaryHostRel art.artifact)).mp frugal, small⟩
-    · rintro ⟨bound, prims, source, hosts, frugal, small⟩
-      exact ⟨bound, prims, source, (valid.hosts (HeapRel := binaryHostRel art.artifact)).mpr hosts,
-        (valid.frugal (HeapRel := binaryHostRel art.artifact)).mpr frugal, small⟩
-  have fits_eq : binaryModel.FitsHeadroom art.artifact tgt m entry =
-      binaryModel.FitsHeadroom art.artifact (guardedTarget check tgt) m entry := by
-    funext input init
-    exact propext (headroom_iff input init)
+  have fits_eq : binaryModel.FitsHeadroom art.artifact src tgt m entry =
+      binaryModel.FitsHeadroom art.artifact src (guardedTarget check tgt) m entry := rfl
   have behaves_eq : binaryModel.Behaves tgt =
       binaryModel.Behaves (guardedTarget check tgt) := by
     rfl

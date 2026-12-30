@@ -204,7 +204,7 @@ theorem runtime_headroom_front
       ∀ input init, legal artifact.abi input → starts input init →
       RoomOperationsAt (postBefore policy art.source rewritten) art hosted code ρLoc rows hosts init) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
-      (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) := by
+      (binaryModel.FitsHeadroom art src tgt mod entry) (binaryModel.Behaves tgt) := by
   intro art policy base legal starts adaptBase adaptPost tagged operations
   obtain ⟨compiled, bytes⟩ :=
     Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled
@@ -281,11 +281,11 @@ theorem runtime_headroom_front
   have hostStart := binaryHostedInit_related (blocks := blocks) (input := input) (init := init)
     artifact h same dec blockStart
   have arity := args.1.trans (binary_entry_arity compiled link artifact.exported ok)
-  obtain ⟨bound, _, oracle, host, _, small⟩ := room
+  obtain ⟨bound, small⟩ := room
   have body := entry_bounded (init := initial) (tgt := tgt) h (rtPre.internal h)
     accepted link.empty found (.inl regular) isCode repr ok
     (by rw [binarySlots_empty empty]; simp) hostStart strict row
-    (arity.trans params.symm) bound host.admissible small rtPre
+    (arity.trans params.symm) bound small rtPre
   have transformed := front_bounded (pre := h.artifact) (post := post)
     (policy := policy) (rewritten := rewritten) (init := initial) (tgt := tgt)
     same rfl baseOk strict resBase atF row row' arity

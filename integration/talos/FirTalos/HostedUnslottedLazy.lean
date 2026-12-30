@@ -1520,7 +1520,7 @@ private theorem unslotted_lazy_protocol
       ∃ s, SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input s ∧
         Behavior.Refines Eq (ResultRel mod src ((hostedModelIn reuse hostedServices).HeapRel art.artifact))
           (fun _ _ _ => True) b s) ∧
-    ((hostedModelIn reuse hostedServices).FitsHeadroom art.artifact tgt mod entry input init →
+    ((hostedModelIn reuse hostedServices).FitsHeadroom art.artifact src tgt mod entry input init →
       ∀ tr w ev, ¬ ProtocolBehaves reuse hostedServices tgt m entries pre art.exportSymbol init
         (.exhausted tr w ev)) := by
   have uncached : entry ∉ cachedDeclarationNames mod.program := by
@@ -1582,12 +1582,12 @@ private theorem unslotted_lazy_protocol
     refine ⟨s, source, ?_⟩
     rw [tables] at refines
     cases b <;> cases s <;> first | exact refines | exact ⟨trivial, refines.2⟩
-  · rintro ⟨within, _, oracle, host, frugal, small⟩ tr w ev run
-    have hostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt := by
+  · rintro ⟨within, _, host, frugal, small⟩ tr w ev run
+    have hostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
       simpa [tables] using host.related
-    have budgetN : Frugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt := by
+    have budgetN : Frugal mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
       simpa [tables] using frugal
-    obtain ⟨st⟩ := ready oracle True
+    obtain ⟨st⟩ := ready src True
     let stepFn := unslotted_step (reuse := reuse) (budgetGuard := True)
       (init := init) (am0 := am) (entryFn := f) art order lower valid layout adapted
       accepted closures host.admissible resolved legal.args legal.owned lazy miss hostN (fun _ => budgetN)

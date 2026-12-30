@@ -654,12 +654,6 @@ theorem external_headroom_via {Ext : Name → Prop} {mod : Spec.Module}
     (∀ input, legal artifact.abi input → ∀ n tr world why,
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
         (Spec.start mod entry input.args input.rt) n ≠ .inl (.definedFail tr world why)) →
-    (∀ input init, legal artifact.abi input → starts input init →
-      (∃ base : Nat, base + floorBytes < wordModulus ∧
-        init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-      ∀ prims other, Hosts mod prims (binaryHostRel art) other publicTarget →
-      Frugal mod (binaryHostRel art) other publicTarget →
-      SmallRun mod other entry input → SmallRun mod src entry input) →
     (h.artifact.symbolic = art.source →
       Renaming.Tables art.source (prepare art.source) (Fir.Wasm.Emit.BinaryNames.reference art.source) →
       ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
@@ -667,8 +661,8 @@ theorem external_headroom_via {Ext : Name → Prop} {mod : Spec.Module}
       legal artifact.abi input → starts input init →
       PinnedRoomOperations art h.artifact code ρ rows hosts tgt init) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
-      (binaryModel.FitsHeadroom art publicTarget mod entry) (binaryModel.Behaves publicTarget) := by
-  intro art legal starts noFail transfer ops input init valid start room tr w ev behavior
+      (binaryModel.FitsHeadroom art src publicTarget mod entry) (binaryModel.Behaves publicTarget) := by
+  intro art legal starts noFail ops input init valid start room tr w ev behavior
   obtain ⟨out, run, matchOut⟩ := behavior
   cases out <;> cases matchOut
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
@@ -690,8 +684,7 @@ theorem external_headroom_via {Ext : Name → Prop} {mod : Spec.Module}
     intro c trap i s t fixed step
     exact growingAt_of_importedCallsGrowAt
       (importedCallsGrowAt_of_resolved_externalImports adapted resolvedN importsN grows) fixed step
-  obtain ⟨bound, prims, oracle, host, cost, small⟩ := room
-  have smallSrc := transfer input init valid start bound prims oracle host cost small
+  obtain ⟨bound, small⟩ := room
   have operations := ops same tables hosts resolved rows decoded d input init valid start
   obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted
   have requested := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
@@ -706,7 +699,7 @@ theorem external_headroom_via {Ext : Name → Prop} {mod : Spec.Module}
     args.1.trans ((binary_entry_arity compiled link artifact.exported valid).trans params.symm)
   have body := entry_bounded_with_externals (init := initial) (tgt := tgt) h accepted link.empty
     found kind isCode repr valid (by rw [binarySlots_empty empty]; simp) startH resolved row count
-    bound admissible oracleRel frugal smallSrc (noFail input valid) route
+    bound admissible oracleRel frugal small (noFail input valid) route
   have realRow := offset.symm ▸ row
   have growth : GrowingAt h.artifact.adapted.wasmModule hosts.env (hostedServices.externals tgt) :=
     growingAt_of_importedCallsGrowAt (importedCallsGrowAt_of_resolved_externalImports
@@ -774,8 +767,7 @@ theorem binaryMeetsContract_regular_or_ground_live {Ext : Name → Prop}
       (liveTarget mod (ClosureTables.ofModule h.artifact.symbolic) (scalarExternalTarget mod)))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      TypedScalarHandled mod src entry input)
-    (transfer : ScalarWitnessTransfer artifact src) :
+      TypedScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   let tgt := liveTarget mod (ClosureTables.ofModule h.artifact.symbolic) (scalarExternalTarget mod)
   have calls : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
@@ -805,7 +797,7 @@ theorem binaryMeetsContract_regular_or_ground_live {Ext : Name → Prop}
       (live_oracleRel (privateScalarLeaf_oracleRel privateImports noLeaf agrees))
       (live_frugal (privateScalarLeaf_frugal privateImports agrees))
       (live_cursorGrow (hostedScalar_cursorGrow (mod := mod) nonallocating))
-      layout kind ?_ transfer ?_,
+      layout kind ?_ ?_,
     binaryModel_validCutIsReal artifact src (scalarExternalTarget mod)⟩
   · intro same tables hosts resolved rows decoded d input init _ _
     exact (external.operations compiled imports runtime same tables resolved d init).1
@@ -966,8 +958,7 @@ theorem byteArrayRead_meetsContract {Ext : Name → Prop} {mod : Spec.Module}
     (hOrdUget : Ext ``ByteArray.uget → ∀ k, OrdinaryExternalImport h.artifact k ``ByteArray.uget)
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      TypedScalarHandled mod src entry input)
-    (transfer : ScalarWitnessTransfer artifact src) :
+      TypedScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled).1
@@ -1028,7 +1019,7 @@ theorem byteArrayRead_meetsContract {Ext : Name → Prop} {mod : Spec.Module}
     (fun _ d found attr ext => ⟨d, found, attr, ext⟩)
     hNonAlloc imports hNoPanic hFresh
     (byteArrayRead_mixedPlacement hSubDecl compiled hFacts hAbsent (hNoChecked.cold compiled))
-    handled transfer
+    handled
 
 /-! ## Section 4: Closed compiled non-vacuity control (`program-instance`, `retain-control`) -/
 
@@ -1525,7 +1516,7 @@ private theorem ugetMod_trace_from_uget {rt : Spec.Runtime .bits32}
 
 /-- **Closed end-to-end `MeetsContract binaryModel` for the compiled `ByteArray.uget` control**
 (`program-instance`, `retain-control`), with ZERO remaining `HelperFacts`, `Installs`,
-`MixedPlacement`, `ScalarHandled`, or `ScalarWitnessTransfer` hypotheses. -/
+`MixedPlacement` or `ScalarHandled` hypotheses. -/
 theorem ugetControl_meetsContract
     (checked : ugetChecks = true)
     (artifact : CompiledArtifact typedBinaryBackend ugetMod.program #[`zero] `zero)
@@ -1544,7 +1535,7 @@ theorem ugetControl_meetsContract
     (fun f d found attr ext => (ugetMod_extern_only found ext).1)
     ugetMod_noLeaf hOps
     (fun _ k => hOrdUget k)
-    ?_ ?_
+    ?_
   · -- TypedScalarHandled for ugetMod
     intro input legal n st hAt f args hCall q hDisp hTyped
     obtain ⟨v0, v1, v2, hArgs, hC0, hC1, hC2, hLiveOf⟩ := ugetMod_legal_args legal
@@ -1680,103 +1671,5 @@ theorem ugetControl_meetsContract
                   | succ k =>
                     have hStopped := atTime_stopped h7 k
                     rw [show k + 1 + 1 + 1 + 1 + 1 + 1 + 1 = k + 7 by omega, hStopped] at hAt; cases hAt
-  · -- ScalarWitnessTransfer for ugetMod (direct 7-step execution; heap is unchanged!)
-    intro input init legal _ _ prims other _ _ small
-    obtain ⟨v0, v1, v2, hArgs, hC0, hC1, hC2, hLiveOf⟩ := ugetMod_legal_args legal
-    obtain ⟨h0, h1, h2, h3⟩ := ugetMod_atTime_three (src := scalarPrimitives.meaning) hArgs hC0 hC1 hC2
-    obtain ⟨_, _, _, h3Other⟩ := ugetMod_atTime_three (src := other) hArgs hC0 hC1 hC2
-    let sc : Spec.Scope .bits32 :=
-      { env := [(⟨.num `x 2⟩, v2), (⟨.num `x 1⟩, v1), (⟨.num `x 0⟩, v0)],
-        joins := [], result := some (.scalar .uint8) }
-    let q0 : Spec.Request .bits32 :=
-      ⟨``ByteArray.uget, ugetParams, .scalar .uint8, #[v0, v1, v2], false, ⟨[]⟩, .owned⟩
-    have hTyped : q0.typed input.rt.heap = true := by
-      cases hT : q0.typed input.rt.heap with
-      | true => rfl
-      | false =>
-        exfalso
-        have hBad : Spec.atTime ugetMod (Spec.stickyRcPolicy .bits32) other
-            (Spec.start ugetMod `zero input.args input.rt) 4 = .inl (.goesWrong input.rt.trace) := by
-          rw [show (4 : Nat) = 3 + 1 from rfl, Spec.atTime, h3Other]
-          simp only [Spec.step, Spec.advance]
-          rw [ugetMod_call_step hC0 hC1 hC2, Spec.external_untyped hT]
-          rfl
-        exact small.1 4 input.rt.trace hBad
-    have hAdm0 : Spec.ArgType.admits input.rt.heap v0 .bytes = true := by
-      unfold Spec.Request.typed at hTyped
-      simp only [q0, Spec.argTypes, Spec.provedIndex, beq_self_eq_true, Bool.or_true,
-        Bool.false_or, Bool.and_eq_true] at hTyped
-      have hAll := hTyped.1.2
-      change ([Spec.ArgType.bytes, .any, .any].zip [v0, v1, v2]).all
-        (fun (t, v) => t.admits input.rt.heap v) = true at hAll
-      simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hAll
-      exact hAll.1
-    obtain ⟨l, c, b, hV0, hCell, hObj⟩ := admits_byteArray hAdm0
-    have hLive := hLiveOf l c b hV0 hCell hObj
-    obtain ⟨byte, rt', hHeapEq, ⟨ev, hTraceEq, hEvName, hEvRep⟩, hS4, hS5, hS6, res, hS7⟩ :=
-      ugetMod_trace_from_uget (sc := sc) rfl hC0 hC1 hC2 hLive hTyped
-    have h4 : Spec.atTime ugetMod (Spec.stickyRcPolicy .bits32) scalarPrimitives.meaning
-        (Spec.start ugetMod `zero input.args input.rt) 4 =
-        .inr ⟨.ret (.scalar (.uint8 byte)) .owned, [.bind sc ⟨`y⟩ (.scalar .uint8) (.return ⟨`y⟩)], rt'⟩ := by
-      rw [show (4 : Nat) = 3 + 1 from rfl, Spec.atTime, h3]; exact hS4
-    have h5 : Spec.atTime ugetMod (Spec.stickyRcPolicy .bits32) scalarPrimitives.meaning
-        (Spec.start ugetMod `zero input.args input.rt) 5 =
-        .inr ⟨.code { sc with env := (⟨`y⟩, .scalar (.uint8 byte)) :: sc.env } (.return ⟨`y⟩), [], rt'⟩ := by
-      rw [show (5 : Nat) = 4 + 1 from rfl, Spec.atTime, h4]; exact hS5
-    have h6 : Spec.atTime ugetMod (Spec.stickyRcPolicy .bits32) scalarPrimitives.meaning
-        (Spec.start ugetMod `zero input.args input.rt) 6 =
-        .inr ⟨.ret (.scalar (.uint8 byte)) .owned, [], rt'⟩ := by
-      rw [show (6 : Nat) = 5 + 1 from rfl, Spec.atTime, h5]; exact hS6
-    have h7 : Spec.atTime ugetMod (Spec.stickyRcPolicy .bits32) scalarPrimitives.meaning
-        (Spec.start ugetMod `zero input.args input.rt) 7 =
-        .inl (.terminates rt'.trace rt'.world res) := by
-      rw [show (7 : Nat) = 6 + 1 from rfl, Spec.atTime, h6]; exact hS7
-    have hTerm := atTime_stopped h7
-    have hHeapLe : heapBytes input.rt.heap ≤ floorBytes :=
-      small.heap (n := 0) (s := Spec.start ugetMod `zero input.args input.rt) rfl
-    have hTr0 : traceBytes input.rt.trace = 0 := by rw [legal.trace]; rfl
-    have hRep0 : reportBytes ugetMod input.rt.trace = 0 := by rw [legal.trace]; rfl
-    have hTr1 : traceBytes rt'.trace = 0 := by
-      rw [hTraceEq, legal.trace]
-      change 0 + reservedBytes ev.name ev.args = 0
-      rw [hEvName]
-      simp [reservedBytes, slotBytes]
-    have hRep1 : reportBytes ugetMod rt'.trace = 0 := by
-      rw [hTraceEq, legal.trace]
-      have hNotPub : Spec.isPublic ugetMod ev = false := by
-        unfold Spec.isPublic
-        rw [hEvRep, hEvName, ugetMod_find_uget]
-        decide
-      simp [reportBytes, Spec.publicTrace, hNotPub]
-    refine ⟨?_, ?_⟩
-    · intro n tr hWrong
-      have hSplit : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 ∨ n = 4 ∨ n = 5 ∨ n = 6 ∨ n ≥ 7 := by omega
-      rcases hSplit with rfl | rfl | rfl | rfl | rfl | rfl | rfl | hGe
-      · rw [h0] at hWrong; cases hWrong
-      · rw [h1] at hWrong; cases hWrong
-      · rw [h2] at hWrong; cases hWrong
-      · rw [h3] at hWrong; cases hWrong
-      · rw [h4] at hWrong; cases hWrong
-      · rw [h5] at hWrong; cases hWrong
-      · rw [h6] at hWrong; cases hWrong
-      · rw [show n = (n - 7) + 7 by omega, hTerm (n - 7)] at hWrong; cases hWrong
-    · intro n s hReach
-      have hSplit : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 ∨ n = 4 ∨ n = 5 ∨ n = 6 ∨ n ≥ 7 := by omega
-      rcases hSplit with rfl | rfl | rfl | rfl | rfl | rfl | rfl | hGe
-      · rw [h0] at hReach; cases hReach
-        exact ⟨by simpa [hTr0] using hHeapLe, by simp [floorDepth], by rw [hRep0]; decide⟩
-      · rw [h1] at hReach; cases hReach
-        exact ⟨by simpa [hTr0] using hHeapLe, by simp [floorDepth], by rw [hRep0]; decide⟩
-      · rw [h2] at hReach; cases hReach
-        exact ⟨by simpa [hTr0] using hHeapLe, by simp [floorDepth], by rw [hRep0]; decide⟩
-      · rw [h3] at hReach; cases hReach
-        exact ⟨by simpa [hTr0] using hHeapLe, by simp [floorDepth], by rw [hRep0]; decide⟩
-      · rw [h4] at hReach; cases hReach
-        exact ⟨by simpa [hHeapEq, hTr1] using hHeapLe, by simp [floorDepth], by rw [hRep1]; decide⟩
-      · rw [h5] at hReach; cases hReach
-        exact ⟨by simpa [hHeapEq, hTr1] using hHeapLe, by simp [floorDepth], by rw [hRep1]; decide⟩
-      · rw [h6] at hReach; cases hReach
-        exact ⟨by simpa [hHeapEq, hTr1] using hHeapLe, by simp [floorDepth], by rw [hRep1]; decide⟩
-      · rw [show n = (n - 7) + 7 by omega, hTerm (n - 7)] at hReach; cases hReach
 
 end FirTalos.Binary.StringReadContract

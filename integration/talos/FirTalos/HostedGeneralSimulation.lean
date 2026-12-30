@@ -6512,14 +6512,14 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
   have start' : RelatedStart (MemRel reuse tables) art src dst := start
   obtain ⟨hWorld, am0, related, hArgs⟩ := start'
   have hWithin : WithinCharge dst.state.mem src.rt.heap := headroom.1
-  obtain ⟨_, _, frugalOracle, hosts2, hFrugal2, hSmall2⟩ := headroom
+  obtain ⟨_, _, hosts2, hFrugal2, hSmall2⟩ := headroom
   have hAdm2 := hosts2.admissible
   -- The original oracle witnessed the input caches before this run.
   obtain ⟨rows, image⟩ := compiledCacheStart (input := src) (init := dst)
     art accepted legal'.caches related.caches (services.externals tgt)
   have hInitReady := image.initialReady
   obtain ⟨⟨st0⟩, ⟨openObs⟩⟩ :=
-    initAndObs resolved frugalOracle src dst am0 f hAdm2 hosts2.related selected
+    initAndObs resolved oracle src dst am0 f hAdm2 hosts2.related selected
       legal'.trace legal'.args legal'.owned hWorld related hArgs rows image
   exact general_noExhaustion art.artifact art.exportSymbol accepted hAdm2 resolved selected
     services tgt legal'.trace legal'.args legal'.owned hFrugal2 hWithin hSmall2
@@ -6586,13 +6586,13 @@ theorem general_meetsContract_of_checkOwnership {reuse : FirTalos.Concrete.Hosti
       (fun st => ⟨.inl (Classical.choice (general_step art.artifact accepted admissible resolved
         legal.args legal.owned openObs st))⟩) run
   · intro src dst legal start headroom tr w ev exhausted
-    obtain ⟨withinCharge, _, srcOracle, hHosts2, _, small2⟩ := headroom
+    obtain ⟨withinCharge, _, hHosts2, _, small2⟩ := headroom
     obtain ⟨hWorld, am0, related, hArgs⟩ := start
     obtain ⟨rows, image⟩ := compiledCacheStart (input := src) (init := dst)
       art accepted legal.caches related.caches (services.externals tgt)
     have hInitReady := image.initialReady
     obtain ⟨⟨st0⟩, ⟨openObs⟩⟩ :=
-      initAndObs srcOracle src dst am0 f hHosts2.admissible selected
+      initAndObs oracle src dst am0 f hHosts2.admissible selected
         legal.trace legal.args legal.owned hWorld related hArgs rows image
     exact general_noExhaustion art.artifact art.exportSymbol accepted hHosts2.admissible resolved selected
       services tgt legal.trace legal.args legal.owned trivial withinCharge small2

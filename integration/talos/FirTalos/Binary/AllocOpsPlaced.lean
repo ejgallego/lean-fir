@@ -1986,7 +1986,7 @@ theorem binary_regular_placed_front
               h.artifact.adapted.wasmModule hostsSrc.env)
             (entryFrame (entryStore h.artifact initial (hostedServices.externals tgt)) w initial) f) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
-      (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) ∧
+      (binaryModel.FitsHeadroom art src tgt mod entry) (binaryModel.Behaves tgt) ∧
     MeetsContract binaryModel artifact src tgt := by
   intro art policy base legal starts adaptBase adaptPost tagged
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1

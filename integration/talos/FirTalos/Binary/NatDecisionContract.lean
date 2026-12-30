@@ -7057,7 +7057,6 @@ theorem binaryMeetsContract_constants_natDecision_via
       Frugal mod (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) o
         (canonicalLiveTarget mod (ClosureTables.ofModule h.artifact.symbolic)
           (linkedReportFinish artifact.artifact.linked) (scalarExternalTarget mod)))
-    (transfer : ScalarWitnessTransfer artifact src)
     (unchanged : WarmUnchanged artifact.artifact entries) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   let tgt := canonicalLiveTarget mod (ClosureTables.ofModule h.artifact.symbolic)
@@ -7076,7 +7075,7 @@ theorem binaryMeetsContract_constants_natDecision_via
       parts keys admissible related
       (keepsCost (privateScalarLeaf_frugal privateImports agrees))
       (canonicalLive_cursorGrow (hostedScalar_cursorGrow (mod := mod) typed.noLeaf))
-      layout linked ?_ transfer
+      layout linked ?_
       (fun _ resolved _ _ dec _ init _ _ => (operations dec resolved init _).2),
     binaryModel_validCutIsReal artifact src (scalarExternalTarget mod)⟩
   · intro input legal u run
@@ -7098,8 +7097,7 @@ theorem binaryMeetsContract_natDecision_of_imports
     (typed : NatDecisionDeclarations mod)
     (ops : WordRuntimeImports artifact.artifact.source)
     (canon : CanonicalArgsAt mod (ClosureTables.ofModule h.artifact.symbolic)
-      (linkedReportFinish artifact.artifact.linked))
-    (transfer : ScalarWitnessTransfer artifact scalarPrimitives.meaning) :
+      (linkedReportFinish artifact.artifact.linked)) :
     MeetsContract binaryModel artifact scalarPrimitives.meaning (scalarExternalTarget mod) := by
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
@@ -7110,11 +7108,10 @@ theorem binaryMeetsContract_natDecision_of_imports
     (fun i mem op key => (ops i mem op key).1)
     (fun rel => canon.oracleRel rel)
     (fun cost => canon.frugal cost)
-    transfer (ops.absent.warm compiled)
+    (ops.absent.warm compiled)
 
 /-- **End-to-end `MeetsContract binaryModel` for arbitrary immediate AND multi-limb
-heap `BigNat`/`BigInt` decision calls** under canonical big-numeric heaps and
-non-mutating witness oracles. -/
+heap `BigNat`/`BigInt` decision calls** under canonical big-numeric heaps. -/
 theorem binaryMeetsContract_natDecision_canonical
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
@@ -7124,19 +7121,10 @@ theorem binaryMeetsContract_natDecision_canonical
     (typed : NatDecisionDeclarations mod)
     (ops : WordRuntimeImports artifact.artifact.source)
     (canon : CanonicalArgsAt mod (ClosureTables.ofModule h.artifact.symbolic)
-      (linkedReportFinish artifact.artifact.linked))
-    (frame : ∀ {prims : Primitives} {other : Spec.ExternalOracle .bits32},
-      Hosts mod prims (binaryHostRel artifact.artifact) other (scalarExternalTarget mod) →
-      ∀ (q : Spec.Request .bits32) (hp : Spec.Heap .bits32) (w : Nat)
-        (b : UInt8) (k' : Spec.Heap .bits32),
-        IsNatDecisionDecl q.name →
-        other q hp w = .ok (.scalar (.uint8 b)) k' w none →
-        hp.size ≤ k'.size ∧ ∀ i, i < hp.size → k'[i]? = hp[i]?) :
+      (linkedReportFinish artifact.artifact.linked)) :
     MeetsContract binaryModel artifact scalarPrimitives.meaning (scalarExternalTarget mod) :=
   binaryMeetsContract_natDecision_of_imports artifact h accepted privateImports
     typed ops canon
-    (typed.transfer_of_frame accepted privateImports (scalarPrimitives.admissible mod)
-      (fun _ _ _ _ _ => rfl) frame)
 
 /-- **Fully unconditional end-to-end `MeetsContract binaryModel`** (ZERO transfer,
 ZERO frame, ZERO canonicality side hypotheses) for all 6 `Nat`/`Int` decision
@@ -7155,8 +7143,6 @@ theorem binaryMeetsContract_natDecision_immediate
     MeetsContract binaryModel artifact scalarPrimitives.meaning (scalarExternalTarget mod) :=
   binaryMeetsContract_natDecision_of_imports artifact h accepted privateImports
     typed ops (CanonicalArgsAt.of_immediate _ _ imm)
-    (typed.transfer_immediate accepted privateImports (scalarPrimitives.admissible mod)
-      (fun _ _ _ _ _ => rfl) imm)
 
 end EndToEndContract
 

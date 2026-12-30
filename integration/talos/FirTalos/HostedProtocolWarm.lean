@@ -309,7 +309,7 @@ theorem compiled_meetsContract_of_closedLazy_cold {reuse : FirTalos.Concrete.Hos
       LegalInput mod entry ((hostedModelIn reuse hostedServices).slots art.artifact) src
         ((hostedModelIn reuse hostedServices).HeapRel art.artifact) HostedAbiMatches art.abi input →
       RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init →
-      (hostedModelIn reuse hostedServices).FitsHeadroom art.artifact tgt mod entry input init →
+      (hostedModelIn reuse hostedServices).FitsHeadroom art.artifact src tgt mod entry input init →
       input.rt.globals.lookup entry = none →
       ProtocolColdMissReached reuse mod entries entry decl body evalTy art m pre
         hostedServices frugalOracle tgt input init am0 →

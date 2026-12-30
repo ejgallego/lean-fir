@@ -309,7 +309,7 @@ theorem binary_decrement_allResults_meetsContract
               h.artifact.adapted.wasmModule hostsSrc.env)
             (entryFrame (entryStore h.artifact initial (hostedServices.externals tgt)) w initial) f) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
-      (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) ∧
+      (binaryModel.FitsHeadroom art src tgt mod entry) (binaryModel.Behaves tgt) ∧
     MeetsContract binaryModel artifact src tgt :=
   binary_regular_placed_of_smallRun_allResults artifact accepted empty ops regular
 
@@ -384,29 +384,15 @@ theorem binary_fixedWidthNat_meetsContract
         (scalarExternalTarget mod)))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      ScalarHandled mod src entry input)
-    (transfer : ∀ input init,
-      LegalInput mod entry (binarySlots artifact.artifact) src
-        (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      RelatedStart (binaryHeapRel artifact.artifact) artifact input init →
-      (∃ base : Nat, base + floorBytes < wordModulus ∧
-        init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-      ∀ prims other,
-        Hosts mod prims (binaryHostRel artifact.artifact) other
-          (canonicalNatTarget mod (ClosureTables.ofModule artifact.artifact.source)
-            (scalarExternalTarget mod)) →
-        Frugal mod (binaryHostRel artifact.artifact) other
-          (canonicalNatTarget mod (ClosureTables.ofModule artifact.artifact.source)
-            (scalarExternalTarget mod)) →
-        SmallRun mod other entry input → SmallRun mod src entry input) :
+      ScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src
       (canonicalNatTarget mod (ClosureTables.ofModule artifact.artifact.source)
         (scalarExternalTarget mod)) := by
   obtain ⟨h, _, _, hTables⟩ := hosted_of_checked_binary artifact accepted
-  rw [← hTables] at canonicalRel canonicalFrugal transfer ⊢
+  rw [← hTables] at canonicalRel canonicalFrugal ⊢
   exact binaryMeetsContract_regular_or_ground_fixedWidthNat
     artifact h accepted empty kind privateImports admissible agrees typed ops sigCheck
-    unchanged otherSteps canonicalRel canonicalFrugal handled transfer
+    unchanged otherSteps canonicalRel canonicalFrugal handled
 
 /-- **6. All 7 zero-position non-allocating `String` & `ByteArray` read ops
 (`binary_stringRead_meetsContract`):**
@@ -437,14 +423,13 @@ theorem binary_stringRead_meetsContract {Ext : Name → Prop}
     (hOrd : ∀ n, ExternalDecl mod n → ∀ k, OrdinarySourceExternalImport artifact.artifact.source k n)
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      TypedScalarHandled mod src entry input)
-    (transfer : ScalarWitnessTransfer artifact src) :
+      TypedScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   obtain ⟨h, _, hImps, _⟩ := hosted_of_checked_binary artifact accepted
   exact zeroPosRead_meetsContract hSub artifact h accepted empty kind privateImports admissible
     agrees regExtern covered hOps hTyBASize hTyUtf8 hTyLen
     (fun n ext k => ordinaryExternalImport_of_source hImps (hOrd n ext k))
-    handled transfer
+    handled
 
 /-- **7A. All 6 `Nat`/`Int` decision primitives with cached constants — general
 multi-limb canonical form (`binary_natDecision_meetsContract`):**
@@ -459,18 +444,11 @@ theorem binary_natDecision_meetsContract
     (typed : NatDecisionDeclarations mod)
     (ops : WordRuntimeImports artifact.artifact.source)
     (canon : CanonicalArgsAt mod (ClosureTables.ofModule artifact.artifact.source)
-      (linkedReportFinish artifact.artifact.linked))
-    (frame : ∀ {prims : Primitives} {other : Spec.ExternalOracle .bits32},
-      Hosts mod prims (binaryHostRel artifact.artifact) other (scalarExternalTarget mod) →
-      ∀ (q : Spec.Request .bits32) (hp : Spec.Heap .bits32) (w : Nat)
-        (b : UInt8) (k' : Spec.Heap .bits32),
-        IsNatDecisionDecl q.name →
-        other q hp w = .ok (.scalar (.uint8 b)) k' w none →
-        hp.size ≤ k'.size ∧ ∀ i, i < hp.size → k'[i]? = hp[i]?) :
+      (linkedReportFinish artifact.artifact.linked)) :
     MeetsContract binaryModel artifact scalarPrimitives.meaning (scalarExternalTarget mod) := by
   obtain ⟨h, _, _, hTables⟩ := hosted_of_checked_binary artifact accepted
   exact binaryMeetsContract_natDecision_canonical artifact h accepted privateImports typed ops
-    (hTables.symm ▸ canon) frame
+    (hTables.symm ▸ canon)
 
 /-- **7B. All 6 `Nat`/`Int` decision primitives with cached constants — immediate
 operands (`binary_natDecision_immediate_meetsContract`):**

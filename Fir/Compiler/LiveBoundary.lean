@@ -192,7 +192,7 @@ theorem meets_contract_iff
         (RelatedStart H) (SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry)
         (T.Behaves tgt) ∧
       NoExhaustionWithinHeadroom art legal (RelatedStart H)
-        (T.FitsHeadroom art.artifact tgt m entry) (T.Behaves tgt) ∧
+        (T.FitsHeadroom art.artifact src tgt m entry) (T.Behaves tgt) ∧
       ValidCutIsReal art cut legal (RelatedStart H) (T.Behaves tgt) := by
   subst same
   exact Iff.rfl

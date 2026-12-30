@@ -244,7 +244,7 @@ theorem internal_headroom
     let art := artifact.artifact
     NoExhaustionWithinHeadroom artifact
       (LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches)
-      (RelatedStart (binaryHeapRel art)) (binaryModel.FitsHeadroom art tgt mod entry)
+      (RelatedStart (binaryHeapRel art)) (binaryModel.FitsHeadroom art src tgt mod entry)
       (binaryModel.Behaves tgt) := by
   intro art input initial _ start _ tr w ev behavior
   obtain ⟨_, am, state, _⟩ := start

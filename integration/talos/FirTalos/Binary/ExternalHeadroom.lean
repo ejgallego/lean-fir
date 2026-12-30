@@ -247,12 +247,6 @@ theorem external_headroom {Ext : Name → Prop}
     (∀ input, legal artifact.abi input → ∀ n tr world why,
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
         (Spec.start mod entry input.args input.rt) n ≠ .inl (.definedFail tr world why)) →
-    (∀ input init, legal artifact.abi input → starts input init →
-      (∃ base : Nat, base + floorBytes < wordModulus ∧
-        init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-      ∀ prims other, Hosts mod prims (binaryHostRel art) other tgt →
-      Frugal mod (binaryHostRel art) other tgt →
-      SmallRun mod other entry input → SmallRun mod src entry input) →
     (h.artifact.symbolic = art.source →
       Renaming.Tables art.source (prepare art.source) (Fir.Wasm.Emit.BinaryNames.reference art.source) →
       ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
@@ -260,8 +254,8 @@ theorem external_headroom {Ext : Name → Prop}
       legal artifact.abi input → starts input init →
       PinnedRoomOperations art h.artifact code ρ rows hosts tgt init) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
-      (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) := by
-  intro art legal starts noFail transfer ops input init valid start room tr w ev behavior
+      (binaryModel.FitsHeadroom art src tgt mod entry) (binaryModel.Behaves tgt) := by
+  intro art legal starts noFail ops input init valid start room tr w ev behavior
   obtain ⟨out, run, matchOut⟩ := behavior
   cases out <;> cases matchOut
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
@@ -283,8 +277,7 @@ theorem external_headroom {Ext : Name → Prop}
     intro c trap i s t fixed step
     exact growingAt_of_importedCallsGrowAt
       (importedCallsGrowAt_of_resolved_externalImports adapted resolvedN importsN grows) fixed step
-  obtain ⟨bound, prims, oracle, host, cost, small⟩ := room
-  have smallSrc := transfer input init valid start bound prims oracle host cost small
+  obtain ⟨bound, small⟩ := room
   have operations := ops same tables hosts resolved rows decoded d input init valid start
   obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted
   have requested := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
@@ -299,7 +292,7 @@ theorem external_headroom {Ext : Name → Prop}
     args.1.trans ((binary_entry_arity compiled link artifact.exported valid).trans params.symm)
   have body := entry_bounded_with_externals (init := initial) (tgt := tgt) h accepted link.empty
     found kind isCode repr valid (by rw [binarySlots_empty empty]; simp) startH resolved row count
-    bound admissible oracleRel frugal smallSrc (noFail input valid) route
+    bound admissible oracleRel frugal small (noFail input valid) route
   have realRow := offset.symm ▸ row
   have growth : GrowingAt h.artifact.adapted.wasmModule hosts.env (hostedServices.externals tgt) :=
     growingAt_of_importedCallsGrowAt (importedCallsGrowAt_of_resolved_externalImports

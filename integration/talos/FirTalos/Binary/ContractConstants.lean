@@ -185,7 +185,7 @@ theorem runtime_headroom_constants
       legal artifact.abi input → starts input init →
       RoomOperationsWarmAt R art h.artifact code ρ rows hosts init) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
-      (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) := by
+      (binaryModel.FitsHeadroom art src tgt mod entry) (binaryModel.Behaves tgt) := by
   intro art legal starts ops input init valid start room tr w ev behavior
   obtain ⟨out, run, matchOut⟩ := behavior
   cases out <;> cases matchOut
@@ -207,9 +207,9 @@ theorem runtime_headroom_constants
   have validH := parts.legal accepted valid startH
   have count : init.args.size = f.numParams :=
     args.1.trans ((binary_instance_arity compiled parts.link artifact.exported valid).trans params.symm)
-  obtain ⟨bound, _, oracle, host, _, small⟩ := room
+  obtain ⟨bound, small⟩ := room
   have body := entry_bounded_runtime (init := initial) (tgt := tgt) h accepted request validH startH
-    resolved row count bound host.admissible small parts.runtime
+    resolved row count bound small parts.runtime
   have ready := instance_start_clear h accepted validH startH (hostedServices.externals tgt)
   have realRow := offset.symm ▸ row
   have outer := hostedCall_bounded (hosted := h.artifact) resolved localFn realRow count

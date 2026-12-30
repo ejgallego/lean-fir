@@ -90,7 +90,7 @@ def Boundary (m : Spec.Module) (input : SourceInput) (left : Nat) : Prop :=
       init.state.mem.heapCursor = wordModulus - left ∧ init.state.mem.memory.size = wordModulus ∧
       Hosts m scalarPrimitives (binaryHostRel art.artifact) scalarPrimitives.meaning (leafHostIn m scalarTable) ∧
       Frugal m (binaryHostRel art.artifact) scalarPrimitives.meaning (leafHostIn m scalarTable) ∧
-      binaryHeadroom art.artifact (leafHostIn m scalarTable) m `zero input init
+      binaryHeadroom scalarPrimitives.meaning m `zero input init
 
 private theorem boundary {m input left}
     (ops : NatHost.PrivateNat m) (legal : Legal m input) (small : SmallRun m scalarPrimitives.meaning `zero input)
@@ -103,8 +103,7 @@ private theorem boundary {m input left}
   have hosts := NatHost.hosts_in (art := art.artifact) ops
   have frugal := NatHost.frugal_in (art := art.artifact) m
   exact ⟨init, related, cursor, size, hosts, frugal,
-    ⟨wordModulus - floorBytes - 8, by decide, by rw [cursor]; exact budget⟩,
-    scalarPrimitives, scalarPrimitives.meaning, hosts, frugal, small⟩
+    ⟨wordModulus - floorBytes - 8, by decide, by rw [cursor]; exact budget⟩, small⟩
 
 theorem pow_boundary : Boundary pow powStart 64 :=
   boundary (ops Nat.pow false rfl) pow_legal pow_small.1 (by decide) (by decide) (by rw [pow_charge]; decide)
@@ -134,7 +133,7 @@ theorem mod_wide_no_workspace {entries}
       init.state.mem.heapCursor = wordModulus - 8 ∧
       ¬ init.state.mem.AddressSpaceBudget (payloadBytes (.natural (2^64 + 1))) ∧
       Hosts mod scalarPrimitives (binaryHostRel art.artifact) scalarPrimitives.meaning (leafHostIn mod scalarTable) ∧
-      binaryHeadroom art.artifact (leafHostIn mod scalarTable) mod `zero modWide init := by
+      binaryHeadroom scalarPrimitives.meaning mod `zero modWide init := by
   obtain ⟨init, related, cursor, _, hosts, _, cert⟩ := mod_wide_boundary art accepted room
   refine ⟨init, related, cursor, ?_, hosts, cert⟩
   intro budget

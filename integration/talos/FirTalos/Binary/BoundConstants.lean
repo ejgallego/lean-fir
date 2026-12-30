@@ -637,7 +637,6 @@ theorem entry_bounded_runtime {postFn : Wasm.Function}
     (arity : init.args.size = postFn.numParams)
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
-    (admissible : Spec.ExternalOracle.Admissible mod src)
     (small : SmallRun mod src entry input)
     (runtime : RuntimeOnly art.artifact.symbolic) :
     ∀ i, Bounded (GenericTargetMachine.atTime
@@ -645,6 +644,7 @@ theorem entry_bounded_runtime {postFn : Wasm.Function}
         art.artifact.adapted.wasmModule hosts.env)
       (entryFrame (initializeInstance art.artifact init (hostedServices.externals tgt)) postFn init) i) := by
   have decls := runtime.internal art
+  obtain ⟨src, admissible, small⟩ := decls.admissible_smallRun small
   refine entry_bounded_all (init := init) (tgt := tgt) art accepted request legal start
     resolved row arity bound admissible
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)

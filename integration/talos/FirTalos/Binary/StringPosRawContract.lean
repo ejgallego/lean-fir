@@ -5160,8 +5160,7 @@ theorem binaryMeetsContract_stringPosRawRead
         (scalarExternalTarget mod)))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      ScalarHandled mod src entry input)
-    (transfer : ScalarWitnessTransfer artifact src) :
+      ScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   let tables := ClosureTables.ofModule h.artifact.symbolic
   let tgt := canonicalNatLiveTarget mod tables (scalarExternalTarget mod)
@@ -5249,8 +5248,7 @@ theorem binaryMeetsContract_stringPosRawRead
       intro c trap i s t fixed step
       exact growingAt_of_importedCallsGrowAt
         (importedCallsGrowAt_of_resolved_externalImports adapted resolvedN importsN hCursor) fixed step
-    obtain ⟨bound, prims, oracle, host, cost, small⟩ := room
-    have smallSrc := transfer input init valid start bound prims oracle host cost small
+    obtain ⟨bound, small⟩ := room
     have operations := (external.operations compiled' imports runtime same tables' resolved d init).2
     obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted
     have requested := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
@@ -5265,7 +5263,7 @@ theorem binaryMeetsContract_stringPosRawRead
       args.1.trans ((binary_entry_arity compiled' link' artifact.exported valid).trans params.symm)
     have body := entry_bounded_with_externals (init := initial) (tgt := tgt) h accepted link'.empty
       found kind isCode repr valid (by change entry ∉ binarySlots artifact.artifact; rw [binarySlots_empty empty]; simp)
-      startH resolved row count bound admissible hOracleRel hFrugal smallSrc (hNoFail input valid) route
+      startH resolved row count bound admissible hOracleRel hFrugal small (hNoFail input valid) route
     have realRow := offset.symm ▸ row
     have growth : GrowingAt h.artifact.adapted.wasmModule hosts.env (hostedServices.externals tgt) :=
       growingAt_of_importedCallsGrowAt (importedCallsGrowAt_of_resolved_externalImports
@@ -5301,15 +5299,14 @@ theorem binaryMeetsContract_stringPosRawRead_of_binary
           (scalarExternalTarget mod)))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      ScalarHandled mod src entry input)
-    (transfer : ScalarWitnessTransfer artifact src) :
+      ScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   obtain ⟨h⟩ := HostedValidate.artifacts_of_checked_binary compiled
     (accepted_start accepted).1 entry (Binary.CompiledAbi.requested_of_resolved bytes artifact.exported)
   exact binaryMeetsContract_stringPosRawRead artifact h accepted empty kind privateImports
-    admissible agrees covered (canonNat h) imports fresh (placed h) handled transfer
+    admissible agrees covered (canonNat h) imports fresh (placed h) handled
 
 end EndToEndContract
 

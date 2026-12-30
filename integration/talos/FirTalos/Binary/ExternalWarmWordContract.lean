@@ -27,7 +27,7 @@ open FirTalos.Binary.HelperStays Headroom
 open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 
 /-- Factor the simulation through a hosted oracle that respects related
-requests. The headroom transfer still uses the public scalar oracle. -/
+requests. -/
 theorem binaryMeetsContract_constants_words_via
     {F : Name → Fir.Wasm.Function → Prop}
     {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
@@ -80,9 +80,6 @@ theorem binaryMeetsContract_constants_words_via
     external_headroom_constants (scalarExternalTarget mod) artifact h accepted request parts keys admissible
       related (keepsCost (privateScalarLeaf_frugal privateImports agrees))
       (keepsGrowth (hostedScalar_cursorGrow (mod := mod) nonallocating)) layout linked ?_
-      (fun input init legal start bound prims other hosts cost =>
-        typed.transfer (artifact := artifact) accepted privateImports admissible agrees
-          input init legal start bound prims other hosts cost)
       (fun _ resolved _ _ dec _ init _ _ => (operations dec resolved init _).2),
     binaryModel_validCutIsReal artifact src (scalarExternalTarget mod)⟩
   · intro input _ u run

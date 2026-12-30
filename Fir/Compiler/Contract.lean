@@ -597,9 +597,10 @@ structure TargetModel (backend : TargetBackend .bits32) where
   Runs : TargetOracle → backend.Artifact → backend.Export → TargetInit → RawTargetBehavior → Prop
   ValidCut : TargetOracle → backend.Artifact → backend.Export → TargetInit →
     Array Observed → Nat → ExhaustionWitness → Prop
-  /-- Sees the host, whose exhaustion also ends a run, and the artifact, whose tables decide which
-  hosts are related. -/
-  FitsHeadroom : backend.Artifact → TargetOracle → Spec.Module → Name → SourceInput → TargetInit → Prop
+  /-- Sees both hosts of the contract. The source host decides which runs are small, so evidence about another
+  source host does not count. The exhaustion of the target host also ends a run. The tables of the artifact decide
+  which hosts are related. -/
+  FitsHeadroom : backend.Artifact → Spec.ExternalOracle .bits32 → TargetOracle → Spec.Module → Name → SourceInput → TargetInit → Prop
   /-- Function imports that the artifact expects from its host. -/
   imports : backend.Artifact → List Name
   /-- Constants with a cache slot in the artifact. -/
@@ -632,7 +633,7 @@ structure TargetModel (backend : TargetBackend .bits32) where
   roomy : ∀ {m : Spec.Module} {entries entry} (art : CompiledArtifact backend m.program entries entry)
     {prims src tgt input}, Hosts m prims (HostRel art.artifact) src tgt → Frugal m (HostRel art.artifact) src tgt →
     LegalInput m entry (slots art.artifact) src (HeapRel art.artifact) AbiMatches art.abi input → SmallRun m src entry input →
-    ∃ init, RelatedStart (HeapRel art.artifact) art input init ∧ FitsHeadroom art.artifact tgt m entry input init
+    ∃ init, RelatedStart (HeapRel art.artifact) art input init ∧ FitsHeadroom art.artifact src tgt m entry input init
 
 namespace TargetModel
 variable {backend : TargetBackend .bits32}
@@ -660,7 +661,7 @@ def MeetsContract {m : Spec.Module} {entries : Array Name} {entry : Name} (T : T
   let cut := T.ValidCut tgt art.artifact art.exportSymbol
   ArtifactRefines art Eq (ResultRel m src (T.HeapRel art.artifact)) cut legal (RelatedStart (T.HeapRel art.artifact))
     (SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry) (T.Behaves tgt) ∧
-  NoExhaustionWithinHeadroom art legal (RelatedStart (T.HeapRel art.artifact)) (T.FitsHeadroom art.artifact tgt m entry) (T.Behaves tgt) ∧
+  NoExhaustionWithinHeadroom art legal (RelatedStart (T.HeapRel art.artifact)) (T.FitsHeadroom art.artifact src tgt m entry) (T.Behaves tgt) ∧
   ValidCutIsReal art cut legal (RelatedStart (T.HeapRel art.artifact)) (T.Behaves tgt)
 
 /-- The domain: the programs that the wide ownership check certifies, also those that create and apply closures.
@@ -990,7 +991,7 @@ theorem Correct.compose {T : TargetModel backend} {prims : Primitives} (fir : Co
     {Fits : L.Input → TargetInit → Prop}
     (hFits : ∀ input mid init, Legal art.abi input →
       LegalInput m entry (T.slots art.artifact) src (T.HeapRel art.artifact) T.AbiMatches art.abi mid → Related input mid →
-      RelatedStart (T.HeapRel art.artifact) art mid init → Fits input init → T.FitsHeadroom art.artifact tgt m entry mid init) :
+      RelatedStart (T.HeapRel art.artifact) art mid init → Fits input init → T.FitsHeadroom art.artifact src tgt m entry mid init) :
     let start := RelatedStartComp
       (fun abi mid => LegalInput m entry (T.slots art.artifact) src (T.HeapRel art.artifact) T.AbiMatches abi mid) Related (RelatedStart (T.HeapRel art.artifact))
     let cut := T.ValidCut tgt art.artifact art.exportSymbol

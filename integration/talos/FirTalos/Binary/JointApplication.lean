@@ -370,14 +370,12 @@ theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
     exact application_binaryRuns compiled d parts.link artifact.exported layout linked parts.same parts.bare
       parts.constants state.heap resolved (strictIn_tighter _) guarded args (operations resolved d init)
       (fun row => idleRun_of_start every h parts.imports checked guarded row _) run safe noFail exec
-  · rintro input init legal start ⟨base, prims', source, laws, frugal, small⟩ trace world why
-    have noFail := jointNoFailure E artifact accepted priv covers legal start base laws frugal small
-    have related := laws.related
-    unfold binaryHostRel at related frugal
-    rw [← parts.tables] at related frugal
+  · rintro input init legal start ⟨base, small⟩ trace world why
+    have noFail := jointNoFailure E artifact accepted priv admissible agrees covers legal start base small
+    obtain ⟨laws, frugal⟩ := E.served.certificate (tables := tables) E.quiet covers prog admissible agrees
     refine start_excludes_of_bounded (calls := fitGuard mod) (host mod) artifact h accepted request parts
       (supported_of_covers (covers := fun m n => E.covers m (.declaration n)) compiled accepted covers)
-      laws.admissible (typedTarget_related related) (typedTarget_frugal frugal)
+      admissible (typedTarget_related laws.related) (typedTarget_frugal frugal)
       (externals_cursorGrow (Ext := fun n => E.covers mod (.declaration n)) (tgt := tgt)
         fun ok => E.served.cursorGrow covers prog ok) legal start base small noFail ?_
     intro _ rows decoded blocks f out guarded d start _ _ ready localFn row realRow args bound run

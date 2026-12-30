@@ -101,8 +101,7 @@ set_option maxHeartbeats 1200000 in
 /-- All three binary contract clauses for regular and ground entries,
 including exports with no result lanes.
 The placement can mix core operations and the selected family of private
-scalar helpers. Successful handling is needed only for dispatched calls.
-The budget has a separate oracle, accounted for by `ScalarWitnessTransfer`. -/
+scalar helpers. Successful handling is needed only for dispatched calls. -/
 theorem binaryMeetsContract_regular_or_ground_of_transfer
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -121,8 +120,7 @@ theorem binaryMeetsContract_regular_or_ground_of_transfer
     (placed : MixedPlacement Ext entries artifact.artifact h.artifact (scalarExternalTarget mod))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      ScalarHandled mod src entry input)
-    (transfer : ScalarWitnessTransfer artifact src) :
+      ScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   have calls : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
@@ -149,7 +147,7 @@ theorem binaryMeetsContract_regular_or_ground_of_transfer
     external_headroom artifact h accepted empty (supportedKeys imports) admissible
       (privateScalarLeaf_oracleRel privateImports noLeaf agrees)
       (privateScalarLeaf_frugal privateImports agrees)
-      (hostedScalar_cursorGrow (mod := mod) nonallocating) layout kind ?_ ?_ ?_,
+      (hostedScalar_cursorGrow (mod := mod) nonallocating) layout kind ?_ ?_,
     binaryModel_validCutIsReal artifact src (scalarExternalTarget mod)⟩
   · intro same tables hosts resolved rows decoded d input init _ _
     exact (external.operations compiled imports runtime same tables resolved d init).1
@@ -159,12 +157,10 @@ theorem binaryMeetsContract_regular_or_ground_of_transfer
   · intro input legal
     exact ClosedSource.noDefinedFailAtTime (accepted_start accepted).2 legal.trace privateImports
       (calls input legal)
-  · exact transfer
   · intro same tables hosts resolved rows decoded d input init _ _
     exact (external.operations compiled imports runtime same tables resolved d init).2
 
-/-- Equal replies on reachable private requests suffice for clients that
-already establish exact agreement between the two oracles. -/
+/-- The same theorem under its older name. -/
 theorem binaryMeetsContract_regular_or_ground_with_externals
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -183,14 +179,10 @@ theorem binaryMeetsContract_regular_or_ground_with_externals
     (placed : MixedPlacement Ext entries artifact.artifact h.artifact (scalarExternalTarget mod))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      ScalarHandled mod src entry input)
-    (agreement : ScalarWitnessAgreement artifact src) :
+      ScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
-  apply binaryMeetsContract_regular_or_ground_of_transfer artifact h accepted empty kind
+  exact binaryMeetsContract_regular_or_ground_of_transfer artifact h accepted empty kind
     privateImports admissible agrees covered nonallocating imports noPanic fresh placed handled
-  intro input init legal start budget prims other hosts frugal small
-  exact Binary.ExternalOracleTransfer.smallRun_of_reachableDispatchedReplies privateImports
-    (agreement input init legal start budget prims other hosts frugal small) small
 
 /-- Preserve the regular-entry interface for callers with that metadata. -/
 theorem binaryMeetsContract_regular_with_externals
@@ -211,10 +203,9 @@ theorem binaryMeetsContract_regular_with_externals
     (placed : MixedPlacement Ext entries artifact.artifact h.artifact (scalarExternalTarget mod))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      ScalarHandled mod src entry input)
-    (agreement : ScalarWitnessAgreement artifact src) :
+      ScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) :=
   binaryMeetsContract_regular_or_ground_with_externals artifact h accepted empty (.inl regular)
-    privateImports admissible agrees covered nonallocating imports noPanic fresh placed handled agreement
+    privateImports admissible agrees covered nonallocating imports noPanic fresh placed handled
 
 end FirTalos.Linking

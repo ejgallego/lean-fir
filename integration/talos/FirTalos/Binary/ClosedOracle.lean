@@ -86,11 +86,35 @@ private theorem legal (decls : InternalDecls m) {entry slots H} {Abi : Type}
   ⟨ok.abi, ok.trace, ok.args, ok.owned,
    (caches_eq (dst := dst) decls ▸ ok.caches), ok.entrySlot, ok.representable⟩
 
-/-- The oracles can disagree arbitrarily, including on ill-formed requests. -/
-theorem contract_eq (decls : InternalDecls m) {backend : TargetBackend .bits32}
+/-- No declaration is external, so there is no request to a host. -/
+theorem no_request (decls : InternalDecls m) (req : Spec.Request .bits32) : ¬ req.wellFormed m := by
+  rintro ⟨_, decl, found, extern, _⟩
+  exact decls _ decl found _ extern
+
+theorem smallRun (decls : InternalDecls m) {entry input} (small : SmallRun m src entry input) :
+    SmallRun m dst entry input := by
+  unfold SmallRun at small ⊢
+  rwa [atTime_eq (src := src) (dst := dst) decls] at small
+
+/-- The host that refuses everything is admissible. -/
+private theorem refuses : Spec.ExternalOracle.Admissible m (fun _ _ _ => .refuse "" : Spec.ExternalOracle .bits32) := by
+  constructor
+  · intro _ _ _ _ _ _ _ _ _ _ eq; cases eq
+  · intro _ _ _ _ _ _ _ _; rfl
+
+/-- A small run never asks its host, so it is also one for an admissible host. -/
+theorem admissible_smallRun (decls : InternalDecls m) {entry input} (small : SmallRun m src entry input) :
+    ∃ dst, Spec.ExternalOracle.Admissible m dst ∧ SmallRun m dst entry input :=
+  ⟨_, refuses, decls.smallRun small⟩
+
+/-- The oracles can disagree arbitrarily, including on ill-formed requests. The certificate of enough memory sees the
+source oracle, so it has to carry over. -/
+theorem contract_of (decls : InternalDecls m) {backend : TargetBackend .bits32}
     {entries : Array Name} {entry : Name} (T : TargetModel backend)
-    (art : CompiledArtifact backend m.program entries entry) (tgt : TargetOracle) :
-    MeetsContract T art src tgt = MeetsContract T art dst tgt := by
+    (art : CompiledArtifact backend m.program entries entry) (tgt : TargetOracle)
+    (fits : ∀ input init, T.FitsHeadroom art.artifact src tgt m entry input init →
+      T.FitsHeadroom art.artifact dst tgt m entry input init)
+    (done : MeetsContract T art dst tgt) : MeetsContract T art src tgt := by
   have valid :
       LegalInput m entry (T.slots art.artifact) src (T.HeapRel art.artifact) T.AbiMatches =
       LegalInput m entry (T.slots art.artifact) dst (T.HeapRel art.artifact) T.AbiMatches := by
@@ -99,21 +123,24 @@ theorem contract_eq (decls : InternalDecls m) {backend : TargetBackend .bits32}
   have rel : ResultRel m src (T.HeapRel art.artifact) = ResultRel m dst (T.HeapRel art.artifact) := by
     funext t s
     simp only [ResultRel, caches_eq (src := src) (dst := dst) decls]
-  simp only [MeetsContract, valid, rel, source_eq (src := src) (dst := dst) decls]
+  obtain ⟨refines, room, cut⟩ := done
+  unfold MeetsContract
+  simp only [valid, rel, source_eq (src := src) (dst := dst) decls]
+  exact ⟨refines, fun input init legal start enough => room input init legal start (fits input init enough), cut⟩
 
 /-- Use the compiler proof at one admissible oracle, then return to the
 caller's oracle for every legal input, result, and headroom judgment. -/
-theorem arbitrary_oracle (decls : InternalDecls m) {backend : TargetBackend .bits32}
-    {entries : Array Name} {entry : Name} {T : TargetModel backend}
-    {art : CompiledArtifact backend m.program entries entry} {tgt : TargetOracle}
-    (proof : ∀ oracle, Spec.ExternalOracle.Admissible m oracle → MeetsContract T art oracle tgt) :
-    MeetsContract T art src tgt := by
-  let deny : Spec.ExternalOracle .bits32 := fun _ _ _ => .refuse ""
-  rw [contract_eq (dst := deny) decls T art tgt]
-  apply proof
-  constructor
-  · intro _ _ _ _ _ _ _ _ _ _ eq; cases eq
-  · intro _ _ _ _ _ _ _ _; rfl
+theorem arbitrary_oracle (decls : InternalDecls m) {reuse : FirTalos.Concrete.Hosting} {services : HostServices}
+    {entries : Array Name} {entry : Name}
+    {art : CompiledArtifact FirTalos.hostedBackend m.program entries entry} {tgt : TargetOracle}
+    (proof : ∀ oracle, Spec.ExternalOracle.Admissible m oracle →
+      MeetsContract (hostedModelIn reuse services) art oracle tgt) :
+    MeetsContract (hostedModelIn reuse services) art src tgt := by
+  refine decls.contract_of _ art tgt ?_ (proof _ refuses)
+  rintro input init ⟨within, prims, _, _, small⟩
+  exact ⟨within, prims, ⟨refuses, fun req _ _ wf => (decls.no_request req wf).elim,
+    fun req _ _ _ _ _ wf => (decls.no_request req wf).elim⟩,
+    fun req _ _ _ _ _ wf => (decls.no_request req wf).elim, decls.smallRun small⟩
 
 end InternalDecls
 
@@ -132,11 +159,6 @@ theorem RuntimeOnly.internal {mod : Spec.Module} {entries : Array Name} {entry :
   obtain ⟨_, rt⟩ := runtime i (Array.mem_of_getElem? at_)
   rw [key] at rt
   cases rt
-
-theorem InternalDecls.no_request {mod : Spec.Module} (decls : InternalDecls mod)
-    (req : Spec.Request .bits32) : ¬ req.wellFormed mod := by
-  rintro ⟨_, decl, found, extern, _⟩
-  exact decls _ decl found _ extern
 
 /-- The regular hosted input to both binary proofs. The module itself
 ensures there are neither host requests nor source caches to account for

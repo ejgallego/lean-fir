@@ -14,7 +14,7 @@ nullary `.closedLazy` export, using the actual `FitsHeadroom` (`chargedBudgetIn 
 
 1. `protocol_cold_fits`: unpacks `FitsHeadroom` (`WithinCharge`, `Hosts`, `Frugal`,
    `SmallRun`), constructs the routed pre-tail `SimStateRel` with `GeneralFrameV2.cacheTop`
-   and `budgetGuard := True` on the frugal oracle `source` (using `compiledCacheStart`
+   and `budgetGuard := True` on the source oracle `src` (using `compiledCacheStart`
    for the oracle-independent `InstanceImage`), builds the complete `OpenStepObligations`
    via `routed_openStepObligations` with `frugalOfGuard := fun _ => hFrugalN`, and applies
    `general_noExhaustion` to exclude `.exhausted tr w ev` on `ProtocolBehaves`.
@@ -80,7 +80,7 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
       LegalInput mod entry ((hostedModelIn reuse hostedServices).slots art.artifact) src
         ((hostedModelIn reuse hostedServices).HeapRel art.artifact) HostedAbiMatches art.abi input →
       RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init →
-      (hostedModelIn reuse hostedServices).FitsHeadroom art.artifact tgt mod entry input init →
+      (hostedModelIn reuse hostedServices).FitsHeadroom art.artifact src tgt mod entry input init →
       input.rt.globals.lookup entry = none →
       ProtocolColdMissReached reuse mod entries entry decl body evalTy art m pre
         hostedServices frugalOracle tgt input init am0 →
@@ -88,7 +88,7 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
         (.exhausted tr w ev) := by
   intro m pre input init am0 frugalOracle lowered valid layout legal start fits hMiss reached
     tr w ev beh
-  obtain ⟨hWithin, prims, source, hHosts, hFrugal, hSmall⟩ := fits
+  obtain ⟨hWithin, _, hHosts, hFrugal, hSmall⟩ := fits
   obtain ⟨n, r, reord⟩ := reordered_of_compile_eq art lowered
   obtain ⟨mid, hAdapt⟩ := hAdaptN m n lowered reord.routed
   let artN : HostedArtifact := ⟨n, mid, hAdapt⟩
@@ -112,12 +112,12 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
   have hImageN' : InstanceImage artN init start.2.choose input.rt.globals
       (initializeInstance artN init (hostedServices.externals tgt)) :=
     routed_artN_instanceImage art reord layout hAdapt hImageArt'
-  have hRelHostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) source tgt := by
+  have hRelHostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
     simpa [hTablesArt] using hHosts.related
-  have hFrugalN : Frugal mod (MemRel reuse (ClosureTables.ofModule n)) source tgt := by
+  have hFrugalN : Frugal mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
     simpa [hTablesArt] using hFrugal
   let st0 := entry_simStateRel_of_closedLazy_miss (reuse := reuse) (hosts := reached.hosts)
-    (services := hostedServices) (oracle := source) (tgt := tgt) (budgetGuard := True)
+    (services := hostedServices) (oracle := src) (tgt := tgt) (budgetGuard := True)
     accepted hHosts.admissible found nullary declTy lazy declCode hRoutedEntry hRoutedEval
     legal.trace legal.args legal.owned start.1 hRelN hRowsN.withSlotPolicy hImageN' hMiss
   let openObs := routed_openStepObligations (reuse := reuse) (budgetGuard := True)

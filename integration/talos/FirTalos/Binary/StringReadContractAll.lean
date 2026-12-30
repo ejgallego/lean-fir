@@ -570,8 +570,7 @@ theorem binaryMeetsContract_regular_or_ground_live_typed {Ext : Name → Prop}
       (canonicalLiveTarget mod (ClosureTables.ofModule h.artifact.symbolic) (scalarExternalTarget mod)))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      TypedScalarHandled mod src entry input)
-    (transfer : ScalarWitnessTransfer artifact src) :
+      TypedScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   let tgt := canonicalLiveTarget mod (ClosureTables.ofModule h.artifact.symbolic) (scalarExternalTarget mod)
   have calls : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
@@ -597,7 +596,7 @@ theorem binaryMeetsContract_regular_or_ground_live_typed {Ext : Name → Prop}
       (canonicalLive_oracleRel (typedNonLeaf_oracleRel privateImports covered typedNonLeaf agrees))
       (canonicalLive_frugal (privateScalarLeaf_frugal privateImports agrees))
       (canonicalLive_cursorGrow (typedNonLeaf_cursorGrow typedNonLeaf))
-      layout kind ?_ transfer ?_,
+      layout kind ?_ ?_,
     binaryModel_validCutIsReal artifact src (scalarExternalTarget mod)⟩
   · intro same tables hosts resolved rows decoded d input init _ _
     exact (external.operations compiled imports runtime same tables resolved d init).1
@@ -1744,8 +1743,7 @@ theorem zeroPosRead_meetsContract {Ext : Name → Prop}
     (hOrd : ∀ n, ExternalDecl mod n → ∀ k, OrdinaryExternalImport h.artifact k n)
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      TypedScalarHandled mod src entry input)
-    (transfer : ScalarWitnessTransfer artifact src) :
+      TypedScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled).1
@@ -1786,7 +1784,7 @@ theorem zeroPosRead_meetsContract {Ext : Name → Prop}
     hNonLeaf imports hNoPanic hFresh
     (zeroPosRead_mixedPlacement hSubDecl compiled hTyBASize hTyUtf8 hTyLen hOrd hAbsent
       (hNoChecked.cold compiled))
-    handled transfer
+    handled
 
 /-! ## Section 4: Closed compiled non-vacuity control (`program-instance`, `retain-control`) -/
 
@@ -2216,8 +2214,7 @@ private theorem stringEqMod_trace_from_decEq {rt : Spec.Runtime .bits32}
 
 /-- **Closed end-to-end `MeetsContract binaryModel` for the compiled `String.decEq` control**
 (`program-instance`, `retain-control`), consuming `zeroPosRead_meetsContract` directly with
-ZERO remaining `HelperFacts`, `Installs`, `MixedPlacement`, `Kept`, `ScalarHandled`, or
-`ScalarWitnessTransfer` hypotheses. -/
+ZERO remaining `HelperFacts`, `Installs`, `MixedPlacement`, `Kept` or `ScalarHandled` hypotheses. -/
 theorem stringEqControl_meetsContract
     (checked : stringEqChecks = true)
     (artifact : CompiledArtifact typedBinaryBackend stringEqMod.program #[`eqStr] `eqStr)
@@ -2239,7 +2236,7 @@ theorem stringEqControl_meetsContract
     (fun ⟨d, found, attr, ext⟩ => absurd (stringEqMod_extern_only found ext).1 (by decide))
     (fun ⟨d, found, attr, ext⟩ => absurd (stringEqMod_extern_only found ext).1 (by decide))
     (fun _ ⟨_, found, _, ext⟩ k => (stringEqMod_extern_only found ext).1 ▸ hOrdEq k)
-    ?_ ?_
+    ?_
   · -- TypedScalarHandled for stringEqMod
     intro input legal n st hAt f args hCall q hDisp hTyped
     obtain ⟨v0, v1, hArgs, hC0, hC1, hLiveOf⟩ := stringEqMod_legal_args legal
@@ -2370,104 +2367,5 @@ theorem stringEqControl_meetsContract
                   | succ k =>
                     have hStopped := atTime_stopped' h7 k
                     rw [show k + 1 + 1 + 1 + 1 + 1 + 1 + 1 = k + 7 by omega, hStopped] at hAt; cases hAt
-  · -- ScalarWitnessTransfer for stringEqMod (direct 7-step execution; heap is unchanged!)
-    intro input init legal _ _ prims other _ _ small
-    obtain ⟨v0, v1, hArgs, hC0, hC1, hLiveOf⟩ := stringEqMod_legal_args legal
-    obtain ⟨h0, h1, h2, h3⟩ := stringEqMod_atTime_three (src := scalarPrimitives.meaning) hArgs hC0 hC1
-    obtain ⟨_, _, _, h3Other⟩ := stringEqMod_atTime_three (src := other) hArgs hC0 hC1
-    let sc : Spec.Scope .bits32 :=
-      { env := [(⟨.num `x 1⟩, v1), (⟨.num `x 0⟩, v0)],
-        joins := [], result := some (.scalar .uint8) }
-    let q0 : Spec.Request .bits32 :=
-      ⟨``String.decEq, stringEqParams, .scalar .uint8, #[v0, v1], false, ⟨[]⟩, .owned⟩
-    have hTyped : q0.typed input.rt.heap = true := by
-      cases hT : q0.typed input.rt.heap with
-      | true => rfl
-      | false =>
-        exfalso
-        have hBad : Spec.atTime stringEqMod (Spec.stickyRcPolicy .bits32) other
-            (Spec.start stringEqMod `eqStr input.args input.rt) 4 = .inl (.goesWrong input.rt.trace) := by
-          rw [show (4 : Nat) = 3 + 1 from rfl, Spec.atTime, h3Other]
-          simp only [Spec.step, Spec.advance]
-          rw [stringEqMod_call_step hC0 hC1, Spec.external_untyped hT]
-          rfl
-        exact small.1 4 input.rt.trace hBad
-    have hAdm01 : Spec.ArgType.admits input.rt.heap v0 .string = true ∧
-        Spec.ArgType.admits input.rt.heap v1 .string = true := by
-      unfold Spec.Request.typed at hTyped
-      simp only [q0, Spec.argTypes, Spec.provedIndex, Bool.false_or, Bool.and_eq_true] at hTyped
-      have hAll := hTyped.1.2
-      change ([Spec.ArgType.string, .string].zip [v0, v1]).all
-        (fun (t, v) => t.admits input.rt.heap v) = true at hAll
-      simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hAll
-      exact ⟨hAll.1, hAll.2.1⟩
-    obtain ⟨l0, c0, s0, hV0, hCell0, hObj0⟩ := admits_string' hAdm01.1
-    obtain ⟨l1, c1, s1, hV1, hCell1, hObj1⟩ := admits_string' hAdm01.2
-    have hLive := hLiveOf l0 c0 s0 l1 c1 s1 hV0 hCell0 hObj0 hV1 hCell1 hObj1
-    obtain ⟨byte, rt', hHeapEq, ⟨ev, hTraceEq, hEvName, hEvRep⟩, hS4, hS5, hS6, res, hS7⟩ :=
-      stringEqMod_trace_from_decEq (sc := sc) rfl hC0 hC1 hLive hTyped
-    have h4 : Spec.atTime stringEqMod (Spec.stickyRcPolicy .bits32) scalarPrimitives.meaning
-        (Spec.start stringEqMod `eqStr input.args input.rt) 4 =
-        .inr ⟨.ret (.scalar (.uint8 byte)) .owned, [.bind sc ⟨`y⟩ (.scalar .uint8) (.return ⟨`y⟩)], rt'⟩ := by
-      rw [show (4 : Nat) = 3 + 1 from rfl, Spec.atTime, h3]; exact hS4
-    have h5 : Spec.atTime stringEqMod (Spec.stickyRcPolicy .bits32) scalarPrimitives.meaning
-        (Spec.start stringEqMod `eqStr input.args input.rt) 5 =
-        .inr ⟨.code { sc with env := (⟨`y⟩, .scalar (.uint8 byte)) :: sc.env } (.return ⟨`y⟩), [], rt'⟩ := by
-      rw [show (5 : Nat) = 4 + 1 from rfl, Spec.atTime, h4]; exact hS5
-    have h6 : Spec.atTime stringEqMod (Spec.stickyRcPolicy .bits32) scalarPrimitives.meaning
-        (Spec.start stringEqMod `eqStr input.args input.rt) 6 =
-        .inr ⟨.ret (.scalar (.uint8 byte)) .owned, [], rt'⟩ := by
-      rw [show (6 : Nat) = 5 + 1 from rfl, Spec.atTime, h5]; exact hS6
-    have h7 : Spec.atTime stringEqMod (Spec.stickyRcPolicy .bits32) scalarPrimitives.meaning
-        (Spec.start stringEqMod `eqStr input.args input.rt) 7 =
-        .inl (.terminates rt'.trace rt'.world res) := by
-      rw [show (7 : Nat) = 6 + 1 from rfl, Spec.atTime, h6]; exact hS7
-    have hTerm := atTime_stopped' h7
-    have hHeapLe : heapBytes input.rt.heap ≤ floorBytes :=
-      small.heap (n := 0) (s := Spec.start stringEqMod `eqStr input.args input.rt) rfl
-    have hTr0 : traceBytes input.rt.trace = 0 := by rw [legal.trace]; rfl
-    have hRep0 : reportBytes stringEqMod input.rt.trace = 0 := by rw [legal.trace]; rfl
-    have hTr1 : traceBytes rt'.trace = 0 := by
-      rw [hTraceEq, legal.trace]
-      change 0 + reservedBytes ev.name ev.args = 0
-      rw [hEvName]
-      simp [reservedBytes, slotBytes]
-    have hRep1 : reportBytes stringEqMod rt'.trace = 0 := by
-      rw [hTraceEq, legal.trace]
-      have hNotPub : Spec.isPublic stringEqMod ev = false := by
-        unfold Spec.isPublic
-        rw [hEvRep, hEvName, stringEqMod_find_decEq]
-        decide
-      simp [reportBytes, Spec.publicTrace, hNotPub]
-    refine ⟨?_, ?_⟩
-    · intro n tr hWrong
-      have hSplit : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 ∨ n = 4 ∨ n = 5 ∨ n = 6 ∨ n ≥ 7 := by omega
-      rcases hSplit with rfl | rfl | rfl | rfl | rfl | rfl | rfl | hGe
-      · rw [h0] at hWrong; cases hWrong
-      · rw [h1] at hWrong; cases hWrong
-      · rw [h2] at hWrong; cases hWrong
-      · rw [h3] at hWrong; cases hWrong
-      · rw [h4] at hWrong; cases hWrong
-      · rw [h5] at hWrong; cases hWrong
-      · rw [h6] at hWrong; cases hWrong
-      · rw [show n = (n - 7) + 7 by omega, hTerm (n - 7)] at hWrong; cases hWrong
-    · intro n s hReach
-      have hSplit : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 ∨ n = 4 ∨ n = 5 ∨ n = 6 ∨ n ≥ 7 := by omega
-      rcases hSplit with rfl | rfl | rfl | rfl | rfl | rfl | rfl | hGe
-      · rw [h0] at hReach; cases hReach
-        exact ⟨by simpa [hTr0] using hHeapLe, by simp [floorDepth], by rw [hRep0]; decide⟩
-      · rw [h1] at hReach; cases hReach
-        exact ⟨by simpa [hTr0] using hHeapLe, by simp [floorDepth], by rw [hRep0]; decide⟩
-      · rw [h2] at hReach; cases hReach
-        exact ⟨by simpa [hTr0] using hHeapLe, by simp [floorDepth], by rw [hRep0]; decide⟩
-      · rw [h3] at hReach; cases hReach
-        exact ⟨by simpa [hTr0] using hHeapLe, by simp [floorDepth], by rw [hRep0]; decide⟩
-      · rw [h4] at hReach; cases hReach
-        exact ⟨by simpa [hHeapEq, hTr1] using hHeapLe, by simp [floorDepth], by rw [hRep1]; decide⟩
-      · rw [h5] at hReach; cases hReach
-        exact ⟨by simpa [hHeapEq, hTr1] using hHeapLe, by simp [floorDepth], by rw [hRep1]; decide⟩
-      · rw [h6] at hReach; cases hReach
-        exact ⟨by simpa [hHeapEq, hTr1] using hHeapLe, by simp [floorDepth], by rw [hRep1]; decide⟩
-      · rw [show n = (n - 7) + 7 by omega, hTerm (n - 7)] at hReach; cases hReach
 
 end FirTalos.Binary.StringReadContractAll

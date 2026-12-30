@@ -204,22 +204,16 @@ theorem external_headroom_constants {Ext : Name → Prop} (publicTarget : Target
     (∀ input, legal artifact.abi input → ∀ n tr world why,
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
         (Spec.start mod entry input.args input.rt) n ≠ .inl (.definedFail tr world why)) →
-    (∀ input init, legal artifact.abi input → starts input init →
-      (∃ base : Nat, base + floorBytes < wordModulus ∧
-        init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-      ∀ prims other, Hosts mod prims (binaryHostRel art) other publicTarget →
-      Frugal mod (binaryHostRel art) other publicTarget →
-      SmallRun mod other entry input → SmallRun mod src entry input) →
     (∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
       ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
       legal artifact.abi input → starts input init →
       PinnedRoomOperationsWarmAt R art h.artifact code ρ rows hosts tgt init (binarySlots art)) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
-      (binaryModel.FitsHeadroom art publicTarget mod entry) (binaryModel.Behaves publicTarget) := by
-  intro art legal starts noFail transfer ops input init valid start room tr w ev behavior
-  obtain ⟨bound, prims, oracle, host, cost, small⟩ := room
+      (binaryModel.FitsHeadroom art src publicTarget mod entry) (binaryModel.Behaves publicTarget) := by
+  intro art legal starts noFail ops input init valid start room tr w ev behavior
+  obtain ⟨bound, small⟩ := room
   exact routed_start_excludes publicTarget artifact h accepted request parts imports admissible oracleRel frugal
-    grows layout linked valid start bound (transfer input init valid start bound prims oracle host cost small)
+    grows layout linked valid start bound small
     (noFail input valid) (fun hosts resolved rows decoded d => ops hosts resolved rows decoded d input init valid start)
     behavior
 

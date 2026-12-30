@@ -3085,21 +3085,7 @@ theorem binaryMeetsContract_regular_or_ground_fixedWidthNat
         (scalarExternalTarget mod)))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      ScalarHandled mod src entry input)
-    (transfer : ∀ input init,
-      LegalInput mod entry (binarySlots artifact.artifact) src
-        (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
-      RelatedStart (binaryHeapRel artifact.artifact) artifact input init →
-      (∃ base : Nat, base + floorBytes < wordModulus ∧
-        init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-      ∀ prims other,
-        Hosts mod prims (binaryHostRel artifact.artifact) other
-          (canonicalNatTarget mod (ClosureTables.ofModule h.artifact.symbolic)
-            (scalarExternalTarget mod)) →
-        Frugal mod (binaryHostRel artifact.artifact) other
-          (canonicalNatTarget mod (ClosureTables.ofModule h.artifact.symbolic)
-            (scalarExternalTarget mod)) →
-        SmallRun mod other entry input → SmallRun mod src entry input) :
+      ScalarHandled mod src entry input) :
     MeetsContract binaryModel artifact src
       (canonicalNatTarget mod (ClosureTables.ofModule h.artifact.symbolic)
         (scalarExternalTarget mod)) := by
@@ -3163,7 +3149,7 @@ theorem binaryMeetsContract_regular_or_ground_fixedWidthNat
     external_headroom (tgt := tgt) artifact h accepted empty supp admissible
       canonicalRel canonicalFrugal
       (canonicalNat_cursorGrow (hostedScalar_cursorGrow (mod := mod) nonallocating))
-      layout kind ?_ transfer ?_,
+      layout kind ?_ ?_,
     binaryModel_validCutIsReal artifact src tgt⟩
   · intro same tables hosts resolved rows decoded d input init _ _
     exact (external.operations compiled imports runtime same tables resolved d init).1

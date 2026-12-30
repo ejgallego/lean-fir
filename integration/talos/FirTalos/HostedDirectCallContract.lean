@@ -3552,7 +3552,7 @@ theorem DirectCallProgram.meetsContract
       exact ⟨.silentDiverges #[] src.rt.world, hSrcSilent,
         ⟨by simp [TraceRel], rfl⟩⟩
   · intro src dst legal start headroom tr w ev exhausted
-    obtain ⟨withinCharge, _, srcOracle, _, _, small⟩ := headroom
+    obtain ⟨withinCharge, _, _, _, small⟩ := headroom
     have safe := noLocalFault_of_checkOwnership strict legal.args legal.owned legal.trace admissible
     rcases DirectCallProgram.behavior fragment art accepted admissible found regular isCode repr
       kept resolved empty rfl services tgt legal safe start with
@@ -3560,7 +3560,7 @@ theorem DirectCallProgram.meetsContract
       ⟨_, noRoom, _, _⟩ |
       ⟨_, runs⟩
     · cases (runs _).mp exhausted
-    · exact noRoom withinCharge srcOracle small
+    · exact noRoom withinCharge oracle small
     · cases (runs _).mp exhausted
   · intro src dst legal start tr w ev cut
     exact hostedModel.cut_real cut

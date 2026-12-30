@@ -2,7 +2,7 @@ import FirTalos.Binary.JointClauses
 import FirTalos.Binary.HostedFailure
 
 /-!
-# The certificate of the joint contract excludes defined failures
+# A small run ends in no defined failure
 
 `jointNoFailure` proves `JointNoFailure`. By `failure_has_request` a defined failure needs a refusal or a
 panic of the host in a related state. The primitives of the table answer there (`Served.total`), and the
@@ -39,10 +39,10 @@ theorem Served.answers {covers : Spec.Module → Name → Prop} (served : Served
   rcases served.related prog covered wf typed live mem vals ok with ⟨_, out, _⟩ | ⟨_, _, _, out, _⟩ <;>
     rw [out] <;> exact ⟨nofun, nofun⟩
 
-/-- **The source run of a certificate ends in no defined failure.** -/
+/-- **A small source run ends in no defined failure.** -/
 theorem jointNoFailure (E : HelperEntry prims host) : JointNoFailure prims host E := by
-  intro mod entries entry src source prims' artifact accepted priv covers input init legal start base
-    hosts frugal small n trace world why failed
+  intro mod entries entry src artifact accepted priv admissible agrees covers input init legal start base
+    small n trace world why failed
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
@@ -76,11 +76,10 @@ theorem jointNoFailure (E : HelperEntry prims host) : JointNoFailure prims host 
       show h.artifact.symbolic.initializers = artifact.artifact.source.initializers from
         congrArg (·.initializers) data]
     exact declared
-  have rel := hosts.related
-  unfold binaryHostRel at rel frugal
-  rw [← tables] at rel frugal
+  obtain ⟨hosts, frugal⟩ := E.served.certificate (tables := ClosureTables.ofModule h.artifact.symbolic) E.quiet
+    covers ⟨accepted, priv⟩ admissible agrees
   obtain ⟨q, heap, s, am, args, w, wf, typed, live, mem, vals, answer⟩ :=
-    failure_has_request h accepted request validH startH base ⟨hosts.admissible, rel, fun _ => frugal⟩ small failed
+    failure_has_request h accepted request validH startH base ⟨admissible, hosts.related, fun _ => frugal⟩ small failed
   have quiet := E.served.answers covers ⟨accepted, priv⟩ w wf typed live mem vals
   rcases answer with ⟨r, _, bad⟩ | ⟨r, _, bad⟩
   · exact (quiet r).1 bad

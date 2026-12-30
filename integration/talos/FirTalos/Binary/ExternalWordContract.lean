@@ -101,6 +101,5 @@ theorem binaryMeetsContract_regular_or_ground_words
     nonallocating imports noPanic fresh
     (mixed_of_installs compiled facts (typed.absent compiled) unchanged steps)
     (fun input _ => typed.handled accepted src input)
-    (typed.transfer accepted privateImports admissible agrees)
 
 end FirTalos.Linking

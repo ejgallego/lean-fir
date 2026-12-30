@@ -3447,7 +3447,7 @@ theorem ResetReuseProgram.meetsContract
             exact ⟨hCut, .inr ⟨by simp, fun i hi => by simp at hi⟩⟩
   · -- `NoExhaustionWithinHeadroom`: holds unconditionally via static budget `b`!
     intro src dst legal start headroom tr w ev exhausted
-    obtain ⟨withinCharge, _, srcOracle, _, _, small⟩ := headroom
+    obtain ⟨withinCharge, _, _, _, small⟩ := headroom
     have hCur0 : dst.state.mem.heapCursor ≤ heapBase + floorBytes := by
       have hBytes0 : heapBytes src.rt.heap ≤ floorBytes := small.heap (n := 0) rfl
       unfold WithinCharge at withinCharge
@@ -3529,7 +3529,7 @@ theorem ResetReuseProgram.meetsContract_of_checkOwnership
       refine ⟨_, hSrc, validCut, ⟨by simp [publicObservedTrace, Spec.publicTrace],
         fun i hi => by simp at hi⟩, fun _ => rfl⟩
   · intro src dst legal start headroom tr w ev exhausted
-    obtain ⟨withinCharge, _, srcOracle, _, _, small⟩ := headroom
+    obtain ⟨withinCharge, _, _, _, small⟩ := headroom
     have safe := noLocalFault_of_checkOwnership strict legal.args legal.owned legal.trace admissible
     obtain ⟨d, hLook, hIns⟩ := legal.args.params
     rw [found] at hLook; cases hLook

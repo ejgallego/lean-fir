@@ -11,7 +11,7 @@ import FirTalos.HostedValidate.Artifact
 * `JointRefines`: the binary refines the source run.
 * `JointPlaced`: one run of the linker places every operation of a program that the table covers, for the run
   that observes and for the run within the headroom bound.
-* `JointNoFailure`: the source run of a certificate ends in no defined failure.
+* `JointNoFailure`: a small source run ends in no defined failure.
 
 `jointNoFailure` in `JointFailure` proves the third. `JointPlaced` covers closures too, but the derivations here
 are for programs without closures (`ClosureEntry.none`). There `jointRefines_of` in `JointRefinement` derives the
@@ -117,13 +117,14 @@ def JointRefines (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
       (RelatedStart (binaryHeapRel artifact.artifact))
       (SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry) (binaryModel.Behaves (host mod))
 
-/-- The second clause. `source` is the source host of the headroom certificate, and it has its own table of
-primitives. The host `src` of the contract occurs only in the legal input: nothing is asked of it. -/
+/-- The second clause: a small run of the source does not exhaust the binary. -/
 def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
-  ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src source : Spec.ExternalOracle .bits32}
-    {prims' : Primitives} (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
+  ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
     PrivatePrimitives mod →
+    Spec.ExternalOracle.Admissible mod src →
+    Interprets mod prims src →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
@@ -133,9 +134,7 @@ def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
     RelatedStart (binaryHeapRel artifact.artifact) artifact input init →
     (∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-    Hosts mod prims' (binaryHostRel artifact.artifact) source (host mod) →
-    Frugal mod (binaryHostRel artifact.artifact) source (host mod) →
-    SmallRun mod source entry input →
+    SmallRun mod src entry input →
     ∀ trace world why, ¬ binaryModel.Behaves (host mod) artifact.artifact artifact.exportSymbol init
       (.exhausted trace world why)
 
@@ -166,13 +165,15 @@ def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
         ∀ init, JointOperations K R art h.artifact c ρ rows hosts
           (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) init (binarySlots art) g cells
 
-/-- The source run of a certificate ends in no defined failure. `jointNoFailure` proves it: the primitives
-of the table answer (`Served.total`), and the laws of the host carry this over to `source`. -/
+/-- A small source run ends in no defined failure. `jointNoFailure` proves it: the primitives
+of the table answer (`Served.total`), and the laws of the host carry this over to `src`. -/
 def JointNoFailure (E : HelperEntry prims host) : Prop :=
-  ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src source : Spec.ExternalOracle .bits32}
-    {prims' : Primitives} (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
+  ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
     PrivatePrimitives mod →
+    Spec.ExternalOracle.Admissible mod src →
+    Interprets mod prims src →
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
     ∀ {input : SourceInput} {init : TargetInit},
     LegalInput mod entry (binarySlots artifact.artifact) src (binaryHeapRel artifact.artifact)
@@ -180,10 +181,8 @@ def JointNoFailure (E : HelperEntry prims host) : Prop :=
     RelatedStart (binaryHeapRel artifact.artifact) artifact input init →
     (∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-    Hosts mod prims' (binaryHostRel artifact.artifact) source (host mod) →
-    Frugal mod (binaryHostRel artifact.artifact) source (host mod) →
-    SmallRun mod source entry input →
-    ∀ n trace world why, Spec.atTime mod (Spec.stickyRcPolicy .bits32) source
+    SmallRun mod src entry input →
+    ∀ n trace world why, Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
       (Spec.start mod entry input.args input.rt) n ≠ .inl (.definedFail trace world why)
 
 /-! ## 3. The derivations -/
@@ -233,8 +232,8 @@ theorem JointPlaced.plain {E : HelperEntry prims host} {K : ClosureEntry host} (
 theorem jointHeadroom_of {E : HelperEntry prims host}
     (placed : JointPlaced prims host E (.none host)) (noFailure : JointNoFailure prims host E) :
     JointHeadroom prims host E (.none host) := by
-  intro mod entries entry src source prims' artifact accepted priv covers imports unchanged input init
-    legal start base hosts frugal small trace world why
+  intro mod entries entry src artifact accepted priv admissible agrees covers imports unchanged input init
+    legal start base small trace world why
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
@@ -242,13 +241,12 @@ theorem jointHeadroom_of {E : HelperEntry prims host}
   obtain ⟨R, c, ρ, d, parts, layout, linked, operations⟩ :=
     placed.plain artifact h accepted priv covers imports unchanged fun _ _ => id
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
-  have noFail := noFailure artifact accepted priv covers legal start base hosts frugal small
-  have related := hosts.related
-  unfold binaryHostRel at related frugal
-  rw [← parts.tables] at related frugal
+  have noFail := noFailure artifact accepted priv admissible agrees covers legal start base small
+  obtain ⟨hosts, frugal⟩ := E.served.certificate (tables := ClosureTables.ofModule h.artifact.symbolic) E.quiet
+    covers prog admissible agrees
   exact routed_start_excludes (host mod) artifact h accepted request parts
     (supported_of_covers (covers := fun m n => E.covers m (.declaration n)) compiled accepted covers)
-    hosts.admissible (typedTarget_related related) (typedTarget_frugal frugal)
+    admissible (typedTarget_related hosts.related) (typedTarget_frugal frugal)
     (externals_cursorGrow (Ext := fun n => E.covers mod (.declaration n))
       (tgt := typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod))
       fun ok => E.served.cursorGrow covers prog ok) layout linked legal start base small noFail
@@ -261,8 +259,8 @@ theorem jointContract_of_clauses {E : HelperEntry prims host} {K : ClosureEntry 
   intro mod entries entry src artifact accepted priv admissible agrees covers imports unchanged
   refine ⟨first artifact accepted priv admissible agrees covers imports unchanged, ?_,
     binaryModel_validCutIsReal artifact src (host mod)⟩
-  rintro input init legal start ⟨base, prims', source, hosts, frugal, small⟩
-  exact headroom artifact accepted priv covers imports unchanged legal start base hosts frugal small
+  rintro input init legal start ⟨base, small⟩
+  exact headroom artifact accepted priv admissible agrees covers imports unchanged legal start base small
 
 /-- **The joint contract from its three parts**, for programs without closures. The last one is proved, by `jointNoFailure`. -/
 theorem jointContract_of {E : HelperEntry prims host}

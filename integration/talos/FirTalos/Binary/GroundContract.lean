@@ -71,8 +71,7 @@ theorem binaryMeetsContract_simpleGround_core
       | returns _ => exact Or.inl rfl
       | diverges => exact Or.inl rfl
       | fault => exact Or.inr rfl
-    · exact (decls.arbitrary_oracle (T := hostedModelIn (.lists CallGuard.strict) hostedServices)
-        (art := h) (tgt := tgt) (fun oracle admissible =>
+    · exact (decls.arbitrary_oracle (art := h) (tgt := tgt) (fun oracle admissible =>
           let ⟨d, body, ty, found, code, repr⟩ := compiled_code_entry h accepted
           let nullary : d.params = #[] := by
             cases emptyParams : d.params.isEmpty with

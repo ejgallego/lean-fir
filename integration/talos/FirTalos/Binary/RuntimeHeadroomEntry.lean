@@ -9,7 +9,7 @@ import FirTalos.HostedVoidEntry
 
 The small source execution controls every cursor in the actual compiled
 host. The offset comes from the binary reservation and the source oracle
-comes from headroom. The concrete lookup, caller roots, and argument and
+is that of the contract. The concrete lookup, caller roots, and argument and
 result types come from the compiled artifacts and the original legal input.
 -/
 
@@ -32,9 +32,8 @@ variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
   {hosts : FirTalos.Concrete.ResolvedHosts} {input : SourceInput}
   {init : TargetInit} {src oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
 
-/-- No external requests are possible, so the fixed-host bound applies to
-the source oracle of the budget witness, even if the legal input was
-specified using a different oracle. -/
+/-- No external requests are possible, so the bound holds for every source
+oracle, admissible or not. -/
 theorem entry_bounded {postFn : Wasm.Function}
     {slots : List Name} {HeapRel : HeapRelation} {abi : HostedAbi}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -54,13 +53,13 @@ theorem entry_bounded {postFn : Wasm.Function}
     (arity : init.args.size = postFn.numParams)
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
-    (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (small : SmallRun mod oracle entry input)
     (runtime : RuntimeOnly art.artifact.symbolic) :
     ∀ i, Bounded (GenericTargetMachine.atTime
       (returnMachine (readInstance art.artifact init) (hostedServices.trap tgt)
         art.artifact.adapted.wasmModule hosts.env)
       (entryFrame (entryStore art.artifact init (hostedServices.externals tgt)) postFn init) i) := by
+  obtain ⟨oracle, admissible, small⟩ := decls.admissible_smallRun small
   refine entry_bounded_with_externals (init := init) (tgt := tgt) art accepted empty
     found kind code repr legal noSlot start resolved row arity bound admissible
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
@@ -102,8 +101,8 @@ variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
 
 set_option maxHeartbeats 800000 in
 /-- Resource safety of all binary calls on a legal input within the binary
-headroom allowance. The small run may use a different source oracle. Runtime
-imports rule out external requests for either choice of oracle. -/
+headroom allowance. Runtime imports rule out external requests, so both
+oracles are unrestricted. -/
 theorem runtime_headroom_uncached
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -122,7 +121,7 @@ theorem runtime_headroom_uncached
       legal artifact.abi input → starts input init →
       RoomOperations art h.artifact code ρ rows hosts init) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
-      (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) := by
+      (binaryModel.FitsHeadroom art src tgt mod entry) (binaryModel.Behaves tgt) := by
   intro art legal starts ops input init valid start room tr w ev behavior
   obtain ⟨out, run, matchOut⟩ := behavior
   cases out <;> cases matchOut
@@ -146,10 +145,10 @@ theorem runtime_headroom_uncached
     artifact h same d ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩
   have count : init.args.size = f.numParams :=
     args.1.trans ((binary_entry_arity compiled link artifact.exported valid).trans params.symm)
-  obtain ⟨bound, _, oracle, host, _, small⟩ := room
+  obtain ⟨bound, small⟩ := room
   have body := entry_bounded (init := initial) (tgt := tgt) h decls accepted link.empty
     found kind isCode repr valid (by rw [binarySlots_empty empty]; simp) startH resolved row count
-    bound host.admissible small runtimeH
+    bound small runtimeH
   have realRow := offset.symm ▸ row
   have outer := hostedCall_bounded (hosted := h.artifact) resolved localFn realRow count
     (growing_of_runtime h.artifact.adaptedFromSource resolved runtimeH) body

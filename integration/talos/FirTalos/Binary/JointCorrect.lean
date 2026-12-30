@@ -8,9 +8,8 @@ import FirTalos.Binary.ExternalWordSource
 `tableContract` speaks of the host `callHost` and has premises on the program. `Gaps` lists what is between the two:
 each field is one open obligation, and `correct_of_gaps` proves that nothing else is missing.
 
-The bytes run without the host, so the target host occurs only in the certificate of the clause on headroom. That
-certificate names a source host of its own, and `Gaps.certificate` is about this. If it named the source host of the
-contract, the field would follow from the table: `headroom_of_source`.
+The bytes run without the host and the certificate of the clause on headroom is about the source run only, so the
+contract for `callHost` is the contract for every target host.
 -/
 
 set_option autoImplicit false
@@ -31,11 +30,6 @@ structure Gaps {m : Spec.Module} {entries : Array Name} {entry : Name}
   externals : CoversExternals (fun m n => All.entry.covers m (.declaration n)) m
   /-- The pass that drops decrements changes nothing. -/
   unchanged : WarmUnchanged art.artifact entries
-  /-- A certificate of enough memory for a related host is one for the host of the table. -/
-  certificate : ∀ {src tgt}, Hosts m callPrimitives (binaryHostRel art.artifact) src tgt → ∀ {input init},
-    LegalInput m entry (binarySlots art.artifact) src (binaryHeapRel art.artifact) HostedAbiMatches art.abi input →
-    RelatedStart (binaryHeapRel art.artifact) art input init →
-    binaryHeadroom art.artifact tgt m entry input init → binaryHeadroom art.artifact (callHost m) m entry input init
 
 /-- The binary imports nothing, so `PublicImported` makes every external declaration except `panicCore` private. -/
 theorem private_of_publicImported {m : Spec.Module} {entries : Array Name} {entry : Name}
@@ -56,9 +50,8 @@ theorem meetsContract_of_gaps {m : Spec.Module} {entries : Array Name} {entry : 
     (visible : PublicImported m (binaryImports art.artifact)) (gaps : Gaps art)
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     (hosts : Hosts m callPrimitives (binaryHostRel art.artifact) src tgt) : MeetsContract binaryModel art src tgt := by
-  obtain ⟨refines, room, cut⟩ := tableContract art accepted (private_of_publicImported art visible) hosts.admissible
-    hosts.interprets gaps.externals gaps.imports gaps.unchanged
-  exact ⟨refines, fun input init legal start fits => room input init legal start (gaps.certificate hosts legal start fits), cut⟩
+  exact tableContract art accepted (private_of_publicImported art visible) hosts.admissible hosts.interprets
+    gaps.externals gaps.imports gaps.unchanged
 
 /-- **The bridge**: if no accepted program has a gap, the compiler is correct for the binary model. -/
 theorem correct_of_gaps
@@ -66,16 +59,5 @@ theorem correct_of_gaps
       (art : CompiledArtifact typedBinaryBackend m.program entries entry), Accepted m entry → entry ∈ entries →
       PublicImported m (binaryImports art.artifact) → Gaps art) : Correct binaryModel callPrimitives :=
   fun _ _ _ accepted request art io _ _ hosts => meetsContract_of_gaps art accepted io (closed art accepted request io) hosts
-
-/-- A small run of the source host of the contract is a certificate for the host of the table. -/
-theorem headroom_of_source {m : Spec.Module} {entries : Array Name} {entry : Name}
-    (art : CompiledArtifact typedBinaryBackend m.program entries entry) (accepted : Accepted m entry)
-    (priv : PrivatePrimitives m) (externals : CoversExternals (fun m n => All.entry.covers m (.declaration n)) m)
-    {src : Spec.ExternalOracle .bits32} (admissible : Spec.ExternalOracle.Admissible m src)
-    (agrees : Interprets m callPrimitives src) {input : SourceInput} {init : TargetInit}
-    (base : ∃ base : Nat, base + floorBytes < Fir.Wasm.Concrete.wordModulus ∧ init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
-    (small : SmallRun m src entry input) : binaryHeadroom art.artifact (callHost m) m entry input init :=
-  let ⟨hosts, frugal⟩ := All.entry.served.certificate All.entry.quiet externals ⟨accepted, priv⟩ admissible agrees
-  ⟨base, callPrimitives, src, hosts, frugal, small⟩
 
 end FirTalos.Linking.Joint

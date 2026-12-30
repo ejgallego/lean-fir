@@ -1126,7 +1126,7 @@ theorem compiled_meetsContract_of_closedLazy_protocol {reuse : FirTalos.Concrete
       LegalInput mod entry ((hostedModelIn reuse hostedServices).slots art.artifact) src
         ((hostedModelIn reuse hostedServices).HeapRel art.artifact) HostedAbiMatches art.abi input →
       RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init →
-      (hostedModelIn reuse hostedServices).FitsHeadroom art.artifact tgt mod entry input init →
+      (hostedModelIn reuse hostedServices).FitsHeadroom art.artifact src tgt mod entry input init →
       input.rt.globals.lookup entry = none →
       ProtocolColdMissReached reuse mod entries entry decl body evalTy art m pre
         hostedServices frugalOracle tgt input init am0 →
@@ -1139,7 +1139,7 @@ theorem compiled_meetsContract_of_closedLazy_protocol {reuse : FirTalos.Concrete
       LegalInput mod entry ((hostedModelIn reuse hostedServices).slots art.artifact) src
         ((hostedModelIn reuse hostedServices).HeapRel art.artifact) HostedAbiMatches art.abi input →
       RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init →
-      (hostedModelIn reuse hostedServices).FitsHeadroom art.artifact tgt mod entry input init →
+      (hostedModelIn reuse hostedServices).FitsHeadroom art.artifact src tgt mod entry input init →
       input.rt.globals.lookup entry = some v →
       ∀ tr w ev, ¬ ProtocolBehaves reuse hostedServices tgt m entries pre art.exportSymbol init
         (.exhausted tr w ev))
@@ -1160,13 +1160,12 @@ theorem compiled_meetsContract_of_closedLazy_protocol {reuse : FirTalos.Concrete
   · intro m pre lowered valid layout input init legal start budget tr w ev beh
     cases hLook : input.rt.globals.lookup entry with
     | none =>
-        rcases budget with ⟨hCharge, prims, frugalOracle, hHosts, hFrugal, hSmall⟩
         obtain ⟨reached⟩ := protocol_coldMiss_reached (services := hostedServices)
-          (legalOracle := src) (srcOracle := frugalOracle) (tgt := tgt)
+          (legalOracle := src) (srcOracle := src) (tgt := tgt)
           art accepted found nullary declTy lazy declCode hNotVoid
           lowered valid layout legal start hLook
-        exact coldFits m pre input init start.2.choose frugalOracle lowered valid layout legal start
-          ⟨hCharge, prims, frugalOracle, hHosts, hFrugal, hSmall⟩ hLook reached tr w ev beh
+        exact coldFits m pre input init start.2.choose src lowered valid layout legal start
+          budget hLook reached tr w ev beh
     | some v =>
         exact warmFits m pre input init v lowered valid layout legal start budget hLook tr w ev beh
 

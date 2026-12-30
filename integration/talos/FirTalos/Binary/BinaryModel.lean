@@ -1286,28 +1286,22 @@ theorem moduleValidCut_iff_exhausted {m : Wasm.Module} {slots : List Name} {exp 
 
 /-- Sufficient headroom certificate for Tier 3: the initial heap cursor sits
 within the source-heap charge above an aligned base leaving room for
-`floorBytes` inside `wordModulus`, backed by a frugal related host and a
-`SmallRun` witness. -/
-def binaryHeadroom (art : BinaryArtifact) (oracle : TargetOracle) (m : Spec.Module) (entry : Name)
+`floorBytes` inside `wordModulus`, and the run of the source is small.
+The binary imports nothing, so the certificate asks nothing of the target host. -/
+def binaryHeadroom (source : Spec.ExternalOracle .bits32) (m : Spec.Module) (entry : Name)
     (src : SourceInput) (init : TargetInit) : Prop :=
   (∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes src.rt.heap) ∧
-  ∃ (prims : Primitives) (source : Spec.ExternalOracle .bits32),
-    Hosts m prims (binaryHostRel art) source oracle ∧
-    Frugal m (binaryHostRel art) source oracle ∧
-    SmallRun m source entry src
+  SmallRun m source entry src
 
 theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry)
-    {prims : Primitives} {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
-    {input : SourceInput}
-    (hosts : Hosts m prims (binaryHostRel art.artifact) src tgt)
-    (frugal : Frugal m (binaryHostRel art.artifact) src tgt)
+    {src : Spec.ExternalOracle .bits32} {input : SourceInput}
     (legal : LegalInput m entry (binarySlots art.artifact) src (binaryHeapRel art.artifact)
       HostedAbiMatches art.abi input)
     (small : SmallRun m src entry input) :
     ∃ init, RelatedStart (binaryHeapRel art.artifact) art input init ∧
-      binaryHeadroom art.artifact tgt m entry input init := by
+      binaryHeadroom src m entry input init := by
   have limit : heapBytes input.rt.heap ≤ floorBytes := by
     exact small.heap (n := 0) rfl
   by_cases hFits : linkedReportFinish art.artifact.linked + floorBytes < wordModulus
@@ -1334,8 +1328,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
       relatedStart_exists (H := bounded) (fun r => binaryHeapRel_mapped r.1) art input valid
     obtain ⟨image, fits⟩ := state.heap
     exact ⟨init, ⟨world, map, ⟨image, state.caches, state.host⟩, args⟩,
-      ⟨linkedReportFinish art.artifact.linked, hFits, fits⟩,
-      prims, src, hosts, frugal, small⟩
+      ⟨linkedReportFinish art.artifact.linked, hFits, fits⟩, small⟩
   · have liveLegal : LegalInput m entry (binarySlots art.artifact) src
         (HeapRel (ClosureTables.ofModule art.artifact.source))
         HostedAbiMatches art.abi input :=
@@ -1345,8 +1338,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
       live_roomy_start art (live_legal_iff.mpr liveLegal) small
     refine ⟨start, ⟨world, map, ⟨⟨[], state.heap.1, fun h => False.elim (hFits h)⟩,
         state.caches, state.host⟩, args⟩,
-      ⟨heapBase, by decide, budget⟩,
-      prims, src, hosts, frugal, small⟩
+      ⟨heapBase, by decide, budget⟩, small⟩
 
 /-- `TargetModel.abi` for the Tier 3 binary model, directly from `CompiledEntry.binary_abi`. -/
 theorem binary_abi {m : Spec.Module} {entries : Array Name} {entry : Name}
@@ -1361,7 +1353,7 @@ def binaryModel : TargetModel typedBinaryBackend where
   AbiMatches := HostedAbiMatches
   Runs := binaryRuns
   ValidCut := binaryValidCut
-  FitsHeadroom := binaryHeadroom
+  FitsHeadroom _ source _ := binaryHeadroom source
   imports := binaryImports
   slots := binarySlots
   mapped := binaryHeapRel_mapped
@@ -1372,7 +1364,9 @@ def binaryModel : TargetModel typedBinaryBackend where
   deterministic := binaryRuns_deterministic
   slotted := fun _ => binaryRuns_slotted
   HostRel := binaryHostRel
-  roomy := binaryHeadroom_roomy
+  roomy := by
+    intro _ _ _ art _ _ _ _ _ _ legal small
+    exact binaryHeadroom_roomy art legal small
 
 /-- Execution of `binaryModel` depends only on `art.bytes` and the names of the slots. -/
 theorem bytesOnly_binaryRuns : BytesOnlyRuns binaryModel := by

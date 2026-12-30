@@ -90,11 +90,12 @@ theorem rawAt_unique (a : rawAt services oracle art symbol init store read x)
     (b : rawAt services oracle art symbol init store read y) : x = y := rawAtIn_unique a b
 
 /-- A sufficient budget certificate based on the actual cursor, a source
-meter for heap, frames and panic reports, and a frugal related host. -/
-def chargedBudgetIn (reuse : FirTalos.Concrete.Hosting) (art : HostedArtifact) (oracle : TargetOracle) (m : Spec.Module) (entry : Name)
-    (src : SourceInput) (init : TargetInit) : Prop :=
+meter for heap, frames and panic reports, and a target host that is related
+to the source host and frugal. -/
+def chargedBudgetIn (reuse : FirTalos.Concrete.Hosting) (art : HostedArtifact) (source : Spec.ExternalOracle .bits32)
+    (oracle : TargetOracle) (m : Spec.Module) (entry : Name) (src : SourceInput) (init : TargetInit) : Prop :=
   WithinCharge init.state.mem src.rt.heap ∧
-  ∃ prims source, Hosts m prims (MemRel reuse (ClosureTables.ofModule art.symbolic)) source oracle ∧
+  ∃ prims, Hosts m prims (MemRel reuse (ClosureTables.ofModule art.symbolic)) source oracle ∧
     Frugal m (MemRel reuse (ClosureTables.ofModule art.symbolic)) source oracle ∧ SmallRun m source entry src
 
 @[inherit_doc chargedBudgetIn] abbrev chargedBudget := chargedBudgetIn .frontier
@@ -134,8 +135,8 @@ theorem chargedBudgetIn.roomy {reuse : FirTalos.Concrete.Hosting}
       HostedAbiMatches art.abi input)
     (small : SmallRun m source entry input) :
     ∃ init, RelatedStart (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) art input init ∧
-      chargedBudgetIn reuse art.artifact oracle m entry input init := by
+      chargedBudgetIn reuse art.artifact source oracle m entry input init := by
   obtain ⟨start, related, budget⟩ := MemRel.roomy art legal small
-  exact ⟨start, related, budget, _, _, hosts, frugal, small⟩
+  exact ⟨start, related, budget, _, hosts, frugal, small⟩
 
 end FirTalos.HostedSteps
