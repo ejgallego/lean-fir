@@ -49,7 +49,7 @@ theorem jointRefines_of {E : HelperEntry prims host}
     (fun hosts resolved rows decoded dec _ init _ _ => (operations hosts resolved rows decoded dec init).1)
     ?_ hosted.1
   exact fun _ _ _ legal start _ runs _ behavior =>
-    transferable_of_table E.served E.quiet shut artifact h prog request from_ calls.calls.listed legal start runs behavior
+    transferable_of_table E.served E.quiet shut h prog request from_ calls.calls.listed legal start runs behavior
 
 /-- **The joint contract from one statement** about one run of the linker, for programs without closures. -/
 theorem jointScoped_of_placed {E : HelperEntry prims host}

@@ -99,17 +99,6 @@ theorem restrict_atTime (selected : Selected scope m π src entry input) (n : Na
       unfold Spec.step
       rw [advance]
 
-/-- A strict oracle only truncates the original run. -/
-theorem Selected.strict_run (visible : Selected scope m π src entry input)
-    (empty : m.initOrder = []) (reason : String) :
-    Selected scope m π (strict reason src) entry input := by
-  intro n f xs frames now q at_ sent
-  have same := follows_atTime (m := m) (π := π) (entry := entry) (input := input)
-    (I := fun _ _ => True) (strict_follows (src := src) reason)
-    (by intro _ _ _ _ _ _ _ _ _ _; trivial) empty trivial n
-  rw [at_] at same
-  exact visible same.1 sent
-
 end FirTalos.Linking.SourceFailure
 
 namespace FirTalos.Linking.Joint
@@ -124,8 +113,6 @@ open Headroom SourceFailure
 theorem transferable_selected {calls : CallGuard} {mod : Spec.Module} {entries : Array Name} {entry : Name}
     [FirTalos.ClosureShapes.Serves mod.program (.lists calls)]
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
-    (bin : CompiledArtifact typedBinaryBackend mod.program entries entry)
-    (visible : PublicImported mod (binaryModel.imports bin.artifact))
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
@@ -135,6 +122,7 @@ theorem transferable_selected {calls : CallGuard} {mod : Spec.Module} {entries :
     (start : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial)
     {scope : Name → Prop}
     (visibleNames : Selected scope mod (Spec.stickyRcPolicy .bits32) src entry input)
+    (regular : PrivateRun mod (Spec.stickyRcPolicy .bits32) src entry input)
     (served : ∀ reason, OracleRel mod (MemRel true (ClosureTables.ofModule h.artifact.symbolic))
       (restrict scope (strict reason src)) tgt)
     {b : RawTargetBehavior} (runs : instanceRunsIn (.lists calls) hostedServices
@@ -142,15 +130,15 @@ theorem transferable_selected {calls : CallGuard} {mod : Spec.Module} {entries :
     {u : SourceBehavior} (behavior : SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input u) :
     Transferable input.rt.world b u := by
   obtain ⟨world, quiet | ⟨n, tr, w, why, failed⟩⟩ :=
-    outcome_of_accepted bin visible accepted legal.args legal.owned admissible behavior "a"
+    outcome_of_private_run accepted.start.2 regular behavior "a"
   · exact quiet.imp_right .inl
   have follow (reason : String) : Followed mod (ClosureTables.ofModule h.artifact.symbolic)
       (restrict scope (strict reason src)) tgt False :=
     ⟨restrict_admissible (strict_admissible admissible), served reason, False.elim⟩
   obtain ⟨other, ne, failed'⟩ :=
     strict_fails_twice accepted.start.2 (r := "a") (s := "b") (by decide) failed
-  rw [← restrict_atTime (visibleNames.strict_run accepted.start.2 "a")] at failed
-  rw [← restrict_atTime (visibleNames.strict_run accepted.start.2 "b")] at failed'
+  rw [← restrict_atTime (AtDispatch.strict_run visibleNames accepted.start.2 "a")] at failed
+  rw [← restrict_atTime (AtDispatch.strict_run visibleNames accepted.start.2 "b")] at failed'
   exact .inr (.inr ⟨hosted_exhausts h accepted request legal start
       (follow "a") (follow "b") failed failed' ne runs, world⟩)
 

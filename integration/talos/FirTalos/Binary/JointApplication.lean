@@ -372,7 +372,7 @@ theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
   refine ⟨?_, ?_, binaryModel_validCutIsReal artifact src (host mod)⟩
   · refine binaryArtifactRefines_mixed_of_transfer (calls := fitGuard mod) (tgt := tgt) artifact h accepted parts ?_
       (fun _ _ _ legal start _ runs _ behavior =>
-        transferable_of_table E.served E.quiet shut artifact h prog request from_ calls.calls.listed legal start runs behavior)
+        transferable_of_table E.served E.quiet shut h prog request from_ calls.calls.listed legal start runs behavior)
       hosted.1
     intro rows decoded d input init legal _ blocks start args raw out run safe noFail exec
     have state := start

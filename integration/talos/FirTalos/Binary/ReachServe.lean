@@ -1,5 +1,4 @@
 import FirTalos.Binary.ReachNames
-import Fir.Compiler.Coverage
 import FirTalos.Binary.JointTable
 
 /-!
@@ -66,25 +65,18 @@ theorem Served.wrapped (served : Served prims host covers) (quiet : NoPanicCore 
     simp only [restrict, sel, ↓reduceIte, same, keeps same]
   · simp only [restrict, sel, ↓reduceIte, from_.declines q h w sel]
 
-private theorem findDecl_of_mem (ok : Accepted mod entry) {d : Spec.Decl} (mem : d ∈ mod.program.decls) :
-    mod.program.findDecl? d.name = some d := by
-  have once : mod.program.decls.toList.Pairwise fun a b => a.name ≠ b.name :=
-    Fir.Compiler.Coverage.accepted_program_names_unique ok
-  cases found : mod.program.findDecl? d.name with
-  | none => exact absurd (Array.find?_eq_none.mp found d mem) (by simp)
-  | some e =>
-    have name : e.name = d.name := by simpa [Program.findDecl?] using Array.find?_some found
-    have there := Array.mem_of_find?_eq_some found
-    by_contra other
-    have ne : e ≠ d := fun eq => other (by rw [eq])
-    have : Std.Symm fun a b : Spec.Decl => a.name ≠ b.name := ⟨fun _ _ h => h.symm⟩
-    exact once.forall (Array.mem_toList_iff.mpr there) (Array.mem_toList_iff.mpr mem) ne name
-
-/-- An accepted program with private primitives has no public external declaration. -/
-theorem publicImported_of_private (prog : ProgramFacts mod entry) (imports : List Name) : PublicImported mod imports := by
-  intro d mem attr ext quiet pub
-  have found : mod.program.findDecl? d.name = some d := findDecl_of_mem prog.accepted mem
-  exact absurd (prog.priv _ d found attr ext quiet) (by simp [pub])
+/-- A covered ordinary primitive is private. The argument applies even to
+a dispatch whose reply is a failure, and it says nothing about unused imports. -/
+theorem privateRun_of_selected (quiet : NoPanicCore covers) (priv : PrivatePrimitives mod)
+    {π : Spec.ExclusivityPolicy .bits32} {input : SourceInput}
+    (selected : Selected (covers mod) mod π src entry input) :
+    PrivateRun mod π src entry input := by
+  intro time f xs fr now q at_ sent
+  have covered := selected at_ sent
+  obtain ⟨name, d, found, external, _, _, pub, _⟩ := sent
+  subst f
+  have ordinary := quiet covered found external
+  exact ⟨ordinary, pub.symm.trans (priv _ d found q.attr external ordinary)⟩
 
 /-- Every source outcome that belongs to a hosted run of the table can be compared with the binary. The run has to stay
 in the scope of the table. -/
@@ -92,7 +84,6 @@ theorem transferable_of_table
     (served : Served prims host covers) (quiet : NoPanicCore covers) (shut : Declines (covers mod) (host mod))
     {entries : Array Name} {calls : CallGuard}
     [FirTalos.ClosureShapes.Serves mod.program (.lists calls)]
-    (bin : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (prog : ProgramFacts mod entry) (request : entry ∈ entries) (from_ : ScopedHost (covers mod) mod prims src)
     (listed : Listed (covers mod) mod entry) {input : SourceInput} {initial : TargetInit}
@@ -103,8 +94,10 @@ theorem transferable_of_table
       (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) h.artifact h.exportSymbol initial b)
     {u : SourceBehavior} (behavior : SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input u) :
     Transferable input.rt.world b u := by
-  refine transferable_selected bin (publicImported_of_private prog _) h prog.accepted request from_.admissible legal start
-    (listed.selected (accepted_start prog.accepted).2 src input) (fun reason => ?_) runs behavior
+  have selected : Selected (covers mod) mod (Spec.stickyRcPolicy .bits32) src entry input :=
+    listed.selected (accepted_start prog.accepted).2 src input
+  refine transferable_selected h prog.accepted request from_.admissible legal start selected
+    (privateRun_of_selected quiet prog.priv selected) (fun reason => ?_) runs behavior
   intro q heap s am args w wf typed live mem vals
   rw [served.wrapped quiet prog from_ (fun ok => strict_ok.mpr ⟨ok, rfl⟩) w wf typed live mem]
   exact served.oracleRel quiet shut prog from_ q heap s am args w wf typed live mem vals
