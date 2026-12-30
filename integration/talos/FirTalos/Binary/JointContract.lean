@@ -1,11 +1,12 @@
 import FirTalos.Binary.ExternalWarmLayout
 import FirTalos.Binary.JointClosure
+import FirTalos.Binary.ReachServe
 
 /-!
 # The joint contract over the table
 
-This file has a statement and no proof of it. `JointContract` is the goal: each
-program whose imports the table covers meets the binary contract.
+This file has statements and no proof of them. `JointContract` is the goal: each
+program whose calls the table covers meets the binary contract.
 -/
 
 set_option autoImplicit false
@@ -20,6 +21,7 @@ open FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.NonAllocatingCoreContr
 open FirTalos.Resident.Reuse Fir.Wasm.Emit Headroom
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.BinaryNames (prepare)
+open SourceFailure
 open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 
 /-- A function of `before` calls this import. -/
@@ -39,21 +41,42 @@ def ImportsCovered (covers : Spec.Module → CallTarget → Prop) (mod : Spec.Mo
   ∀ R, CachedExport.route (prepare source) (entries.map Fir.Wasm.Symbol.binaryName) = .ok R →
     RowsCovered covers mod R source
 
-/-- The goal. `jointContract` in `JointPlacement` proves it for `K = .none`, and
-`jointContract_all` in `JointApplication` with closure operations. All premises after `Accepted` are about the
-imports of the program, about its cached constants or about the host. None is
+/-- What the table has to know of the external declarations of a program. A declaration that no run can enter is free. -/
+structure InScope (scope : Name → Prop) (mod : Spec.Module) (entry : Name) (source : FwModule) : Prop where
+  /-- The table covers each external declaration that a run of the entry, or of a constant, can enter. -/
+  calls : Reaches scope mod entry
+  /-- The linker uses names of one part for its own functions, so no import can have such a name. -/
+  names : ∀ n ∈ Renaming.externals source, ¬ Binary.ExternalNames.Flat n
+
+/-- The contract for two hosts that decline every name outside the table. `jointScoped` in `JointPlacement` proves it
+for `K = .none`, and `jointScoped_all` in `JointApplication` with closure operations. None of the premises is
 about a run. `OracleRel`, `Frugal` and the monotone frontier follow from `E.served`. -/
-def JointContract (prims : Primitives) (host : Spec.Module → TargetOracle)
+def JointScoped (prims : Primitives) (host : Spec.Module → TargetOracle)
     (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
     PrivatePrimitives mod →
-    Spec.ExternalOracle.Admissible mod src →
-    Interprets mod prims src →
-    CoversExternals (fun m n => E.covers m (.declaration n)) mod →
+    ScopedHost (E.scope mod) mod prims src →
+    Declines (E.scope mod) (host mod) →
+    InScope (E.scope mod) mod entry artifact.artifact.source →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
     MeetsContract binaryModel artifact src (host mod)
+
+/-- The goal, for every source host that gives the primitives their meaning. The bytes run without a host, so the
+target host is arbitrary. `covers` has the calls with a helper, and `scope` the names among them. -/
+def JointContract (prims : Primitives) (scope : Spec.Module → Name → Prop)
+    (covers : Spec.Module → CallTarget → Prop) : Prop :=
+  ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
+    Accepted mod entry →
+    PrivatePrimitives mod →
+    Spec.ExternalOracle.Admissible mod src →
+    Interprets mod prims src →
+    InScope (scope mod) mod entry artifact.artifact.source →
+    ImportsCovered covers mod entries artifact.artifact.source →
+    WarmUnchanged artifact.artifact entries →
+    MeetsContract binaryModel artifact src tgt
 
 end FirTalos.Linking.Joint

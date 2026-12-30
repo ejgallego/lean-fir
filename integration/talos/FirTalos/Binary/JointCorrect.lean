@@ -5,11 +5,9 @@ import FirTalos.Binary.ExternalWordSource
 # From the joint contract to `Correct`
 
 `Correct binaryModel callPrimitives` speaks of every accepted program and of every pair of related hosts.
-`tableContract` speaks of the host `callHost` and has premises on the program. `Gaps` lists what is between the two:
-each field is one open obligation, and `correct_of_gaps` proves that nothing else is missing.
-
-The bytes run without the host and the certificate of the clause on headroom is about the source run only, so the
-contract for `callHost` is the contract for every target host.
+`tableContract` has premises on the program. `Gaps` lists them: each field is one open obligation, and `correct_of_gaps`
+proves that nothing else is missing. A program may declare externals that the table lacks, for example `panicCore`, if no
+run can enter them.
 -/
 
 set_option autoImplicit false
@@ -19,15 +17,17 @@ open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.HostedSteps
 open FirTalos.Binary FirTalos.Binary.BinaryModel FirTalos.Binary.ExternalOracleBridge
 
-/-- What `tableContract` asks of one compiled program and `Correct` does not give. -/
-structure Gaps {m : Spec.Module} {entries : Array Name} {entry : Name}
+/-- **The program uses only helpers that are proved.** A new entry of `All.entry` makes this true for more programs. -/
+structure InTable {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry) : Prop where
   /-- Each import that a function of the program calls has a helper. -/
-  imports : ImportsCovered (fun m t => All.entry.covers m t ∨ (ClosureEntry.pair callHost).covers t) m entries
-    art.artifact.source
-  /-- The table covers each external declaration. Too strong: the program can have one that no function calls, for
-  example `panicCore`. The clauses need it only for the calls that a run reaches, and for the names of the helpers. -/
-  externals : CoversExternals (fun m n => All.entry.covers m (.declaration n)) m
+  imports : ImportsCovered (fun m t => All.entry.covers m t ∨ ClosureCall t) m entries art.artifact.source
+  /-- The table covers each external declaration that a run can enter, and no import has a name of one part. -/
+  externals : InScope (All.entry.scope m) m entry art.artifact.source
+
+/-- What `tableContract` asks of one compiled program and `Correct` does not give. -/
+structure Gaps {m : Spec.Module} {entries : Array Name} {entry : Name}
+    (art : CompiledArtifact typedBinaryBackend m.program entries entry) : Prop extends InTable art where
   /-- The pass that drops decrements changes nothing. -/
   unchanged : WarmUnchanged art.artifact entries
 
@@ -59,5 +59,37 @@ theorem correct_of_gaps
       (art : CompiledArtifact typedBinaryBackend m.program entries entry), Accepted m entry → entry ∈ entries →
       PublicImported m (binaryImports art.artifact) → Gaps art) : Correct binaryModel callPrimitives :=
   fun _ _ _ accepted request art io _ _ hosts => meetsContract_of_gaps art accepted io (closed art accepted request io) hosts
+
+/-- **The first goal**: `Correct` for the programs that use only proved helpers. It has no other limit. With a helper for
+every primitive it is `Correct`: `correct_of_tableCorrect`. -/
+def TableCorrect : Prop :=
+  ∀ (m : Spec.Module) (entry : Name) (entries : Array Name), Accepted m entry → entry ∈ entries →
+    ∀ art : CompiledArtifact typedBinaryBackend m.program entries entry, PublicImported m (binaryImports art.artifact) →
+    InTable art →
+    ∀ src tgt, Hosts m callPrimitives (binaryHostRel art.artifact) src tgt → MeetsContract binaryModel art src tgt
+
+/-- The first goal, for a compiler whose pass that drops decrements changes nothing. The pass does change some programs, so
+this is not yet the first goal: a proof about the pass has to replace the premise. -/
+theorem tableCorrect_of_unchanged
+    (unchanged : ∀ {m : Spec.Module} {entry : Name} {entries : Array Name}
+      (art : CompiledArtifact typedBinaryBackend m.program entries entry), Accepted m entry → entry ∈ entries →
+      InTable art → WarmUnchanged art.artifact entries) : TableCorrect :=
+  fun _ _ _ accepted request art io table _ _ hosts =>
+    meetsContract_of_gaps art accepted io ⟨table, unchanged art accepted request table⟩ hosts
+
+theorem correct_of_tableCorrect (first : TableCorrect)
+    (all : ∀ {m : Spec.Module} {entry : Name} {entries : Array Name}
+      (art : CompiledArtifact typedBinaryBackend m.program entries entry), Accepted m entry → entry ∈ entries →
+      PublicImported m (binaryImports art.artifact) → InTable art) : Correct binaryModel callPrimitives :=
+  fun m entry entries accepted request art io => first m entry entries accepted request art io (all art accepted request io)
+
+/-- **The final goal of FIR, from what is open.** If no accepted program has a gap, and the compiler accepts every
+supported program, then the compiler to WebAssembly bytes is verified. The other two parts of the goal are proved. -/
+theorem goal_of_gaps
+    (closed : ∀ {m : Spec.Module} {entry : Name} {entries : Array Name}
+      (art : CompiledArtifact typedBinaryBackend m.program entries entry), Accepted m entry → entry ∈ entries →
+      PublicImported m (binaryImports art.artifact) → Gaps art)
+    (covers : Covers typedBinaryBackend) : CompilerV2Goal binaryModel callPrimitives :=
+  ⟨correct_of_gaps closed, covers, binary_selfContained, bytesOnly_binaryRuns⟩
 
 end FirTalos.Linking.Joint

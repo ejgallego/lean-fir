@@ -11,64 +11,13 @@ import FirTalos.Binary.NatDecisionContract
 import FirTalos.Binary.NatLog2Contract
 
 /-!
-# Unified Public Facade toward `CompilerV2Goal binaryModel scalarPrimitives`
+# Proved parts for single families of operations
 
-This module presents, on a single screen, the exact proven components of
-`Fir.Compiler.Contract.CompilerV2Goal binaryModel scalarPrimitives` across the
-Pure Wasm32 compiler (`Fir`), hosted simulation (`FirTalos.HostedSteps`), and
-self-contained resident binary linker (`FirTalos.Binary`).
+The final goal is `CompilerV2Goal binaryModel callPrimitives`. `goal_of_gaps` in `JointCorrect` proves it from what is
+open: the fields of `Gaps` and `Covers`. That is the place to look for the state of the proof.
 
-Every binary `MeetsContract` theorem in this facade:
-- requires **no** `h : CompiledArtifact FirTalos.hostedBackend ...` witness
-  (derived internally from `HostedValidate.artifacts_of_checked_binary`),
-- requires **no** `noGround` restriction (ground constants evaluate once and
-  cache under `.cache f`, unified with non-eager `closedLazy`), and
-- depends exclusively on the three standard Lean axioms
-  `[propext, Classical.choice, Quot.sound]`.
-
-## Proven Status by `CompilerV2Goal` Component
-
-1. **`SelfContained binaryModel` & `BytesOnlyRuns binaryModel` (100% proved):**
-   `selfContained_binaryModel` and `bytesOnlyRuns_binaryModel`.
-2. **Hosted `Correct` (100% proved):**
-   `hosted_correct_unconditional` covers every `Accepted`, requested export of
-   `FirTalos.hostedBackend` (`.regular`, `.closedLazy`, and `.simpleGround`;
-   void and non-void; slotted and unslotted; warm and cold; with or without
-   self-tail rewrites; across both `.frontier` and `.lists guard` allocators)
-   with zero extra side-conditions beyond `Contract.Correct`.
-3. **Compilation `Covers` Stages 1–3 (proved for pure `Fir`):**
-   `covers_stage1_lowering`, `covers_stage2_routing`,
-   `covers_stage3_prepare_encode`, and `covers_stage3_post_link_encode`.
-4. **Checked-Binary `MeetsContract binaryModel` Families (zero `h`, zero `noGround`):**
-   - `binary_constants_meetsContract`: all 3 entry classes, warm & cold caches,
-     core + `cacheSet` runtime ops.
-   - `binary_decrement_allResults_meetsContract`: void & non-void regular entries
-     with derived checked-`.dec` front/back adaptation.
-   - `binary_core_and_unemitted_meetsContract`: 19 core + unemitted runtime ops
-     (20/23 `RuntimeOp`s alongside `cacheSet`).
-   - `binary_fixedWidth_meetsContract`: 40+ private fixed-width scalar ops.
-   - `binary_fixedWidthNat_meetsContract`: 11 single-call `Nat → FixedWidth`
-     conversions (`UInt8/16/32/64/USize`).
-   - `binary_stringRead_meetsContract`: all 7 zero-position non-allocating
-     `String`/`ByteArray` read primitives.
-   - `binary_natDecision_meetsContract` &
-     `binary_natDecision_immediate_meetsContract`: all 6 `Nat`/`Int` decision
-     primitives with cached constants.
-   - `binary_natLog2_mixedPlacement`: `Nat.log2` resident placement over
-     `natLog2DomTarget`.
-5. **Executable Non-Vacuity Controls (`program-instance`, `retain-control`):**
-   `control_uget_meetsContract`, `control_stringEq_meetsContract`,
-   `control_widen_meetsContract`, and `control_compileWidth_sound`.
-
-## Exact Remaining Delta to Full `CompilerV2Goal binaryModel scalarPrimitives`
-
-- **3 closure runtime operations** (`.closureMatches`, `.closureProj`, `.closureApply` — `.closureApply` already proved impossible by validation and `.closureMatches`/`.closureProj` placement + linked take row + persistent walks landed in `ClosureOpsPlaced`/`ClosureTakePlacement`; remaining: nonpersistent applications and state propagation in the joint table).
-- **Lifting `DecrementPass.SmallRun`** in `binary_decrement_allResults_meetsContract`
-  so checked-decrement specialization is unconditional for arbitrary legal runs.
-- **Stage 4 `LinkCoverage`**: proving `ResidentPanicReport.link` succeeds and
-  preserves `validateModule` on every `SupportedEntries` prepared module.
-- **Integrating the remaining scalar primitive families** (in-flight `Nat`/`Int`
-  arithmetic and `String.Pos.Raw` branches) into one unified binary dispatcher.
+This file collects older results: the hosted contract, the first stages of `Covers`, and contracts of the binary for one
+family of operations each. The joint table replaces the contracts for single families.
 -/
 
 set_option autoImplicit false

@@ -29,7 +29,7 @@ variable {prims : Primitives} {host : Spec.Module → TargetOracle}
 
 /-- **One run of the linker places every operation of the table**, with the closure operations. -/
 theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : JointPlaced prims host E K := by
-  intro mod entries entry artifact h accepted priv covers imports unchanged art
+  intro mod entries entry artifact h accepted priv calls imports unchanged art
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   obtain ⟨R, link⟩ := RoutedLink.compiled (entry := entry) compiled h
   have warm := WarmImports.compiled compiled h.compiled link
@@ -37,14 +37,7 @@ theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Joint
     intro i mem n key
     obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key accepted compiled mem key
     exact ⟨d, found, attr, ext⟩
-  have flat : ∀ n, ExternalDecl mod n → ¬ ExternalNames.Flat n := fun n ext => E.names (covers n ext)
-  have hier : ∀ n ∈ Renaming.externals art.source, ¬ ExternalNames.Flat n := by
-    intro n mem
-    obtain ⟨i, atI, decl⟩ := Renaming.mem_externals.mp mem
-    have key : i.key = .external n := by
-      cases eq : i.key <;> simp [Fir.Wasm.Import.declaration?, eq] at decl ⊢
-      exact decl
-    exact flat n (external i atI n key)
+  have hier := calls.names
   have fresh : ∀ n, ExternalDecl mod n → ∀ f ∈ art.source.functions,
       n ≠ Fir.Wasm.Emit.BinaryNames.reference art.source f.name := by
     rintro n ⟨d, found, attr, ext⟩
@@ -53,7 +46,7 @@ theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Joint
     intro i mem n key
     obtain ⟨d, found, attr, ext⟩ := external i mem n key
     exact ExternalNames.hierarchical_absent (m := mod) compiled (ExternalNames.closed_steps _ _) found ext
-      (flat n ⟨d, found, attr, ext⟩)
+      (hier n (Renaming.mem_externals.mpr ⟨i, mem, by simp [Fir.Wasm.Import.declaration?, key]⟩))
   have constants : ConstantsKept art h.artifact := by
     obtain ⟨source, lower, routed⟩ := hostedCompile_lower_and_route h.compiled
     cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans lower)
@@ -83,20 +76,20 @@ theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Joint
   · exact ⟨none, by simp [used], trivial, all none (by simp [used]) trivial⟩
 
 /-- **The joint contract for every table without closure operations.** -/
-theorem jointContract (E : HelperEntry prims host) : JointContract prims host E (.none host) :=
-  jointContract_of_placed (jointPlaced E (.none host))
+theorem jointScoped (E : HelperEntry prims host) : JointScoped prims host E (.none host) :=
+  jointScoped_of_placed (jointPlaced E (.none host))
 
 /-- **The joint contract for every table and every program that imports no closure operation.** -/
-theorem jointContract_bare (E : HelperEntry prims host) (K : ClosureEntry host) {mod : Spec.Module}
+theorem jointScoped_bare (E : HelperEntry prims host) (K : ClosureEntry host) {mod : Spec.Module}
     {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry) (accepted : Accepted mod entry)
-    (priv : PrivatePrimitives mod) (admissible : Spec.ExternalOracle.Admissible mod src)
-    (agrees : Interprets mod prims src) (covers : CoversExternals (fun m n => E.covers m (.declaration n)) mod)
+    (priv : PrivatePrimitives mod) (from_ : ScopedHost (E.scope mod) mod prims src)
+    (shut : Declines (E.scope mod) (host mod)) (calls : InScope (E.scope mod) mod entry artifact.artifact.source)
     (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source)
     (unchanged : WarmUnchanged artifact.artifact entries)
     (bare : ∀ row ∈ artifact.artifact.source.imports, ¬ K.covers (targetOf artifact.artifact.source row)) :
     MeetsContract binaryModel artifact src (host mod) :=
-  jointContract E artifact accepted priv admissible agrees covers
+  jointScoped E artifact accepted priv from_ shut calls
     (fun R routed row mem called => (imports R routed row mem called).imp_right fun own => .inl (own.resolve_right (bare row mem))) unchanged
 
 end FirTalos.Linking.Joint

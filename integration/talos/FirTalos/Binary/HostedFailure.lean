@@ -357,6 +357,38 @@ theorem hosted_fails
 
 /-! ## 3. The request behind a failure -/
 
+/-- **Two related source hosts do not fail for different reasons in a small run.** The hosted machine does not
+depend on the source host, and it would show both reasons. -/
+theorem small_fails_once {other : Spec.ExternalOracle .bits32}
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (request : entry ∈ entries)
+    (legal : LegalInput mod entry (instanceSlots art.artifact) inputSrc
+      (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
+    (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) art input init)
+    (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
+      init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
+    (run : Followed mod (ClosureTables.ofModule art.artifact.symbolic) src tgt True)
+    (run' : Followed mod (ClosureTables.ofModule art.artifact.symbolic) other tgt True)
+    (small : SmallRun mod src entry input) (small' : SmallRun mod other entry input) {n n' : Nat}
+    {tr tr' : Array (Spec.Event .bits32)} {world world' : Nat} {why why' : DefinedFailure}
+    (failed : Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
+      (Spec.start mod entry input.args input.rt) n = .inl (.definedFail tr world why))
+    (failed' : Spec.atTime mod (Spec.stickyRcPolicy .bits32) other
+      (Spec.start mod entry input.args input.rt) n' = .inl (.definedFail tr' world' why')) : why' = why := by
+  rcases hosted_fails (calls := .strict) art accepted request legal start tgt True with never | ⟨machine, initial, follow, _⟩
+  · exact (never src failed).elim
+  have headroom : WithinHeadroom input init := reserve_of_base bound
+  obtain ⟨i, ⟨_, left⟩ | ⟨_, no⟩⟩ := follow src run failed
+  swap
+  · exact (no trivial headroom small).elim
+  obtain ⟨j, ⟨_, right⟩ | ⟨_, no⟩⟩ := follow _ run' failed'
+  swap
+  · exact (no trivial headroom small').elim
+  have same := (stopped left (Nat.le_max_left i j)).symm.trans (stopped right (Nat.le_max_right i j))
+  cases same
+  rfl
+
 /-- **A small run fails for a defined reason only if the host refuses or panics in a related state.** The
 target host then gives the same answer there. -/
 theorem failure_has_request
@@ -397,19 +429,9 @@ theorem failure_has_request
       have cost := run.frugal trivial q h s am args w wf typed live mem vals
       exact ⟨fun v h' w' r ok => cost.1 v h' w' r (SourceFailure.renamed_ok.mp ok),
         fun v h' w' r x t z e ok => cost.2 v h' w' r x t z e (SourceFailure.renamed_ok.mp ok)⟩
-  rcases hosted_fails (calls := .strict) art accepted request legal start tgt True with never | ⟨machine, initial, follow, _⟩
-  · exact never src failed
-  obtain ⟨why', ne, failed'⟩ := SourceFailure.renamed_atTime empty failed
-  have headroom : WithinHeadroom input init := reserve_of_base bound
-  obtain ⟨i, ⟨_, left⟩ | ⟨_, no⟩⟩ := follow src run failed
-  swap
-  · exact no trivial headroom small
-  obtain ⟨j, ⟨_, right⟩ | ⟨_, no⟩⟩ := follow _ other failed'
-  swap
-  · exact no trivial headroom (SourceFailure.renamed_small empty small)
-  have same := (stopped left (Nat.le_max_left i j)).symm.trans (stopped right (Nat.le_max_right i j))
-  cases same
-  exact ne rfl
+  obtain ⟨_, ne, failed'⟩ := SourceFailure.renamed_atTime empty failed
+  exact ne (small_fails_once art accepted request legal start bound run other small
+    (SourceFailure.renamed_small empty small) failed failed')
 
 /-- **If two source hosts fail for different reasons, the hosted instance is exhausted.** This needs no
 bound on the memory and no small run. -/

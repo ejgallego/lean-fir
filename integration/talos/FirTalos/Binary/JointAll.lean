@@ -369,4 +369,11 @@ noncomputable def entry : HelperEntry callPrimitives callHost :=
         (p := bitwiseAndStringNames.contains) (by decide +kernel) mem).symm.trans
           (List.contains_iff_mem.mpr also)))
 
+/-- The table covers declarations only. -/
+theorem entry_declared {m : Fir.LeanIR.Spec.Module} {t : CallTarget} (c : entry.covers m t) : ∃ n, t = .declaration n := by
+  rcases entry.owned c with own | own
+  · exact lent_declared own
+  · obtain ⟨n, eq, _⟩ := owned_owns_mem own
+    exact ⟨n, eq⟩
+
 end FirTalos.Linking.Joint.All

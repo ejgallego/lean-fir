@@ -376,23 +376,43 @@ private def private? (mod : Spec.Module) : Proof (PrivatePrimitives mod) := do
     subst name
     exact h d (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found)) attr ext⟩
 
-private def externals? (mod : Spec.Module) :
-    Proof (CoversExternals (fun m n => All.entry.covers m (.declaration n)) mod) := do
-  let ⟨h⟩ ← each (p := fun d => ∀ attr, d.value = .extern attr → All.entry.covers mod (.declaration d.name))
+/-- The externals that a run can enter are in the table, and no import has a name of one part. -/
+private def externals? (mod : Spec.Module) (entry : Name) (source : FwModule) :
+    Proof (InScope (All.entry.scope mod) mod entry source) := do
+  let constants := mod.program.decls.toList.filter fun d => d.params.isEmpty
+  let reached n := (Unrefined.entered mod entry).contains n || constants.any fun d => (Unrefined.entered mod d.name).contains n
+  let ⟨h⟩ ← each (p := fun d => ∀ attr, d.value = .extern attr → reached d.name = true → All.entry.scope mod d.name)
     (fun d => match value : d.value with
       | .code _ => some ⟨fun _ e => by cases e⟩
-      | .extern _ => (covers? mod d.name).map fun ⟨c⟩ => ⟨fun _ _ => c⟩)
+      | .extern _ => if hit : reached d.name = true then (covers? mod d.name).map fun ⟨c⟩ => ⟨fun _ _ _ => c⟩
+          else some ⟨fun _ _ yes => absurd yes hit⟩)
     mod.program.decls.toList
-  return ⟨fun n ⟨d, found, attr, ext⟩ => by
+  let ⟨names⟩ ← each (p := fun n => ¬ ExternalNames.Flat n)
+    (fun n => match n with
+      | .str .anonymous _ => none
+      | .anonymous => some ⟨fun ⟨_, e⟩ => by cases e⟩
+      | .num _ _ => some ⟨fun ⟨_, e⟩ => by cases e⟩
+      | .str (.str _ _) _ => some ⟨fun ⟨_, e⟩ => by cases e⟩
+      | .str (.num _ _) _ => some ⟨fun ⟨_, e⟩ => by cases e⟩)
+    (Renaming.externals source)
+  return ⟨⟨fun n ⟨d, found, attr, ext⟩ enters => by
     have name : d.name = n := by simpa [Program.findDecl?] using Array.find?_some found
     subst name
-    exact h d (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found)) attr ext⟩
+    refine h d (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found)) attr ext ?_
+    rcases enters with mem | ⟨c, e, at_, bare, mem⟩
+    · simp [reached, mem]
+    · have same : e.name = c := by simpa [Program.findDecl?] using Array.find?_some at_
+      subst same
+      have here : e ∈ constants := by
+        simp [constants, bare, Array.mem_of_find?_eq_some at_]
+      simp only [reached, Bool.or_eq_true, List.any_eq_true]
+      exact .inr ⟨e, here, by simpa using mem⟩, names⟩⟩
 
 /-- A compiled entry with its contract, for every source oracle that agrees with the table. -/
 structure Covered (mod : Spec.Module) (entries : Array Name) (entry : Name) where
   artifact : CompiledArtifact typedBinaryBackend mod.program entries entry
   contract : ∀ src, Spec.ExternalOracle.Admissible mod src → Interprets mod callPrimitives src →
-    MeetsContract binaryModel artifact src (callHost mod)
+    ∀ tgt, MeetsContract binaryModel artifact src tgt
 
 /-- Compile the program and decide the premises of `tableContract`. The error names the first premise that fails. -/
 def tableContract? (mod : Spec.Module) (entries : Array Name) (entry : Name) : Except String (Covered mod entries entry) :=
@@ -407,10 +427,10 @@ def tableContract? (mod : Spec.Module) (entries : Array Name) (entry : Name) : E
       | none => .error "export"
       | some (symbol, abi) => do
         let ⟨priv⟩ ← need "private" (private? mod)
-        let ⟨externals⟩ ← need "externals" (externals? mod)
+        let ⟨externals⟩ ← need "externals" (externals? mod entry art.source)
         let ⟨imports⟩ ← need "imports" (each (import? mod art.source) art.source.imports.toList)
         let ⟨warm⟩ ← need "warm" (warm? art entries)
-        return ⟨⟨art, symbol, abi, compiled, exported⟩, fun _ admissible agrees =>
+        return ⟨⟨art, symbol, abi, compiled, exported⟩, fun _ admissible agrees _ =>
           tableContract _ (accepted_of_accepts accepted) priv admissible agrees externals
             (fun _ _ i mem _ => imports i (Array.mem_toList_iff.mpr mem)) warm⟩
   else .error "accepted"

@@ -98,16 +98,16 @@ end Guard
 
 variable (prims : Primitives) (host : Spec.Module → TargetOracle)
 
-/-- The first clause of `JointContract`: the binary refines the source run. `jointRefines_of` derives it from
+/-- The first clause of `JointScoped`: the binary refines the source run. `jointRefines_of` derives it from
 `JointPlaced`, for a table without closure operations. -/
 def JointRefines (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
     PrivatePrimitives mod →
-    Spec.ExternalOracle.Admissible mod src →
-    Interprets mod prims src →
-    CoversExternals (fun m n => E.covers m (.declaration n)) mod →
+    ScopedHost (E.scope mod) mod prims src →
+    Declines (E.scope mod) (host mod) →
+    InScope (E.scope mod) mod entry artifact.artifact.source →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
     ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel artifact.artifact))
@@ -123,9 +123,9 @@ def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
     PrivatePrimitives mod →
-    Spec.ExternalOracle.Admissible mod src →
-    Interprets mod prims src →
-    CoversExternals (fun m n => E.covers m (.declaration n)) mod →
+    ScopedHost (E.scope mod) mod prims src →
+    Declines (E.scope mod) (host mod) →
+    InScope (E.scope mod) mod entry artifact.artifact.source →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
     ∀ {input : SourceInput} {init : TargetInit},
@@ -151,7 +151,7 @@ def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry),
     Accepted mod entry →
     PrivatePrimitives mod →
-    CoversExternals (fun m n => E.covers m (.declaration n)) mod →
+    InScope (E.scope mod) mod entry artifact.artifact.source →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
     let art := artifact.artifact
@@ -172,9 +172,9 @@ def JointNoFailure (E : HelperEntry prims host) : Prop :=
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
     PrivatePrimitives mod →
-    Spec.ExternalOracle.Admissible mod src →
-    Interprets mod prims src →
-    CoversExternals (fun m n => E.covers m (.declaration n)) mod →
+    ScopedHost (E.scope mod) mod prims src →
+    Declines (E.scope mod) (host mod) →
+    InScope (E.scope mod) mod entry artifact.artifact.source →
     ∀ {input : SourceInput} {init : TargetInit},
     LegalInput mod entry (binarySlots artifact.artifact) src (binaryHeapRel artifact.artifact)
       HostedAbiMatches artifact.abi input →
@@ -189,17 +189,16 @@ def JointNoFailure (E : HelperEntry prims host) : Prop :=
 
 variable {prims host}
 
-/-- The keys of the imports are core operations or primitives that the table covers. -/
-theorem supported_of_covers {covers : Spec.Module → Name → Prop} {mod : Spec.Module} {entries : Array Name}
+/-- The keys of the imports are core operations or external declarations of the program. -/
+theorem supported_external {mod : Spec.Module} {entries : Array Name}
     {art : BinaryArtifact} (compiled : compileBinaryArtifact mod.program entries = .ok art)
-    {entry : Name} (accepted : Accepted mod entry) (all : CoversExternals covers mod) :
-    SupportedExternalKeys (covers mod) art.source := by
+    {entry : Name} (accepted : Accepted mod entry) : SupportedExternalKeys (FirTalos.Binary.ExternalSlots.ExternalDecl mod) art.source := by
   intro i mem
   cases key : i.key with
   | runtime op => exact .inl ⟨op, rfl⟩
   | external n =>
     obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key accepted compiled mem key
-    exact .inr ⟨n, rfl, all n ⟨d, found, attr, ext⟩⟩
+    exact .inr ⟨n, rfl, d, found, attr, ext⟩
 
 /-- For a program without closure operations the added state is gone. -/
 theorem JointPlaced.plain {E : HelperEntry prims host} {K : ClosureEntry host} (placed : JointPlaced prims host E K)
@@ -207,7 +206,7 @@ theorem JointPlaced.plain {E : HelperEntry prims host} {K : ClosureEntry host} (
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (priv : PrivatePrimitives mod)
-    (covers : CoversExternals (fun m n => E.covers m (.declaration n)) mod)
+    (calls : InScope (E.scope mod) mod entry artifact.artifact.source)
     (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source)
     (unchanged : WarmUnchanged artifact.artifact entries)
     (bare : ∀ row ∈ artifact.artifact.source.imports, ¬ K.covers (targetOf artifact.artifact.source row)) :
@@ -220,7 +219,7 @@ theorem JointPlaced.plain {E : HelperEntry prims host} {K : ClosureEntry host} (
       PinnedInstanceOperationsAt R artifact.artifact h.artifact c ρ rows hosts tgt init slots ∧
         PinnedRoomOperationsWarmAt R artifact.artifact h.artifact c ρ rows hosts tgt init slots := by
   obtain ⟨R, c, ρ, d, parts, layout, linked, operations⟩ :=
-    placed artifact h accepted priv covers imports unchanged
+    placed artifact h accepted priv calls imports unchanged
   refine ⟨R, c, ρ, d, parts, layout, linked, fun hosts resolved rows decoded dec init =>
     JointOperations.plain (K := K) fun g heap => ?_⟩
   obtain ⟨cells, used, _, all⟩ := operations hosts resolved rows decoded dec g heap
@@ -232,46 +231,45 @@ theorem JointPlaced.plain {E : HelperEntry prims host} {K : ClosureEntry host} (
 theorem jointHeadroom_of {E : HelperEntry prims host}
     (placed : JointPlaced prims host E (.none host)) (noFailure : JointNoFailure prims host E) :
     JointHeadroom prims host E (.none host) := by
-  intro mod entries entry src artifact accepted priv admissible agrees covers imports unchanged input init
+  intro mod entries entry src artifact accepted priv from_ shut calls imports unchanged input init
     legal start base small trace world why
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
   obtain ⟨h⟩ := artifacts_of_checked_binary compiled (accepted_start accepted).1 entry request
   obtain ⟨R, c, ρ, d, parts, layout, linked, operations⟩ :=
-    placed.plain artifact h accepted priv covers imports unchanged fun _ _ => id
+    placed.plain artifact h accepted priv calls imports unchanged fun _ _ => id
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
-  have noFail := noFailure artifact accepted priv admissible agrees covers legal start base small
-  obtain ⟨hosts, frugal⟩ := E.served.certificate (tables := ClosureTables.ofModule h.artifact.symbolic) E.quiet
-    covers prog admissible agrees
+  have noFail := noFailure artifact accepted priv from_ shut calls legal start base small
+  obtain ⟨related, frugal⟩ := E.served.laws (tables := ClosureTables.ofModule h.artifact.symbolic) E.quiet shut prog from_
   exact routed_start_excludes (host mod) artifact h accepted request parts
-    (supported_of_covers (covers := fun m n => E.covers m (.declaration n)) compiled accepted covers)
-    admissible (typedTarget_related hosts.related) (typedTarget_frugal frugal)
-    (externals_cursorGrow (Ext := fun n => E.covers mod (.declaration n))
+    (supported_external compiled accepted)
+    from_.admissible (typedTarget_related related) (typedTarget_frugal frugal)
+    (externals_cursorGrow (Ext := FirTalos.Binary.ExternalSlots.ExternalDecl mod)
       (tgt := typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod))
-      fun ok => E.served.cursorGrow covers prog ok) layout linked legal start base small noFail
+      fun ok => E.served.cursorGrow shut prog ok) layout linked legal start base small noFail
     (fun hosts resolved rows decoded dec => (operations hosts resolved rows decoded dec init).2)
 
 /-- The third clause holds for every binary, so the first two are all that is left. -/
-theorem jointContract_of_clauses {E : HelperEntry prims host} {K : ClosureEntry host}
+theorem jointScoped_of_clauses {E : HelperEntry prims host} {K : ClosureEntry host}
     (first : JointRefines prims host E K) (headroom : JointHeadroom prims host E K) :
-    JointContract prims host E K := by
-  intro mod entries entry src artifact accepted priv admissible agrees covers imports unchanged
-  refine ⟨first artifact accepted priv admissible agrees covers imports unchanged, ?_,
+    JointScoped prims host E K := by
+  intro mod entries entry src artifact accepted priv from_ shut calls imports unchanged
+  refine ⟨first artifact accepted priv from_ shut calls imports unchanged, ?_,
     binaryModel_validCutIsReal artifact src (host mod)⟩
   rintro input init legal start ⟨base, small⟩
-  exact headroom artifact accepted priv admissible agrees covers imports unchanged legal start base small
+  exact headroom artifact accepted priv from_ shut calls imports unchanged legal start base small
 
 /-- **The joint contract from its three parts**, for programs without closures. The last one is proved, by `jointNoFailure`. -/
-theorem jointContract_of {E : HelperEntry prims host}
+theorem jointScoped_of {E : HelperEntry prims host}
     (first : JointRefines prims host E (.none host)) (placed : JointPlaced prims host E (.none host))
-    (noFailure : JointNoFailure prims host E) : JointContract prims host E (.none host) :=
-  jointContract_of_clauses first (jointHeadroom_of placed noFailure)
+    (noFailure : JointNoFailure prims host E) : JointScoped prims host E (.none host) :=
+  jointScoped_of_clauses first (jointHeadroom_of placed noFailure)
 
 /-- The clauses ask for no more than the contract: the first is a part of it. -/
-theorem JointContract.first {E : HelperEntry prims host} {K : ClosureEntry host}
-    (all : JointContract prims host E K) : JointRefines prims host E K :=
-  fun artifact accepted priv admissible agrees covers imports unchanged =>
-    (all artifact accepted priv admissible agrees covers imports unchanged).1
+theorem JointScoped.first {E : HelperEntry prims host} {K : ClosureEntry host}
+    (all : JointScoped prims host E K) : JointRefines prims host E K :=
+  fun artifact accepted priv from_ shut calls imports unchanged =>
+    (all artifact accepted priv from_ shut calls imports unchanged).1
 
 end FirTalos.Linking.Joint

@@ -1,5 +1,6 @@
 import FirTalos.Binary.JointGuard
 import FirTalos.Binary.JointPlacement
+import FirTalos.Binary.JointReleased
 import FirTalos.HostedClosureIdle
 
 /-!
@@ -325,23 +326,32 @@ end
 
 /-! ## 3. The contract -/
 
+/-- The host of the table, which declines every other name. -/
+noncomputable def HelperEntry.closedHost (E : HelperEntry prims host) : Spec.Module → TargetOracle := fun m =>
+  SourceFailure.restrictTarget (E.scope m) (host m)
+
+/-- The table over that host. The binary is the same, and so is each covered call. -/
+noncomputable def HelperEntry.closed (E : HelperEntry prims host) (declared : ∀ {m t}, E.covers m t → ∃ n, t = .declaration n) :
+    HelperEntry prims E.closedHost :=
+  E.move declared fun _ _ c _ => by simp only [closedHost, SourceFailure.restrictTarget, HelperEntry.scope, c, ↓reduceIte]
+
 /-- **The joint contract for every table.** -/
-theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
-    (every : AllClosures K) : JointContract prims host E K := by
-  intro mod entries entry src artifact accepted priv admissible agrees covers imports unchanged
+theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
+    (every : AllClosures K) : JointScoped prims host E K := by
+  intro mod entries entry src artifact accepted priv from_ shut calls imports unchanged
   by_cases bare : ∀ row ∈ artifact.artifact.source.imports, ¬ K.covers (targetOf artifact.artifact.source row)
-  · exact jointContract_bare E K artifact accepted priv admissible agrees covers imports unchanged bare
+  · exact jointScoped_bare E K artifact accepted priv from_ shut calls imports unchanged bare
   have used : ∃ row ∈ artifact.artifact.source.imports, K.covers (targetOf artifact.artifact.source row) := by
     simpa only [not_forall, not_not, exists_prop] using bare
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
   obtain ⟨h⟩ := artifacts_of_checked_binary compiled (accepted_start accepted).1 entry request
-  obtain ⟨R, c, ρ, dsc, parts, layout, linked, placed⟩ := jointPlaced E K artifact h accepted priv covers imports unchanged
+  obtain ⟨R, c, ρ, dsc, parts, layout, linked, placed⟩ := jointPlaced E K artifact h accepted priv calls imports unchanged
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   let tables := ClosureTables.ofModule h.artifact.symbolic
   let tgt := typedTarget mod tables (host mod)
-  have oracle : OracleRel mod (MemRel true tables) src tgt := E.served.oracleRel E.quiet covers prog agrees
+  have oracle : OracleRel mod (MemRel true tables) src tgt := E.served.oracleRel E.quiet shut prog from_
   have operations {hosts rows decoded} (resolved : resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts)
       (d : Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded) (init : TargetInit) (g : Nat)
       (heap : Linker.HeapStart artifact.artifact.linked g) :
@@ -355,14 +365,14 @@ theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
     | some cells => exact ⟨cells, fit, all init⟩
   have checked := (accepted_start accepted).1
   have hosted : MeetsContract (hostedModelIn (.lists (fitGuard mod)) hostedServices) h src tgt :=
-    compiled_meetsContract_hosted h src tgt accepted (closuresReady_of_compile h) request admissible oracle
+    compiled_meetsContract_hosted h src tgt accepted (closuresReady_of_compile h) request from_.admissible oracle
   obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
   obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
   obtain ⟨hosts', guarded⟩ := resolveHosts_reuse (reuse := .lists (fitGuard mod)) resolve
   refine ⟨?_, ?_, binaryModel_validCutIsReal artifact src (host mod)⟩
   · refine binaryArtifactRefines_mixed_of_transfer (calls := fitGuard mod) (tgt := tgt) artifact h accepted parts ?_
       (fun _ _ _ legal start _ runs _ behavior =>
-        transferable_of_table (E := E) h accepted request priv covers admissible agrees legal start runs behavior)
+        transferable_of_table E.served E.quiet shut artifact h prog request from_ calls.calls.listed legal start runs behavior)
       hosted.1
     intro rows decoded d input init legal _ blocks start args raw out run safe noFail exec
     have state := start
@@ -371,13 +381,13 @@ theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
       parts.constants state.heap resolved (strictIn_tighter _) guarded args (operations resolved d init)
       (fun row => idleRun_of_start every h parts.imports checked guarded row _) run safe noFail exec
   · rintro input init legal start ⟨base, small⟩ trace world why
-    have noFail := jointNoFailure E artifact accepted priv admissible agrees covers legal start base small
-    obtain ⟨laws, frugal⟩ := E.served.certificate (tables := tables) E.quiet covers prog admissible agrees
+    have noFail := jointNoFailure E artifact accepted priv from_ shut calls legal start base small
+    obtain ⟨related, frugal⟩ := E.served.laws (tables := tables) E.quiet shut prog from_
     refine start_excludes_of_bounded (calls := fitGuard mod) (host mod) artifact h accepted request parts
-      (supported_of_covers (covers := fun m n => E.covers m (.declaration n)) compiled accepted covers)
-      admissible (typedTarget_related laws.related) (typedTarget_frugal frugal)
-      (externals_cursorGrow (Ext := fun n => E.covers mod (.declaration n)) (tgt := tgt)
-        fun ok => E.served.cursorGrow covers prog ok) legal start base small noFail ?_
+      (supported_external compiled accepted)
+      from_.admissible (typedTarget_related related) (typedTarget_frugal frugal)
+      (externals_cursorGrow (Ext := FirTalos.Binary.ExternalSlots.ExternalDecl mod) (tgt := tgt)
+        fun ok => E.served.cursorGrow shut prog ok) legal start base small noFail ?_
     intro _ rows decoded blocks f out guarded d start _ _ ready localFn row realRow args bound run
     have state := start
     obtain ⟨_, _, state, _⟩ := state
@@ -387,10 +397,22 @@ theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
       (idleRun_of_start every h parts.imports checked guarded row _ _) bound
       (target.symm ▸ run)
 
-/-- **The joint contract for every table of helpers together with all closure operations.** A
-`ClosureEntry` that covers `ClosureCall` satisfies `all` by `rfl`. -/
-theorem jointContract_closures (E : HelperEntry prims host) (K : ClosureEntry host)
-    (all : K.covers = ClosureCall) : JointContract prims host E K :=
-  jointContract_all E K fun op own => all ▸ ⟨op, rfl, own⟩
+/-- **The joint contract for every table of helpers together with all closure operations.** A program may declare
+externals that the table lacks, as long as no run can enter them: `contract_agree` replaces the source host by one that
+declines them. -/
+theorem jointContract_closures (E : HelperEntry prims host) (declared : ∀ {m t}, E.covers m t → ∃ n, t = .declaration n)
+    (K : ClosureEntry E.closedHost) (all : K.covers = ClosureCall) :
+    JointContract prims E.scope fun m t => E.covers m t ∨ K.covers t := by
+  intro mod entries entry src tgt artifact accepted priv admissible agrees calls imports unchanged
+  rw [← SourceFailure.contract_agree calls.calls (accepted_start accepted).2 (SourceFailure.restrict_agrees src) artifact tgt]
+  refine jointScoped_all (E.closed declared) K (fun op own => all ▸ ⟨op, rfl, own⟩) artifact accepted priv
+    ⟨SourceFailure.restrict_admissible admissible, fun q h w wf io sel => ?_, fun q h w no => ?_⟩ (fun n args s w no => ?_) calls imports unchanged
+  · have sel : E.scope mod q.name := sel
+    simp only [SourceFailure.restrict, sel, ↓reduceIte]
+    exact agrees q h w wf io
+  · have no : ¬ E.scope mod q.name := no
+    simp only [SourceFailure.restrict, no, ↓reduceIte]
+  · have no : ¬ E.scope mod n := no
+    simp only [HelperEntry.closedHost, SourceFailure.restrictTarget, no, ↓reduceIte]
 
 end FirTalos.Linking.Joint
