@@ -33,107 +33,16 @@ open Lean Lean.Compiler Fir.LeanIR Fir.LeanIR.InterpreterExamples
 open Fir.Wasm Fir.Wasm.Concrete Fir.Compiler Fir.Compiler.Contract
 open Fir.Compiler.ControlReusePreservedScalar
 open FirTalos.HostedSteps
-open private Fir.LeanIR.Spec.RC.continueFields Fir.LeanIR.Spec.RC.checkFields
-  Fir.LeanIR.Spec.RC.attempt Fir.LeanIR.Spec.RC.scopedJoin
-  Fir.LeanIR.Spec.RC.checkLet Fir.LeanIR.Spec.RC.hit Fir.LeanIR.Spec.RC.arm
-  Fir.LeanIR.Spec.RC.matchJump Fir.LeanIR.Spec.RC.matchSlow
-  Fir.LeanIR.Spec.RC.reuseBody Fir.LeanIR.Spec.RC.reuseEdge
-  Fir.LeanIR.Spec.RC.freshEdge Fir.LeanIR.Spec.RC.demand
-  Fir.LeanIR.Spec.RC.takeFields Fir.LeanIR.Spec.RC.stores
-  Fir.LeanIR.Spec.RC.reserved Fir.LeanIR.Spec.RC.checkUpdate
-  Fir.LeanIR.Spec.RC.resetArm Fir.LeanIR.Spec.RC.slowEdge
-  Fir.LeanIR.Spec.RC.pendingStore Fir.LeanIR.Spec.RC.fastEdge
-  Fir.LeanIR.Spec.RC.loanStep
-  from Fir.LeanIR.Spec.OwnershipCheck
-
-attribute [local cbv_opaque] Fir.LeanIR.Spec.RC.reuseEdge
-
-private theorem got_eq {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
-    Spec.RC.get opt msg = .ok ⟨u, h⟩ := by
-  cases h; rfl
-
-private theorem except_isOk_eq_ok {ε α : Type} {x : Except ε α} (h : x.isOk = true) :
-    ∃ a, x = .ok a := by
-  cases x with
-  | error e => cases h
-  | ok a => exact ⟨a, rfl⟩
-
-/-- Kernel-sound decision procedure for `(Spec.RC.runCodeCheck ...).isOk = true`
-using unconditional `.eq_def` / `delta` unfolding interleaved with `cbv` (no `native_decide`).
-Inner helpers are tried before `checkCode.eq_def` so active `attempt` branches finish
-before fallback lambdas are ever expanded. -/
-local macro "solve_runCodeCheck_isOk" : tactic => `(tactic|
-  (try cbv
-   repeat (
-    (first
-      | delta Fir.LeanIR.Spec.RC.reuseEdge
-      | delta Fir.LeanIR.Spec.RC.reuseBody
-      | delta Fir.LeanIR.Spec.RC.freshEdge
-      | rw [Fir.LeanIR.Spec.RC.stores.eq_def]
-      | rw [Fir.LeanIR.Spec.RC.checkUpdate.eq_def]
-      | delta Fir.LeanIR.Spec.RC.resetArm
-      | delta Fir.LeanIR.Spec.RC.pendingStore
-      | delta Fir.LeanIR.Spec.RC.fastEdge
-      | rw [Fir.LeanIR.Spec.RC.slowEdge]
-      | delta Fir.LeanIR.Spec.RC.continueFields
-      | rw [Fir.LeanIR.Spec.RC.checkFields.eq_def]
-      | rw [Spec.RC.checkPrefix.eq_def]
-      | rw [Spec.RC.checkArms.eq_def]
-      | delta Fir.LeanIR.Spec.RC.checkLet
-      | rw [Spec.RC.checkCode.eq_def])
-    try cbv
-  )
-   all_goals (try (rintro _ _ _ _ h; cases h))))
-
-/-- Helper assembling `Spec.checkWith tier .bits32 mod entry = .ok ()` for any
-single-entry non-recursive regular code declaration once `checkModule` and
-`(Spec.RC.runCodeCheck ...).isOk = true` are established in the kernel. -/
-private theorem checkWith_of_single_regular
-    {tier : Bool} {mod : Spec.Module} {entry : Name} {d : Spec.Decl}
-    {ty : ImpureType} {k : Spec.Code}
-    (hMod : Spec.checkModule .bits32 mod = true)
-    (hInit : mod.initOrder = [])
-    (hFind : mod.program.findDecl? entry = some d)
-    (hTy : ImpureType.ofExpr? d.type = some ty)
-    (hReg : (mod.metaOf entry).initClass = .regular)
-    (hNe : d.params.isEmpty = false)
-    (hVal : d.value = .code k)
-    (hNoBorrowAll : (d.params.toList.all fun x => x.borrow) = false)
-    (hCallees : Spec.RC.bodyCallees mod entry = [])
-    (hRun : (Spec.RC.runCodeCheck tier .bits32 mod [entry] ty
-      (Spec.RC.parameters d.params.toList) k).isOk = true) :
+/-- The kernel evaluates the ownership check. The check of the module is a separate argument,
+because the kernel cannot evaluate it. -/
+private theorem checkWith_of_certify {tier : Bool} {mod : Spec.Module} {entry : Name}
+    (checked : Spec.checkModule .bits32 mod = true)
+    (ok : (Spec.RC.certify tier .bits32 mod entry).isOk = true) :
     Spec.checkWith tier .bits32 mod entry = .ok () := by
-  rw [Spec.checkWith, hMod]
-  have names : Spec.RC.reach mod (mod.program.decls.size + 1) [entry] [entry] = [entry] := by
-    rw [Spec.RC.reach]; simp [hCallees]
-  obtain ⟨proof, hProof⟩ := except_isOk_eq_ok hRun
-  have hDeclOk : (Spec.RC.checkDecl tier .bits32 mod [entry] entry).isOk = true := by
-    cases d with
-    | mk sig val rec inl =>
-        dsimp only at hVal hTy hNe hNoBorrowAll hProof
-        subst hVal
-        simp only [Spec.RC.checkDecl, got_eq hFind, got_eq hTy,
-          Bind.bind, Except.bind, pure, Except.pure, Spec.RC.require,
-          hReg, hNe, Bool.false_eq_true, ↓reduceDIte]
-        cases tier
-        · simp only [Bool.false_eq_true, ↓reduceDIte, hProof]
-          rfl
-        · simp only [↓reduceDIte, hNoBorrowAll, Bool.false_eq_true, hProof]
-          rfl
-  obtain ⟨c, hC⟩ := except_isOk_eq_ok hDeclOk
-  have all : ∃ q, Spec.RC.checkAll tier .bits32 mod
-      (Spec.RC.reach mod (mod.program.decls.size + 1) [entry] [entry])
-      (Spec.RC.reach mod (mod.program.decls.size + 1) [entry] [entry]) = .ok q := by
-    rw [names]
-    refine ⟨⟨fun f hf => by simp at hf; subst hf; exact c.down⟩, ?_⟩
-    simp only [Spec.RC.checkAll, hC, Bind.bind, Except.bind, pure, Except.pure]
-  have mem : entry ∈ Spec.RC.reach mod (mod.program.decls.size + 1) [entry] [entry] := by
-    rw [names]; simp
-  obtain ⟨q, ok⟩ := all
-  simp only [Spec.RC.certify, got_eq hFind, got_eq hTy, Spec.RC.require,
-    hInit, hNe, Bool.false_eq_true, ↓reduceDIte,
-    Bind.bind, Except.bind, pure, Except.pure, ok, mem]
-  rfl
+  rw [Spec.checkWith, checked]
+  cases h : Spec.RC.certify tier .bits32 mod entry with
+  | ok _ => rfl
+  | error e => simp [h, Except.isOk, Except.toBool] at ok
 
 /-! ## Witness 1: Real Lean-compiled `updateReuseBox` (`ControlReusePreservedScalar`) -/
 
@@ -232,16 +141,8 @@ theorem reuseProgram_resetReuse : ResetReuseProgram reuseProgram := by
 
 /-- Kernel-checked Tier 1 ownership acceptance of the real Lean-compiled
 `updateReuseBox` module (`Spec.checkTier1Ownership .bits32 reuseSpecModule reuseEntryName = .ok ()`). -/
-theorem reuseSpecModule_accepted : Accepted reuseSpecModule reuseEntryName := by
-  have hParams : reuseProgram.decls[0]!.params.toList =
-      [⟨u 1, `b, Expr.const `obj [], false⟩, ⟨u 2, `newMod, Expr.const `UInt32 [], false⟩] := by
-    cbv
-  refine .of_tier1 ?_ (by cbv)
-  refine checkWith_of_single_regular reuseModule_checked rfl reuseEntry_findDecl
-    reuseEntry_type reuseEntry_regular (by cbv) reuseEntry_isCode (by cbv) (by cbv) ?_
-  rw [hParams, reuseCode_eq]
-  unfold Spec.RC.runCodeCheck reuseCodeExplicit
-  solve_runCodeCheck_isOk
+theorem reuseSpecModule_accepted : Accepted reuseSpecModule reuseEntryName :=
+  .of_tier1 (checkWith_of_certify reuseModule_checked (by decide +kernel)) (by cbv)
 
 /-- **End-to-end hosted `MeetsContract` theorem for the real Lean-compiled
 `updateReuseBox` (`ControlReusePreservedScalar`)**, instantiated directly from
@@ -397,25 +298,11 @@ private theorem fullReuseProgram_resetReuse : ResetReuseProgram fullReuseProgram
 private theorem fullReuseModule_wf : Spec.checkModule .bits32 fullReuseModule = true := by
   cbv
 
-private theorem ok_of_isOk {x : Except String Unit} (h : x.isOk = true) : x = .ok () := by
-  cases x with
-  | ok => rfl
-  | error => contradiction
+private theorem fullReuseUpdate_accepted : Accepted fullReuseModule `fullReuseUpdate :=
+  .of_tier1 (checkWith_of_certify fullReuseModule_wf (by decide +kernel)) (by cbv)
 
--- The kernel cannot evaluate this one: the check of the open slots does not reduce.
-set_option maxHeartbeats 2000000 in
-private theorem fullReuseUpdate_accepted : Accepted fullReuseModule `fullReuseUpdate := by
-  refine .of_tier1 ?_ (by cbv)
-  refine checkWith_of_single_regular (d := fullReuseUpdateDecl) fullReuseModule_wf rfl rfl rfl rfl rfl rfl rfl (by cbv) ?_
-  unfold Spec.RC.runCodeCheck fullReuseUpdateCode
-  solve_runCodeCheck_isOk
-
-private theorem delAfterReset_accepted : Accepted fullReuseModule `delAfterReset := by
-  refine .of_tier1 ?_ (by cbv)
-  unfold Spec.checkTier1Ownership
-  rw [Spec.checkWith, fullReuseModule_wf]
-  apply ok_of_isOk
-  decide +kernel
+private theorem delAfterReset_accepted : Accepted fullReuseModule `delAfterReset :=
+  .of_tier1 (checkWith_of_certify fullReuseModule_wf (by decide +kernel)) (by cbv)
 
 /-- End-to-end `MeetsContract` witness for `fullReuseUpdate` (`isShared` fast
 in-place `oset` vs slow `ctor`+`uset`+`setTag`+`dec`, plus shared join `sset`
@@ -515,8 +402,7 @@ private theorem branchJoinRCModule_wf : Spec.checkModule .bits32 branchJoinRCMod
 
 private theorem branchJoinRC_checkWith (tier1 : Bool) :
     Spec.checkWith tier1 .bits32 branchJoinRCModule `branchJoinRC = .ok () := by
-  rw [Spec.checkWith, branchJoinRCModule_wf]
-  apply ok_of_isOk
+  refine checkWith_of_certify branchJoinRCModule_wf ?_
   cases tier1 <;> decide +kernel
 
 /-- End-to-end `MeetsContract` witness for `branchJoinRC` via

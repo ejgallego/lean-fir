@@ -40,8 +40,6 @@ open private declaredParameterKinds? straightLineResultKind? erasedParameterTrav
 open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
 open private split_program from FirTalos.HostedContinuation
 open private return_compiled return_adapted return_source from FirTalos.HostedReturn
-open private Fir.LeanIR.Spec.RC.checkLet Fir.LeanIR.Spec.RC.checkFields
-  from Fir.LeanIR.Spec.OwnershipCheck
 
 /-! ## 1. Total `GeneralInternalFuncEntry` Builder for Pre-Tail-Call Lowered Modules -/
 

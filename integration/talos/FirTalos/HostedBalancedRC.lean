@@ -2487,7 +2487,6 @@ namespace FirTalos.BalancedRCWitness
 open Lean Lean.Compiler Fir.LeanIR Fir.LeanIR.InterpreterExamples
 open Fir.Wasm Fir.Wasm.Concrete Fir.Compiler Fir.Compiler.Contract
 open FirTalos.HostedSteps
-open private Fir.LeanIR.Spec.RC.checkLet from Fir.LeanIR.Spec.OwnershipCheck
 
 private def pairInfo : LCNF.CtorInfo := {
   name := `BalancedPair.mk

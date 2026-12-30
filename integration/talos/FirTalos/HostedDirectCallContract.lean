@@ -3574,9 +3574,6 @@ namespace FirTalos.DirectCallWitness
 open Lean Lean.Compiler Fir.LeanIR Fir.LeanIR.InterpreterExamples
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap Fir.Compiler Fir.Compiler.Contract
 open FirTalos.Concrete FirTalos.HostedSteps
-open private Fir.LeanIR.Spec.RC.checkLet Fir.LeanIR.Spec.RC.checkFields
-  Fir.LeanIR.Spec.RC.continueFields Fir.LeanIR.Spec.RC.loanStep
-  from Fir.LeanIR.Spec.OwnershipCheck
 
 private def zeroInfo : LCNF.CtorInfo := {
   name := `ChainNat.zero

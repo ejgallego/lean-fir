@@ -58,9 +58,6 @@ open private route_empty_dc containsDirectSelfTailCall_declArgs
   lowerWithClosureTargetFilter_imports_no_code_decl lowerDecl_results_size_one
   validateFunction_checked from FirTalos.HostedDirectCall
 open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
-open private Fir.LeanIR.Spec.RC.checkLet Fir.LeanIR.Spec.RC.checkFields
-  Fir.LeanIR.Spec.RC.attempt Fir.LeanIR.Spec.RC.scopedJoin Fir.LeanIR.Spec.RC.hit
-  from Fir.LeanIR.Spec.OwnershipCheck
 
 /-! ## 1. Reusable Initial `SimStateRel` Constructor (`mkInitialSimState`) -/
 
@@ -2081,12 +2078,6 @@ namespace FirTalos.GeneralSimulationWitness
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.HostedSteps
-open private Fir.LeanIR.Spec.RC.checkLet Fir.LeanIR.Spec.RC.checkFields
-  Fir.LeanIR.Spec.RC.continueFields Fir.LeanIR.Spec.RC.loanStep
-  Fir.LeanIR.Spec.RC.attempt Fir.LeanIR.Spec.RC.scopedJoin Fir.LeanIR.Spec.RC.hit
-  Fir.LeanIR.Spec.RC.checkUpdate Fir.LeanIR.Spec.RC.stores Fir.LeanIR.Spec.RC.takeFields
-  Fir.LeanIR.Spec.RC.demand Fir.LeanIR.Spec.RC.reserved
-  from Fir.LeanIR.Spec.OwnershipCheck
 
 private def param (id : FVarId) (type : Expr) (borrow := false) : LCNF.Param .impure :=
   { fvarId := id, binderName := id.name, type, borrow }
