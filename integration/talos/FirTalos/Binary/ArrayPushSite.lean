@@ -1,5 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.ArrayPushRun
+import FirTalos.Binary.ArrayWriteSite
 import FirTalos.Binary.ArrayPushService
 import FirTalos.Binary.ClosureRecycler
 
@@ -34,36 +35,16 @@ theorem arrayPushOperates (service : Served callPrimitives
     (fun m => arrayWriteHostIn #[] m) ArrayPushTyped) :
     Operates (fun m => arrayWriteHostIn #[] m)
       (fun m t => ∃ n, t = .declaration n ∧ ArrayPushTyped m n)
-      arrayWriteOutOfLineMutMake (fun _ => []) := by
+      (arrayWriteOutOfLineMake (· = ``Array.push)) (fun _ => []) := by
   intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site
     l row imp orig at_ t covered fs made moved _ nMod T start tables j q hit
     V R view full cut ends env' store mode
   obtain ⟨nm, eq, typed⟩ := covered
-  have key : row.key = .external nm := by
-    have eq : targetOf art.source row = .declaration nm := eq
-    unfold targetOf at eq
-    split at eq
-    · next k => cases eq; exact k
-    · cases eq
-  have teq : t = .declaration nm := eq
-  rw [teq] at made
-  obtain ⟨nm', hMadeTarget, _, call, hMadeFs⟩ := made
-  have hNmEq : nm' = nm := by cases hMadeTarget; rfl
-  subst nm'
-  subst fs
   have hNm : nm = ``Array.push := typed.1
   subst nm
-  have hOwn : ArrayWriteOutOfLineMutOwn ``Array.push := .inl rfl
-  have srcAt : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact orig
-  obtain ⟨i, rfl, idx⟩ := compiled_prepared_external_call_hit_at site.compiled site.imports.base srcAt key hit call
-  obtain ⟨kFn, adapted, atIndex, memK, eqK, hAdapt, hFunc⟩ := decoded_func_of_callIndex site.bytes idx
-  obtain ⟨_, there, move⟩ := moved (arrayWriteHelper ``Array.push) (by simp)
-    ⟨kFn, memK, eqK⟩
-  have hInvMain := arrayWriteOwnHelpers_invariants (.inl (arrayWriteOutOfLineMutOwn_to_outOfLine hOwn))
-    (arrayWriteHelper ``Array.push) (by simp [arrayWriteHelper, arrayWriteOwnHelpers])
-  obtain ⟨_, atIndex', same⟩ := HelperAt.of_mem_callIndex site.bytes.valid site.bytes.closed there
-    (moved_same_of_still move hInvMain.still) idx
-  cases Option.some.inj (atIndex.symm.trans atIndex')
+  have own : ArrayWriteOutOfLineDecl ``Array.push := .inr (.inr (.inl rfl))
+  obtain ⟨key, _, i, adapted, rfl, hAdaptExact, hFunc⟩ :=
+    decoded_wrapper site orig eq own rfl made moved hit
   obtain ⟨erasedBorrow, declared⟩ := typed.2
   obtain ⟨op, name, sig, ordinary, atHost, one⟩ :=
     site.called (r := pushRow erasedBorrow) orig at_ key declared (kind := .object) rfl
@@ -71,17 +52,14 @@ theorem arrayPushOperates (service : Served callPrimitives
   have hEmittedN : FirTalos.ExecSteps.Emitted nMod := translated_emitted site.bytes
   have hMem32N : nMod.memIs64 = false := by
     simp [nMod, translated, Wasm.Module.memIs64, site.frontier.memory]
-  have hLastRet : (arrayWriteHelper ``Array.push).body.getLast? = some .ret := rfl
-  have hAdaptExact : FirTalos.function art.linked (arrayWriteHelper ``Array.push) = .ok adapted := by
-    rw [← function_same same hLastRet]; exact hAdapt
   obtain ⟨allocIdx, hAllocCall⟩ := callIndex_of_same_contains
-    (callee := allocateName) same hAdapt (by decide)
+    (callee := allocateName) (.refl _) hAdaptExact (by decide)
   obtain ⟨oomIdx, hOomCall⟩ := callIndex_of_same_contains
-    (callee := oomTrapName) same hAdapt (by decide)
+    (callee := oomTrapName) (.refl _) hAdaptExact (by decide)
   obtain ⟨recycleIdx, hRecycleCall⟩ := callIndex_of_same_contains
-    (callee := recycleName) same hAdapt (by decide)
+    (callee := recycleName) (.refl _) hAdaptExact (by decide)
   obtain ⟨incIdx, hIncCall⟩ := callIndex_of_same_contains
-    (callee := incrementOnceName) same hAdapt (by decide)
+    (callee := incrementOnceName) (.refl _) hAdaptExact (by decide)
   obtain ⟨gAlloc, gOom, hAdaptAlloc, hFoundAlloc, hAdaptOom, hFoundOom⟩ :=
     site_allocator_and_oom_decoded site site.bytes.closed hAllocCall hOomCall
   have hKeptInc := compiled_incrementOnce_ships site.compiled

@@ -903,7 +903,7 @@ theorem arraysTrustedAvailable_outOfLine_installs {n : Name}
     (hDecl : ArrayWriteOutOfLineDecl n)
     {m out : Fir.Wasm.Module}
     (ok : applyStep false .arraysTrustedAvailable m = .ok out) :
-    Slots n n m.functions out.functions ∨
+    (Slots n n m.functions out.functions ∧ m.imports.any (·.declaration? == some n) = false) ∨
     (Slots n (ResidentArray.externalName n) m.functions out.functions ∧
       Has out.functions (arrayWriteOwnHelpers n)) := by
   unfold applyStep at ok; dsimp only at ok
@@ -921,7 +921,17 @@ theorem arraysTrustedAvailable_outOfLine_installs {n : Name}
   cases hC : ds.contains n with
   | false =>
       rw [ite_eq_right (by rw [hC]; decide)] at hSl
-      exact Or.inl hSl
+      refine .inl ⟨hSl, ?_⟩
+      have avail : n ∈ ResidentArray.availableExternalDeclarations := by
+        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+      cases used : m.imports.any (·.declaration? == some n) with
+      | false => rfl
+      | true =>
+        have selected : ds.contains n = true :=
+          Array.contains_iff_exists_mem_beq.mpr
+            ⟨n, Array.mem_filter.mpr ⟨avail, used⟩, beq_self_eq_true n⟩
+        rw [selected] at hC
+        cases hC
   | true =>
       rw [ite_eq_left hC] at hSl
       refine Or.inr ⟨hSl, ?_⟩

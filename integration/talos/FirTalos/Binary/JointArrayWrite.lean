@@ -38,33 +38,144 @@ open private internalizeSelected_trusted_decomp mem_selectedHelperNames_of_mem
 open private array_step_requires_core_names from FirTalos.Binary.JointArrayAllocCore
 open private readResidentArrayHeader_of_facts from Fir.Compiler.ArrayWriteHost
 
-/-- The out-of-line mutable Array write names shipped together by the trusted linker step. -/
-def ArrayWriteOutOfLineMutOwn (n : Name) : Prop :=
-  n = ``Array.push ∨ n = ``Array.pop ∨ n = ``Array.uset ∨ n = ``Array.swap
-
-theorem arrayWriteOutOfLineMutOwn_to_outOfLine {n : Name}
-    (h : ArrayWriteOutOfLineMutOwn n) : ArrayWriteOutOfLineDecl n := by
-  rcases h with rfl | rfl | rfl | rfl
-  · exact .inr (.inr (.inl rfl))
-  · exact .inr (.inr (.inr (.inr (.inl rfl))))
-  · exact .inr (.inr (.inr (.inl rfl)))
-  · exact .inr (.inr (.inr (.inr (.inr rfl))))
-
 /-- Every out-of-line Array declaration has its primary helper in the helper family. -/
 theorem ArrayWriteOutOfLineDecl.helpers {n : Name} (h : ArrayWriteOutOfLineDecl n) :
     arrayWriteHelper n ∈ arrayWriteOwnHelpers n := by
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp [arrayWriteHelper, arrayWriteOwnHelpers]
 
-/-- The primary Array helper belongs to the helper family selected for each mutating write. -/
-theorem ArrayWriteOutOfLineMutOwn.helpers {n : Name} (h : ArrayWriteOutOfLineMutOwn n) :
-    arrayWriteHelper n ∈ arrayWriteOwnHelpers n :=
-  ArrayWriteOutOfLineDecl.helpers (arrayWriteOutOfLineMutOwn_to_outOfLine h)
-
 /-- A call to an owned out-of-line Array write becomes one call to its resident helper. -/
 def arrayWriteOutOfLineMake (owns : Name → Prop) : Make := fun _ t p fs =>
   ∃ n, t = .declaration n ∧ owns n ∧
     p = [.call (.declaration (arrayWriteHelper n).name)] ∧ fs = [arrayWriteHelper n]
+
+/-- The wrapper and every selected secondary helper are rooted by the
+same installation. In particular, both constructors reach allocateEmpty. -/
+private theorem arrayWrite_rooted {n : Name}
+    (hDecl : ArrayWriteOutOfLineDecl n) {m out : FwModule}
+    (ok : applyStep false .arraysTrustedAvailable m = .ok out)
+    (hHas : Has out.functions (arrayWriteOwnHelpers n)) :
+    ∀ u ∈ arrayWriteOwnHelpers n, Rooted out.functions u := by
+  obtain ⟨hAlloc, hOom, hRec, hInc, hDec⟩ := array_step_requires_core_names ok
+  intro u hu
+  have hInv := arrayWriteOwnHelpers_invariants (.inl hDecl) u hu
+  have hAE : ∀ (hIn : allocateEmptyFn ∈ arrayWriteOwnHelpers n),
+      ∃ g ∈ out.functions, g.name = ResidentArray.allocateEmptyName := fun hIn =>
+    let ⟨g, hG, hS⟩ := hHas allocateEmptyFn hIn; ⟨g, hG, hS.name⟩
+  have hSE : ∀ (hIn : swapElementsFn ∈ arrayWriteOwnHelpers n),
+      ∃ g ∈ out.functions, g.name = ResidentArray.swapElementsName := fun hIn =>
+    let ⟨g, hG, hS⟩ := hHas swapElementsFn hIn; ⟨g, hG, hS.name⟩
+  refine ⟨hHas u hu, hInv.settled, ?_, hInv.helper, hInv.real⟩
+  rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl
+  · change u ∈ [emptyWithCapacityFn, allocateEmptyFn] at hu
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hu
+    rcases hu with rfl | rfl
+    · exact emptyWithCapacityFn_callees.imp (fun _ h => by
+        rcases h with rfl | rfl
+        · exact hOom
+        · exact hAE (by change allocateEmptyFn ∈ [emptyWithCapacityFn, allocateEmptyFn]; simp)) _
+    · exact allocateEmptyFn_callees.imp (fun _ h => by
+        rcases h with rfl | rfl
+        · exact hOom
+        · exact hAlloc) _
+  · change u ∈ [mkEmptyFn, allocateEmptyFn] at hu
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hu
+    rcases hu with rfl | rfl
+    · exact mkEmptyFn_callees.imp (fun _ h => by
+        rcases h with rfl | rfl
+        · exact hOom
+        · exact hAE (by change allocateEmptyFn ∈ [mkEmptyFn, allocateEmptyFn]; simp)) _
+    · exact allocateEmptyFn_callees.imp (fun _ h => by
+        rcases h with rfl | rfl
+        · exact hOom
+        · exact hAlloc) _
+  · change u ∈ [pushTrustedFn] at hu; rw [List.mem_singleton.mp hu]
+    exact pushTrustedFn_callees.imp (fun _ h => by
+      rcases h with rfl | rfl | rfl | rfl <;> assumption) _
+  · change u ∈ [usetTrustedFn] at hu; rw [List.mem_singleton.mp hu]
+    exact usetTrustedFn_callees.imp (fun _ h => by
+      rcases h with rfl | rfl | rfl | rfl <;> assumption) _
+  · change u ∈ [popTrustedFn] at hu; rw [List.mem_singleton.mp hu]
+    exact popTrustedFn_callees.imp (fun _ h => by
+      rcases h with rfl | rfl | rfl | rfl <;> assumption) _
+  · change u ∈ [swapTrustedFn, swapElementsFn] at hu
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hu
+    rcases hu with rfl | rfl
+    · exact swapTrustedFn_callees.imp (fun _ h => by
+        rcases h with rfl | rfl | rfl | rfl
+        · exact hSE (by simp [arrayWriteOwnHelpers])
+        · exact hOom
+        · exact hAlloc
+        · exact hInc) _
+    · exact swapElementsFn_callees.imp (fun _ h => h.elim) _
+
+section
+open FirTalos.Linking.Joint.StringRead
+open Fir.Wasm.Emit.BinaryNames (prepare)
+
+private def PreArrayStep (s : ResidentLinker.Step) : Prop :=
+  s ∈ ResidentLinker.commonSteps.toList ∨ PreArrayFamilyStep s
+
+private theorem array_plan {n : Name} (decl : ArrayWriteOutOfLineDecl n) :
+    ImportPlan n (arrayWriteOwnHelpers n) .arraysTrustedAvailable PreArrayStep where
+  plain := rfl
+  uncached := nofun
+  keep := by
+    intro step before m out imp ok
+    rcases before with earlier | earlier
+    · have outside : OutsideCommon n := by
+        rcases decl with rfl | rfl | rfl | rfl | rfl | rfl <;> unfold OutsideCommon <;> decide
+      exact common_keeps_import outside earlier imp ok
+    · have outside : OutsideNumeric n := by
+        rcases decl with rfl | rfl | rfl | rfl | rfl | rfl <;> unfold OutsideNumeric <;> decide +kernel
+      exact preArrayFamily_keeps_import outside earlier imp ok
+  install := by
+    intro m out imp ok
+    rcases arraysTrustedAvailable_outOfLine_installs decl ok with ⟨_, absent⟩ | ⟨_, has⟩
+    · obtain ⟨row, inside, key⟩ := imp
+      obtain ⟨i, lt, rfl⟩ := Array.mem_iff_getElem.mp inside
+      have present : m.imports.any (·.declaration? == some n) = true :=
+        Array.any_eq_true.mpr ⟨i, lt, by simp [Fir.Wasm.Import.declaration?, key]⟩
+      rw [present] at absent
+      cases absent
+    · exact arrayWrite_rooted decl ok has
+
+/-- Only the helper group of the called declaration is required. The same
+proof works for both constructors and for writes with secondary helpers. -/
+theorem compiled_arrayWriteOwnHelpers_ships {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {n : Name}
+    (decl : ArrayWriteOutOfLineDecl n)
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (srcAt : art.source.imports[l]? = some row)
+    (key : row.key = .external n) :
+    Kept art.linked.functions (arrayWriteOwnHelpers n) := by
+  have quiet : n ≠ ResidentPanicReport.panicFunction.name := by
+    rcases decl with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have hSplitArr : (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+      (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList =
+      ((ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
+        [.numericAvailable, .bigNumeric, .natArithmeticAvailable, .fixedWidthAvailable, .floatAvailable]) ++
+      .arraysTrustedAvailable ::
+      [.byteArraysTrustedAvailable, .natModAvailable, .natShiftAvailable, .platformAvailable,
+       .usizeAvailable, .stringOperationsAvailable, .hashAvailable, .nameAvailable,
+       .stringLiterals, .fallbacksAvailable, .directSelfTailCallsAvailable] := by
+    simp [ResidentLinker.closedApplicationAvailablePolicy, ResidentLinker.closedApplicationFamilySteps,
+      Array.toList_append, List.append_assoc]
+  have hPreAll : ∀ st ∈ (ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
+      [.numericAvailable, .bigNumeric, .natArithmeticAvailable, .fixedWidthAvailable, .floatAvailable],
+      PreArrayStep st := by
+    intro st hst
+    rcases List.mem_append.mp hst with hC | hF
+    · left
+      unfold ResidentLinker.availableCommonSteps at hC
+      exact Array.mem_toList_iff.mpr (Array.mem_filter.mp (Array.mem_toList_iff.mp hC)).1
+    · right
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hF
+      rcases hF with rfl | rfl | rfl | rfl | rfl <;> simp [PreArrayFamilyStep]
+  exact (array_plan decl).compiled (arrayWriteOwnHelpers_invariants (.inl decl)) quiet
+    ⟨_, _, hSplitArr, hPreAll⟩ compiled srcAt key
+
+end
 
 /-- The trusted available step installs every owned out-of-line Array helper and preserves calls. -/
 def arrayWriteOutOfLineInstalled (owns : Name → Prop)
@@ -81,55 +192,12 @@ def arrayWriteOutOfLineInstalled (owns : Name → Prop)
       have hDecl := clean hOwn
       by_cases hArr : s = .arraysTrustedAvailable
       · subst hArr
-        rcases arraysTrustedAvailable_outOfLine_installs hDecl ok with hSame | ⟨hCall, hHas⟩
+        rcases arraysTrustedAvailable_outOfLine_installs hDecl ok with ⟨hSame, _⟩ | ⟨hCall, hHas⟩
         · refine ⟨_, .inl rfl, fun i f at_ cf => ?_⟩
           obtain ⟨g, atg, sl⟩ := hSame i f at_
           exact ⟨g, atg, (sl cf).2⟩
-        · have hHelperMem := ArrayWriteOutOfLineDecl.helpers hDecl
-          have hInv := arrayWriteOwnHelpers_invariants (.inl hDecl) (arrayWriteHelper n)
-            hHelperMem
-          have hHasCore := array_step_requires_core_names ok
-          have hCalls : Calls (fun name => ∃ g ∈ out.functions, g.name = name)
-              (arrayWriteHelper n).body := by
-            rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl
-            · refine emptyWithCapacityFn_callees.imp (fun name hn => ?_) _
-              rcases hn with rfl | rfl
-              · exact hHasCore.2.1
-              · obtain ⟨g, hg, hs⟩ := hHas allocateEmptyFn (by simp [arrayWriteOwnHelpers])
-                exact ⟨g, hg, hs.name⟩
-            · refine mkEmptyFn_callees.imp (fun name hn => ?_) _
-              rcases hn with rfl | rfl
-              · exact hHasCore.2.1
-              · obtain ⟨g, hg, hs⟩ := hHas allocateEmptyFn (by simp [arrayWriteOwnHelpers])
-                exact ⟨g, hg, hs.name⟩
-            · refine pushTrustedFn_callees.imp (fun name hn => ?_) _
-              rcases hn with rfl | rfl | rfl | rfl
-              · exact hHasCore.2.1
-              · exact hHasCore.1
-              · exact hHasCore.2.2.1
-              · exact hHasCore.2.2.2.1
-            · refine usetTrustedFn_callees.imp (fun name hn => ?_) _
-              rcases hn with rfl | rfl | rfl | rfl
-              · exact hHasCore.2.1
-              · exact hHasCore.1
-              · exact hHasCore.2.2.2.1
-              · exact hHasCore.2.2.2.2
-            · refine popTrustedFn_callees.imp (fun name hn => ?_) _
-              rcases hn with rfl | rfl | rfl | rfl
-              · exact hHasCore.2.1
-              · exact hHasCore.1
-              · exact hHasCore.2.2.2.1
-              · exact hHasCore.2.2.2.2
-            · refine swapTrustedFn_callees.imp (fun name hn => ?_) _
-              rcases hn with rfl | rfl | rfl | rfl
-              · obtain ⟨g, hg, hs⟩ := hHas swapElementsFn (by simp [arrayWriteOwnHelpers])
-                exact ⟨g, hg, hs.name⟩
-              · exact hHasCore.2.1
-              · exact hHasCore.1
-              · exact hHasCore.2.2.2.1
-          have hRoot : Rooted out.functions (arrayWriteHelper n) :=
-            ⟨hHas (arrayWriteHelper n) hHelperMem, hInv.settled, hCalls,
-              hInv.helper, hInv.real⟩
+        · have hRoot := arrayWrite_rooted hDecl ok hHas
+            (arrayWriteHelper n) (ArrayWriteOutOfLineDecl.helpers hDecl)
           have hNameEq : (arrayWriteHelper n).name = ResidentArray.externalName n := by
             rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
           refine ⟨[.call (.declaration (arrayWriteHelper n).name)],
@@ -148,17 +216,6 @@ def arrayWriteOutOfLineInstalled (owns : Name → Prop)
     (by
       rintro _ _ _ _ _ _ ⟨n, _, _, _, rfl⟩ _ hHead
       exact hHead (arrayWriteHelper n) rfl)
-
-/-- The current mutating Array ownership specializes the shared call transformation. -/
-def arrayWriteOutOfLineMutMake : Make :=
-  arrayWriteOutOfLineMake ArrayWriteOutOfLineMutOwn
-
-/-- The current mutating Array ownership specializes the shared installation proof. -/
-def arrayWriteOutOfLineMutInstalled :
-    HelperInstalled (fun t => ∃ n, t = .declaration n ∧ ArrayWriteOutOfLineMutOwn n)
-      arrayWriteOutOfLineMutMake := by
-  simpa [arrayWriteOutOfLineMutMake] using
-    arrayWriteOutOfLineInstalled ArrayWriteOutOfLineMutOwn arrayWriteOutOfLineMutOwn_to_outOfLine
 
 section StoreViewInPlace
 
