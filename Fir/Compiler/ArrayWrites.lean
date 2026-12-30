@@ -68,8 +68,28 @@ def writeOp : Name → Option WriteOp
 
 def isArrayWrite (f : Name) : Bool := (writeOp f).isSome
 
+/-- The allocator test and the array planner classify the same operation. -/
 def isArrayAlloc (f : Name) : Bool :=
-  f == ``Array.mkEmpty || f == ``Array.emptyWithCapacity
+  match writeOp f with
+  | some .mkEmpty | some .emptyWithCapacity => true
+  | _ => false
+
+theorem isArrayAlloc_op {n : Name} {op : WriteOp} (row : writeOp n = some op) :
+    isArrayAlloc n = true ↔ op = .mkEmpty ∨ op = .emptyWithCapacity := by
+  unfold isArrayAlloc
+  rw [row]
+  cases op <;> simp
+
+theorem isArrayAlloc_iff {n : Name} :
+    isArrayAlloc n = true ↔ n = ``Array.mkEmpty ∨ n = ``Array.emptyWithCapacity := by
+  constructor
+  · intro yes
+    unfold isArrayAlloc writeOp at yes
+    split at yes
+    · next eq => split at eq <;> cases eq <;> simp_all
+    · next eq => split at eq <;> cases eq <;> simp_all
+    · contradiction
+  · rintro (rfl | rfl) <;> rfl
 
 /-- A parsed write request, independent of whether values live in `Spec.Heap`
 or `MemoryState`. -/
@@ -128,6 +148,27 @@ def planWrite {α : Type} (rd : WriteReader α) : WriteOp → List (Spec.Param �
       | _, _, _ => none
     else none
   | _, _ => none
+
+/-- Both empty-array operations use the same two arguments. This inversion
+works for the source and host readers, even on an arbitrary parameter list. -/
+theorem planWrite_of_alloc {α : Type} {rd : WriteReader α} {op : WriteOp}
+    {zs : List (Spec.Param × α)} {p : WritePlan α}
+    (kind : op = .mkEmpty ∨ op = .emptyWithCapacity) (hp : planWrite rd op zs = some p) :
+    ∃ cap, p = .alloc cap ∧ ∃ p0 v0 p1 c,
+      zs = [(p0, v0), (p1, c)] ∧ rd.noHeap p0 v0 = true ∧ (p1.borrow || rd.noHeap p1 c) = true ∧
+        rd.nat p1 c = some cap := by
+  rcases kind with rfl | rfl <;> (
+    match zs with
+    | [(p0, v0), (p1, c)] =>
+      simp only [planWrite] at hp
+      split at hp
+      · next guard =>
+        obtain ⟨cap, read, rfl⟩ := Option.map_eq_some_iff.mp hp
+        simp only [Bool.and_eq_true] at guard
+        obtain ⟨first, second⟩ := guard
+        exact ⟨cap, rfl, p0, v0, p1, c, rfl, first, second, read⟩
+      · cases hp
+    | [] | [_] | _ :: _ :: _ :: _ => cases hp)
 
 /-- A successful push plan always has the push constructor, even for an
 arbitrary reader or a malformed argument list. -/
@@ -2104,26 +2145,12 @@ theorem arrayAlloc_preserves (m : Spec.Module) (rt : Runtime .bits32) (caller : 
     simp only [ite_true] at reply
     obtain ⟨fine, op, plan, hop, hplan, hexec⟩ := arrayWriteMeaning_ok reply
     obtain ⟨modeEq, tyDisj⟩ := arrayWrite_result_owned fine
-    have isAllocOp : op = .mkEmpty ∨ op = .emptyWithCapacity := by
-      unfold isArrayAlloc at ha
-      simp only [Bool.or_eq_true, beq_iff_eq] at ha
-      rcases ha with e | e <;> rw [e] at hop <;> cases hop <;> simp
-    have hAlloc : ∃ cap, plan = .alloc cap ∧
-        (q.params.toList.zip q.args.toList).all (fun (p, v) => p.borrow || v.loc?.isNone) = true := by
-      generalize hz : q.params.toList.zip q.args.toList = zs at hplan
-      rcases isAllocOp with rfl | rfl <;> (
-        unfold planWrite at hplan
-        match zs with
-        | [(p0, v0), (p1, c)] =>
-          dsimp only at hplan
-          split at hplan
-          · next hGuard =>
-            obtain ⟨cap, _, rfl⟩ := Option.map_eq_some_iff.mp hplan
-            simp only [sourceWriteReader, Bool.and_eq_true] at hGuard
-            exact ⟨cap, rfl, by simp [hGuard.1, hGuard.2]⟩
-          · cases hplan
-        | [] | [_] | _ :: _ :: _ :: _ => cases hplan)
-    obtain ⟨cap, rfl, hLent⟩ := hAlloc
+    obtain ⟨cap, rfl, _, _, _, _, shape, erased, lent, _⟩ :=
+      planWrite_of_alloc ((isArrayAlloc_op hop).mp ha) hplan
+    have hLent : (q.params.toList.zip q.args.toList).all (fun (p, v) => p.borrow || v.loc?.isNone) = true := by
+      rw [shape]
+      simp only [sourceWriteReader] at erased lent
+      simp [erased, lent]
     simp only [execWrite, Spec.alloc, Reply.ok.injEq] at hexec
     obtain ⟨rfl, rfl, rfl, rfl⟩ := hexec
     have roots := requestRoots_lent caller q.params.toList q.args.toList hLent
@@ -2237,7 +2264,7 @@ private def planWriteTag {α : Type} : WritePlan α → Nat
   | .set _ _ _ _ => 3
   | .swap _ _ _ _ => 4
 
-private theorem planWrite_tag {rd : WriteReader (Value .bits32)} {op : WriteOp} {zs} {p}
+private theorem planWrite_tag {α : Type} {rd : WriteReader α} {op : WriteOp} {zs} {p}
     (h : planWrite rd op zs = some p) :
     match op with
     | .mkEmpty | .emptyWithCapacity => planWriteTag p = 0
@@ -2310,25 +2337,16 @@ private theorem planWrite_tag {rd : WriteReader (Value .bits32)} {op : WriteOp} 
       · cases h
     | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] | [_, _, _, _, _] | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ => cases h
 
-theorem planWrite_alloc {rd : WriteReader (Value .bits32)} {op : WriteOp} {zs cap}
+theorem planWrite_alloc {α : Type} {rd : WriteReader α} {op : WriteOp} {zs cap}
     (h : planWrite rd op zs = some (.alloc cap)) :
     (op = .mkEmpty ∨ op = .emptyWithCapacity) ∧ ∃ p0 v0 p1 c,
       zs = [(p0, v0), (p1, c)] ∧ rd.noHeap p0 v0 = true ∧ (p1.borrow || rd.noHeap p1 c) = true ∧
       rd.nat p1 c = some cap := by
   have hOp : op = .mkEmpty ∨ op = .emptyWithCapacity := by
     have t := planWrite_tag h; cases op <;> simp [planWriteTag] at t ⊢
-  rcases hOp with rfl | rfl <;> (
-    match zs with
-    | [(p0, v0), (p1, c)] =>
-      simp only [planWrite] at h
-      split at h
-      · next g =>
-        obtain ⟨cap', hc, heq⟩ := Option.map_eq_some_iff.mp h
-        cases heq
-        simp only [Bool.and_eq_true] at g
-        exact ⟨by simp, p0, v0, p1, c, rfl, g.1, g.2, hc⟩
-      · cases h
-    | [] | [_] | _ :: _ :: _ :: _ => cases h)
+  obtain ⟨_, eq, args⟩ := planWrite_of_alloc hOp h
+  cases eq
+  exact ⟨hOp, args⟩
 
 theorem planWrite_isAlloc {rd : WriteReader (Value .bits32)} {op : WriteOp} {zs cap}
     (h : planWrite rd op zs = some (.alloc cap)) : op = .mkEmpty ∨ op = .emptyWithCapacity :=
@@ -2685,9 +2703,7 @@ theorem arrayWrite_preserves (m : Spec.Module) (rt : Runtime .bits32) (caller : 
     fun x hx => backed x (callerBorrowSub x hx)
   cases plan with
   | alloc cap =>
-    have isAlloc : isArrayAlloc q.name = true := by
-      rcases planWrite_isAlloc hplan with rfl | rfl <;>
-        (unfold writeOp at hop; split at hop <;> cases hop; simp [isArrayAlloc, *])
+    have isAlloc := (isArrayAlloc_op hop).mpr (planWrite_isAlloc hplan)
     exact arrayAlloc_preserves m rt caller q o pre v h w r (by simp [arrayAllocMeaning, isAlloc, reply])
   | push arr val excl =>
     obtain ⟨rfl, p0, v0, p1, p2, sz, hz, hv0, hp1, hp2, hValWord, hArrRd⟩ := planWrite_push hplan
@@ -3448,10 +3464,7 @@ theorem arrayAlloc_pure (q : Request .bits32) (ys : Array (Value .bits32)) (h k 
           (pairs_of q.params.toList related)
         generalize hp1 : planWrite (sourceWriteReader h) op (q.params.toList.zip q.args.toList) = px at both
         generalize hp2 : planWrite (sourceWriteReader k) op (q.params.toList.zip ys.toList) = py at both
-        have onlyAlloc : op = .mkEmpty ∨ op = .emptyWithCapacity := by
-          unfold isArrayAlloc at ha
-          simp only [Bool.or_eq_true, beq_iff_eq] at ha
-          rcases ha with e | e <;> rw [e] at hop <;> cases hop <;> simp
+        have onlyAlloc := (isArrayAlloc_op hop).mp ha
         cases both with
         | none => rfl
         | alloc cap =>

@@ -453,6 +453,22 @@ theorem memRel_incrementMany (rel : MemRel true tables h s am) :
           obtain ⟨d, hd, _, hobj, _⟩ := retainsPreserveCell step hc
           exact ⟨d, hd, hobj⟩
 
+/-- Changing only ownership metadata, including a cell's liveness, keeps
+the source heap charge. -/
+theorem heapBytes_setIfInBounds_sameObject {h : Heap .bits32} {l : Location}
+    {old new : HeapCell .bits32} (cell : h[l]? = some old)
+    (same : new.object = old.object) :
+    heapBytes (h.setIfInBounds l new) = heapBytes h := by
+  apply heapBytes_objects Array.size_setIfInBounds
+  intro i ci hci
+  by_cases eq : l = i
+  · subst i
+    rw [cell] at hci
+    cases hci
+    exact ⟨new, array_getElem?_setIfInBounds_same h _
+      (Array.getElem?_eq_some_iff.mp cell).1, same⟩
+  · exact ⟨ci, by rwa [Array.getElem?_setIfInBounds_ne (h := eq)], rfl⟩
+
 /-- Decrement a live shared object header in place without releasing children.
 Matches `consumeSharedCell` in `ArrayWrites.lean`. -/
 def consumeSharedHost (s : MemoryState) (a : Word32) : MemoryState :=
@@ -533,12 +549,7 @@ theorem memRel_consumeSharedHost (rel : MemRel true tables h s am)
       have relEq : t'.released = s.released := Keeps.writeLiveHeader _ write
       rw [ht, hh]
       refine ⟨cur, relEq, ⟨next, relEq ▸ free'⟩, ?_⟩
-      exact heapBytes_objects Array.size_setIfInBounds fun i ci hci => by
-        by_cases eq : l = i
-        · subst eq; rw [hci] at cell; cases cell
-          have lt := (Array.getElem?_eq_some_iff.mp hci).1
-          exact ⟨{ c with rc := c.rc - 1 }, by simp [lt], rfl⟩
-        · exact ⟨ci, by rwa [Array.getElem?_setIfInBounds_ne (h := eq)], rfl⟩
+      exact heapBytes_setIfInBounds_sameObject cell rfl
 
 /-! ## 3. Commutativity lemmas for exact Wasm allocation-first order -/
 
@@ -1630,12 +1641,7 @@ private theorem releaseFuel_agrees {h₀ : Heap .bits32} {roots : Array (Value .
                     simp only [releaseFuel, decrementReferenceOnceFuel, heapClass, read, notProm, hpH, hfH,
                       ne1, hNe0, hGt1, Bool.or_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte, liftMemory,
                       Bind.bind, Except.bind, Except.map, write']
-                  · exact heapBytes_objects Array.size_setIfInBounds fun i ci hci => by
-                      by_cases eq : l = i
-                      · subst eq; rw [hci] at cell; cases cell
-                        have lt := (Array.getElem?_eq_some_iff.mp hci).1
-                        exact ⟨{ c with rc := c.rc - 1 }, by simp [lt], rfl⟩
-                      · exact ⟨ci, by rwa [Array.getElem?_setIfInBounds_ne (h := eq)], rfl⟩
+                  · exact heapBytes_setIfInBounds_sameObject cell rfl
                 · -- `c.rc = 1`: detach `l` and recursively release `c.object.fields` ↔ `words`
                   have hRc1 : c.rc = 1 := by omega
                   have hHdrRc1 : hdr.refCount = 1 := UInt32.toNat_inj.mp (by simpa using eqRc.trans hRc1)
@@ -1768,12 +1774,7 @@ private theorem releaseFuel_agrees {h₀ : Heap .bits32} {roots : Array (Value .
                       · exact blkB.perm (by simp [held', List.append_assoc])
                       · exact blkB.sub (by simp [held'])
                     have hBytes1 : heapBytes h₁ = heapBytes h :=
-                      heapBytes_objects Array.size_setIfInBounds fun i ci hci => by
-                        by_cases eq : l = i
-                        · subst eq; rw [hci] at cell; cases cell
-                          have lt := (Array.getElem?_eq_some_iff.mp hci).1
-                          exact ⟨{ c with live := false, rc := 0 }, array_getElem?_setIfInBounds_same h _ lt, rfl⟩
-                        · exact ⟨ci, by rwa [Array.getElem?_setIfInBounds_ne (h := eq)], rfl⟩
+                      heapBytes_setIfInBounds_sameObject cell rfl
                     exact ⟨hB, tB, bB.free a hdr, hSrcOk, hTgtOk, curB.trans cur1, by omega,
                       rB, cB, nB, hBlkFinal, dcB, bytesB.trans hBytes1⟩
       · left
@@ -2707,24 +2708,37 @@ def arrayWriteHostIn (descriptors : ClosureDescriptorTable) (m : Spec.Module) : 
         | some plan => execWriteHost descriptors s w plan
       else .refuse "unsupported array write"
 
-/-- A push copies or transfers the old elements. Neither path invokes
-closure release, so a caller can use an empty descriptor table. -/
-theorem arrayWriteHostIn_push_descriptors (d₁ d₂ : ClosureDescriptorTable) (m : Spec.Module)
+/-- Allocation and push never release a child. Both calls ignore the
+closure descriptor table for every concrete argument list. -/
+theorem arrayWriteHostIn_descriptors (d₁ d₂ : ClosureDescriptorTable) (m : Spec.Module)
+    {f : Name} (kind : isArrayAlloc f = true ∨ f = ``Array.push)
     (args : Array ConcreteValue) (s : MemoryState) (w : Nat) :
-    arrayWriteHostIn d₁ m ``Array.push args s w = arrayWriteHostIn d₂ m ``Array.push args s w := by
+    arrayWriteHostIn d₁ m f args s w = arrayWriteHostIn d₂ m f args s w := by
   unfold arrayWriteHostIn
-  cases m.program.findDecl? ``Array.push with
+  cases m.program.findDecl? f with
   | none => rfl
   | some d =>
     dsimp only
     split
-    · rw [show writeOp ``Array.push = some .push from rfl, Option.bind_some]
-      cases hp : planWrite (hostWriteReader s) .push (d.params.toList.zip args.toList) with
+    · cases row : writeOp f with
       | none => rfl
-      | some p =>
-        obtain ⟨a, v, ex, rfl⟩ := planWrite_of_push hp
-        cases a <;> cases v <;> rfl
+      | some op =>
+        rw [Option.bind_some]
+        cases planned : planWrite (hostWriteReader s) op (d.params.toList.zip args.toList) with
+        | none => rfl
+        | some p =>
+          rcases kind with alloc | rfl
+          · obtain ⟨_, rfl, _⟩ := planWrite_of_alloc ((isArrayAlloc_op row).mp alloc) planned
+            rfl
+          · cases row
+            obtain ⟨a, v, ex, rfl⟩ := planWrite_of_push planned
+            cases a <;> cases v <;> rfl
     · rfl
+
+theorem arrayWriteHostIn_push_descriptors (d₁ d₂ : ClosureDescriptorTable) (m : Spec.Module)
+    (args : Array ConcreteValue) (s : MemoryState) (w : Nat) :
+    arrayWriteHostIn d₁ m ``Array.push args s w = arrayWriteHostIn d₂ m ``Array.push args s w :=
+  arrayWriteHostIn_descriptors d₁ d₂ m (.inr rfl) args s w
 
 /-- Released-block-aware Wasm32 target host for `Array.mkEmpty` and
 `Array.emptyWithCapacity` (no `ClosureDescriptorTable` needed). -/
@@ -3040,11 +3054,7 @@ theorem arrayWriteHostIn_related (m : Spec.Module) {q : Request .bits32} {args :
               have hBytesGrow : heapBytes h ≤
                   heapBytes ((h.setIfInBounds l { c with live := false, rc := 0 }).push { object := .array (xs.push vS) }) := by
                 have hDetB : heapBytes (h.setIfInBounds l { c with live := false, rc := 0 }) = heapBytes h :=
-                  heapBytes_objects Array.size_setIfInBounds fun i ci hci => by
-                    by_cases eq : l = i
-                    · subst eq; rw [hci] at hCell; cases hCell
-                      exact ⟨{ c with live := false, rc := 0 }, array_getElem?_setIfInBounds_same h _ (Array.getElem?_eq_some_iff.mp hci).1, rfl⟩
-                    · exact ⟨ci, by rwa [Array.getElem?_setIfInBounds_ne (h := eq)], rfl⟩
+                  heapBytes_setIfInBounds_sameObject hCell rfl
                 have := heapBytes_alloc (h := h.setIfInBounds l { c with live := false, rc := 0 }) (.array (xs.push vS))
                 simp only [Spec.alloc, hDetB] at this; omega
               exact .inr (.inr ⟨_, _, _, s2, _, rfl, rfl, by simp, ext, memNext, valRes, Nat.le_refl _,
@@ -3068,11 +3078,7 @@ theorem arrayWriteHostIn_related (m : Spec.Module) {q : Request .bits32} {args :
                   exact ⟨w0, by rw [Array.getElem?_push_lt (by omega), ← Array.getElem?_eq_getElem (by omega)]; exact hw0, ho0⟩
               have hFresh := array_fresh tables am h.size (capacity := newCap) hNewSz (by simp [newCap]; omega) hNewElems
               have hDetB : heapBytes (h.setIfInBounds l { c with live := false, rc := 0 }) = heapBytes h :=
-                heapBytes_objects Array.size_setIfInBounds fun i ci hci => by
-                  by_cases eq : l = i
-                  · subst eq; rw [hci] at hCell; cases hCell
-                    exact ⟨{ c with live := false, rc := 0 }, array_getElem?_setIfInBounds_same h _ (Array.getElem?_eq_some_iff.mp hci).1, rfl⟩
-                  · exact ⟨ci, by rwa [Array.getElem?_setIfInBounds_ne (h := eq)], rfl⟩
+                heapBytes_setIfInBounds_sameObject hCell rfl
               have hFinalB : heapBytes ((h.setIfInBounds l { c with live := false, rc := 0 }).push { object := .array (xs.push vS) }) =
                   heapBytes (Spec.alloc h (.array (xs.push vS))).1 := by
                 have b1 := heapBytes_alloc (h := h.setIfInBounds l { c with live := false, rc := 0 }) (.array (xs.push vS))
@@ -3280,9 +3286,7 @@ theorem arrayWriteHostIn_related (m : Spec.Module) {q : Request .bits32} {args :
                 · exfalso
                   have hPopOp : op = .pop := (planWrite_pop hpy).1
                   subst hPopOp
-                  unfold isArrayAlloc at hAl
-                  simp only [Bool.or_eq_true, beq_iff_eq] at hAl
-                  rcases hAl with e | e <;> (rw [e] at hop; cases hop)
+                  cases (isArrayAlloc_op hop).mp hAl <;> contradiction
               rcases releaseOnce_agrees hModePop hMem1 hDc1 hRemObj hReachRem with
                 ⟨e1, e2, hE1, hE2⟩ | ⟨h2, t2, rest2, hOk1, hOk2, cur2, hMem2, hDc2, hBytes2⟩
               · change _ ∨ _ ∨ _
@@ -3351,12 +3355,7 @@ theorem arrayWriteHostIn_related (m : Spec.Module) {q : Request .bits32} {args :
                     rw [← Array.foldl_toList, ← Array.foldl_toList, array_toList_setIfInBounds h l _ ltL]
                     exact hSum h.toList l (by simpa using ltL) _ (by simpa [hcL] using hObjDiff)
                   have hBytesDet : heapBytes (h2.setIfInBounds l { c with object := .array xs.pop, live := false, rc := 0 }) = heapBytes h2 :=
-                    heapBytes_objects Array.size_setIfInBounds fun i ci hci => by
-                      by_cases eq : l = i
-                      · subst eq; rw [hci] at hCell2; cases hCell2
-                        exact ⟨{ c with object := .array xs.pop, live := false, rc := 0 },
-                          array_getElem?_setIfInBounds_same h2 _ (Array.getElem?_eq_some_iff.mp hci).1, rfl⟩
-                      · exact ⟨ci, by rwa [Array.getElem?_setIfInBounds_ne (h := eq)], rfl⟩
+                    heapBytes_setIfInBounds_sameObject hCell2 rfl
                   have hBytesFinal : heapBytes ((h2.setIfInBounds l { c with object := .array xs.pop, live := false, rc := 0 }).push
                       { object := .array xs.pop }) = heapBytes h2 + objectBytes (.array xs.pop) := by
                     have hF := heapBytes_alloc (h := h2.setIfInBounds l { c with object := .array xs.pop, live := false, rc := 0 }) (.array xs.pop)
@@ -3534,9 +3533,7 @@ theorem arrayWriteHostIn_related (m : Spec.Module) {q : Request .bits32} {args :
                 | ok h2 => exact ⟨h2, rfl⟩
               · exfalso
                 have hSetOp := (planWrite_set hpy).1
-                rcases hSetOp with rfl | rfl <;>
-                  (unfold isArrayAlloc at hAl; simp only [Bool.or_eq_true, beq_iff_eq] at hAl;
-                   rcases hAl with e | e <;> (rw [e] at hop; cases hop))
+                rcases hSetOp with rfl | rfl <;> cases (isArrayAlloc_op hop).mp hAl <;> contradiction
             rcases releaseOnce_agrees hModeSet hMem1 hDc1 hOldObj hReachOld with
               ⟨e1, e2, hE1, hE2⟩ | ⟨h2, t2, rest2, hOk1, hOk2, cur2, hMem2, _, hBytes2⟩
             · dsimp only [h1] at hE1
@@ -3831,45 +3828,6 @@ theorem arrayWriteHostIn_frugal (m : Spec.Module) (tables : ClosureTables) :
 
 /-! ## 9. Unconditional `arrayAllocHostIn` & `Serves arrayAllocPrimitives arrayAllocHost` -/
 
-private theorem arrayWriteHostIn_alloc_descriptors (d₁ d₂ : ClosureDescriptorTable) (m : Spec.Module)
-    {f : Name} (ha : isArrayAlloc f = true) (args : Array ConcreteValue) (s : MemoryState) (w : Nat) :
-    arrayWriteHostIn d₁ m f args s w = arrayWriteHostIn d₂ m f args s w := by
-  unfold arrayWriteHostIn
-  cases hD : m.program.findDecl? f with
-  | none => rfl
-  | some d =>
-    dsimp only
-    split
-    · have hOp : ∃ op, writeOp f = some op ∧ (op = .mkEmpty ∨ op = .emptyWithCapacity) := by
-        unfold isArrayAlloc at ha; simp only [Bool.or_eq_true, beq_iff_eq] at ha
-        rcases ha with rfl | rfl
-        · exact ⟨.mkEmpty, by simp [writeOp], .inl rfl⟩
-        · exact ⟨.emptyWithCapacity, by simp [writeOp], .inr rfl⟩
-      obtain ⟨op, hOp, hKind⟩ := hOp
-      rw [hOp]; simp only [Option.bind_some]
-      cases hp : planWrite (hostWriteReader s) op (d.params.toList.zip args.toList) with
-      | none => rfl
-      | some pl =>
-        obtain ⟨cap, rfl⟩ : ∃ cap, pl = .alloc cap := by
-          rcases hKind with rfl | rfl <;>
-            cases hps : d.params.toList.zip args.toList with
-            | nil => rw [hps] at hp; simp [planWrite] at hp
-            | cons x0 r0 =>
-              cases r0 with
-              | nil => rw [hps] at hp; simp [planWrite] at hp
-              | cons x1 r1 =>
-                cases r1 with
-                | nil =>
-                  rw [hps] at hp; simp only [planWrite] at hp
-                  split at hp
-                  · cases hN : (hostWriteReader s).nat x1.1 x1.2 with
-                    | none => rw [hN] at hp; cases hp
-                    | some cap => rw [hN] at hp; cases hp; exact ⟨cap, rfl⟩
-                  · cases hp
-                | cons _ _ => rw [hps] at hp; simp [planWrite] at hp
-        rfl
-    · rfl
-
 theorem arrayAllocHostIn_related (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
     (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : MemRel true tables h s am)
     (vals : TraceRel (SpecValueRel am) args q.args) :
@@ -3887,7 +3845,7 @@ theorem arrayAllocHostIn_related (m : Spec.Module) {q : Request .bits32} {args :
   | false => exact .inl ⟨_, rfl, rfl⟩
   | true =>
     simp only [ite_true]
-    rw [arrayWriteHostIn_alloc_descriptors #[] tables.descriptors m ha]
+    rw [arrayWriteHostIn_descriptors #[] tables.descriptors m (.inl ha)]
     exact arrayWriteHostIn_related (tables := tables) m w wf live rel vals (.inr (.inr ha))
 
 /-- `OracleRel` for `arrayAllocPrimitives` (`Array.mkEmpty`, `Array.emptyWithCapacity`)
@@ -3950,9 +3908,7 @@ theorem arrayAlloc_serves : Serves arrayAllocPrimitives arrayAllocHost where
             have both := planWrite_agree (hostWrite_agree rel) op (typed_pairs live typed vals)
             generalize hpx : planWrite (hostWriteReader s) op (q.params.toList.zip args.toList) = px at both
             generalize hpy : planWrite (sourceWriteReader h) op (q.params.toList.zip q.args.toList) = py at both
-            have isAllocOp : op = .mkEmpty ∨ op = .emptyWithCapacity := by
-              unfold isArrayAlloc at ha; simp only [Bool.or_eq_true, beq_iff_eq] at ha
-              rcases ha with e | e <;> rw [e] at hop <;> cases hop <;> simp
+            have isAllocOp := (isArrayAlloc_op hop).mp ha
             cases both with
             | none => rfl
             | alloc cap =>
@@ -3994,9 +3950,7 @@ theorem arrayAlloc_serves : Serves arrayAllocPrimitives arrayAllocHost where
           have both := planWrite_agree (hostWrite_agree rel) op (typed_pairs live typed vals)
           generalize hpx : planWrite (hostWriteReader s) op (q.params.toList.zip args.toList) = px at both
           generalize hpy : planWrite (sourceWriteReader h) op (q.params.toList.zip q.args.toList) = py at both
-          have isAllocOp : op = .mkEmpty ∨ op = .emptyWithCapacity := by
-            unfold isArrayAlloc at ha; simp only [Bool.or_eq_true, beq_iff_eq] at ha
-            rcases ha with e | e <;> rw [e] at hop <;> cases hop <;> simp
+          have isAllocOp := (isArrayAlloc_op hop).mp ha
           cases both with
           | none => exact ⟨(fun _ no => nomatch no), (fun _ _ _ _ _ _ _ _ _ no => nomatch no)⟩
           | alloc cap =>
