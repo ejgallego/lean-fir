@@ -46,6 +46,10 @@ theorem byteArraySize (decl : Declared m arrayBytes) :
 theorem getUTF8Byte (decl : Declared m stringByte) : All.entry.covers m (.declaration stringByte.name) :=
   .inr (.inl (.inr ⟨_, rfl, rfl, decl⟩))
 
+theorem arrayAlloc {n : Lean.Name} (typed : ArrayAlloc.ArrayAllocTyped m n) :
+    All.entry.covers m (.declaration n) :=
+  .inr (.inr (.inr ⟨_, rfl, typed⟩))
+
 theorem intNegSucc (decl : Declared m negSucc) : All.entry.covers m (.declaration negSucc.name) :=
   .inr (.inl (.inl ⟨_, rfl, rfl, decl⟩))
 
@@ -61,10 +65,12 @@ def chars (s : String) : Nat := s.length
 def size (b : ByteArray) : Nat := b.size
 def byteAt (s : String) (p : String.Pos.Raw) (h : p < s.rawEndPos) : UInt8 := s.getUTF8Byte p h
 def negate (n : Nat) : Int := .negSucc n
+def capacity (n : Nat) : Array Nat := Array.emptyWithCapacity n
 
 open Lean in
 run_cmd Elab.Command.liftCoreM do
-  for (entry, covered) in [(``bytes, true), (``chars, true), (``size, true), (``byteAt, true), (``negate, true)] do
+  for (entry, covered) in [(``bytes, true), (``chars, true), (``size, true), (``byteAt, true),
+      (``negate, true), (``capacity, true)] do
     let artifact ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry entry
     let mod := Spec.Module.ofProgram artifact.program (fun _ => { publicIO := false })
     match Check.tableContract? mod #[entry] entry with

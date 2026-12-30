@@ -303,8 +303,13 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
     fun _ => some' (p := NatMul.Mul.Typed m) (named ``Nat.mul fun _ => objects? e 2))
     fun _ => some' (p := UInt32DecEq.UInt32DecEqTyped m) (row UInt32DecEq.uint32DecEqRow))
     fun _ => some' (p := SmallToNat.Typed m) smallToNat
+  let erasedBorrow := e.d.params[0]?.any (·.borrow)
+  let alloc (_ : Unit) : Proof (ArrayAlloc.ArrayAllocTyped m n) := do
+    let ⟨yes⟩ ← check (isArrayAlloc n = true)
+    let ⟨decl⟩ ← declared? m (ArrayAlloc.allocRow n erasedBorrow)
+    return ⟨ArrayAlloc.arrayAllocTyped_iff.mpr ⟨isArrayAlloc_iff.mp yes, erasedBorrow, decl⟩⟩
   let owned := orElse (orElse (some' (row negSucc)) fun _ => some' (row stringByte))
-    fun _ => some' (row IntOfNat.intOfNatRow)
+    fun _ => orElse (some' (row IntOfNat.intOfNatRow)) fun _ => some' (alloc ())
   let initial := orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
     fun _ => some' (p := IntArith.CleanIntTyped m) ([.natAbs, .neg, .add, .sub].findSome? (int? e)))
     fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes
@@ -316,7 +321,7 @@ end
 /-! ## Signature checks for the additional borrowing and owned rows -/
 
 section
-open Lean.Compiler.LCNF.ImpureType (object tobject tagged usize uint8 uint16 uint32 uint64 float)
+open Lean.Compiler.LCNF.ImpureType (erased object tobject tagged usize uint8 uint16 uint32 uint64 float)
 
 private def checksSignature (n : Name) (types : List Expr) (result : Expr)
     (borrow := true) : Bool :=
@@ -348,6 +353,11 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
 #guard checksSignature ``UInt8.toBitVec [uint8] tobject false
 #guard checksSignature ``UInt16.toNat [uint16] tagged false
 #guard checksSignature ``Int.ofNat [tobject] tobject false
+#guard [``Array.mkEmpty, ``Array.emptyWithCapacity].all fun n =>
+  checksSignature n [erased, tobject] object &&
+  !(checksSignature n [erased, tobject] object false) &&
+  !(checksSignature n [object, tobject] object) &&
+  !(checksSignature n [erased, tobject] tobject)
 #guard !(checksSignature ``Nat.log2 [tobject, tobject] tobject)
 #guard !(checksSignature ``Nat.mul [tobject, tobject] tobject false)
 #guard !(checksSignature ``Nat.mul [tobject] tobject)

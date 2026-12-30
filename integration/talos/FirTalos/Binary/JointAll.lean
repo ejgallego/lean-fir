@@ -13,6 +13,7 @@ import FirTalos.Binary.JointNatMul
 import FirTalos.Binary.JointIntOfNat
 import FirTalos.Binary.JointUInt32DecEq
 import FirTalos.Binary.JointSmallToNat
+import FirTalos.Binary.ArrayEmptyEntry
 
 /-!
 # Master Unified Joint-Table Entry (`FirTalos.Linking.Joint.All.entry`)
@@ -51,6 +52,7 @@ The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
 20. `UInt32DecEq.uint32DecEqEntry` covers `UInt32.decEq` (closing 100% of `word32Table`).
 21. `SmallToNat.entry` covers `UInt8.toNat`, `UInt8.toBitVec`, and `UInt16.toNat`
     (closing 100% of `LinkerFixedWidth.allPureFixedWidthDecls`).
+22. `ArrayAlloc.allocEntry` covers `Array.mkEmpty` and `Array.emptyWithCapacity`.
 -/
 
 set_option autoImplicit false
@@ -297,25 +299,25 @@ private theorem stage6_declared {t : CallTarget} (h : stage6.owns t) : ∃ n, t 
   · obtain ⟨n, eq, _⟩ := stringSize_owns_mem hStr; exact ⟨n, eq⟩
   · obtain ⟨n, eq, _⟩ := byteReads_owns_mem hBytes; exact ⟨n, eq⟩
 
-/-- `Int.negSucc`, `String.getUTF8Byte`, and `Int.ofNat` release their owned argument. -/
+/-- These rows are selected directly in the owned table. The two
+constructors borrow their capacity and accept either erased borrow bit. -/
+private def ownedNames : List Name :=
+  [``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat, ``Array.mkEmpty, ``Array.emptyWithCapacity]
+
 private noncomputable def owned : HelperEntry callPrimitives callHost :=
   (IntArith.negSuccEntry.union ByteArraySizeAndReads.stringGetUTF8ByteEntry (by
-    rintro t ⟨n, rfl, hI⟩ ⟨_, eq, hS⟩
-    cases eq
-    exact absurd (hI.symm.trans hS : ``Int.negSucc = ``String.getUTF8Byte) (by decide))).union
-    IntOfNat.entry (by
-      rintro t (⟨n, rfl, hI⟩ | ⟨n, rfl, hS⟩) ⟨_, eq, hO⟩
-      · cases eq
-        exact absurd (hI.symm.trans hO : ``Int.negSucc = ``Int.ofNat) (by decide)
-      · cases eq
-        exact absurd (hS.symm.trans hO : ``String.getUTF8Byte = ``Int.ofNat) (by decide))
+    rintro t ⟨_, rfl, rfl⟩ ⟨_, eq, rfl⟩
+    exact absurd (CallTarget.declaration.inj eq) (by decide))).union
+  (IntOfNat.entry.union ArrayAlloc.allocEntry (by
+    rintro t ⟨_, rfl, rfl⟩ ⟨_, eq, rfl | rfl⟩ <;>
+      exact absurd (CallTarget.declaration.inj eq) (by decide))) (by
+    rintro t (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) (⟨_, eq, rfl⟩ | ⟨_, eq, rfl | rfl⟩) <;>
+      exact absurd (CallTarget.declaration.inj eq) (by decide))
 
 private theorem owned_owns_mem {t : CallTarget} (h : owned.owns t) :
-    ∃ n, t = .declaration n ∧ n ∈ ([``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat] : List Name) := by
-  rcases h with (⟨n, rfl, hI⟩ | ⟨n, rfl, hS⟩) | ⟨n, rfl, hO⟩
-  · exact ⟨n, rfl, by rw [show n = ``Int.negSucc from hI]; simp⟩
-  · exact ⟨n, rfl, by rw [show n = ``String.getUTF8Byte from hS]; simp⟩
-  · exact ⟨n, rfl, by rw [show n = ``Int.ofNat from hO]; simp⟩
+    ∃ n, t = .declaration n ∧ n ∈ ownedNames := by
+  rcases h with (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) | ⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl | rfl⟩ <;>
+    exact ⟨_, rfl, by decide +kernel⟩
 
 /-- These operations preserve the caller's shares. The existing read table
 already owns the get and isValid operations on raw string positions. -/
@@ -381,8 +383,7 @@ private theorem floatsAndMul_mem {t : CallTarget} (h : floatsAndMul.owns t) :
     cases op <;> simp [SmallToNat.Op.name, SmallToNat.Op.row]
 
 private theorem outside_stage6 {n : Name}
-    (hMem : n ∈ [``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat] ++
-      bitwiseAndStringNames ++ floatsAndMulNames) :
+    (hMem : n ∈ ownedNames ++ bitwiseAndStringNames ++ floatsAndMulNames) :
     ¬ stage6.owns (.declaration n) := by
   intro hL
   rcases hL with (((((hAll | ⟨_, eq, hBA⟩) | hFWN) | hInt) | hArr) | hStr) | hBytes
