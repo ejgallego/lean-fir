@@ -243,8 +243,8 @@ theorem byteArraySizeOperates :
     (moved_same_of_still move byteArraySizeTrusted_invariants.still) idx
   cases Option.some.inj (atIndex.symm.trans atIndex')
   obtain ⟨_, decl, attr, p0, found, ext, notPanic, ps, hB0, hRet⟩ := typed
-  have hOrd := ordinaryExternalImport_of_tagged (l := l) site.program site.compiled site.imports
-    found ext notPanic hRet
+  have hOrd := ordinaryExternalImport_of_result (l := l) site.program site.compiled site.imports
+    found ext notPanic hRet rfl
   have hResSz := hOrd.1 row orig key
   obtain ⟨rKind, hResEq⟩ : ∃ rKind, row.signature.results = #[rKind] := by
     cases hR : row.signature.results.toList with

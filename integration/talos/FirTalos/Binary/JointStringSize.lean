@@ -36,7 +36,6 @@ open Fir.Wasm.Emit.BinaryNames (prepare)
 
 open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCallStep
   requiresMaterializedBodies helperTailCalls transform from Fir.Wasm.Emit.ResidentLinker
-open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open private calls_of_declCalls declCalls decodePhysicalLanes_singleton decodePhysicalLane_word32
   decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerStringRead
 open private implementationHelperNames internalizeSelected
@@ -105,69 +104,6 @@ private theorem stringSize_helper_invariants {n : Name} (h : StringSizeDecl n) :
 private theorem stringSize_to_stringRead {n : Name} (h : StringSizeDecl n) :
     StringReadDecl n := by
   rcases h with rfl | rfl <;> simp [StringReadDecl]
-
-/-- Any accepted compiled external declaration returning `.tagged` with
-`Spec.isPanicCore n attr = false` yields `OrdinaryExternalImport hosted l n`. -/
-theorem ordinaryExternalImport_of_tagged {mod : Spec.Module} {entry : Name}
-    {entries : Array Name} {art : BinaryArtifact} {hosted : HostedArtifact} {before : FwModule}
-    {n : Name} {d : Spec.Decl} {attr : ExternAttrData} {l : Nat}
-    (prog : ProgramFacts mod entry)
-    (compiled : compileBinaryArtifact mod.program entries = .ok art)
-    (warm : WarmImports art hosted before)
-    (found : mod.program.findDecl? n = some d)
-    (ext : d.value = .extern attr)
-    (notPanic : Spec.isPanicCore n attr = false)
-    (hRet : ImpureType.ofExpr? d.type = some .tagged) :
-    OrdinaryExternalImport hosted l n := by
-  have hImp : ∀ s, hosted.symbolic.imports[l]? = some s → s.key = .external n →
-      s.signature.results.size = 1 ∧
-      (∀ ts, s.externalTypes? = some ts → ts.isPanicCore = false) := by
-    intro s hAt hKey
-    have hMem : s ∈ art.source.imports := by
-      rw [← warm.same]; exact Array.mem_of_getElem? hAt
-    obtain ⟨d', attr', found', ext', emitted⟩ :=
-      sourceExternal_of_key prog.accepted compiled hMem hKey
-    have hd : d' = d := Option.some.inj (found'.symm.trans found)
-    subst d'
-    have ha : attr' = attr := by injection ext'.symm.trans ext
-    subst attr'
-    have dName : d.name = n := by
-      simpa [Fir.LeanIR.Program.findDecl?] using Array.find?_some found
-    let types : ExternalTypes := { params := d.params.map (·.type), result := d.type }
-    cases sigRes : types.signature with
-    | error _ => simp [Fir.Wasm.externalImport, types, sigRes] at emitted
-    | ok sig =>
-      let meta_ : ExternalTypes := { types with isPanicCore := Spec.isPanicCore d.name attr }
-      let expected : Fir.Wasm.Import := {
-        key := .external d.name
-        moduleName := "lean.extern"
-        itemName := Fir.Wasm.Symbol.spelling d.name
-        signature := sig
-        externalTypes? := some meta_ }
-      have hEq : expected = s := by
-        simpa [expected, meta_, Fir.Wasm.externalImport, types, sigRes, ext] using emitted
-      have hSigEq : sig = s.signature := congrArg (fun i : Fir.Wasm.Import => i.signature) hEq
-      have hMetaEq : s.externalTypes? = some meta_ :=
-        (congrArg (fun i : Fir.Wasm.Import => i.externalTypes?) hEq).symm
-      have rowSig : (ExternalTypes.mk (d.params.toList.toArray.map (·.type)) d.type
-          (Spec.isPanicCore d.name attr)).signature = .ok s.signature := by
-        have h0 : types.signature = .ok s.signature := sigRes.trans (congrArg Except.ok hSigEq)
-        simpa [ExternalTypes.signature, types, Array.toArray_toList] using h0
-      obtain ⟨_, _, hResKinds⟩ := externalTypes_signature_params_list
-        (ps := d.params.toList) (resExpr := d.type)
-        (isPanic := Spec.isPanicCore d.name attr) (sig := s.signature) rowSig
-      have hResSz : s.signature.results.size = 1 := by
-        have hAbi := Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type .tagged hRet
-        have hArr : Fir.Wasm.resultKinds d.type = .ok #[.tagged] := by
-          unfold Fir.Wasm.resultKinds
-          rw [hAbi]; rfl
-        have hEqR : s.signature.results = #[.tagged] := (Except.ok.inj (hArr.symm.trans hResKinds)).symm
-        simp [hEqR]
-      refine ⟨hResSz, fun ts hTs => ?_⟩
-      cases Option.some.inj (hTs.symm.trans hMetaEq)
-      simp only [meta_, dName]
-      exact notPanic
-  exact ⟨fun s hAt hKey => (hImp s hAt hKey).1, fun s ts hAt hKey hTs => (hImp s hAt hKey).2 ts hTs⟩
 
 /-- A string of a represented heap has at most `2^31 - 1` bytes. -/
 theorem string_short {tables : ClosureTables} {s : MemoryState} {h : Spec.Heap .bits32} {am : AddrMap}
@@ -1180,8 +1116,8 @@ theorem stringSizeOperates :
     (moved_same_of_still move (stringSize_helper_invariants hDecl).still) idx
   cases Option.some.inj (atIndex.symm.trans atIndex')
   obtain ⟨_, decl, attr, p0, found, ext, notPanic, ps, hB0, hRet⟩ := typed
-  have hOrd := ordinaryExternalImport_of_tagged (l := l) site.program site.compiled site.imports
-    found ext notPanic hRet
+  have hOrd := ordinaryExternalImport_of_result (l := l) site.program site.compiled site.imports
+    found ext notPanic hRet rfl
   have hResSz := hOrd.1 row orig key
   obtain ⟨rKind, hResEq⟩ : ∃ rKind, row.signature.results = #[rKind] := by
     cases hR : row.signature.results.toList with

@@ -15,7 +15,7 @@ via `HelperEntry.union`:
    - `Installed`: all non-cache, non-tail steps via `LinkerStringRead.stringRead_step_installs`
      and `LinkerStringRead.stringRead_other_step_slots_id`.
    - `Operates`: proves `compiled_stringCmp_kept_deps` (any `String.{compare,decEq,decidableLT}`
-     external import in `art.source` survives the 27 pre-string steps of
+     external import in `art.source` survives the earlier steps of
      `closedApplicationAvailablePolicy`, forcing `.stringOperationsAvailable` to install all
      of `stringCmpAll n` and keeping `stringCompareDeps`/`stringDecisionDeps` intact in
      `art.linked`), then applies `stringCompare_operation` / `stringDecEq_operation` /
@@ -31,19 +31,13 @@ via `HelperEntry.union`:
      (`Fixed` + `Array.{size,usize,ugetBorrowed,uget}` + `String.{compare,decEq,decidableLT}`
      + `ByteArray.uget`).
 
-## Scope note on `.tagged`-size reads (`ByteArray.size`, `String.utf8ByteSize`, `String.length`)
+## Sizes and dependency groups
 
-Unlike `Array.size` (where 4- or 8-byte elements bound `xs.size < 2^30 ≤ maxTaggedPayload`
-under 32-bit `MemoryState`), 1-byte-per-element `ByteArray` and `String` objects of length
-`2^31 ≤ len < 2^32` fit in a 32-bit `MemoryState` (`32 + 2^31 < 2^32`). For such objects,
-`leafTable` returns `.leaf (.natural len)` rather than `.tagged`:
-- Declaring return type `.tagged` fails `Served.total` on unrestricted `MemRel true`
-  (adding a length condition to `covers` is forbidden by `JointTable`).
-- Declaring return type `.tobject` requires an allocating `HelperStore.allocating` proof over
-  `tableHostIn` for `String.utf8ByteSize` and `String.length` (handled in `JointStringSize.lean`),
-  whereas `ResidentByteArray.sizeFunctionFor` traps unmarked (`.unreachable`) on `len ≥ 0x80000000`.
-These three size helpers are therefore intentionally excluded from this non-allocating
-`tableHost` entry rather than weakening `covers`.
+The separate `JointStringSize` and `JointByteArraySize` entries derive the bound
+for a tagged result from a represented heap. They use `NumericGroup` below to
+place numeric prerequisites. `HelperPlan` transports an entire group through
+the plan once, including probe passes. `ImportPlan` specializes it to the case
+where a pending import triggers installation.
 -/
 
 set_option autoImplicit false
@@ -90,68 +84,47 @@ private theorem transform_ok {ε : Type} [Repr ε] {label : String}
 
 /-! ## Section 1: Shared import-metadata and target-agreement bridges -/
 
-/-- Any accepted compiled external declaration returning `.scalar .uint8` with
-`Spec.isPanicCore n attr = false` yields `OrdinaryExternalImport hosted l n`. -/
-theorem ordinaryExternalImport_of_uint8 {mod : Spec.Module} {entry : Name}
+/-- Lowering a non-panic declaration with a value result gives exactly one
+result lane. Both facts come from the metadata of the emitted import. -/
+theorem ordinaryExternalImport_of_result {mod : Spec.Module} {entry : Name}
     {entries : Array Name} {art : BinaryArtifact} {hosted : HostedArtifact} {before : FwModule}
-    {n : Name} {d : Spec.Decl} {attr : ExternAttrData} {l : Nat}
+    {n : Name} {d : Spec.Decl} {attr : ExternAttrData} {l : Nat} {ty : ImpureType}
     (prog : ProgramFacts mod entry)
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
     (warm : WarmImports art hosted before)
     (found : mod.program.findDecl? n = some d)
     (ext : d.value = .extern attr)
     (notPanic : Spec.isPanicCore n attr = false)
-    (hRet : ImpureType.ofExpr? d.type = some (.scalar .uint8)) :
+    (result : ImpureType.ofExpr? d.type = some ty)
+    (value : (impureTypeToAbiKind? ty).isSome = true) :
     OrdinaryExternalImport hosted l n := by
-  have hImp : ∀ s, hosted.symbolic.imports[l]? = some s → s.key = .external n →
+  have row (s : Fir.Wasm.Import) (at_ : hosted.symbolic.imports[l]? = some s)
+      (key : s.key = .external n) :
       s.signature.results.size = 1 ∧
-      (∀ ts, s.externalTypes? = some ts → ts.isPanicCore = false) := by
-    intro s hAt hKey
-    have hMem : s ∈ art.source.imports := by
-      rw [← warm.same]; exact Array.mem_of_getElem? hAt
-    obtain ⟨d', attr', found', ext', emitted⟩ :=
-      sourceExternal_of_key prog.accepted compiled hMem hKey
-    have hd : d' = d := Option.some.inj (found'.symm.trans found)
+        ∀ ts, s.externalTypes? = some ts → ts.isPanicCore = false := by
+    have mem : s ∈ art.source.imports := by
+      rw [← warm.same]
+      exact Array.mem_of_getElem? at_
+    obtain ⟨d', _, found', _, emitted⟩ := sourceExternal_of_key prog.accepted compiled mem key
+    have eq : d' = d := Option.some.inj (found'.symm.trans found)
     subst d'
-    have ha : attr' = attr := by injection ext'.symm.trans ext
-    subst attr'
-    have dName : d.name = n := by
-      simpa [Fir.LeanIR.Program.findDecl?] using Array.find?_some found
-    let types : ExternalTypes := { params := d.params.map (·.type), result := d.type }
-    cases sigRes : types.signature with
-    | error _ => simp [Fir.Wasm.externalImport, types, sigRes] at emitted
-    | ok sig =>
-      let meta_ : ExternalTypes := { types with isPanicCore := Spec.isPanicCore d.name attr }
-      let expected : Fir.Wasm.Import := {
-        key := .external d.name
-        moduleName := "lean.extern"
-        itemName := Fir.Wasm.Symbol.spelling d.name
-        signature := sig
-        externalTypes? := some meta_ }
-      have hEq : expected = s := by
-        simpa [expected, meta_, Fir.Wasm.externalImport, types, sigRes, ext] using emitted
-      have hSigEq : sig = s.signature := congrArg (fun i : Fir.Wasm.Import => i.signature) hEq
-      have hMetaEq : s.externalTypes? = some meta_ :=
-        (congrArg (fun i : Fir.Wasm.Import => i.externalTypes?) hEq).symm
-      have rowSig : (ExternalTypes.mk (d.params.toList.toArray.map (·.type)) d.type
-          (Spec.isPanicCore d.name attr)).signature = .ok s.signature := by
-        have h0 : types.signature = .ok s.signature := sigRes.trans (congrArg Except.ok hSigEq)
-        simpa [ExternalTypes.signature, types, Array.toArray_toList] using h0
-      obtain ⟨_, _, hResKinds⟩ := externalTypes_signature_params_list
-        (ps := d.params.toList) (resExpr := d.type)
-        (isPanic := Spec.isPanicCore d.name attr) (sig := s.signature) rowSig
-      have hResSz : s.signature.results.size = 1 := by
-        have hAbi := Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type (.scalar .uint8) hRet
-        have hArr : Fir.Wasm.resultKinds d.type = .ok #[.uint8] := by
-          unfold Fir.Wasm.resultKinds
-          rw [hAbi]; rfl
-        have hEqR : s.signature.results = #[.uint8] := (Except.ok.inj (hArr.symm.trans hResKinds)).symm
-        simp [hEqR]
-      refine ⟨hResSz, fun ts hTs => ?_⟩
-      cases Option.some.inj (hTs.symm.trans hMetaEq)
-      simp only [meta_, dName]
-      exact notPanic
-  exact ⟨fun s hAt hKey => (hImp s hAt hKey).1, fun s ts hAt hKey hTs => (hImp s hAt hKey).2 ts hTs⟩
+    obtain ⟨named, metadata, signature⟩ := externalImport_metadata emitted
+    have name := ImportKey.external.inj (named.symm.trans key)
+    constructor
+    · obtain ⟨_, _, kinds⟩ := externalTypes_signature_params_list
+        (ps := d.params.toList) (resExpr := d.type) (isPanic := false) (sig := s.signature)
+        (by simpa only [Array.toArray_toList] using signature)
+      obtain ⟨kind, value⟩ := Option.isSome_iff_exists.mp value
+      have single : Fir.Wasm.resultKinds d.type = .ok #[kind] := by
+        unfold Fir.Wasm.resultKinds
+        rw [abiKind?_eq_impureType_ofExpr? _ _ result, value]
+        rfl
+      rw [Except.ok.inj (kinds.symm.trans single)]
+      rfl
+    · intro ts h
+      rw [Option.some.inj (h.symm.trans metadata)]
+      simp only [ext, name, notPanic]
+  exact ⟨fun s at_ key => (row s at_ key).1, fun s ts at_ key => (row s at_ key).2 ts⟩
 
 /-- For any non-array-read private name, `typedTarget mod tables (tableHost mod)` agrees with
 `liveTarget mod tables (scalarExternalTarget mod)`. -/
@@ -1951,8 +1924,8 @@ noncomputable def stringCmpEntry : HelperEntry tablePrimitives tableHost where
       (moved_same_of_still move (stringCmp_helper_invariants hDecl).still) idx
     cases Option.some.inj (atIndex.symm.trans atIndex')
     obtain ⟨_, decl, attr, _, _, found, ext, notPanic, _, _, _, hRet⟩ := typed
-    have hOrd := ordinaryExternalImport_of_uint8 (l := l) site.program site.compiled site.imports
-      found ext notPanic hRet
+    have hOrd := ordinaryExternalImport_of_result (l := l) site.program site.compiled site.imports
+      found ext notPanic hRet rfl
     have hDeps := compiled_stringCmp_kept_deps site.compiled srcAt key hDecl
     have hRaw : ScalarHelperOperation (seen art hosted) hosted
         (canonicalLiveTarget mod tables (scalarExternalTarget mod)) nm l (stringCmpHelper nm) := by
@@ -2066,8 +2039,8 @@ theorem byteArrayUgetOperates :
     (moved_same_of_still move byteArrayUgetTrusted_invariants.still) idx
   cases Option.some.inj (atIndex.symm.trans atIndex')
   obtain ⟨_, decl, attr, _, _, _, found, ext, notPanic, _, _, _, _, hRet⟩ := typed
-  have hOrd := ordinaryExternalImport_of_uint8 (l := l) site.program site.compiled site.imports
-    found ext notPanic hRet
+  have hOrd := ordinaryExternalImport_of_result (l := l) site.program site.compiled site.imports
+    found ext notPanic hRet rfl
   have hIo : (mod.metaOf nm).publicIO = false := site.program.priv nm decl found attr ext notPanic
   subst hNm
   have op : ScalarHelperOperation (seen art hosted) hosted (typedTarget mod tables (tableHost mod))
