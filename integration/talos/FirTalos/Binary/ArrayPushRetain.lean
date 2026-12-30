@@ -134,6 +134,33 @@ theorem incrementMany_append (s : MemoryState) (xs ys : List Word32) :
         _ = _ := (exceptBind_assoc (incrementReference s w 1 true)
           (fun s₁ => incrementMany s₁ ws) (fun mid => incrementMany mid ys)).symm
 
+/-- Extend the concrete increment model by the same next word. -/
+theorem incrementMany_prefix_succ {s raw : MemoryState} {words : List Word32} {k : Nat}
+    (runPrefix : incrementMany s (words.take k) = .ok raw)
+    (inside : k < words.length) {w : Word32} (word : words[k]? = some w)
+    {next : MemoryState} (run : incrementReference raw w 1 true = .ok next) :
+    incrementMany s (words.take (k + 1)) = .ok next := by
+  have valueEq : words[k] = w := by
+    have at_ := List.getElem?_eq_getElem inside
+    rw [word] at at_
+    exact (Option.some.inj at_).symm
+  have take : words.take (k + 1) = words.take k ++ [w] := by
+    calc
+      words.take (k + 1) = words.take k ++ [words[k]] :=
+        List.take_succ_eq_append_getElem inside
+      _ = words.take k ++ [w] := by rw [valueEq]
+  calc
+    incrementMany s (words.take (k + 1)) =
+        (incrementMany s (words.take k)).bind
+          (fun mid => incrementMany mid [w]) := by
+            rw [take, incrementMany_append]
+    _ = .ok next := by
+      rw [runPrefix]
+      change incrementMany raw [w] = .ok next
+      change (incrementReference raw w 1 true).bind (fun s₁ => .ok s₁) = .ok next
+      rw [run]
+      rfl
+
 /-- A value in a successfully retained prefix remains a legal single retain
 when its source cell was live. -/
 theorem retains_ok_of_live_prefix {h0 h : Spec.Heap .bits32}
@@ -164,6 +191,38 @@ theorem retains_ok_of_live_prefix {h0 h : Spec.Heap .bits32}
       simp only [Spec.retains, Spec.ensure, hLive, Bind.bind, Except.bind,
         Pure.pure, Except.pure]
       rfl
+
+/-- Extend a successful retained prefix by the value at its next slot. -/
+theorem retainsList_prefix_succ {h0 h : Spec.Heap .bits32}
+    {values : List (Spec.Value .bits32)} {k : Nat}
+    (runPrefix : retainsList h0 (values.take k) = .ok h)
+    (inside : k < values.length) {v : Spec.Value .bits32}
+    (value : values[k]? = some v) {am : AddrMap} {w : Word32}
+    (object : SpecObjectRel am w v) (alive : LiveValue h0 v) :
+    ∃ h', retainsList h0 (values.take (k + 1)) = .ok h' ∧ Spec.retains h v = .ok h' := by
+  obtain ⟨h', one⟩ := retains_ok_of_live_prefix runPrefix object alive
+  have valueEq : values[k] = v := by
+    have at_ := List.getElem?_eq_getElem inside
+    rw [value] at at_
+    exact (Option.some.inj at_).symm
+  have take : values.take (k + 1) = values.take k ++ [v] := by
+    calc
+      values.take (k + 1) = values.take k ++ [values[k]] :=
+        List.take_succ_eq_append_getElem inside
+      _ = values.take k ++ [v] := by rw [valueEq]
+  have run : retainsList h0 (values.take (k + 1)) = .ok h' := by
+    calc
+      retainsList h0 (values.take (k + 1)) =
+          (retainsList h0 (values.take k)).bind
+            (fun mid => retainsList mid [v]) := by
+              rw [take, retainsList_append]
+      _ = .ok h' := by
+        rw [runPrefix]
+        change retainsList h [v] = .ok h'
+        change (Spec.retains h v).bind (fun h₁ => .ok h₁) = .ok h'
+        rw [one]
+        rfl
+  exact ⟨h', run, one⟩
 
 /-- The zero-iteration invariant is the complete hosted allocation, with its
 destination payload deferred from the concrete Wasm store. -/
