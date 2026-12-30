@@ -89,21 +89,22 @@ Self-contained .wasm ByteArray (zero private imports)
 # Specification and main theorem
 
 The public verification goal is {bpref "compiler-v2-refinement"}[], stating
-`CompilerV2Goal binaryModel scalarPrimitives` ({bpref "v2-compiler-goals"}[])—a
+`CompilerV2Goal binaryModel callPrimitives` ({bpref "v2-compiler-goals"}[])—a
 four-way conjunction over the decoded-bytes target model `binaryModel`
-({bpref "v2-binary-target-model"}[]) and Lean's leaf primitive table
-`scalarPrimitives` (`Fir/Compiler/PrimitiveTable.lean`,
+({bpref "v2-binary-target-model"}[]) and the ownership-aware primitive table
+`callPrimitives` (`Fir/Compiler/OwnedArguments.lean`, extending
+`scalarPrimitives` in `Fir/Compiler/PrimitiveTable.lean`,
 {bpref "v2-leaf-primitive-table"}[]):
 
 ```
-CompilerV2Goal binaryModel scalarPrimitives  :=
-    Correct       binaryModel scalarPrimitives
+CompilerV2Goal binaryModel callPrimitives  :=
+    Correct       binaryModel callPrimitives
   ∧ Covers        typedBinaryBackend
   ∧ SelfContained binaryModel
   ∧ BytesOnlyRuns binaryModel
 ```
 
-* *`Correct binaryModel scalarPrimitives`:* For every `Accepted` module entry,
+* *`Correct binaryModel callPrimitives`:* For every `Accepted` module entry,
   consistent `PublicImported` metadata, and related source/target hosts,
   `MeetsContract` holds: (1) CompCert/CakeML 5+1 backward behavioral refinement
   ({bpref "artifact-refines"}[]: `terminates`, `definedFail`, exact
@@ -227,47 +228,46 @@ Lean kernel and what remains in the TCB ({ref "proof-scope"}[]):
    emitted `.wasm` bytes on a real host engine and any non-private public I/O
    host imports lie outside the closed-module proof.
 
-# Five-Count Proof Strategy Scorecard (at `ddbbbb2d9`)
+# Five-Count Proof Strategy Scorecard
 
-This Blueprint is the *single source of truth* for FIR's five proof-strategy
-counts defined in `docs/proof-strategy.md` (plus `Covers` apart). To avoid
-duplicating integer counts in prose, the live open/total counts are computed
-directly from the tagged Blueprint nodes via
-`python3 scripts/proof_swarm.py counts --with-totals` (run automatically by
-`make blueprint`, rejecting missing categories, duplicate tags, or requirement
-cycles). Attaching a proved Lean declaration via `(lean := "...")` flips the
-node to complete in `vbp` and drops the live count by 1.
+This Blueprint tracks FIR's five proof-strategy counts defined in
+`docs/proof-strategy.md` (plus `Covers` apart). Until Verso Blueprint computes
+open conditions directly from Lean (`docs/blueprint-requirements.md`),
+`FirTalos.Linking.Joint.Gaps` (`integration/talos/FirTalos/Binary/JointCorrect.lean`)
+is the authoritative reference for open linking conditions rather than
+`scripts/proof_swarm.py counts`, and every commit changing `Gaps` or
+`All.entry` updates its Blueprint entry in the same landing.
 
 :::table +header
 *
   * Strategy count (`docs/proof-strategy.md`)
   * `vbp` tag
-  * Proved baseline on `ddbbbb2d9`
+  * Current proved baseline
   * Tagged Blueprint node(s)
 *
   * Part 1: Open fields of `OpenStepObligations`
   * `count-1-steps`
-  * 100% of `Code`/`LetValue`/frame return cases proved (`HostedProtocolCold.lean:1928`, `HostedClosureShapes.lean:59-63`, {bpref "v2-hosted-unified-contract"}[])
+  * 100% of `Code`/`LetValue`/frame return cases proved (`HostedProtocolCold`, `HostedClosureShapes`, {bpref "v2-hosted-unified-contract"}[])
   * Completed witness: {bpref "tier1-core-refinement"}[]
 *
   * Part 1: Simulation domain & boundary obligations
   * `count-1-hypotheses`
-  * Zero `noGround` premise; wide ownership (`checkTier1Wide`) with closures proved (`Unrefined` is inside `Accepted` at `Contract.lean:673`)
+  * Zero `noGround` premise; wide ownership (`checkTier1Wide`) with closures proved (`Unrefined` is inside `Accepted`)
   * {bpref "open-part1-unrefined-lowering"}[], {bpref "open-part1-public-report-boundary"}[]
 *
   * Part 2: Passes without a general refinement theorem
   * `count-2-passes`
-  * Direct self-tail calls, `BinaryNames.prepare`, and `CachedExport.route` proved; `specializeCheckedDecrementInstructions` (`tagged` locals) still uses syntactic `WarmUnchanged`
-  * {bpref "open-part2-warm-unchanged"}[]
+  * Direct self-tail calls, `BinaryNames.prepare`, `CachedExport.route`, and `warmUnchanged` (`ResidentRelease.droppableKinds = []`) proved
+  * Completed witness: {bpref "open-part2-warm-unchanged"}[]
 *
   * Part 3: Runtime / primitive helper families open
   * `count-3-helpers`
-  * All core runtime ops, closures (`ClosureEntry.pair`), 12 unconditional primitive families in `All.entry` ({bpref "v2-joint-table-contract"}[]), and all 5 registered Lean `v4.37.1` signatures covered ({bpref "v2-signature-gaps"}[])
+  * Core runtime ops, closures (`ClosureEntry.pair`), `All.entry` (covering fixed-width, 15 `Nat ↔ FixedWidth`, 6 `Nat`/`Int` decisions, `Nat.{add, sub, log2, land, lor, shiftRight}`, 5 `Int` ops, 6 `Array` reads, 6 `String` ops, 3 `ByteArray` ops, all 5 `String.Pos.Raw.*`, `USize.repr`), and 5/5 registered Lean `v4.37.1` signatures ({bpref "v2-joint-table-contract"}[], {bpref "v2-signature-gaps"}[])
   * {bpref "open-part3-helper-int-of-nat"}[], {bpref "open-part3-helper-wide-nat-div-mod-pow"}[], {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-container-writes"}[]
 *
   * Part 3: Linking theorem bridge & hypotheses beyond helpers
   * `count-3-hypotheses`
-  * Unified binary theorem `Joint.tableContract` + diagnostic probe `Joint.Check.tableContract?` ({bpref "v2-joint-table-contract"}[]); `SelfContained` & `BytesOnlyRuns` proved ({bpref "v2-binary-target-model"}[])
+  * `Joint.tableContract`, `Joint.correct_of_gaps`, `Joint.private_of_publicImported`, `SelfContained`, `BytesOnlyRuns` proved ({bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[]); open linking fields tracked in `Joint.Gaps`
   * {bpref "open-part3-bridge-to-correct"}[], {bpref "open-part3-imports-covered"}[], {bpref "open-part3-public-io-and-privacy"}[]
 *
   * Coverage (`Covers`, counted apart)
@@ -276,16 +276,16 @@ node to complete in `vbp` and drops the live count by 1.
   * {bpref "open-covers-stage4-link"}[]
 :::
 
-# Component status by `CompilerV2Goal` subsystem (at `ddbbbb2d9`)
+# Component status by `CompilerV2Goal` subsystem
 
-Every entry below points directly to kernel-checked Lean declarations on
-`ddbbbb2d9` via `strictResolve := true` Blueprint nodes:
+Every entry below points directly to kernel-checked Lean declarations via
+`strictResolve := true` Blueprint nodes:
 
 :::table +header
 *
   * `CompilerV2Goal` component / subsystem
-  * Status at `ddbbbb2d9`
-  * Lean declarations on `ddbbbb2d9`
+  * Status
+  * Lean declarations
   * Blueprint node
 *
   * `SelfContained binaryModel` & `BytesOnlyRuns binaryModel`
@@ -298,25 +298,20 @@ Every entry below points directly to kernel-checked Lean declarations on
   * `HostedSteps.hosted_wide_correct`, `HostedSteps.compiled_meetsContract_hosted`, `MainTheorem.hosted_correct_unconditional`
   * {bpref "tier1-core-refinement"}[], {bpref "v2-hosted-unified-contract"}[]
 *
-  * Unified joint-table binary contract (closures + 12 families)
-  * *Proved (retains `WarmUnchanged`, `PrivateScalarImports`, `CoversExternals`, `ImportsCovered`, and bridge to `Correct`)*
-  * `Joint.All.entry`, `Joint.tableContract`, `Joint.Check.tableContract?`, `Joint.ClosureEntry.pair`
-  * {bpref "v2-joint-table-contract"}[], {bpref "v2-joint-closure-operations"}[]
+  * Unified joint-table binary contract & bridge to `Correct`
+  * *Proved (`Joint.correct_of_gaps`, `private_of_publicImported`, `warmUnchanged`; remaining open fields in `Joint.Gaps`)*
+  * `Joint.All.entry`, `Joint.tableContract`, `Joint.correct_of_gaps`, `Joint.private_of_publicImported`, `Joint.ClosureEntry.pair`
+  * {bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[], {bpref "v2-joint-closure-operations"}[]
 *
   * Lean `v4.37.1` signature coverage
   * *5/5 closed, with owned arguments; `Int.ofNat` has no table entry*
   * `Joint.SignatureGaps.{utf8ByteSize, length, byteArraySize, getUTF8Byte, intNegSucc}`
   * {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[]
 *
-  * Hosted artifact recovery from checked binary
-  * *Proved (unconditional)*
-  * `HostedValidate.artifacts_of_checked_binary`, `MainTheorem.binary_constants_meetsContract`
-  * {bpref "v2-hosted-validate"}[], {bpref "v2-main-theorem-facade"}[]
-*
-  * Checked-decrement adaptation (all result shapes)
-  * *Proved (up to semantic `tagged`-local refinement / `WarmUnchanged`)*
-  * `MainTheorem.binary_decrement_allResults_meetsContract`, `RuntimeDecrementAdapt.front_adaptations_of_checked_binary`
-  * {bpref "v2-runtime-decrement-adapt"}[], {bpref "open-part2-warm-unchanged"}[]
+  * Binary constants & checked-decrement adaptation
+  * *Proved (`warmUnchanged` holds unconditionally with `droppableKinds = []`)*
+  * `ExternalWarmLayout.warmUnchanged`, `MainTheorem.binary_constants_meetsContract`, `MainTheorem.binary_decrement_allResults_meetsContract`
+  * {bpref "open-part2-warm-unchanged"}[], {bpref "v2-main-theorem-facade"}[]
 *
   * Core runtime families, warm/cold constants & unemitted `.reset`/`.reuse`
   * *Proved (zero `noGround`)*

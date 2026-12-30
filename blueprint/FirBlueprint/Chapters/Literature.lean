@@ -78,3 +78,7 @@ and Lean runtime research.
 * Alex Reinking, Ningning Xie, Leonardo de Moura, and Daan Leijen, *Perceus: Garbage Free Reference Counting with Reuse*, PLDI 2021.
 * Li-yao Xia et al., *Interaction Trees*, POPL 2020; Yannick Zakowski et al., *Modular, Compositional, and Executable Formal Semantics for LLVM IR*, ICFP 2021.
 * Alasdair Armstrong et al., *ISA Semantics for ARMv8-A, RISC-V, and CHERI-MIPS*, POPL 2019 (Sail); AWS `LNSym` Armv8-A symbolic simulator in Lean 4.
+
+For additional program-logic and verified space-bounds citations (`WasmLogic`,
+`Iris-Wasm`, `Rupicola`/`Bedrock2`, and CakeML *Space for Dessert*), see
+`docs/compiler-verification-literature.md`.

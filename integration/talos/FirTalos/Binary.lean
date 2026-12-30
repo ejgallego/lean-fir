@@ -198,3 +198,5 @@ import FirTalos.Binary.JointUSizeRepr
 import FirTalos.Binary.JointAll
 import FirTalos.Binary.JointTheorem
 import FirTalos.Binary.JointCheck
+import FirTalos.Binary.JointCorrect
+import FirTalos.Binary.ArrayAllocArguments

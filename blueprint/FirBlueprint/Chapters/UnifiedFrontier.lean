@@ -1199,22 +1199,24 @@ with the remaining Stage 4 `LinkCoverage`, dynamic `SmallRun`, allocating
 external helper, and closure obligations.
 :::
 
-:::theorem "v2-joint-table-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.All.entry, FirTalos.Linking.Joint.tableContract, FirTalos.Linking.Joint.Check.covers?, FirTalos.Linking.Joint.Check.Covered, FirTalos.Linking.Joint.Check.tableContract?")
+:::theorem "v2-joint-table-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.All.entry, FirTalos.Linking.Joint.tableContract, FirTalos.Linking.Joint.Check.covers?, FirTalos.Linking.Joint.Check.Covered, FirTalos.Linking.Joint.Check.tableContract?, FirTalos.Linking.Joint.private_of_publicImported")
 *Unified joint-table binary contract with closures (`JointAll`, `JointTheorem`,
-`JointCheck`):* `All.entry` unites *12* unconditional `HelperEntry` families
-— fixed-width ops, 15 `Nat ↔ FixedWidth` conversions, 6
-`Nat`/`Int` decisions, `Nat.{add, sub}`, 5 `Int` ops, 6 `Array` read ops,
-`String.{compare, decEq, decidableLT, utf8ByteSize, length, getUTF8Byte}`,
-`ByteArray.{size, uget, get}`, and `String.Pos.Raw.{get, isValid}`—together
-with `ClosureEntry.pair` and warm/cold caches in one extensible theorem
-(`Joint.tableContract`) over `callPrimitives` and `callHost`, which release
-consumed arguments (`String.getUTF8Byte`, `Int.negSucc`), paired with diagnostic probe `Joint.Check.tableContract?`
-(premises checked by execution, not a general proof). Bridging `Joint.tableContract`
-to `Correct binaryModel` and discharging its per-program premises are tracked
-in {bpref "open-part2-warm-unchanged"}[],
-{bpref "open-part3-bridge-to-correct"}[],
-{bpref "open-part3-imports-covered"}[], and
-{bpref "open-part3-public-io-and-privacy"}[].
+`JointCheck`, `JointCorrect`):* `All.entry` unites unconditional `HelperEntry`
+families—fixed-width ops, 15 `Nat ↔ FixedWidth` conversions, 6 `Nat`/`Int`
+decisions, `Nat.{add, sub, log2, land, lor, shiftRight}`, 5 `Int` ops, 6
+`Array` read ops, `String.{compare, decEq, decidableLT, utf8ByteSize, length,
+getUTF8Byte}`, `ByteArray.{size, uget, get}`, all 5 `String.Pos.Raw.{get,
+isValid, next, prev, extract}`, and `USize.repr`—together with
+`ClosureEntry.pair` and warm/cold caches in one extensible theorem
+(`Joint.tableContract`) over `callPrimitives` and `callHost`, paired with
+diagnostic probe `Joint.Check.tableContract?` (premises checked by execution,
+not a general proof). `Joint.correct_of_gaps` bridges `Joint.tableContract` to
+`Correct binaryModel callPrimitives` across arbitrary related hosts,
+discharging `PrivatePrimitives` via `private_of_publicImported` and
+`WarmUnchanged` via `FirTalos.Linking.warmUnchanged`. The remaining open
+linking conditions are the fields of `FirTalos.Linking.Joint.Gaps`
+({bpref "open-part3-imports-covered"}[],
+{bpref "open-part3-public-io-and-privacy"}[]).
 :::
 
 :::theorem "v2-signature-gaps" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.SignatureGaps.utf8ByteSize, FirTalos.Linking.Joint.SignatureGaps.length, FirTalos.Linking.Joint.SignatureGaps.byteArraySize, FirTalos.Linking.Joint.SignatureGaps.getUTF8Byte, FirTalos.Linking.Joint.SignatureGaps.intNegSucc")
@@ -1257,13 +1259,13 @@ public-report observer collision (`FIR-BUG-wasm-none-public-report-collision`)
 for any public-I/O consumer path by carrying the observation from the reply.
 :::
 
-:::theorem "open-part2-warm-unchanged" (parent := "frontier") (owner := "wasm32") (tags := "count-2-passes") (uses := "v2-joint-table-contract, v2-runtime-decrement-adapt")
-*Part 2 pass refinement (`count-2-passes`):* Replace the syntactic identity
-premise `WarmUnchanged` (`ExternalWarmLayout.lean:28`) with a semantic
-refinement proof for `specializeCheckedDecrementInstructions` (which drops
-checked decrements on `tagged` locals, proved from "`tagged` holds an
-immediate"; `SmallRun` restricted to headroom), validated on a changed routed
-row with a closure and warm caches.
+:::theorem "open-part2-warm-unchanged" (parent := "frontier") (owner := "wasm32") (tags := "count-2-passes") (lean := "FirTalos.Linking.warmUnchanged") (uses := "v2-joint-table-contract, v2-runtime-decrement-adapt")
+*Part 2 pass refinement (`count-2-passes`, closed for Theorem B):* By maintainer
+decision, `ResidentRelease.droppableKinds` is empty until Theorem B is
+proved, so `specializeCheckedDecrementFunction` leaves every function unchanged
+and `FirTalos.Linking.warmUnchanged` discharges `Gaps.unchanged`
+unconditionally for every binary artifact. Re-enabling the `tagged`-local
+decrement optimization later requires its semantic refinement proof.
 :::
 
 :::theorem "open-part3-helper-int-of-nat" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-signature-gaps")
@@ -1286,10 +1288,11 @@ transient frontier bump and prove linked `All.entry` membership for `Int.mul`.
 :::
 
 :::theorem "open-part3-helper-float-and-nat-staged" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
-*Part 3 helper families (`count-3-helpers`):* Integrate staged proved helper
-families into `All.entry` on `main`: all 16/16 IEEE-754 `Float` ops, Comba
-`Nat.mul`, `Nat` bitwise & 64-bit `Nat.shiftLeft`, `String.Pos.Raw.{next, prev,
-extract}`, and `USize.repr`.
+*Part 3 helper families (`count-3-helpers`):* Integrate the remaining staged
+proved helper families into `All.entry`: all 16/16 IEEE-754 `Float` ops, Comba
+`Nat.mul`, and 64-bit `Nat.shiftLeft` (`Nat.{log2, land, lor, shiftRight}`,
+`String.Pos.Raw.{next, prev, extract}`, and `USize.repr` are already integrated
+in `All.entry`).
 :::
 
 :::theorem "open-part3-helper-container-writes" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
@@ -1301,28 +1304,31 @@ frame), plus any additional resident externals prioritized by the real-program
 sweep.
 :::
 
-:::theorem "open-part3-bridge-to-correct" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract, v2-binary-target-model")
-*Part 3 top-level bridge (`count-3-hypotheses`):* State and prove the bridge
-from `Joint.tableContract` to `Correct binaryModel P` (`Contract.lean:707`):
-align the primitive table (`scalarPrimitives` vs `tablePrimitives` /
-`callPrimitives` covering owned arguments and `Array` reads) and transport
-`NoExhaustionWithinHeadroom` from arbitrary related `tgt` (`Hosts`/`Frugal`)
-to the distinguished table host (`ExternalOracleTransfer.lean:102`).
+:::theorem "open-part3-bridge-to-correct" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.Joint.meetsContract_of_gaps, FirTalos.Linking.Joint.correct_of_gaps") (uses := "v2-joint-table-contract, v2-binary-target-model")
+*Part 3 top-level bridge (`count-3-hypotheses`, closed):*
+`Joint.meetsContract_of_gaps` and `Joint.correct_of_gaps` bridge
+`Joint.tableContract` directly to `Correct binaryModel callPrimitives` across
+arbitrary related hosts. With `FitsHeadroom` keyed to the source host, the
+memory certificate no longer depends on the target host and `Gaps.certificate`
+is eliminated.
 :::
 
 :::theorem "open-part3-imports-covered" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract")
-*Part 3 import-producer lemma (`count-3-hypotheses`):* Derive `ImportsCovered`
-from `CoversExternals` and the lowered runtime-operation producer
-classification (without requiring `Supported` inside `Correct`).
+*Part 3 import-producer lemma (`count-3-hypotheses`, `Gaps.imports`):*
+`ImportsCovered` is now restricted to imports actually called by functions of
+the routed module (`Linker.targets`). Derive `Gaps.imports` universally from
+helper coverage and the lowered runtime-operation producer classification
+(without requiring `Supported` inside `Correct`).
 :::
 
 :::theorem "open-part3-public-io-and-privacy" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract")
-*Part 3 request-level privacy and public-I/O bridge (`count-3-hypotheses`):*
-Replace declaration-wide `PrivateScalarImports` (refuted by an unused public
-`panicCore` declaration) with the request-level `privateRequest` guarantee
-derived from `CompiledArtifact` + `PublicImported` for every well-formed
-request, scope `CoversExternals` strictly to dispatched requests and retained
-imports, and supply the host relation for public I/O imports.
+*Part 3 external-coverage scoping & public I/O (`count-3-hypotheses`,
+`Gaps.externals`):* `Joint.private_of_publicImported` already derives
+`PrivatePrimitives` from `PublicImported` and `SelfContained` for every
+compiled binary artifact. Remaining work scopes `Gaps.externals` from all
+declared externals (which fails on uncalled declarations such as `panicCore`)
+strictly to calls a run can reach, and supplies the host relation for public
+I/O imports when moving beyond self-contained binaries.
 :::
 
 :::theorem "open-covers-stage4-link" (parent := "frontier") (owner := "wasm32") (tags := "count-covers") (uses := "v2-encode-coverage, v2-link-coverage-partial")
@@ -1346,23 +1352,25 @@ modifying the source semantics or top-level theorem.
 # Top-level FIR v2 public theorem
 
 :::theorem "compiler-v2-refinement" (parent := "frontier") (owner := "root") (uses := "v2-compiler-goals, artifact-refines, no-exhaustion-within-headroom, target-backend")
-*Open obligation.* Establish `CompilerV2Goal binaryModel P`
-(`Correct binaryModel P ∧ Covers typedBinaryBackend ∧ SelfContained binaryModel ∧ BytesOnlyRuns binaryModel`).
-On `ddbbbb2d9`: `SelfContained binaryModel`, `BytesOnlyRuns binaryModel`,
-Tier 1 `hosted_wide_correct` ({bpref "tier1-core-refinement"}[]), the unified
-12-family + closure `Joint.tableContract` ({bpref "v2-joint-table-contract"}[]),
-all five registered Lean `v4.37.1` signatures ({bpref "v2-signature-gaps"}[]), and
+*Open obligation.* Establish `CompilerV2Goal binaryModel callPrimitives`
+(`Correct binaryModel callPrimitives ∧ Covers typedBinaryBackend ∧ SelfContained binaryModel ∧ BytesOnlyRuns binaryModel`).
+`SelfContained binaryModel`, `BytesOnlyRuns binaryModel`, Tier 1
+`hosted_wide_correct` ({bpref "tier1-core-refinement"}[]), the unified
+`Joint.tableContract` and `Joint.correct_of_gaps` bridge
+({bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[]),
+`FirTalos.Linking.warmUnchanged` ({bpref "open-part2-warm-unchanged"}[]), all
+five registered Lean `v4.37.1` signatures ({bpref "v2-signature-gaps"}[]), and
 Stages 1–3 + closed-scalar Stage 4 `Covers` ({bpref "v2-main-theorem-facade"}[],
-{bpref "v2-link-coverage-partial"}[]) are kernel-proved. Closing the tagged
-five-count open obligations ({bpref "open-part1-unrefined-lowering"}[],
+{bpref "v2-link-coverage-partial"}[]) are kernel-proved. Until Verso Blueprint
+computes open conditions directly from Lean, `FirTalos.Linking.Joint.Gaps` is
+the authoritative reference for open linking conditions. Closing the remaining
+open obligations ({bpref "open-part1-unrefined-lowering"}[],
 {bpref "open-part1-public-report-boundary"}[],
-{bpref "open-part2-warm-unchanged"}[],
 {bpref "open-part3-helper-int-of-nat"}[],
 {bpref "open-part3-helper-wide-nat-div-mod-pow"}[],
 {bpref "open-part3-helper-int-mul"}[],
 {bpref "open-part3-helper-float-and-nat-staged"}[],
 {bpref "open-part3-helper-container-writes"}[],
-{bpref "open-part3-bridge-to-correct"}[],
 {bpref "open-part3-imports-covered"}[],
 {bpref "open-part3-public-io-and-privacy"}[], and
 {bpref "open-covers-stage4-link"}[]) completes the goal.
