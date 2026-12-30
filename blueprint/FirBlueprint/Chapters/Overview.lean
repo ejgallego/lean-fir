@@ -93,8 +93,9 @@ The public verification goal is {bpref "compiler-v2-refinement"}[], stating
 four-way conjunction over the decoded-bytes target model `binaryModel`
 ({bpref "v2-binary-target-model"}[]) and the ownership-aware primitive table
 `callPrimitives` (`Fir/Compiler/OwnedArguments.lean`, extending
-`scalarPrimitives` in `Fir/Compiler/PrimitiveTable.lean`,
-{bpref "v2-leaf-primitive-table"}[]):
+`scalarPrimitives` in `Fir/Compiler/PrimitiveTable.lean` via `callRoute` to
+also answer consuming `Array.push` and lent `Array.{mkEmpty,
+emptyWithCapacity}`, {bpref "v2-leaf-primitive-table"}[]):
 
 ```
 CompilerV2Goal binaryModel callPrimitives  :=

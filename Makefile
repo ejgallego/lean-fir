@@ -44,6 +44,7 @@ build:
 examples:
 	@bash scripts/quiet-run.sh examples -- lake build Fir.LeanIR.LegacyExamples Fir.LeanIR.HygieneExamples \
 		Fir.LeanIR.InterpreterExamples Fir.LeanIR.SafetyTests \
+		Fir.LeanIR.Spec.Tests Fir.LeanIR.Spec.SoundnessTests Fir.LeanIR.Spec.OwnershipCallTests \
 		Fir.Wasm.Examples \
 		Fir.Wasm.Emit.Examples
 

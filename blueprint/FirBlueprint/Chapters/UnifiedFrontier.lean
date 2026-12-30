@@ -1303,12 +1303,14 @@ in `All.entry`).
 :::
 
 :::theorem "open-part3-helper-container-writes" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
-*Part 3 helper families (`count-3-helpers`):* Prove and integrate mutating
-`Array`, `String`, and `ByteArray` write helpers on `CallState` and the frozen
-`< 2^31` container cap + 8-byte tail-zeroing emitter (`size ≤ capacity`
-preserved through `push`, complete padded-tail clearing, disjoint-block release
-frame), plus any additional resident externals prioritized by the real-program
-sweep.
+*Part 3 helper families (`count-3-helpers`):* Source and host semantics for
+`Array.push`, `Array.mkEmpty`, and `Array.emptyWithCapacity` (`ArrayWrites`,
+`ArrayWriteHost`, `callRoute`) and the `< 2^31` container cap + 8-byte
+`i64.store` tail-zeroing emitter and linked zero-tail proofs (`ContainerTail`,
+`ArrayTail`, `ByteArrayTail`, `StringTailGrowth`, `LinkerByteArray`) are
+landed. Remaining work wires the binary `HelperEntry` proofs for `Array`,
+`String`, and `ByteArray` constructors and writes into `All.entry`, plus any
+additional resident externals prioritized by the real-program sweep.
 :::
 
 :::theorem "open-part3-bridge-to-correct" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.Joint.meetsContract_of_gaps, FirTalos.Linking.Joint.correct_of_gaps") (uses := "v2-joint-table-contract, v2-binary-target-model")
