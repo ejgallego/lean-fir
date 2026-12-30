@@ -1,4 +1,4 @@
-import Fir.Compiler.OwnedArguments
+import Fir.Compiler.ArrayReads
 import Fir.LeanIR.Spec.Soundness
 
 set_option autoImplicit false
@@ -1501,6 +1501,14 @@ theorem arrayAlloc_equivariant (ρ : Renaming) (q : Request .bits32) (args : Arr
   | true => exact arrayWrite_equivariant ρ q args h k w heaps related
 
 /-! ## 4. Ownership preservation (`CallerBacked` and `arrayWrite_preserves`) -/
+
+theorem Protected.owned {h : Heap .bits32} {o : OpenSlots} {caller : Roots} {q : Request .bits32}
+    {l : Location}
+    (backed : CallerBacked h o caller q) (p : Protected h o caller q l) : CallerOwned h o caller l := by
+  induction p with
+  | root mem => exact mem.elim .own (backed _)
+  | permanent cell alive perm => exact .permanent cell alive perm
+  | field _ cell alive edge closed points ih => exact .field ih cell alive edge closed points
 
 /-- Any `CallerOwned` location has a live backing independent of `q`'s consumed shares. -/
 private theorem callerOwned_not_exclusive_consumed {m : Spec.Module} {rt : Runtime .bits32}

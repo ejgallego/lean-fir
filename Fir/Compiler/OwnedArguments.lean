@@ -1,19 +1,17 @@
 import Fir.Compiler.ArrayHost
+import Fir.Compiler.ArrayWrites
 import Fir.LeanIR.Spec.Liveness
 
 /-!
 # Primitives that consume arguments
 
-Lean passes some arguments of a primitive as owned, for example the number of
-`Int.negSucc`. The primitive then gives up one share of the object. `tablePrimitives`
-refuses such a call when the argument is a heap object. `callPrimitives` answers
-it: the Lean function reads its arguments, the result is built, and the owned
-arguments are released, in this order. A call that only lends its arguments has
-the meaning that it has in `tablePrimitives`.
+For a scalar primitive that takes ownership of an argument, the host reads
+the contents, builds the result and releases the consumed leaf objects.
+`Array.push` can transfer references into the result. Its array plan accounts
+for that transfer, including when a shared receiver requires a copy.
+A call that only lends its arguments keeps its meaning in `tablePrimitives`.
 
-The laws of `Primitives` hold for the whole table at once. The table reads only
-objects without references, so a release changes one cell. That the release
-succeeds, and that no loan of the caller dies with it, comes from `CallState`.
+`CallState` provides the ownership and loan invariants used by both paths.
 -/
 
 set_option autoImplicit false
@@ -288,13 +286,6 @@ theorem CallerOwned.stays {h h₁ k : Heap .bits32} {caller : Roots} {ls : List 
     obtain ⟨d', at', object, _⟩ := dropped.cell _ _ (old _ _ cell)
     cases at_.symm.trans at'
     exact acc.liveAt (Nat.add_pos_right _ (edge_count at_ alive (object ▸ edge) closed points))
-
-theorem Protected.owned {h : Heap .bits32} {caller : Roots} {q : Request .bits32} {l : Location}
-    (backed : CallerBacked h o caller q) (p : Protected h o caller q l) : CallerOwned h o caller l := by
-  induction p with
-  | root mem => exact mem.elim .own (backed _)
-  | permanent cell alive perm => exact .permanent cell alive perm
-  | field _ cell alive edge closed points ih => exact .field ih cell alive edge closed points
 
 theorem taken_mem {ps : List Spec.Param} {vs : List (Value .bits32)} {l : Location} (mem : l ∈ taken ps vs) :
     .object (.heap l) ∈ vs := by
@@ -686,16 +677,47 @@ theorem owned_pure (run : List Content → Option Content) (q : Request .bits32)
 
 /-! ## The table -/
 
-/-- `tablePrimitives`, and the same rows for calls that consume arguments. -/
+/-- The consuming array rows supported by both the source and the host.
+Interpret the same operation as the request planner. -/
+def consumingArrayWrite (n : Name) : Bool :=
+  match writeOp n with
+  | some .push => true
+  | _ => false
+
+theorem consumingArrayWrite_iff {n : Name} : consumingArrayWrite n = true ↔ n = ``Array.push := by
+  constructor
+  · intro yes
+    unfold consumingArrayWrite writeOp at yes
+    split at yes
+    · next eq => split at eq <;> cases eq <;> rfl
+    · contradiction
+  · rintro rfl
+    rfl
+
+/-- A scalar row has its own release rule. No such row can select an array write. -/
+theorem scalarTable_not_arrayWrite {n : Name} {cs : List Content} {c : Content}
+    (row : scalarTable n cs = some c) : consumingArrayWrite n = false := by
+  apply Bool.eq_false_iff.mpr
+  intro yes
+  rw [consumingArrayWrite_iff.mp yes] at row
+  have absent : leafTable ``Array.push = none := rfl
+  simp [scalarTable, absent] at row
+
+/-- Calls that lend all arguments keep their old meaning. An owned array
+write transfers its arguments directly instead of releasing them as leaves. -/
 def callPrimitives : Primitives where
   meaning q h w :=
-    if allLent q.params q.args then tablePrimitives.meaning q h w else ownedMeaning (scalarTable q.name) q h w
+    if allLent q.params q.args then tablePrimitives.meaning q h w
+    else if consumingArrayWrite q.name then arrayWriteMeaning q h w
+    else ownedMeaning (scalarTable q.name) q h w
   admissible m := by
     constructor
     · intro rt caller q o wf pre v h w r reply
       split at reply
       · exact (tablePrimitives.admissible m).preserves rt caller q o wf pre v h w r reply
-      · exact owned_preserves _ rt caller q pre v h w r reply
+      · split at reply
+        · exact arrayWrite_preserves m rt caller q o wf pre.owned pre.closed pre.backed v h w r reply
+        · exact owned_preserves _ rt caller q pre v h w r reply
     · intro ρ q args h k w heaps related
       have lent := allLent_congr (R := ρ.value) (fun v w rel => by
         unfold Renaming.value at rel
@@ -705,13 +727,18 @@ def callPrimitives : Primitives where
       rw [← lent]
       split
       · exact (tablePrimitives.admissible m).equivariant ρ q args h k w heaps related
-      · exact owned_equivariant _ ρ q args h k w heaps related
+      · cases consumingArrayWrite q.name with
+        | true => exact arrayWrite_equivariant ρ q args h k w heaps related
+        | false => exact owned_equivariant _ ρ q args h k w heaps related
   pure m q ys := fun {rt rt' _ _ _ _} wf wf' call call' related => by
     have lent := allLent_congr (R := Same rt.heap rt'.heap) (fun v w rel => by cases rel <;> rfl) q.params related
     simp only [← lent]
     cases allLent q.params q.args with
     | true => exact tablePrimitives.pure m q ys wf wf' call call' related
-    | false => exact owned_pure (scalarTable q.name) q ys call call' related
+    | false =>
+      cases write : consumingArrayWrite q.name with
+      | true => exact arrayWrite_pure_push (consumingArrayWrite_iff.mp write) wf wf' call call' related
+      | false => exact owned_pure (scalarTable q.name) q ys call call' related
 
 /-- The table refuses a call that consumes an object, so its answers are answers of `callPrimitives`. -/
 theorem callPrimitives_of_table {q : Request .bits32} {h h' : Heap .bits32} {w w' : Nat} {v : Value .bits32}
@@ -731,5 +758,23 @@ theorem callPrimitives_of_table {q : Request .bits32} {h h' : Heap .bits32} {w w
         simp only [tablePrimitives, Contract.Primitives.select, read, Bool.false_eq_true, ite_false] at ok; exact ok
       exact (leafMeaning_ok ok).1
   exact ⟨lent, by simpa only [callPrimitives, lent, ite_true] using ok⟩
+
+/-- The parser can only accept an owned heap array as the receiver of a
+push. Thus every successful push reaches the write branch of the call table. -/
+theorem callPrimitives_of_push {q : Request .bits32} {h h' : Heap .bits32} {w w' : Nat}
+    {v : Value .bits32} {r : Option String} (name : q.name = ``Array.push)
+    (ok : arrayWriteMeaning q h w = .ok v h' w' r) :
+    allLent q.params q.args = false ∧ callPrimitives.meaning q h w = .ok v h' w' r := by
+  obtain ⟨_, op, plan, row, planned, _⟩ := arrayWriteMeaning_ok ok
+  rw [name, show writeOp ``Array.push = some .push from rfl] at row
+  cases row
+  obtain ⟨a, y, excl, rfl⟩ := planWrite_of_push planned
+  obtain ⟨_, _, _, _, _, _, shape, _, owned, _, _, rd⟩ := planWrite_push planned
+  obtain ⟨⟨_, _, _⟩, at_, _⟩ := Option.map_eq_some_iff.mp rd
+  obtain ⟨rfl, _⟩ := arrayCellAt_some at_
+  have gives : allLent q.params q.args = false := by
+    simp [allLent, shape, owned, Value.loc?]
+  exact ⟨gives, by simpa only [callPrimitives, gives, Bool.false_eq_true, ite_false,
+    consumingArrayWrite_iff.mpr name, ite_true] using ok⟩
 
 end Fir.Compiler.Primitives
