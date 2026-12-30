@@ -264,22 +264,44 @@ export async function checkResidentFixedWidth(bytes) {
   }
   equal(exports.fir_ext_UInt64_ofBitVec(wideNatural), wide,
     "UInt64.ofBitVec");
+  // Regression for FIR-BUG-wasm-none-fixed-width-ofbitvec-owned-leak:
+  // UInt{8,32,64}.ofBitVec take an owned Nat (lean_uint*_of_nat_mk) and must
+  // decrement it (rc 2 -> 1 when shared, recycled when rc == 1).
+  const recycledWide = exports.fir_numeric_make_natural(0x89abcdef, 0x01234567);
+  equal(recycledWide, wideNatural,
+    "UInt64.ofBitVec recycled exclusive heap natural");
+  const sharedWide = exports.fir_numeric_make_natural(0x89abcdef, 0x01234567);
+  new DataView(exports.memory.buffer).setUint32(sharedWide + 8, 2, true);
+  equal(exports.fir_ext_UInt64_ofBitVec(sharedWide), wide,
+    "UInt64.ofBitVec shared heap natural");
+  equal(new DataView(exports.memory.buffer).getUint32(sharedWide + 8, true), 1,
+    "UInt64.ofBitVec decremented shared refcount");
+  equal(exports.fir_ext_UInt32_ofBitVec(sharedWide) >>> 0, 0x89abcdef,
+    "UInt32.ofBitVec exclusive release");
+  const recycledAfter32 = exports.fir_numeric_make_natural(0x11111111, 0x22222222);
+  equal(recycledAfter32, sharedWide,
+    "UInt32.ofBitVec recycled exclusive heap natural");
+  equal(exports.fir_ext_UInt8_ofBitVec(recycledAfter32) >>> 0, 0x11,
+    "UInt8.ofBitVec exclusive release");
+  const recycledAfter8 = exports.fir_numeric_make_natural(0x33333333, 0x44444444);
+  equal(recycledAfter8, recycledAfter32,
+    "UInt8.ofBitVec recycled exclusive heap natural");
   const arbitrary = (1n << 193n) + (1n << 129n) +
     0x0123456789abcdefn;
   const arbitraryInput = arbitraryNatural(exports, arbitrary);
-  equal(exports.fir_ext_UInt8_ofBitVec(arbitraryInput) >>> 0, 0xef,
-    "UInt8.ofBitVec arbitrary-precision modulo");
   equal(exports.fir_ext_UInt8_ofNat(arbitraryInput) >>> 0, 0xef,
     "UInt8.ofNat arbitrary-precision modulo");
   equal(exports.fir_ext_UInt16_ofNat(arbitraryInput) >>> 0, 0xcdef,
     "UInt16.ofNat arbitrary-precision modulo");
   equal(exports.fir_ext_UInt32_ofNat(arbitraryInput) >>> 0, 0x89abcdef,
     "UInt32.ofNat arbitrary-precision modulo");
-  equal(exports.fir_ext_UInt32_ofBitVec(arbitraryInput) >>> 0, 0x89abcdef,
-    "UInt32.ofBitVec arbitrary-precision modulo");
   equal(exports.fir_ext_UInt64_ofNat(arbitraryInput), wide,
     "UInt64.ofNat arbitrary-precision modulo");
-  equal(exports.fir_ext_UInt64_ofBitVec(arbitraryInput), wide,
+  equal(exports.fir_ext_UInt8_ofBitVec(arbitraryNatural(exports, arbitrary)) >>> 0, 0xef,
+    "UInt8.ofBitVec arbitrary-precision modulo");
+  equal(exports.fir_ext_UInt32_ofBitVec(arbitraryNatural(exports, arbitrary)) >>> 0, 0x89abcdef,
+    "UInt32.ofBitVec arbitrary-precision modulo");
+  equal(exports.fir_ext_UInt64_ofBitVec(arbitraryNatural(exports, arbitrary)), wide,
     "UInt64.ofBitVec arbitrary-precision physical input");
   equal(exports.fir_ext_UInt64_toUInt8(wide) >>> 0, 0xef,
     "UInt64.toUInt8");

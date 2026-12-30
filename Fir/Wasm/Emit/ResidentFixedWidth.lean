@@ -20,6 +20,7 @@ is named here.
 inductive LinkError where
   | invalidInput (error : SymbolicError)
   | missingNumericHelper (name : Name)
+  | missingOwnershipHelper (name : Name)
   | reservedDeclaration (name : Name)
   | missingExternal (name : Name)
   | incompatibleExternal (name : Name)
@@ -148,6 +149,27 @@ private def ofNat32Function (declaration : Name) (result : AbiKind)
     .i32Const .uint32 mask,
     .i32And]
 
+/-- Mirror upstream `lean_uint{8,32}_of_nat_mk`: extract the low masked bits
+of the owned `Nat` argument and then decrement it. -/
+private def ofBitVec32Function (declaration : Name) (result : AbiKind)
+    (mask : UInt32) : Function := {
+  name := externalName declaration
+  params := #[(valueParam, .tobject)]
+  results := #[result]
+  locals := #[(uint32ResultLocal, .uint32)]
+  body := [
+    .localGet valueParam,
+    .call (.declaration ResidentBigNumeric.validateNaturalName),
+    .localGet valueParam,
+    .i32Const .uint32 0,
+    .call (.declaration ResidentBigNumeric.naturalLowName),
+    .i32Const .uint32 mask,
+    .i32And,
+    .localSet uint32ResultLocal] ++
+    ResidentRelease.checkedDecrementLocal valueParam ++ [
+    .localGet uint32ResultLocal] ++
+    retypeI32Result result }
+
 /-- The bound proof is erased but remains a physical zero-valued parameter in
 final LCNF. The conversion body is otherwise identical to `ofNat32Function`. -/
 private def ofNatLT32Function (declaration : Name) (result : AbiKind)
@@ -255,7 +277,7 @@ def uint8OfNatLTFunction : Function :=
   ofNatLT32Function `UInt8.ofNatLT .uint8 0xff
 
 def uint8OfBitVecFunction : Function :=
-  ofNat32Function `UInt8.ofBitVec .uint8 0xff
+  ofBitVec32Function `UInt8.ofBitVec .uint8 0xff
 
 def uint8ToNatFunction : Function :=
   boundedToNat32Function `UInt8.toNat .uint8 .tagged
@@ -320,7 +342,7 @@ def uint32OfNatLTFunction : Function :=
   ofNatLT32Function `UInt32.ofNatLT .uint32 0xffffffff
 
 def uint32OfBitVecFunction : Function :=
-  ofNat32Function `UInt32.ofBitVec .uint32 0xffffffff
+  ofBitVec32Function `UInt32.ofBitVec .uint32 0xffffffff
 
 /-- Floor log2 with Lean's `0 ↦ 0` convention. -/
 def uint32Log2ClzFunction : Function := {
@@ -512,8 +534,31 @@ private def uint64OfNaturalFunction (declaration : Name) : Function := {
     .i64Or,
     .ret] }
 
-def uint64OfBitVecFunction : Function :=
-  uint64OfNaturalFunction `UInt64.ofBitVec
+/-- Mirror upstream `lean_uint64_of_nat_mk`: extract the low 64 bits of the
+owned `Nat` argument and then decrement it. -/
+def uint64OfBitVecFunction : Function := {
+  name := externalName `UInt64.ofBitVec
+  params := #[(valueParam, .tobject)]
+  results := #[.uint64]
+  locals := #[(raw64Local, .uint64)]
+  body := [
+    .localGet valueParam,
+    .call (.declaration ResidentBigNumeric.validateNaturalName),
+    .localGet valueParam,
+    .i32Const .uint32 0,
+    .call (.declaration ResidentBigNumeric.naturalHighName),
+    .i64ExtendI32U .uint64,
+    .i64Const .uint64 32,
+    .i64Shl,
+    .localGet valueParam,
+    .i32Const .uint32 0,
+    .call (.declaration ResidentBigNumeric.naturalLowName),
+    .i64ExtendI32U .uint64,
+    .i64Or,
+    .localSet raw64Local] ++
+    ResidentRelease.checkedDecrementLocal valueParam ++ [
+    .localGet raw64Local,
+    .ret] }
 
 def uint64OfNatFunction : Function :=
   uint64OfNaturalFunction `UInt64.ofNat
@@ -792,6 +837,8 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
     #[`UInt8.toBitVec, `UInt8.toNat, `UInt16.toNat, `UInt32.toNat].contains declaration
   let needsHigh := declarations.contains `UInt64.ofBitVec ||
     declarations.contains `UInt64.ofNat || declarations.contains `UInt64.ofNatLT
+  let needsRelease := declarations.any fun declaration =>
+    #[`UInt8.ofBitVec, `UInt32.ofBitVec, `UInt64.ofBitVec].contains declaration
   let numericHelpers :=
     (if needsFromNat then
       #[ResidentBigNumeric.validateNaturalName, ResidentBigNumeric.naturalLowName]
@@ -802,6 +849,9 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
     for name in numericHelpers do
       unless module.functions.any (·.name == name) do
         throw (.missingNumericHelper name)
+  if needsRelease then
+    unless module.functions.any (·.name == ResidentRelease.decrementOnceName) do
+      throw (.missingOwnershipHelper ResidentRelease.decrementOnceName)
   let selectedHelperNames := declarations.map externalName
   for name in selectedHelperNames do
     if module.imports.any (·.declaration? == some name) ||
@@ -1029,6 +1079,10 @@ private def usesTypedI64ResultBridge (function : Function) : Bool :=
 #guard uint32ToNatFunction.body.any (instructionContains .i32LtU)
 #guard uint32ToNatFunction.body.any
   (instructionContains (.call (.declaration ResidentNumeric.makeNaturalName)))
+#guard [uint8OfBitVecFunction, uint32OfBitVecFunction, uint64OfBitVecFunction].all
+  fun fn => fn.body.any (instructionContains (.call (.declaration ResidentRelease.decrementOnceName)))
+#guard [uint8OfNatFunction, uint32OfNatFunction, uint64OfNatFunction].all
+  fun fn => !fn.body.any (instructionContains (.call (.declaration ResidentRelease.decrementOnceName)))
 
 #guard match residentExampleModule with
   | .ok module =>
