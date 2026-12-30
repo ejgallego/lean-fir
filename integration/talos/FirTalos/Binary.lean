@@ -210,3 +210,4 @@ import FirTalos.Binary.JointCheck
 import FirTalos.Binary.JointCorrect
 import FirTalos.Binary.ArrayAllocArguments
 import FirTalos.Binary.PanicCoreLinked
+import FirTalos.Binary.LinkerStringWrite
