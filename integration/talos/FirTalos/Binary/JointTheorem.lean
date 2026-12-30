@@ -24,7 +24,8 @@ program, which may create and apply closures, the premises are:
   declare others. No import has a name of one part.
 - `ImportsCovered`: each import that a function calls is a core operation, a cache write, an operation of `All.entry`
   or a closure operation of `ClosureEntry.pair`.
-- `WarmUnchanged`: the linker has no checked decrement to specialize in the routed functions of this artifact.
+- `WarmUnchanged`: the linker has no checked decrement to specialize in the routed functions of this artifact. It holds for
+  every program while that pass is off: `warmUnchanged`.
 
 `JointCheck` tests the premises on the program. Those on the source host stay open there. The table has no entry for `Nat.div`, `Nat.mod` and `Nat.pow`. -/
 theorem tableContract : JointContract callPrimitives All.entry.scope fun m t => All.entry.covers m t ∨ ClosureCall t :=

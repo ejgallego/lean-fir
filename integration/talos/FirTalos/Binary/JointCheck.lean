@@ -336,33 +336,6 @@ private def import? (mod : Spec.Module) (source : FwModule) (i : Fir.Wasm.Import
         some ⟨.inr (.inr ⟨op', by unfold targetOf; rw [key], closure⟩)⟩
       else none
 
-private def warm? (art : BinaryArtifact) (entries : Array Name) : Proof (WarmUnchanged art entries) :=
-  match route : CachedExport.route (prepare art.source) (entries.map Fir.Wasm.Symbol.binaryName) with
-  | .error _ => some ⟨fun _ h => by cases route.symm.trans h⟩
-  | .ok R =>
-    match install : ResidentPanicReport.installFunctions { capacity := floorReportBytes } (prepare art.source) with
-    | .error _ => some ⟨fun _ _ _ _ h => by cases install.symm.trans h⟩
-    | .ok (p, _) =>
-      let finish (Rp : FwModule) (routed : RoutedOf (artifactFrontPolicy art entries) p Rp) :
-          Proof (WarmUnchanged art entries) := do
-        let kept := fun f => ResidentCallSite.refineFunctionLocals
-          (availableCallSiteRewrites (artifactFrontPolicy art entries).steps Rp) f
-        let ⟨h⟩ ← check (R.functions.toList.all
-          (fun f => ResidentRelease.specializeCheckedDecrementFunction (kept f) == kept f) = true)
-        return ⟨fun R' hR p' d' hp Rp' hRp f mem => by
-          cases route.symm.trans hR
-          cases install.symm.trans hp
-          cases routed.unique hRp
-          exact LawfulBEq.eq_of_beq (List.all_eq_true.mp h f (Array.mem_toList_iff.mpr mem))⟩
-      match exports : (artifactFrontPolicy art entries).publicExports with
-      | none => finish p (by unfold RoutedOf; rw [exports])
-      | some names =>
-        match again : CachedExport.route p names with
-        | .error _ => some ⟨fun _ _ _ _ hp _ hRp => by
-            cases install.symm.trans hp
-            unfold RoutedOf at hRp; rw [exports] at hRp; cases again.symm.trans hRp⟩
-        | .ok Rp => finish Rp (by unfold RoutedOf; rw [exports]; exact again)
-
 private def private? (mod : Spec.Module) : Proof (PrivatePrimitives mod) := do
   let ⟨h⟩ ← each (p := fun d => ∀ attr, d.value = .extern attr → Spec.isPanicCore d.name attr = false →
       (mod.metaOf d.name).publicIO = false)
@@ -429,10 +402,9 @@ def tableContract? (mod : Spec.Module) (entries : Array Name) (entry : Name) : E
         let ⟨priv⟩ ← need "private" (private? mod)
         let ⟨externals⟩ ← need "externals" (externals? mod entry art.source)
         let ⟨imports⟩ ← need "imports" (each (import? mod art.source) art.source.imports.toList)
-        let ⟨warm⟩ ← need "warm" (warm? art entries)
         return ⟨⟨art, symbol, abi, compiled, exported⟩, fun _ admissible agrees _ =>
           tableContract _ (accepted_of_accepts accepted) priv admissible agrees externals
-            (fun _ _ i mem _ => imports i (Array.mem_toList_iff.mpr mem)) warm⟩
+            (fun _ _ i mem _ => imports i (Array.mem_toList_iff.mpr mem)) (warmUnchanged _ _)⟩
   else .error "accepted"
 
 /-! ## A program that creates and applies a closure -/
