@@ -54,6 +54,7 @@ theorem linked_report_of_hit {mod entries entry art hosted before p s d c ρ g�
         (linkedReportFinish art.linked) g world0 hosted.symbolic.closureDispatch
         hosted.symbolic.closureDescriptors
         (ReportImage (translated art.linked rows) (hostedServices.observe tgt)) a' b' ∧
+      ReportFrame a a' b b' ∧
       Spec.publicTrace mod rt'.trace = (Spec.publicTrace mod rt.trace).push e ∧
       e.name = q.name ∧
       a'.host.runtime.trace = a.host.runtime.trace.push ev ∧
@@ -68,12 +69,12 @@ theorem linked_report_of_hit {mod entries entry art hosted before p s d c ρ g�
   obtain ⟨input, e, argsEq, amEq, vEq, nextEq, event, named, obs⟩ :=
     input_of_external found external panic result run name isPanic heap related
   obtain ⟨low, high⟩ := translatedReportDescriptor_bounds site.bytes
-  obtain ⟨word, a', b', am', arg, physical, ran, rel', trace, observed', world, extension, after⟩ :=
+  obtain ⟨word, a', b', am', arg, physical, ran, rel', frame, trace, observed', world, extension, after⟩ :=
     input.linked installed rel low high.le impl params rfl stack
   have shape : args = [.word32 Word32.zero, .word32 word, .word32 input.ptr] := by
     exact argsEq.trans (by rw [arg])
   refine ⟨idx, _, word, a', b', am', e, input.event, rowEq, selected,
-    ?_, ?_, rel', event, named, trace, ?_, world, amEq ▸ extension, ?_, ?_⟩
+    ?_, ?_, rel', frame, event, named, trace, ?_, world, amEq ▸ extension, ?_, ?_⟩
   · rw [shape]
     exact physical
   · rw [shape]

@@ -103,7 +103,7 @@ theorem panicMessageRelease_runs
       TerminatesWith {} n idx b [.i32 (UInt32.ofNat ptr.value)]
         (fun final values => final = b3 ∧ values = []) ∧
       HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
-        (setHeap a finalMem blocks) b3 := by
+        (setHeap a finalMem blocks) b3 ∧ b3.globals = b.globals := by
   have notPromoted : hdr.isPromotedTag = false := by
     unfold Header.isPromotedTag
     rw [kind]
@@ -163,7 +163,7 @@ theorem panicMessageRelease_runs
     intro Q done
     exact wp_wrapper_call (heap_word class_).1 (heap_word class_).2 helperRun done
   have wrapperRun := wrapper_runs (tail := []) made own adapted closed found runBody
-  refine ⟨b3, ?_, relation⟩
+  refine ⟨b3, ?_, relation, rfl⟩
   obtain ⟨N, run⟩ := wrapperRun
   refine ⟨N, fun fuel fuelLe => ?_⟩
   obtain ⟨out, final, ran, outEq, finalEq⟩ := run fuel fuelLe

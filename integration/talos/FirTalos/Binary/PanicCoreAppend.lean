@@ -31,7 +31,8 @@ theorem append_report
     ∃ b', Wasm.TerminatesWith {} n idx b [.i32 (UInt32.ofNat ptr.value)]
         (fun final values => final = b' ∧ values = []) ∧
       HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
-        (replaceRuntime a {a.host.runtime with trace := a.host.runtime.trace.push e}) b' := by
+        (replaceRuntime a {a.host.runtime with trace := a.host.runtime.trace.push e}) b' ∧
+      b'.globals = b.globals := by
   obtain ⟨hdr, string⟩ := stringAt
   have fits := high.trans (rel.startLe.trans (Nat.le_of_lt rel.store.lists.fits))
   obtain ⟨reports, overflow, read, _, _⟩ :=
@@ -40,7 +41,7 @@ theorem append_report
     (idx := idx) (st := b) (tail := []) adapted (by simp [closed])
     (by simpa [closed] using found) fits read string (high.trans above)
   obtain ⟨values, final, run, rfl, mem, rfl, same, frame, _, effect⟩ := runs fuel le_rfl
-  refine ⟨_, Wasm.TerminatesWith.of_run fuel _ _ run ⟨rfl, rfl⟩, ?_⟩
+  refine ⟨_, Wasm.TerminatesWith.of_run fuel _ _ run ⟨rfl, rfl⟩, ?_, rfl⟩
   apply hostedStoreRel_reportImage_push rel low high observed same frame
   intro reports' overflow' read'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj (read.symm.trans read'))

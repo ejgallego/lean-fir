@@ -20,6 +20,28 @@ open FirTalos.Concrete FirTalos.HostedSteps FirTalos.Linking
 open FirTalos.Binary.BinaryModel FirTalos.Binary.PanicCoreRun
 open FirTalos.Binary.PanicCoreIncrement
 
+/-- A report changes the heap and external trace. The global vectors,
+selected external implementation and closure cursor survive the call. -/
+structure ReportFrame (a a' : Wasm.Store Host) (b b' : Wasm.Store Unit) : Prop where
+  program : a'.globals = a.globals
+  linked : b'.globals = b.globals
+  pinned : a'.host.externals = a.host.externals
+  remaining : a'.host.closureRemaining = a.host.closureRemaining
+
+/-- Compose the three store updates without normalizing a nested store. -/
+private theorem report_frame {a : Wasm.Store Host} {b b' : Wasm.Store Unit}
+    {mid mem : MemoryState} {rt : ConcreteRuntimeState} {blocks : ReleasedBlockIndex}
+    (same : b'.globals = b.globals) :
+    ReportFrame a (setHeap (replaceRuntime (replaceHeap a mid) rt) mem blocks) b b' := by
+  have heap (s : Wasm.Store Host) (m : MemoryState) :
+      ReportFrame s (replaceHeap s m) b b' := ⟨rfl, same, rfl, rfl⟩
+  have runtime (s : Wasm.Store Host) :
+      ReportFrame s (replaceRuntime s rt) b b' := ⟨rfl, same, rfl, rfl⟩
+  have compose {x y z : Wasm.Store Host}
+      (xy : ReportFrame x y b b') (yz : ReportFrame y z b b') : ReportFrame x z b b' :=
+    ⟨yz.program.trans xy.program, same, yz.pinned.trans xy.pinned, yz.remaining.trans xy.remaining⟩
+  exact compose (compose (heap a mid) (runtime _)) (heap _ {mem with released := blocks})
+
 /-- Source call evidence fixes the actual default value, observation and
 heap successor. The linked call returns that value to any caller stack.
 The report image tracks both a successful write and a full descriptor. -/
@@ -48,6 +70,7 @@ theorem Input.linked
         (fun final values => final = b' ∧ values = .i32 (UInt32.ofNat d.value) :: stack) ∧
       HostedStoreRel n T start g world0 tables.dispatch tables.descriptors
         (ReportImage n (hostedServices.observe tgt)) a' b' ∧
+      ReportFrame a a' b b' ∧
       a'.host.runtime.trace = a.host.runtime.trace.push p.event ∧
       hostedServices.observe tgt p.event = some (.report p.message) ∧
       a'.host.runtime.world = a.host.runtime.world ∧
@@ -58,7 +81,7 @@ theorem Input.linked
   have defaultObj : SpecObjectRel p.am (Word32.ofUInt32 (UInt32.ofNat d.value)) p.value := by
     rwa [Word32.ofUInt32_ofNat_value]
   obtain ⟨_, _, _, _, made, same, adapted, found⟩ := code.increment
-  obtain ⟨mid', b1, inc', runInc, rel1⟩ :=
+  obtain ⟨mid', b1, inc', runInc, rel1, incGlobals⟩ :=
     panicCore_increment_run rel p.heap defaultObj p.retain low high fits
       made same adapted code.closed found
   rw [Word32.ofUInt32_ofNat_value] at inc'
@@ -66,15 +89,16 @@ theorem Input.linked
   subst mid'
   obtain ⟨stringAt, above⟩ := view rfl rel1.store rel1.startBase
   obtain ⟨_, app, appAt⟩ := code.append
-  obtain ⟨b2, runAppend, rel2⟩ :=
+  obtain ⟨b2, runAppend, rel2, appGlobals⟩ :=
     append_report rel1 low high observed stringAt above app code.closed appAt
   obtain ⟨_, _, _, _, _, _, dec, own, decAdapt, decAt, installed, closure⟩ := code.decrement
-  obtain ⟨b3, runDec, rel3⟩ :=
+  obtain ⟨b3, runDec, rel3, decGlobals⟩ :=
     panicMessageRelease_runs rel2 low high fits kept heapMsg releasedSrc
       class_ read kind (released tables.descriptors) dec own decAdapt code.closed decAt installed closure
   have physical := p.physical (mid := mid) impl params request arg invoke
   have ran := panicFunction_runs_of_shape (erased := 0) (stack := stack) code.linked code.adapted
     code.closed code.found code.incCall code.appendCall code.decCall runInc runAppend runDec
-  exact ⟨d, _, b3, am', arg, physical, ran, rel3, rfl, observed, rfl, extends_, after⟩
+  refine ⟨d, _, b3, am', arg, physical, ran, rel3, ?_, rfl, observed, rfl, extends_, after⟩
+  exact report_frame (decGlobals.trans (appGlobals.trans incGlobals))
 
 end FirTalos.Binary.PanicCoreService

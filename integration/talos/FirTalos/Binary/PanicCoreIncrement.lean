@@ -82,7 +82,7 @@ theorem panicCore_increment_run
       Wasm.TerminatesWith {} n idx b [.i32 default]
         (fun final values => final = b1 ∧ values = []) ∧
       HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
-        (replaceHeap a mid) b1 := by
+        (replaceHeap a mid) b1 ∧ b1.globals = b.globals := by
   obtain ⟨targetHeap, resident, mirrors⟩ := rel.store.memory
   have targetRel : HeapRel tables h targetHeap am := mirrors.heapRel source.heap source.2.blocks
   have fine : Fine tables h am a [.i32 default] (.inc 1 true) := by
@@ -144,11 +144,13 @@ theorem panicCore_increment_run
       [.i32 (UInt32.ofNat (Word32.ofUInt32 default).value)]
       (fun final out => out = [] ∧
         HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
-          (replaceHeap a mid) final) := by
+          (replaceHeap a mid) final ∧ final.globals = b.globals) := by
     obtain ⟨fuel, all⟩ := helperRun
     refine ⟨fuel, fun larger ge => ?_⟩
     obtain ⟨out, final, ran, post⟩ := all larger ge
-    exact ⟨out, final, ran, ⟨post.1, postRelation final out post⟩⟩
+    refine ⟨out, final, ran, post.1, postRelation final out post, ?_⟩
+    obtain ⟨_, rfl, _⟩ := post.2
+    rfl
   obtain ⟨b1, fixedRun, after⟩ := terminatesWith_fixed_final relatedRun
   exact ⟨mid, b1, sourceIncrement,
     (by simpa [Word32.ofUInt32_ofNat_value] using fixedRun), after⟩
