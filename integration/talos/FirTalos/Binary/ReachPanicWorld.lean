@@ -67,27 +67,6 @@ theorem panicCore_external_report
     · have growth := Spec.ensure_ok growth
       simpa using growth
 
-/-- PanicCore's report event is public in its declaration context, and is the
-only new event in the public trace. -/
-theorem panicCore_public_report_append
-    {q : Spec.Request .bits32} {rt rt' : Spec.Runtime .bits32} {v : Spec.Value .bits32}
-    {decl : Spec.Decl}
-    (found : m.program.findDecl? q.name = some decl)
-    (external : decl.value = .extern q.attr)
-    (panic : Spec.isPanicCore q.name q.attr = true)
-    (run : Spec.external src q rt = .ok (rt', v)) :
-    ∃ argsObs resultObs,
-      Spec.publicTrace m rt'.trace =
-        (Spec.publicTrace m rt.trace).push ⟨q.name, argsObs, resultObs, rt.world, none⟩ := by
-  obtain ⟨_, _, argsObs, resultObs, _, _, _, _, _, _, _, world, trace⟩ :=
-    panicCore_external_report (src := src) panic run
-  have eventPublic : Spec.isPublic m
-      (⟨q.name, argsObs, resultObs, rt.world, none⟩ : Spec.Event .bits32) = true := by
-    simp [Spec.isPublic, found, external, panic]
-  refine ⟨argsObs, resultObs, ?_⟩
-  rw [trace]
-  simp [Spec.publicTrace, eventPublic]
-
 /-- Every successful panicCore external call preserves the world, regardless
 of the external oracle. -/
 theorem panicCore_world

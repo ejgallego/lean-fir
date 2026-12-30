@@ -1,4 +1,5 @@
 import FirTalos.Binary.ReachOutcome
+import FirTalos.Binary.ReachPanicObserved
 
 /-!
 # Visible reports before a source fault
@@ -27,7 +28,8 @@ def FromPanic (m : Spec.Module) (π : Spec.ExclusivityPolicy .bits32)
       .inr ⟨.call f xs, frames, now⟩ ∧
     Spec.Dispatched m f xs q ∧ Spec.isPanicCore q.name q.attr = true ∧
     Spec.external src q now = .ok (after, value) ∧ q.name = e.name ∧
-    Spec.publicTrace m after.trace = (Spec.publicTrace m now.trace).push e
+    Spec.publicTrace m after.trace = (Spec.publicTrace m now.trace).push e ∧
+    ∃ msg, observed m e = .report msg
 
 def ReportPrefix (m : Spec.Module) (π : Spec.ExclusivityPolicy .bits32)
     (src : Spec.ExternalOracle .bits32) (entry : Name) (input : SourceInput)
@@ -75,11 +77,11 @@ private theorem kept_reports_at (empty : m.initOrder = []) (reason : String)
   rcases allowed with panic | privateCall
   · have original : Spec.external src q now = .ok (rt', v) := by
       simpa only [Spec.external, Spec.ask, panic, ↓reduceIte] using ok
-    obtain ⟨args, result, appended⟩ := panicCore_public_report_append found ext panic original
+    obtain ⟨event, msg, appended, named, obs⟩ := panicCore_observed_append found ext panic original
     rw [appended, Array.mem_push] at mem
     rcases mem with mem | rfl
     · exact prior e mem
-    · exact ⟨n, _, xs, fr, now, q, rt', v, hit, sent, panic, original, rfl, appended⟩
+    · exact ⟨n, _, xs, fr, now, q, rt', v, hit, sent, panic, original, named.symm, appended, msg, obs⟩
   · have trace := (private_public_eq privateCall found ext io.symm ok).1
     rw [trace] at mem
     exact prior e mem
@@ -154,5 +156,19 @@ theorem outcome_with_reports
         hidden, events, same⟩))
     · exact .inr failed
   · exact .inr failed
+
+/-- The fault prefix is nonempty and contains only public reports, each
+tied to an actual dispatch of this run. -/
+theorem PublicFault.reports {u : SourceBehavior} (fault : PublicFault m π src entry input u) :
+    ∃ trace, u = .goesWrong trace ∧ trace ≠ #[] ∧
+      ∀ o ∈ trace, ∃ msg e, o = .report msg ∧ observed m e = o ∧ FromPanic m π src entry input e := by
+  obtain ⟨_, _, tr, _, _, _, nonempty, events, observedTrace⟩ := fault
+  refine ⟨_, observedTrace, ?_, ?_⟩
+  · simpa using nonempty
+  · intro o mem
+    obtain ⟨e, hit, rfl⟩ := Array.mem_map.mp mem
+    have origin := events e hit
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, msg, obs⟩ := id origin
+    exact ⟨msg, e, obs, rfl, origin⟩
 
 end FirTalos.Linking.SourceFailure
