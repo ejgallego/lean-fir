@@ -37,8 +37,7 @@ open private sourceParam sizeLocal rawLocal savedScratchLocal taggedResultLocal 
   from Fir.Wasm.Emit.ResidentByteArray
 open private decodePhysicalLanes_singleton decodePhysicalLane_word32
   from FirTalos.Binary.LinkerStringRead
-open private terminatesWith_mono numericAvailable_installs_naturalDeps numericNaturalDeps_invariants
-  splitList externalFn_trap_exhausted_decomp leafHostIn_decomp
+open private terminatesWith_mono externalFn_trap_exhausted_decomp leafHostIn_decomp
   replaceRuntime_applyExternal_still hostedServices_observe_typedTarget_none
   from FirTalos.Binary.JointStringSize
 
@@ -172,171 +171,13 @@ def byteArraySizeInstalled :
         exact ⟨g, there, (slot cells).2⟩)
     (by rintro _ _ _ _ _ _ ⟨_, _, _, _, rfl⟩ _ there; exact there _ rfl)
 
-private theorem steps_numericNaturalDeps_rooted (steps : List ResidentLinker.Step)
-    (light : ∀ s ∈ steps, isTailCallStep s = false) :
-    ∀ {m out : FwModule}, applySteps false steps m = .ok out →
-      ∀ pre post, steps = pre ++ .numericAvailable :: post →
-      ∀ d ∈ numericNaturalDeps, Rooted out.functions d := by
-  induction steps with
-  | nil => intro m out ok pre _ hEq; cases pre <;> simp at hEq
-  | cons s xs ih =>
-    intro m out ok pre post hEq d hd
-    rw [applySteps] at ok
-    obtain ⟨a, first, rest⟩ := bind_ok ok
-    have lightRest : ∀ t ∈ xs, isTailCallStep t = false := fun t ht => light t (List.mem_cons_of_mem s ht)
-    cases pre with
-    | nil =>
-      simp only [List.nil_append, List.cons.injEq] at hEq
-      obtain ⟨rfl, rfl⟩ := hEq
-      have hR := numericAvailable_installs_naturalDeps first d hd
-      have track := steps_track (W := fun _ => False) xs
-        (fun t mem => ⟨lightRest t mem, fun _ h => h.elim⟩) a out rest
-      exact hR.next track.stay track.names
-    | cons p0 pre' =>
-      simp only [List.cons_append, List.cons.injEq] at hEq
-      obtain ⟨rfl, rfl⟩ := hEq
-      exact ih lightRest rest pre' post rfl d hd
-
-private theorem planned_numericNaturalDeps_rooted (k : Nat) (steps : List ResidentLinker.Step) :
-    ∀ (pending : Array ResidentLinker.Step) {m out : FwModule},
-      (∀ s ∈ pending, isTailCallStep s = false) →
-      applyStepsPlanned k steps pending m = .ok out →
-      (∀ pre post, pending.toList ++ steps = pre ++ .numericAvailable :: post →
-        ∀ d ∈ numericNaturalDeps, Rooted out.functions d) ∧
-      ((∀ d ∈ numericNaturalDeps, Rooted m.functions d) →
-        ∀ d ∈ numericNaturalDeps, Rooted out.functions d) := by
-  have batchRoot : ∀ {xs : Array ResidentLinker.Step} {a b : FwModule},
-      (∀ s ∈ xs, isTailCallStep s = false) → applyPersistentPlan xs a = .ok b →
-      (∀ d ∈ numericNaturalDeps, Rooted a.functions d) →
-      ∀ d ∈ numericNaturalDeps, Rooted b.functions d := by
-    intro xs a b light ok hR d hd
-    rcases persistentPlan xs a b ok with ⟨_, rfl⟩ | ⟨p, plan, r⟩
-    · exact hR d hd
-    · exact plan_keeps_rooted r light (hR d hd)
-  have batchInstall : ∀ {xs : Array ResidentLinker.Step} {a b : FwModule} {pre post},
-      (∀ s ∈ xs, isTailCallStep s = false) →
-      xs.toList = pre ++ .numericAvailable :: post →
-      applyPersistentPlan xs a = .ok b →
-      ∀ d ∈ numericNaturalDeps, Rooted b.functions d := by
-    intro xs a b pre post light hEq ok d hd
-    rcases persistentPlan xs a b ok with ⟨hE, rfl⟩ | ⟨p, plan, r⟩
-    · have hNil : xs.toList = [] := by simp [Array.isEmpty_iff.mp hE]
-      rw [hNil] at hEq; cases pre <;> cases hEq
-    · exact plan_rooted_of_probe_local r light
-        (steps_numericNaturalDeps_rooted xs.toList (fun s hs => light s (by simpa using hs)) r.steps pre post hEq d hd)
-  induction steps with
-  | nil =>
-    intro pending m out light ok
-    rw [applyStepsPlanned] at ok
-    exact ⟨fun pre post hEq => batchInstall light (by simpa using hEq) ok, fun hR => batchRoot light ok hR⟩
-  | cons s xs ih =>
-    intro pending m out light ok
-    rw [applyStepsPlanned] at ok
-    split at ok
-    · next hTail =>
-      obtain ⟨a, first, run⟩ := bind_ok ok
-      obtain ⟨ihI, ihK⟩ := ih #[] (by simp) run
-      have hTailKeep : (∀ d ∈ numericNaturalDeps, Rooted a.functions d) →
-          ∀ d ∈ numericNaturalDeps, Rooted (helperTailCalls k a).functions d := fun hR d hd =>
-        (tails_stage (G := fun _ _ _ => False) (D := fun _ => False) k a).roots d (hR d hd)
-      refine ⟨?_, fun hR => ihK (hTailKeep (batchRoot light first hR))⟩
-      intro pre post hEq
-      rcases splitList hEq with ⟨pre1, post1, hPend, _⟩ | ⟨pre2, rfl, hTailEq⟩
-      · exact ihK (hTailKeep (batchInstall light hPend first))
-      · cases pre2 with
-        | nil => simp only [List.nil_append, List.cons.injEq] at hTailEq; obtain ⟨rfl, _⟩ := hTailEq; simp [isTailCallStep] at hTail
-        | cons s0 pre2' =>
-          simp only [List.cons_append, List.cons.injEq] at hTailEq
-          obtain ⟨rfl, hXs⟩ := hTailEq
-          exact ihI pre2' post (by simpa using hXs)
-    · split at ok
-      · next plain mat =>
-        have hCache : s = .cacheSets := by
-          cases s <;> simp [isTailCallStep, requiresMaterializedBodies] at plain mat ⊢
-        subst hCache
-        obtain ⟨a, first, rest⟩ := bind_ok ok
-        obtain ⟨b, second, run⟩ := bind_ok rest
-        obtain ⟨ihI, ihK⟩ := ih #[] (by simp) run
-        have hCacheKeep : (∀ d ∈ numericNaturalDeps, Rooted a.functions d) →
-            ∀ d ∈ numericNaturalDeps, Rooted b.functions d := by
-          intro hR d hd
-          have hSteps : applySteps false [.cacheSets] a = .ok b := by rw [applySteps, second]; rfl
-          have track := steps_track (W := fun _ => False) [.cacheSets]
-            (fun t ht => ⟨by rw [List.mem_singleton.mp ht]; rfl, fun _ x => x.elim⟩) a b hSteps
-          exact (hR d hd).next track.stay track.names
-        refine ⟨?_, fun hR => ihK (hCacheKeep (batchRoot light first hR))⟩
-        intro pre post hEq
-        rcases splitList hEq with ⟨pre1, post1, hPend, _⟩ | ⟨pre2, rfl, hTailEq⟩
-        · exact ihK (hCacheKeep (batchInstall light hPend first))
-        · cases pre2 with
-          | nil => simp only [List.nil_append, List.cons.injEq] at hTailEq; cases hTailEq.1
-          | cons s0 pre2' =>
-            simp only [List.cons_append, List.cons.injEq] at hTailEq
-            obtain ⟨rfl, hXs⟩ := hTailEq
-            exact ihI pre2' post (by simpa using hXs)
-      · next plain _ =>
-        have hPush : (pending.push s).toList ++ xs = pending.toList ++ s :: xs := by
-          simp [List.append_assoc]
-        have lightPush : ∀ t ∈ pending.push s, isTailCallStep t = false := by
-          intro t ht
-          rcases Array.mem_push.mp ht with ht | rfl
-          · exact light t ht
-          · simpa using plain
-        obtain ⟨ihI, ihK⟩ := ih (pending.push s) lightPush ok
-        exact ⟨fun pre post hEq => ihI pre post (hPush.trans hEq), ihK⟩
-
 /-- Every compiled artifact ships `numericNaturalDeps` (`makeNatural` and `allocateOneLimb`)
 intact (`Kept`) in `art.linked.functions`. -/
 theorem compiled_numericNaturalDeps_kept {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact}
     (compiled : compileBinaryArtifact program entries = .ok art) :
     Kept art.linked.functions numericNaturalDeps := by
-  obtain ⟨d, link⟩ := FirTalos.Linker.compiled_link compiled
-  unfold ResidentPanicReport.link at link
-  obtain ⟨⟨p, d'⟩, _, link⟩ := bind_ok link
-  dsimp only at link
-  obtain ⟨lMod, hLink, link⟩ := bind_ok link
-  obtain ⟨rMod, hRes, link⟩ := bind_ok link
-  cases link
-  have hLink' : ResidentLinker.linkModule { ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
-      (entries.map Fir.Wasm.Symbol.binaryName) with
-      publicExports := (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
-        (entries.map Fir.Wasm.Symbol.binaryName)).publicExports.map (·.push ResidentPanicReport.resetName) } p = .ok lMod := by
-    revert hLink
-    cases ResidentLinker.linkModule _ p with
-    | error => intro h; cases h
-    | ok => intro h; cases h; rfl
-  obtain ⟨s, x, _, hSteps, hEnding⟩ := linkModule_runs rfl hLink'
-  have hSplitNum : (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
-      (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList =
-      (ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
-      .numericAvailable ::
-      [.bigNumeric, .natArithmeticAvailable, .fixedWidthAvailable,
-       .floatAvailable, .arraysTrustedAvailable, .byteArraysTrustedAvailable,
-       .natModAvailable, .natShiftAvailable, .platformAvailable, .usizeAvailable,
-       .stringOperationsAvailable, .hashAvailable, .nameAvailable, .stringLiterals,
-       .fallbacksAvailable, .directSelfTailCallsAvailable] := by
-    simp [ResidentLinker.closedApplicationAvailablePolicy, ResidentLinker.closedApplicationFamilySteps,
-      Array.toList_append]
-  have hRootNum := (planned_numericNaturalDeps_rooted s.functions.size _ #[] (by simp) hSteps).1
-    _ _ (by simpa using hSplitNum)
-  obtain ⟨ρ, moves, _⟩ := FirTalos.Linker.last_places hEnding
-  intro u hu there
-  have hInv := numericNaturalDeps_invariants u hu
-  obtain ⟨g, memG, sameG⟩ := (hRootNum u hu).here
-  have back : ∃ h ∈ lMod.functions, h.name = u.name := by
-    obtain ⟨g1, mem1, eq1⟩ := there
-    obtain ⟨h1, memH1, eqH1⟩ := reserveRange_names hRes mem1
-    rcases installBounds_names memH1 with bad | ⟨k1, memK1, eqK1⟩
-    · exact absurd ((eq1.symm.trans eqH1.symm).trans bad) hInv.free.2.1
-    · exact ⟨k1, memK1, eqK1.trans (eqH1.trans eq1)⟩
-  obtain ⟨h1, memH1, eqH1⟩ := back
-  have atL := moves g memG ⟨h1, memH1, eqH1.trans sameG.name.symm⟩
-  have atOut := reserveRange_keeps hRes
-    (installBounds_keeps _ _ atL (by show Linker.Free g.name; rw [sameG.name]; exact hInv.free))
-    (by show g.name ≠ ResidentAllocator.rewindName; rw [sameG.name]; exact hInv.free.1)
-  exact ⟨_, atOut, sameG.name, sameG.params, sameG.results, sameG.locals,
-    by dsimp only; rw [sameG.body, hInv.still ρ]⟩
+  exact numericNaturalGroup.compiled compiled
 
 /-! ## Section 4: Complete `Operates tableHostIn` for `ByteArray.size` -/
 

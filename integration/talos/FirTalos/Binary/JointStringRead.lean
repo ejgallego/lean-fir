@@ -1396,36 +1396,50 @@ theorem applyPersistentPlan_keeps_import {n : Name} (hDecl : StringReadDecl n)
     (ok : applyPersistentPlan xs m = .ok out) : HasExtImport n out := by
   exact plan_keeps_import_of (preStringStep_keeps_import hDecl) hPre hImp ok
 
-/-- The family-specific obligations for an import handled by one resident
-step. Earlier steps keep the import. The installing step yields the entire
-helper group with all its callees. -/
-structure ImportPlan (n : Name) (group : List FwFunction) (target : ResidentLinker.Step)
-    (before : ResidentLinker.Step → Prop) : Prop where
+/-- Steps before an installing step must preserve the import. -/
+def WaitingFor (n : Name) (before : ResidentLinker.Step → Prop)
+    (xs : List ResidentLinker.Step) (m : FwModule) : Prop :=
+  (∀ s ∈ xs, before s) ∧ HasExtImport n m
+
+theorem waitingFor_invariant {before : ResidentLinker.Step → Prop} {n : Name}
+    (keep : ∀ {s}, before s → ∀ {m out : FwModule}, HasExtImport n m →
+      applyStep false s m = .ok out → HasExtImport n out) :
+    PlanInvariant (WaitingFor n before) where
+  probe h := h
+  step _ h ok := ⟨(List.forall_mem_cons.mp h.1).2,
+    keep (List.forall_mem_cons.mp h.1).1 h.2 ok⟩
+  plan _ h ok := ⟨(List.forall_mem_append.mp h.1).2,
+    plan_keeps_import_of keep (fun s mem => (List.forall_mem_append.mp h.1).1 s
+      (Array.mem_toList_iff.mpr mem)) h.2 ok⟩
+  tails _ _ h := ⟨(List.forall_mem_cons.mp h.1).2, h.2⟩
+
+/-- A family supplies its installation proof and the facts needed on entry.
+The existing plan invariant transports those facts until the installing step. -/
+structure HelperPlan (group : List FwFunction) (target : ResidentLinker.Step)
+    (ready : List ResidentLinker.Step → FwModule → Prop) : Prop extends PlanInvariant ready where
   plain : isTailCallStep target = false
   uncached : target ≠ .cacheSets
-  keep : ∀ {s}, before s → ∀ {m out : FwModule}, HasExtImport n m →
-    applyStep false s m = .ok out → HasExtImport n out
-  install : ∀ {m out : FwModule}, HasExtImport n m →
+  install : ∀ {m out : FwModule}, ready [] m →
     applyStep false target m = .ok out → ∀ d ∈ group, Rooted out.functions d
 
-section
-variable {n : Name} {group : List FwFunction} {target : ResidentLinker.Step}
-    {before : ResidentLinker.Step → Prop}
+namespace HelperPlan
+variable {group : List FwFunction} {target : ResidentLinker.Step}
+    {ready : List ResidentLinker.Step → FwModule → Prop}
 
-private theorem ImportPlan.steps (route : ImportPlan n group target before)
+private theorem steps (route : HelperPlan group target ready)
     (steps : List ResidentLinker.Step)
     (light : ∀ s ∈ steps, isTailCallStep s = false) :
     ∀ {m out : FwModule},
       applySteps false steps m = .ok out →
       ∀ pre post, steps = pre ++ target :: post →
-        (∀ s ∈ pre, before s) → HasExtImport n m →
+        ready pre m →
         ∀ d ∈ group, Rooted out.functions d := by
   induction steps with
   | nil =>
-    intro m out ok pre _ hEq _ _
+    intro m out ok pre _ hEq _
     cases pre <;> simp at hEq
   | cons s xs ih =>
-    intro m out ok pre post hEq hPre hM
+    intro m out ok pre post hEq hM
     rw [applySteps] at ok
     obtain ⟨a, first, rest⟩ := bind_ok ok
     have lightRest : ∀ t ∈ xs, isTailCallStep t = false := fun t ht => light t (List.mem_cons_of_mem s ht)
@@ -1440,161 +1454,80 @@ private theorem ImportPlan.steps (route : ImportPlan n group target before)
     | cons p0 pre' =>
       simp only [List.cons_append, List.cons.injEq] at hEq
       obtain ⟨rfl, rfl⟩ := hEq
-      have hA := route.keep (hPre s (by simp)) hM first
-      exact ih lightRest rest pre' post rfl (fun t ht => hPre t (List.mem_cons_of_mem s ht)) hA
+      have hA := route.step (light s (by simp)) hM first
+      exact ih lightRest rest pre' post rfl hA
 
-private theorem ImportPlan.planned (route : ImportPlan n group target before) (k : Nat)
-    (steps : List ResidentLinker.Step) :
-    ∀ (pending : Array ResidentLinker.Step) {m out : FwModule},
-      (∀ s ∈ pending, isTailCallStep s = false) →
-      applyStepsPlanned k steps pending m = .ok out →
-      (∀ pre post, pending.toList ++ steps = pre ++ target :: post →
-        (∀ s ∈ pre, before s) → HasExtImport n m →
-        ∀ d ∈ group, Rooted out.functions d) ∧
-      ((∀ d ∈ group, Rooted m.functions d) →
-        ∀ d ∈ group, Rooted out.functions d) := by
-  have batchRoot : ∀ {xs : Array ResidentLinker.Step} {a b : FwModule},
-      (∀ s ∈ xs, isTailCallStep s = false) → applyPersistentPlan xs a = .ok b →
-      (∀ d ∈ group, Rooted a.functions d) → ∀ d ∈ group, Rooted b.functions d := by
-    intro xs a b light ok hR d hd
-    rcases persistentPlan xs a b ok with ⟨_, rfl⟩ | ⟨p, plan, r⟩
-    · exact hR d hd
-    · exact plan_keeps_rooted r light (hR d hd)
-  have batchInstall : ∀ {xs : Array ResidentLinker.Step} {a b : FwModule} {pre post},
-      (∀ s ∈ xs, isTailCallStep s = false) →
-      xs.toList = pre ++ target :: post →
-      (∀ s ∈ pre, before s) →
-      applyPersistentPlan xs a = .ok b → HasExtImport n a →
-      ∀ d ∈ group, Rooted b.functions d := by
-    intro xs a b pre post light hEq hPre ok hImp d hd
-    rcases persistentPlan xs a b ok with ⟨hE, rfl⟩ | ⟨p, plan, r⟩
-    · have hNil : xs.toList = [] := by simp [Array.isEmpty_iff.mp hE]
-      rw [hNil] at hEq
-      cases pre
-      · cases hEq
-      · cases hEq
-    · have hRootP := route.steps xs.toList
-        (fun s hs => light s (by simpa using hs)) r.steps
-        pre post hEq hPre hImp d hd
-      exact plan_rooted_of_probe_local r light hRootP
-  have splitList : ∀ {α : Type} {a b pre post : List α} {x : α},
-      a ++ b = pre ++ x :: post →
-      (∃ pre1 post1, a = pre1 ++ x :: post1 ∧ pre = pre1) ∨
-      (∃ pre2, pre = a ++ pre2 ∧ b = pre2 ++ x :: post) := by
-    intro α a
-    induction a with
-    | nil =>
-      intro b pre post x hEq
-      exact .inr ⟨pre, rfl, by simpa using hEq⟩
-    | cons hd tl ih =>
-      intro b pre post x hEq
-      cases pre with
+/-- While planning, the installing step is either ahead of us or the whole
+group is already rooted. A probe erases bodies, so rootedness is transported
+through a completed batch on the real module. -/
+private def Progress (group : List FwFunction) (target : ResidentLinker.Step)
+    (ready : List ResidentLinker.Step → FwModule → Prop) (xs : List ResidentLinker.Step)
+    (m : FwModule) : Prop :=
+  (∃ pre post, xs = pre ++ target :: post ∧ ready pre m) ∨ ∀ d ∈ group, Rooted m.functions d
+
+private theorem run (route : HelperPlan group target ready) :
+    RunInvariant (Progress group target ready) where
+  cache := by
+    intro xs m out progress ok
+    rcases progress with ⟨pre, post, split, h⟩ | present
+    · cases pre with
+      | nil => exact (route.uncached (List.cons.inj split).1.symm).elim
+      | cons s pre =>
+        obtain ⟨rfl, rest⟩ := List.cons.inj split
+        exact .inl ⟨pre, post, rest, route.step rfl h ok⟩
+    · obtain ⟨_, stage, _, _⟩ := cache_stage_marked (G := fun _ _ _ => False) (D := fun _ => False)
+        (fun _ x => x.elim) ok 0
+      exact .inr fun d hd => stage.roots d (present d hd)
+  tails := by
+    intro s xs m k tail progress
+    rcases progress with ⟨pre, post, split, h⟩ | present
+    · cases pre with
       | nil =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at hEq
-        obtain ⟨rfl, _⟩ := hEq
-        exact .inl ⟨[], tl, rfl, rfl⟩
-      | cons p0 pre' =>
-        simp only [List.cons_append, List.cons.injEq] at hEq
-        obtain ⟨rfl, hTail⟩ := hEq
-        rcases ih hTail with ⟨pre1, post1, hA, hP⟩ | ⟨pre2, hP, hB⟩
-        · exact .inl ⟨hd :: pre1, post1, by simp [hA], by simp [hP]⟩
-        · exact .inr ⟨pre2, by simp [hP], hB⟩
-  induction steps with
-  | nil =>
-    intro pending m out light ok
-    rw [applyStepsPlanned] at ok
-    refine ⟨fun pre post hEq hPre hImp => ?_, fun hR => batchRoot light ok hR⟩
-    rw [List.append_nil] at hEq
-    exact batchInstall light hEq hPre ok hImp
-  | cons s xs ih =>
-    intro pending m out light ok
-    rw [applyStepsPlanned] at ok
-    split at ok
-    · next hTail =>
-      obtain ⟨a, first, run⟩ := bind_ok ok
-      obtain ⟨ihInst, ihKeep⟩ := ih #[] (by simp) run
-      have hTailKeep : ∀ d ∈ group, Rooted a.functions d →
-          Rooted (helperTailCalls k a).functions d := fun d _ hR =>
-        (tails_stage (G := fun _ _ _ => False) (D := fun _ => False) k a).roots d hR
-      refine ⟨fun pre post hEq hPre hImp => ?_,
-        fun hR => ihKeep (fun d hd => hTailKeep d hd (batchRoot light first hR d hd))⟩
-      rcases splitList hEq with ⟨pre1, post1, hPend, rfl⟩ | ⟨pre2, rfl, hTailEq⟩
-      · exact ihKeep (fun d hd => hTailKeep d hd (batchInstall light hPend hPre first hImp d hd))
-      · cases pre2 with
-        | nil =>
-          simp only [List.nil_append, List.cons.injEq] at hTailEq
-          obtain ⟨rfl, _⟩ := hTailEq
-          simp [route.plain] at hTail
-        | cons s0 pre2' =>
-          simp only [List.cons_append, List.cons.injEq] at hTailEq
-          obtain ⟨rfl, hXs⟩ := hTailEq
-          have hPrePend : ∀ t ∈ pending, before t := fun t ht =>
-            hPre t (List.mem_append_left _ (Array.mem_toList_iff.mpr ht))
-          have hImpA := plan_keeps_import_of route.keep hPrePend hImp first
-          have hImpTail : HasExtImport n (helperTailCalls k a) := hImpA
-          exact ihInst pre2' post (by simpa using hXs)
-            (fun t ht => hPre t (List.mem_append_right _ (List.mem_cons_of_mem s ht))) hImpTail
-    next plain =>
-    split at ok
-    · next materialized =>
-      obtain ⟨a, first, more⟩ := bind_ok ok
-      obtain ⟨b, second, run⟩ := bind_ok more
-      have hCache : s = .cacheSets := by
-        cases s <;> first | rfl |
-          (simp only [requiresMaterializedBodies, Bool.false_eq_true] at materialized; done) |
-          (simp only [isTailCallStep, not_true_eq_false] at plain)
-      subst hCache
-      obtain ⟨ihInst, ihKeep⟩ := ih #[] (by simp) run
-      have hCacheKeep : ∀ d ∈ group, Rooted a.functions d → Rooted b.functions d := by
-        obtain ⟨_, st, _, _⟩ := cache_stage_marked (G := fun _ _ _ => False) (D := fun _ => False)
-          (fun _ h => h.elim) second k
-        exact fun d _ hR => st.roots d hR
-      refine ⟨fun pre post hEq hPre hImp => ?_,
-        fun hR => ihKeep (fun d hd => hCacheKeep d hd (batchRoot light first hR d hd))⟩
-      rcases splitList hEq with ⟨pre1, post1, hPend, rfl⟩ | ⟨pre2, rfl, hTailEq⟩
-      · exact ihKeep (fun d hd => hCacheKeep d hd (batchInstall light hPend hPre first hImp d hd))
-      · cases pre2 with
-        | nil =>
-          simp only [List.nil_append, List.cons.injEq] at hTailEq
-          exact (route.uncached hTailEq.1.symm).elim
-        | cons s0 pre2' =>
-          simp only [List.cons_append, List.cons.injEq] at hTailEq
-          obtain ⟨rfl, hXs⟩ := hTailEq
-          have hPrePend : ∀ t ∈ pending, before t := fun t ht =>
-            hPre t (List.mem_append_left _ (Array.mem_toList_iff.mpr ht))
-          have hImpA := plan_keeps_import_of route.keep hPrePend hImp first
-          have hImpB := route.keep (hPre .cacheSets (List.mem_append_right _ (by simp))) hImpA second
-          exact ihInst pre2' post (by simpa using hXs)
-            (fun t ht => hPre t (List.mem_append_right _ (List.mem_cons_of_mem .cacheSets ht))) hImpB
-    · rename_i notMat
-      have hPush : (pending.push s).toList ++ xs = pending.toList ++ s :: xs := by
-        simp [List.append_assoc]
-      have lightPush : ∀ t ∈ pending.push s, isTailCallStep t = false := by
-        intro t ht
-        rcases Array.mem_push.mp ht with ht | rfl
-        · exact light t ht
-        · simpa using plain
-      obtain ⟨ihInst, ihKeep⟩ := ih (pending.push s) lightPush ok
-      exact ⟨fun pre post hEq hPre hImp => ihInst pre post (hPush.trans hEq) hPre hImp, ihKeep⟩
+        obtain ⟨rfl, _⟩ := List.cons.inj split
+        simp [route.plain] at tail
+      | cons p pre =>
+        obtain ⟨rfl, rest⟩ := List.cons.inj split
+        exact .inl ⟨pre, post, rest, route.tails k tail h⟩
+    · have stage := tails_stage (G := fun _ _ _ => False) (D := fun _ => False) k m
+      exact .inr fun d hd => stage.roots d (present d hd)
+  plan := by
+    intro pending xs m out light progress ok
+    rcases progress with ⟨pre, post, split, h⟩ | present
+    · rcases List.append_eq_append_iff.mp split with ⟨rest, rfl, next⟩ | ⟨rest, batch, next⟩
+      · exact .inl ⟨rest, post, next, route.plan light h ok⟩
+      rcases List.append_eq_cons_iff.mp next.symm with ⟨rfl, next⟩ | ⟨after, rfl, _⟩
+      · exact .inl ⟨[], post, next.symm, route.plan (ss := []) light (by simpa [batch] using h) ok⟩
+      right
+      rcases persistentPlan pending m out ok with ⟨empty, rfl⟩ | ⟨p, plan, r⟩
+      · simp [Array.isEmpty_iff.mp empty] at batch
+      have rooted := route.steps pending.toList (fun s hs => light s (by simpa using hs))
+        r.steps pre after batch (route.probe h)
+      exact fun d hd => plan_rooted_of_probe_local r light (rooted d hd)
+    · right
+      rcases persistentPlan pending m out ok with ⟨_, rfl⟩ | ⟨p, plan, r⟩
+      · exact present
+      · exact fun d hd => plan_keeps_rooted r light (present d hd)
 
-end
+end HelperPlan
 
-/-- Recover a complete resident group from the actual source import.
-This follows the probe, the plan, pruning, and report placement once for
-all single-step helper groups. -/
-theorem ImportPlan.compiled {group : List FwFunction} {target : ResidentLinker.Step}
-    {before : ResidentLinker.Step → Prop} {program : ImpureProgram} {entries : Array Name}
+/-- The state after installing the panic reporter and applying the front of the linker. -/
+def FrontReady (art : BinaryArtifact) (entries : Array Name) (P : FwModule → Prop) : Prop :=
+  ∀ {p s : FwModule} {d : ResidentPanicReport.Descriptor},
+    ResidentPanicReport.installFunctions { capacity := floorReportBytes } (prepare art.source) = .ok (p, d) →
+    Linker.Front { ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+        (entries.map Fir.Wasm.Symbol.binaryName) with
+        publicExports := (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+          (entries.map Fir.Wasm.Symbol.binaryName)).publicExports.map (·.push ResidentPanicReport.resetName) } p s →
+    P s
+
+theorem import_ready {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {nm : Name}
-    (route : ImportPlan nm group target before)
-    (inv : ∀ f ∈ group, ReadHelperInvariants f)
     (hNePanic : nm ≠ ResidentPanicReport.panicFunction.name)
-    (placed : ∃ pre post, (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
-      (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList = pre ++ target :: post ∧
-      ∀ st ∈ pre, before st)
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
     (key : row.key = .external nm) :
-    Kept art.linked.functions group := by
+    FrontReady art entries (HasExtImport nm) := by
+  intro p s d hInst hFront
   have hImpPrep : HasExtImport nm (prepare art.source) := by
     have hIdx := compiled_prepared_external_import_index compiled srcAt key
     unfold FirTalos.findImportTarget? at hIdx
@@ -1605,6 +1538,20 @@ theorem ImportPlan.compiled {group : List FwFunction} {target : ResidentLinker.S
         simp [Fir.Wasm.Import.declaration?, hK] at hDeclEq
       rw [hDeclEq]
     exact ⟨(prepare art.source).imports[l], Array.getElem_mem hLt, hKeyEq⟩
+  exact front_keeps_import (installFunctions_keeps_import hNePanic hImpPrep hInst) hFront
+
+/-- All plan proofs use the same path from compilation through pruning,
+bound installation and the reporter's reserved memory. -/
+theorem HelperPlan.compiled {group : List FwFunction} {target : ResidentLinker.Step}
+    {ready : List ResidentLinker.Step → FwModule → Prop}
+    {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    (route : HelperPlan group target ready)
+    (inv : ∀ f ∈ group, ReadHelperInvariants f)
+    (placed : ∃ pre post, (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+      (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList = pre ++ target :: post ∧
+      FrontReady art entries (ready pre))
+    (compiled : compileBinaryArtifact program entries = .ok art) :
+    Kept art.linked.functions group := by
   obtain ⟨d, link⟩ := FirTalos.Linker.compiled_link compiled
   unfold ResidentPanicReport.link at link
   obtain ⟨⟨p, d'⟩, hInst, link⟩ := bind_ok link
@@ -1621,12 +1568,13 @@ theorem ImportPlan.compiled {group : List FwFunction} {target : ResidentLinker.S
     | error => intro h; cases h
     | ok => intro h; cases h; rfl
   obtain ⟨s, x, hFront, hSteps, hEnding⟩ := linkModule_runs rfl hLink'
-  have hImpS : HasExtImport nm s :=
-    front_keeps_import (installFunctions_keeps_import hNePanic hImpPrep hInst) hFront
-  obtain ⟨_, _, hSplit, hPreAll⟩ := placed
-  have hRootX : ∀ u ∈ group, Rooted x.functions u :=
-    (route.planned s.functions.size _ #[] (by simp) hSteps).1 _ _
-      (by simpa using hSplit) hPreAll hImpS
+  obtain ⟨pre, post, split, seed⟩ := placed
+  have hRootX : ∀ u ∈ group, Rooted x.functions u := by
+    have progress := planned_run route.run s.functions.size _ #[] (by simp) s x
+      (.inl ⟨pre, post, by simpa using split, seed hInst hFront⟩) hSteps
+    rcases progress with ⟨pre, post, impossible, _⟩ | rooted
+    · cases pre <;> cases impossible
+    · exact rooted
   obtain ⟨ρ, moves, _⟩ := FirTalos.Linker.last_places hEnding
   intro u hu there
   have hInv := inv u hu
@@ -1645,22 +1593,175 @@ theorem ImportPlan.compiled {group : List FwFunction} {target : ResidentLinker.S
   exact ⟨_, atOut, sameG.name, sameG.params, sameG.results, sameG.locals,
     by dsimp only; rw [sameG.body, hInv.still ρ]⟩
 
-/-- A string-family helper whose implementation is determined by this step. -/
-theorem compiled_stringGroup_kept {group : List FwFunction}
-    {program : ImpureProgram} {entries : Array Name}
+/-- The family-specific obligations for an import handled by one resident
+step. Earlier steps keep the import. The installing step yields the entire
+helper group with all its callees. -/
+structure ImportPlan (n : Name) (group : List FwFunction) (target : ResidentLinker.Step)
+    (before : ResidentLinker.Step → Prop) : Prop where
+  plain : isTailCallStep target = false
+  uncached : target ≠ .cacheSets
+  keep : ∀ {s}, before s → ∀ {m out : FwModule}, HasExtImport n m →
+    applyStep false s m = .ok out → HasExtImport n out
+  install : ∀ {m out : FwModule}, HasExtImport n m →
+    applyStep false target m = .ok out → ∀ d ∈ group, Rooted out.functions d
+
+/-- Recover a complete resident group from the actual source import.
+This follows the probe, the plan, pruning, and report placement once for
+all single-step helper groups. -/
+theorem ImportPlan.compiled {group : List FwFunction} {target : ResidentLinker.Step}
+    {before : ResidentLinker.Step → Prop} {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {nm : Name}
+    (route : ImportPlan nm group target before)
+    (inv : ∀ f ∈ group, ReadHelperInvariants f)
+    (hNePanic : nm ≠ ResidentPanicReport.panicFunction.name)
+    (placed : ∃ pre post, (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+      (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList = pre ++ target :: post ∧
+      ∀ st ∈ pre, before st)
     (compiled : compileBinaryArtifact program entries = .ok art)
-    (srcAt : art.source.imports[l]? = some row) (key : row.key = .external nm)
-    (outside : OutsidePreString nm)
-    (quiet : nm ≠ ResidentPanicReport.panicFunction.name)
-    (install : ∀ {m out : FwModule}, HasExtImport nm m →
-      applyStep false .stringOperationsAvailable m = .ok out →
-      ∀ d ∈ group, Rooted out.functions d)
-    (inv : ∀ f ∈ group, ReadHelperInvariants f) :
+    (srcAt : art.source.imports[l]? = some row)
+    (key : row.key = .external nm) :
     Kept art.linked.functions group := by
-  have hSplit : (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+  have plan : HelperPlan group target (WaitingFor nm before) :=
+    ⟨waitingFor_invariant route.keep, route.plain, route.uncached, fun h => route.install h.2⟩
+  obtain ⟨pre, post, split, earlier⟩ := placed
+  exact plan.compiled inv ⟨pre, post, split,
+    fun inst front => ⟨earlier, import_ready hNePanic compiled srcAt key inst front⟩⟩ compiled
+
+/-- Numeric helpers installed together, independently of any external import. -/
+structure NumericGroup (deps : List FwFunction) : Prop where
+  inv : ∀ d ∈ deps, ReadHelperInvariants d
+  install : ∀ {m out : FwModule}, applyStep false .numericAvailable m = .ok out →
+    ∀ d ∈ deps, Rooted out.functions d
+
+namespace NumericGroup
+
+variable {deps : List FwFunction}
+
+/-- A dependency has already been installed or is still to be supplied by the
+numeric step. Only the names need to survive the probe's omission of bodies. -/
+def Ready (deps : List FwFunction) (xs : List ResidentLinker.Step) (m : FwModule) : Prop :=
+  .numericAvailable ∈ xs ∨ ∀ d ∈ deps, ∃ g ∈ m.functions, g.name = d.name
+
+private theorem names {m out : FwModule} {xs : List ResidentLinker.Step}
+    (move : Names m.functions out.functions) (ready : Ready deps xs m) : Ready deps xs out := by
+  refine ready.imp_right fun all d hd => ?_
+  obtain ⟨f, mem, named⟩ := all d hd
+  obtain ⟨g, there, eq⟩ := move f mem
+  exact ⟨g, there, eq.trans named⟩
+
+private theorem probe {m : FwModule} {xs : List ResidentLinker.Step} (ready : Ready deps xs m) :
+    Ready deps xs (probeModule m) := by
+  refine names ?_ ready
+  intro f mem
+  exact ⟨{ f with body := [] }, Array.mem_push_of_mem _ (Array.mem_map_of_mem mem), rfl⟩
+
+private theorem step (num : NumericGroup deps) {m out : FwModule}
+    {s : ResidentLinker.Step} {xs : List ResidentLinker.Step}
+    (light : isTailCallStep s = false) (ready : Ready deps (s :: xs) m)
+    (ok : applyStep false s m = .ok out) :
+    Ready deps xs out := by
+  by_cases now : s = .numericAvailable
+  · subst s
+    right
+    intro d hd
+    obtain ⟨g, mem, same⟩ := (num.install ok d hd).here
+    exact ⟨g, mem, same.name⟩
+  have one : applySteps false [s] m = .ok out := by rw [applySteps, ok]; rfl
+  have track := steps_track (W := fun _ => False) [s]
+    (fun t mem => ⟨by rw [List.mem_singleton.mp mem]; exact light, fun _ x => x.elim⟩) m out one
+  exact names track.names (ready.imp_left fun mem => (List.mem_cons.mp mem).resolve_left (Ne.symm now))
+
+private theorem steps (num : NumericGroup deps) (pending : List ResidentLinker.Step)
+    {xs : List ResidentLinker.Step} {m out : FwModule}
+    (light : ∀ s ∈ pending, isTailCallStep s = false)
+    (ready : Ready deps (pending ++ xs) m)
+    (ok : applySteps false pending m = .ok out) :
+    Ready deps xs out := by
+  induction pending generalizing m with
+  | nil => rw [applySteps] at ok; cases ok; exact ready
+  | cons s rest ih =>
+    rw [applySteps] at ok
+    obtain ⟨mid, first, more⟩ := bind_ok ok
+    exact ih (fun t ht => light t (List.mem_cons_of_mem s ht))
+      (num.step (light s (by simp)) ready first) more
+
+theorem input (num : NumericGroup deps) :
+    PlanInvariant (Ready deps) where
+  probe := probe
+  step l h ok := num.step l h ok
+  plan := by
+    intro pending xs m out light ready ok
+    rcases persistentPlan pending m out ok with ⟨empty, rfl⟩ | ⟨p, plan, r⟩
+    · simpa [Array.isEmpty_iff.mp empty] using ready
+    have progress := num.steps pending.toList (fun s hs => light s (by simpa using hs))
+      (probe ready) r.steps
+    exact progress.imp_right fun there d hd =>
+      plan_probed_helper_local r light (num.inv d hd).helper (there d hd)
+  tails := by
+    intro s xs m k isTail ready
+    have ne : ResidentLinker.Step.numericAvailable ≠ s := by
+      rintro rfl
+      simp [isTailCallStep] at isTail
+    exact names (tails_stage (G := fun _ _ _ => False) (D := fun _ => False) k m).names
+      (ready.imp_left fun mem => (List.mem_cons.mp mem).resolve_left ne)
+
+/-- All programs get the same unconditionally installed numeric group. -/
+theorem compiled {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    (num : NumericGroup deps) (compiled : compileBinaryArtifact program entries = .ok art) :
+    Kept art.linked.functions deps := by
+  have plan : HelperPlan deps .numericAvailable (fun _ _ => True) :=
+    ⟨PlanInvariant.any, rfl, nofun, fun _ ok => num.install ok⟩
+  have present : ResidentLinker.Step.numericAvailable ∈
+      (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+        (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList := by
+    simp [ResidentLinker.closedApplicationAvailablePolicy, ResidentLinker.closedApplicationFamilySteps]
+  obtain ⟨pre, post, split⟩ := List.append_of_mem present
+  exact plan.compiled num.inv ⟨pre, post, split, fun _ _ => trivial⟩ compiled
+
+/-- A later imported helper can call the numeric helpers. Both sets of
+functions are kept by the same plan traversal. -/
+theorem followedBy {group : List FwFunction} {target : ResidentLinker.Step}
+    {before : ResidentLinker.Step → Prop} {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {nm : Name}
+    (num : NumericGroup deps)
+    (plain : isTailCallStep target = false) (uncached : target ≠ .cacheSets)
+    (keep : ∀ {s}, before s → ∀ {m out : FwModule}, HasExtImport nm m →
+      applyStep false s m = .ok out → HasExtImport nm out)
+    (install : ∀ {m out : FwModule}, HasExtImport nm m →
+      (∀ d ∈ deps, ∃ g ∈ m.functions, g.name = d.name) →
+      applyStep false target m = .ok out → ∀ d ∈ group, Rooted out.functions d)
+    (inv : ∀ f ∈ group, ReadHelperInvariants f)
+    (quiet : nm ≠ ResidentPanicReport.panicFunction.name)
+    (placed : ∃ pre post, (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+      (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList = pre ++ target :: post ∧
+      (∀ st ∈ pre, before st) ∧ ResidentLinker.Step.numericAvailable ∈ pre)
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (srcAt : art.source.imports[l]? = some row)
+    (key : row.key = .external nm) :
+    Kept art.linked.functions (group ++ deps) := by
+  have plan : HelperPlan group target (fun xs m => WaitingFor nm before xs m ∧ Ready deps xs m) :=
+    { toPlanInvariant := (waitingFor_invariant keep).and num.input
+      plain, uncached
+      install := fun h ok => install h.1.2 (h.2.resolve_left (by simp)) ok }
+  obtain ⟨pre, post, split, earlier, numeric⟩ := placed
+  have kept := plan.compiled inv ⟨pre, post, split,
+    fun inst front => ⟨⟨earlier, import_ready quiet compiled srcAt key inst front⟩, .inl numeric⟩⟩ compiled
+  intro f mem
+  rcases List.mem_append.mp mem with left | right
+  · exact kept f left
+  · exact num.compiled compiled f right
+
+end NumericGroup
+
+/-- The selected string step follows the numeric helpers. -/
+theorem string_placement (source : FwModule) (entries : Array Name) :
+    ∃ pre post, (ResidentLinker.closedApplicationAvailablePolicy (prepare source)
+        (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList =
+        pre ++ .stringOperationsAvailable :: post ∧
+      (∀ st ∈ pre, PreStringStep st) ∧ ResidentLinker.Step.numericAvailable ∈ pre := by
+  have hSplit : (ResidentLinker.closedApplicationAvailablePolicy (prepare source)
       (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList =
-      ((ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
+      ((ResidentLinker.availableCommonSteps (prepare source)).toList ++
         [.numericAvailable, .bigNumeric, .natArithmeticAvailable, .fixedWidthAvailable,
          .floatAvailable, .arraysTrustedAvailable, .byteArraysTrustedAvailable,
          .natModAvailable, .natShiftAvailable, .platformAvailable, .usizeAvailable]) ++
@@ -1669,7 +1770,7 @@ theorem compiled_stringGroup_kept {group : List FwFunction}
        .directSelfTailCallsAvailable] := by
     simp [ResidentLinker.closedApplicationAvailablePolicy, ResidentLinker.closedApplicationFamilySteps,
       Array.toList_append, List.append_assoc]
-  have hPreAll : ∀ st ∈ (ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
+  have hPreAll : ∀ st ∈ (ResidentLinker.availableCommonSteps (prepare source)).toList ++
       [.numericAvailable, .bigNumeric, .natArithmeticAvailable, .fixedWidthAvailable,
        .floatAvailable, .arraysTrustedAvailable, .byteArraysTrustedAvailable,
        .natModAvailable, .natShiftAvailable, .platformAvailable, .usizeAvailable],
@@ -1683,6 +1784,22 @@ theorem compiled_stringGroup_kept {group : List FwFunction}
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hF
       rcases hF with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
         simp [PreStringFamilyStep]
+  exact ⟨_, _, hSplit, hPreAll, by simp⟩
+
+/-- A string-family helper whose implementation is determined by this step. -/
+theorem compiled_stringGroup_kept {group : List FwFunction}
+    {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {nm : Name}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (srcAt : art.source.imports[l]? = some row) (key : row.key = .external nm)
+    (outside : OutsidePreString nm)
+    (quiet : nm ≠ ResidentPanicReport.panicFunction.name)
+    (install : ∀ {m out : FwModule}, HasExtImport nm m →
+      applyStep false .stringOperationsAvailable m = .ok out →
+      ∀ d ∈ group, Rooted out.functions d)
+    (inv : ∀ f ∈ group, ReadHelperInvariants f) :
+    Kept art.linked.functions group := by
+  obtain ⟨pre, post, hSplit, hPreAll, _⟩ := string_placement art.source entries
   have route : ImportPlan nm group .stringOperationsAvailable PreStringStep :=
     ⟨rfl, nofun, outside_preString_keeps_import outside, install⟩
   exact route.compiled inv quiet ⟨_, _, hSplit, hPreAll⟩ compiled srcAt key
