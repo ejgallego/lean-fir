@@ -2102,7 +2102,7 @@ private theorem permissions_of_callerBacked {m : Spec.Module} {h : Heap .bits32}
     (openOk : ∀ i j, o i j = true →
       (caller.add v false).shares i = 1 ∧ slotCount h o i = 0 ∧ i ∉ caller.borrowed ∧
       ∀ c, h[i]? = some c → c.persistent = false ∧ c.frozen = false ∧
-        ∃ obj, c.object = .ctor obj ∧ j < obj.objectFields.size) :
+        ∃ obj, c.object = .ctor obj ∧ Openable obj j) :
     Permissions h o (caller.add v false) := by
   have borrowEq : (caller.add v false).borrowed = caller.borrowed := by
     cases e : v.loc? <;> simp [Roots.add, e]
@@ -2501,7 +2501,7 @@ private theorem open_slots_unchanged_after_owned_op {m : Spec.Module} {rt : Runt
     ∀ i j, o i j = true →
       (caller.add v false).shares i = 1 ∧ slotCount h' o i = 0 ∧ i ∉ caller.borrowed ∧
       ∀ c, h'[i]? = some c → c.persistent = false ∧ c.frozen = false ∧
-        ∃ obj, c.object = .ctor obj ∧ j < obj.objectFields.size := by
+        ∃ obj, c.object = .ctor obj ∧ Openable obj j := by
   intro i j op
   have notCl : ¬ Closed o i := fun h => by have := h j; rw [op] at this; cases this
   obtain ⟨one, _, unlent, cells⟩ := pre.permissions.openSlot i j op
