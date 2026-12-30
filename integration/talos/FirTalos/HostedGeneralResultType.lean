@@ -479,7 +479,7 @@ private theorem topResultTy_step {mod : Spec.Module} {allowCall : Option Name}
                   obtain ⟨_, hCont, hDone⟩ := bind_success hAdv; cases hDone
                   obtain ⟨_, hEq⟩ := continueLet_shape hCont
                   rw [hEq]; exact hInv
-              | apply _ | ground | cache _ | init _ _ _ _ _ => cases hInv
+              | apply _ | cache _ | init _ _ _ _ _ => cases hInv
           | cons f2 fs2 =>
               have hTailInv : match (f2 :: fs2).getLast (List.cons_ne_nil _ _) with
                   | .bind sc _ _ _ => sc.result = some ty | _ => False := by
@@ -490,7 +490,6 @@ private theorem topResultTy_step {mod : Spec.Module} {allowCall : Option Name}
                   obtain ⟨_, hEq⟩ := continueLet_shape hCont
                   rw [hEq]; exact hTailInv
               | apply _ => cases hAdv; exact hTailInv
-              | ground => obtain ⟨_, _, hDone⟩ := bind_success hAdv; cases hDone; exact hTailInv
               | cache _ => obtain ⟨_, _, hDone⟩ := bind_success hAdv; cases hDone; exact hTailInv
               | init _ _ _ _ _ => obtain ⟨_, _, hDone⟩ := bind_success hAdv; cases hDone; exact hTailInv
 
@@ -989,9 +988,6 @@ private theorem step_strip_bottom {mod : Spec.Module} {oracle : Spec.ExternalOra
               obtain ⟨v', h1, hCont⟩ := bind_success hCont; cases hCont
               exact ⟨_, rest, rt, rfl, by simp [h1, bind, Except.bind, pure, Except.pure]⟩
           | apply xs => cases hAdv; exact ⟨_, rest, rt, rfl, rfl⟩
-          | ground =>
-              obtain ⟨h', h1, hDone⟩ := bind_success hAdv; cases hDone
-              exact ⟨_, rest, { rt with heap := h' }, rfl, by simp [h1, bind, Except.bind, pure, Except.pure]⟩
           | cache f =>
               obtain ⟨rt', h1, hDone⟩ := bind_success hAdv; cases hDone
               exact ⟨_, rest, rt', rfl, by simp [h1, bind, Except.bind, pure, Except.pure]⟩

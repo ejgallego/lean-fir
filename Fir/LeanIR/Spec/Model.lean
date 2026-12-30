@@ -8,7 +8,8 @@ Values, heap, host interface and control state. Everything is parameterized by
 the word size `a` of the target.
 
 A location is an index into an append-only array of cells. Freeing a cell marks
-it dead and never reuses its location, so a dangling reference is always detected.
+it dead and never reuses its location, so any use of a dangling reference makes the
+run go wrong. Copying or storing one does not.
 
 Ownership is a matter of the proofs (`HeapWF`), not of the machine. The one trace
 of it in the state is the `ResultMode` of a returned value, which no transition
@@ -301,8 +302,6 @@ inductive Frame (a : WordSize) where
   | bind (scope : Scope a) (var : FVarId) (ty : ImpureType) (tail : Code)
   /-- Apply it to the arguments beyond the arity of the first call. -/
   | apply (extra : Array (Value a))
-  /-- Make it persistent. No transition creates this frame; constants use `cache`. -/
-  | ground
   /-- Make it persistent and store it as the value of a constant. -/
   | cache (name : Name)
   /-- It ends the initializer of `name`. Continue with `rest`, then the entry. -/

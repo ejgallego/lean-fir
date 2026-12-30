@@ -1215,8 +1215,6 @@ theorem unbox_runs {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
       rename_i bits
       exact unboxFloat_runs adapted notImport found memory valid.2 read
 
-/-! ## 9. `SharesHeap` / `MemoryView` Footprint Lemma for Heap Unbox -/
-
 /-! ## 10. Formal Counterexample Witnesses for Host-vs-Resident Mismatches -/
 
 /-- **Mismatch Witness 1a (`uint8` out-of-range immediate):**

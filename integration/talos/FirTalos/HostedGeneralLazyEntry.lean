@@ -161,8 +161,6 @@ structure RoutedLazyEvaluator
   validated : ∃ fl, checkInstructions (fnCheckContextWithLabels art.symbolic fnSym [])
     (some []) fnSym.body = .ok fl
 
-/-! ## Case 2: Public `closedLazy` Warm Cache-Hit Entry (Direct Terminal Match) -/
-
 /-! ## Case 1: Public `closedLazy` Cold Cache-Miss Entry (`SimStateRel` + `cacheTop`) -/
 
 /-- **Case 1 — Public `closedLazy` cold cache-miss entry (`entry_simStateRel_of_closedLazy_miss`):**
@@ -396,7 +394,5 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
     chargeKeep := fun _ hBudget => by simpa [hStoreHeap] using hBudget
     targetAt := hTarget3
   }
-
-/-! ## Combined Cold + Warm Routed `closedLazy` Public Entry Dispatcher -/
 
 end FirTalos.HostedSteps

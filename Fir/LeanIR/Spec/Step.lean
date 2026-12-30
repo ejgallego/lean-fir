@@ -521,9 +521,6 @@ def advance (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle
     match frame with
     | .bind s x t k => return .inr (← continueLet parent s x t k v)
     | .apply xs => return .inr { parent with control := .apply v xs }
-    | .ground =>
-      let heap ← persistAt st.rt.heap.size st.rt.heap v
-      return .inr { parent with rt.heap := heap }
     | .cache f => return .inr { parent with rt := ← cache st.rt f v }
     | .init n kind ns e xs =>
       return .inr ⟨.initialize ns e xs, frames, ← finishInit m st.rt n kind v⟩

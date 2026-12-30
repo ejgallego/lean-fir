@@ -705,7 +705,7 @@ private theorem finish_nullary_source {mod : Spec.Module} {entry : Name} {input 
     {oracle : Spec.ExternalOracle .bits32} {v : Spec.Value .bits32} {n : Nat}
     {frames : List (Spec.Frame .bits32)}
     (fresh : input.rt.trace = #[])
-    (frame : frames = [.ground] ∨ frames = [.cache entry])
+    (frame : frames = [.cache entry])
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, frames, input.rt⟩)
     (immediate : v.loc? = none) :
@@ -718,11 +718,9 @@ private theorem finish_nullary_source {mod : Spec.Module} {entry : Name} {input 
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (n + 1) = .inr ⟨.ret v, [], rt⟩ := by
     rw [Spec.atTime, reached]
-    rcases frame with rfl | rfl
-    · refine ⟨input.rt, rfl, rfl, fresh, ?_⟩
-      simp [Spec.step, Spec.advance, persist, bind, Except.bind, pure, Except.pure]
-    · refine ⟨{ input.rt with globals := (entry, v) :: input.rt.globals }, rfl, rfl, fresh, ?_⟩
-      simp [Spec.step, Spec.advance, Spec.cache, persist, bind, Except.bind, pure, Except.pure]
+    subst frame
+    refine ⟨{ input.rt with globals := (entry, v) :: input.rt.globals }, rfl, rfl, fresh, ?_⟩
+    simp [Spec.step, Spec.advance, Spec.cache, persist, bind, Except.bind, pure, Except.pure]
   obtain ⟨rt, heap, world, trace, after⟩ := pop
   have done : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle ⟨.ret v, [], rt⟩ =
       .inl (.terminates #[] input.rt.world obs) := by
@@ -778,8 +776,7 @@ theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entr
   obtain ⟨ty, result, sourceAt⟩ :=
     nullary_start (oracle := oracle) accepted found nullary isCode argsEmpty miss
   rw [repr] at result; cases result
-  have frame : ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.ground] ∨
-      ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.cache entry] := .inr rfl
+  have frame : ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.cache entry] := rfl
   obtain ⟨order, compiled⟩ := regular_lower unique isCode hRow
   let fnBin : Fir.Wasm.Function := { fn with name := Fir.Wasm.Symbol.binaryName fn.name }
   obtain ⟨image⟩ := entry_locals (fn := fnBin) (ty := .scalar t)

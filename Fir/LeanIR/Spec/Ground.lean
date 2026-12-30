@@ -91,7 +91,6 @@ inductive GroundRule (m : Module) (rt : Runtime a) : Control a → List (Frame a
       ((m.metaOf f).initClass = .simpleGround ∨ (m.metaOf f).initClass = .closedLazy) →
       rt.globals.lookup f = some v →
       GroundRule m rt (.call f #[]) []
-  | ground {v : _} : GroundRule m rt (.ret v) [.ground]
   | cache {v f : _} : GroundRule m rt (.ret v) [.cache f]
 
 
@@ -156,12 +155,6 @@ theorem GroundRule.progress {ctrl : Control a} {fr : List (Frame a)}
             have ne : l ≠ i := by simpa [e] using pt
             simp [Roots.add,e,Roots.shares,ne]
     exact .more run use ⟨rfl,step_ownership wf adm pre.heap use run⟩
-  | @ground v =>
-    obtain ⟨g,act⟩ := pre.heap.maintained.persist_progress (v := v)
-      (fun i pt => pre.heap.rootsLive i (Roots.add_live pt))
-    refine progress_more (next := ⟨.ret v,[],{rt with heap := g}⟩)
-      wf adm pre ?_ rfl ⟨rfl,rfl⟩ final_rights
-    simp [advance,act,Bind.bind,Except.bind]; rfl
   | @cache v f =>
     obtain ⟨g,act⟩ := pre.heap.maintained.persist_progress (v := v)
       (fun i pt => pre.heap.rootsLive i (Roots.add_live pt))

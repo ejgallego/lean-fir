@@ -146,7 +146,7 @@ theorem CallReady.mismatch {m : Module} {f : Name} {d : Decl} {args : Array (Val
 
 /-- The states in which the entry returns to the host, or to the frame that
 stores the value of a constant entry. -/
-def Final (fr : List (Frame a)) : Prop := fr = [] ∨ fr = [.ground] ∨ ∃ f, fr = [.cache f]
+def Final (fr : List (Frame a)) : Prop := fr = [] ∨ ∃ f, fr = [.cache f]
 
 /-- No field is open when the entry returns. -/
 def ClosedReturn (s : State a) (o : OpenSlots) : Prop :=
@@ -245,7 +245,7 @@ theorem Instruction.boundary {m : Module} {base : List Location} {s : State a} {
     cases rule with
     | enter found _ _ body => exact .of_body found body
     | hit found _ _ body => exact .of_body found body
-    | ground | cache => exact .of_code nofun fun _ _ _ _ => rfl
+    | cache => exact .of_code nofun fun _ _ _ _ => rfl
   | finish => exact .of_code nofun fun _ _ _ _ => rfl
   | control rule =>
     cases rule with

@@ -51,10 +51,6 @@ theorem compiled_hostedPlaces (success : compileBinaryArtifact program entries =
   rw [valid_declarations (FirTalos.Correctness.adapt_source_valid hosted.adaptedFromSource), same]
   exact compiled_slotPlaces success linked s
 
-/-! ## The warm start of every compiled binary -/
-
-/-! ## The caches that come back -/
-
 /-! ## The warm instance of every compiled binary -/
 
 /-- The places of the globals of a hosted module that has the constants of the source and no other globals: they are

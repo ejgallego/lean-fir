@@ -317,7 +317,6 @@ private theorem step (rel : Follows loose a b) (keeps : OnCall m I b st) (h : La
         | apply => exact pureOk ⟨fs, h.kept, trivial⟩
         | bind s x t k =>
           exact lift (continueLet (st := { st with frames := rest }) ⟨fs, h.kept⟩ s x t k v)
-        | ground => exact bind (persist _ _ _) fun _ => pureOk ⟨fs, h.kept, trivial⟩
         | cache f =>
           simp only [Spec.cache, bind_assoc, pure_bind]
           exact bind (persist _ _ _) fun _ => pureOk ⟨fs, h.kept, trivial⟩

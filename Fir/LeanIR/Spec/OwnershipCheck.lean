@@ -621,7 +621,7 @@ theorem Preserved.finalReturn {m : Module} {p : ExclusivityPolicy a} {o : Extern
   have bare : (g n).vars = [] := by
     have al := own.aligned
     unfold Aligned at al
-    rcases final with rfl | rfl | ⟨_,rfl⟩ <;> simpa [bindings] using al
+    rcases final with rfl | ⟨_,rfl⟩ <;> simpa [bindings] using al
   rwa [shut,bare] at own
 
 /-- Any certificate of the erased tier gives one guide for the whole run,

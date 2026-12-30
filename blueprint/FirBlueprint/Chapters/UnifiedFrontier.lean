@@ -802,7 +802,7 @@ oracle and hosted service policy.
 :::theorem "v2-scalar-any-arity" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarBody.run_frame, FirTalos.HostedSteps.ScalarProgram.meetsContract_nullary, FirTalos.HostedSteps.ScalarProgram.compile_meetsContract_anyArity")
 Extends scalar-chain execution across ground and lazy nullary exports as well
 as regular entries of arbitrary arity: `ScalarBody.run_frame` preserves
-surrounding source frames (`.ground` and `.cache`), and
+surrounding source frames (`.cache`), and
 `ScalarProgram.compile_meetsContract_anyArity` discharges `MeetsContract`
 and `PublicImported` for every compiled scalar export regardless of arity.
 :::

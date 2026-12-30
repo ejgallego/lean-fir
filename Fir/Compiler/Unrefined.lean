@@ -242,7 +242,7 @@ private def FrameIn (m : Spec.Module) (names : List Name) : Frame a → Prop
   | .bind s _ _ k => Fits m names k ∧ Joins m names s.joins
   | .apply _ => Allowed m names none
   | .init .. => False
-  | .ground | .cache _ => True
+  | .cache _ => True
 
 private def Within (m : Spec.Module) (names : List Name) (s : State a) : Prop :=
   ControlIn m names s.control ∧ ∀ f ∈ s.frames, FrameIn m names f

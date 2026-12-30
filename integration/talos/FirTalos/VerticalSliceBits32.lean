@@ -3778,7 +3778,7 @@ theorem slice_mode2_simulation
     | .let d k =>
         .bind { env := [(uFVar 2, .object (.tagged p bound)), (uFVar 1, .scalar (.uint8 2))],
                 joins := [], result := some .tobject } d.fvarId .tobject k
-    | _ => .ground
+    | _ => .apply #[]
   have hSrc3 :
       Spec.atTime sliceSpecModule (Spec.stickyRcPolicy .bits32) srcOracle sEntry0 3 =
       .inr { control := .code
@@ -4507,7 +4507,7 @@ theorem slice_witness_reactive_io :
                      | .let d k =>
                          .bind { env := [(uFVar 2, .object (.tagged 0 bound0)), (uFVar 1, .scalar (.uint8 2))],
                                  joins := [], result := some .tobject } d.fvarId .tobject k
-                     | _ => .ground],
+                     | _ => .apply #[]],
                    rt := input.rt } := by
           rw [specAtTime_succ hSrc3]
           let d : LCNF.LetDecl .impure := match sliceEntryArm2 with | .let d _ => d | _ => default

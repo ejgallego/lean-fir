@@ -178,7 +178,7 @@ private theorem owned_nullary_return_frame
     (argsEmpty : input.args = #[])
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
-    (frame : frames = [.ground] ∨ frames = [.cache entry])
+    (frame : frames = [.cache entry])
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v mode, frames, input.rt⟩)
     (scalar : v.loc? = none) :
@@ -192,19 +192,14 @@ private theorem owned_nullary_return_frame
   change Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base at initial
   have final := evidence.preserved.owned n _ reached
   have noVars : (evidence.cuts n).vars = [] := by
-    rcases frame with ground | cacheFrame
-    · simpa [Spec.Aligned, Spec.bindings, ground] using final.aligned
-    · simpa [Spec.Aligned, Spec.bindings, cacheFrame] using final.aligned
+    simpa [Spec.Aligned, Spec.bindings, frame] using final.aligned
   rw [noVars] at final
   have frameRoots : Spec.State.roots ⟨.ret v mode, frames, input.rt⟩ mod
       (Spec.locals (a := .bits32) ([] : Spec.Locals .bits32) input.base) =
       Spec.State.roots ⟨.ret v mode, [], input.rt⟩ mod
         (Spec.locals (a := .bits32) ([] : Spec.Locals .bits32) input.base) := by
-    rcases frame with ground | cacheFrame
-    · rw [ground]
-      simp [Spec.State.roots, Spec.savedRoots]
-    · rw [cacheFrame]
-      simp [Spec.State.roots, Spec.savedRoots]
+    rw [frame]
+    simp [Spec.State.roots, Spec.savedRoots]
   have initialHeap : Spec.Ownership mod input.rt
       (Spec.State.roots (Spec.start mod entry input.args input.rt) mod
         (Spec.locals (a := .bits32) ([] : Spec.Locals .bits32) input.base)) Spec.noSlots := by

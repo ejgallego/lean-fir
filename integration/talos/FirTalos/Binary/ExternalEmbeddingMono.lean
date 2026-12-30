@@ -91,7 +91,6 @@ theorem Frames.mono {ρ σ : Renaming} {s t : Frame .bits32} (rel : Frames ρ s 
   cases rel with
   | bind x ty b scopes => exact .bind x ty b (Scopes.mono scopes ext)
   | apply values => exact .apply (Vs.mono values ext)
-  | ground => exact .ground
   | cache n => exact .cache n
   | init n k rest e values => exact .init n k rest e (Vs.mono values ext)
 

@@ -404,7 +404,7 @@ theorem LabelStackRel.lookupJoin {mod source fn caches closureCands resTy declBo
 
 /-- Extensible call-stack relation matching `List (Spec.Frame .bits32)` against
 `List StructuredWasmFrame`. Handles empty stacks (`.nil`) and `.bind` frames
-directly, and exposes `.custom` for future `.apply`/`.cache`/`.ground`/`.init`
+directly, and exposes `.custom` for future `.apply`/`.cache`/`.init`
 frame plugins. -/
 inductive GeneralFrameStackRel
     (mod : Spec.Module) (art : HostedArtifact)
@@ -5793,7 +5793,7 @@ theorem owned_cacheReturn_of_accepted
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, [.cache entry], rtMid⟩) :
     Spec.Owned mod ⟨.ret v, [], { rtMid with trace := #[] }⟩ [] Spec.noSlots input.base :=
-  WideCheck.wide_cacheReturn (accepted.1) entryArgs initial admissible (.inr ⟨entry, rfl⟩) reached
+  WideCheck.wide_cacheReturn (accepted.1) entryArgs initial admissible ⟨entry, rfl⟩ reached
 
 /-- When an accepted entry of any class returns to the host, no field is open and
 the result and the shares of the host pay for the whole heap. -/

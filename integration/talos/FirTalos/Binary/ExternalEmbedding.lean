@@ -87,7 +87,6 @@ structure Scopes (ρ : Renaming) (s t : Sc) : Prop where
 inductive Frames (ρ : Renaming) : Frame .bits32 → Frame .bits32 → Prop where
   | bind {s t} (x ty b) : Scopes ρ s t → Frames ρ (.bind s x ty b) (.bind t x ty b)
   | apply {xs ys} : Vs ρ xs ys → Frames ρ (.apply xs) (.apply ys)
-  | ground : Frames ρ .ground .ground
   | cache (n) : Frames ρ (.cache n) (.cache n)
   | init {xs ys} (n k rest e) : Vs ρ xs ys → Frames ρ (.init n k rest e xs) (.init n k rest e ys)
 

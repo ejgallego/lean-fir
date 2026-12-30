@@ -93,14 +93,15 @@ without the frame and without the trace. -/
 theorem wide_cacheReturn (checked : checkTier1Wide a m entry = .ok ())
     (args : EntryArgs m entry xs base) (init : Owned m (Spec.start m entry xs rt) [] noSlots base)
     (adm : ExternalOracle.Admissible m o) {n : Nat} {v : Value a} {frame : Frame a}
-    {now : Runtime a} (kind : frame = .ground ∨ ∃ f, frame = .cache f)
+    {now : Runtime a} (kind : ∃ f, frame = .cache f)
     (at_ : atTime m p o (Spec.start m entry xs rt) n = .inr ⟨.ret v,[frame],now⟩) :
     Owned m ⟨.ret v,[],{now with trace := #[]}⟩ [] noSlots base := by
   have own := wide_return checked args init adm at_
-    (kind.elim (fun h => .inr (.inl (by rw [h]))) fun ⟨f,h⟩ => .inr (.inr ⟨f,by rw [h]⟩))
+    (.inr (kind.imp fun _ h => by rw [h]))
   refine ⟨rfl,?_⟩
   have heap := own.heap.withTrace (tr := #[])
-  rcases kind with rfl | ⟨_,rfl⟩ <;> exact heap
+  obtain ⟨_,rfl⟩ := kind
+  exact heap
 
 /-! ### 3. The calls of imports -/
 

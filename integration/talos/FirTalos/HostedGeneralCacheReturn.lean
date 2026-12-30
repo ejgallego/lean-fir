@@ -1076,13 +1076,6 @@ private theorem advance_strip_frames_trace
               refine ⟨rest, #[], rfl, by simp, .pop _ rfl ⟨v, mode, rfl⟩ (fun _ => rfl),
                 (fun _ _ _ _ h => nomatch h), fun baseTr => ?_⟩
               simp [Spec.advance, pure, Except.pure]
-          | ground =>
-              obtain ⟨h1, hP, hEq⟩ := bind_success hAdv
-              simp only [pure, Except.pure, Except.ok.injEq, Sum.inr.injEq, Spec.State.mk.injEq] at hEq
-              obtain ⟨rfl, rfl, rfl⟩ := hEq
-              refine ⟨rest, #[], rfl, by simp, .pop _ rfl ⟨v, mode, rfl⟩ (fun _ => rfl),
-                (fun _ _ _ _ h => nomatch h), fun baseTr => ?_⟩
-              simp [Spec.advance, hP, Bind.bind, Except.bind, pure, Except.pure]
           | cache name =>
               obtain ⟨rt1, hC, hEq⟩ := bind_success hAdv
               simp only [pure, Except.pure, Except.ok.injEq, Sum.inr.injEq, Spec.State.mk.injEq] at hEq
@@ -1454,9 +1447,6 @@ private theorem step_weakPersistentPreserved
           | apply xs =>
               simp only [pure, Except.pure, Except.ok.injEq, Sum.inr.injEq] at hAdv
               cases hAdv; exact weakPersistentPreserved_refl _
-          | ground =>
-              obtain ⟨h1, hP, hEq⟩ := bind_success hAdv; cases hEq
-              exact weakPersistentPreserved_of_marked (Spec.Marked.persist_at hP).1
           | cache name =>
               obtain ⟨rt1, hC, hEq⟩ := bind_success hAdv; cases hEq
               unfold Spec.cache at hC
@@ -1615,7 +1605,7 @@ private theorem genuineCaches_and_frames_of_atTime
                         simpa [hS'Rt] using hWPP
                       exact genuineCaches_of_weakPersistentPreserved (finalRt := { s.rt with heap := persisted })
                         hOwnS.heap hGenS rfl hWPP' g hgOld
-                | bind _ _ _ _ | apply _ | ground | init _ _ _ _ _ =>
+                | bind _ _ _ _ | apply _ | init _ _ _ _ _ =>
                     have hGlobEq := hGlobNonCache (fun _ h => nomatch h)
                     exact genuineCaches_of_weakPersistentPreserved hOwnS.heap hGenS hGlobEq hWPP
           -- Part 2: `hNoInitS'`

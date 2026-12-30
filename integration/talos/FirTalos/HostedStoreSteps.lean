@@ -25,8 +25,6 @@ open Primitives
 
 variable {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m m' : AddrMap} {store out : Wasm.Store Host} {a : Word32}
 
-/-! ## The entry -/
-
 /-! ## Updates of live objects -/
 
 /-- The result of a step that changes only live objects. -/

@@ -74,7 +74,7 @@ private theorem persistStack {frame : Frame a} (soft : tier = true)
         (stack.lenderLiveWith v post (kept.move (.persist run)))
         (fun i j opened => (old.openSlot i j opened).1)
         fun i mem j => Bool.eq_false_iff.mpr fun opened => (old.openSlot i j opened).2.2.1 mem
-    · obtain rfl : fr = [] := by rcases final with h | h | ⟨_,h⟩ <;> simp at h <;> exact h.2
+    · obtain rfl : fr = [] := by rcases final with h | ⟨_,h⟩ <;> simp at h <;> exact h.2
       exact stack.done
 
 private theorem loadStack {frame : Frame a} (soft : tier = true)

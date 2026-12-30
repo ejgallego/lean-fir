@@ -1,14 +1,59 @@
 import Fir.LeanIR.Spec.StepProof
 import Fir.LeanIR.Spec.Behavior
 
-/-! Observable runs of the actual Final Impure machine. Finite paths stop at
-the first terminal step. Infinite paths use one sequence of states for both
-trace and world. No fuel or fairness assumption is part of the semantics. -/
+/-!
+# Runs
+
+A run iterates `step`. It ends, or it continues forever, silently from some point
+on or with infinitely many external calls. `executes_unique` shows that each start
+has exactly one behavior. There is no fuel and no fairness assumption.
+-/
 namespace Fir.LeanIR.Spec
 
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {policy : ExclusivityPolicy a}
   {oracle : ExternalOracle a} {st next : State a} {rt out : Runtime a}
+
+/-- The state after `n` steps, or the outcome if the run ended before. -/
+def atTime (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
+    (st : State a) : Nat → Transition a
+  | 0 => .inr st
+  | n+1 => match atTime m policy oracle st n with
+    | .inl b => .inl b
+    | .inr s => step m policy oracle s
+
+/-- An infinite run. -/
+structure Path (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
+    (st : State a) (states : Nat → State a) : Prop where
+  start : states 0 = st
+  follows : ∀ n, step m policy oracle (states n) = .inr (states (n+1))
+
+/-- The run makes infinitely many external calls, namely `events`. -/
+def Emits (states : Nat → State a) (events : Nat → Event a) : Prop :=
+  (∀ n i, i < (states n).rt.trace.size → (states n).rt.trace[i]? = some (events i)) ∧
+  (∀ i, ∃ n, i < (states n).rt.trace.size)
+
+/-- From some point on, the run makes no external call. -/
+def Settles (states : Nat → State a) (tr : Array (Event a)) (w : Nat) : Prop :=
+  ∃ cut, ∀ n, cut ≤ n → (states n).rt.trace = tr ∧ (states n).rt.world = w
+
+/-- The outcome of a state, with all external calls in the trace. -/
+inductive Runs (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
+    (st : State a) : Outcome a → Prop where
+  | finite {n b} : atTime m policy oracle st n = .inl b → Runs m policy oracle st b
+  | silent {states tr w} : Path m policy oracle st states → Settles states tr w →
+      Runs m policy oracle st (.silentDiverges tr w)
+  | reactive {states events} : Path m policy oracle st states → Emits states events →
+      Runs m policy oracle st (.reacts events)
+
+/-- `b` is the behavior of a call of `entry`, with only the public events. The caller
+supplies the heap and the world in `rt`. Initialization is part of the run. -/
+def Executes (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
+    (entry : Name) (args : Array (Value a)) (rt : Runtime a) (b : Outcome a) : Prop :=
+  rt.trace = #[] ∧ ∃ raw, Runs m policy oracle (start m entry args rt) raw ∧
+    publicBehavior m rt.world raw = b
+
+variable {states : Nat → State a}
 
 def Records (rt out : Runtime a) : Prop :=
   (out.trace = rt.trace ∧ out.world = rt.world) ∨
@@ -156,44 +201,6 @@ theorem step_private_world {e : Event a} (act : step m policy oracle st = .inr n
     simp at equal
     subst v
     exact privateWorld privateEvent
-
-/-- A finite prefix interpreter used only to index observations. A stopped
-execution stays stopped. No index gives rise to an exhaustion outcome. -/
-def atTime (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
-    (st : State a) : Nat → Transition a
-  | 0 => .inr st
-  | n+1 => match atTime m policy oracle st n with
-    | .inl b => .inl b
-    | .inr s => step m policy oracle s
-
-structure Path (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
-    (st : State a) (states : Nat → State a) : Prop where
-  start : states 0 = st
-  follows : ∀ n, step m policy oracle (states n) = .inr (states (n+1))
-
-def Emits (states : Nat → State a) (events : Nat → Event a) : Prop :=
-  (∀ n i, i < (states n).rt.trace.size → (states n).rt.trace[i]? = some (events i)) ∧
-  (∀ i, ∃ n, i < (states n).rt.trace.size)
-
-def Settles (states : Nat → State a) (tr : Array (Event a)) (w : Nat) : Prop :=
-  ∃ cut, ∀ n, cut ≤ n → (states n).rt.trace = tr ∧ (states n).rt.world = w
-
-inductive Runs (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
-    (st : State a) : Outcome a → Prop where
-  | finite {n b} : atTime m policy oracle st n = .inl b → Runs m policy oracle st b
-  | silent {states tr w} : Path m policy oracle st states → Settles states tr w →
-      Runs m policy oracle st (.silentDiverges tr w)
-  | reactive {states events} : Path m policy oracle st states → Emits states events →
-      Runs m policy oracle st (.reacts events)
-
-/-- Entry uses an initially empty trace. Initial heap and world are supplied
-by the embedding. Initialization itself is part of execution. -/
-def Executes (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
-    (entry : Name) (args : Array (Value a)) (rt : Runtime a) (b : Outcome a) : Prop :=
-  rt.trace = #[] ∧ ∃ raw, Runs m policy oracle (start m entry args rt) raw ∧
-    publicBehavior m rt.world raw = b
-
-variable {states : Nat → State a}
 
 theorem Path.atTime_eq (p : Path m policy oracle st states) (n : Nat) :
     atTime m policy oracle st n = .inr (states n) := by

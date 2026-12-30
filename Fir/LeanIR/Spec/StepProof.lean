@@ -467,10 +467,6 @@ theorem advance_preserves (hm : m.WF a) (adm : ExternalOracle.Admissible m oracl
         obtain ⟨_,_,act⟩ := bind_ok act
         cases act; rw [legal]; exact ⟨pre,gl⟩
       case apply => cases run; rw [legal]; exact ⟨pre,gl⟩
-      case ground =>
-        obtain ⟨_,act,run⟩ := bind_ok run
-        cases run; rw [legal]
-        exact ⟨(pre.persist act).1,gl.move rfl (Marked.persist_at act).1.perm⟩
       case cache =>
         obtain ⟨_,act,run⟩ := bind_ok run
         cases run; rw [legal]; exact cache_preserves pre gl act

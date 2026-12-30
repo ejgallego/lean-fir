@@ -36,7 +36,7 @@ private theorem persist_immediate {v : Spec.Value .bits32} (immediate : v.loc? =
 private theorem finish_nullary {v : Spec.Value .bits32} {n : Nat}
     {frames : List (Spec.Frame .bits32)}
     (fresh : input.rt.trace = #[])
-    (frame : frames = [.ground] ∨ frames = [.cache entry])
+    (frame : frames = [.cache entry])
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v,frames,input.rt⟩)
     (immediate : v.loc? = none) :
@@ -49,11 +49,9 @@ private theorem finish_nullary {v : Spec.Value .bits32} {n : Nat}
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (n+1) = .inr ⟨.ret v,[],rt⟩ := by
     rw [Spec.atTime, reached]
-    rcases frame with rfl | rfl
-    · refine ⟨input.rt, rfl, rfl, fresh, ?_⟩
-      simp [Spec.step, Spec.advance, persist, bind, Except.bind, pure, Except.pure]
-    · refine ⟨{ input.rt with globals := (entry,v) :: input.rt.globals },rfl,rfl,fresh,?_⟩
-      simp [Spec.step, Spec.advance, Spec.cache, persist, bind, Except.bind, pure, Except.pure]
+    subst frame
+    refine ⟨{ input.rt with globals := (entry,v) :: input.rt.globals },rfl,rfl,fresh,?_⟩
+    simp [Spec.step, Spec.advance, Spec.cache, persist, bind, Except.bind, pure, Except.pure]
   obtain ⟨rt, heap, world, trace, after⟩ := pop
   have done : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle ⟨.ret v,[],rt⟩ =
       .inl (.terminates #[] input.rt.world obs) := by
@@ -101,8 +99,7 @@ private theorem nullary_behavior
     nullary_start (oracle := oracle) accepted found nullary isCode argsEmpty miss
   rw [scalar] at result
   cases result
-  have frame : ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.ground] ∨
-      ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.cache entry] := Or.inr rfl
+  have frame : ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.cache entry] := rfl
   have free : entry ∉ cachedDeclarationNames mod.program := by
     simp [fragment.no_cache (mod := mod)]
   have lower := direct_lowered art accepted found isCode chain free

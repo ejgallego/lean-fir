@@ -81,7 +81,7 @@ private theorem external_checkedValue {oracle : Spec.ExternalOracle .bits32}
 private theorem bottom_pop {mod : Spec.Module} {oracle : Spec.ExternalOracle .bits32}
     {fr : Spec.Frame .bits32} {v : Spec.Value .bits32} {mode : Spec.ResultMode}
     {rt : Spec.Runtime .bits32} {next : Spec.State .bits32}
-    (kind : fr = .ground ∨ ∃ name, fr = .cache name)
+    (kind : ∃ name, fr = .cache name)
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.ret v mode, [fr], rt⟩ = .inr next) :
     ∃ rt', next = ⟨.ret v mode, [], rt'⟩ := by
@@ -90,22 +90,16 @@ private theorem bottom_pop {mod : Spec.Module} {oracle : Spec.ExternalOracle .bi
     unfold Spec.step at step
     split at step <;> cases step
     assumption
-  rcases kind with ground | ⟨name, cache⟩
-  · subst fr
-    simp only [Spec.advance] at advance
-    obtain ⟨heap, _, done⟩ := Spec.bind_ok advance
-    cases done
-    exact ⟨{ rt with heap := heap }, rfl⟩
-  · subst fr
-    simp only [Spec.advance] at advance
-    obtain ⟨rt', _, done⟩ := Spec.bind_ok advance
-    cases done
-    exact ⟨rt', rfl⟩
+  obtain ⟨name, rfl⟩ := kind
+  simp only [Spec.advance] at advance
+  obtain ⟨rt', _, done⟩ := Spec.bind_ok advance
+  cases done
+  exact ⟨rt', rfl⟩
 
 private theorem bottom_decomp {mod : Spec.Module} {oracle : Spec.ExternalOracle .bits32}
     {fr0 : Spec.Frame .bits32} {body : Spec.Code} {ty : ImpureType}
     {rt0 : Spec.Runtime .bits32}
-    (kind : fr0 = .ground ∨ ∃ name, fr0 = .cache name)
+    (kind : ∃ name, fr0 = .cache name)
     (j : Nat) :
     ∀ sJ, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.code { result := some ty } body, [fr0], rt0⟩ j = .inr sJ →
@@ -156,14 +150,12 @@ private theorem bottom_decomp {mod : Spec.Module} {oracle : Spec.ExternalOracle 
                     ⟨control, frames, rt⟩ = .inr ⟨control', frames', rt'⟩ := by
                   cases fr0 with
                   | init name initKind rest entry args =>
-                      rcases kind with ground | ⟨name', cache⟩
-                      · cases ground
-                      · cases cache
+                      obtain ⟨name', cache⟩ := kind
+                      cases cache
                   | bind scope var bindTy tail =>
                       exact step_strip_bottom (by trivial) notRet atSucc
                   | apply extra =>
                       exact step_strip_bottom (by trivial) notRet atSucc
-                  | ground => exact step_strip_bottom (by trivial) notRet atSucc
                   | cache name => exact step_strip_bottom (by trivial) notRet atSucc
               obtain ⟨control', frames', rt', rfl, baseStep⟩ := stripResult
               exact .inl ⟨⟨control', frames', rt'⟩,
@@ -177,7 +169,7 @@ private theorem checked_terminal_after_bottom {mod : Spec.Module}
     {oracle : Spec.ExternalOracle .bits32} {fr0 : Spec.Frame .bits32}
     {body : Spec.Code} {ty : ImpureType} {rt0 rt : Spec.Runtime .bits32}
     {v : Spec.Value .bits32} {mode : Spec.ResultMode} {j : Nat}
-    (kind : fr0 = .ground ∨ ∃ name, fr0 = .cache name)
+    (kind : ∃ name, fr0 = .cache name)
     (terminal : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.code { result := some ty } body, [fr0], rt0⟩ j = .inr ⟨.ret v mode, [], rt⟩) :
     Spec.checkedValue v ty = .ok v := by
@@ -301,7 +293,7 @@ private theorem ret_frame_checkedValue
     {value outValue : Spec.Value .bits32} {mode outMode : Spec.ResultMode}
     {rt rtFinal : Spec.Runtime .bits32} {frame : Spec.Frame .bits32}
     {time : Nat} {ty : ImpureType}
-    (kind : frame = .ground ∨ ∃ name, frame = .cache name)
+    (kind : ∃ name, frame = .cache name)
     (typed : Spec.checkedValue value ty = .ok value)
     (terminal : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.ret value mode, [frame], rt⟩ time = .inr ⟨.ret outValue outMode, [], rtFinal⟩) :
@@ -318,7 +310,7 @@ private theorem ground_frame_code_checkedValue
     {s1 : Spec.State .bits32} {outValue : Spec.Value .bits32}
     {outMode : Spec.ResultMode} {outRt : Spec.Runtime .bits32} {time : Nat}
     (plan : Spec.GroundFrame mod rt name frame)
-    (kind : frame = .ground ∨ ∃ cacheName, frame = .cache cacheName)
+    (kind : ∃ cacheName, frame = .cache cacheName)
     (callStep : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.call name #[], [], rt⟩ = .inr s1)
     (found : mod.program.findDecl? name = some decl)
@@ -428,7 +420,7 @@ theorem genuine_checkedValue {m : Spec.Module} {src : Spec.ExternalOracle .bits3
                   cases valueEq : d.value with
                   | code body =>
                       have plan : Spec.GroundFrame m rt0 n (.cache n) := .ground initClass lookupNone
-                      have bodyTyped := ground_frame_code_checkedValue plan (Or.inr ⟨n, rfl⟩)
+                      have bodyTyped := ground_frame_code_checkedValue plan (⟨n, rfl⟩)
                         callStep found paramsEmpty declType valueEq atS1
                       exact same_checkedValue sameFinal bodyTyped
                   | «extern» attr =>
@@ -440,7 +432,7 @@ theorem genuine_checkedValue {m : Spec.Module} {src : Spec.ExternalOracle .bits3
                           cases done
                           have externalTyped : Spec.checkedValue externalValue ty = .ok externalValue :=
                             external_checkedValue externalOk
-                          have finalTyped := ret_frame_checkedValue (Or.inr ⟨n, rfl⟩) externalTyped atS1
+                          have finalTyped := ret_frame_checkedValue (⟨n, rfl⟩) externalTyped atS1
                           exact same_checkedValue sameFinal finalTyped
               | closedLazy =>
                   cases eager : (m.metaOf n).eager with
@@ -459,7 +451,7 @@ theorem genuine_checkedValue {m : Spec.Module} {src : Spec.ExternalOracle .bits3
                           have plan : Spec.GroundFrame m _ n (.cache n) :=
                             .load initClass eager lookupNone
                           have bodyTerminal := ground_frame_code_checkedValue plan
-                            (Or.inr ⟨n, rfl⟩) callStep found paramsEmpty declType valueEq atS1
+                            (⟨n, rfl⟩) callStep found paramsEmpty declType valueEq atS1
                           exact same_checkedValue sameFinal bodyTerminal
                       | «extern» attr =>
                           simp only [valueEq] at invokeOk
@@ -471,7 +463,7 @@ theorem genuine_checkedValue {m : Spec.Module} {src : Spec.ExternalOracle .bits3
                               have externalTyped : Spec.checkedValue externalValue ty = .ok externalValue := by
                                 exact external_checkedValue externalOk
                               have finalTyped := ret_frame_checkedValue
-                                (Or.inr ⟨n, rfl⟩) externalTyped atS1
+                                (⟨n, rfl⟩) externalTyped atS1
                               exact same_checkedValue sameFinal finalTyped
               | regular =>
                   simp [Spec.invoke, found, paramsEmpty, declType, initClass,

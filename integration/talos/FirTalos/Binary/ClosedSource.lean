@@ -245,7 +245,6 @@ private theorem advance (decls : InternalDecls m) (h : Quiet w st) :
       | bind s x t k =>
         exact next (continueLet (st := {st with frames := rest})
           ⟨h.trace, h.world, fs, ctrl⟩ s x t k v)
-      | ground => exact bind (persist _ _ _) fun _ => pureOk ⟨h.trace, h.world, fs, trivial⟩
       | cache f =>
         simp only [Spec.cache, bind_assoc, pure_bind]
         refine bind (persist _ _ _) fun _ => ?_

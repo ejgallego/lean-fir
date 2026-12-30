@@ -114,7 +114,7 @@ theorem Owned.live {sc : Scope a} {body : Code} {fr : List (Frame a)}
   | cons frame fr ih =>
     apply ih
     cases frame with
-    | bind | ground | cache => exact mem
+    | bind | cache => exact mem
     | init => exact inArguments _ _ _ mem
     | apply xs =>
       dsimp only

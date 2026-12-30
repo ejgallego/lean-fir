@@ -74,26 +74,6 @@ theorem ret_step {m : Spec.Module} {src other : ExternalOracle .bits32}
               apply both.advance
               · simp [step, advance, Continue, pure, Except.pure]
               · simp [step, advance, Continue, pure, Except.pure]
-            | ground =>
-              constructor
-              · intro next more
-                cases run : Spec.persistAt sourceRt.heap.size sourceRt.heap v with
-                | error err => cases err <;> simp [step, advance, run, Bind.bind,
-                    Except.bind] at more
-                | ok heapLeft =>
-                    simp [step, advance, run] at more
-                    cases more
-                    obtain ⟨heapRight, runRight, heaps'⟩ :=
-                      persistAt_more sourceRt.heap.size targetRt.heap.size sourceRt.heap targetRt.heap
-                        v w heapLeft st.rt.heap.size st.rt.heap values run
-                    let rightRuntime := { targetRt with heap := heapRight }
-                    refine ⟨{ control := .ret w mode, frames := targetTail, rt := rightRuntime }, ?_, ?_⟩
-                    · simp [step, advance, runRight, rightRuntime, Bind.bind, Except.bind,
-                        Pure.pure, Except.pure]
-                    · exact ⟨ρ, ⟨st.control, tailRel,
-                        ⟨heaps', st.rt.globals, st.rt.world, st.rt.trace⟩⟩⟩
-              · intro guard trace bad
-                cases guard
             | cache name =>
               constructor
               · intro next more

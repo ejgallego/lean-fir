@@ -144,7 +144,7 @@ theorem savedRoots_split (m : Module) (fr : List (Frame a)) :
     have one : ∃ A' B' : List Location, ∀ r : Roots,
         savedRoots m (frame :: fr) r = savedRoots m fr ⟨A' ++ r.owned,B' ++ r.borrowed⟩ := by
       cases frame with
-      | bind | ground | cache => exact ⟨[],[],fun r => rfl⟩
+      | bind | cache => exact ⟨[],[],fun r => rfl⟩
       | apply ys =>
         obtain ⟨A',B',eq⟩ := add_split (fun v : Value a => (v,false)) ys.toList
         refine ⟨A',B',fun r => ?_⟩
