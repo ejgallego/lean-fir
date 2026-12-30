@@ -1,5 +1,8 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.JointStringPosRawAlloc
+import FirTalos.Binary.StringAllocDispatch
+import FirTalos.Binary.StringAllocateExact
+import FirTalos.Binary.StringPayload
 
 /-!
 # Unconditional Allocating `String.Pos.Raw.extract` Entry for the Joint Table (`tableHostIn`)
@@ -8,12 +11,11 @@ Completes **5/5 `String.Pos.Raw.*`** primitives (`get`, `isValid`, `next`, `prev
 as unconditional `HelperEntry tablePrimitives tableHostIn` entries with **zero** argument
 conditions in `covers`!
 
-- **Reuse-clean alignment padding:** Following the `zeroTailWord8` fix in
-  `ResidentString.extractFunction`, `extract_mem_eq_writeStringBytesWasm` proves that the
-  emitted Wasm memory after `writeHeader32Aux2` + `zeroTailWord8` + `copyMemBytes` is
-  propositionally equal (`Wasm.Mem.ext`) to `LinkerLiteral.writeStringBytesWasm` on **both**
-  empty (`out.utf8ByteSize = 0`) and non-empty slices, and on **both** reused dirty free-list
-  blocks and freshly bumped allocations.
+- **Reuse-clean alignment padding:** The exact-length allocator initializes the string header
+  and clears the whole tail before `extractFunction` copies payload bytes. The local
+  `copyMemBytes` result is related through the shared `stringBlock_write` theorem to
+  `LinkerLiteral.writeStringBytesWasm`, for empty and non-empty slices on reused and bumped
+  blocks.
 - **Full `tableHostIn` refinement (`extractOperates`):** Covers ALL canonical `Nat` bounds
   (`bp`, `ep` immediate, 1-limb, or arbitrary multi-limb `≥ 2^64`), free-list reuse
   (`storeView_alloc_reuse`), bump allocation (`storeView_alloc_bump`), and marked OOM traps
@@ -57,180 +59,41 @@ open private decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerSt
 open private alloc_post_rel typed_answerIn_observe_none from FirTalos.Binary.JointFixedWidthNat
 open private extractAliasFunction from Fir.Wasm.Emit.ResidentString
 
-/-! ## Section 1: Exact byte-level memory equivalence with `LinkerLiteral.writeStringBytesWasm` -/
+/-! ## Section 1: Copy-list bridge to the shared string payload theorem -/
 
-private theorem writeBytesWasm_inside (mem : Wasm.Mem) {addr : UInt32} {startIdx : Nat}
-    {bytes : List UInt8} {i : Nat}
-    (hFit : addr.toNat + headerBytes + startIdx + bytes.length ≤ UInt32.size)
-    (hi : i < bytes.length) :
-    (writeBytesWasm mem addr startIdx bytes).bytes (addr.toNat + headerBytes + startIdx + i) =
-      bytes[i] := by
-  induction bytes generalizing mem startIdx i with
-  | nil => cases hi
-  | cons b rest ih =>
-    rw [writeBytesWasm]
-    have hPos : (addr + UInt32.ofNat (headerBytes + startIdx)).toNat =
-        addr.toNat + headerBytes + startIdx := by
-      have hU32 : UInt32.size = 4294967296 := rfl
-      rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by simp only [List.length_cons] at hFit; omega),
-        Nat.mod_eq_of_lt (by simp only [List.length_cons] at hFit; omega)]
-      omega
-    cases i with
-    | zero =>
-      rw [writeBytesWasm_outside _ (by simp only [List.length_cons] at hFit; omega)
-        (Or.inl (by omega))]
-      simp only [Wasm.Mem.write8, Nat.add_zero, List.getElem_cons_zero]
-      rw [hPos]; simp
-    | succ j =>
-      have hStep := ih (mem.write8 (addr + UInt32.ofNat (headerBytes + startIdx)) b)
-        (startIdx := startIdx + 1) (i := j)
-        (by simp only [List.length_cons] at hFit; omega)
-        (by simp only [List.length_cons] at hi; omega)
-      simpa [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using hStep
-
-/-- Exact propositional equality between `ResidentString.extractFunction`'s output memory
-(`writeHeader32Aux2` + `zeroTailWord8` + `copyMemBytes`) and `LinkerLiteral.writeStringBytesWasm`,
-holding for **every** initial `Wasm.Mem` `b0` (whether a dirty reused free-list block or a
-zeroed bump-allocated region) and **every** empty or non-empty extracted slice! -/
-theorem extract_mem_eq_writeStringBytesWasm {b0 : Wasm.Mem} {addr ws : Word32}
-    {s : String} {bp ep : Nat}
-    (hFit : addr.value + align8 (headerBytes + (String.Pos.Raw.extract s ⟨bp⟩ ⟨ep⟩).utf8ByteSize) < UInt32.size)
-    (hSrcBytes : ∀ i (hi : i < (String.Pos.Raw.extract s ⟨bp⟩ ⟨ep⟩).utf8ByteSize),
-      b0.bytes ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i) =
-        (stringUtf8Bytes (String.Pos.Raw.extract s ⟨bp⟩ ⟨ep⟩))[i]'(by
-          rw [stringUtf8Bytes_length]; exact hi))
-    (hSrcDisjHdr : (String.Pos.Raw.extract s ⟨bp⟩ ⟨ep⟩).utf8ByteSize > 0 →
-      addr.value + headerBytes ≤ (UInt32.ofNat ws.value).toNat + headerBytes + bp ∨
-      (UInt32.ofNat ws.value).toNat + headerBytes + bp +
-        (String.Pos.Raw.extract s ⟨bp⟩ ⟨ep⟩).utf8ByteSize ≤ addr.value) :
-    let out := String.Pos.Raw.extract s ⟨bp⟩ ⟨ep⟩
-    let bytes := align8 (headerBytes + out.utf8ByteSize)
-    let mHdr := writeHeader32Aux2 b0 (UInt32.ofNat addr.value) ObjectKind.string.code
-      stringUtf8Marker (UInt32.ofNat out.utf8ByteSize) 0 (UInt32.ofNat bytes)
-    (if out.utf8ByteSize = 0 then mHdr
-     else copyMemBytes (zeroTailWord8 mHdr (UInt32.ofNat addr.value) out.utf8ByteSize)
-       (UInt32.ofNat headerBytes + UInt32.ofNat addr.value)
-       (fun i => mHdr.bytes ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i))
-       out.utf8ByteSize) =
-      writeStringBytesWasm b0 (UInt32.ofNat addr.value) out := by
-  dsimp only
-  set out := String.Pos.Raw.extract s ⟨bp⟩ ⟨ep⟩
-  set bytes := align8 (headerBytes + out.utf8ByteSize)
-  set addr32 := UInt32.ofNat addr.value
-  set mHdr := writeHeader32Aux2 b0 addr32 ObjectKind.string.code
-    stringUtf8Marker (UInt32.ofNat out.utf8ByteSize) 0 (UInt32.ofNat bytes)
-  have hB : headerBytes = 32 := rfl
-  have hU32 : UInt32.size = 4294967296 := rfl
-  have hLenEq : (stringUtf8Bytes out).length = out.utf8ByteSize := stringUtf8Bytes_length out
-  have hAddrNat : addr32.toNat = addr.value :=
-    UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using addr.isLt)
-  have hAlGe : headerBytes + out.utf8ByteSize ≤ bytes := by unfold bytes align8; omega
-  have hDstToNat : (UInt32.ofNat headerBytes + addr32).toNat = addr.value + headerBytes := by
-    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by decide : headerBytes < UInt32.size),
-      hAddrNat, Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hAddrPlusHdr : (addr32 + UInt32.ofNat headerBytes).toNat = addr.value + headerBytes := by
-    rw [UInt32.add_comm]; exact hDstToNat
-  have hZeroFit : addr32.toNat + bytes ≤ UInt32.size := by rw [hAddrNat]; omega
-  have hHdrFit : addr32.toNat + headerBytes ≤ UInt32.size := by rw [hAddrNat]; omega
-  have hPayFit : (addr32 + UInt32.ofNat headerBytes).toNat + (stringUtf8Bytes out).length ≤ UInt32.size := by
-    rw [hAddrPlusHdr, hLenEq]; omega
-  have hWriteHdrSame : ∀ x, addr.value ≤ x → x < addr.value + headerBytes →
-      (writeHeader32 (zeroMemWords b0 addr32 (bytes / 4)) addr32
-        ObjectKind.string.code stringUtf8Marker (UInt32.ofNat out.utf8ByteSize) (UInt32.ofNat bytes)).bytes x =
-      mHdr.bytes x := by
-    intro x hGe hLt
-    have hOff : x - addr.value < headerBytes := by omega
-    have hJ : (x - addr.value) / 4 < 8 := by omega
-    have hR : (x - addr.value) % 4 < 4 := by omega
-    have hXEq : x = addr32.toNat + 4 * ((x - addr.value) / 4) + (x - addr.value) % 4 := by
-      rw [hAddrNat]; omega
-    rw [hXEq]
-    have hL := writeHeader32Aux2_inside (zeroMemWords b0 addr32 (bytes / 4))
-      (kindCode := ObjectKind.string.code) (aux0 := stringUtf8Marker)
-      (aux1 := UInt32.ofNat out.utf8ByteSize) (aux2 := 0) (allocBytes := UInt32.ofNat bytes)
-      hHdrFit hJ hR
-    have hR' := writeHeader32Aux2_inside b0
-      (kindCode := ObjectKind.string.code) (aux0 := stringUtf8Marker)
-      (aux1 := UInt32.ofNat out.utf8ByteSize) (aux2 := 0) (allocBytes := UInt32.ofNat bytes)
-      hHdrFit hJ hR
-    change (writeHeader32Aux2 (zeroMemWords b0 addr32 (bytes / 4)) addr32
-      ObjectKind.string.code stringUtf8Marker (UInt32.ofNat out.utf8ByteSize) 0 (UInt32.ofNat bytes)).bytes _ = _
-    rw [hL, hR']
-  have hBytesDiv4 : 4 * (align8 (headerBytes + out.utf8ByteSize) / 4) = bytes := by
-    unfold bytes align8; omega
+/-- `copyMemBytes` and `writeBytesWasm` produce the same memory when their
+byte sources agree and the destination is `addr + headerBytes`. -/
+private theorem copyMemBytes_eq_writeBytesWasm
+    (mem : Wasm.Mem) {dst addr : UInt32} {f : Nat → UInt8}
+    {bytes : List UInt8}
+    (hDst : dst.toNat = addr.toNat + headerBytes)
+    (hFit : addr.toNat + headerBytes + bytes.length ≤ UInt32.size)
+    (hSource : ∀ i (hi : i < bytes.length), f i = bytes[i]) :
+    copyMemBytes mem dst f bytes.length = writeBytesWasm mem addr 0 bytes := by
+  have hCopyFit : dst.toNat + bytes.length ≤ UInt32.size := by rw [hDst]; exact hFit
   have hMemExt : ∀ (m1 m2 : Wasm.Mem), m1.pages = m2.pages →
       (∀ x, m1.bytes x = m2.bytes x) → m1 = m2 := by
     rintro ⟨p1, bs1⟩ ⟨p2, bs2⟩ hp hb
-    cases hp; congr 1; funext x; exact hb x
-  by_cases hZero : out.utf8ByteSize = 0
-  · simp only [hZero, ↓reduceIte]
-    have hBytes32 : bytes = headerBytes := by
-      simp only [bytes, hZero, Nat.add_zero, headerBytes, align8]
-    refine hMemExt _ _ (by simp only [mHdr, writeHeader32Aux2_pages, writeStringBytesWasm_pages]) fun x => ?_
-    unfold writeStringBytesWasm
-    dsimp only
-    rw [hLenEq]
-    by_cases hIn : addr.value ≤ x ∧ x < addr.value + headerBytes
-    · rw [writeBytesWasm_outside _ (by rw [hAddrNat, hLenEq]; omega)
-            (Or.inl (by rw [hAddrNat]; omega))]
-      have hEq := hWriteHdrSame x hIn.1 hIn.2
-      have hAl32 : align8 (headerBytes + 0) = headerBytes := rfl
-      simpa only [hZero, hBytes32, mHdr, bytes, hAl32] using hEq.symm
-    · rw [writeHeader32Aux2_outside b0 hHdrFit (by rw [hAddrNat]; omega)]
-      rw [writeBytesWasm_outside _ (by rw [hAddrNat, hLenEq]; omega)
-            (by rw [hAddrNat, hLenEq, hZero]; omega),
-          writeHeader32_outside _ hHdrFit (by rw [hAddrNat]; omega),
-          zeroMemWords_outside _ (by rw [hAddrNat, hBytesDiv4]; omega)
-            (by rw [hAddrNat, hBytesDiv4, hBytes32]; omega)]
-  · simp only [hZero, ↓reduceIte]
-    have hPos : 0 < out.utf8ByteSize := Nat.pos_of_ne_zero hZero
-    have hAlGe40 : 40 ≤ bytes := by unfold bytes align8; omega
-    refine hMemExt _ _ (by
-      simp only [copyMemBytes_pages, zeroTailWord8_pages, mHdr, writeHeader32Aux2_pages,
-        writeStringBytesWasm_pages]) fun x => ?_
-    unfold writeStringBytesWasm
-    dsimp only
-    rw [hLenEq]
-    by_cases hOutBlk : x < addr.value ∨ addr.value + bytes ≤ x
-    · rw [copyMemBytes_outside _ (by rw [hDstToNat]; omega) (by rw [hDstToNat]; omega),
-          zeroTailWord8_outside hPos (by rw [hAddrNat]; exact hFit) (by rw [hAddrNat]; omega),
-          writeHeader32Aux2_outside b0 hHdrFit (by rw [hAddrNat]; omega),
-          writeBytesWasm_outside _ (by rw [hAddrNat, hLenEq]; omega)
-            (by rw [hAddrNat, hLenEq]; omega),
-          writeHeader32_outside _ hHdrFit (by rw [hAddrNat]; omega),
-          zeroMemWords_outside _ (by rw [hAddrNat, hBytesDiv4]; omega)
-            (by rw [hAddrNat, hBytesDiv4]; omega)]
-    · by_cases hInHdr : x < addr.value + headerBytes
-      · rw [copyMemBytes_outside _ (by rw [hDstToNat]; omega) (Or.inl (by rw [hDstToNat]; omega)),
-            zeroTailWord8_outside hPos (by rw [hAddrNat]; exact hFit) (Or.inl (by rw [hAddrNat]; omega)),
-            writeBytesWasm_outside _ (by rw [hAddrNat, hLenEq]; omega)
-              (Or.inl (by rw [hAddrNat]; omega))]
-        exact (hWriteHdrSame x (by omega) hInHdr).symm
-      · by_cases hInPay : x < addr.value + headerBytes + out.utf8ByteSize
-        · have hI : x - (addr.value + headerBytes) < out.utf8ByteSize := by omega
-          have hXDst : x = (UInt32.ofNat headerBytes + addr32).toNat + (x - (addr.value + headerBytes)) := by
-            rw [hDstToNat]; omega
-          rw [hXDst, copyMemBytes_inside _ (by rw [hDstToNat]; omega) hI]
-          rw [show (UInt32.ofNat headerBytes + addr32).toNat + (x - (addr.value + headerBytes)) =
-              addr32.toNat + headerBytes + 0 + (x - (addr.value + headerBytes)) by
-            rw [hDstToNat, hAddrNat]; omega]
-          rw [writeBytesWasm_inside _ (by rw [hAddrNat, hLenEq]; omega) (by rw [hLenEq]; exact hI)]
-          have hDisjH := hSrcDisjHdr hPos
-          rw [writeHeader32Aux2_outside b0 hHdrFit (by rw [hAddrNat]; omega)]
-          exact hSrcBytes (x - (addr.value + headerBytes)) hI
-        · -- Trailing alignment-padding byte in `[addr + headerBytes + out.utf8ByteSize .. addr + bytes)`:
-          -- both sides equal `0`!
-          have hPadGe : addr32.toNat + bytes - 8 ≤ x := by
-            rw [hAddrNat]; unfold bytes align8; omega
-          have hPadLt : x < addr32.toNat + bytes := by rw [hAddrNat]; omega
-          rw [copyMemBytes_outside _ (by rw [hDstToNat]; omega) (Or.inr (by rw [hDstToNat]; omega)),
-              zeroTailWord8_inside hPos (by rw [hAddrNat]; exact hFit) hPadGe hPadLt,
-              writeBytesWasm_outside _ (by rw [hAddrNat, hLenEq]; omega)
-                (Or.inr (by rw [hAddrNat, hLenEq]; omega)),
-              writeHeader32_outside _ hHdrFit (Or.inr (by rw [hAddrNat]; omega)),
-              zeroMemWords_inside _ (by rw [hAddrNat, hBytesDiv4]; omega)
-                (by rw [hAddrNat]; omega) (by rw [hAddrNat, hBytesDiv4]; omega)]
+    cases hp
+    congr 1
+    funext x
+    exact hb x
+  refine hMemExt _ _ (by simp [copyMemBytes_pages, writeBytesWasm_pages]) fun x => ?_
+  by_cases hIn : dst.toNat ≤ x ∧ x < dst.toNat + bytes.length
+  · have hi : x - dst.toNat < bytes.length := by omega
+    have hX : x = dst.toNat + (x - dst.toNat) := by omega
+    rw [hX, copyMemBytes_inside _ hCopyFit hi]
+    have hIndex : dst.toNat + (x - dst.toNat) =
+        addr.toNat + headerBytes + 0 + (x - dst.toNat) := by rw [hDst]; simp
+    rw [hIndex, writeBytesWasm_inside _ hFit hi]
+    simpa using hSource _ hi
+  · have hOutCopy : x < dst.toNat ∨ dst.toNat + bytes.length ≤ x := by omega
+    have hOutWrite : x < addr.toNat + headerBytes + 0 ∨
+        addr.toNat + headerBytes + 0 + bytes.length ≤ x := by
+      rw [← hDst]
+      exact hOutCopy
+    rw [copyMemBytes_outside _ hCopyFit hOutCopy,
+      writeBytesWasm_outside _ hFit hOutWrite]
 
 /-! ## Section 2: Allocation dispatch for `allocateString` with live-source disjointness -/
 
@@ -257,8 +120,7 @@ private theorem extract_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n
     (hMapS : am lS = some ws)
     (hReadS : a.host.runtime.heap.readLiveHeader ws = .ok hdrS)
     (hWsEndLeCur : ws.value + hdrS.allocationBytes.toNat ≤ a.host.runtime.heap.heapCursor)
-    (hShort : (stringUtf8Bytes value).length ≤ maxImmediatePayload)
-    (hAllocSmall : align8 (headerBytes + (stringUtf8Bytes value).length) < UInt32.size) :
+    (hShort : (stringUtf8Bytes value).length ≤ maxImmediatePayload) :
     let s := a.host.runtime.heap
     let bytes := align8 (headerBytes + (stringUtf8Bytes value).length)
     (∃ (s' : MemoryState) (rest : ReleasedBlockIndex) (addr : Word32) (b1 : Store Unit),
@@ -266,6 +128,7 @@ private theorem extract_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n
       addr.value + bytes < UInt32.size ∧
       addr.value + bytes ≤ b1.mem.pages * wasmPageBytes ∧
       b.mem.pages ≤ b1.mem.pages ∧
+      addr.value % target.heapAlignment = 0 ∧
       SpecHeap.Apart ⟨addr, bytes⟩ ⟨ws, hdrS.allocationBytes.toNat⟩ ∧
       (∀ x, ws.value ≤ x → x < ws.value + hdrS.allocationBytes.toNat → b1.mem.bytes x = b.mem.bytes x) ∧
       Wasm.TerminatesWith {} n allocFnIdx b [.i32 (UInt32.ofNat bytes)]
@@ -281,123 +144,11 @@ private theorem extract_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n
           .Trap (setFrontierStore b g oomFrontierMark) "unreachable") ∧
       full (setFrontierStore b g oomFrontierMark) ∧
       view (setFrontierStore b g oomFrontierMark) = view b) := by
-  set s := a.host.runtime.heap
-  set bytes := align8 (headerBytes + (stringUtf8Bytes value).length)
-  have hLeast : headerBytes ≤ bytes := by simp only [bytes, align8]; omega
-  have hAligned : bytes % 8 = 0 := by simp only [bytes, align8]; omega
-  have sv := alloc.store rel
-  have hStartLe := alloc.startLe rel
-  have hBase : heapBase ≤ s.heapCursor := Nat.le_trans alloc.startBase hStartLe
-  have hSF := alloc.frontier rel
-  have hSpecStr := stringLiteral_objectWriteSpec hShort hAllocSmall
-  have hWsGeStart : start ≤ ws.value := by
-    obtain ⟨t, _, hMir⟩ := sv.memory
-    exact hMir.above hReadS
-  have hWsGeBase : heapBase ≤ ws.value := Nat.le_trans alloc.startBase hWsGeStart
-  cases hTake : ReleasedBlockIndex.takeExact s.released bytes with
-  | some pair =>
-    obtain ⟨blk, rest⟩ := pair
-    left
-    obtain ⟨place, linkVal, hPlace, hBlkBytes, _, hLimBlk, _, _, hLists1, hRuns⟩ :=
-      allocBlock_storeView_reuse sv hBase allocAdapted allocNotImport allocFound hTake
-    obtain ⟨s', hAllocIn, sv', hSF', hPage', hCur', hRestAbove, hZero', hReport'⟩ :=
-      storeView_alloc_reuse hSpecStr sv alloc.startBase (alloc.releasedAbove rel) hSF
-        (alloc.pageAlign rel) (alloc.zeroTail rel) hTake hPlace hLists1
-    obtain ⟨before, after, hRelEq, hRestEq, _, _⟩ := takeExact_split hTake
-    have hBlkMem : blk ∈ s.released := by rw [hRelEq]; simp
-    have hApartBlk : SpecHeap.Apart ⟨blk.address, bytes⟩ ⟨ws, hdrS.allocationBytes.toNat⟩ := by
-      have hA := hBlocks.live blk hBlkMem lS cS ws hdrS hCellS hLvS hMapS hReadS
-      rwa [← hBlkBytes]
-    have hFitsCur : s.heapCursor < UInt32.size := sv.lists.fits
-    have hLimBlkS : blk.address.value + bytes ≤ s.heapCursor := hLimBlk
-    obtain ⟨t, hRelT, hMirT⟩ := sv.memory
-    have hCurInB : s.heapCursor ≤ b.mem.pages * wasmPageBytes := by
-      rw [← hRelT.size_eq, ← hMirT.cursor]; exact hMirT.frontier.cursorInBounds
-    let b1 : Store Unit := { b with mem := b.mem.write32 place linkVal }
-    have hB1Pages : b1.mem.pages = b.mem.pages := rfl
-    have hPreserveWs : ∀ x, ws.value ≤ x → x < ws.value + hdrS.allocationBytes.toNat →
-        b1.mem.bytes x = b.mem.bytes x := by
-      intro x hxGe hxLt
-      apply mem_write32_byte_outside
-      rcases hPlace with rfl | ⟨y, hyRest, rfl⟩
-      · have hSlotLt := slot_lt bytes
-        have hEntry := entry_toNat hSlotLt
-        have hHB : heapBase = 1024 := rfl
-        omega
-      · have hyMem : y ∈ s.released := by
-          rw [hRelEq]
-          rw [hRestEq] at hyRest
-          rcases List.mem_append.mp hyRest with h1 | h2
-          · exact List.mem_append_left _ h1
-          · exact List.mem_append_right _ (List.mem_cons_of_mem _ h2)
-        have hApartY := hBlocks.live y hyMem lS cS ws hdrS hCellS hLvS hMapS hReadS
-        dsimp only [SpecHeap.Apart] at hApartY
-        have hDeadY := sv.lists.dead y hyMem
-        have hLeastY := sv.lists.least y hyMem
-        have hLinkToNat : (linkAt y).toNat = y.address.value + headerBytes := by
-          unfold linkAt
-          exact UInt32.toNat_ofNat_of_lt' (by
-            have : headerBytes = 32 := rfl
-            have : y.address.value + y.bytes ≤ s.heapCursor := hDeadY.limit
-            have : leastReusable = 36 := rfl
-            omega)
-        rw [hLinkToNat]
-        have hB : headerBytes = 32 := rfl
-        have hLR : leastReusable = 36 := rfl
-        rcases hApartY with h1 | h2 <;> omega
-    have hFront' : ({ s' with released := rest } : MemoryState).FrontierInvariant :=
-      ⟨hSF'.cursorAligned, hSF'.cursorInBounds, hSF'.unusedZero⟩
-    have hCap' : ({ b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat blk.address.value) value } : Store Unit).mem.pages ≤
-        ({ b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat blk.address.value) value } : Store Unit).memoryCap n 0 := by
-      simpa only [writeStringBytesWasm_pages, hB1Pages, Wasm.Store.memoryCap] using alloc.cap rel
-    have hR' := alloc.keep rel sv' (by rw [hCur']; exact hStartLe) hRestAbove hFront' hPage'
-      hZero' hCap' rfl rfl (fun _ _ => rfl) hReport'
-    exact ⟨s', rest, blk.address, b1, hAllocIn, by omega, by rw [hB1Pages]; omega,
-      Nat.le_of_eq hB1Pages.symm, hApartBlk, hPreserveWs, hRuns, hR'⟩
-  | none =>
-    by_cases hOom : UInt32.size ≤ s.heapCursor + bytes ∨
-        (b.mem.pages < pagesFor (s.heapCursor + bytes) ∧
-          b.memoryCap n 0 < pagesFor (s.heapCursor + bytes))
-    · right
-      have hTrap := allocBlock_storeView_oom sv hBase allocAdapted allocNotImport allocFound
-        memory32 hTake hLeast hAligned hAllocSmall hOom
-      have ⟨hFull, hView⟩ := alloc.oom rel
-      exact ⟨hTake, hOom, hTrap, hFull, hView⟩
-    · left
-      have hFits : s.heapCursor + bytes < UInt32.size := by omega
-      have hRoom : pagesFor (s.heapCursor + bytes) ≤ b.memoryCap n 0 := by
-        have hCapOld := alloc.cap rel; omega
-      obtain ⟨_, _, hCapB1, hRuns⟩ :=
-        allocBlock_storeView_bump sv hBase (alloc.cap rel) allocAdapted allocNotImport allocFound
-          memory32 hTake hLeast hAligned hFits hRoom
-      obtain ⟨s', hFrontLt, hAllocIn, sv', hSF', hPage', hCur', hZero', hReport'⟩ :=
-        storeView_alloc_bump hSpecStr sv alloc.startBase hStartLe hSF (alloc.pageAlign rel)
-          (alloc.zeroTail rel) hTake hFits
-      let b1 := bumped b g (s.heapCursor + bytes)
-      have hB1PagesGe : b.mem.pages ≤ b1.mem.pages := by
-        simp only [b1, bumped, setFrontierStore]; exact Nat.le_max_left ..
-      have hPagesForGe : pagesFor (s.heapCursor + bytes) ≤ b1.mem.pages := by
-        simp only [b1, bumped, setFrontierStore]; exact Nat.le_max_right ..
-      have hEndInB1 : s.heapCursor + bytes ≤ b1.mem.pages * wasmPageBytes := by
-        have hP : s.heapCursor + bytes ≤ pagesFor (s.heapCursor + bytes) * wasmPageBytes := by
-          unfold pagesFor wasmPageBytes; omega
-        exact Nat.le_trans hP (Nat.mul_le_mul_right _ hPagesForGe)
-      have hApartBump : SpecHeap.Apart ⟨⟨s.heapCursor, hFrontLt⟩, bytes⟩ ⟨ws, hdrS.allocationBytes.toNat⟩ :=
-        Or.inr hWsEndLeCur
-      have hPreserveWs : ∀ x, ws.value ≤ x → x < ws.value + hdrS.allocationBytes.toNat →
-          b1.mem.bytes x = b.mem.bytes x := fun _ _ _ => rfl
-      have hFront' : ({ s' with released := s.released } : MemoryState).FrontierInvariant :=
-        ⟨hSF'.cursorAligned, hSF'.cursorInBounds, hSF'.unusedZero⟩
-      have hCap' : ({ b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat s.heapCursor) value } : Store Unit).mem.pages ≤
-          ({ b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat s.heapCursor) value } : Store Unit).memoryCap n 0 := by
-        simpa only [writeStringBytesWasm_pages, Wasm.Store.memoryCap] using hCapB1
-      obtain ⟨_, hGLen, hGOther⟩ :=
-        bumped_globals_frame b g (s.heapCursor + bytes)
-          (writeStringBytesWasm b1.mem (UInt32.ofNat s.heapCursor) value)
-      have hR' := alloc.keep rel sv' (by rw [hCur']; omega) (alloc.releasedAbove rel) hFront' hPage'
-        hZero' hCap' rfl hGLen hGOther hReport'
-      exact ⟨s', s.released, ⟨s.heapCursor, hFrontLt⟩, b1, hAllocIn, hFits, hEndInB1,
-        hB1PagesGe, hApartBump, hPreserveWs, hRuns, hR'⟩
+  rcases string_allocBlock_dispatch alloc rel allocAdapted allocNotImport allocFound memory32 hShort with
+    ⟨s', rest, addr, b1, ok, fit, inside, pages, aligned, frame, run, next⟩ | oom
+  · obtain ⟨apart, keep⟩ := frame hBlocks hCellS hLvS hMapS hReadS hWsEndLeCur
+    exact .inl ⟨s', rest, addr, b1, ok, fit, inside, pages, aligned, apart, keep, run, next⟩
+  · exact .inr oom
 
 /-! ## Section 3: Decoding all helpers for `String.Pos.Raw.extract` -/
 
@@ -1007,7 +758,6 @@ theorem extractOperates :
       dsimp only at hSpecExt
       obtain ⟨hSpecLen, hSpecPos, hSpecByte⟩ := hSpecExt
       obtain ⟨hdrStrW, hSH⟩ := hStrAt
-      have hSLenFits : str.utf8ByteSize ≤ UInt32.size - (headerBytes + target.heapAlignment) := hSH.lenFits
       have hOutLeS : out.utf8ByteSize ≤ str.utf8ByteSize := by
         by_cases h0 : out.utf8ByteSize = 0
         · omega
@@ -1015,16 +765,23 @@ theorem extractOperates :
             change out.utf8ByteSize = (extractSliceBounds str bp ep).2 at hSpecLen; omega
           have ⟨_, hLe⟩ := hSpecPos hPos
           change out.utf8ByteSize = (extractSliceBounds str bp ep).2 at hSpecLen; omega
-      have hFitsCap : out.utf8ByteSize ≤ UInt32.size - (headerBytes + target.heapAlignment) :=
-        Nat.le_trans hOutLeS hSLenFits
       have hShort : (stringUtf8Bytes out).length ≤ maxImmediatePayload := by
         rw [hOutLenEq]; exact Nat.le_trans hOutLeS hSH.short
       have hBytesSmall : (stringUtf8Bytes out).length < UInt32.size := by
-        rw [hOutLenEq]; have : headerBytes = 32 := rfl; have : target.heapAlignment = 8 := rfl
-        have : UInt32.size = 4294967296 := rfl; omega
+        have hShort' := hShort
+        unfold maxImmediatePayload at hShort'
+        have : headerBytes = 32 := rfl
+        have : target.heapAlignment = 8 := rfl
+        have : UInt32.size = 4294967296 := rfl
+        omega
       have hAllocSmall : align8 (headerBytes + (stringUtf8Bytes out).length) < UInt32.size := by
-        rw [hOutLenEq]; have : headerBytes = 32 := rfl; have : target.heapAlignment = 8 := rfl
-        have : UInt32.size = 4294967296 := rfl; unfold align8; omega
+        have hShort' := hShort
+        unfold maxImmediatePayload at hShort'
+        have : headerBytes = 32 := rfl
+        have : target.heapAlignment = 8 := rfl
+        have : UInt32.size = 4294967296 := rfl
+        unfold align8
+        omega
       cases hHostAl : allocateIn (allocateString · out) a.host.runtime.heap.released a.host.runtime.heap with
       | error e =>
         exfalso
@@ -1046,8 +803,9 @@ theorem extractOperates :
           ConcreteRuntimeState.applyExternalResponse] at hHostRet'
         obtain ⟨hVsEq, hA'Eq⟩ := HostResult.Return.inj hHostRet'
         rcases extract_allocBlock_dispatch store.allocating rel hAllocAd hAllocNotImp hAllocFound
-            hMem32 hBlocks hCellS hLvS hMapS hReadS hExtS hShort hAllocSmall with
-          ⟨s', rest, addrOut, b1, hAllocIn, hAddrFit, hAddrIn, hPagesGe, hApart, hPresWs, hAllocRun, hRel1⟩ |
+            hMem32 hBlocks hCellS hLvS hMapS hReadS hExtS hShort with
+          ⟨s', rest, addrOut, b1, hAllocIn, hAddrFit, hAddrIn, hPagesGe, hAddrAligned,
+            hApart, hPresWs, hAllocRun, hRel1⟩ |
           ⟨hTakeNone, hOomCond, hAllocOom, _, hViewEq⟩
         · -- Target allocated in lockstep (reuse or bump)
           rw [hAllocIn] at hHostAl
@@ -1065,33 +823,26 @@ theorem extractOperates :
           have hCapRun : Wasm.TerminatesWith {} nMod capIdx b
               [.i32 (UInt32.ofNat out.utf8ByteSize), .i32 (UInt32.ofNat out.utf8ByteSize)]
               (fun st' vs =>
-                st' = { b1 with mem := (writeHeader32Aux2 b1.mem (UInt32.ofNat addrHost.value)
-                  ObjectKind.string.code stringUtf8Marker
-                  (UInt32.ofNat out.utf8ByteSize) 0
-                  (UInt32.ofNat (align8 (headerBytes + out.utf8ByteSize)))) } ∧
+                st' = { b1 with mem := (stringBlock b1.mem (UInt32.ofNat addrHost.value)
+                  out.utf8ByteSize) } ∧
                 vs = [.i32 (UInt32.ofNat addrHost.value)]) := by
-            have hRun := stringAllocateCapacity_runs (tail := []) hClosed hOomCall hExpCall hAllocCall
-              hCapAd hCapRow hExpAd hExpRow (le_refl _) hFitsCap
-              (by simpa only [hOutLenEq] using hAllocRun)
-              (by
-                rw [hAddrNat]
-                have : headerBytes ≤ align8 (headerBytes + out.utf8ByteSize) := by unfold align8; omega
-                rw [hOutLenEq] at hAddrIn; omega)
-            simpa only [List.append_nil] using hRun
+            have hRun := stringAllocateExact_runs (tail := []) (addr := addrHost)
+              hClosed hOomCall hExpCall hAllocCall hCapAd hCapRow hExpAd hExpRow
+              (by simpa [maxImmediatePayload, Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes]
+                using hShort)
+              (by rw [hOutLenEq]; exact hAddrFit)
+              (by rw [hOutLenEq]; exact hAddrIn)
+              hAddrAligned hAllocRun
+            simpa only [List.append_nil, hOutLenEq] using hRun
           have hStrAllocRun : Wasm.TerminatesWith {} nMod strAllocIdx b
               [.i32 (UInt32.ofNat out.utf8ByteSize)]
-              (fun st' vs =>
-                st' = { b1 with mem := (writeHeader32Aux2 b1.mem (UInt32.ofNat addrHost.value)
-                  ObjectKind.string.code stringUtf8Marker
-                  (UInt32.ofNat out.utf8ByteSize) 0
-                  (UInt32.ofNat (align8 (headerBytes + out.utf8ByteSize)))) } ∧
+              (fun st' vs => st' = { b1 with mem := (stringBlock b1.mem
+                (UInt32.ofNat addrHost.value) out.utf8ByteSize) } ∧
                 vs = [.i32 (UInt32.ofNat addrHost.value)]) := by
             have hR := stringAllocate_runs (tail := []) hClosed hCapCall hStrAllocAd hStrAllocRow hCapRun
             simpa only [List.append_nil] using hR
-          set bHdr : Store Unit := { b1 with mem := (writeHeader32Aux2 b1.mem (UInt32.ofNat addrHost.value)
-            ObjectKind.string.code stringUtf8Marker
-            (UInt32.ofNat out.utf8ByteSize) 0
-            (UInt32.ofNat (align8 (headerBytes + out.utf8ByteSize)))) }
+          set bHdr : Store Unit := { b1 with mem := (stringBlock b1.mem
+            (UInt32.ofNat addrHost.value) out.utf8ByteSize) }
           have hSrcEndLt : ws.value + headerBytes + str.utf8ByteSize < UInt32.size := by
             have := (store.allocating.store rel).lists.fits; omega
           have hSrcEndPages : ws.value + headerBytes + str.utf8ByteSize ≤ b1.mem.pages * wasmPageBytes := by
@@ -1118,12 +869,12 @@ theorem extractOperates :
           have hExtRun := extract_runs (tail := []) pos hClosed hValStrCall hLenCall hBndCall
             hStrAllocCall hCopyCall hExpCall hExtAd hExtRow hValStrAd hValStrRow hLenAd hLenRow
             hBndAd hBndRow hCopyAd hCopyRow hExpAd hExpRow hResMem ⟨hdrStrW, hSH⟩ hRepB hRepE
-            hStrAllocRun (by simpa [bHdr, writeHeader32Aux2_pages] using hPagesPos)
+            hStrAllocRun (by simpa [bHdr] using hPagesPos)
             (fun _ => ⟨by rw [hAddrNat]; rwa [hOutLenEq] at hAddrFit,
-              by rw [hAddrNat]; simpa [bHdr, writeHeader32Aux2_pages, hOutLenEq] using hAddrIn⟩)
+              by rw [hAddrNat]; simpa [bHdr, stringBlock_pages, hOutLenEq] using hAddrIn⟩)
             (fun hPos => ⟨by rw [hWsNat]; have := hBpOutLeS hPos; omega,
               by rw [hWsNat]; have := hBpOutLeS hPos
-                 simpa [bHdr, writeHeader32Aux2_pages] using Nat.le_trans (by omega) hSrcEndPages⟩)
+                 simpa [bHdr, stringBlock_pages] using Nat.le_trans (by omega) hSrcEndPages⟩)
             (fun hPos => by
               rw [hAddrNat, hWsNat]
               change addrHost.value + align8 (headerBytes + out.utf8ByteSize) ≤ ws.value + headerBytes + bp ∨
@@ -1133,11 +884,23 @@ theorem extractOperates :
               · exact Or.inr (by omega))
           have hMemEq : (if out.utf8ByteSize = 0 then bHdr
               else { bHdr with mem := (copyMemBytes
-                (zeroTailWord8 bHdr.mem (UInt32.ofNat addrHost.value) out.utf8ByteSize)
-                (UInt32.ofNat headerBytes + UInt32.ofNat addrHost.value)
+                bHdr.mem (UInt32.ofNat headerBytes + UInt32.ofNat addrHost.value)
                 (fun i => bHdr.mem.bytes ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i))
                 out.utf8ByteSize) }) =
               { b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat addrHost.value) out } := by
+            have hShortBlock : out.utf8ByteSize ≤ Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes := by
+              rw [← hOutLenEq]
+              simpa [maxImmediatePayload, Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes] using hShort
+            have hAddrFitLen : addrHost.value + align8 (headerBytes + out.utf8ByteSize) < UInt32.size := by
+              simpa only [hOutLenEq] using hAddrFit
+            have hFitBlock : (UInt32.ofNat addrHost.value).toNat +
+                align8 (headerBytes + out.utf8ByteSize) ≤ UInt32.size := by
+              rw [hAddrNat]
+              omega
+            have hStringBlockWrite := stringBlock_write (b1.mem)
+              (UInt32.ofNat addrHost.value) out hShortBlock hFitBlock
+            have hHdrMem : bHdr.mem = stringBlock b1.mem
+                (UInt32.ofNat addrHost.value) out.utf8ByteSize := by rfl
             have hSrcBytes : ∀ i (hi : i < out.utf8ByteSize),
                 b1.mem.bytes ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i) =
                   (stringUtf8Bytes out)[i]'(by rw [hOutLenEq]; exact hi) := by
@@ -1164,30 +927,95 @@ theorem extractOperates :
               have hEqByte := Option.some.inj hB
               rw [← hEqByte]
               simp [stringUtf8Bytes_eq_toByteArray]
-            have hDisjHdr : out.utf8ByteSize > 0 →
-                addrHost.value + headerBytes ≤ (UInt32.ofNat ws.value).toNat + headerBytes + bp ∨
-                (UInt32.ofNat ws.value).toNat + headerBytes + bp + out.utf8ByteSize ≤ addrHost.value := by
-              intro hPos
-              rw [hWsNat]
-              rcases hApartOut hPos with h1 | h2
-              · have : headerBytes ≤ align8 (headerBytes + out.utf8ByteSize) := by unfold align8; omega
-                exact Or.inl (by omega)
-              · exact Or.inr h2
-            have hEqM := extract_mem_eq_writeStringBytesWasm
-              (b0 := b1.mem) (addr := addrHost) (ws := ws) (s := str) (bp := bp) (ep := ep)
-              (by rwa [hOutLenEq] at hAddrFit) hSrcBytes hDisjHdr
-            change (if out.utf8ByteSize = 0 then bHdr.mem
-              else copyMemBytes
-                (zeroTailWord8 bHdr.mem (UInt32.ofNat addrHost.value) out.utf8ByteSize)
+            have hSourceOutsideBlock : ∀ i (hi : i < out.utf8ByteSize),
+                ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i <
+                    (UInt32.ofNat addrHost.value).toNat ∨
+                  (UInt32.ofNat addrHost.value).toNat +
+                    align8 (headerBytes + out.utf8ByteSize) ≤
+                      (UInt32.ofNat ws.value).toNat + headerBytes + bp + i) := by
+              intro i hi
+              have hPos : out.utf8ByteSize > 0 := by omega
+              rcases hApartOut hPos with hDstBefore | hSrcBefore
+              · exact Or.inr (by rw [hAddrNat, hWsNat]; have hAlign := align8_ge (headerBytes + out.utf8ByteSize); omega)
+              · exact Or.inl (by rw [hAddrNat, hWsNat]; omega)
+            have hSourceBytesHdr : ∀ i (hi : i < out.utf8ByteSize),
+                bHdr.mem.bytes ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i) =
+                  (stringUtf8Bytes out)[i]'(by rw [hOutLenEq]; exact hi) := by
+              intro i hi
+              have hOutsidePayload :
+                  ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i <
+                      (UInt32.ofNat addrHost.value).toNat + headerBytes ∨
+                    (UInt32.ofNat addrHost.value).toNat + headerBytes + out.utf8ByteSize ≤
+                      (UInt32.ofNat ws.value).toNat + headerBytes + bp + i) := by
+                rcases hSourceOutsideBlock i hi with hBefore | hAfter
+                · exact Or.inl (by omega)
+                · exact Or.inr (by have hAlign := align8_ge (headerBytes + out.utf8ByteSize); omega)
+              have hPayloadFit : (UInt32.ofNat addrHost.value).toNat + headerBytes +
+                  (stringUtf8Bytes out).length ≤ UInt32.size := by
+                rw [hAddrNat, hOutLenEq]
+                have hGe := align8_ge (headerBytes + out.utf8ByteSize)
+                omega
+              calc
+                bHdr.mem.bytes ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i) =
+                    (writeBytesWasm bHdr.mem (UInt32.ofNat addrHost.value) 0
+                      (stringUtf8Bytes out)).bytes
+                        ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i) := by
+                  symm
+                  exact writeBytesWasm_outside _ hPayloadFit hOutsidePayload
+                _ = (writeStringBytesWasm b1.mem (UInt32.ofNat addrHost.value) out).bytes
+                      ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i) := by
+                  rw [hHdrMem]
+                  exact congrArg (fun mem => mem.bytes
+                    ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i)) hStringBlockWrite
+                _ = b1.mem.bytes ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i) := by
+                  exact writeStringBytesWasm_outside _ hFitBlock (hSourceOutsideBlock i hi)
+                _ = (stringUtf8Bytes out)[i]'(by rw [hOutLenEq]; exact hi) := hSrcBytes i hi
+            have hDstToNat : (UInt32.ofNat headerBytes + UInt32.ofNat addrHost.value).toNat =
+                (UInt32.ofNat addrHost.value).toNat + headerBytes := by
+              have hAddrHeaderLt : headerBytes + addrHost.value < UInt32.size := by
+                have hGe := align8_ge (headerBytes + (stringUtf8Bytes out).length)
+                omega
+              rw [UInt32.toNat_add,
+                UInt32.toNat_ofNat_of_lt' (by decide : headerBytes < UInt32.size), hAddrNat,
+                Nat.mod_eq_of_lt hAddrHeaderLt]
+              omega
+            have hPayloadFit : (UInt32.ofNat addrHost.value).toNat + headerBytes +
+                (stringUtf8Bytes out).length ≤ UInt32.size := by
+              rw [hAddrNat]
+              have hGe := align8_ge (headerBytes + (stringUtf8Bytes out).length)
+              omega
+            have hCopyEq : copyMemBytes bHdr.mem
                 (UInt32.ofNat headerBytes + UInt32.ofNat addrHost.value)
                 (fun i => bHdr.mem.bytes ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i))
-                out.utf8ByteSize) =
-              writeStringBytesWasm b1.mem (UInt32.ofNat addrHost.value) out at hEqM
-            by_cases hZ : out.utf8ByteSize = 0
-            · simp only [hZ, ↓reduceIte] at hEqM ⊢
-              exact congrArg (fun m => { b1 with mem := m }) hEqM
-            · simp only [hZ, ↓reduceIte] at hEqM ⊢
-              exact congrArg (fun m => { b1 with mem := m }) hEqM
+                out.utf8ByteSize =
+              writeBytesWasm bHdr.mem (UInt32.ofNat addrHost.value) 0 (stringUtf8Bytes out) := by
+              apply copyMemBytes_eq_writeBytesWasm
+              · exact hDstToNat
+              · exact hPayloadFit
+              · exact hSourceBytesHdr
+            have hCopyToString : copyMemBytes bHdr.mem
+                (UInt32.ofNat headerBytes + UInt32.ofNat addrHost.value)
+                (fun i => bHdr.mem.bytes ((UInt32.ofNat ws.value).toNat + headerBytes + bp + i))
+                out.utf8ByteSize =
+              writeStringBytesWasm b1.mem (UInt32.ofNat addrHost.value) out := by
+              rw [hHdrMem] at hCopyEq
+              exact hCopyEq.trans hStringBlockWrite
+            by_cases hZero : out.utf8ByteSize = 0
+            · simp only [hZero, ↓reduceIte, bHdr]
+              have hBytesNil : stringUtf8Bytes out = [] := by
+                cases hBytes : stringUtf8Bytes out with
+                | nil => rfl
+                | cons byte rest =>
+                  have hPos : 0 < (stringUtf8Bytes out).length := by simp [hBytes]
+                  rw [hOutLenEq, hZero] at hPos
+                  omega
+              have hEmptyBlock : stringBlock b1.mem (UInt32.ofNat addrHost.value) 0 =
+                  writeStringBytesWasm b1.mem (UInt32.ofNat addrHost.value) out := by
+                rw [hBytesNil] at hStringBlockWrite
+                simpa [writeBytesWasm] using hStringBlockWrite
+              congr 1
+            · simp only [hZero, ↓reduceIte, bHdr]
+              congr 1
           have hPostRel : R a' { b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat addrHost.value) out } := by
             rw [← hA'Eq]
             refine alloc_post_rel store hRel1 ?_
@@ -1226,9 +1054,11 @@ theorem extractOperates :
                   [.i32 (UInt32.ofNat out.utf8ByteSize), .i32 (UInt32.ofNat out.utf8ByteSize)] {} =
                   .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
               have hO := stringAllocateCapacity_oom_runs (tail := []) hClosed hOomCall hExpCall hAllocCall
-                hCapAd hCapRow hExpAd hExpRow (le_refl _) hFitsCap
+                hCapAd hCapRow hExpAd hExpRow (le_refl _)
+                (by simpa [maxImmediatePayload, Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes]
+                  using hShort)
                 (by simpa only [hOutLenEq] using hAllocOom)
-              simpa only [List.append_nil] using hO
+              simpa only [List.append_nil, hOutLenEq] using hO
             have hStrAllocOom : ∃ N, ∀ fuel ≥ N,
                 Wasm.run fuel nMod strAllocIdx b [.i32 (UInt32.ofNat out.utf8ByteSize)] {} =
                   .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
@@ -1288,16 +1118,23 @@ theorem extractOperates :
             change out.utf8ByteSize = (extractSliceBounds str bp ep).2 at hSpecLen; omega
           have ⟨_, hLe⟩ := hSpecPos hPos
           change out.utf8ByteSize = (extractSliceBounds str bp ep).2 at hSpecLen; omega
-      have hFitsCap : out.utf8ByteSize ≤ UInt32.size - (headerBytes + target.heapAlignment) :=
-        Nat.le_trans hOutLeS hSH.lenFits
       have hShort : (stringUtf8Bytes out).length ≤ maxImmediatePayload := by
         rw [hOutLenEq]; exact Nat.le_trans hOutLeS hSH.short
       have hBytesSmall : (stringUtf8Bytes out).length < UInt32.size := by
-        rw [hOutLenEq]; have : headerBytes = 32 := rfl; have : target.heapAlignment = 8 := rfl
-        have : UInt32.size = 4294967296 := rfl; omega
+        have hShort' := hShort
+        unfold maxImmediatePayload at hShort'
+        have : headerBytes = 32 := rfl
+        have : target.heapAlignment = 8 := rfl
+        have : UInt32.size = 4294967296 := rfl
+        omega
       have hAllocSmall : align8 (headerBytes + (stringUtf8Bytes out).length) < UInt32.size := by
-        rw [hOutLenEq]; have : headerBytes = 32 := rfl; have : target.heapAlignment = 8 := rfl
-        have : UInt32.size = 4294967296 := rfl; unfold align8; omega
+        have hShort' := hShort
+        unfold maxImmediatePayload at hShort'
+        have : headerBytes = 32 := rfl
+        have : target.heapAlignment = 8 := rfl
+        have : UInt32.size = 4294967296 := rfl
+        unfold align8
+        omega
       have hHostErr : ∃ err, allocateIn (allocateString · out)
           a.host.runtime.heap.released a.host.runtime.heap = .error err := by
         cases hA : allocateIn (allocateString · out) a.host.runtime.heap.released a.host.runtime.heap with
@@ -1312,7 +1149,7 @@ theorem extractOperates :
             Bind.bind, Except.bind, pure, Except.pure] at hHostTrap
           cases hHostTrap
       rcases extract_allocBlock_dispatch store.allocating rel hAllocAd hAllocNotImp hAllocFound
-          hMem32 hBlocks hCellS hLvS hMapS hReadS hExtS hShort hAllocSmall with
+          hMem32 hBlocks hCellS hLvS hMapS hReadS hExtS hShort with
         ⟨_, _, _, _, hAllocIn, _⟩ | ⟨_, _, hAllocOom, _, hViewEq⟩
       · obtain ⟨err, hErr⟩ := hHostErr
         rw [hAllocIn] at hErr; cases hErr
@@ -1321,9 +1158,11 @@ theorem extractOperates :
               [.i32 (UInt32.ofNat out.utf8ByteSize), .i32 (UInt32.ofNat out.utf8ByteSize)] {} =
               .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
           have hO := stringAllocateCapacity_oom_runs (tail := []) hClosed hOomCall hExpCall hAllocCall
-            hCapAd hCapRow hExpAd hExpRow (le_refl _) hFitsCap
+            hCapAd hCapRow hExpAd hExpRow (le_refl _)
+            (by simpa [maxImmediatePayload, Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes]
+              using hShort)
             (by simpa only [hOutLenEq] using hAllocOom)
-          simpa only [List.append_nil] using hO
+          simpa only [List.append_nil, hOutLenEq] using hO
         have hStrAllocOom : ∃ N, ∀ fuel ≥ N,
             Wasm.run fuel nMod strAllocIdx b [.i32 (UInt32.ofNat out.utf8ByteSize)] {} =
               .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by

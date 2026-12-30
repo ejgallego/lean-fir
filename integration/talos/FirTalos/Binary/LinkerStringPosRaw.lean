@@ -9,6 +9,8 @@ import FirTalos.Binary.CoreHelperStays
 import FirTalos.Binary.HelperExports
 import FirTalos.Binary.HostedStoreRel
 import FirTalos.Binary.LinkerAllocBlock
+import FirTalos.Binary.ContainerAlloc
+import FirTalos.Binary.ContainerTail
 import FirTalos.Binary.LinkerLiteral
 import FirTalos.Binary.ExternalOperations
 import FirTalos.Binary.ExternalSlots
@@ -2384,6 +2386,7 @@ mutual
 def adaptInstr (locals : List (FVarId × AbiKind)) (calls : List (Name × Nat))
     (labels : FirTalos.LabelContext) : Fir.Wasm.Instruction → Option Wasm.Instruction
   | .i32Const _ v => some (.const v)
+  | .i64Const _ v => some (.constI64 v)
   | .localGet fv => (FirTalos.findFVar? locals fv).map .localGet
   | .localGetObject fv => (FirTalos.findFVar? locals fv).map .localGet
   | .localSet fv => (FirTalos.findFVar? locals fv).map .localSet
@@ -2404,6 +2407,7 @@ def adaptInstr (locals : List (FVarId × AbiKind)) (calls : List (Name × Nat))
   | .i32Load8U _ off => some (.load8U off)
   | .i32Store _ off => some (.store32 off)
   | .i32Store8 _ off => some (.store8 off)
+  | .i64Store _ off => some (.store64 off)
   | .block l body => (adaptInstrs locals calls (some l :: labels) body).map (.block 0 0)
   | .loop l body => (adaptInstrs locals calls (some l :: labels) body).map (.loop 0 0)
   | .ifElse t e =>
@@ -2504,9 +2508,13 @@ private theorem adaptInstr_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Function)
       simp only [adaptInstr, Option.map_eq_some_iff] at h
       obtain ⟨idx, hIdx, rfl⟩ := h
       simp [FirTalos.instruction, hIdx, pure, Except.pure]
+  | .i64Const _ _, w, h => by
+      cases h; simp [FirTalos.instruction, pure, Except.pure]
+  | .i64Store _ _, w, h => by
+      cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .ret, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .unreachable, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i64Const _ _, _, h | .f32Const _, _, h | .f64Const _, _, h | .call (.runtime _), _, h
+  | .f32Const _, _, h | .f64Const _, _, h | .call (.runtime _), _, h
   | .i32LtS, _, h | .i32GtS, _, h | .i32LeS, _, h | .i32LeU, _, h | .i32GeS, _, h | .i32GeU, _, h
   | .i32Clz, _, h | .i32Ctz, _, h | .i32Popcnt, _, h | .i32DivS, _, h | .i32DivU, _, h
   | .i32RemS, _, h | .i32RemU, _, h | .i32Or, _, h | .i32Xor, _, h | .i32Shl, _, h | .i32ShrS, _, h
@@ -2525,7 +2533,7 @@ private theorem adaptInstr_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Function)
   | .i32Load8S _ _, _, h | .i32Load16S _ _, _, h | .i32Load16U _ _, _, h | .i64Load _ _, _, h
   | .i64Load8S _ _, _, h | .i64Load8U _ _, _, h | .i64Load16S _ _, _, h | .i64Load16U _ _, _, h
   | .i64Load32S _ _, _, h | .i64Load32U _ _, _, h | .f32Load _, _, h | .f64Load _, _, h
-  | .i32Store16 _ _, _, h | .i64Store _ _, _, h | .i64Store8 _ _, _, h | .i64Store16 _ _, _, h
+  | .i32Store16 _ _, _, h | .i64Store8 _ _, _, h | .i64Store16 _ _, _, h
   | .i64Store32 _ _, _, h | .f32Store _, _, h | .f64Store _, _, h | .memorySize, _, h | .memoryGrow, _, h
   | .i32WrapI64 _, _, h | .i64ExtendI32S _, _, h | .i64ExtendI32U _, _, h | .i32Extend8S _, _, h
   | .i32Extend16S _, _, h | .i64Extend8S _, _, h | .i64Extend16S _, _, h | .i64Extend32S _, _, h
@@ -2567,6 +2575,52 @@ theorem adapted_body_of_map {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {g : 
     (hEq : adaptInstrs (f.params.toList ++ f.locals.toList) calls [] f.body = some prog) :
     g.body = prog ++ FirTalos.functionTerminal sm f :=
   adapted_body_eq hAdapt (adaptInstrs_sound sm f calls hCalls [] f.body prog hEq)
+
+private theorem wp_containerTail_then_return
+    {n : Wasm.Module} {g : Wasm.Function}
+    {Post : Wasm.Store Unit → List Wasm.Value → Prop}
+    {initial : Wasm.Store Unit} {p0 p1 addr cursor endOffset : UInt32}
+    {tail : List Wasm.Value}
+    (hNP : g.numParams = 2) (hNR : g.results.length = 1)
+    (hTail : Wasm.wp n (FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3)
+      (FirTalos.Binary.ContainerTail.zeroTailPost initial
+        ⟨[.i32 p0, .i32 p1], [.i32 addr, .i32 endOffset, .i32 cursor], []⟩
+        4 addr cursor endOffset)
+      initial ⟨[.i32 p0, .i32 p1], [.i32 addr, .i32 endOffset, .i32 cursor], []⟩ {})
+    (hPost : Post
+      { initial with mem := FirTalos.Binary.ContainerTail.zeroTailFill initial.mem addr cursor endOffset }
+      (.i32 addr :: tail)) :
+    Wasm.wp n
+      (FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3 ++ [.localGet 2, .ret])
+      (FirTalos.Correctness.FunctionBodyPost g ([.i32 p1, .i32 p0] ++ tail) Post)
+      initial ⟨[.i32 p0, .i32 p1], [.i32 addr, .i32 endOffset, .i32 cursor], []⟩ {} := by
+  let frame : Wasm.Locals :=
+    ⟨[.i32 p0, .i32 p1], [.i32 addr, .i32 endOffset, .i32 cursor], []⟩
+  let finalFrame : Wasm.Locals :=
+    ⟨[.i32 p0, .i32 p1], [.i32 addr, .i32 endOffset, .i32 endOffset], []⟩
+  let finalStore : Wasm.Store Unit :=
+    { initial with mem := FirTalos.Binary.ContainerTail.zeroTailFill initial.mem addr cursor endOffset }
+  have hSet : frame.set? 4 (.i32 endOffset) = some finalFrame := by
+    simp [frame, finalFrame, Wasm.Locals.set?]
+  have hTailExact : Wasm.wp n (FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3)
+      (fun result => result = .Fallthrough finalStore finalFrame)
+      initial frame {} := by
+    apply Wasm.wp.conseq (Q := FirTalos.Binary.ContainerTail.zeroTailPost initial frame 4 addr cursor endOffset)
+    · intro result resultPost
+      rcases resultPost with ⟨locals', hSet', hResult⟩
+      have hLocals : locals' = finalFrame := Option.some.inj (hSet'.symm.trans hSet)
+      subst locals'
+      simpa [finalStore] using hResult
+    · simpa [frame] using hTail
+  have hSuffix : Wasm.wp n [.localGet 2, .ret]
+      (FirTalos.Correctness.FunctionBodyPost g ([.i32 p1, .i32 p0] ++ tail) Post)
+      finalStore finalFrame {} := by
+    simp [Wasm.wp_localGet_cons, Wasm.wp_ret_cons,
+      FirTalos.Correctness.FunctionBodyPost, Wasm.Locals.get, hNP, hNR,
+      finalStore, finalFrame]
+    exact hPost
+  exact FirTalos.Binary.ContainerTail.wp_append_exact_fallthrough hTailExact hSuffix
+
 
 /-- Explicit-fields wrapper around `wp_when` so `refine wp_when_eq ?_` unifies cleanly
 with `{ params := ..., locals := ..., values := .i32 0 :: ... }`. -/
@@ -4581,8 +4635,8 @@ theorem copyBytes_runs {sm : Fir.Wasm.Module} {n : Wasm.Module} {idx : Nat}
     (hCntLt : cnt < UInt32.size)
     (hDstFit : dst.toNat + cnt ≤ b.mem.pages * wasmPageBytes)
     (hSrcFit : src.toNat + cnt ≤ b.mem.pages * wasmPageBytes)
-    (hDstU32 : dst.toNat + cnt < UInt32.size)
-    (hSrcU32 : src.toNat + cnt < UInt32.size)
+    (hDstU32 : dst.toNat + cnt ≤ UInt32.size)
+    (hSrcU32 : src.toNat + cnt ≤ UInt32.size)
     (hDisj : dst.toNat + cnt ≤ src.toNat ∨ src.toNat + cnt ≤ dst.toNat) :
     Wasm.TerminatesWith {} n idx b
       ([.i32 (UInt32.ofNat cnt), .i32 src, .i32 dst] ++ tail)
@@ -4659,16 +4713,24 @@ theorem copyBytes_runs {sm : Fir.Wasm.Module} {n : Wasm.Module} {idx : Nat}
       exact copyMemBytes_outside b.mem (by omega) (by omega)
     have hByteRt : ∀ x : UInt8, x.toUInt32.toUInt8 = x := fun x => by
       apply UInt8.toNat_inj.mp; simp
-    have hNextDst : (1 : UInt32) + (dst + UInt32.ofNat k) = dst + UInt32.ofNat (k + 1) := by
-      apply UInt32.toNat_inj.mp
-      rw [UInt32.toNat_add, hDstK, UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega),
-        show (1 : UInt32).toNat = 1 by decide, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-      omega
-    have hNextSrc : (1 : UInt32) + (src + UInt32.ofNat k) = src + UInt32.ofNat (k + 1) := by
-      apply UInt32.toNat_inj.mp
-      rw [UInt32.toNat_add, hSrcK, UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega),
-        show (1 : UInt32).toNat = 1 by decide, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-      omega
+    have hNextU32 (base : UInt32) :
+        (1 : UInt32) + (base + UInt32.ofNat k) = base + UInt32.ofNat (k + 1) := by
+      change UInt32.ofNat 1 + (base + UInt32.ofNat k) = base + UInt32.ofNat (k + 1)
+      calc
+        UInt32.ofNat 1 + (base + UInt32.ofNat k) =
+            (UInt32.ofNat 1 + base) + UInt32.ofNat k := by
+          exact (UInt32.add_assoc _ _ _).symm
+        _ = (base + UInt32.ofNat 1) + UInt32.ofNat k := by
+          rw [UInt32.add_comm (UInt32.ofNat 1) base]
+        _ = base + (UInt32.ofNat 1 + UInt32.ofNat k) := by
+          exact UInt32.add_assoc _ _ _
+        _ = base + UInt32.ofNat (k + 1) := by
+          rw [← UInt32.ofNat_add]
+          congr 1
+          congr 1
+          exact Nat.add_comm _ _
+    have hNextDst := hNextU32 dst
+    have hNextSrc := hNextU32 src
     have hNextRem : UInt32.ofNat (cnt - k) - 1 = UInt32.ofNat (cnt - (k + 1)) := by
       apply UInt32.toNat_inj.mp
       rw [UInt32.toNat_sub, UInt32.toNat_ofNat_of_lt' (by omega),
@@ -4698,6 +4760,132 @@ def writeHeader32Aux2 (mem : Wasm.Mem) (addr kindCode aux0 aux1 aux2 allocBytes 
   let m5 := m4.write32 (addr + UInt32.ofNat headerAux1Offset) aux1
   let m6 := m5.write32 (addr + UInt32.ofNat headerAux2Offset) aux2
   m6.write32 (addr + UInt32.ofNat headerAux3Offset) 0
+
+def containerAllocationStore (initial : Wasm.Store Unit)
+    (addr kind marker len extra allocationBytes cursor : UInt32) : Wasm.Store Unit :=
+  let allocatedMem := writeHeader32Aux2 initial.mem addr kind marker len extra allocationBytes
+  let clearedMem := FirTalos.Binary.ContainerTail.zeroTailFill allocatedMem addr cursor allocationBytes
+  { initial with mem := clearedMem }
+
+private def containerHeaderProgram (kind marker extra : UInt32) : Wasm.Program := [
+  .localGet 2, .const kind, .store32 (UInt32.ofNat headerKindOffset),
+  .localGet 2, .const liveFlag, .store32 (UInt32.ofNat headerFlagsOffset),
+  .localGet 2, .const 1, .store32 (UInt32.ofNat headerRefCountOffset),
+  .localGet 2, .localGet 3, .store32 (UInt32.ofNat headerAllocationBytesOffset),
+  .localGet 2, .const marker, .store32 (UInt32.ofNat headerAux0Offset),
+  .localGet 2, .localGet 0, .store32 (UInt32.ofNat headerAux1Offset),
+  .localGet 2, .const extra, .store32 (UInt32.ofNat headerAux2Offset),
+  .localGet 2, .const 0, .store32 (UInt32.ofNat headerAux3Offset),
+  .const (UInt32.ofNat headerBytes), .localGet 0, .add, .localSet 4]
+
+private theorem wp_containerHeaderProgram
+    {n : Wasm.Module} {initial : Wasm.Store Unit}
+    {len cap addr allocationBytes cursor : UInt32}
+    (kind marker extra : UInt32)
+    (addressInMemory : addr.toNat + allocationBytes.toNat ≤ initial.mem.pages * wasmPageBytes)
+    (headerFits : headerBytes ≤ allocationBytes.toNat)
+    (cursorCalc : len + UInt32.ofNat headerBytes = cursor) :
+    Wasm.wp n (containerHeaderProgram kind marker extra)
+      (fun result => result = .Fallthrough
+        { initial with mem := writeHeader32Aux2 initial.mem addr kind marker len extra allocationBytes }
+        ⟨[.i32 len, .i32 cap], [.i32 addr, .i32 allocationBytes, .i32 cursor], []⟩)
+      initial ⟨[.i32 len, .i32 cap], [.i32 addr, .i32 allocationBytes, .i32 0], []⟩ {} := by
+  have hU : UInt32.size = 4294967296 := rfl
+  have hB : headerBytes = 32 := rfl
+  have hIn : ∀ off : Nat, off ≤ 28 →
+      ¬ (addr.toNat + (UInt32.ofNat off).toNat + 4 > initial.mem.pages * 65536) := by
+    intro off hoff
+    rw [UInt32.toNat_ofNat_of_lt' (by omega : off < UInt32.size)]
+    have hEndWithinHeader : off + 4 ≤ headerBytes := by rw [hB]; omega
+    have hEndWithinAllocation : off + 4 ≤ allocationBytes.toNat := le_trans hEndWithinHeader headerFits
+    unfold wasmPageBytes at addressInMemory
+    omega
+  have hIn0 := hIn headerKindOffset (by decide)
+  have hIn4 := hIn headerFlagsOffset (by decide)
+  have hIn8 := hIn headerRefCountOffset (by decide)
+  have hIn12 := hIn headerAllocationBytesOffset (by decide)
+  have hIn16 := hIn headerAux0Offset (by decide)
+  have hIn20 := hIn headerAux1Offset (by decide)
+  have hIn24 := hIn headerAux2Offset (by decide)
+  have hIn28 := hIn headerAux3Offset (by decide)
+  have hWrPages : ∀ (m : Wasm.Mem) (a v : UInt32), (m.write32 a v).pages = m.pages := fun _ _ _ => rfl
+  have hCursorCalc : len + UInt32.ofNat 32 = cursor := by simpa [hB] using cursorCalc
+  simp only [containerHeaderProgram, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    Wasm.wp_const_cons, Wasm.wp_store32_cons, Wasm.wp_add_cons, Wasm.wp_localSet_cons,
+    Wasm.Locals.set?, List.length_cons, List.length_nil,
+    show 0 < 2 by decide,
+    show ¬ (2 < 2) by decide, show 2 < 2 + 3 by decide, show 2 - 2 = 0 by decide,
+    show ¬ (3 < 2) by decide, show 3 < 2 + 3 by decide, show 3 - 2 = 1 by decide,
+    show ¬ (4 < 2) by decide, show 4 < 2 + 3 by decide, show 4 - 2 = 2 by decide,
+    ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    List.set_cons_zero, List.set_cons_succ,
+    hWrPages, ite_eq_right hIn0, ite_eq_right hIn4, ite_eq_right hIn8, ite_eq_right hIn12,
+    ite_eq_right hIn16, ite_eq_right hIn20, ite_eq_right hIn24, ite_eq_right hIn28,
+    hB]
+  rw [Wasm.wp_nil]
+  simp only [hCursorCalc]
+  rfl
+
+private theorem maxContainerBytes_lt_u32 :
+    Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+  have hU : UInt32.size = 4294967296 := rfl
+  unfold Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes
+  omega
+
+private theorem containerTailInputBounds {size cap : Nat} {addr : UInt32}
+    (hSize : size ≤ cap)
+    (hCap : cap ≤ Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes)
+    (hAddrFit : addr.toNat + align8 (headerBytes + cap) ≤ UInt32.size)
+    (extentBound : Nat)
+    (hAddrIn : addr.toNat + align8 (headerBytes + cap) ≤ extentBound) :
+    (UInt32.ofNat (align8 (headerBytes + cap))).toNat = align8 (headerBytes + cap) ∧
+    (UInt32.ofNat (headerBytes + size)).toNat = headerBytes + size ∧
+    (UInt32.ofNat (headerBytes + size)).toNat ≤
+      (UInt32.ofNat (align8 (headerBytes + cap))).toNat ∧
+    headerBytes ≤ (UInt32.ofNat (align8 (headerBytes + cap))).toNat ∧
+    addr.toNat + (UInt32.ofNat (align8 (headerBytes + cap))).toNat ≤ UInt32.size ∧
+    addr.toNat + (UInt32.ofNat (align8 (headerBytes + cap))).toNat ≤ extentBound ∧
+    (UInt32.ofNat (align8 (headerBytes + cap))).toNat % 8 = 0 := by
+  have hB : headerBytes = 32 := rfl
+  have hEndNat : (UInt32.ofNat (align8 (headerBytes + cap))).toNat =
+      align8 (headerBytes + cap) := by
+    simpa [hB, Fir.Wasm.Bits32.headerBytes, Fir.Wasm.Bits32.align8,
+      Fir.Wasm.Concrete.headerBytes, Fir.Wasm.Concrete.align8] using
+      FirTalos.Binary.ContainerAlloc.containerAllocation_end_toNat hCap
+  have hPayloadNat : (UInt32.ofNat (headerBytes + size)).toNat = headerBytes + size :=
+    by
+      simpa [hB, Fir.Wasm.Bits32.headerBytes, Fir.Wasm.Bits32.align8,
+        Fir.Wasm.Concrete.headerBytes, Fir.Wasm.Concrete.align8] using
+        FirTalos.Binary.ContainerAlloc.containerPayloadEnd_toNat hSize hCap
+  refine ⟨hEndNat, hPayloadNat, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [hPayloadNat, hEndNat]
+    simpa [hB, Fir.Wasm.Bits32.headerBytes, Fir.Wasm.Bits32.align8,
+      Fir.Wasm.Concrete.headerBytes, Fir.Wasm.Concrete.align8] using
+      FirTalos.Binary.ContainerAlloc.containerPayloadEnd_le_allocation hSize
+  · rw [hEndNat]
+    exact Nat.le_trans (by omega : headerBytes ≤ headerBytes + cap)
+      (align8_ge (headerBytes + cap))
+  · rw [hEndNat]
+    exact hAddrFit
+  · rw [hEndNat]
+    exact hAddrIn
+  · rw [hEndNat]
+    exact align8_mod _
+
+private theorem functionTerminal_nil_of_last_ret
+    {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function}
+    (hLast : f.body.getLast? = some .ret) :
+    FirTalos.functionTerminal sm f = [] := by
+  unfold FirTalos.functionTerminal
+  dsimp only
+  cases hCheck : Fir.Wasm.checkInstructions
+      { module := sm, function := f, locals := (f.params ++ f.locals).toList }
+      (some []) f.body with
+  | error err => rfl
+  | ok flow =>
+      by_cases hNone : flow.fallthrough.isNone
+      · simp [hNone, hLast]
+      · simp [hNone]
 
 @[simp] theorem writeHeader32Aux2_pages (mem : Wasm.Mem) (addr kindCode aux0 aux1 aux2 allocBytes : UInt32) :
     (writeHeader32Aux2 mem addr kindCode aux0 aux1 aux2 allocBytes).pages = mem.pages := rfl
@@ -4798,20 +4986,27 @@ theorem stringAllocateCapacity_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hExpAdapt : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
     (hExpFound : n.funcs[expIdx]? = some gExp)
     (hLe : len ≤ cap)
-    (hFits : cap ≤ UInt32.size - (headerBytes + target.heapAlignment))
+    (hFits : cap ≤ Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes)
     (hAllocRun : Wasm.TerminatesWith {} n allocIdx b
       [.i32 (UInt32.ofNat (align8 (headerBytes + cap)))]
-      (fun st' vs => st' = b1 ∧ vs = [.i32 addr]))
-    (hAddrIn : addr.toNat + headerBytes ≤ b1.mem.pages * wasmPageBytes) :
+      (fun st' vs => st' = b1 ∧ vs = [.i32 addr] ∧
+        addr.toNat % target.heapAlignment = 0 ∧
+        addr.toNat + align8 (headerBytes + cap) ≤ UInt32.size ∧
+        addr.toNat + align8 (headerBytes + cap) ≤ b1.mem.pages * wasmPageBytes))
+    :
     Wasm.TerminatesWith {} n idx b
       ([.i32 (UInt32.ofNat cap), .i32 (UInt32.ofNat len)] ++ tail)
       (fun b' out =>
-        b' = { b1 with mem := (writeHeader32Aux2 b1.mem addr ObjectKind.string.code
-          stringUtf8Marker (UInt32.ofNat len) 0 (UInt32.ofNat (align8 (headerBytes + cap)))) } ∧
-        out = .i32 addr :: tail) := by
+        b' = containerAllocationStore b1 addr ObjectKind.string.code stringUtf8Marker
+          (UInt32.ofNat len) 0 (UInt32.ofNat (align8 (headerBytes + cap)))
+          (UInt32.ofNat (headerBytes + len)) ∧
+        out = .i32 addr :: tail ∧
+        addr.toNat + align8 (headerBytes + cap) ≤ UInt32.size ∧
+        addr.toNat + align8 (headerBytes + cap) ≤ b1.mem.pages * wasmPageBytes ∧
+        addr.toNat % target.heapAlignment = 0) := by
   have hBody : gf.body = [
       .localGet 1, .localGet 0, .ltU, .iff 0 0 [.unreachable] [],
-      .const (UInt32.ofNat (UInt32.size - (headerBytes + target.heapAlignment))),
+      .const (UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes),
       .localGet 1, .ltU, .iff 0 0 [.call oomIdx] [],
       .localGet 1, .call expIdx, .localSet 3,
       .localGet 3, .call allocIdx, .localSet 2,
@@ -4823,7 +5018,8 @@ theorem stringAllocateCapacity_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       .localGet 2, .localGet 0, .store32 (UInt32.ofNat headerAux1Offset),
       .localGet 2, .const 0, .store32 (UInt32.ofNat headerAux2Offset),
       .localGet 2, .const 0, .store32 (UInt32.ofNat headerAux3Offset),
-      .localGet 2, .ret] ++
+      .const (UInt32.ofNat headerBytes), .localGet 0, .add, .localSet 4] ++
+      FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3 ++ [.localGet 2, .ret] ++
       FirTalos.functionTerminal sm ResidentString.allocateCapacityFunction :=
     adapted_body_of_map [
       (ResidentAllocator.oomTrapName, oomIdx),
@@ -4833,36 +5029,37 @@ theorem stringAllocateCapacity_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.allocateCapacityFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.allocateCapacityFunction]
-  have hLoc : gf.locals = [.i32, .i32] := by
+  have hLoc : gf.locals = [.i32, .i32, .i32] := by
     simp [hSig.2.1, ResidentString.allocateCapacityFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
   have hU : UInt32.size = 4294967296 := rfl
   have hB : headerBytes = 32 := rfl
   have hA : target.heapAlignment = 8 := rfl
+  have hAllocBounds :
+      addr.toNat % target.heapAlignment = 0 ∧
+      addr.toNat + align8 (headerBytes + cap) ≤ UInt32.size ∧
+      addr.toNat + align8 (headerBytes + cap) ≤ b1.mem.pages * wasmPageBytes := by
+    obtain ⟨N, hN⟩ := hAllocRun
+    obtain ⟨vs, st, _, hPost⟩ := hN N (by omega)
+    rcases hPost with ⟨_, _, hAligned, hFit, hIn⟩
+    exact ⟨hAligned, hFit, hIn⟩
+  rcases hAllocBounds with ⟨hAddrAligned, hAddrFit, hAddrIn⟩
+  have hCapLtU32 : cap < UInt32.size := Nat.lt_of_le_of_lt hFits maxContainerBytes_lt_u32
+  have hLenLtU32 : len < UInt32.size := Nat.lt_of_le_of_lt (by omega) hCapLtU32
+  have hExpectedFits : cap ≤ UInt32.size - (headerBytes + target.heapAlignment) :=
+    FirTalos.Binary.ContainerAlloc.containerCap_le_expectedAllocationBound hFits
   have hCapNotLtLen : ¬ (UInt32.ofNat cap < UInt32.ofNat len) := by
-    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
-      UInt32.toNat_ofNat_of_lt' (by omega)]; omega
-  have hMaxNotLtCap : ¬ (UInt32.ofNat (UInt32.size - (headerBytes + target.heapAlignment)) <
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' hCapLtU32,
+      UInt32.toNat_ofNat_of_lt' hLenLtU32]; omega
+  have hMaxNotLtCap : ¬ (UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes <
       UInt32.ofNat cap) := by
-    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
-      UInt32.toNat_ofNat_of_lt' (by omega)]; omega
-  have hIn : ∀ off : Nat, off ≤ 28 →
-      ¬ (addr.toNat + (UInt32.ofNat off).toNat + 4 > b1.mem.pages * 65536) := fun off ho => by
-    rw [UInt32.toNat_ofNat_of_lt' (by omega)]
-    unfold wasmPageBytes headerBytes at hAddrIn; omega
-  have hIn0 := hIn headerKindOffset (by decide)
-  have hIn4 := hIn headerFlagsOffset (by decide)
-  have hIn8 := hIn headerRefCountOffset (by decide)
-  have hIn12 := hIn headerAllocationBytesOffset (by decide)
-  have hIn16 := hIn headerAux0Offset (by decide)
-  have hIn20 := hIn headerAux1Offset (by decide)
-  have hIn24 := hIn headerAux2Offset (by decide)
-  have hIn28 := hIn headerAux3Offset (by decide)
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' maxContainerBytes_lt_u32,
+      UInt32.toNat_ofNat_of_lt' hCapLtU32]; omega
   refine terminatesWith_of_wp_closed hClosed hFound ?_
   rw [hBody]
   have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat cap),
       Wasm.Value.i32 (UInt32.ofNat len)] ++ tail).take gf.numParams).reverse =
       { params := [Wasm.Value.i32 (UInt32.ofNat len), Wasm.Value.i32 (UInt32.ofNat cap)],
-        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
+        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
   simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
@@ -4876,26 +5073,80 @@ theorem stringAllocateCapacity_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
     List.length_cons, List.length_nil, show 1 < 2 by decide, ↓reduceIte,
     List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (stringExpectedAllocation_runs hClosed hExpAdapt hExpFound hFits) ?_
+  refine Wasm.wp_call_tw (stringExpectedAllocation_runs hClosed hExpAdapt hExpFound hExpectedFits) ?_
   rintro b0 _ ⟨hB0, rfl⟩; subst b0
   simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (3 < 2) by decide, show 3 < 2 + 2 by decide,
+    List.length_cons, List.length_nil, show ¬ (3 < 2) by decide, show 3 < 2 + 3 by decide,
     show 3 - 2 = 1 by decide, ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
     List.getElem?_cons_succ, List.getElem?_cons_zero]
   refine Wasm.wp_call_tw hAllocRun ?_
-  rintro b1' _ ⟨hB1', rfl⟩; subst b1'
-  have hWrPages : ∀ (m : Wasm.Mem) (a v : UInt32), (m.write32 a v).pages = m.pages := fun _ _ _ => rfl
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    Wasm.wp_const_cons, Wasm.wp_store32_cons, Wasm.wp_ret_cons,
-    List.length_cons, List.length_nil,
-    show 0 < 2 by decide, show ¬ (2 < 2) by decide, show 2 < 2 + 2 by decide, show 2 - 2 = 0 by decide,
-    show ¬ (3 < 2) by decide, show 3 < 2 + 2 by decide, show 3 - 2 = 1 by decide,
-    ↓reduceIte, List.set_cons_zero, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    hWrPages, ite_eq_right hIn0, ite_eq_right hIn4, ite_eq_right hIn8,
-    ite_eq_right hIn12, ite_eq_right hIn16, ite_eq_right hIn20, ite_eq_right hIn24, ite_eq_right hIn28,
-    FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
-    List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append]
-  exact ⟨rfl, trivial⟩
+  rintro b1' vs hRunPost
+  rcases hRunPost with ⟨hStore, hValues, _, _, _⟩
+  subst b1'
+  subst vs
+  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
+    show ¬ (2 < 2) by decide, show 2 < 2 + 3 by decide, show 2 - 2 = 0 by decide,
+    ↓reduceIte, List.set_cons_zero]
+  obtain ⟨hEndNat, hPayloadNat, hCursorLe, hHeaderFits, hAddressNoWrap,
+    hAddressIn, hEndAligned⟩ :=
+    containerTailInputBounds hLe hFits hAddrFit (b1.mem.pages * wasmPageBytes) hAddrIn
+  have hCursorCalc : UInt32.ofNat len + UInt32.ofNat headerBytes =
+      UInt32.ofNat (headerBytes + len) := by
+    rw [← UInt32.ofNat_add, Nat.add_comm]
+  let headerMem := writeHeader32Aux2 b1.mem addr ObjectKind.string.code
+      stringUtf8Marker (UInt32.ofNat len) 0 (UInt32.ofNat (align8 (headerBytes + cap)))
+  let headerStore : Wasm.Store Unit := { b1 with mem := headerMem }
+  let startLocals : Wasm.Locals :=
+    ⟨[.i32 (UInt32.ofNat len), .i32 (UInt32.ofNat cap)],
+      [.i32 addr, .i32 (UInt32.ofNat (align8 (headerBytes + cap))), .i32 0], []⟩
+  let headerLocals : Wasm.Locals :=
+    ⟨[.i32 (UInt32.ofNat len), .i32 (UInt32.ofNat cap)],
+      [.i32 addr, .i32 (UInt32.ofNat (align8 (headerBytes + cap))),
+        .i32 (UInt32.ofNat (headerBytes + len))], []⟩
+  have hPrefix : Wasm.wp n (containerHeaderProgram ObjectKind.string.code stringUtf8Marker 0)
+      (fun result => result = .Fallthrough headerStore headerLocals) b1 startLocals {} := by
+    exact wp_containerHeaderProgram ObjectKind.string.code stringUtf8Marker 0
+      hAddressIn hHeaderFits hCursorCalc
+  have hTail := FirTalos.Binary.ContainerTail.wp_zeroTailBytesBody
+      (module := n) (env := {}) (initial := headerStore) (locals := headerLocals)
+      (addressIndex := 2) (cursorIndex := 4) (endIndex := 3)
+      (by rfl) (by rfl) (by rfl) (by decide) (by rfl)
+      hCursorLe hEndAligned hAddressNoWrap
+      (by simpa [headerStore, headerMem, writeHeader32Aux2_pages] using hAddressIn)
+  let post : Wasm.Store Unit → List Wasm.Value → Prop := fun final out =>
+    final = containerAllocationStore b1 addr ObjectKind.string.code stringUtf8Marker
+        (UInt32.ofNat len) 0 (UInt32.ofNat (align8 (headerBytes + cap)))
+        (UInt32.ofNat (headerBytes + len)) ∧
+      out = .i32 addr :: tail ∧
+      addr.toNat + align8 (headerBytes + cap) ≤ UInt32.size ∧
+      addr.toNat + align8 (headerBytes + cap) ≤ b1.mem.pages * wasmPageBytes ∧
+      addr.toNat % target.heapAlignment = 0
+  have hFinalPost : post (containerAllocationStore b1 addr ObjectKind.string.code stringUtf8Marker
+      (UInt32.ofNat len) 0 (UInt32.ofNat (align8 (headerBytes + cap)))
+      (UInt32.ofNat (headerBytes + len))) (.i32 addr :: tail) := by
+    exact ⟨rfl, rfl, hAddrFit, hAddrIn, hAddrAligned⟩
+  have hTailReturn := wp_containerTail_then_return
+      (g := gf) (Post := post) (initial := headerStore)
+      (p0 := UInt32.ofNat len) (p1 := UInt32.ofNat cap) (addr := addr)
+      (cursor := UInt32.ofNat (headerBytes + len))
+      (endOffset := UInt32.ofNat (align8 (headerBytes + cap))) (tail := tail)
+      hNP hNR hTail hFinalPost
+  have hAfterAlloc : Wasm.wp n
+      (containerHeaderProgram ObjectKind.string.code stringUtf8Marker 0 ++
+        (FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3 ++ [.localGet 2, .ret]))
+      (FirTalos.Correctness.FunctionBodyPost gf
+        ([.i32 (UInt32.ofNat cap), .i32 (UInt32.ofNat len)] ++ tail) post)
+      b1 startLocals {} := by
+    exact FirTalos.Binary.ContainerTail.wp_append_exact_fallthrough hPrefix hTailReturn
+  have hLastRet : ResidentString.allocateCapacityFunction.body.getLast? = some .ret := by
+    change (_ ++ [Fir.Wasm.Instruction.localGet ⟨`address⟩,
+      Fir.Wasm.Instruction.ret]).getLast? = some Fir.Wasm.Instruction.ret
+    rw [List.getLast?_append_of_ne_nil _ (by simp)]
+    rfl
+  have hTerminal := functionTerminal_nil_of_last_ret (sm := sm)
+    (f := ResidentString.allocateCapacityFunction) hLastRet
+  simpa [containerHeaderProgram, startLocals, headerStore, post,
+    containerAllocationStore, List.append_assoc, hCursorCalc, hTerminal] using hAfterAlloc
 
 /-- OOM trap of `ResidentString.allocateCapacityFunction` when `ResidentAllocator.allocateFunction` traps. -/
 theorem stringAllocateCapacity_oom_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
@@ -4910,7 +5161,7 @@ theorem stringAllocateCapacity_oom_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hExpAdapt : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
     (hExpFound : n.funcs[expIdx]? = some gExp)
     (hLe : len ≤ cap)
-    (hFits : cap ≤ UInt32.size - (headerBytes + target.heapAlignment))
+    (hFits : cap ≤ Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes)
     (hAllocOom : ∃ N, ∀ fuel ≥ N,
       Wasm.run fuel n allocIdx b [.i32 (UInt32.ofNat (align8 (headerBytes + cap)))] {} =
         .Trap bOom "unreachable") :
@@ -4919,7 +5170,7 @@ theorem stringAllocateCapacity_oom_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         .Trap bOom "unreachable" := by
   have hBody : gf.body = [
       .localGet 1, .localGet 0, .ltU, .iff 0 0 [.unreachable] [],
-      .const (UInt32.ofNat (UInt32.size - (headerBytes + target.heapAlignment))),
+      .const (UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes),
       .localGet 1, .ltU, .iff 0 0 [.call oomIdx] [],
       .localGet 1, .call expIdx, .localSet 3,
       .localGet 3, .call allocIdx, .localSet 2,
@@ -4931,7 +5182,8 @@ theorem stringAllocateCapacity_oom_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       .localGet 2, .localGet 0, .store32 (UInt32.ofNat headerAux1Offset),
       .localGet 2, .const 0, .store32 (UInt32.ofNat headerAux2Offset),
       .localGet 2, .const 0, .store32 (UInt32.ofNat headerAux3Offset),
-      .localGet 2, .ret] ++
+      .const (UInt32.ofNat headerBytes), .localGet 0, .add, .localSet 4] ++
+      FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3 ++ [.localGet 2, .ret] ++
       FirTalos.functionTerminal sm ResidentString.allocateCapacityFunction :=
     adapted_body_of_map [
       (ResidentAllocator.oomTrapName, oomIdx),
@@ -4940,24 +5192,26 @@ theorem stringAllocateCapacity_oom_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       (by simp [hOomCall, hExpCall, hAllocCall]) rfl
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.allocateCapacityFunction]
-  have hLoc : gf.locals = [.i32, .i32] := by
+  have hLoc : gf.locals = [.i32, .i32, .i32] := by
     simp [hSig.2.1, ResidentString.allocateCapacityFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
   have hU : UInt32.size = 4294967296 := rfl
   have hB : headerBytes = 32 := rfl
   have hA : target.heapAlignment = 8 := rfl
+  have hCapLtU32 : cap < UInt32.size := Nat.lt_of_le_of_lt hFits maxContainerBytes_lt_u32
+  have hLenLtU32 : len < UInt32.size := Nat.lt_of_le_of_lt (by omega) hCapLtU32
   have hCapNotLtLen : ¬ (UInt32.ofNat cap < UInt32.ofNat len) := by
-    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
-      UInt32.toNat_ofNat_of_lt' (by omega)]; omega
-  have hMaxNotLtCap : ¬ (UInt32.ofNat (UInt32.size - (headerBytes + target.heapAlignment)) <
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' hCapLtU32,
+      UInt32.toNat_ofNat_of_lt' hLenLtU32]; omega
+  have hMaxNotLtCap : ¬ (UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes <
       UInt32.ofNat cap) := by
-    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
-      UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' maxContainerBytes_lt_u32,
+      UInt32.toNat_ofNat_of_lt' hCapLtU32]; omega
   refine run_trap_of_wp_closed hClosed hFound ?_
   rw [hBody]
   have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat cap),
       Wasm.Value.i32 (UInt32.ofNat len)] ++ tail).take gf.numParams).reverse =
       { params := [Wasm.Value.i32 (UInt32.ofNat len), Wasm.Value.i32 (UInt32.ofNat cap)],
-        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
+        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
   simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
@@ -4971,13 +5225,94 @@ theorem stringAllocateCapacity_oom_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
     List.length_cons, List.length_nil, show 1 < 2 by decide, ↓reduceIte,
     List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (stringExpectedAllocation_runs hClosed hExpAdapt hExpFound hFits) ?_
+  have hExpectedFits : cap ≤ UInt32.size - (headerBytes + target.heapAlignment) :=
+    FirTalos.Binary.ContainerAlloc.containerCap_le_expectedAllocationBound hFits
+  refine Wasm.wp_call_tw (stringExpectedAllocation_runs hClosed hExpAdapt hExpFound hExpectedFits) ?_
   rintro b0 _ ⟨hB0, rfl⟩; subst b0
   simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (3 < 2) by decide, show 3 < 2 + 2 by decide,
+    List.length_cons, List.length_nil, show ¬ (3 < 2) by decide, show 3 < 2 + 3 by decide,
     show 3 - 2 = 1 by decide, ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
     List.getElem?_cons_succ, List.getElem?_cons_zero]
   exact wp_call_trap hAllocOom rfl
+
+/-- Oversize string capacity traps through the shared marked OOM helper before
+the expected-allocation or heap allocator calls. -/
+theorem stringAllocateCapacity_oom_cap_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {idx oomIdx expIdx allocIdx g : Nat} {gf gOom : Wasm.Function}
+    {b : Wasm.Store Unit} {len cap : Nat} {tail : List Wasm.Value}
+    (hClosed : n.imports = [])
+    (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
+    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentString.expectedAllocationName) = some expIdx)
+    (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some allocIdx)
+    (hAdapt : FirTalos.function sm ResidentString.allocateCapacityFunction = .ok gf)
+    (hFound : n.funcs[idx]? = some gf)
+    (hOomAdapt : FirTalos.function sm (ResidentAllocator.oomTrapFunction g) = .ok gOom)
+    (hOomFound : n.funcs[oomIdx]? = some gOom)
+    (hGlobal : g < b.globals.globals.length)
+    (hLe : len ≤ cap)
+    (hCapTooBig : Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes < cap)
+    (hCapLt : cap < UInt32.size) :
+    ∃ N, ∀ fuel ≥ N,
+      Wasm.run fuel n idx b ([.i32 (UInt32.ofNat cap), .i32 (UInt32.ofNat len)] ++ tail) {} =
+        .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
+  have hBody : gf.body = [
+      .localGet 1, .localGet 0, .ltU, .iff 0 0 [.unreachable] [],
+      .const (UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes),
+      .localGet 1, .ltU, .iff 0 0 [.call oomIdx] [],
+      .localGet 1, .call expIdx, .localSet 3,
+      .localGet 3, .call allocIdx, .localSet 2,
+      .localGet 2, .const ObjectKind.string.code, .store32 (UInt32.ofNat headerKindOffset),
+      .localGet 2, .const liveFlag, .store32 (UInt32.ofNat headerFlagsOffset),
+      .localGet 2, .const 1, .store32 (UInt32.ofNat headerRefCountOffset),
+      .localGet 2, .localGet 3, .store32 (UInt32.ofNat headerAllocationBytesOffset),
+      .localGet 2, .const stringUtf8Marker, .store32 (UInt32.ofNat headerAux0Offset),
+      .localGet 2, .localGet 0, .store32 (UInt32.ofNat headerAux1Offset),
+      .localGet 2, .const 0, .store32 (UInt32.ofNat headerAux2Offset),
+      .localGet 2, .const 0, .store32 (UInt32.ofNat headerAux3Offset),
+      .const (UInt32.ofNat headerBytes), .localGet 0, .add, .localSet 4] ++
+      FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3 ++ [.localGet 2, .ret] ++
+      FirTalos.functionTerminal sm ResidentString.allocateCapacityFunction :=
+    adapted_body_of_map [
+      (ResidentAllocator.oomTrapName, oomIdx),
+      (ResidentString.expectedAllocationName, expIdx),
+      (ResidentAllocator.allocateName, allocIdx)] hAdapt
+      (by simp [hOomCall, hExpCall, hAllocCall]) rfl
+  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
+  have hNP : gf.numParams = 2 := by
+    simp [Wasm.Function.numParams, hSig.1, ResidentString.allocateCapacityFunction]
+  have hLoc : gf.locals = [.i32, .i32, .i32] := by
+    simp [hSig.2.1, ResidentString.allocateCapacityFunction, FirTalos.abiKind,
+      FirTalos.valueType, AbiKind.valueType]
+  have hCapNotLtLen : ¬ (UInt32.ofNat cap < UInt32.ofNat len) := by
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' hCapLt,
+      UInt32.toNat_ofNat_of_lt' (by omega)]
+    omega
+  have hMaxLtCap : UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes <
+      UInt32.ofNat cap := by
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' maxContainerBytes_lt_u32,
+      UInt32.toNat_ofNat_of_lt' hCapLt]
+    exact hCapTooBig
+  refine run_trap_of_wp_closed hClosed hFound ?_
+  rw [hBody]
+  have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat cap),
+      Wasm.Value.i32 (UInt32.ofNat len)] ++ tail).take gf.numParams).reverse =
+      { params := [Wasm.Value.i32 (UInt32.ofNat len), Wasm.Value.i32 (UInt32.ofNat cap)],
+        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
+    simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
+  rw [hInitEq]
+  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    List.length_cons, List.length_nil, show 0 < 2 by decide, show 1 < 2 by decide,
+    ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Wasm.wp_ltU_cons, ite_eq_right hCapNotLtLen]
+  refine wp_when_eq ?_
+  simp only [Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    List.length_cons, List.length_nil, show 1 < 2 by decide, ↓reduceIte,
+    List.getElem?_cons_succ, List.getElem?_cons_zero, Wasm.wp_ltU_cons,
+    hMaxLtCap, ↓reduceIte]
+  apply Wasm.wp_iff_cons rfl
+  rw [ite_eq_left (by decide)]
+  exact wp_call_trap (oomTrap_traps hClosed hOomAdapt hOomFound
+    ⟨b.globals.globals[g], List.getElem?_eq_getElem hGlobal⟩ (args := [])) rfl
 
 /-- `ResidentString.allocateFunction` delegates to `allocateCapacityFunction(len, len)`. -/
 theorem stringAllocate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
@@ -5059,21 +5394,27 @@ theorem byteArrayAllocate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hExpAdapt : FirTalos.function sm ResidentByteArray.expectedAllocationFunction = .ok gExp)
     (hExpFound : n.funcs[expIdx]? = some gExp)
     (hLe : size ≤ cap)
-    (hFits : cap ≤ UInt32.size - (headerBytes + target.heapAlignment))
+    (hFits : cap ≤ Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes)
     (hAllocRun : Wasm.TerminatesWith {} n allocIdx b
       [.i32 (UInt32.ofNat (align8 (headerBytes + cap)))]
-      (fun st' vs => st' = b1 ∧ vs = [.i32 addr]))
-    (hAddrIn : addr.toNat + headerBytes ≤ b1.mem.pages * wasmPageBytes) :
+      (fun st' vs => st' = b1 ∧ vs = [.i32 addr] ∧
+        addr.toNat % target.heapAlignment = 0 ∧
+        addr.toNat + align8 (headerBytes + cap) ≤ UInt32.size ∧
+        addr.toNat + align8 (headerBytes + cap) ≤ b1.mem.pages * wasmPageBytes))
+    :
     Wasm.TerminatesWith {} n idx b
       ([.i32 (UInt32.ofNat cap), .i32 (UInt32.ofNat size)] ++ tail)
       (fun b' out =>
-        b' = { b1 with mem := (writeHeader32Aux2 b1.mem addr ObjectKind.byteArray.code
+        b' = containerAllocationStore b1 addr ObjectKind.byteArray.code
           ResidentByteArray.byteArrayMarker (UInt32.ofNat size) (UInt32.ofNat cap)
-          (UInt32.ofNat (align8 (headerBytes + cap)))) } ∧
-        out = .i32 addr :: tail) := by
+          (UInt32.ofNat (align8 (headerBytes + cap))) (UInt32.ofNat (headerBytes + size)) ∧
+        out = .i32 addr :: tail ∧
+        addr.toNat + align8 (headerBytes + cap) ≤ UInt32.size ∧
+        addr.toNat + align8 (headerBytes + cap) ≤ b1.mem.pages * wasmPageBytes ∧
+        addr.toNat % target.heapAlignment = 0) := by
   have hBody : gf.body = [
       .localGet 1, .localGet 0, .ltU, .iff 0 0 [.unreachable] [],
-      .const (UInt32.ofNat (UInt32.size - (headerBytes + target.heapAlignment))),
+      .const (UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes),
       .localGet 1, .ltU, .iff 0 0 [.call oomIdx] [],
       .localGet 1, .call expIdx, .localSet 3,
       .localGet 3, .call allocIdx, .localSet 2,
@@ -5085,7 +5426,8 @@ theorem byteArrayAllocate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       .localGet 2, .localGet 0, .store32 (UInt32.ofNat headerAux1Offset),
       .localGet 2, .localGet 1, .store32 (UInt32.ofNat headerAux2Offset),
       .localGet 2, .const 0, .store32 (UInt32.ofNat headerAux3Offset),
-      .localGet 2, .ret] ++
+      .const (UInt32.ofNat headerBytes), .localGet 0, .add, .localSet 4] ++
+      FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3 ++ [.localGet 2, .ret] ++
       FirTalos.functionTerminal sm ResidentByteArray.allocateFunction :=
     adapted_body_of_map [
       (ResidentAllocator.oomTrapName, oomIdx),
@@ -5095,36 +5437,35 @@ theorem byteArrayAllocate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentByteArray.allocateFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentByteArray.allocateFunction]
-  have hLoc : gf.locals = [.i32, .i32] := by
+  have hLoc : gf.locals = [.i32, .i32, .i32] := by
     simp [hSig.2.1, ResidentByteArray.allocateFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
   have hU : UInt32.size = 4294967296 := rfl
   have hB : headerBytes = 32 := rfl
   have hA : target.heapAlignment = 8 := rfl
+  have hAllocBounds :
+      addr.toNat % target.heapAlignment = 0 ∧
+      addr.toNat + align8 (headerBytes + cap) ≤ UInt32.size ∧
+      addr.toNat + align8 (headerBytes + cap) ≤ b1.mem.pages * wasmPageBytes := by
+    obtain ⟨N, hN⟩ := hAllocRun
+    obtain ⟨vs, st, _, hPost⟩ := hN N (by omega)
+    rcases hPost with ⟨_, _, hAligned, hFit, hIn⟩
+    exact ⟨hAligned, hFit, hIn⟩
+  rcases hAllocBounds with ⟨hAddrAligned, hAddrFit, hAddrIn⟩
+  have hCapLtU32 : cap < UInt32.size := Nat.lt_of_le_of_lt hFits maxContainerBytes_lt_u32
+  have hSizeLtU32 : size < UInt32.size := Nat.lt_of_le_of_lt (by omega) hCapLtU32
   have hCapNotLtSize : ¬ (UInt32.ofNat cap < UInt32.ofNat size) := by
-    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
-      UInt32.toNat_ofNat_of_lt' (by omega)]; omega
-  have hMaxNotLtCap : ¬ (UInt32.ofNat (UInt32.size - (headerBytes + target.heapAlignment)) <
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' hCapLtU32,
+      UInt32.toNat_ofNat_of_lt' hSizeLtU32]; omega
+  have hMaxNotLtCap : ¬ (UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes <
       UInt32.ofNat cap) := by
-    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
-      UInt32.toNat_ofNat_of_lt' (by omega)]; omega
-  have hIn : ∀ off : Nat, off ≤ 28 →
-      ¬ (addr.toNat + (UInt32.ofNat off).toNat + 4 > b1.mem.pages * 65536) := fun off ho => by
-    rw [UInt32.toNat_ofNat_of_lt' (by omega)]
-    unfold wasmPageBytes headerBytes at hAddrIn; omega
-  have hIn0 := hIn headerKindOffset (by decide)
-  have hIn4 := hIn headerFlagsOffset (by decide)
-  have hIn8 := hIn headerRefCountOffset (by decide)
-  have hIn12 := hIn headerAllocationBytesOffset (by decide)
-  have hIn16 := hIn headerAux0Offset (by decide)
-  have hIn20 := hIn headerAux1Offset (by decide)
-  have hIn24 := hIn headerAux2Offset (by decide)
-  have hIn28 := hIn headerAux3Offset (by decide)
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' maxContainerBytes_lt_u32,
+      UInt32.toNat_ofNat_of_lt' hCapLtU32]; omega
   refine terminatesWith_of_wp_closed hClosed hFound ?_
   rw [hBody]
   have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat cap),
       Wasm.Value.i32 (UInt32.ofNat size)] ++ tail).take gf.numParams).reverse =
       { params := [Wasm.Value.i32 (UInt32.ofNat size), Wasm.Value.i32 (UInt32.ofNat cap)],
-        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
+        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
   simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
@@ -5138,27 +5479,86 @@ theorem byteArrayAllocate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
     List.length_cons, List.length_nil, show 1 < 2 by decide, ↓reduceIte,
     List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (byteArrayExpectedAllocation_runs hClosed hExpAdapt hExpFound hFits) ?_
+  have hExpectedFits : cap ≤ UInt32.size - (headerBytes + target.heapAlignment) :=
+    FirTalos.Binary.ContainerAlloc.containerCap_le_expectedAllocationBound hFits
+  refine Wasm.wp_call_tw (byteArrayExpectedAllocation_runs hClosed hExpAdapt hExpFound hExpectedFits) ?_
   rintro b0 _ ⟨hB0, rfl⟩; subst b0
   simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (3 < 2) by decide, show 3 < 2 + 2 by decide,
+    List.length_cons, List.length_nil, show ¬ (3 < 2) by decide, show 3 < 2 + 3 by decide,
     show 3 - 2 = 1 by decide, ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
     List.getElem?_cons_succ, List.getElem?_cons_zero]
   refine Wasm.wp_call_tw hAllocRun ?_
-  rintro b1' _ ⟨hB1', rfl⟩; subst b1'
-  have hWrPages : ∀ (m : Wasm.Mem) (a v : UInt32), (m.write32 a v).pages = m.pages := fun _ _ _ => rfl
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    Wasm.wp_const_cons, Wasm.wp_store32_cons, Wasm.wp_ret_cons,
-    List.length_cons, List.length_nil,
-    show 0 < 2 by decide, show 1 < 2 by decide,
-    show ¬ (2 < 2) by decide, show 2 < 2 + 2 by decide, show 2 - 2 = 0 by decide,
-    show ¬ (3 < 2) by decide, show 3 < 2 + 2 by decide, show 3 - 2 = 1 by decide,
-    ↓reduceIte, List.set_cons_zero, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    hWrPages, ite_eq_right hIn0, ite_eq_right hIn4, ite_eq_right hIn8,
-    ite_eq_right hIn12, ite_eq_right hIn16, ite_eq_right hIn20, ite_eq_right hIn24, ite_eq_right hIn28,
-    FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
-    List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append]
-  exact ⟨rfl, trivial⟩
+  rintro b1' vs hRunPost
+  rcases hRunPost with ⟨hStore, hValues, _, _, _⟩
+  subst b1'
+  subst vs
+  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
+    show ¬ (2 < 2) by decide, show 2 < 2 + 3 by decide, show 2 - 2 = 0 by decide,
+    ↓reduceIte, List.set_cons_zero]
+  obtain ⟨hEndNat, hPayloadNat, hCursorLe, hHeaderFits, hAddressNoWrap,
+    hAddressIn, hEndAligned⟩ :=
+    containerTailInputBounds hLe hFits hAddrFit (b1.mem.pages * wasmPageBytes) hAddrIn
+  have hCursorCalc : UInt32.ofNat size + UInt32.ofNat headerBytes =
+      UInt32.ofNat (headerBytes + size) := by
+    rw [← UInt32.ofNat_add, Nat.add_comm]
+  let headerMem := writeHeader32Aux2 b1.mem addr ObjectKind.byteArray.code
+      ResidentByteArray.byteArrayMarker (UInt32.ofNat size) (UInt32.ofNat cap)
+      (UInt32.ofNat (align8 (headerBytes + cap)))
+  let headerStore : Wasm.Store Unit := { b1 with mem := headerMem }
+  let startLocals : Wasm.Locals :=
+    ⟨[.i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap)],
+      [.i32 addr, .i32 (UInt32.ofNat (align8 (headerBytes + cap))), .i32 0], []⟩
+  let headerLocals : Wasm.Locals :=
+    ⟨[.i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap)],
+      [.i32 addr, .i32 (UInt32.ofNat (align8 (headerBytes + cap))),
+        .i32 (UInt32.ofNat (headerBytes + size))], []⟩
+  have hPrefix : Wasm.wp n (containerHeaderProgram ObjectKind.byteArray.code
+      ResidentByteArray.byteArrayMarker (UInt32.ofNat cap))
+      (fun result => result = .Fallthrough headerStore headerLocals) b1 startLocals {} := by
+    exact wp_containerHeaderProgram ObjectKind.byteArray.code ResidentByteArray.byteArrayMarker
+      (UInt32.ofNat cap) hAddressIn hHeaderFits hCursorCalc
+  have hTail := FirTalos.Binary.ContainerTail.wp_zeroTailBytesBody
+      (module := n) (env := {}) (initial := headerStore) (locals := headerLocals)
+      (addressIndex := 2) (cursorIndex := 4) (endIndex := 3)
+      (by rfl) (by rfl) (by rfl) (by decide) (by rfl)
+      hCursorLe hEndAligned hAddressNoWrap
+      (by simpa [headerStore, headerMem, writeHeader32Aux2_pages] using hAddressIn)
+  let post : Wasm.Store Unit → List Wasm.Value → Prop := fun final out =>
+    final = containerAllocationStore b1 addr ObjectKind.byteArray.code
+        ResidentByteArray.byteArrayMarker (UInt32.ofNat size) (UInt32.ofNat cap)
+        (UInt32.ofNat (align8 (headerBytes + cap))) (UInt32.ofNat (headerBytes + size)) ∧
+      out = .i32 addr :: tail ∧
+      addr.toNat + align8 (headerBytes + cap) ≤ UInt32.size ∧
+      addr.toNat + align8 (headerBytes + cap) ≤ b1.mem.pages * wasmPageBytes ∧
+      addr.toNat % target.heapAlignment = 0
+  have hFinalPost : post (containerAllocationStore b1 addr ObjectKind.byteArray.code
+      ResidentByteArray.byteArrayMarker (UInt32.ofNat size) (UInt32.ofNat cap)
+      (UInt32.ofNat (align8 (headerBytes + cap))) (UInt32.ofNat (headerBytes + size)))
+      (.i32 addr :: tail) := by
+    exact ⟨rfl, rfl, hAddrFit, hAddrIn, hAddrAligned⟩
+  have hTailReturn := wp_containerTail_then_return
+      (g := gf) (Post := post) (initial := headerStore)
+      (p0 := UInt32.ofNat size) (p1 := UInt32.ofNat cap) (addr := addr)
+      (cursor := UInt32.ofNat (headerBytes + size))
+      (endOffset := UInt32.ofNat (align8 (headerBytes + cap))) (tail := tail)
+      hNP hNR hTail hFinalPost
+  have hAfterAlloc : Wasm.wp n
+      (containerHeaderProgram ObjectKind.byteArray.code ResidentByteArray.byteArrayMarker
+        (UInt32.ofNat cap) ++
+        (FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3 ++ [.localGet 2, .ret]))
+      (FirTalos.Correctness.FunctionBodyPost gf
+        ([.i32 (UInt32.ofNat cap), .i32 (UInt32.ofNat size)] ++ tail) post)
+      b1 startLocals {} := by
+    exact FirTalos.Binary.ContainerTail.wp_append_exact_fallthrough hPrefix hTailReturn
+  have hLastRet : ResidentByteArray.allocateFunction.body.getLast? = some .ret := by
+    change (_ ++ [Fir.Wasm.Instruction.localGet ⟨`address⟩,
+      Fir.Wasm.Instruction.ret]).getLast? = some Fir.Wasm.Instruction.ret
+    rw [List.getLast?_append_of_ne_nil _ (by simp)]
+    rfl
+  have hTerminal := functionTerminal_nil_of_last_ret (sm := sm)
+    (f := ResidentByteArray.allocateFunction) hLastRet
+  simpa [containerHeaderProgram, startLocals, headerStore, post,
+    containerAllocationStore, List.append_assoc, hCursorCalc, hTerminal] using hAfterAlloc
 
 /-- Clean marked OOM trap of `ResidentByteArray.allocateFunction` when
 `cap > UInt32.size - 40` (routes through `ResidentAllocator.oomTrapName`, setting `oomFrontierMark`). -/
@@ -5175,14 +5575,14 @@ theorem byteArrayAllocate_oom_cap_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hOomFound : n.funcs[oomIdx]? = some gOom)
     (hGlobal : g < b.globals.globals.length)
     (hLe : size ≤ cap)
-    (hCapTooBig : UInt32.size - (headerBytes + target.heapAlignment) < cap)
+    (hCapTooBig : Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes < cap)
     (hCapLt : cap < UInt32.size) :
     ∃ N, ∀ fuel ≥ N,
       Wasm.run fuel n idx b ([.i32 (UInt32.ofNat cap), .i32 (UInt32.ofNat size)] ++ tail) {} =
         .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
   have hBody : gf.body = [
       .localGet 1, .localGet 0, .ltU, .iff 0 0 [.unreachable] [],
-      .const (UInt32.ofNat (UInt32.size - (headerBytes + target.heapAlignment))),
+      .const (UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes),
       .localGet 1, .ltU, .iff 0 0 [.call oomIdx] [],
       .localGet 1, .call expIdx, .localSet 3,
       .localGet 3, .call allocIdx, .localSet 2,
@@ -5194,7 +5594,8 @@ theorem byteArrayAllocate_oom_cap_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       .localGet 2, .localGet 0, .store32 (UInt32.ofNat headerAux1Offset),
       .localGet 2, .localGet 1, .store32 (UInt32.ofNat headerAux2Offset),
       .localGet 2, .const 0, .store32 (UInt32.ofNat headerAux3Offset),
-      .localGet 2, .ret] ++
+      .const (UInt32.ofNat headerBytes), .localGet 0, .add, .localSet 4] ++
+      FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3 ++ [.localGet 2, .ret] ++
       FirTalos.functionTerminal sm ResidentByteArray.allocateFunction :=
     adapted_body_of_map [
       (ResidentAllocator.oomTrapName, oomIdx),
@@ -5203,7 +5604,7 @@ theorem byteArrayAllocate_oom_cap_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       (by simp [hOomCall, hExpCall, hAllocCall]) rfl
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentByteArray.allocateFunction]
-  have hLoc : gf.locals = [.i32, .i32] := by
+  have hLoc : gf.locals = [.i32, .i32, .i32] := by
     simp [hSig.2.1, ResidentByteArray.allocateFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
   have hU : UInt32.size = 4294967296 := rfl
   have hB : headerBytes = 32 := rfl
@@ -5211,7 +5612,7 @@ theorem byteArrayAllocate_oom_cap_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hCapNotLtSize : ¬ (UInt32.ofNat cap < UInt32.ofNat size) := by
     rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' hCapLt,
       UInt32.toNat_ofNat_of_lt' (by omega)]; omega
-  have hMaxLtCap : UInt32.ofNat (UInt32.size - (headerBytes + target.heapAlignment)) <
+  have hMaxLtCap : UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes <
       UInt32.ofNat cap := by
     rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
       UInt32.toNat_ofNat_of_lt' hCapLt]; exact hCapTooBig
@@ -5220,7 +5621,7 @@ theorem byteArrayAllocate_oom_cap_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat cap),
       Wasm.Value.i32 (UInt32.ofNat size)] ++ tail).take gf.numParams).reverse =
       { params := [Wasm.Value.i32 (UInt32.ofNat size), Wasm.Value.i32 (UInt32.ofNat cap)],
-        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
+        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
   simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
@@ -5247,7 +5648,7 @@ theorem byteArrayAllocate_oom_alloc_runs {sm : Fir.Wasm.Module} {n : Wasm.Module
     (hExpAdapt : FirTalos.function sm ResidentByteArray.expectedAllocationFunction = .ok gExp)
     (hExpFound : n.funcs[expIdx]? = some gExp)
     (hLe : size ≤ cap)
-    (hFits : cap ≤ UInt32.size - (headerBytes + target.heapAlignment))
+    (hFits : cap ≤ Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes)
     (hAllocOom : ∃ N, ∀ fuel ≥ N,
       Wasm.run fuel n allocIdx b [.i32 (UInt32.ofNat (align8 (headerBytes + cap)))] {} =
         .Trap bOom "unreachable") :
@@ -5256,7 +5657,7 @@ theorem byteArrayAllocate_oom_alloc_runs {sm : Fir.Wasm.Module} {n : Wasm.Module
         .Trap bOom "unreachable" := by
   have hBody : gf.body = [
       .localGet 1, .localGet 0, .ltU, .iff 0 0 [.unreachable] [],
-      .const (UInt32.ofNat (UInt32.size - (headerBytes + target.heapAlignment))),
+      .const (UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes),
       .localGet 1, .ltU, .iff 0 0 [.call oomIdx] [],
       .localGet 1, .call expIdx, .localSet 3,
       .localGet 3, .call allocIdx, .localSet 2,
@@ -5268,7 +5669,8 @@ theorem byteArrayAllocate_oom_alloc_runs {sm : Fir.Wasm.Module} {n : Wasm.Module
       .localGet 2, .localGet 0, .store32 (UInt32.ofNat headerAux1Offset),
       .localGet 2, .localGet 1, .store32 (UInt32.ofNat headerAux2Offset),
       .localGet 2, .const 0, .store32 (UInt32.ofNat headerAux3Offset),
-      .localGet 2, .ret] ++
+      .const (UInt32.ofNat headerBytes), .localGet 0, .add, .localSet 4] ++
+      FirTalos.Binary.ContainerTail.zeroTailBytesProgram 2 4 3 ++ [.localGet 2, .ret] ++
       FirTalos.functionTerminal sm ResidentByteArray.allocateFunction :=
     adapted_body_of_map [
       (ResidentAllocator.oomTrapName, oomIdx),
@@ -5277,24 +5679,26 @@ theorem byteArrayAllocate_oom_alloc_runs {sm : Fir.Wasm.Module} {n : Wasm.Module
       (by simp [hOomCall, hExpCall, hAllocCall]) rfl
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentByteArray.allocateFunction]
-  have hLoc : gf.locals = [.i32, .i32] := by
+  have hLoc : gf.locals = [.i32, .i32, .i32] := by
     simp [hSig.2.1, ResidentByteArray.allocateFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
   have hU : UInt32.size = 4294967296 := rfl
   have hB : headerBytes = 32 := rfl
   have hA : target.heapAlignment = 8 := rfl
+  have hCapLtU32 : cap < UInt32.size := Nat.lt_of_le_of_lt hFits maxContainerBytes_lt_u32
+  have hSizeLtU32 : size < UInt32.size := Nat.lt_of_le_of_lt (by omega) hCapLtU32
   have hCapNotLtSize : ¬ (UInt32.ofNat cap < UInt32.ofNat size) := by
-    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
-      UInt32.toNat_ofNat_of_lt' (by omega)]; omega
-  have hMaxNotLtCap : ¬ (UInt32.ofNat (UInt32.size - (headerBytes + target.heapAlignment)) <
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' hCapLtU32,
+      UInt32.toNat_ofNat_of_lt' hSizeLtU32]; omega
+  have hMaxNotLtCap : ¬ (UInt32.ofNat Fir.Wasm.Emit.ResidentContainerLayout.maxContainerBytes <
       UInt32.ofNat cap) := by
-    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
-      UInt32.toNat_ofNat_of_lt' (by omega)]; omega
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' maxContainerBytes_lt_u32,
+      UInt32.toNat_ofNat_of_lt' hCapLtU32]; omega
   refine run_trap_of_wp_closed hClosed hFound ?_
   rw [hBody]
   have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat cap),
       Wasm.Value.i32 (UInt32.ofNat size)] ++ tail).take gf.numParams).reverse =
       { params := [Wasm.Value.i32 (UInt32.ofNat size), Wasm.Value.i32 (UInt32.ofNat cap)],
-        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
+        locals := [Wasm.Value.i32 0, Wasm.Value.i32 0, Wasm.Value.i32 0], values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
   simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
@@ -5308,10 +5712,12 @@ theorem byteArrayAllocate_oom_alloc_runs {sm : Fir.Wasm.Module} {n : Wasm.Module
   simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
     List.length_cons, List.length_nil, show 1 < 2 by decide, ↓reduceIte,
     List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (byteArrayExpectedAllocation_runs hClosed hExpAdapt hExpFound hFits) ?_
+  have hExpectedFits : cap ≤ UInt32.size - (headerBytes + target.heapAlignment) :=
+    FirTalos.Binary.ContainerAlloc.containerCap_le_expectedAllocationBound hFits
+  refine Wasm.wp_call_tw (byteArrayExpectedAllocation_runs hClosed hExpAdapt hExpFound hExpectedFits) ?_
   rintro b0 _ ⟨hB0, rfl⟩; subst b0
   simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (3 < 2) by decide, show 3 < 2 + 2 by decide,
+    List.length_cons, List.length_nil, show ¬ (3 < 2) by decide, show 3 < 2 + 3 by decide,
     show 3 - 2 = 1 by decide, ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
     List.getElem?_cons_succ, List.getElem?_cons_zero]
   exact wp_call_trap hAllocOom rfl

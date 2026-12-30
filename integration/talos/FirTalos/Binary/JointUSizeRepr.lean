@@ -1,29 +1,46 @@
 import FirTalos.Binary.JointStringSize
 import FirTalos.Binary.LinkerFixedWidthNat
 import FirTalos.Binary.LinkerStringPosRaw
+import FirTalos.Binary.StringAllocDispatch
+import FirTalos.Binary.StringAllocateExact
 
 /-!
-# Unconditional Allocating `USize.repr` Entry for the Joint Table (`tableHostIn`)
+# Decimal strings for `USize.repr`
 
-Constructs a complete `HelperEntry tablePrimitives tableHostIn` for
-**`USize.repr`** (`ResidentString.usizeReprFunction`) — with **zero** argument
-conditions in `covers`, completing 100% of `usizeTable` in `scalarPrimitives`!
+The joint table entry covers every 32-bit input. The decimal string has
+one to ten digits, so the allocator requests 40 bytes through 99,999,999
+and 48 bytes thereafter. It sets the header and clears the padding on
+both fresh and reused blocks. The writer fills the entire payload in
+reverse order before returning the retyped pointer.
 
-- **Exact allocation size & reuse-clean padding:** `ResidentString.usizeReprFunction`
-  counts the exact ASCII decimal digit length (`1..10`), allocates `40` bytes
-  (`0..99999999`) or `48` bytes (`100000000..4294967295`) via
-  `ResidentString.allocateCapacityFunction`, zeros the full aligned payload
-  region (`[32..40)` or `[32..48)`) before writing ASCII digits backward, and
-  returns an `.object` via `ResidentString.retypeObjectFunction`.
-- **Full `tableHostIn` refinement:** Covers free-list reuse (`storeView_alloc_reuse`),
-  bump allocation (`storeView_alloc_bump`), and bounded/observing OOM traps
-  (`setFrontierStore b g oomFrontierMark`) in lockstep with
-  `allocateIn (allocateString · x.toNat.repr)`.
-- **Joint Table Team Rule:** Exports `HelperEntry tablePrimitives tableHostIn`
-  (`entry`) without adding any standalone per-family `MeetsContract` theorem.
+The allocation proof also accounts for the marked exhaustion trap under
+the bounded and observing contracts.
 -/
 
 set_option autoImplicit false
+
+namespace FirTalos.Linking.FixedWidthNat
+
+open Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
+open FirTalos.Concrete
+
+/-- Writing all decimal digits overwrites the reused payload. The allocator
+has already cleared precisely the bytes after the last digit. -/
+theorem usizeRepr_mem_eq_writeStringBytesWasm (mem : Wasm.Mem) {addr : UInt32} (x : UInt32)
+    (fit : addr.toNat + align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) ≤ UInt32.size) :
+    writeDecimalBack (stringBlock mem addr (decimalDigitCount x.toNat)) addr
+        (decimalDigitCount x.toNat) x.toNat =
+      writeStringBytesWasm mem addr x.toNat.repr := by
+  have len := stringUtf8Bytes_natRepr_length x.toNat
+  have small := decimalDigitCount_le_10 x.toBitVec.isLt
+  have payload : addr.toNat + headerBytes + decimalDigitCount x.toNat ≤ UInt32.size := by
+    rw [len] at fit
+    unfold align8 at fit
+    omega
+  rw [writeDecimalBack_eq_writeBytesWasm _ payload, decimalBytes_eq_stringUtf8Bytes]
+  simpa only [len] using stringBlock_write mem addr x.toNat.repr (by rw [len]; exact small.trans (by decide)) fit
+
+end FirTalos.Linking.FixedWidthNat
 
 namespace FirTalos.Linking.Joint.USizeRepr
 
@@ -39,11 +56,11 @@ open FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.NonAllocatingCoreContr
 open FirTalos.Binary.LinkerStringRead FirTalos.Binary.StringReadContract
 open FirTalos.Binary.StringReadContractAll FirTalos.Binary.HelperExports
 open FirTalos.Binary.LinkerNatAddSubAlloc
-open FirTalos.Binary.LinkerStringPosRaw (stringAllocateCapacity_runs stringAllocateCapacity_oom_runs
+open FirTalos.Binary.LinkerStringPosRaw (stringAllocateCapacity_oom_runs
   stringRetypeObject_runs)
 open Fir.Wasm.Emit.ResidentAllocator (allocateFunction oomFrontierMark)
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
-open FirTalos.Resident.Reuse (pagesFor takeExact_split bumped)
+open FirTalos.Resident.Reuse (pagesFor)
 open FirTalos.Linker (PlanResult persistentPlan probeModule bind_ok linkModule_runs
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
 open Fir.Wasm.Emit.BinaryNames (prepare)
@@ -66,17 +83,6 @@ open private splitList allocateIn_cursor_of_spec externalFn_trap_exhausted_decom
   leafHostIn_decomp replaceRuntime_applyExternal_eq hostedServices_observe_typedTarget_none
   from FirTalos.Binary.JointStringSize
 open private implementationHelperNames from Fir.Wasm.Emit.ResidentString
-
-private theorem terminatesWith_mono {α : Type} {env : Wasm.HostEnv α} {m : Wasm.Module}
-    {idx : Nat} {st : Wasm.Store α} {args : List Wasm.Value}
-    {P Q : Wasm.Store α → List Wasm.Value → Prop}
-    (h : TerminatesWith env m idx st args P)
-    (hImp : ∀ s vs, P s vs → Q s vs) :
-    TerminatesWith env m idx st args Q := by
-  obtain ⟨N, hRun⟩ := h
-  refine ⟨N, fun fuel hle => ?_⟩
-  obtain ⟨vs, st', hEq, hP⟩ := hRun fuel hle
-  exact ⟨vs, st', hEq, hImp st' vs hP⟩
 
 private theorem mapError_ok {α β γ : Type} {f : α → β} {x : Except α γ} {y : γ}
     (h : x.mapError f = .ok y) : x = .ok y := by
@@ -1163,123 +1169,7 @@ theorem compiled_usizeRepr_kept_deps {program : ImpureProgram} {entries : Array 
 
 end PreStringImport
 
-/-! ## Section 3: Allocation dispatch for `allocateString` on `Allocating` stores -/
-
-/-- Reuse / bump / OOM allocation dispatch for `allocateString · value` over any
-`Allocating` store relation, built directly on `LinkerLiteral.stringLiteral_objectWriteSpec`,
-`storeView_alloc_reuse`, and `storeView_alloc_bump`. -/
-private theorem string_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
-    {full : Store Unit → Prop} {ends : Store Host → Prop}
-    {start g allocFnIdx : Nat} {gAlloc : Wasm.Function}
-    {a : Store Host} {b : Store Unit} {value : String}
-    (alloc : Allocating n R view full ends start g)
-    (rel : R a b)
-    (allocAdapted : FirTalos.function sm (allocateFunction g) = .ok gAlloc)
-    (allocNotImport : n.imports[allocFnIdx]? = none)
-    (allocFound : n.funcs[allocFnIdx - n.imports.length]? = some gAlloc)
-    (memory32 : n.memIs64 = false)
-    (hShort : (stringUtf8Bytes value).length ≤ maxImmediatePayload)
-    (hAllocSmall : align8 (headerBytes + (stringUtf8Bytes value).length) < UInt32.size) :
-    let s := a.host.runtime.heap
-    let bytes := align8 (headerBytes + (stringUtf8Bytes value).length)
-    (∃ (s' : MemoryState) (rest : ReleasedBlockIndex) (addr : Word32) (b1 : Store Unit),
-      allocateIn (allocateString · value) s.released s = .ok (s', rest, addr) ∧
-      addr.value + bytes < UInt32.size ∧
-      addr.value + bytes ≤ b1.mem.pages * wasmPageBytes ∧
-      b.mem.pages ≤ b1.mem.pages ∧
-      Wasm.TerminatesWith {} n allocFnIdx b [.i32 (UInt32.ofNat bytes)]
-        (fun st' vs => st' = b1 ∧ vs = [.i32 (UInt32.ofNat addr.value)]) ∧
-      R (setHeap (clearFailure a) s' rest)
-        { b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat addr.value) value }) ∨
-    (ReleasedBlockIndex.takeExact s.released bytes = none ∧
-      (UInt32.size ≤ s.heapCursor + bytes ∨
-        (b.mem.pages < pagesFor (s.heapCursor + bytes) ∧
-          b.memoryCap n 0 < pagesFor (s.heapCursor + bytes))) ∧
-      (∃ fuel, ∀ more ≥ fuel,
-        Wasm.run more n allocFnIdx b [.i32 (UInt32.ofNat bytes)] {} =
-          .Trap (setFrontierStore b g oomFrontierMark) "unreachable") ∧
-      full (setFrontierStore b g oomFrontierMark) ∧
-      view (setFrontierStore b g oomFrontierMark) = view b) := by
-  set s := a.host.runtime.heap
-  set bytes := align8 (headerBytes + (stringUtf8Bytes value).length)
-  have hLeast : headerBytes ≤ bytes := by simp only [bytes, align8]; omega
-  have hAligned : bytes % 8 = 0 := by simp only [bytes, align8]; omega
-  have sv := alloc.store rel
-  have hStartLe := alloc.startLe rel
-  have hBase : heapBase ≤ s.heapCursor := Nat.le_trans alloc.startBase hStartLe
-  have hSF := alloc.frontier rel
-  have hSpec := stringLiteral_objectWriteSpec hShort hAllocSmall
-  cases hTake : ReleasedBlockIndex.takeExact s.released bytes with
-  | some pair =>
-    obtain ⟨blk, rest⟩ := pair
-    left
-    obtain ⟨place, linkVal, hPlace, _, _, _, _, _, hLists1, hRuns⟩ :=
-      allocBlock_storeView_reuse sv hBase allocAdapted allocNotImport allocFound hTake
-    obtain ⟨s', hAllocIn, sv', hSF', hPage', hCur', hRestAbove, hZero', hReport'⟩ :=
-      storeView_alloc_reuse hSpec sv alloc.startBase (alloc.releasedAbove rel) hSF
-        (alloc.pageAlign rel) (alloc.zeroTail rel) hTake hPlace hLists1
-    obtain ⟨before, after, hRelEq, _, _, hBlkBytes⟩ := takeExact_split hTake
-    have hBlkMem : blk ∈ s.released := by rw [hRelEq]; simp
-    have hDeadBlk := sv.lists.dead blk hBlkMem
-    have hLimBlk : blk.address.value + blk.bytes ≤ s.heapCursor := hDeadBlk.limit
-    have hFitsCur : s.heapCursor < UInt32.size := sv.lists.fits
-    obtain ⟨t, hRelT, hMirT⟩ := sv.memory
-    have hCurInB : s.heapCursor ≤ b.mem.pages * wasmPageBytes := by
-      rw [← hRelT.size_eq, ← hMirT.cursor]; exact hMirT.frontier.cursorInBounds
-    let b1 : Store Unit := { b with mem := b.mem.write32 place linkVal }
-    have hB1Pages : b1.mem.pages = b.mem.pages := rfl
-    have hFront' : ({ s' with released := rest } : MemoryState).FrontierInvariant :=
-      ⟨hSF'.cursorAligned, hSF'.cursorInBounds, hSF'.unusedZero⟩
-    have hCap' : ({ b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat blk.address.value) value } : Store Unit).mem.pages ≤
-        ({ b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat blk.address.value) value } : Store Unit).memoryCap n 0 := by
-      simpa only [writeStringBytesWasm_pages, hB1Pages, Wasm.Store.memoryCap] using alloc.cap rel
-    have hR' := alloc.keep rel sv' (by rw [hCur']; exact hStartLe) hRestAbove hFront' hPage'
-      hZero' hCap' rfl rfl (fun _ _ => rfl) hReport'
-    exact ⟨s', rest, blk.address, b1, hAllocIn, by omega, by rw [hB1Pages]; omega,
-      Nat.le_of_eq hB1Pages.symm, hRuns, hR'⟩
-  | none =>
-    by_cases hOom : UInt32.size ≤ s.heapCursor + bytes ∨
-        (b.mem.pages < pagesFor (s.heapCursor + bytes) ∧
-          b.memoryCap n 0 < pagesFor (s.heapCursor + bytes))
-    · right
-      have hTrap := allocBlock_storeView_oom sv hBase allocAdapted allocNotImport allocFound
-        memory32 hTake hLeast hAligned hAllocSmall hOom
-      have ⟨hFull, hView⟩ := alloc.oom rel
-      exact ⟨hTake, hOom, hTrap, hFull, hView⟩
-    · left
-      have hFits : s.heapCursor + bytes < UInt32.size := by omega
-      have hRoom : pagesFor (s.heapCursor + bytes) ≤ b.memoryCap n 0 := by
-        have hCapOld := alloc.cap rel; omega
-      obtain ⟨_, _, hCapB1, hRuns⟩ :=
-        allocBlock_storeView_bump sv hBase (alloc.cap rel) allocAdapted allocNotImport allocFound
-          memory32 hTake hLeast hAligned hFits hRoom
-      obtain ⟨s', hFrontLt, hAllocIn, sv', hSF', hPage', hCur', hZero', hReport'⟩ :=
-        storeView_alloc_bump hSpec sv alloc.startBase hStartLe hSF (alloc.pageAlign rel)
-          (alloc.zeroTail rel) hTake hFits
-      let b1 := bumped b g (s.heapCursor + bytes)
-      have hB1PagesGe : b.mem.pages ≤ b1.mem.pages := by
-        simp only [b1, bumped, setFrontierStore]; exact Nat.le_max_left ..
-      have hPagesForGe : pagesFor (s.heapCursor + bytes) ≤ b1.mem.pages := by
-        simp only [b1, bumped, setFrontierStore]; exact Nat.le_max_right ..
-      have hEndInB1 : s.heapCursor + bytes ≤ b1.mem.pages * wasmPageBytes := by
-        have hP : s.heapCursor + bytes ≤ pagesFor (s.heapCursor + bytes) * wasmPageBytes := by
-          unfold pagesFor wasmPageBytes; omega
-        exact Nat.le_trans hP (Nat.mul_le_mul_right _ hPagesForGe)
-      have hFront' : ({ s' with released := s.released } : MemoryState).FrontierInvariant :=
-        ⟨hSF'.cursorAligned, hSF'.cursorInBounds, hSF'.unusedZero⟩
-      have hCap' : ({ b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat s.heapCursor) value } : Store Unit).mem.pages ≤
-          ({ b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat s.heapCursor) value } : Store Unit).memoryCap n 0 := by
-        simpa only [writeStringBytesWasm_pages, Wasm.Store.memoryCap] using hCapB1
-      obtain ⟨_, hGLen, hGOther⟩ :=
-        bumped_globals_frame b g (s.heapCursor + bytes)
-          (writeStringBytesWasm b1.mem (UInt32.ofNat s.heapCursor) value)
-      have hR' := alloc.keep rel sv' (by rw [hCur']; omega) (alloc.releasedAbove rel) hFront' hPage'
-        hZero' hCap' rfl hGLen hGOther hReport'
-      exact ⟨s', s.released, ⟨s.heapCursor, hFrontLt⟩, b1, hAllocIn, hFits, hEndInB1,
-        hB1PagesGe, hRuns, hR'⟩
-
-/-! ## Section 4: Complete `Operates tableHostIn` for `USize.repr` -/
+/-! ## Section 3: Complete `Operates tableHostIn` for `USize.repr` -/
 
 /-- Complete `Operates` proof for `USize.repr` over `tableHostIn` (covering
 free-list reuse, bump allocation of exact 40B/48B strings, and bounded/observing OOM). -/
@@ -1484,22 +1374,13 @@ theorem usizeReprOperates :
       have hLenEq : (stringUtf8Bytes x.toNat.repr).length = decimalDigitCount x.toNat :=
         stringUtf8Bytes_natRepr_length x.toNat
       have hLe10 : decimalDigitCount x.toNat ≤ 10 := decimalDigitCount_le_10 x.isLt
-      have hBytesSmall : (stringUtf8Bytes x.toNat.repr).length < UInt32.size := by
-        rw [hLenEq]; have : UInt32.size = 4294967296 := rfl; omega
       have hShort : (stringUtf8Bytes x.toNat.repr).length ≤ maxImmediatePayload := by
         rw [hLenEq]; exact Nat.le_trans hLe10 (by decide)
       have hAllocExact := usizeRepr_exact_allocation_bytes x
-      have hAllocSmall : align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) < UInt32.size := by
-        rw [hAllocExact]; split <;> decide
-      have hFitsCap : decimalDigitCount x.toNat ≤ UInt32.size - (headerBytes + target.heapAlignment) := by
-        have : UInt32.size = 4294967296 := rfl
-        have : headerBytes = 32 := rfl
-        have : target.heapAlignment = 8 := rfl
-        omega
       have hU32ToNat : (UInt32.ofBitVec x).toNat = x.toNat := UInt32.toNat_ofBitVec
       rcases string_allocBlock_dispatch store.allocating rel hAllocAdapt
-          hAllocNotImp hAllocFound' hMem32 hShort hAllocSmall with
-        ⟨s', rest, addrOut, b1, hAllocIn, hAddrFit, hAddrIn, hPagesGe, hAllocRun, hRel1⟩ |
+          hAllocNotImp hAllocFound' hMem32 hShort with
+        ⟨s', rest, addrOut, b1, hAllocIn, hAddrFit, hAddrIn, _, aligned, _, hAllocRun, hRel1⟩ |
         ⟨hTakeNone, hOomCond, hAllocOom, _, hViewEq⟩
       · -- Target allocated in lockstep (reuse or bump)
         rw [hAllocIn] at hHostAlloc
@@ -1513,60 +1394,43 @@ theorem usizeReprOperates :
           have hP0 : b1.mem.pages = 0 := by omega
           rw [hP0, Nat.zero_mul] at hAddrIn
           omega
-        have hCapRun : Wasm.TerminatesWith {} nMod capIdx b
-            [.i32 (UInt32.ofNat (decimalDigitCount (UInt32.ofBitVec x).toNat)),
-             .i32 (UInt32.ofNat (decimalDigitCount (UInt32.ofBitVec x).toNat))]
-            (fun st' vs =>
-              st' = { b1 with mem := (writeHeader32 b1.mem (UInt32.ofNat addrHost.value)
-                ObjectKind.string.code stringUtf8Marker
-                (UInt32.ofNat (decimalDigitCount (UInt32.ofBitVec x).toNat))
-                (UInt32.ofNat (align8 (headerBytes + decimalDigitCount (UInt32.ofBitVec x).toNat)))) } ∧
-              vs = [.i32 (UInt32.ofNat addrHost.value)]) := by
-          rw [hU32ToNat]
-          have hRun := stringAllocateCapacity_runs (tail := []) hClosed hOomCall hExpCall hAllocCall
-            hAdaptCap' hFuncCap hAdaptExp' hFuncExp (le_refl _) hFitsCap
-            (by simpa only [← hLenEq] using hAllocRun)
-            (by
-              rw [hAddrNat]
-              have : headerBytes ≤ align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) := by
-                unfold align8; omega
-              omega)
-          have hRun' : Wasm.TerminatesWith {} nMod capIdx b
-              [.i32 (UInt32.ofNat (decimalDigitCount x.toNat)),
-               .i32 (UInt32.ofNat (decimalDigitCount x.toNat))]
-              (fun b' out =>
-                b' = { b1 with mem := (FirTalos.Binary.LinkerStringPosRaw.writeHeader32Aux2
-                  b1.mem (UInt32.ofNat addrHost.value) ObjectKind.string.code stringUtf8Marker
-                  (UInt32.ofNat (decimalDigitCount x.toNat)) 0
-                  (UInt32.ofNat (align8 (headerBytes + decimalDigitCount x.toNat)))) } ∧
-                out = [.i32 (UInt32.ofNat addrHost.value)]) := by
-            simpa only [List.append_nil] using hRun
-          exact hRun'
-        have hRetypeRun : ∀ bFinal : Store Unit, bFinal.mem.pages = b1.mem.pages →
+        have hCapRun := stringAllocateExact_runs (tail := []) (addr := addrHost)
+          hClosed hOomCall hExpCall hAllocCall hAdaptCap' hFuncCap hAdaptExp' hFuncExp
+          hShort hAddrFit hAddrIn aligned hAllocRun
+        rw [hLenEq, ← hU32ToNat] at hCapRun
+        have hRetypeRun : ∀ bFinal : Store Unit, bFinal.mem.pages =
+            (stringBlock b1.mem (UInt32.ofNat addrHost.value)
+              (decimalDigitCount (UInt32.ofBitVec x).toNat)).pages →
             Wasm.TerminatesWith {} nMod retIdx bFinal [.i32 (UInt32.ofNat addrHost.value)]
               (fun st' vs => st' = bFinal ∧ vs = [.i32 (UInt32.ofNat addrHost.value)]) := by
           intro bFinal hP
+          rw [stringBlock_pages] at hP
           exact stringRetypeObject_runs (tail := []) hClosed hAdaptRet' hFuncRet (by omega)
         have hRuns := usizeRepr_runs (tail := tail) hCapCall hRetCall hAdaptU'
           (by rw [hClosed]; rfl) (by rw [hClosed, List.length_nil, Nat.sub_zero]; exact hFuncU)
           hCapRun
-          (by rw [hAddrNat, hU32ToNat]; exact hAddrIn)
+          (by rw [hAddrNat, hU32ToNat, stringBlock_pages]; exact hAddrIn)
           (by rw [hAddrNat, hU32ToNat]; omega)
           hRetypeRun
         have hPostRel : R a' { b1 with mem := writeStringBytesWasm b1.mem (UInt32.ofNat addrHost.value) x.toNat.repr } := by
           rw [hA', replaceRuntime_applyExternal_eq]
           refine store.silent hRel1 ?_
           exact hostedServices_observe_typedTarget_none hIsOrd hTgt
-        refine .inl (terminatesWith_mono hRuns ?_)
+        refine .inl (FirTalos.Concrete.ResidentNat.terminatesWith_conseq hRuns ?_)
         rintro final values ⟨rfl, rfl⟩
-        rw [hU32ToNat]
+        have canonical := usizeRepr_mem_eq_writeStringBytesWasm b1.mem
+          (addr := UInt32.ofNat addrHost.value) (UInt32.ofBitVec x)
+          (by rw [hAddrNat, hU32ToNat]; exact hAddrFit.le)
+        rw [hU32ToNat] at canonical
+        simp only [hU32ToNat, canonical]
         refine ⟨?_, hPostRel⟩
         simp only [hVs, hImpResLen, List.take_succ_cons, List.take_zero, List.cons_append,
           List.nil_append, ConcreteValue.toLaneValue, physicalOfLane]
       · -- Target OOMed while host succeeded
         rcases resource with ⟨postCursor, cap⟩ | cutOom
         · exfalso
-          have hSpecStr := stringLiteral_objectWriteSpec hShort hAllocSmall
+          have hSpecStr := stringLiteral_objectWriteSpec hShort
+            (FirTalos.Binary.ContainerAlloc.containerAllocation_lt_u32 hShort)
           have hCurEq : sHost.heapCursor =
               a.host.runtime.heap.heapCursor + align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) :=
             allocateIn_cursor_of_spec hSpecStr (store.allocating.frontier rel)
@@ -1590,9 +1454,8 @@ theorem usizeReprOperates :
                 .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
             rw [hU32ToNat]
             have hO := stringAllocateCapacity_oom_runs (tail := []) hClosed hOomCall hExpCall hAllocCall
-              hAdaptCap' hFuncCap hAdaptExp' hFuncExp (le_refl _) hFitsCap
-              (by simpa only [← hLenEq] using hAllocOom)
-            simpa only [List.append_nil] using hO
+              hAdaptCap' hFuncCap hAdaptExp' hFuncExp (le_refl _) hShort hAllocOom
+            simpa only [List.append_nil, hLenEq] using hO
           obtain ⟨N, hN⟩ := usizeRepr_oom_runs (tail := tail) hClosed hCapCall hRetCall hAdaptU'
             hFuncU hCapOom
           exact ⟨N, setFrontierStore b g oomFrontierMark, "unreachable",
@@ -1637,21 +1500,11 @@ theorem usizeReprOperates :
     have hLenEq : (stringUtf8Bytes x.toNat.repr).length = decimalDigitCount x.toNat :=
       stringUtf8Bytes_natRepr_length x.toNat
     have hLe10 : decimalDigitCount x.toNat ≤ 10 := decimalDigitCount_le_10 x.isLt
-    have hBytesSmall : (stringUtf8Bytes x.toNat.repr).length < UInt32.size := by
-      rw [hLenEq]; have : UInt32.size = 4294967296 := rfl; omega
     have hShort : (stringUtf8Bytes x.toNat.repr).length ≤ maxImmediatePayload := by
       rw [hLenEq]; exact Nat.le_trans hLe10 (by decide)
-    have hAllocExact := usizeRepr_exact_allocation_bytes x
-    have hAllocSmall : align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) < UInt32.size := by
-      rw [hAllocExact]; split <;> decide
-    have hFitsCap : decimalDigitCount x.toNat ≤ UInt32.size - (headerBytes + target.heapAlignment) := by
-      have : UInt32.size = 4294967296 := rfl
-      have : headerBytes = 32 := rfl
-      have : target.heapAlignment = 8 := rfl
-      omega
     have hU32ToNat : (UInt32.ofBitVec x).toNat = x.toNat := UInt32.toNat_ofBitVec
     rcases string_allocBlock_dispatch store.allocating rel hAllocAdapt
-        hAllocNotImp hAllocFound' hMem32 hShort hAllocSmall with
+        hAllocNotImp hAllocFound' hMem32 hShort with
       ⟨_, _, _, _, hAllocIn, _⟩ | ⟨_, _, hAllocOom, _, hViewEq⟩
     · obtain ⟨err, hErr⟩ := hHostErr
       rw [hAllocIn] at hErr; cases hErr
@@ -1662,15 +1515,14 @@ theorem usizeReprOperates :
             .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
         rw [hU32ToNat]
         have hO := stringAllocateCapacity_oom_runs (tail := []) hClosed hOomCall hExpCall hAllocCall
-          hAdaptCap' hFuncCap hAdaptExp' hFuncExp (le_refl _) hFitsCap
-          (by simpa only [← hLenEq] using hAllocOom)
-        simpa only [List.append_nil] using hO
+          hAdaptCap' hFuncCap hAdaptExp' hFuncExp (le_refl _) hShort hAllocOom
+        simpa only [List.append_nil, hLenEq] using hO
       obtain ⟨N, hN⟩ := usizeRepr_oom_runs (tail := tail) hClosed hCapCall hRetCall hAdaptU'
         hFuncU hCapOom
       exact ⟨N, setFrontierStore b g oomFrontierMark, "unreachable",
         hN N (Nat.le_refl _), cutOom, hViewEq⟩
 
-/-! ## Section 5: Complete `HelperEntry tablePrimitives tableHostIn` -/
+/-! ## Section 4: Complete `HelperEntry tablePrimitives tableHostIn` -/
 
 /-- **Complete unconditional `HelperEntry tablePrimitives tableHostIn`** for `USize.repr`
 (zero argument conditions in `covers`, covering exact 40B/48B reuse/bump allocation

@@ -6,6 +6,8 @@ import FirTalos.Binary.LinkerAllocBlock
 import FirTalos.Binary.HostedRelease
 import FirTalos.Binary.HostedStoreRel
 import FirTalos.Binary.ExternalArrayHeader
+import FirTalos.Binary.ArrayTail
+import FirTalos.Binary.ContainerTail
 
 /-!
 # Resident Binary Linker Placement, Headroom, and `HostedStoreRel` Refinement for `Array` Writes
@@ -84,6 +86,16 @@ open private isHelper_of_name free_of_name extName_from_bytes name_toString_2 no
 
 /-- Production resident empty-array allocator (`fir_array_allocate_empty`). -/
 def allocateEmptyFn : Fir.Wasm.Function := ResidentArray.allocateEmptyFunction
+
+/-- Successful evidence for the actual resident allocator call. The extent
+facts come from its reuse/bump block proof and are carried with the run, so
+array initializers can safely clear through the complete allocation boundary. -/
+structure ArrayAllocationRun (n : Wasm.Module) (allocIdx : Nat)
+    (before after : Wasm.Store Unit) (extent : Nat) (addr : UInt32) : Prop where
+  run : Wasm.TerminatesWith {} n allocIdx before [.i32 (UInt32.ofNat extent)]
+    (fun st' vs => st' = after ∧ vs = [.i32 addr])
+  extentNoWrap : addr.toNat + extent ≤ UInt32.size
+  extentInMemory : addr.toNat + extent ≤ after.mem.pages * wasmPageBytes
 
 /-- Production resident element-swap helper (`fir_array_swap_elements`). -/
 def swapElementsFn : Fir.Wasm.Function := swapDecodedElementsFunction
@@ -1246,6 +1258,53 @@ theorem arrayAllocBytes_least (cap : Nat) : headerBytes ≤ arrayAllocBytes cap 
   unfold arrayAllocBytes align8 headerBytes objectSlotBytes target
   omega
 
+theorem arrayAllocBytes_coversCapacity (cap : Nat) :
+    headerBytes + 4 * cap ≤ arrayAllocBytes cap := by
+  change 32 + 4 * cap ≤ (32 + 4 * cap + 7) / 8 * 8
+  omega
+
+/-- Exact post-state memory of `allocateEmptyFn`: install the complete Array
+header, then clear the full spare-capacity and alignment tail. -/
+def allocateEmptyMemory (mem : Wasm.Mem) (addr : UInt32) (cap : Nat) : Wasm.Mem :=
+  ArrayTail.afterHeader
+    (writeHeader32Aux2 mem addr ObjectKind.opaque.code ResidentArray.arrayMarker 0
+      (UInt32.ofNat cap) (UInt32.ofNat (arrayAllocBytes cap)))
+    addr (arrayAllocBytes cap)
+
+@[simp] theorem allocateEmptyMemory_pages (mem : Wasm.Mem) (addr : UInt32) (cap : Nat) :
+    (allocateEmptyMemory mem addr cap).pages = mem.pages := by
+  simp [allocateEmptyMemory]
+
+theorem allocateEmptyMemory_tail_zero {mem : Wasm.Mem} {addr : UInt32} {cap off : Nat}
+    (hFits : arrayAllocBytes cap < UInt32.size)
+    (hTail : headerBytes ≤ off ∧ off < arrayAllocBytes cap) :
+    (allocateEmptyMemory mem addr cap).bytes (addr.toNat + off) = 0 := by
+  unfold allocateEmptyMemory
+  exact ArrayTail.afterHeader_tail_zero hFits hTail
+
+theorem allocateEmptyMemory_header_preserved {mem : Wasm.Mem} {addr : UInt32} {cap x : Nat}
+    (hBefore : x < addr.toNat + headerBytes) :
+    (allocateEmptyMemory mem addr cap).bytes x =
+      (writeHeader32Aux2 mem addr ObjectKind.opaque.code ResidentArray.arrayMarker 0
+        (UInt32.ofNat cap) (UInt32.ofNat (arrayAllocBytes cap))).bytes x := by
+  unfold allocateEmptyMemory
+  exact ArrayTail.afterHeader_header_preserved hBefore
+
+theorem allocateEmptyMemory_outside {mem : Wasm.Mem} {addr : UInt32} {cap x : Nat}
+    (hEndFits : addr.toNat + arrayAllocBytes cap ≤ UInt32.size)
+    (hOutside : x < addr.toNat ∨ addr.toNat + arrayAllocBytes cap ≤ x) :
+    (allocateEmptyMemory mem addr cap).bytes x = mem.bytes x := by
+  unfold allocateEmptyMemory
+  rw [ArrayTail.afterHeader_outside hOutside]
+  exact writeHeader32Aux2_outside mem
+    (by exact Nat.le_trans (by have := arrayAllocBytes_least cap; omega) hEndFits)
+    (by
+      rcases hOutside with h | h
+      · exact Or.inl h
+      · exact Or.inr (by
+          have := arrayAllocBytes_least cap
+          omega))
+
 theorem arrayAllocBytes_le (cap : Nat) : arrayAllocBytes cap ≤ headerBytes + 4 * cap + 4 := by
   change (32 + 4 * cap + 7) / 8 * 8 ≤ 32 + 4 * cap + 4
   omega
@@ -1338,6 +1397,8 @@ private def adaptArrInstr (locals : List (FVarId × AbiKind)) (calls : List (Nam
   | .i32Load8U _ off => some (.load8U off)
   | .i32Store _ off => some (.store32 off)
   | .i32Store8 _ off => some (.store8 off)
+  | .i64Const _ v => some (.constI64 v)
+  | .i64Store _ off => some (.store64 off)
   | .i64ExtendI32U _ => some .extendUI32
   | .i32WrapI64 _ => some .wrapI64
   | .block l body => (adaptArrInstrs locals calls (some l :: labels) body).map (.block 0 0)
@@ -1412,6 +1473,8 @@ private theorem adaptArrInstr_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Functio
   | .i32Load8U _ off, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .i32Store _ off, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .i32Store8 _ off, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
+  | .i64Const _ _, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
+  | .i64Store _ _, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .i64ExtendI32U _, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .i32WrapI64 _, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .block l body, w, h => by
@@ -1443,7 +1506,7 @@ private theorem adaptArrInstr_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Functio
       simp [FirTalos.instruction, hIdx, pure, Except.pure]
   | .ret, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .unreachable, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i64Const _ _, _, h | .f32Const _, _, h | .f64Const _, _, h | .call (.runtime _), _, h
+  | .f32Const _, _, h | .f64Const _, _, h | .call (.runtime _), _, h
   | .i32LtS, _, h | .i32GtS, _, h | .i32LeS, _, h | .i32LeU, _, h | .i32GeS, _, h | .i32GeU, _, h
   | .i32Clz, _, h | .i32Ctz, _, h | .i32Popcnt, _, h | .i32Mul, _, h | .i32DivS, _, h | .i32DivU, _, h
   | .i32RemS, _, h | .i32RemU, _, h | .i32Or, _, h | .i32Xor, _, h | .i32Shl, _, h | .i32ShrS, _, h
@@ -1462,7 +1525,7 @@ private theorem adaptArrInstr_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Functio
   | .i32Load8S _ _, _, h | .i32Load16S _ _, _, h | .i32Load16U _ _, _, h | .i64Load _ _, _, h
   | .i64Load8S _ _, _, h | .i64Load8U _ _, _, h | .i64Load16S _ _, _, h | .i64Load16U _ _, _, h
   | .i64Load32S _ _, _, h | .i64Load32U _ _, _, h | .f32Load _, _, h | .f64Load _, _, h
-  | .i32Store16 _ _, _, h | .i64Store _ _, _, h | .i64Store8 _ _, _, h | .i64Store16 _ _, _, h
+  | .i32Store16 _ _, _, h | .i64Store8 _ _, _, h | .i64Store16 _ _, _, h
   | .i64Store32 _ _, _, h | .f32Store _, _, h | .f64Store _, _, h | .memorySize, _, h | .memoryGrow, _, h
   | .i64ExtendI32S _, _, h | .i32Extend8S _, _, h
   | .i32Extend16S _, _, h | .i64Extend8S _, _, h | .i64Extend16S _, _, h | .i64Extend32S _, _, h
@@ -1591,8 +1654,18 @@ def elementAddressProg (arrIdx idxIdx curIdx : Nat) : Wasm.Program := [
   .localGet arrIdx, .const (UInt32.ofNat headerBytes), .add,
   .localGet curIdx, .add, .localSet curIdx]
 
-/-- Compiled Wasm program corresponding to `ResidentArray.initializeHeader` with constant/local operands. -/
-def initArrayHeaderProg (addrIdx bytesIdx : Nat) (newSizeProg newCapProg : Wasm.Program) : Wasm.Program :=
+/-- Set the scratch cursor to `headerBytes + 4 * sizeProg`, matching the
+cursor setup at the end of `ResidentArray.initializeHeader`. -/
+def arrayTailStartProg (cursorIdx : Nat) (sizeProg : Wasm.Program) : Wasm.Program :=
+  sizeProg ++ [.localSet cursorIdx,
+    .localGet cursorIdx, .localGet cursorIdx, .add, .localSet cursorIdx,
+    .localGet cursorIdx, .localGet cursorIdx, .add,
+    .const (UInt32.ofNat headerBytes), .add, .localSet cursorIdx]
+
+/-- Compiled Wasm program corresponding to the eight header stores in
+`ResidentArray.initializeHeader`. -/
+def initArrayHeaderWordsProg (addrIdx bytesIdx : Nat)
+    (newSizeProg newCapProg : Wasm.Program) : Wasm.Program :=
   [.localGet addrIdx, .const ObjectKind.opaque.code, .store32 (UInt32.ofNat headerKindOffset),
    .localGet addrIdx, .const liveFlag, .store32 (UInt32.ofNat headerFlagsOffset),
    .localGet addrIdx, .const 1, .store32 (UInt32.ofNat headerRefCountOffset),
@@ -1601,6 +1674,18 @@ def initArrayHeaderProg (addrIdx bytesIdx : Nat) (newSizeProg newCapProg : Wasm.
    .localGet addrIdx] ++ newSizeProg ++ [.store32 (UInt32.ofNat headerAux1Offset),
    .localGet addrIdx] ++ newCapProg ++ [.store32 (UInt32.ofNat headerAux2Offset),
    .localGet addrIdx, .const 0, .store32 (UInt32.ofNat headerAux3Offset)]
+
+/-- Compiled Wasm program corresponding to `ResidentArray.initializeHeader` with
+constant/local operands, including its spare-slot and alignment tail clear. -/
+def initArrayHeaderProg (addrIdx cursorIdx bytesIdx : Nat)
+    (newSizeProg newCapProg : Wasm.Program) : Wasm.Program :=
+  initArrayHeaderWordsProg addrIdx bytesIdx newSizeProg newCapProg ++
+   arrayTailStartProg cursorIdx newSizeProg ++
+   ContainerTail.zeroTailWords32Program addrIdx cursorIdx bytesIdx
+
+/-- Initialize the `Array` zero-tail cursor to the end of its fixed header. -/
+def arrayEmptyTailStartProg (cursorIdx : Nat) : Wasm.Program :=
+  arrayTailStartProg cursorIdx [.const 0]
 
 private theorem locals_set?_values {l l' : Wasm.Locals} {i : Nat} {v : Wasm.Value}
     (h : l.set? i v = some l') : l'.values = l.values := by
@@ -2007,10 +2092,12 @@ private theorem u32_double_double (x : UInt32) : (x + x) + (x + x) = 4 * x := by
 
 /-! ### 4B. `allocateEmptyFn`, `emptyWithCapacityFn`, and `mkEmptyFn` -/
 
+set_option maxRecDepth 8192
 /-- `allocateEmptyFn` (`fir_array_allocate_empty`) allocates a block of `arrayAllocBytes cap`
 bytes via `ResidentAllocator.allocateFunction`, writes the exact 8-word Array header
-(`kind = opaque, aux0 = arrayMarker, aux1 = 0, aux2 = cap, aux3 = 0`), restores scratch word `0`
-bit-for-bit, and returns `addr`. -/
+(`kind = opaque, aux0 = arrayMarker, aux1 = 0, aux2 = cap, aux3 = 0`), clears the entire
+post-header interval through the aligned allocation extent, restores scratch word `0` bit-for-bit,
+and returns `addr`. Tagged `program-instance` / `retain-control`. -/
 theorem allocateEmpty_runs_ok {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {idx oomIdx allocIdx : Nat} {gf : Wasm.Function}
     {b b1 : Wasm.Store Unit} {cap : Nat} {addr : UInt32} {tail : List Wasm.Value}
@@ -2020,21 +2107,16 @@ theorem allocateEmpty_runs_ok {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hAdapt : FirTalos.function sm allocateEmptyFn = .ok gf)
     (hFound : n.funcs[idx]? = some gf)
     (hFits : arrayAllocBytes cap < UInt32.size)
-    (hAllocRun : Wasm.TerminatesWith {} n allocIdx b
-      [.i32 (UInt32.ofNat (arrayAllocBytes cap))]
-      (fun st' vs => st' = b1 ∧ vs = [.i32 addr]))
-    (hPages : 0 < b1.mem.pages)
-    (hAddrIn : addr.toNat + headerBytes ≤ b1.mem.pages * wasmPageBytes) :
+    (hAllocRun : ArrayAllocationRun n allocIdx b b1 (arrayAllocBytes cap) addr) :
     Wasm.TerminatesWith {} n idx b (.i32 (UInt32.ofNat cap) :: tail)
       (fun b' out =>
-        b' = { b1 with mem := (writeHeader32Aux2 b1.mem addr ObjectKind.opaque.code
-          ResidentArray.arrayMarker 0 (UInt32.ofNat cap) (UInt32.ofNat (arrayAllocBytes cap))) } ∧
+        b' = { b1 with mem := allocateEmptyMemory b1.mem addr cap } ∧
         out = .i32 addr :: tail) := by
   have hBody : gf.body =
       ([.localGet 0, .localSet 2] ++
         allocationBytesProg 2 3 4 oomIdx ++
         [.localGet 4, .call allocIdx, .localSet 1] ++
-        initArrayHeaderProg 1 4 [.const 0] [.localGet 2] ++
+        initArrayHeaderProg 1 3 4 [.const 0] [.localGet 2] ++
         retypeAddressValueProg 1 5 6 ++ [.ret]) ++
       FirTalos.functionTerminal sm allocateEmptyFn :=
     adaptedArr_body_of_map [
@@ -2048,10 +2130,27 @@ theorem allocateEmpty_runs_ok {sm : Fir.Wasm.Module} {n : Wasm.Module}
     simp [hSig.2.1, allocateEmptyFn, ResidentArray.allocateEmptyFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
   have hU : UInt32.size = 4294967296 := rfl
   have hB : headerBytes = 32 := rfl
+  have hAddrEndFit := hAllocRun.extentNoWrap
+  have hAddrEndIn := hAllocRun.extentInMemory
+  have hPages : 0 < b1.mem.pages := by
+    have hExtent : 0 < arrayAllocBytes cap := by
+      have hLeast := arrayAllocBytes_least cap
+      omega
+    have hPageBytes : 0 < wasmPageBytes := by decide
+    have hAddressExtent : 0 < addr.toNat + arrayAllocBytes cap := by omega
+    have hPagePos : 0 < b1.mem.pages * wasmPageBytes :=
+      Nat.lt_of_lt_of_le hAddressExtent hAddrEndIn
+    by_contra hNot
+    have hPagesZero : b1.mem.pages = 0 := Nat.eq_zero_of_not_pos hNot
+    rw [hPagesZero] at hPagePos
+    omega
   have hIn : ∀ off : Nat, off ≤ 28 →
       ¬ (addr.toNat + (UInt32.ofNat off).toNat + 4 > b1.mem.pages * 65536) := fun off ho => by
     rw [UInt32.toNat_ofNat_of_lt' (by omega)]
-    unfold wasmPageBytes headerBytes at hAddrIn; omega
+    have hLeast := arrayAllocBytes_least cap
+    unfold wasmPageBytes at hAddrEndIn
+    unfold headerBytes at hLeast
+    omega
   have hIn0 := hIn headerKindOffset (by decide)
   have hIn4 := hIn headerFlagsOffset (by decide)
   have hIn8 := hIn headerRefCountOffset (by decide)
@@ -2102,10 +2201,11 @@ theorem allocateEmpty_runs_ok {sm : Fir.Wasm.Module} {n : Wasm.Module}
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get,
     List.length_cons, List.length_nil, show ¬ (4 < 1) by decide, show 4 - 1 = 3 by decide,
     ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw hAllocRun ?_
+  refine Wasm.wp_call_tw hAllocRun.run ?_
   rintro b1' _ ⟨hB1', rfl⟩; subst b1'
   have hWrPages : ∀ (m : Wasm.Mem) (a v : UInt32), (m.write32 a v).pages = m.pages := fun _ _ _ => rfl
-  simp only [initArrayHeaderProg, List.cons_append, List.nil_append,
+  simp only [initArrayHeaderProg, initArrayHeaderWordsProg,
+    List.cons_append, List.nil_append,
     Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
     Wasm.wp_const_cons, Wasm.wp_store32_cons,
     List.length_cons, List.length_nil,
@@ -2117,13 +2217,90 @@ theorem allocateEmpty_runs_ok {sm : Fir.Wasm.Module} {n : Wasm.Module}
     ite_eq_right hIn12, ite_eq_right hIn16, ite_eq_right hIn20, ite_eq_right hIn24, ite_eq_right hIn28]
   set memH := writeHeader32Aux2 b1.mem addr ObjectKind.opaque.code
     ResidentArray.arrayMarker 0 (UInt32.ofNat cap) (UInt32.ofNat (arrayAllocBytes cap))
-  have hPagesH : 0 < memH.pages := by simpa [memH, writeHeader32Aux2_pages] using hPages
-  change Wasm.wp n (retypeAddressValueProg 1 5 6 ++ (.ret :: FirTalos.functionTerminal sm allocateEmptyFn)) _
-    { b1 with mem := memH } _ {}
-  refine wp_retypeAddressValueProg hPagesH rfl rfl rfl rfl rfl rfl ?_
-  simp only [Wasm.wp_ret_cons, FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
-    List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append]
-  exact ⟨trivial, trivial⟩
+  let stH : Wasm.Store Unit := { b1 with mem := memH }
+  let lHdr : Wasm.Locals :=
+    { params := [.i32 (UInt32.ofNat cap)],
+      locals := [.i32 addr, .i32 (UInt32.ofNat cap), .i32 cntW,
+        .i32 (UInt32.ofNat (arrayAllocBytes cap)), .i32 0, .i32 0], values := [] }
+  let lStart : Wasm.Locals :=
+    { params := [.i32 (UInt32.ofNat cap)],
+      locals := [.i32 addr, .i32 (UInt32.ofNat cap), .i32 (UInt32.ofNat headerBytes),
+        .i32 (UInt32.ofNat (arrayAllocBytes cap)), .i32 0, .i32 0], values := [] }
+  let lTail : Wasm.Locals :=
+    { params := [.i32 (UInt32.ofNat cap)],
+      locals := [.i32 addr, .i32 (UInt32.ofNat cap), .i32 (UInt32.ofNat (arrayAllocBytes cap)),
+        .i32 (UInt32.ofNat (arrayAllocBytes cap)), .i32 0, .i32 0], values := [] }
+  let stTail : Wasm.Store Unit := { b1 with mem := allocateEmptyMemory b1.mem addr cap }
+  let post : Wasm.Store Unit → List Wasm.Value → Prop := fun b' out =>
+    b' = { b1 with mem := allocateEmptyMemory b1.mem addr cap } ∧ out = .i32 addr :: tail
+  have hStart : Wasm.wp n (arrayEmptyTailStartProg 3)
+      (fun result => result = .Fallthrough stH lStart) stH lHdr {} := by
+    simp [arrayEmptyTailStartProg, arrayTailStartProg, lHdr, lStart,
+      Wasm.Locals.get, Wasm.Locals.set?]
+  have hSetTail : lStart.set? 3 (.i32 (UInt32.ofNat (arrayAllocBytes cap))) = some lTail := by
+    simp [lStart, lTail, Wasm.Locals.set?]
+  have hEnd : (UInt32.ofNat (arrayAllocBytes cap)).toNat = arrayAllocBytes cap :=
+    UInt32.toNat_ofNat_of_lt' hFits
+  have hWordsWp := ArrayTail.wp_zeroTailWords32AtHeader
+      (module := n) (env := {}) (initial := stH) (locals := lStart)
+      (addressIndex := 1) (cursorIndex := 3) (endIndex := 4)
+      (address := addr) (endOffset := UInt32.ofNat (arrayAllocBytes cap))
+      (by simp [lStart, Wasm.Locals.get])
+      (by simp [lStart, Wasm.Locals.get])
+      (by simp [lStart, Wasm.Locals.get])
+      (by omega)
+      rfl
+      hSetTail
+      (by rw [hEnd]; exact arrayAllocBytes_least cap)
+      (by rw [hEnd]; exact arrayAllocBytes_aligned cap)
+      (by rw [hEnd]; exact hAddrEndFit)
+      (by rw [hEnd]; exact hAddrEndIn)
+  have hWords : Wasm.wp n (ContainerTail.zeroTailWords32Program 1 3 4)
+      (fun result => result = .Fallthrough stTail lTail) stH lStart {} := by
+    simpa [stTail, allocateEmptyMemory, ArrayTail.afterHeader, memH] using hWordsWp
+  let scratch : UInt32 := stTail.mem.read32 0
+  let lSaved : Wasm.Locals :=
+    { params := [.i32 (UInt32.ofNat cap)],
+      locals := [.i32 addr, .i32 (UInt32.ofNat cap), .i32 (UInt32.ofNat (arrayAllocBytes cap)),
+        .i32 (UInt32.ofNat (arrayAllocBytes cap)), .i32 scratch, .i32 0], values := [] }
+  let lResult : Wasm.Locals :=
+    { params := [.i32 (UInt32.ofNat cap)],
+      locals := [.i32 addr, .i32 (UInt32.ofNat cap), .i32 (UInt32.ofNat (arrayAllocBytes cap)),
+        .i32 (UInt32.ofNat (arrayAllocBytes cap)), .i32 scratch, .i32 addr], values := [] }
+  have hSuffix : Wasm.wp n
+      (retypeAddressValueProg 1 5 6 ++ (.ret :: FirTalos.functionTerminal sm allocateEmptyFn))
+      (FunctionBodyPost gf (.i32 (UInt32.ofNat cap) :: tail) post) stTail lTail {} := by
+    have hPagesTail : 0 < stTail.mem.pages := by
+      simpa [stTail, allocateEmptyMemory_pages] using hPages
+    refine wp_retypeAddressValueProg (addrIdx := 1) (savedIdx := 5) (resIdx := 6)
+      (addr := addr) (l1 := lSaved) (l2 := lResult) hPagesTail rfl ?_ ?_ ?_ ?_ ?_ ?_
+    · simp [lTail, lSaved, scratch, Wasm.Locals.set?]
+    · simp [lSaved, Wasm.Locals.get]
+    · simp [lSaved, lResult, Wasm.Locals.set?]
+    · simp [lResult, scratch, Wasm.Locals.get]
+    · simp [lResult, Wasm.Locals.get]
+    · simp only [Wasm.wp_ret_cons, FunctionBodyPost, post, stTail, hNP, hNR, List.drop_succ_cons,
+        List.drop_zero, List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append]
+      exact ⟨trivial, trivial⟩
+  have hAfterTail : Wasm.wp n
+      (ContainerTail.zeroTailWords32Program 1 3 4 ++
+        retypeAddressValueProg 1 5 6 ++ (.ret :: FirTalos.functionTerminal sm allocateEmptyFn))
+      (FunctionBodyPost gf (.i32 (UInt32.ofNat cap) :: tail) post) stH lStart {} := by
+    apply ContainerTail.wp_append_exact_fallthrough hWords
+    exact hSuffix
+  have hAll : Wasm.wp n
+      (arrayEmptyTailStartProg 3 ++
+        ContainerTail.zeroTailWords32Program 1 3 4 ++
+        retypeAddressValueProg 1 5 6 ++ (.ret :: FirTalos.functionTerminal sm allocateEmptyFn))
+      (FunctionBodyPost gf (.i32 (UInt32.ofNat cap) :: tail) post) stH lHdr {} := by
+    simpa only [List.append_assoc] using
+      (ContainerTail.wp_append_exact_fallthrough hStart hAfterTail)
+  change Wasm.wp n
+    (arrayEmptyTailStartProg 3 ++
+      ContainerTail.zeroTailWords32Program 1 3 4 ++
+      retypeAddressValueProg 1 5 6 ++ (.ret :: FirTalos.functionTerminal sm allocateEmptyFn))
+    (FunctionBodyPost gf (.i32 (UInt32.ofNat cap) :: tail) post) stH lHdr {}
+  exact hAll
 
 /-- Marked OOM trap of `allocateEmptyFn` when `cap < UInt32.size` overflows `allocationBytesBody`. -/
 theorem allocateEmpty_runs_oom_overflow {sm : Fir.Wasm.Module} {n : Wasm.Module}
@@ -2146,7 +2323,7 @@ theorem allocateEmpty_runs_oom_overflow {sm : Fir.Wasm.Module} {n : Wasm.Module}
       ([.localGet 0, .localSet 2] ++
         allocationBytesProg 2 3 4 oomIdx ++
         [.localGet 4, .call allocIdx, .localSet 1] ++
-        initArrayHeaderProg 1 4 [.const 0] [.localGet 2] ++
+        initArrayHeaderProg 1 3 4 [.const 0] [.localGet 2] ++
         retypeAddressValueProg 1 5 6 ++ [.ret]) ++
       FirTalos.functionTerminal sm allocateEmptyFn :=
     adaptedArr_body_of_map [
@@ -2194,7 +2371,7 @@ theorem allocateEmpty_runs_oom_alloc {sm : Fir.Wasm.Module} {n : Wasm.Module}
       ([.localGet 0, .localSet 2] ++
         allocationBytesProg 2 3 4 oomIdx ++
         [.localGet 4, .call allocIdx, .localSet 1] ++
-        initArrayHeaderProg 1 4 [.const 0] [.localGet 2] ++
+        initArrayHeaderProg 1 3 4 [.const 0] [.localGet 2] ++
         retypeAddressValueProg 1 5 6 ++ [.ret]) ++
       FirTalos.functionTerminal sm allocateEmptyFn :=
     adaptedArr_body_of_map [
@@ -2249,6 +2426,8 @@ theorem allocateEmpty_runs_oom_alloc {sm : Fir.Wasm.Module} {n : Wasm.Module}
     List.length_cons, List.length_nil, show ¬ (4 < 1) by decide, show 4 - 1 = 3 by decide,
     ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
   exact wp_call_trap hAllocOom rfl
+
+set_option maxRecDepth 1000
 
 /-- Shared execution theorem for BOTH `emptyWithCapacityFn` and `mkEmptyFn` on an
 immediate `Nat` capacity `cap ≤ maxImmediatePayload` (which automatically satisfies
@@ -2505,14 +2684,16 @@ theorem mkEmpty_runs_immediate_oom {sm : Fir.Wasm.Module} {n : Wasm.Module}
   emptyWrapper_runs_immediate_oom (decl := `Array.mkEmpty) (Or.inr rfl)
     hClosed hOomCall hAECall hAdapt hFound hAEOom
 
-/-- `StoreView` + report-bytes frame lemma for `allocateEmptyFn` on the **free-list reuse** path:
-given a reused block `blk` of size `arrayAllocBytes cap`, writing the empty-array header preserves
-`StoreView start g` and every panic-report byte in `[heapBase, start)`! -/
+/-- `StoreView` + `ZeroTail` + report-bytes frame lemma for `allocateEmptyFn` on the **free-list reuse**
+path: given a reused block `blk` of size `arrayAllocBytes cap`, the empty-array header and complete
+post-header clear preserve `StoreView start g`, re-establish `ZeroTail`, and preserve every
+panic-report byte in `[heapBase, start)`. -/
 theorem allocateEmpty_storeView_reuse {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {start g idx oomIdx allocIdx cap : Nat} {gf gAlloc : Wasm.Function}
     {a : Store Host} {b : Store Unit} {blk : ReleasedBlock} {rest : ReleasedBlockIndex}
     {tInit : MemoryState} {aInit : Word32} {tail : List Wasm.Value}
     (sv : StoreView start g a b)
+    (hZeroTail : ZeroTail b)
     (hStartBase : heapBase ≤ start)
     (hStartLe : start ≤ a.host.runtime.heap.heapCursor)
     (hRelAbove : ∀ y ∈ a.host.runtime.heap.released, start ≤ y.address.value)
@@ -2531,11 +2712,12 @@ theorem allocateEmpty_storeView_reuse {sm : Fir.Wasm.Module} {n : Wasm.Module}
         some (LinearMemory.byte32
           ([ObjectKind.opaque.code, liveFlag, 1, UInt32.ofNat (arrayAllocBytes cap),
             ResidentArray.arrayMarker, 0, UInt32.ofNat cap, 0][j]'(by simp; exact hj)) (8 * r)))
-    (hInitPayload : ∀ off, headerBytes ≤ off → off < arrayAllocBytes cap →
-      tInit.memory[aInit.value + off]? = some (b.mem.bytes (blk.address.value + off))) :
+    (hInitZero : ∀ off, headerBytes ≤ off → off < arrayAllocBytes cap →
+      tInit.memory[aInit.value + off]? = some 0) :
     ∃ b',
       StoreView start g
         (setHeap a (a.host.runtime.heap.moveTo tInit aInit blk) rest) b' ∧
+      ZeroTail b' ∧
       b' = { b with mem := b'.mem } ∧
       (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) ∧
       Wasm.TerminatesWith {} n idx b (.i32 (UInt32.ofNat cap) :: tail)
@@ -2544,7 +2726,7 @@ theorem allocateEmpty_storeView_reuse {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hAllocNotImp : n.imports[allocIdx]? = none := by rw [hClosed]; simp
   have hAllocAt : n.funcs[allocIdx - n.imports.length]? = some gAlloc := by
     rw [hClosed]; simpa using hAllocFound
-  obtain ⟨place, value, hPlace, hBlkBytes, hBlkBase, hBlkLim, hApartRest, hAt1, hLists1, hAllocRun⟩ :=
+  obtain ⟨place, value, hPlace, hBlkBytes, _, hBlkLim, _, hAt1, hLists1, hAllocRun⟩ :=
     allocBlock_storeView_reuse sv hBase hAllocAdapt hAllocNotImp hAllocAt hTake
   obtain ⟨before, after, hBlocksEq, hRestEq, _, _⟩ := takeExact_split hTake
   have hBlkMem : blk ∈ a.host.runtime.heap.released := by simp [hBlocksEq]
@@ -2555,43 +2737,26 @@ theorem allocateEmpty_storeView_reuse {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hBlkAddrNat : (UInt32.ofNat blk.address.value).toNat = blk.address.value :=
     UInt32.toNat_ofNat_of_lt' (by omega)
   have hB1MemPages : (b.mem.write32 place value).pages = b.mem.pages := rfl
-  have hPagesPos : 0 < (b.mem.write32 place value).pages := by
-    have hIn := hAt1.inside
-    rw [hB1MemPages] at hIn ⊢
-    change heapBase ≤ a.host.runtime.heap.heapCursor at hBase
-    unfold heapBase at hBase
-    unfold wasmPageBytes at hIn
-    omega
-  have hAddrIn : (UInt32.ofNat blk.address.value).toNat + headerBytes ≤
-      (b.mem.write32 place value).pages * wasmPageBytes := by
+  have hBlockEnd : blk.address.value + arrayAllocBytes cap ≤ a.host.runtime.heap.heapCursor := by
+    exact hBlkLim
+  have hAddrEndFit : (UInt32.ofNat blk.address.value).toNat + arrayAllocBytes cap ≤ UInt32.size := by
     rw [hBlkAddrNat]
-    have hMin := arrayAllocBytes_least cap
-    exact Nat.le_trans (by omega) hAt1.inside
-  let mem2 := writeHeader32Aux2 (b.mem.write32 place value) (UInt32.ofNat blk.address.value)
-    ObjectKind.opaque.code ResidentArray.arrayMarker 0 (UInt32.ofNat cap) (UInt32.ofNat (arrayAllocBytes cap))
+    exact Nat.le_trans hBlockEnd (Nat.le_of_lt hFitsF)
+  have hAddrEndIn : (UInt32.ofNat blk.address.value).toNat + arrayAllocBytes cap ≤
+      (b.mem.write32 place value).pages * wasmPageBytes := by
+    rw [hBlkAddrNat, hB1MemPages]
+    exact Nat.le_trans hBlockEnd hAt1.inside
+  let mem2 := allocateEmptyMemory (b.mem.write32 place value)
+    (UInt32.ofNat blk.address.value) cap
   have hMem2Pages : mem2.pages = b.mem.pages := by
-    dsimp only [mem2]; rw [writeHeader32Aux2_pages]; rfl
+    dsimp only [mem2]; simp
+  have hAddrEndFitU : (UInt32.ofNat blk.address.value).toNat + arrayAllocBytes cap ≤ UInt32.size := hAddrEndFit
   have hMem2Out : ∀ x, x < blk.address.value ∨ blk.address.value + arrayAllocBytes cap ≤ x →
       mem2.bytes x = (b.mem.write32 place value).bytes x := by
     intro x hx
-    have hMin := arrayAllocBytes_least cap
-    refine writeHeader32Aux2_outside _ (by rw [hBlkAddrNat]; omega) (by rw [hBlkAddrNat]; omega)
-  have hPlaceOutsidePayload : ∀ off, headerBytes ≤ off → off < arrayAllocBytes cap →
-      blk.address.value + off < place.toNat ∨ place.toNat + 4 ≤ blk.address.value + off := by
-    intro off hLo hHi
-    rcases hPlace with rfl | ⟨y, hy, rfl⟩
-    · have hSL := slot_lt (arrayAllocBytes cap)
-      have hEnt := entry_toNat hSL
-      unfold heapBase at hBlkBase; omega
-    · have hYDead := sv.lists.dead y (hRestMem y hy)
-      have hYLim := hYDead.limit
-      have hYLeast := sv.lists.least y (hRestMem y hy)
-      have hLink : (linkAt y).toNat = y.address.value + headerBytes := by
-        unfold linkAt; exact UInt32.toNat_ofNat_of_lt' (by unfold leastReusable headerBytes at hYLeast; unfold headerBytes; omega)
-      rw [hLink]
-      rcases hApartRest y hy with hLe | hLe
-      · left; rw [hBlkBytes] at hLe; omega
-      · right; unfold leastReusable headerBytes at hYLeast; unfold headerBytes; omega
+    dsimp only [mem2]
+    apply allocateEmptyMemory_outside hAddrEndFitU
+    simpa [hBlkAddrNat] using hx
   have hMem2In : ∀ off, off < arrayAllocBytes cap →
       tInit.memory[aInit.value + off]? = some (mem2.bytes (blk.address.value + off)) := by
     intro off hOff
@@ -2599,25 +2764,71 @@ theorem allocateEmpty_storeView_reuse {sm : Fir.Wasm.Module} {n : Wasm.Module}
     · have hj : off / 4 < 8 := by unfold headerBytes at hHdr; omega
       have hr : off % 4 < 4 := Nat.mod_lt off (by decide)
       have hDecomp : 4 * (off / 4) + off % 4 = off := by omega
+      have hHdrEq := hInitHeader (off / 4) hj (off % 4) hr
+      rw [Nat.add_assoc, hDecomp] at hHdrEq
       have hInW := writeHeader32Aux2_inside (b.mem.write32 place value)
         (addr := UInt32.ofNat blk.address.value) (kindCode := ObjectKind.opaque.code)
         (aux0 := ResidentArray.arrayMarker) (aux1 := 0) (aux2 := UInt32.ofNat cap)
         (allocBytes := UInt32.ofNat (arrayAllocBytes cap))
         (j := off / 4) (r := off % 4) (by rw [hBlkAddrNat]; have := arrayAllocBytes_least cap; omega) hj hr
       rw [hBlkAddrNat, Nat.add_assoc, hDecomp] at hInW
-      have hHdrEq := hInitHeader (off / 4) hj (off % 4) hr
-      rw [Nat.add_assoc, hDecomp] at hHdrEq
-      rw [hHdrEq, hInW]
-    · have hGe : headerBytes ≤ off := Nat.le_of_not_lt hHdr
-      rw [hInitPayload off hGe hOff]
-      have hOutH := writeHeader32Aux2_outside (b.mem.write32 place value)
-        (addr := UInt32.ofNat blk.address.value) (kindCode := ObjectKind.opaque.code)
-        (aux0 := ResidentArray.arrayMarker) (aux1 := 0) (aux2 := UInt32.ofNat cap)
-        (allocBytes := UInt32.ofNat (arrayAllocBytes cap))
-        (x := blk.address.value + off) (by rw [hBlkAddrNat]; have := arrayAllocBytes_least cap; omega)
-        (Or.inr (by rw [hBlkAddrNat]; omega))
+      have hHeaderBefore : blk.address.value + off <
+          (UInt32.ofNat blk.address.value).toNat + headerBytes := by
+        have hNat : blk.address.value + off < blk.address.value + headerBytes :=
+          Nat.add_lt_add_left hHdr blk.address.value
+        simpa [hBlkAddrNat] using hNat
+      have hFinalHeader := allocateEmptyMemory_header_preserved
+        (mem := b.mem.write32 place value) (addr := UInt32.ofNat blk.address.value)
+        (cap := cap) (x := blk.address.value + off) hHeaderBefore
       dsimp only [mem2]
-      rw [hOutH, mem_write32_byte_outside (hPlaceOutsidePayload off hGe hOff)]
+      rw [hFinalHeader, hHdrEq, hInW]
+    · have hGe : headerBytes ≤ off := Nat.le_of_not_lt hHdr
+      have hFinalZero : mem2.bytes (blk.address.value + off) = 0 := by
+        dsimp only [mem2]
+        simpa [hBlkAddrNat] using
+          (allocateEmptyMemory_tail_zero (mem := b.mem.write32 place value)
+            (addr := UInt32.ofNat blk.address.value) (cap := cap) hFits ⟨hGe, hOff⟩)
+      rw [hInitZero off hGe hOff, hFinalZero]
+  have hWriteEnd : place.toNat + 4 ≤ a.host.runtime.heap.heapCursor := by
+    rcases hPlace with rfl | ⟨y, hy, rfl⟩
+    · have hSlotLt : slot (arrayAllocBytes cap) < 256 := slot_lt (arrayAllocBytes cap)
+      have hEnt := entry_toNat hSlotLt
+      have hFrontierBase := hAt1.base
+      unfold heapBase at hFrontierBase
+      rw [hEnt]
+      omega
+    · have hYDead := sv.lists.dead y (hRestMem y hy)
+      have hYLeast := sv.lists.least y (hRestMem y hy)
+      have hYLim := hYDead.limit
+      have hYMin : headerBytes + 4 ≤ y.bytes := by
+        change headerBytes + 4 ≤ y.bytes at hYLeast
+        exact hYLeast
+      have hLinkFit : y.address.value + headerBytes < UInt32.size := by
+        have hMin : headerBytes ≤ y.bytes := by omega
+        have hBlockEndLe : y.address.value + headerBytes ≤ y.address.value + y.bytes :=
+          Nat.add_le_add_left hMin y.address.value
+        exact Nat.lt_of_le_of_lt (Nat.le_trans hBlockEndLe hYLim) hFitsF
+      have hLink : (linkAt y).toNat = y.address.value + headerBytes := by
+        unfold linkAt
+        exact UInt32.toNat_ofNat_of_lt' hLinkFit
+      calc
+        (linkAt y).toNat + 4 = y.address.value + headerBytes + 4 := by rw [hLink]
+        _ ≤ y.address.value + y.bytes := Nat.add_le_add_left hYMin y.address.value
+        _ ≤ a.host.runtime.heap.heapCursor := hYLim
+  have hAddrEndMem : blk.address.value + arrayAllocBytes cap ≤ b.mem.pages * wasmPageBytes := by
+    simpa [hBlkAddrNat, hB1MemPages] using hAddrEndIn
+  have hWriteOutside : ∀ x, b.mem.pages * wasmPageBytes ≤ x → place.toNat + 4 ≤ x := by
+    intro x hx
+    have hFrontierBound := hAt1.inside
+    rw [hB1MemPages] at hFrontierBound
+    exact Nat.le_trans hWriteEnd (Nat.le_trans hFrontierBound hx)
+  have hZeroTail' : ZeroTail { b with mem := mem2 } := by
+    intro x hx
+    have hxB : b.mem.pages * wasmPageBytes ≤ x := by simpa [hMem2Pages] using hx
+    have hAllocOut : blk.address.value + arrayAllocBytes cap ≤ x := Nat.le_trans hAddrEndMem hxB
+    have hOut := hMem2Out x (Or.inr hAllocOut)
+    rw [hOut, mem_write32_byte_outside (Or.inr (hWriteOutside x hxB))]
+    exact hZeroTail x hxB
   have hSV' := storeView_after_block_reuse sv hStartBase hBlkStart hTake hPlace hLists1
     hMem2Pages hMem2Out hInitBound hMem2In
   have hRep := reportBytes_after_block_reuse hStartBase hBlkStart hPlace
@@ -2625,9 +2836,13 @@ theorem allocateEmpty_storeView_reuse {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (fun y hy => (sv.lists.dead y (hRestMem y hy)).limit)
     (fun y hy => sv.lists.least y (hRestMem y hy))
     hFitsF hMem2Out
+  have hAllocEvidence : ArrayAllocationRun n allocIdx b
+      { b with mem := b.mem.write32 place value }
+      (arrayAllocBytes cap) (UInt32.ofNat blk.address.value) :=
+    ⟨hAllocRun, hAddrEndFit, hAddrEndIn⟩
   have hRun := allocateEmpty_runs_ok (tail := tail) hClosed hOomCall hAllocCall hAdapt hFound hFits
-    hAllocRun hPagesPos hAddrIn
-  exact ⟨{ b with mem := mem2 }, hSV', rfl, hRep, hRun⟩
+    hAllocEvidence
+  exact ⟨{ b with mem := mem2 }, hSV', hZeroTail', rfl, hRep, hRun⟩
 
 /-- `StoreView` + `ZeroTail` + globals/report-bytes frame lemma for `allocateEmptyFn` on the
 **frontier bump** path! -/
@@ -2687,45 +2902,34 @@ theorem allocateEmpty_storeView_bump {sm : Fir.Wasm.Module} {n : Wasm.Module}
       hTake (arrayAllocBytes_least cap) (arrayAllocBytes_aligned cap) hFits hRoom
   let frontier := a.host.runtime.heap.heapCursor
   let b1 := bumped b g (frontier + arrayAllocBytes cap)
+  have hExtentFits : arrayAllocBytes cap < UInt32.size := by
+    omega
   have hFAddrNat : (UInt32.ofNat frontier).toNat = frontier :=
     UInt32.toNat_ofNat_of_lt' (by dsimp only [frontier]; omega)
-  have hPagesPos : 0 < b1.mem.pages := by
-    have hIn := hAt1.inside
-    have hMin := arrayAllocBytes_least cap
-    dsimp only [b1, frontier] at hIn ⊢
-    change heapBase ≤ a.host.runtime.heap.heapCursor at hBase
-    unfold heapBase at hBase
-    unfold wasmPageBytes at hIn
-    omega
-  have hAddrIn : (UInt32.ofNat frontier).toNat + headerBytes ≤ b1.mem.pages * wasmPageBytes := by
+  have hAddrEndFit : (UInt32.ofNat frontier).toNat + arrayAllocBytes cap ≤ UInt32.size := by
     rw [hFAddrNat]
-    have hMin := arrayAllocBytes_least cap
-    exact Nat.le_trans (by omega) hAt1.inside
-  let mem2 := writeHeader32Aux2 b1.mem (UInt32.ofNat frontier)
-    ObjectKind.opaque.code ResidentArray.arrayMarker 0 (UInt32.ofNat cap) (UInt32.ofNat (arrayAllocBytes cap))
+    omega
+  have hAddrEndIn : (UInt32.ofNat frontier).toNat + arrayAllocBytes cap ≤
+      b1.mem.pages * wasmPageBytes := by
+    rw [hFAddrNat]
+    exact hAt1.inside
+  let mem2 := allocateEmptyMemory b1.mem (UInt32.ofNat frontier) cap
   have hMem2Pages : mem2.pages = b1.mem.pages := by
-    dsimp only [mem2]; rw [writeHeader32Aux2_pages]
+    dsimp only [mem2]; simp
   have hB1Bytes : ∀ x, b1.mem.bytes x = b.mem.bytes x := fun _ => rfl
   have hMem2Out : ∀ x, x < frontier ∨ frontier + arrayAllocBytes cap ≤ x →
       mem2.bytes x = b.mem.bytes x := by
     intro x hx
-    have hMin := arrayAllocBytes_least cap
-    have hOut := writeHeader32Aux2_outside b1.mem (addr := UInt32.ofNat frontier)
-      (kindCode := ObjectKind.opaque.code) (aux0 := ResidentArray.arrayMarker) (aux1 := 0)
-      (aux2 := UInt32.ofNat cap) (allocBytes := UInt32.ofNat (arrayAllocBytes cap))
-      (x := x) (by rw [hFAddrNat]; omega) (by rw [hFAddrNat]; omega)
+    have hOut := allocateEmptyMemory_outside (mem := b1.mem) (addr := UInt32.ofNat frontier)
+      (cap := cap) (x := x) hAddrEndFit (by simpa [hFAddrNat] using hx)
     exact hOut.trans (hB1Bytes x)
   have hMem2ZeroAboveFrontier : ∀ off, headerBytes ≤ off → off < arrayAllocBytes cap →
-      b.mem.bytes (frontier + off) = 0 := by
+      mem2.bytes (frontier + off) = 0 := by
     intro off hLo hHi
-    by_cases hOld : frontier + off < b.mem.pages * wasmPageBytes
-    · obtain ⟨t, hRel, hMir⟩ := sv.memory
-      have hLtT : frontier + off < t.memory.size := by rwa [hRel.size_eq]
-      have hZ := hMir.frontier.unusedZero (frontier + off) (by rw [hMir.cursor]; dsimp only [frontier]; omega) hLtT
-      rw [Array.getElem?_eq_getElem hLtT] at hZ
-      rw [hRel.byte_eq _ hLtT]
-      exact Option.some.inj hZ
-    · exact hZeroTail _ (Nat.le_of_not_lt hOld)
+    dsimp only [mem2]
+    simpa [hFAddrNat] using
+      (allocateEmptyMemory_tail_zero (mem := b1.mem) (addr := UInt32.ofNat frontier)
+        (cap := cap) hExtentFits ⟨hLo, hHi⟩)
   have hIn' : ∀ off, off < arrayAllocBytes cap →
       s'.memory[frontier + off]? = some (mem2.bytes (frontier + off)) := by
     intro off hOff
@@ -2741,16 +2945,19 @@ theorem allocateEmpty_storeView_bump {sm : Fir.Wasm.Module} {n : Wasm.Module}
       rw [hFAddrNat, Nat.add_assoc, hDecomp] at hInW
       have hHdrEq := hHdr' (off / 4) hj (off % 4) hr
       rw [Nat.add_assoc, hDecomp] at hHdrEq
-      rw [hHdrEq, hInW]
+      have hHeaderBefore : frontier + off <
+          (UInt32.ofNat frontier).toNat + headerBytes := by
+        have hNat : frontier + off < frontier + headerBytes :=
+          Nat.add_lt_add_left hHdr frontier
+        simpa [hFAddrNat] using hNat
+      have hFinalHeader := allocateEmptyMemory_header_preserved
+        (mem := b1.mem) (addr := UInt32.ofNat frontier) (cap := cap)
+        (x := frontier + off) hHeaderBefore
+      dsimp only [mem2]
+      rw [hFinalHeader, hHdrEq, hInW]
     · have hGe : headerBytes ≤ off := Nat.le_of_not_lt hHdr
       rw [hPayload' off hGe hOff]
-      have hOutH := writeHeader32Aux2_outside b1.mem (addr := UInt32.ofNat frontier)
-        (kindCode := ObjectKind.opaque.code) (aux0 := ResidentArray.arrayMarker) (aux1 := 0)
-        (aux2 := UInt32.ofNat cap) (allocBytes := UInt32.ofNat (arrayAllocBytes cap))
-        (x := frontier + off) (by rw [hFAddrNat]; have := arrayAllocBytes_least cap; omega)
-        (Or.inr (by rw [hFAddrNat]; omega))
-      dsimp only [mem2]
-      rw [hOutH, hB1Bytes, hMem2ZeroAboveFrontier off hGe hOff]
+      rw [hMem2ZeroAboveFrontier off hGe hOff]
   obtain ⟨hPA', hZT', hSV'⟩ := storeView_after_block_bump sv hBase hStartLe hInvS hPageAligned
     hZeroTail (arrayAllocBytes_aligned cap) hFits hAt1 hLists1 hMem2Pages hMem2Out
     hCur' hSz' hBelow' hAbove' hIn'
@@ -2760,8 +2967,11 @@ theorem allocateEmpty_storeView_bump {sm : Fir.Wasm.Module} {n : Wasm.Module}
     simpa [Wasm.Store.memoryCap, hMem2Pages] using hCap1
   have hRep : ∀ x, heapBase ≤ x → x < start → mem2.bytes x = b.mem.bytes x := fun x _ hLt =>
     hMem2Out x (Or.inl (Nat.lt_of_lt_of_le hLt hStartLe))
+  have hAllocEvidence : ArrayAllocationRun n allocIdx b b1
+      (arrayAllocBytes cap) (UInt32.ofNat frontier) :=
+    ⟨hAllocRun, hAddrEndFit, hAddrEndIn⟩
   have hRun := allocateEmpty_runs_ok (tail := tail) hClosed hOomCall hAllocCall hAdapt hFound
-    (by omega) hAllocRun hPagesPos hAddrIn
+    (by omega) hAllocEvidence
   exact ⟨{ b1 with mem := mem2 }, hPA', hZT', hSV', hCap', hBFrame, hGLen, hGOther, hRep, hRun⟩
 
 /-! ### 4C. `swapElementsFn` (`fir_array_swap_elements`) and `Array.swap` (`swapTrustedFn`) -/
