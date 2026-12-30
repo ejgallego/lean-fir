@@ -1,5 +1,6 @@
 import Fir.LeanIR.Spec.Ground
 import Fir.LeanIR.Spec.Host
+import Fir.LeanIR.Spec.OpenStep
 import Fir.LeanIR.Spec.Execution
 
 /-! Source soundness for an annotated run. A guide chooses the roles at
@@ -18,6 +19,15 @@ structure Cut (a : WordSize) where
 inductive Instruction (m : Module) (base : List Location) : State a → Cut a → Cut a → Prop where
   | data {rt sc fr γ δ k} : DataRule m base rt fr sc γ δ k →
       Instruction m base ⟨.code sc k,fr,rt⟩ ⟨γ,noSlots⟩ ⟨δ,noSlots⟩
+  /-- A data step while the frames below have open objects. -/
+  | framed {rt sc fr γ δ k o} : DataRule m base rt fr sc γ δ k →
+      Framed rt.heap o (codeRoots m fr δ base) →
+      Instruction m base ⟨.code sc k,fr,rt⟩ ⟨γ,o⟩ ⟨δ,o⟩
+  /-- A projection while the frames below have open objects. -/
+  | framedProject {rt sc fr γ δ k o} {d : Lean.Compiler.LCNF.LetDecl .impure} {idx : Nat} {x : Lean.FVarId} :
+      d.value = .oproj idx x → (∀ i, Operand γ sc x (.object (.heap i)) → Closed o i) →
+      DataRule m base rt fr sc γ δ (.let d k) → (∀ i ∈ (codeRoots m fr δ base).borrowed, Closed o i) →
+      Instruction m base ⟨.code sc (.let d k),fr,rt⟩ ⟨γ,o⟩ ⟨δ,o⟩
   | framedRetain {rt sc fr γ δ x n k check o} {v : Value a} :
       Operand γ sc x v → v.matchesType .tobject → 0 < n → (check || v.loc?.isSome) →
       Destination m base rt.heap sc fr δ →
@@ -30,6 +40,11 @@ inductive Instruction (m : Module) (base : List Location) : State a → Cut a �
   | host {rt fr γ} (q : Request a) : HostRule m q → q.typed rt.heap = true →
       CallerBacked rt.heap noSlots (codeRoots m fr γ base) q →
       Instruction m base ⟨.call q.name q.args,fr,rt⟩ ⟨γ,noSlots⟩ ⟨γ,noSlots⟩
+  /-- An import that runs while the frames below have open objects. -/
+  | framedHost {rt fr γ o} (q : Request a) : HostRule m q → q.typed rt.heap = true →
+      Reserved o (codeRoots m fr γ base).shares →
+      CallerBacked rt.heap o (codeRoots m fr γ base) q →
+      Instruction m base ⟨.call q.name q.args,fr,rt⟩ ⟨γ,o⟩ ⟨γ,o⟩
   | ground {rt ctrl fr} : GroundRule m rt ctrl fr →
       Instruction m base ⟨ctrl,fr,rt⟩ ⟨[],noSlots⟩ ⟨[],noSlots⟩
   | finish {v mode rt γ δ} :
@@ -225,10 +240,13 @@ theorem Instruction.progress {src dst : Cut a} (rule : Instruction m base st src
     Progress m base policy oracle st src.vars dst.vars src.slots dst.slots := by
   cases rule with
   | data r => exact r.progress wf adm pre
+  | framedProject proj source r away => exact r.progressProject wf adm proj source pre away
+  | framed r keep => exact r.progressFramed wf adm pre keep
   | framedRetain op obj pos guard dest move away borrowKeep =>
     exact DataRule.retainProgressAt wf adm pre op obj pos guard dest move away borrowKeep
   | control r => exact r.progress wf adm pre
   | host q r typed back => exact r.progress wf adm typed back pre
+  | framedHost q r typed reserve back => exact r.progressReserved wf adm typed reserve back pre
   | ground r => exact r.progress wf adm pre
   | finish => exact final_progress pre
 

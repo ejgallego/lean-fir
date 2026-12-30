@@ -13,10 +13,10 @@ private def PreservesPayload (h g : Heap a) :=
   ∀ (i : Nat) (c : HeapCell a), h[i]? = some c → c.live →
     ∃ d : HeapCell a, g[i]? = some d ∧ d.live ∧ d.object = c.object
 
-private theorem markProgress {depth : Nat} {rank : Nat → Nat}
-    (ok : Maintained m h noSlots r) (ord : Ordered h noSlots rank)
+private theorem markProgress {depth : Nat} {rank : Nat → Nat} {ω : OpenSlots}
+    (ok : Maintained m h ω r) (ord : Ordered h ω rank) (cells : OpenCells h ω)
     (keep : PreservesPayload h g)
-    (safe : ∀ i, pointsTo v i → LiveAt h i ∧ rank i < depth) :
+    (safe : ∀ i, pointsTo v i → (LiveAt h i ∧ rank i < depth) ∧ Closed ω i) :
     ∃ out, persistAt depth g v = .ok out ∧ PreservesPayload h out := by
   induction depth generalizing g v with
   | zero =>
@@ -25,7 +25,7 @@ private theorem markProgress {depth : Nat} {rank : Nat → Nat}
     | object ref =>
       cases ref with
       | tagged => exact ⟨_,rfl,keep⟩
-      | heap i => exact False.elim (Nat.not_lt_zero _ (safe i rfl).2)
+      | heap i => exact False.elim (Nat.not_lt_zero _ (safe i rfl).1.2)
   | succ n ih =>
     cases v with
     | erased | scalar => exact ⟨_,rfl,keep⟩
@@ -33,7 +33,7 @@ private theorem markProgress {depth : Nat} {rank : Nat → Nat}
       cases ref with
       | tagged => exact ⟨_,rfl,keep⟩
       | heap i =>
-        obtain ⟨⟨c,cell,lc⟩,lt⟩ := safe i rfl
+        obtain ⟨⟨⟨c,cell,lc⟩,lt⟩,shut⟩ := safe i rfl
         obtain ⟨d,get,ld,eq⟩ := keep i c cell lc
         rw [persistAt,live_of get ld]
         by_cases perm : d.persistent
@@ -46,9 +46,11 @@ private theorem markProgress {depth : Nat} {rank : Nat → Nat}
           | cons x xs more =>
             obtain ⟨j,field⟩ := List.mem_iff_getElem?.mp (sub x List.mem_cons_self)
             rw [Array.getElem?_toList] at field
-            have child (l) (pt : pointsTo x l) : LiveAt h l ∧ rank l < n :=
-              ⟨ok.account.liveAt (Nat.add_pos_right _ (edge_count cell lc field rfl pt)),
-                Nat.lt_of_lt_of_le (ord i c j x l cell lc field rfl pt).1 (Nat.le_of_lt_succ lt)⟩
+            have child (l) (pt : pointsTo x l) : (LiveAt h l ∧ rank l < n) ∧ Closed ω l :=
+              ⟨⟨ok.account.liveAt (Nat.add_pos_right _ (edge_count cell lc field (shut j) pt)),
+                Nat.lt_of_lt_of_le (ord i c j x l cell lc field (shut j) pt).1 (Nat.le_of_lt_succ lt)⟩,
+                fun q => Bool.eq_false_iff.mpr fun opened => Nat.lt_irrefl 0
+                  ((cells l q opened).1 ▸ edge_count cell lc field (shut j) pt)⟩
             obtain ⟨mid,run,next⟩ := ih same child
             obtain ⟨out,rest,post⟩ := more (fun x mem => sub x (List.mem_cons_of_mem _ mem)) mid next
             exact ⟨out,by rw [List.foldlM_cons,run]; exact rest,post⟩
@@ -63,12 +65,16 @@ private theorem markProgress {depth : Nat} {rank : Nat → Nat}
         · rw [Array.getElem?_setIfInBounds,ite_eq_right same]
           exact keep _ _ old live
 
-theorem Maintained.persist_progress (ok : Maintained m h noSlots r)
-    (safe : ∀ i, pointsTo v i → LiveAt h i) : ∃ out, persistAt h.size h v = .ok out := by
+theorem Maintained.persist_progressAt {ω : OpenSlots} (ok : Maintained m h ω r) (cells : OpenCells h ω)
+    (safe : ∀ i, pointsTo v i → LiveAt h i ∧ Closed ω i) : ∃ out, persistAt h.size h v = .ok out := by
   obtain ⟨rank,ord,lt⟩ := ok.bounded
-  obtain ⟨out,act,_⟩ := markProgress ok ord (g := h) (v := v) (depth := h.size)
-    (fun _ _ e live => ⟨_,e,live,rfl⟩) (fun i pt => ⟨safe i pt,lt i (safe i pt)⟩)
+  obtain ⟨out,act,_⟩ := markProgress ok ord cells (g := h) (v := v) (depth := h.size)
+    (fun _ _ e live => ⟨_,e,live,rfl⟩) (fun i pt => ⟨⟨(safe i pt).1,lt i (safe i pt).1⟩,(safe i pt).2⟩)
   exact ⟨_,act⟩
+
+theorem Maintained.persist_progress (ok : Maintained m h noSlots r)
+    (safe : ∀ i, pointsTo v i → LiveAt h i) : ∃ out, persistAt h.size h v = .ok out :=
+  ok.persist_progressAt (by simp [OpenCells,noSlots]) fun i pt => ⟨safe i pt,fun _ => rfl⟩
 
 inductive GroundFrame (m : Module) (rt : Runtime a) (f : Name) : Frame a → Prop where
   | ground : (m.metaOf f).initClass = .simpleGround →

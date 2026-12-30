@@ -13,7 +13,16 @@ inductive Role where
   /-- A loan, plus shares retained through it. -/
   | loan (extra : Nat := 0)
   | own (extra : Nat := 0)
+  /-- One share of an object whose fields `slots` have moved to other names. It
+  is no operand until a store fills the last slot. -/
+  | hollow (slots : List Nat)
+  /-- The known answer of `isShared`: 0 for an exclusive object, else 1. -/
+  | flag (fast : Bool)
   deriving DecidableEq
+
+def Role.readable : Role → Bool
+  | .moved | .hollow _ => false
+  | _ => true
 
 structure Binding (a : WordSize) where
   name : FVarId
@@ -33,6 +42,7 @@ def locals (γ : Locals a) (base : List Location := []) : Roots :=
     let tail := locals bs base
     match b.role, b.value.loc? with
     | .own n, some i => {tail with owned := List.replicate (n+1) i ++ tail.owned}
+    | .hollow _, some i | .flag _, some i => {tail with owned := i :: tail.owned}
     | .loan n, some i => {owned := List.replicate n i ++ tail.owned, borrowed := i :: tail.borrowed}
     | _, _ => tail
 
@@ -47,7 +57,7 @@ def Aligned (γ : Locals a) (ctrl : Control a) (frames : List (Frame a)) : Prop 
 
 /-- A lookup stops at the first binder, including a moved binder. -/
 inductive Reads (x : FVarId) (v : Value a) : Locals a → Prop where
-  | here {role rest} : role ≠ .moved → Reads x v (⟨x,v,role⟩ :: rest)
+  | here {role rest} : role.readable → Reads x v (⟨x,v,role⟩ :: rest)
   | there {b : Binding a} {rest} : b.name ≠ x → Reads x v rest → Reads x v (b :: rest)
 
 structure Operand (γ : Locals a) (sc : Scope a) (x : FVarId) (v : Value a) : Prop where
@@ -71,7 +81,7 @@ theorem Reads.root (read : Reads x v γ) (pt : pointsTo v i) :
   unfold pointsTo at pt
   induction read with
   | @here role rest ne =>
-    cases role <;> simp [locals,pt] at *
+    cases role <;> simp [locals,pt,Role.readable] at *
   | @there b rest _ _ ih =>
     cases b with
     | mk name value role =>
@@ -116,7 +126,7 @@ theorem Owned.live {sc : Scope a} {body : Code} {fr : List (Frame a)}
         apply ih
         cases e : v.loc? <;> simp [Roots.add,e] at * <;> grind
 
-private theorem sponsor {h : Heap a} (pos : slotCount h o i > 0) :
+theorem sponsor {h : Heap a} (pos : slotCount h o i > 0) :
     ∃ j c b v, h[j]? = some c ∧ c.live ∧ c.object.fields[b]? = some v ∧
       o j b = false ∧ pointsTo v i := by
   apply Classical.byContradiction

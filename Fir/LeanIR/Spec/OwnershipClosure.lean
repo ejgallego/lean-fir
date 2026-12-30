@@ -7,11 +7,11 @@ namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module}
 
-/-- What a continuing application does to control and frames. The heap is not
-described: the continuations hold for every heap. -/
+/-- What a continuing application does to control and frames. The cells keep
+their fields. -/
 theorem applyClosure_outcome {st next : State a} {fn : Value a} {xs : Array (Value a)}
     (run : applyClosure m st fn xs = .ok next) :
-    ∃ f arity fixed d env, m.program.findDecl? f = some d ∧ boxedABI d = true ∧
+    SameFields st.rt.heap next.rt.heap ∧ ∃ f arity fixed d env, m.program.findDecl? f = some d ∧ boxedABI d = true ∧
       (m.metaOf f).boxedABI = true ∧ d.params.size = arity ∧ fixed.size < arity ∧
       bindParams [] (d.params.extract 0 (fixed ++ xs).size) ((fixed ++ xs).extract 0 arity) =
         .ok env ∧
@@ -24,7 +24,8 @@ theorem applyClosure_outcome {st next : State a} {fn : Value a} {xs : Array (Val
           else st.frames)) := by
   unfold applyClosure at run
   obtain ⟨i,_,run⟩ := bind_ok run
-  obtain ⟨c,_,run⟩ := bind_ok run
+  obtain ⟨c,cell,run⟩ := bind_ok run
+  obtain ⟨old,_⟩ := live_ok cell
   split at run
   next f arity fixed obj =>
     obtain ⟨d,hd,run⟩ := bind_ok run
@@ -33,18 +34,23 @@ theorem applyClosure_outcome {st next : State a} {fn : Value a} {xs : Array (Val
     have test := ensure_ok guard
     simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at test
     obtain ⟨⟨⟨⟨_,flag⟩,abi⟩,size⟩,under⟩ := test
-    refine ⟨f,arity,fixed,d,env,need_ok hd,abi,flag,size,under,bound,?_⟩
+    suffices both : SameFields st.rt.heap next.rt.heap ∧ _ from
+      ⟨both.1,f,arity,fixed,d,env,need_ok hd,abi,flag,size,under,bound,both.2⟩
     dsimp only at run
     split at run
-    · obtain ⟨h,_,run⟩ := bind_ok run
+    · obtain ⟨h,eq,run⟩ := bind_ok run
+      cases eq
+      have same := SameFields.setSame (d := {c with live := false, rc := 0}) old rfl
       split at run
-      next lt => cases run; exact .inl ⟨lt,_,rfl,rfl⟩
-      next ge => cases run; exact .inr ⟨ge,rfl,rfl⟩
-    · obtain ⟨_,_,run⟩ := bind_ok run
-      obtain ⟨h,_,run⟩ := bind_ok run
+      next lt => cases run; exact ⟨same.trans (.push _ _),.inl ⟨lt,_,rfl,rfl⟩⟩
+      next ge => cases run; exact ⟨same,.inr ⟨ge,rfl,rfl⟩⟩
+    · obtain ⟨_,inc,run⟩ := bind_ok run
+      obtain ⟨h,dec,run⟩ := bind_ok run
+      have same := (fold_ok (P := SameFields st.rt.heap) (fun _ _ _ prev act => prev.trans (.retain_run act)) (.refl _)
+        inc).trans (.release_run dec)
       split at run
-      next lt => cases run; exact .inl ⟨lt,_,rfl,rfl⟩
-      next ge => cases run; exact .inr ⟨ge,rfl,rfl⟩
+      next lt => cases run; exact ⟨same.trans (.push _ _),.inl ⟨lt,_,rfl,rfl⟩⟩
+      next ge => cases run; exact ⟨same,.inr ⟨ge,rfl,rfl⟩⟩
   · contradiction
 
 end Fir.LeanIR.Spec
@@ -53,7 +59,7 @@ namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {σ : Locals a} {hold : List Location}
   {fr : List (Frame a)} {t : ImpureType} {f : Name} {d : Decl} {ps : Array Param}
-  {tier clo lax : Bool} {R : Assumptions a tier clo lax} {s : State a} {c : Cut a}
+  {F G : Cells a} {Φ : Facts} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {s : State a} {c : Cut a}
 
 /-- Every declaration that a well-formed closure can name is checked. -/
 def Targets {a : WordSize} {tier clo lax : Bool} (R : Assumptions a tier clo lax) (m : Module) : Prop :=
@@ -65,9 +71,9 @@ any boxed result. Nothing is asked of the applied value. -/
 def Applied (m : Module) (R : Assumptions a tier clo lax) (base : List Location)
     (s : State a) (c : Cut a) : Prop :=
   ∃ (fn : Value a) (xs : Array (Value a)) (fr : List (Frame a)) (rt : Runtime a)
-    (σ : Locals a) (hold : List Location),
-    s = ⟨.apply fn xs,fr,rt⟩ ∧ c = cut σ ∧ Stack m base fr σ (held := hold) ∧
-    Returns R m base fr σ .tobject ∧ xs.isEmpty = false ∧ ∀ v ∈ xs, HasType v .tobject
+    (σ : Locals a) (F : Cells a) (hold : List Location),
+    s = ⟨.apply fn xs,fr,rt⟩ ∧ c = cut σ ∧ Stack m base fr σ F hold ∧
+    Returns R m base fr σ .tobject F ∧ Kept rt.heap F ∧ xs.isEmpty = false ∧ ∀ v ∈ xs, HasType v .tobject
 
 private theorem whole (ps : Array Param) {n : Nat} (le : ps.size ≤ n) : ps.extract 0 n = ps := by
   apply Array.ext
@@ -84,9 +90,9 @@ private theorem surplus {fixed xs : Array (Value a)} {arity : Nat} (under : fixe
   exact Array.getElem_mem _
 
 /-- A result that meets leftover arguments is applied to them. -/
-theorem reapplied (stack : Stack m base fr σ (held := hold)) (v : Value a)
+theorem reapplied (stack : Stack m base fr σ F hold) (v : Value a)
     (extra : Array (Value a)) :
-    Rebind m base (atCut m (.ret v .owned) (.apply extra :: fr) σ base) noSlots
+    Rebind m base (atCut m (.ret v .owned) (.apply extra :: fr) σ base) (holes σ)
       (.apply v extra) fr σ := by
   refine ⟨stack.aligned,?_⟩
   obtain ⟨own,loan⟩ := pendingRoots extra.toList
@@ -116,7 +122,7 @@ enters it above the leftover arguments and comes back as a pending application. 
 theorem applied_ready (soft : tier = true) (targets : Targets R m)
     (call : ∀ b s c, Applied m R b s c → R b s c) (h : Applied m R base s c) :
     Ready R m base s c := by
-  obtain ⟨fn,xs,fr,rt,σ,hold,rfl,rfl,stack,cont,ne,words⟩ := h
+  obtain ⟨fn,xs,fr,rt,σ,F,hold,rfl,rfl,stack,cont,kept,ne,words⟩ := h
   apply soonWith
   intro pre p
   by_cases shape : ApplyShape m rt.heap fn xs
@@ -134,19 +140,28 @@ theorem applied_ready (soft : tier = true) (targets : Targets R m)
     obtain ⟨dst,rule,next⟩ := stopped (R := R) (base := base) (c := cut σ) (p := p) soft
       (.apply readable shape) (ShapeGuard.apply_stop shape)
     exact ⟨dst,rule,fun o adm st e => .inl (next o adm st e)⟩
-  refine ⟨cut σ,.inl (.control (.apply rfl rfl ne shape (referenceFields pre.heap) ?_)),?_⟩
-  · rw [stack.saved]
-    exact fun i mem => List.mem_append_right _ (stack.loans i mem)
+  refine ⟨cut σ,.inl (.control (.apply rfl stack.reserved ne shape (referenceFields pre.heap) ?_)),?_⟩
+  · have shares : ∀ i ∈ (locals σ base).owned, i ∈ (savedRoots m fr (locals σ base)).owned := by
+      rw [stack.saved]; exact fun _ h => List.mem_append_right _ h
+    intro i mem
+    refine ((stack.loans i (by rw [stack.saved] at mem; exact mem)).caller pre.heap.maintained kept
+      (fun i mem => pre.heap.rootsLive i (List.mem_append_left _ ?_)) shares).1
+    obtain ⟨own,_⟩ := pendingRoots xs.toList ((savedRoots m fr (locals σ base)).add fn)
+    simp only [State.roots,← Array.foldl_toList]
+    rw [own]
+    refine List.mem_append_right _ ?_
+    cases e : fn.loc? <;> simp [Roots.add,e,shares i mem]
   intro o _ next e
   have run : applyClosure m ⟨.apply fn xs,fr,rt⟩ fn xs = .ok next := by
     simp only [step,advance] at e
     cases act : applyClosure m ⟨.apply fn xs,fr,rt⟩ fn xs with
     | error fault => rw [act] at e; cases fault <;> contradiction
     | ok out => rw [act] at e; cases e; rfl
-  obtain ⟨f,arity,fixed,d,env,found,abi,flag,size,under,bound,outcome⟩ := applyClosure_outcome run
+  obtain ⟨same,f,arity,fixed,d,env,found,abi,flag,size,under,bound,outcome⟩ := applyClosure_outcome run
+  replace kept := kept.move same
   obtain ⟨heap,frames,control⟩ := next
   rcases outcome with ⟨_,l,rfl,rfl⟩ | ⟨ge,rfl,rfl⟩
-  · exact .inl (cont _ _ rfl)
+  · exact .inl (cont _ _ rfl kept)
   obtain ⟨t,ty,enters⟩ := targets f d found abi flag
   have params : d.params.isEmpty = false := by
     simp only [boxedABI,Bool.and_eq_true] at abi
@@ -158,22 +173,22 @@ theorem applied_ready (soft : tier = true) (targets : Targets R m)
   left
   by_cases gt : arity < (fixed ++ xs).size
   · rw [ite_eq_left gt]
-    refine enters (stack.apply _) (fun v out val => ?_) _ _ env bound
+    refine enters (stack.apply _) (fun v out kept val => ?_) _ _ env bound kept
     apply soon
     intro _ _
     refine ⟨cut σ,.control (.reapply (reapplied stack v _)),?_⟩
     intro o _ next e
     simp only [step,advance] at e
     cases e
-    refine .inr (call _ _ _ ⟨v,_,fr,out,σ,hold,rfl,rfl,stack,cont,?_,
+    refine .inr (call _ _ _ ⟨v,_,fr,out,σ,F,hold,rfl,rfl,stack,cont,kept,?_,
       fun w mem => words w (surplus under w mem)⟩)
     have pos : 0 < ((fixed ++ xs).extract arity (fixed ++ xs).size).size := by
       rw [Array.size_extract]; omega
     simpa [Array.isEmpty] using Nat.ne_of_gt pos
   · rw [ite_eq_right gt]
-    refine enters stack (fun v out val => ?_) _ _ env bound
+    refine enters stack (fun v out kept val => ?_) _ _ env bound kept
     rw [params] at val
-    exact cont v out (HasType.widen val (.inr ⟨rfl,boxed⟩))
+    exact cont v out (HasType.widen val (.inr ⟨rfl,boxed⟩)) kept
 
 /-! ## The two bindings -/
 
@@ -224,10 +239,11 @@ theorem papWith (loose : Bool) {d : LCNF.LetDecl .impure} {args : Array Arg} {de
     (flag : (m.metaOf f).boxedABI = true) (under : args.size < decl.params.size)
     (allowed : loose = true → lax = true ∧ tier = true)
     (argsOk : arguments Γ (signatureFor loose tier (decl.params.toList.take args.size))
-      args.toList = some Δ)
-    (tail : Body R m result (bind Δ d .object) k J) : Body R m result Γ (.let d k) J := by
-  intro base fr σ hold stack cont rt sc γ model eq res js
-  obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq argsOk
+      args.toList = some Δ) (ok : steady Φ Δ)
+    (tail : Body R m result (bind Δ d .object) k J (prune Φ d.fvarId)) : Body R m result Γ (.let d k) J Φ := by
+  intro base fr σ F hold stack cont rt sc γ G here
+  have model := here.model
+  obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model here.names argsOk
   have paid := pass.owned fun p mem => boxedABI_owned abi p (List.mem_of_mem_take mem)
   subst paid
   have typed := pass.relax (lax := lax) fun on => (allowed on).1
@@ -263,16 +279,18 @@ theorem papWith (loose : Bool) {d : LCNF.LetDecl .impure} {args : Array Arg} {de
   let v := freshValue rt.heap
   have val : checkedValue v u = .ok v := fits_sound fit (v := v) rfl
   let δ' : Locals a := ⟨d.fvarId,v,.own 0⟩ :: δ
-  have align : (boundScope sc d.fvarId v).env = env δ' :=
-    congrArg ((d.fvarId,v) :: ·) (eq.trans same.symm)
-  have next : Models (locals σ base).owned (bind Δ d .object) δ' := post.own _ rfl
   apply ready
   refine ⟨kept,?_⟩
-  intro _ p
-  refine ⟨cut (δ' ++ σ),.data (.pap rhs ty val found abi flag under (extendArgs ops σ) bound
-    (stack.dest next align) (codeRoots m fr (δ ++ σ) base) ?_ ?_),?_⟩
-  · exact stack.under move
-  · exact stack.under (.refl _)
+  intro pre p
+  have still := arguments_holes model argsOk post same
+  have sub := arguments_sub model argsOk post same
+  obtain ⟨moved,dest,framed⟩ := here.spent stack pre.heap post same still sub ok
+    (arguments_loans model argsOk post same) move
+  have next := here.spend stack pre.heap post same still sub ok here.kept
+  refine ⟨cut (δ' ++ σ),framedStep (δ := δ') still (.pap rhs ty val found abi flag under (extendArgs ops σ) bound
+    (stack.bindTo _ _ next.names (.inr ⟨_,rfl⟩) dest.sponsors) (codeRoots m fr (δ ++ σ) base) moved
+    (stack.under (.refl _)))
+    (stack.fresh framed (fresh_away fun _ _ => pre.heap.permissions.inside pre.heap.maintained)),?_⟩
   · intro o _ out e
     have run := code_step e
     have val' : checkedValue (.object (.heap rt.heap.size) : Value a) u =
@@ -280,7 +298,7 @@ theorem papWith (loose : Bool) {d : LCNF.LetDecl .impure} {args : Array Arg} {de
     simp [runCode,evalLet,rhs,ty,found,abi,flag,under,ops.1,bound,need,ensure,Bind.bind,
       Except.bind,pure,Except.pure,alloc,continueLet,val'] at run
     cases run
-    exact tail stack cont _ _ _ next align res js.push
+    exact tail stack cont _ _ _ G (next.bind (v := v) (t := .object) d.fvarId rfl (here.kept.move (.push _ _)))
 
 theorem pap {d : LCNF.LetDecl .impure} {args : Array Arg} {decl : Decl}
     {R : Assumptions a tier true lax}
@@ -289,9 +307,9 @@ theorem pap {d : LCNF.LetDecl .impure} {args : Array Arg} {decl : Decl}
     (found : m.program.findDecl? f = some decl) (abi : boxedABI decl = true)
     (flag : (m.metaOf f).boxedABI = true) (under : args.size < decl.params.size)
     (argsOk : arguments Γ (callSignature tier (decl.params.toList.take args.size))
-      args.toList = some Δ)
-    (tail : Body R m result (bind Δ d .object) k J) : Body R m result Γ (.let d k) J :=
-  papWith false rhs ty fit found abi flag under nofun argsOk tail
+      args.toList = some Δ) (ok : steady Φ Δ)
+    (tail : Body R m result (bind Δ d .object) k J (prune Φ d.fvarId)) : Body R m result Γ (.let d k) J Φ :=
+  papWith false rhs ty fit found abi flag under nofun argsOk ok tail
 
 /-- An application of a local value. The closure and every argument are
 spent as object words. Whether the call is partial, exact or in excess is
@@ -301,18 +319,18 @@ theorem applyVar {d : LCNF.LetDecl .impure} {args : Array Arg}
     (rhs : d.value = .fvar x args) (ty : ImpureType.ofExpr? d.type = some u)
     (ne : args.isEmpty = false)
     (fn : access .spend x Γ = some (t,Γ'))
-    (argsOk : arguments Γ' (fields args.toList) args.toList = some Δ)
+    (argsOk : arguments Γ' (fields args.toList) args.toList = some Δ) (ok : steady Φ Δ)
     (fit : edgeFits tier .tobject u)
     (call : ∀ b s c, Applied m R b s c → R b s c)
-    (tail : Body R m result (bind Δ d (boundType .tobject u)) k J) :
-    Body R m result Γ (.let d k) J := by
-  intro base fr σ hold stack cont rt sc γ model eq res js
+    (tail : Body R m result (bind Δ d (boundType .tobject u)) k J (prune (survive Δ Φ) d.fvarId)) :
+    Body R m result Γ (.let d k) J Φ := by
+  intro base fr σ F hold stack cont rt sc γ G here
+  have model := here.model; have eq := here.names
   obtain ⟨v,δ₁,read,_,post₁,same₁,sub,spent⟩ := access_sound model fn
   obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ :=
     arguments_sound post₁ (eq.trans same₁.symm) argsOk
   obtain ⟨rfl,_⟩ := pass.fields_ok
   have align : sc.env = env δ := (eq.trans same₁.symm).trans same.symm
-  have saved := suspend (decl := d) (t := u) (k := k) stack post align
   have op := operand read eq
   have some : vs.isEmpty = false := by
     have size := arg_count ops
@@ -330,8 +348,14 @@ theorem applyVar {d : LCNF.LetDecl .impure} {args : Array Arg}
       cases u <;> first | contradiction | simp
   apply soon
   refine ⟨kept,?_⟩
-  intro _ p
-  refine ⟨cut (δ ++ σ),.control (.applyTo rhs ty ⟨op.lookup,extend read _⟩
+  intro pre p
+  have holes₁ := access_holes model fn post₁ same₁
+  have still := (arguments_holes post₁ argsOk post same).trans holes₁
+  have both := same.trans same₁
+  have subs : Subreads γ δ := fun y w r => sub y w (arguments_sub post₁ argsOk post same y w r)
+  have next := (here.spend stack pre.heap post both still subs ok here.kept).trim stack pre.heap still
+  have saved := next.suspend stack trim_anchored d.fvarId u k
+  refine ⟨cut (δ ++ σ),controlStep still (.applyTo rhs ty ⟨op.lookup,extend read _⟩
     (extendArgs ⟨ops.1,fun y mem => (ops.2 y mem).imp fun _ r => sub _ _ r⟩ σ)
     ⟨saved.aligned,?_,?_⟩),?_⟩
   · obtain ⟨own,_⟩ := pendingRoots vs.toList
@@ -353,17 +377,18 @@ theorem applyVar {d : LCNF.LetDecl .impure} {args : Array Arg}
     rw [loan] at mem
     have lender : i ∈ (locals (δ ++ σ) base).borrowed := by
       cases e : v.loc? <;> simpa [Roots.add,e] using mem
-    refine .inr ⟨?_,fun _ => rfl⟩
-    rw [own]
-    have owner := saved.loans i lender
-    cases e : v.loc? <;> simp [Roots.add,e,owner]
+    left
+    rw [stack.lenders]
+    rw [(splitRoots δ σ base).2] at lender
+    exact List.mem_append.mpr ((List.mem_append.mp lender).imp_left fun mem =>
+      borrowSubset model fn post₁ same₁ i (arguments_loans post₁ argsOk post same i mem))
   · intro o _ next e
     have run := code_step e
     simp [runCode,evalLet,rhs,ty,need,op.lookup,ops.1,Bind.bind,Except.bind,pure,
       Except.pure] at run
     subst next
-    exact .inr (call _ _ _ ⟨v,vs,_,rt,δ ++ σ,hold,rfl,rfl,saved,
-      resume stack cont post align res js fit tail,some,
+    exact .inr (call _ _ _ ⟨v,vs,_,rt,δ ++ σ,_,hold,rfl,rfl,saved,
+      resume stack cont next fit tail,next.kept,some,
       fun w mem => pass.words w (by simpa using mem)⟩)
 
 /-! ## Recursion through closures
@@ -376,8 +401,8 @@ variable {P : Name → Decl → ImpureType → Prop}
 
 theorem Applied.mono {S : Assumptions a tier clo lax} (sub : ∀ b s c, R b s c → S b s c)
     (h : Applied m R base s c) : Applied m S base s c := by
-  obtain ⟨fn,xs,fr,rt,σ,hold,e,e',stack,cont,rest⟩ := h
-  exact ⟨fn,xs,fr,rt,σ,hold,e,e',stack,fun v rt ty => (cont v rt ty).mono sub,rest⟩
+  obtain ⟨fn,xs,fr,rt,σ,F,hold,e,e',stack,cont,rest⟩ := h
+  exact ⟨fn,xs,fr,rt,σ,F,hold,e,e',stack,fun v rt ty kept => (cont v rt ty kept).mono sub,rest⟩
 
 def PendingClosures {a : WordSize} {tier lax : Bool} (P : Name → Decl → ImpureType → Prop)
     (m : Module) : Assumptions a tier true lax := ⟨fun base s c =>
@@ -403,9 +428,9 @@ theorem PendingClosures.close
 /-- Every listed declaration may be called from the bodies while they are checked. -/
 theorem assumedCall (p : P f d t) :
     Callable (a := a) (PendingClosures (tier := tier) (lax := lax) P m) m f d.params t := by
-  intro base fr σ hold stack cont xs rt inputs back
+  intro base fr σ F hold stack cont xs rt inputs kept back
   exact .inr (PendingClosures.close
-    (.inl ⟨f,d,t,xs,fr,rt,σ,hold,p,rfl,rfl,stack,cont,inputs,back⟩))
+    (.inl ⟨f,d,t,xs,fr,rt,σ,F,hold,p,rfl,rfl,stack,cont,inputs,kept,back⟩))
 
 /-- Every application may be assumed while the bodies are checked. This is
 the premise `call` of the rule `applyVar`. -/
@@ -421,8 +446,8 @@ theorem closure_rules (soft : tier = true)
   apply collapse
   intro s c h
   rcases PendingClosures.open h with call | applied
-  · obtain ⟨f,d,t,xs,fr,rt,σ,hold,p,rfl,rfl,stack,cont,inputs,back⟩ := call
-    exact Enters.admits (bodies f d t p) stack cont xs rt inputs back
+  · obtain ⟨f,d,t,xs,fr,rt,σ,F,hold,p,rfl,rfl,stack,cont,inputs,kept,back⟩ := call
+    exact Enters.admits (bodies f d t p) stack cont xs rt inputs kept back
   · exact applied_ready soft targets (fun _ _ _ => assumedApplied) applied
 
 end Fir.LeanIR.Spec.RC

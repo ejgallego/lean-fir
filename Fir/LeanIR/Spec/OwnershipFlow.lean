@@ -6,11 +6,11 @@ namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {hold : List Location}
   {base : List Location} {s : State a} {c : Cut a} {p : ExclusivityPolicy a}
-  {J : Sites} {Γ Δ : Context} {t result : ImpureType} {x : FVarId} {k : Code}
+  {F G : Cells a} {Φ : Facts} {J : Sites} {Γ Δ : Context} {t result : ImpureType} {x : FVarId} {k : Code}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v : Value a}
 
-theorem unreachable_ok {e} (soft : tier = true) : Body R m result Γ (.unreach e) J := by
-  intro base fr σ hold stack cont rt sc γ model eq res js
+theorem unreachable_ok {e} (soft : tier = true) : Body R m result Γ (.unreach e) J Φ := by
+  intro base fr σ F hold stack cont rt sc γ G here
   apply readyWith
   intro _ p
   exact stopped soft .unreach fun _ _ h => by have := code_step h; contradiction
@@ -96,8 +96,8 @@ theorem Models.arm {h : Heap a} {n : Nat} {alt : LCNF.Alt .impure} {γ : Locals 
   | alt => contradiction
 
 /-- A case distinction, with what a chosen arm knows about the value. -/
-theorem branchWith {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
-    (stack : Stack m base fr σ fund hold) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
+theorem branchWith {cs : LCNF.Cases .impure} {γ σ : Locals a}
+    (stack : Stack m base fr σ F hold) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
     (ty : HasType v t) (total : tier = true ∨ covers t cs.alts)
     (arms : ∀ n, ∀ alt ∈ cs.alts.toList, discriminator rt.heap v = .ok n → AltReady v alt →
       Ready R m base ⟨.code sc alt.getCode,fr,rt⟩ (cut (γ ++ σ))) :
@@ -107,7 +107,7 @@ theorem branchWith {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
   intro pre p
   by_cases chosen : Selected rt.heap v cs
   · obtain ⟨n,alt,d,pick,valid⟩ := chosen
-    refine ⟨cut (γ ++ σ),.inl (.control (.branch ⟨op.lookup,extend read _⟩ d pick valid
+    refine ⟨cut (γ ++ σ),.inl (controlStep rfl (.branch ⟨op.lookup,extend read _⟩ d pick valid
       ⟨stack.align eq,.refl _,fun _ mem => .inl mem⟩)),?_⟩
     intro o _ next e
     obtain ⟨n',alt',d',pick',valid',rfl⟩ := branch_run op.lookup (code_step e)
@@ -118,8 +118,8 @@ theorem branchWith {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
     obtain ⟨n,alt,d,pick,valid,_⟩ := branch_run op.lookup (code_step e)
     exact chosen ⟨n,alt,d,pick,valid⟩
 
-theorem branchAt {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
-    (stack : Stack m base fr σ fund hold) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
+theorem branchAt {cs : LCNF.Cases .impure} {γ σ : Locals a}
+    (stack : Stack m base fr σ F hold) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
     (ty : HasType v t) (total : tier = true ∨ covers t cs.alts)
     (arms : ∀ alt ∈ cs.alts.toList, Ready R m base ⟨.code sc alt.getCode,fr,rt⟩ (cut (γ ++ σ))) :
     Ready R m base ⟨.code sc (.cases cs),fr,rt⟩ (cut (γ ++ σ)) :=
@@ -127,42 +127,63 @@ theorem branchAt {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
 
 theorem branch {cs : LCNF.Cases .impure}
     (get : access .read cs.discr Γ = some (t,Δ)) (total : tier = true ∨ covers t cs.alts)
-    (arms : ∀ alt ∈ cs.alts.toList, Body R m result Γ alt.getCode J) :
-    Body R m result Γ (.cases cs) J := by
-  intro base fr σ hold stack cont rt sc γ model eq res js
-  obtain ⟨v,_,read,ty,_⟩ := access_sound model get
-  exact branchAt stack eq read ty total fun alt mem =>
-    arms alt mem stack cont rt sc γ model eq res js
+    (arms : ∀ alt ∈ cs.alts.toList, Body R m result Γ alt.getCode J Φ) :
+    Body R m result Γ (.cases cs) J Φ := by
+  intro base fr σ F hold stack cont rt sc γ G here
+  obtain ⟨v,_,read,ty,_⟩ := access_sound here.model get
+  exact branchAt stack here.names read ty total fun alt mem =>
+    arms alt mem stack cont rt sc γ G here
 
-/-- As `branch`, where every arm is checked with the representation of the value. -/
+/-- Can a value of this type choose the arm? A type that says cell or immediate excludes the arms of the other kind. -/
+def reaches (t : ImpureType) : LCNF.Alt .impure → Bool
+  | .ctorAlt i _ => match t with | .object => i.isRef | .tagged => !i.isRef | _ => true
+  | _ => true
+
+theorem reaches_ready {alt : LCNF.Alt .impure} (ty : HasType v t) (ready : AltReady v alt) : reaches t alt = true := by
+  cases alt with
+  | ctorAlt i k =>
+    have ready : v.loc?.isSome = i.isRef := ready
+    have mt := ty.matches
+    cases t with
+    | object | tagged =>
+      cases v with
+      | object u => cases u <;> first | contradiction | simp [reaches,← ready,Value.loc?]
+      | _ => first | contradiction | simp [reaches,← ready,Value.loc?]
+    | _ => rfl
+  | _ => rfl
+
+/-- As `branch`, where every arm that the value can choose is checked with the representation of the value. -/
 theorem branchNarrow {cs : LCNF.Cases .impure}
     (get : access .read cs.discr Γ = some (t,Δ)) (total : tier = true ∨ covers t cs.alts)
-    (arms : ∀ alt ∈ cs.alts.toList, Body R m result (Γ.arm cs.discr alt) alt.getCode J) :
-    Body R m result Γ (.cases cs) J := by
-  intro base fr σ hold stack cont rt sc γ model eq res js
-  obtain ⟨v,_,read,ty,_⟩ := access_sound model get
-  exact branchWith stack eq read ty total fun n alt mem tag ready =>
-    arms alt mem stack cont rt sc γ (model.arm read tag ready) eq res js
+    (arms : ∀ alt ∈ cs.alts.toList, reaches t alt = true → Body R m result (Γ.arm cs.discr alt) alt.getCode J Φ) :
+    Body R m result Γ (.cases cs) J Φ := by
+  intro base fr σ F hold stack cont rt sc γ G here
+  obtain ⟨v,_,read,ty,_⟩ := access_sound here.model get
+  exact branchWith stack here.names read ty total fun n alt mem tag ready =>
+    arms alt mem (reaches_ready ty ready) stack cont rt sc γ G {here with model := here.model.arm read tag ready}
 
 theorem sized {check : Bool} {n : Nat} (soft : tier = true)
     (get : access .spend x Γ = some (t,Δ)) (valid : rcType t check)
-    (tail : Body R m result Δ k J) : Body R m result Γ (.dec x 1 check false (some n) k) J := by
-  intro base fr σ hold stack cont rt sc γ model eq res js
-  obtain ⟨v,δ,read,ty,post,same,_,move⟩ := access_sound model get
-  have op := operand read eq
-  have align := eq.trans same.symm
+    (ok : steady Φ Δ)
+    (tail : Body R m result Δ k J Φ) : Body R m result Γ (.dec x 1 check false (some n) k) J Φ := by
+  intro base fr σ F hold stack cont rt sc γ G here
+  have model := here.model
+  obtain ⟨v,δ,read,ty,post,same,sub,move⟩ := access_sound model get
+  have op := operand read here.names
   apply readyWith
   intro pre p
   by_cases form : ReleaseForm rt.heap v check (some n)
-  · refine ⟨cut (δ ++ σ),.inl (.data (.dec ⟨op.lookup,extend read _⟩ (rc_repr ty valid).1 form
-      (referenceFields pre.heap) (stack.dest post align) ?_)),?_⟩
-    · exact stack.under move
+  · have still := access_holes model get post same
+    obtain ⟨moved,dest,framed⟩ := here.spent stack pre.heap post same still sub ok (borrowSubset model get post same) move
+    refine ⟨cut (δ ++ σ),.inl (framedStep still (.dec ⟨op.lookup,extend read _⟩ (rc_repr ty valid).1 form
+      (referenceFields pre.heap) dest moved) framed),?_⟩
     · intro o _ next e
       have run := code_step e
       simp only [runCode,op.lookup,Bind.bind,Except.bind,ensure,beq_self_eq_true,↓reduceIte] at run
       cases h : release rt.heap v check (some n) <;> rw [h] at run
       · contradiction
-      · cases run; exact tail stack cont _ sc δ post align res js
+      · cases run
+        exact tail stack cont _ sc δ G (here.spend stack pre.heap post same still sub ok (here.kept.move (.release_run h)))
   · refine stopped soft (.sized op.lookup (fun _ pt => pre.live (extend read _) pt) form) ?_
     intro o next e
     have run := code_step e

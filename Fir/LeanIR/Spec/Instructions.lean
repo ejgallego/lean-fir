@@ -90,7 +90,7 @@ theorem arg_count {vs : Array (Value a)} {xs : Array Arg}
   | error => rw [e] at eq; contradiction
   | ok ys => rw [e] at eq; cases eq; simpa using same e
 
-private theorem fresh_layout {info : LCNF.CtorInfo} {vs : Array (Value a)}
+theorem fresh_layout {info : LCNF.CtorInfo} {vs : Array (Value a)}
     (ref : info.isRef) (fits : layoutFits a .leanC info) (size : vs.size = info.size)
     (fields : ∀ v ∈ vs, v.matchesType .tobject) : ObjectWF m (ctorObject info vs) := by
   simp [layoutFits,ref] at fits

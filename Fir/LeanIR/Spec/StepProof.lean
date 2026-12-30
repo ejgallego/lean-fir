@@ -28,6 +28,29 @@ theorem Maintained.relabel (ok : Maintained m h o r) (eq : SameShares h r s) :
   · exact .inr (.inl b)
   · simp [d.1,d.2.1] at hp
 
+/-- The slots that the heap has decide the counts and the order. -/
+theorem Maintained.reserve (ok : Maintained m h o r)
+    (same : ∀ i c j, h[i]? = some c → c.live → j < c.object.fields.size → p i j = o i j) : Maintained m h p r := by
+  have out : ∀ i l, outgoing p i l h[i]? = outgoing o i l h[i]? := by
+    intro i l
+    cases e : h[i]? with
+    | none => rfl
+    | some c =>
+      simp only [outgoing]
+      split
+      next live =>
+        refine List.countP_congr fun j mem => ?_
+        rw [same i c j e live (List.mem_range.mp mem)]
+      · rfl
+  have count : slotCount h p = slotCount h o := by
+    funext l
+    unfold slotCount
+    simp only [out]
+  refine ⟨fun l => count ▸ ok.account l,?_⟩
+  obtain ⟨rank,edges⟩ := ok.forest
+  exact ⟨rank,fun i c j v l old lc ev cl ptr => edges i c j v l old lc ev
+    (same i c j old lc (Array.getElem?_eq_some_iff.mp ev).choose ▸ cl) ptr⟩
+
 /-- Optional ghost moves at a cut. The original heap never changes. -/
 inductive Ghost (h : Heap a) : OpenSlots → Shares → OpenSlots → Shares → Prop where
   | refl {o r : _} : Ghost h o r o r
@@ -36,6 +59,9 @@ inductive Ghost (h : Heap a) : OpenSlots → Shares → OpenSlots → Shares →
       Ghost h (p.close i j) r p (pay r v)
   | put {o r i c j v : _} : h[i]? = some c → c.exclusive → o i j → c.object.fields[j]? = some v →
       Attaches h o (o.close i j) i c.object → Ghost h o (pay r v) (o.close i j) r
+  /-- Slots that no constructor has are free to open and close. -/
+  | reserve {o p r : _} : (∀ i j, p i j ≠ o i j → ObjectLayoutLimits.leanC.maxObjectFields ≤ j ∧
+      ∃ (c : HeapCell a) (b : Constructor a), h[i]? = some c ∧ c.object = .ctor b) → Ghost h o r p r
   | trans {o r p s t u : _} : Ghost h o r p s → Ghost h p s t u → Ghost h o r t u
 
 theorem Ghost.preserves (g : Ghost h o r p s) (ok : Maintained m h o r) :
@@ -44,6 +70,13 @@ theorem Ghost.preserves (g : Ghost h o r p s) (ok : Maintained m h o r) :
   | refl => exact ok
   | rebind eq => exact ok.relabel eq
   | put old ex opened field att => exact ok.handBack old ex opened field att
+  | reserve free =>
+    refine ok.reserve fun i c j old lc lt => Classical.byContradiction fun ne => ?_
+    obtain ⟨far,d,b,e,obj⟩ := free i j ne
+    rw [old] at e; cases e
+    have wf := (ok.account.atCell old lc).1
+    rw [obj] at wf lt
+    exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le lt (Nat.le_trans wf.2.1 far))
   | trans _ _ ih ih' => exact ih' (ih ok)
   | @take p r i c j v old ex opened field =>
     have lc : c.live := by simp [HeapCell.exclusive] at ex; exact ex.1.1.1

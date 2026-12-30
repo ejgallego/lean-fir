@@ -17,19 +17,29 @@ variable {a : WordSize} {base : List Location} {Γ Δ : Context} {γ δ : Locals
 
 def env (γ : Locals a) := γ.map fun b => (b.name,b.value)
 
+/-- The value of `isShared` that a role `flag` knows. -/
+def shareFlag (fast : Bool) : Value a := .scalar (.uint8 (if fast then 0 else 1))
+
 def _root_.Fir.LeanIR.Spec.Role.borrows : Role → Prop
   | .loan _ => True
   | _ => False
 
+/-- What a role says about its value: an
+object with moved fields is a heap reference, and a flag has its value. -/
+def Grant (_base : List Location) (v : Value a) : Role → Prop
+  | .hollow _ => v.loc?.isSome
+  | .flag fast => v = shareFlag fast
+  | _ => True
+
 inductive Models (base : List Location) : Context → Locals a → Prop where
   | nil : Models base [] []
   | cons {x v t r Γ γ : _} : HasType v t →
-      (r.borrows → ∀ i, pointsTo v i → i ∈ base) →
+      Grant base v r →
       Models base Γ γ → Models base (⟨x,t,r⟩ :: Γ) (⟨x,v,r⟩ :: γ)
 
 theorem Models.own (ok : Models base Γ γ) (x : FVarId) (ty : HasType v t) :
     Models base (⟨x,t,.own 0⟩ :: Γ) (⟨x,v,.own 0⟩ :: γ) :=
-  .cons ty (by intro h; exact h.elim) ok
+  .cons ty trivial ok
 
 theorem Models.kept (ok : Models base Γ γ) :
     ∀ i ∈ base, i ∈ (locals γ base).owned := by
@@ -40,28 +50,19 @@ theorem Models.kept (ok : Models base Γ γ) :
     specialize ih i mem
     cases r <;> cases e : v.loc? <;> simp [locals,e,ih]
 
-theorem Models.loans (ok : Models base Γ γ) :
-    ∀ i ∈ (locals γ base).borrowed, i ∈ base := by
-  induction ok with
-  | nil => simp [locals]
-  | @cons x v t r Γ γ _ loan _ ih =>
-    intro i mem
-    cases r <;> cases e : v.loc? <;> simp [locals,e] at mem <;> try exact ih i mem
-    rcases mem with rfl | m
-    · exact loan trivial _ e
-    · exact ih i m
-
 def spent (Γ : Context) : Bool := Γ.all fun b =>
-  !(Check.mayHeap b.type) || match b.role with | .own _ | .loan (_+1) => false | _ => true
+  !(Check.mayHeap b.type) || match b.role with | .own _ | .loan (_+1) | .hollow _ => false | _ => true
 
 theorem Models.allSpent (ok : Models base Γ γ) (done : spent Γ) :
     (locals γ base).owned = base := by
   induction ok with
   | nil => rfl
-  | @cons x v t r Γ γ ty _ _ ih =>
+  | @cons x v t r Γ γ ty grant _ ih =>
     change (_ && spent Γ) = true at done
     obtain ⟨small,rest⟩ := Bool.and_eq_true_iff.mp done
-    rcases r with _ | (_ | n) | n <;> cases e : v.loc? <;> simp [locals,e,ih rest] <;>
+    rcases r with _ | (_ | n) | n | js | f
+    case flag => obtain rfl : v = shareFlag f := grant; simpa [locals,shareFlag,Value.loc?] using ih rest
+    all_goals cases e : v.loc? <;> simp [locals,e,ih rest] <;>
       (simp at small; rw [ty.noLoc small] at e; contradiction)
 
 theorem lookup (read : Reads x v γ) : (env γ).lookup x = some v := by
@@ -81,7 +82,8 @@ inductive Action where
   | inc (extra : Nat)
 
 def adjust (act : Action) (t : ImpureType) : Role → Option Role
-  | .moved => none
+  | .moved | .hollow _ => none
+  | .flag fast => if Check.mayHeap t then none else some (.flag fast)
   | .loan n => match act with
     | .read => some (.loan n)
     | .spend => match n with
@@ -118,47 +120,52 @@ theorem Change.frame {xs ys : List Location} {act : Action}
   · exact (move.append_left _).trans (swap _ _)
 
 private theorem single (frame : List Location) {act : Action} {s : Role} (ty : HasType v t)
-    (loan : r.borrows → ∀ i, pointsTo v i → i ∈ base)
+    (loan : Grant base v r)
     (e : adjust act t r = some s) (γ : Locals a) (x : FVarId) :
-    r ≠ .moved ∧ (s.borrows → ∀ i, pointsTo v i → i ∈ base) ∧
+    r.readable ∧ Grant base v s ∧
     Change v (locals (⟨x,v,r⟩ :: γ) frame).owned
       (locals (⟨x,v,s⟩ :: γ) frame).owned act := by
   cases r with
-  | moved => contradiction
+  | moved | hollow => contradiction
+  | flag fast =>
+    simp [adjust] at e
+    obtain ⟨small,rfl⟩ := e
+    have none := ty.noLoc small
+    exact ⟨rfl,loan,by cases act <;> simp [Change,locals,tokens,none]⟩
   | loan n =>
     cases act with
-    | read => cases e; exact ⟨by simp,loan,.refl _⟩
+    | read => cases e; exact ⟨rfl,loan,.refl _⟩
     | spend =>
       cases n with
       | zero =>
         simp [adjust] at e
         obtain ⟨small,rfl⟩ := e
-        exact ⟨by simp,loan,by simp [Change,tokens,ty.noLoc small]⟩
+        exact ⟨rfl,loan,by simp [Change,tokens,ty.noLoc small]⟩
       | succ k =>
         cases e
-        refine ⟨by simp,loan,?_⟩
+        refine ⟨rfl,loan,?_⟩
         cases eq : v.loc? <;> simp [Change,locals,tokens,eq,List.replicate_succ]
     | inc k =>
       cases e
-      refine ⟨by simp,loan,?_⟩
+      refine ⟨rfl,loan,?_⟩
       cases eq : v.loc? <;> simp [Change,locals,tokens,eq,← List.append_assoc]
   | own n =>
     cases act with
-    | read => cases e; exact ⟨by simp,fun h => h.elim,.refl _⟩
+    | read => cases e; exact ⟨rfl,trivial,.refl _⟩
     | spend =>
       cases n with
       | zero =>
         cases small : Check.mayHeap t <;> simp [adjust,small] at e <;> subst s
-        · exact ⟨by simp,fun h => h.elim,by simp [Change,tokens,ty.noLoc small]⟩
-        · refine ⟨by simp,fun h => h.elim,?_⟩
+        · exact ⟨rfl,trivial,by simp [Change,tokens,ty.noLoc small]⟩
+        · refine ⟨rfl,trivial,?_⟩
           cases eq : v.loc? <;> simp [Change,locals,tokens,eq]
       | succ n =>
         cases e
-        refine ⟨by simp,fun h => h.elim,?_⟩
+        refine ⟨rfl,trivial,?_⟩
         cases eq : v.loc? <;> simp [Change,locals,tokens,eq,List.replicate_succ]
     | inc k =>
       cases e
-      refine ⟨by simp,fun h => h.elim,?_⟩
+      refine ⟨rfl,trivial,?_⟩
       cases eq : v.loc? <;> simp [Change,locals,tokens,eq,Nat.add_assoc,← List.append_assoc]
 
 def Subreads (γ δ : Locals a) := ∀ y w, Reads y w δ → Reads y w γ
@@ -196,13 +203,200 @@ theorem access_frame (frame : List Location) {act : Action} (ok : Models base Γ
           cases h with
           | here live => exact .here live
           | there ne read => exact .there ne (sub _ _ read)
-        · cases r <;> cases el : w.loc? <;> simp only [locals,el] <;> first | exact move | exact move.frame _
+        · cases r <;> cases el : w.loc? <;> simp only [locals,el] <;> first | exact move | exact move.frame _ | exact move.frame [_]
 
 theorem access_sound {act : Action} (ok : Models base Γ γ)
     (e : access act x Γ = some (t,Δ)) :
     ∃ v δ, Reads x v γ ∧ HasType v t ∧ Models base Δ δ ∧ env δ = env γ ∧
       Subreads γ δ ∧ Change v (locals γ base).owned (locals δ base).owned act := by
   exact access_frame base ok e
+
+/-- The context and the names fix the bindings. -/
+theorem eq_of_model {fund frame : List Location} (model : Models fund Γ γ) (post : Models frame Γ δ) (eq : env δ = env γ) :
+    δ = γ := by
+  induction model generalizing δ with
+  | nil => cases post; rfl
+  | cons _ _ _ ih =>
+    cases post with
+    | cons _ _ more =>
+      simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at eq
+      rw [ih more eq.2,eq.1.2]
+
+/-- An access makes no new loan. -/
+theorem borrowSubset {act : Action} {u : ImpureType} {fund frame : List Location} (model : Models fund Γ γ)
+    (use : access act x Γ = some (u,Δ)) (post : Models fund Δ δ) (same : env δ = env γ) :
+    ∀ i, i ∈ (locals δ frame).borrowed → i ∈ (locals γ frame).borrowed := by
+  induction model generalizing Δ δ with
+  | nil => contradiction
+  | @cons y v t r Γ γ ty loan model ih =>
+    by_cases h : x = y
+    · subst y
+      cases adj : adjust act t r with
+      | none => simp [access,adj] at use
+      | some s =>
+        simp [access,adj] at use; obtain ⟨rfl,rfl⟩ := use
+        cases post with
+        | cons _ _ post =>
+          simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at same
+          have eq := eq_of_model model post same.2
+          rw [same.1.2,eq]
+          have imp : s.borrows → r.borrows := by
+            rcases r with _ | n | (_|n) | js | f
+            · contradiction
+            · exact fun _ => trivial
+            · cases act <;> cases h : Check.mayHeap t <;> simp [adjust,h] at adj <;> subst s <;> simp [Role.borrows]
+            · cases act <;> simp [adjust] at adj <;> subst s <;> simp [Role.borrows]
+            · contradiction
+            · simp [adjust] at adj; obtain ⟨_,rfl⟩ := adj; exact id
+          intro i mem
+          cases r <;> cases s <;> cases e : v.loc? <;>
+            simp [locals,e,Role.borrows] at imp mem ⊢ <;> grind
+    · cases rest : access act x Γ with
+      | none => simp [access,h,rest] at use
+      | some pair =>
+        obtain ⟨w,E⟩ := pair
+        simp [access,h,rest] at use; obtain ⟨rfl,rfl⟩ := use
+        cases post with
+        | cons _ _ post =>
+          simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at same
+          rw [same.1.2]
+          intro i mem
+          have sub := ih rest post same.2 i
+          cases r <;> cases e : v.loc? <;> simp [locals,e] at mem ⊢ <;> grind
+
+/-! ### Open slots
+
+The slots that the bindings hold open. They are a function of the bindings, so
+they change exactly when a role does. -/
+
+def holes (γ : Locals a) : OpenSlots := fun i j => γ.any fun b =>
+  match b.role with
+  | .hollow js => b.value.loc? == some i && js.contains j
+  | _ => false
+
+/-- The shares that open objects take from the owners of a location. -/
+def hollows (γ : Locals a) (i : Location) : Nat := γ.countP fun b =>
+  match b.role with
+  | .hollow _ => b.value.loc? == some i
+  | _ => false
+
+def solid (Γ : Context) : Bool := Γ.all fun b => match b.role with | .hollow _ => false | _ => true
+
+@[simp] theorem holes_nil : holes ([] : Locals a) = noSlots := rfl
+
+theorem holes_append (γ δ : Locals a) (i : Location) (j : Nat) :
+    holes (γ ++ δ) i j = (holes γ i j || holes δ i j) := by simp [holes]
+
+theorem hollows_append (γ δ : Locals a) (i : Location) : hollows (γ ++ δ) i = hollows γ i + hollows δ i := by
+  simp [hollows]
+
+theorem holes_hollows {i : Location} {j : Nat} (opened : holes γ i j) : 0 < hollows γ i := by
+  simp only [holes,List.any_eq_true] at opened
+  obtain ⟨b,mem,at_⟩ := opened
+  refine List.countP_pos_iff.mpr ⟨b,mem,?_⟩
+  cases r : b.role <;> simp [r] at at_ ⊢
+  exact at_.1
+
+/-- Every share of the caller and of an open object is still there. -/
+theorem countLocals (γ : Locals a) (l : List Location) (i : Location) :
+    l.count i + hollows γ i ≤ (locals γ l).owned.count i := by
+  induction γ with
+  | nil => exact Nat.le_refl _
+  | cons b γ ih =>
+    obtain ⟨y,w,r⟩ := b
+    unfold hollows at ih ⊢
+    rw [List.countP_cons]
+    cases r <;> cases e : w.loc? <;> simp [locals,e,List.count_append,List.count_cons] <;> omega
+
+/-- A readable name has a loan or a share of its own. -/
+theorem reads_root {l : List Location} {i : Location} (read : Reads x v γ) (e : v.loc? = some i) :
+    i ∈ (locals γ l).borrowed ∨ l.count i + hollows γ i < (locals γ l).owned.count i := by
+  induction read with
+  | @here r γ ne =>
+    have := countLocals γ l i
+    unfold hollows at this ⊢
+    rw [List.countP_cons]
+    cases r with
+    | moved | hollow => contradiction
+    | loan n => left; simp [locals,e]
+    | own n => right; simp [locals,e,List.count_append]; omega
+    | flag => right; simp [locals,e]; omega
+  | @there b γ ne _ ih =>
+    obtain ⟨y,w,r⟩ := b
+    unfold hollows at ih ⊢
+    rw [List.countP_cons]
+    rcases ih with loan | more
+    · left; cases r <;> cases ew : w.loc? <;> simp [locals,ew,loan]
+    · right; cases r <;> cases ew : w.loc? <;> simp [locals,ew,List.count_append,List.count_cons] <;> omega
+
+/-- An access leaves the open slots alone. -/
+theorem access_holes {act : Action} {u : ImpureType} {fund : List Location} (model : Models fund Γ γ)
+    (use : access act x Γ = some (u,Δ)) (post : Models fund Δ δ) (same : env δ = env γ) :
+    holes δ = holes γ := by
+  induction model generalizing Δ δ with
+  | nil => contradiction
+  | @cons y v t r Γ γ ty loan model ih =>
+    by_cases h : x = y
+    · subst y
+      cases adj : adjust act t r with
+      | none => simp [access,adj] at use
+      | some s =>
+        simp [access,adj] at use; obtain ⟨rfl,rfl⟩ := use
+        cases post with
+        | cons _ _ post =>
+          simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at same
+          rw [same.1.2,eq_of_model model post same.2]
+          funext i j
+          unfold holes
+          rw [List.any_cons,List.any_cons]
+          congr 1
+          cases r with
+          | moved | hollow => contradiction
+          | flag f => simp [adjust] at adj; obtain ⟨_,rfl⟩ := adj; rfl
+          | loan n =>
+            cases act <;> cases n <;> simp [adjust] at adj <;>
+              first | (subst s; rfl) | (obtain ⟨_,rfl⟩ := adj; rfl)
+          | own n =>
+            cases act <;> cases n <;> cases heap : Check.mayHeap t <;>
+              simp [adjust,heap] at adj <;> subst s <;> rfl
+    · cases rest : access act x Γ with
+      | none => simp [access,h,rest] at use
+      | some pair =>
+        obtain ⟨w,E⟩ := pair
+        simp [access,h,rest] at use; obtain ⟨rfl,rfl⟩ := use
+        cases post with
+        | cons _ _ post =>
+          simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at same
+          have := ih rest post same.2
+          rw [same.1.2]
+          funext i j
+          have at_ := congrFun (congrFun this i) j
+          unfold holes at at_ ⊢
+          rw [List.any_cons,List.any_cons,at_]
+
+theorem Models.holeless (ok : Models base Γ γ) (done : solid Γ) : holes γ = noSlots := by
+  induction ok with
+  | nil => rfl
+  | @cons x v t r Γ γ _ _ _ ih =>
+    simp only [solid,List.all_cons,Bool.and_eq_true] at done
+    funext i j
+    have at_ := congrFun (congrFun (ih done.2) i) j
+    unfold holes at at_ ⊢
+    rw [List.any_cons,at_]
+    cases r <;> first | rfl | (simp at done)
+
+theorem spent_solid (done : spent Γ) (ok : Models (a := a) base Γ γ) : solid Γ := by
+  induction ok with
+  | nil => rfl
+  | @cons x v t r Γ γ ty grant _ ih =>
+    change (_ && spent Γ) = true at done
+    obtain ⟨small,rest⟩ := Bool.and_eq_true_iff.mp done
+    simp only [solid,List.all_cons,Bool.and_eq_true]
+    refine ⟨?_,ih rest⟩
+    cases r <;> try rfl
+    simp at small
+    have none := ty.noLoc small
+    simp [Grant,none] at grant
 
 /-- Give the variable the type of its representation. Only the binding that
 the name refers to changes. -/
@@ -226,6 +420,71 @@ theorem Models.narrow {h : Heap a} {n : Nat} {ref : Bool} (ok : Models base Γ �
 def parameters (ps : List Param) (Γ : Context := []) : Context :=
   ps.foldl (fun g p =>
     ⟨p.fvarId,(ImpureType.ofExpr? p.type).getD .erased,if p.borrow then .loan else .own 0⟩ :: g) Γ
+
+/-- The list of owners does not matter for the bindings. -/
+theorem Models.any {b : List Location} (ok : Models base Γ γ) : Models b Γ γ := by
+  induction ok with
+  | nil => exact .nil
+  | @cons z v t r Γ γ ty grant _ ih => exact .cons ty (by cases r <;> exact grant) ih
+
+theorem Models.length (ok : Models base Γ γ) : (env γ).length = Γ.length := by
+  induction ok <;> simp_all [env]
+
+theorem Models.parts {Ψ : Context} (ok : Models base (Ψ ++ Γ) γ) :
+    ∃ front rest, γ = front ++ rest ∧ front.length = Ψ.length ∧ Models base Ψ front ∧ Models base Γ rest := by
+  induction Ψ generalizing γ with
+  | nil => exact ⟨[],γ,rfl,rfl,.nil,ok⟩
+  | cons b Ψ ih =>
+    cases ok with
+    | cons ty grant ok =>
+      obtain ⟨front,rest,rfl,len,one,two⟩ := ih ok
+      exact ⟨_::front,rest,rfl,congrArg (·+1) len,.cons ty grant one,two⟩
+
+/-- Bindings that hold no slot open may be put on top. -/
+theorem Models.holesUnder {Ψ : Context} {xs : Env a} (ok : Models base (Ψ ++ Γ) δ) (done : solid Ψ)
+    (old : Models base Γ γ) (same : env δ = xs ++ env γ) : holes δ = holes γ := by
+  obtain ⟨front,rest,rfl,_,one,two⟩ := ok.parts
+  have eq : env rest = env γ := by
+    have len := two.length.trans old.length.symm
+    rw [show env (front ++ rest) = env front ++ env rest from List.map_append] at same
+    exact (List.append_inj' same len).2
+  rw [eq_of_model old two eq]
+  funext i j
+  rw [holes_append,one.holeless done]; rfl
+
+theorem Models.holesDrop (ok : Models base Γ γ) (n : Nat) (done : spent (Γ.take n)) :
+    holes (γ.drop n) = holes γ := by
+  rw [← List.take_append_drop n Γ] at ok
+  obtain ⟨front,rest,rfl,len,one,two⟩ := ok.parts
+  have some : (front ++ rest).drop n = rest ∨ rest = [] ∧ (front ++ rest).drop n = [] := by
+    rw [List.length_take] at len
+    by_cases h : n ≤ Γ.length
+    · exact .inl (List.drop_left' (by omega))
+    · have r := two.length
+      have : rest = [] := List.eq_nil_of_length_eq_zero (by simp [env] at r; omega)
+      exact .inr ⟨this,List.drop_eq_nil_of_le (by simp [this]; omega)⟩
+  have eq : (front ++ rest).drop n = rest := some.elim id fun h => h.2.trans h.1.symm
+  rw [eq]; funext i j
+  rw [holes_append,one.holeless (spent_solid done one)]; rfl
+
+theorem parameters_front (ps : List Param) (Γ : Context) : ∃ Ψ, parameters ps Γ = Ψ ++ Γ ∧ solid Ψ := by
+  unfold parameters
+  induction ps generalizing Γ with
+  | nil => exact ⟨[],rfl,rfl⟩
+  | cons p ps ih =>
+    obtain ⟨Ψ,eq,ok⟩ := ih (⟨p.fvarId,(ImpureType.ofExpr? p.type).getD .erased,if p.borrow then .loan else .own 0⟩ :: Γ)
+    refine ⟨Ψ ++ [_],by rw [List.foldl_cons,eq,List.append_assoc]; rfl,?_⟩
+    simp only [solid,List.all_append,Bool.and_eq_true] at ok ⊢
+    exact ⟨ok,by cases p.borrow <;> rfl⟩
+
+theorem parameters_solid (ps : List Param) {Γ : Context} (ok : solid Γ) : solid (parameters ps Γ) := by
+  unfold parameters
+  induction ps generalizing Γ with
+  | nil => exact ok
+  | cons p ps ih =>
+    refine ih ?_
+    simp only [solid,List.all_cons,Bool.and_eq_true]
+    exact ⟨by cases p.borrow <;> rfl,ok⟩
 
 def actuals (ps : List Param) (vs : List (Value a)) (r : Roots) : Roots :=
   (ps.zip vs).foldl (fun r arg => r.add arg.2 arg.1.borrow) r
@@ -280,40 +539,23 @@ theorem heldArgs (ps : List Param) (vs : List (Value a)) (r : Roots) (hold : Lis
   heldActuals ps vs (.refl _) rfl
 
 theorem Inputs.enter {ps : List Param} {vs : List (Value a)} (ok : Inputs ps vs)
-    (model : Models base Γ γ)
-    (back : ∀ i ∈ (actuals ps vs (locals γ base)).borrowed, i ∈ base) :
+    (model : Models base Γ γ) :
     ∃ δ, Models base (parameters ps Γ) δ ∧
       env δ = (pairs ps vs).reverse ++ env γ ∧
-      locals δ base = actuals ps vs (locals γ base) := by
+      ∀ frame, locals δ frame = actuals ps vs (locals γ frame) := by
   induction ok generalizing Γ γ with
-  | nil => exact ⟨_,model,rfl,rfl⟩
+  | nil => exact ⟨_,model,rfl,fun _ => rfl⟩
   | @cons p v t ps vs ty val tail ih =>
     let r := if p.borrow then Role.loan 0 else .own 0
     let b : Binding a := ⟨p.fvarId,v,r⟩
-    have eq : locals (b :: γ) base = (locals γ base).add v p.borrow := by
+    have eq frame : locals (b :: γ) frame = (locals γ frame).add v p.borrow := by
       cases e : v.loc? <;> cases br : p.borrow <;> simp [b,r,locals,br,e,Roots.add]
-    change ∀ i ∈ (actuals ps vs ((locals γ base).add v p.borrow)).borrowed, i ∈ base at back
-    rw [← eq] at back
-    have next : Models base (⟨p.fvarId,t,r⟩ :: Γ) (b :: γ) := by
-      refine .cons val ?_ model
-      intro isLoan i pt
-      apply back
-      have mem : i ∈ (locals (b :: γ) base).borrowed := by
-        cases br : p.borrow <;> simp [r,br,Role.borrows] at isLoan
-        simp [b,r,br,locals,show v.loc? = some i from pt]
-      unfold actuals
-      generalize locals (b :: γ) base = roots at *
-      clear ih eq back
-      generalize ps.zip vs = xs
-      induction xs generalizing roots with
-      | nil => exact mem
-      | cons h xs ih =>
-        apply ih
-        cases e : h.2.loc? <;> cases br : h.1.borrow <;> simp [Roots.add,e,br,mem]
-    obtain ⟨δ,post,envEq,roots⟩ := ih next back
-    refine ⟨δ,?_,?_,?_⟩
+    have next : Models base (⟨p.fvarId,t,r⟩ :: Γ) (b :: γ) :=
+      .cons val (by unfold r; split <;> exact trivial) model
+    obtain ⟨δ,post,envEq,roots⟩ := ih next
+    refine ⟨δ,?_,?_,fun frame => ?_⟩
     · simpa [parameters,ty,r] using post
     · simpa [pairs,env,b] using envEq
-    · rw [eq] at roots; exact roots
+    · rw [roots,eq]; rfl
 
 end Fir.LeanIR.Spec.RC

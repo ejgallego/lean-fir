@@ -16,11 +16,12 @@ def Target {a : WordSize} {tier clo lax : Bool} (R : Assumptions a tier clo lax)
 
 theorem Enters.target (call : Enters R m f ps t) : Target R m f ps := by
   intro base xs rt inputs back
-  exact call (hold := []) ⟨rfl,fun _ => rfl,by simp [locals]⟩ (fun v rt _ => finish v rt) xs rt inputs back
+  exact call (F := []) (hold := []) ⟨rfl,fun _ => rfl,by simp,by simp [locals]⟩ (fun v rt _ _ => finish v rt) xs rt inputs
+    (by simp [Kept]) fun i mem => .own (back i mem)
 
 private theorem persist {frame : Frame a} (plan : GroundFrame m rt f frame) :
-    Returns R m base [frame] [] (a := a) t := by
-  intro v out _
+    Returns R m base [frame] [] (a := a) t [] := by
+  intro v out _ _
   apply ready
   intro _ p
   cases plan with
@@ -43,9 +44,10 @@ private theorem cold {frame : Frame a} (found : m.program.findDecl? f = some d)
   intro o _ next e
   rw [step,plan.enter found empty ty body] at e
   cases e
-  have stack : Stack m base [frame] ([] : Locals a) :=
-    ⟨by cases plan <;> rfl,by cases plan <;> intro <;> rfl,by simp [locals]⟩
-  exact proof stack (persist plan) rt {result := some t} [] .nil rfl rfl .nil
+  have stack : Stack m base [frame] ([] : Locals a) [] [] :=
+    ⟨by cases plan <;> rfl,by cases plan <;> intro <;> rfl,by simp,by simp [locals]⟩
+  exact proof stack (persist plan) rt {result := some t} [] []
+    ⟨.nil,rfl,rfl,.nil,fun _ h => h,(fun _ mem => nomatch mem),(fun _ mem => nomatch mem),by simp [locals]⟩
 
 theorem constant (found : m.program.findDecl? f = some d) (empty : d.params = #[])
     (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)

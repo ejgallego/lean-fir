@@ -132,6 +132,108 @@ theorem arguments_sound {ts : List Expected} {args : Array Arg}
   rw [Array.mapM_eq_mapM_toList,run]; rfl
 
 
+/-- Passing arguments makes no new loan. -/
+theorem arguments_loans {frame : List Location} {ts : List Expected} {xs : List Arg} (ok : Models base Γ γ)
+    (ev : arguments Γ ts xs = some Δ) (post : Models base Δ δ) (same : env δ = env γ) :
+    ∀ i ∈ (locals δ frame).borrowed, i ∈ (locals γ frame).borrowed := by
+  induction xs generalizing Γ γ ts with
+  | nil =>
+    cases ts with
+    | nil => cases ev; rw [eq_of_model ok post same]; exact fun _ h => h
+    | cons head => cases head with | mk t b => cases t <;> contradiction
+  | cons arg xs ih =>
+    match ts with
+    | [] => contradiction
+    | (none,_) :: _ => contradiction
+    | (some t,b) :: ts =>
+      cases e : argument Γ t b arg with
+      | none => simp [arguments,e] at ev
+      | some g =>
+        simp [arguments,e] at ev
+        cases arg with
+        | type => contradiction
+        | erased =>
+          simp [argument] at e
+          obtain ⟨_,rfl⟩ := e
+          exact ih ok ev same
+        | fvar x =>
+          cases use : access (if b then .read else .spend) x Γ with
+          | none => simp [argument,use] at e
+          | some pair =>
+            obtain ⟨u,g'⟩ := pair
+            simp [argument,use] at e
+            obtain ⟨_,rfl⟩ := e
+            obtain ⟨_,δ',_,_,mid,envEq,_,_⟩ := access_sound ok use
+            exact fun i mem => borrowSubset ok use mid envEq i (ih mid ev (same.trans envEq.symm) i mem)
+
+/-- Passing arguments leaves the open slots alone. -/
+theorem arguments_holes {ts : List Expected} {xs : List Arg} (ok : Models base Γ γ)
+    (ev : arguments Γ ts xs = some Δ) (post : Models base Δ δ) (same : env δ = env γ) :
+    holes δ = holes γ := by
+  induction xs generalizing Γ γ ts with
+  | nil =>
+    cases ts with
+    | nil => cases ev; rw [eq_of_model ok post same]
+    | cons head => cases head with | mk t b => cases t <;> contradiction
+  | cons arg xs ih =>
+    match ts with
+    | [] => contradiction
+    | (none,_) :: _ => contradiction
+    | (some t,b) :: ts =>
+      cases e : argument Γ t b arg with
+      | none => simp [arguments,e] at ev
+      | some g =>
+        simp [arguments,e] at ev
+        cases arg with
+        | type => contradiction
+        | erased =>
+          simp [argument] at e
+          obtain ⟨_,rfl⟩ := e
+          exact ih ok ev same
+        | fvar x =>
+          cases use : access (if b then .read else .spend) x Γ with
+          | none => simp [argument,use] at e
+          | some pair =>
+            obtain ⟨u,g'⟩ := pair
+            simp [argument,use] at e
+            obtain ⟨_,rfl⟩ := e
+            obtain ⟨_,δ',_,_,mid,envEq,_,_⟩ := access_sound ok use
+            exact (ih mid ev (same.trans envEq.symm)).trans (access_holes ok use mid envEq)
+
+/-- The bindings that are left were there before. -/
+theorem arguments_sub {ts : List Expected} {xs : List Arg} (ok : Models base Γ γ)
+    (ev : arguments Γ ts xs = some Δ) (post : Models base Δ δ) (same : env δ = env γ) :
+    Subreads γ δ := by
+  induction xs generalizing Γ γ ts with
+  | nil =>
+    cases ts with
+    | nil => cases ev; rw [eq_of_model ok post same]; exact fun _ _ h => h
+    | cons head => cases head with | mk t b => cases t <;> contradiction
+  | cons arg xs ih =>
+    match ts with
+    | [] => contradiction
+    | (none,_) :: _ => contradiction
+    | (some t,b) :: ts =>
+      cases e : argument Γ t b arg with
+      | none => simp [arguments,e] at ev
+      | some g =>
+        simp [arguments,e] at ev
+        cases arg with
+        | type => contradiction
+        | erased =>
+          simp [argument] at e
+          obtain ⟨_,rfl⟩ := e
+          exact ih ok ev same
+        | fvar x =>
+          cases use : access (if b then .read else .spend) x Γ with
+          | none => simp [argument,use] at e
+          | some pair =>
+            obtain ⟨u,g'⟩ := pair
+            simp [argument,use] at e
+            obtain ⟨_,rfl⟩ := e
+            obtain ⟨_,δ',_,_,mid,envEq,sub,_⟩ := access_sound ok use
+            exact fun y w read => sub y w (ih mid ev (same.trans envEq.symm) y w read)
+
 /-- Only the erased object-word edges have a dynamic representation test.
 Arity and payment of actual arguments use the original signature. -/
 def edgeFits (tier : Bool) (t u : ImpureType) := fits t u || (tier && Check.narrows t u)

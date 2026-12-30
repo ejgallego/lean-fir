@@ -1,4 +1,4 @@
-import Fir.LeanIR.Spec.Liveness
+import Fir.LeanIR.Spec.OpenCells
 
 /-! Application of a closure, at the level of the machine. The shape is what
 erased code cannot promise about the applied cell and the arguments. With the
@@ -7,7 +7,7 @@ namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {rt : Runtime a} {γ : Locals a}
   {fr : List (Frame a)} {policy : ExclusivityPolicy a} {oracle : ExternalOracle a}
-  {fn : Value a} {xs : Array (Value a)}
+  {fn : Value a} {xs : Array (Value a)} {o : OpenSlots}
 
 /-- Everything that `applyClosure` asks of the closure and of the arguments,
 apart from counts and liveness of the captures. -/
@@ -300,56 +300,112 @@ theorem applyClosure_run {st : State a} {i : Nat} {c : HeapCell a} {f : Name} {a
 
 /-- An application with the shape makes progress. The cut does not change:
 closure and arguments belong to the control, the captures to the cell. The
-loans of the saved frames must be backed by owned shares there, because the
-applied cell may die. -/
+loans of the saved frames must start at an owner there, because the applied
+cell may die. -/
 theorem apply_progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
-    (ok : Owned m ⟨.apply fn xs,fr,rt⟩ γ noSlots base) (ne : xs.isEmpty = false)
+    (ok : Owned m ⟨.apply fn xs,fr,rt⟩ γ o base) (ne : xs.isEmpty = false)
     (shape : ApplyShape m rt.heap fn xs) (refs : ReferenceFields rt.heap)
     (backed : ∀ i ∈ (savedRoots m fr (locals γ base)).borrowed,
-      i ∈ (savedRoots m fr (locals γ base)).owned) :
-    Progress m base policy oracle ⟨.apply fn xs,fr,rt⟩ γ γ noSlots noSlots := by
+      CallerOwned rt.heap o (savedRoots m fr (locals γ base)) i)
+    (keep : Reserved o (savedRoots m fr (locals γ base)).shares) :
+    Progress m base policy oracle ⟨.apply fn xs,fr,rt⟩ γ γ o o := by
   obtain ⟨i,c,f,arity,fixed,d,env,rfl,old,lc,obj,find,bound⟩ := shape
   have cwf := (ok.heap.coherent i c old lc).1
   rw [obj] at cwf
   obtain ⟨d',find',abi,flag,arityEq,under,_⟩ := cwf
   cases find.symm.trans find'
-  generalize sv : savedRoots m fr (locals γ base) = S at backed
+  generalize sv : savedRoots m fr (locals γ base) = S at backed keep
   have rootsEq : (State.roots ⟨.apply (.object (.heap i)) xs,fr,rt⟩ m (locals γ base)).shares =
       pay (give S.shares xs.toList) (.object (.heap i) : Value a) := by
     simp only [State.roots,sv]
     rw [← Array.foldl_toList,Roots.fold_shares,Roots.add_shares,pay_give]
-  have pre : Maintained m rt.heap noSlots
+  have pre : Maintained m rt.heap o
       (pay (give S.shares xs.toList) (.object (.heap i) : Value a)) :=
     rootsEq ▸ ok.heap.maintained
-  have keep : Reserved noSlots S.shares := by simp [Reserved,noSlots,Closed]
+  /- The control has no reference to an open object, and its captures have none. -/
+  have perms := ok.heap.permissions
+  have single {j n} (opened : o j n) : S.shares j = 1 ∧ hits xs.toList j = 0 ∧ i ≠ j := by
+    have one : (State.roots ⟨.apply (.object (.heap i)) xs,fr,rt⟩ m (locals γ base)).shares j = 1 :=
+      (perms.openSlot j n opened).1
+    have pos : 0 < S.shares j := keep j (fun shut => by simp [shut n] at opened)
+    rw [rootsEq] at one
+    simp only [pay,give,Value.loc?,Option.some.injEq] at one
+    split at one
+    · omega
+    · next ne => exact ⟨by omega,by omega,ne⟩
+  have shut : Closed o i := fun n => Bool.eq_false_iff.mpr fun opened => (single opened).2.2 rfl
+  have capture : ∀ v ∈ fixed, ∀ j n, o j n → v.loc? ≠ some j := by
+    intro v mem j n opened pt
+    obtain ⟨b,at_⟩ := Array.mem_iff_getElem?.mp mem
+    have some := edge_count old lc (by rw [obj]; exact at_) (shut b) pt
+    exact Nat.lt_irrefl 0 ((perms.openSlot j n opened).2.1 ▸ some)
+  have old_inside {j n} (opened : o j n) : j < rt.heap.size := by
+    obtain ⟨_,e,_⟩ := pre.account.liveAt (i := j) (Nat.add_pos_left (by
+      have := (single opened).1
+      simp only [pay,give]; omega) _)
+    exact (Array.getElem?_eq_some_iff.mp e).choose
+  have passed : ∀ v ∈ fixed ++ xs, ∀ j n, o j n → v.loc? ≠ some j := by
+    intro v mem j n opened pt
+    rcases Array.mem_append.mp mem with mem | mem
+    · exact capture v mem j n opened pt
+    · have none := (single opened).2.1
+      simp only [hits,List.countP_eq_zero] at none
+      exact none v (by simpa using mem) (by simp [pt])
+  have extracted {v : Value a} {p q : Nat} (mem : v ∈ (fixed ++ xs).extract p q) : v ∈ fixed ++ xs := by
+    obtain ⟨b,at_,rfl⟩ := Array.mem_iff_getElem.mp mem
+    rw [Array.getElem_extract]; exact Array.getElem_mem _
+  have silent (vs : List (Value a)) (sub : ∀ v ∈ vs, v ∈ fixed ++ xs) {j n} (opened : o j n) : hits vs j = 0 := by
+    simp only [hits,List.countP_eq_zero]
+    intro v mem pt
+    exact passed v (sub v mem) j n opened (by simpa using pt)
   have fields : c.object.fields = fixed := by rw [obj]; rfl
   have consume : ∃ h, (if c.exclusive then
         (pure (rt.heap.setIfInBounds i { c with live := false, rc := 0 }) : Exec (Heap a))
       else do
         let h ← fixed.foldlM (fun h x => retains h x) rt.heap
-        release h (.object (.heap i))) = .ok h := by
+        release h (.object (.heap i))) = .ok h ∧ OpenCells h o ∧
+      (∀ j n, o j n → j < h.size) ∧ Steady rt.heap h ∧ SameFields rt.heap h := by
     by_cases ex : c.exclusive = true
-    · exact ⟨_,by rw [ite_eq_left ex]; rfl⟩
+    · refine ⟨_,by rw [ite_eq_left ex]; rfl,?_,fun j n opened => by
+        rw [Array.size_setIfInBounds]; exact old_inside opened,Steady.set old (by
+          simp only [HeapCell.exclusive,Bool.and_eq_true,Bool.not_eq_true'] at ex
+          simp [ex.1.1.2,ex.1.2]) (by simp),.setSame (d := {c with live := false, rc := 0}) old rfl⟩
+      have loose : c.persistent = false := by
+        simp only [HeapCell.exclusive,Bool.and_eq_true,Bool.not_eq_true'] at ex; exact ex.1.1.2
+      refine perms.cells.shrink (Subgraph.set old lc (by simp [loose]) (by simp)) ?_
+      exact fun _ _ _ d e f => Thaws.set (d := { c with live := false, rc := 0 }) old (fun h => h) _ d e f
     · rw [ite_eq_right ex]
       obtain ⟨rank,edges⟩ := ok.heap.graph
       obtain ⟨k,inc⟩ := retainMany_progress (h := rt.heap) (vs := fixed.toList) fun v mem => by
         refine ⟨refs i c old lc v (fields ▸ mem),fun l pt => ?_⟩
         obtain ⟨j,at_⟩ := List.mem_iff_getElem?.mp mem
         rw [Array.getElem?_toList] at at_
-        obtain ⟨e,cell,le,_⟩ := edges i c j v l old lc (fields ▸ at_) rfl pt
+        obtain ⟨e,cell,le,_⟩ := edges i c j v l old lc (fields ▸ at_) (shut j) pt
         exact ⟨e,cell,le⟩
       have sg : Subgraph rt.heap k :=
         fold_ok (xs := fixed) (P := Subgraph rt.heap)
           (fun _ _ _ prev act => prev.trans (Subgraph.retain_run act)) (.refl _)
           (by rw [← Array.foldlM_toList]; exact inc)
+      obtain ⟨_,firm,same⟩ := fold_ok (xs := fixed)
+        (P := fun g => Subgraph rt.heap g ∧ Steady rt.heap g ∧ SameFields rt.heap g)
+        (fun _ _ _ prev act => ⟨prev.1.trans (Subgraph.retain_run act),
+          prev.2.1.trans (Subgraph.retain_run act) (retained_cell act).1,prev.2.2.trans (.retain_run act)⟩)
+        ⟨.refl _,.refl _,.refl _⟩ (by rw [← Array.foldlM_toList]; exact inc)
       have acc := pre.account.retainMany inc
       rw [pay_give] at acc
-      have post : Maintained m k noSlots
+      have post : Maintained m k o
           (pay (give (give S.shares xs.toList) fixed.toList) (.object (.heap i) : Value a)) :=
         ⟨acc,sg.forest pre.forest⟩
       obtain ⟨h,dec⟩ := post.release_progress keep.give.give (refs.sub sg) rfl
-      exact ⟨h,by rw [← Array.foldlM_toList,inc]; exact dec⟩
-  obtain ⟨h,consume⟩ := consume
+      refine ⟨h,by rw [← Array.foldlM_toList,inc]; exact dec,
+        (perms.cells.retainMany inc fun v mem => capture v (by simpa using mem)).release dec,fun j n opened => ?_,
+        firm.trans (Subgraph.release_run dec) (Steady.release_run dec),same.trans (.release_run dec)⟩
+      have pos : 0 < give (give S.shares xs.toList) fixed.toList j := by
+        have := (single opened).1
+        simp only [give]; omega
+      obtain ⟨_,e,_⟩ := (post.release keep.give.give dec).account.liveAt (Nat.add_pos_left pos _)
+      exact (Array.getElem?_eq_some_iff.mp e).choose
+  obtain ⟨h,consume,cells,within,firm,same⟩ := consume
   obtain ⟨next,run,outcome⟩ := applyClosure_run (st := ⟨.apply (.object (.heap i)) xs,fr,rt⟩)
     old lc obj find ne flag abi arityEq under bound consume
   have facts : Aligned γ next.control next.frames ∧
@@ -394,14 +450,50 @@ theorem apply_progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
         simp only [State.roots]
         rw [shares,more]; simp [give]; omega
   obtain ⟨align,sEq,loans,mono⟩ := facts
-  have post : Maintained m next.rt.heap noSlots (next.roots m (locals γ base)).shares := by
+  have post : Maintained m next.rt.heap o (next.roots m (locals γ base)).shares := by
     rw [sEq]
     exact (pre.applyClosure (st := ⟨.apply (.object (.heap i)) xs,fr,rt⟩) ok.heap.global keep run).1
+  have count : ∀ j n, o j n → (next.roots m (locals γ base)).owned.count j = 1 := by
+    intro j n opened
+    change (next.roots m (locals γ base)).shares j = 1
+    rw [sEq]
+    have one := (single opened).1
+    rcases outcome with ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩
+    · have lt := within j n opened
+      simp only [applicationShares,pay,Value.loc?,Option.some.injEq]
+      rw [ite_eq_right (Nat.ne_of_gt lt),one]
+    · have none := silent ((fixed ++ xs).extract 0 arity).toList (by
+        intro v mem; exact extracted (Array.mem_toList_iff.mp mem)) opened
+      simp only [applicationShares,Nat.lt_irrefl,↓reduceIte,List.append_nil,give]
+      omega
+    · have none := silent (((fixed ++ xs).extract 0 arity).toList ++
+          ((fixed ++ xs).extract arity (fixed ++ xs).size).toList) (by
+        intro v mem
+        rcases List.mem_append.mp mem with mem | mem <;>
+          exact extracted (Array.mem_toList_iff.mp mem)) opened
+      simp only [applicationShares,List.length_cons,Nat.lt_add_one,↓reduceIte,give]
+      omega
+  have open' : OpenCells next.rt.heap o := by
+    rcases outcome with ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩
+    · exact cells.push within passed
+    · exact cells
+    · exact cells
+  have firm : Steady rt.heap next.rt.heap := by
+    rcases outcome with ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩
+    · exact firm.grow same _
+    · exact firm
+    · exact firm
   refine progress_more (next := next) wf adm ok ?_ align ⟨rfl,S.shares,rootsEq,keep,sEq⟩
-    (post.rights fun j mem => ?_)
+    (post.rightsOpen open' (fun j mem => ?_) count fun j mem n => Bool.eq_false_iff.mpr fun opened => ?_)
   · simp only [advance,run,bind,Except.bind]; rfl
   · rw [loans] at mem
-    have pos : 0 < S.shares j := List.count_pos_iff.mpr (backed j mem)
-    exact post.account.liveAt (Nat.add_pos_left (Nat.lt_of_lt_of_le pos (mono j)) _)
+    exact ((backed j mem).mono fun l own => List.count_pos_iff.mp
+      (Nat.lt_of_lt_of_le (List.count_pos_iff.mpr own) (mono l))).survives firm post
+  · rw [loans] at mem
+    refine (perms.openSlot j n opened).2.2.1 ?_
+    simp only [State.roots,sv]
+    rw [← Array.foldl_toList]
+    rw [Roots.fold_borrowed]
+    simpa [Roots.add,Value.loc?] using mem
 
 end Fir.LeanIR.Spec

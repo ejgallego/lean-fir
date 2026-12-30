@@ -44,7 +44,7 @@ private theorem movedCannotRead : ¬ Reads x (ptr 0) (guide 4).vars := by
   have active {γ : Locals .bits32} (read : Reads x (ptr 0) γ) :
       ∃ b ∈ γ, b.name = x ∧ b.role ≠ .moved := by
     induction read with
-    | here ne => exact ⟨_,List.mem_cons_self,rfl,ne⟩
+    | here ne => exact ⟨_,List.mem_cons_self,rfl,by rintro ⟨⟩; exact absurd ne (by decide)⟩
     | there _ _ ih =>
       obtain ⟨b,mem,eq,ne⟩ := ih
       exact ⟨b,List.mem_cons_of_mem _ mem,eq,ne⟩
@@ -493,7 +493,7 @@ private theorem borrowedAccept : checkOwnership .bits32 borrowed `roundtrip = .o
     simp only [RC.checkAll,RC.checkDecl,got lookup,got declTy,RC.require,Bind.bind,Except.bind,
       pure,Except.pure,show (borrowed.metaOf `roundtrip).initClass = .regular from rfl,
       show borrowDecl.params.isEmpty = false from rfl,↓reduceDIte]
-    simp only [borrowDecl,identity,RC.runCodeCheck,RC.checkCode]
+    simp only [borrowDecl,identity,RC.runCodeCheck,RC.checkCode,RC.checkStep]
     exact ⟨_,rfl⟩
   have mem : `roundtrip ∈ RC.reach borrowed (borrowed.program.decls.size+1) [`roundtrip] [`roundtrip] := by rw [names]; simp
   obtain ⟨q,ok⟩ := all
@@ -805,7 +805,7 @@ theorem pathOwned : Guided program policy deny (trace 0) guide := by
     exact ⟨u,.there (by simp [g,x]) (.here (by decide))⟩
   | 4 =>
     cases eq
-    refine .control (.apply rfl rfl rfl
+    refine .control (.apply rfl (by simp [Reserved,Closed,noSlots]) rfl
       ⟨0,make0,`make,1,#[],makeDecl,[(p,u)],rfl,rfl,rfl,rfl,rfl,rfl⟩
       (fields (by simp [h1,on,make0,HeapObject.fields])) fun i mem => (empty rfl i mem).elim)
   | 5 =>
@@ -828,7 +828,7 @@ theorem pathOwned : Guided program policy deny (trace 0) guide := by
     exact ⟨u,.there (by simp [c,p]) (.here (by decide))⟩
   | 8 =>
     cases eq
-    refine .control (.apply rfl rfl rfl
+    refine .control (.apply rfl (by simp [Reserved,Closed,noSlots]) rfl
       ⟨1,const0,`const,2,#[],constDecl,[(p,u)],rfl,rfl,rfl,rfl,rfl,rfl⟩
       (fields (by simp [h3,on,make0,const0,dead,HeapObject.fields]))
       fun i mem => (empty rfl i mem).elim)
@@ -845,7 +845,7 @@ theorem pathOwned : Guided program policy deny (trace 0) guide := by
     exact .control (.reapply ⟨rfl,⟨.refl _,fun i mem => (empty rfl i mem).elim⟩⟩)
   | 12 =>
     cases eq
-    refine .control (.apply rfl rfl rfl
+    refine .control (.apply rfl (by simp [Reserved,Closed,noSlots]) rfl
       ⟨2,const1,`const,2,#[u],constDecl,[(q,u),(p,u)],rfl,rfl,rfl,rfl,rfl,rfl⟩
       (fields (by simp [h4,on,make0,const0,const1,dead,HeapObject.fields]))
       fun i mem => (empty rfl i mem).elim)
@@ -1021,7 +1021,7 @@ def scalar : Decl := fn `scalar #[⟨k,`k,LCNF.ImpureType.uint8,false⟩,own xs]
 -- A certificate of the present checks still serves assumptions without closures.
 example {m : Module} {names : List Name} {t : ImpureType} {body : Code}
     {R : RC.Assumptions .bits32 true} (good : ∀ f ∈ names, RC.Good true .bits32 m names f)
-    (checked : RC.Checked true .bits32 m names t [] [] body)
+    (checked : RC.Checked true .bits32 m names t [] none [] [] body)
     (calls : ∀ f d t, RC.Listed m names f d t → RC.Callable R m f d.params t) :
     RC.Body R m t [] body [] :=
   checked R (RC.callRules_of_good good calls)
@@ -1283,7 +1283,7 @@ def narrows : Decl := {fn `narrows #[own k] returns with type := object}
 #guard verdicts narrows == ("ok","ok")
 #guard wideAlone narrows == "ok"
 def reason {P : Prop} : RC.CheckResult P → String | .ok _ => "ok" | .error why => why
-#guard reason (RC.runCodeCheck (mode := ⟨true,false,true,false,true,false,false,false,false⟩) true .bits32
+#guard reason (RC.runCodeCheck (mode := ⟨true,false,true,false,true,false⟩) true .bits32
   (Module.ofProgram ⟨#[narrows]⟩) [`narrows] .object [⟨k,.tobject,.own 0⟩] returns) == "return type"
 -- The rule serves the check with local values at erased parameters as well.
 #guard laxAlone (Module.ofProgram ⟨#[tail]⟩) `tail == "ok"
@@ -1300,31 +1300,30 @@ def number (x : FVarId) (rest : Code) : Code := .let ⟨x,x.name,LCNF.ImpureType
 def lasts (ps : Array Param) (body : Code) : String × String := verdicts (fn `lasts ps body) #[reads,takes]
 def lastsAlone (ps : Array Param) (body : Code) : String := wideAlone (fn `lasts ps body) #[reads,takes]
 
--- With borrowed parameters only, the check of traversals accepts it already.
 #guard lasts #[lend k] (field t k (ask r t (.return r))) == ("ok","ok")
-#guard lasts #[lend k,own q] (dec q (field t k (ask r t (.return r)))) == ("call arguments","ok")
-#guard lasts #[own k] (field t k (ask r t (dec k (.return r)))) == ("call arguments","ok")
+#guard lasts #[lend k,own q] (dec q (field t k (ask r t (.return r)))) == ("ok","ok")
+#guard lasts #[own k] (field t k (ask r t (dec k (.return r)))) == ("ok","ok")
 -- Used again after the call, retained late, and with a literal in between.
 #guard lasts #[own k] (field t k (ask r t (number v (ask p t (inc t (dec k (dec r (dec p (.return t))))))))) ==
-  ("call arguments","ok")
-#guard lasts #[own k,own q] (field t k (dec q (ask r t (dec k (.return r))))) == ("call arguments","ok")
+  ("ok","ok")
+#guard lasts #[own k,own q] (field t k (dec q (ask r t (dec k (.return r))))) == ("ok","ok")
 -- A field of a field.
-#guard lasts #[lend k,own xs] (dec xs (field t k (field q t (ask r q (.return r))))) == ("call arguments","ok")
+#guard lasts #[lend k,own xs] (dec xs (field t k (field q t (ask r q (.return r))))) == ("ok","ok")
 -- An erased argument.
 #guard verdicts (fn `lasts #[lend k,own q] (dec q (field t k (bind r (.fap `sized #[.erased,.fvar t]) (.return r)))))
-  #[foreign `sized #[ty v erasedType,lend p]] == ("call arguments","ok")
+  #[foreign `sized #[ty v erasedType,lend p]] == ("ok","ok")
 -- The loan does not outlive the last share of its parent.
 #guard lastsAlone #[own k] (field t k (dec k (ask r t (.return r)))) == "call arguments"
 #guard lastsAlone #[own k] (field t k (ask r t (dec k (inc t (dec r (.return t)))))) == "retain after move"
-#guard lasts #[own k] (inc k (field t k (dec k (ask r t (dec k (.return r)))))) == ("call arguments","ok")
+#guard lasts #[own k] (inc k (field t k (dec k (ask r t (dec k (.return r)))))) == ("ok","ok")
 -- Nor the last share of a parent of its parent, unless the parent has a share of its own.
 #guard lastsAlone #[own k] (field t k (field q t (dec k (ask r q (.return r))))) == "call arguments"
-#guard lasts #[own k] (field t k (inc t (field q t (dec k (ask r q (dec t (.return r))))))) == ("call arguments","ok")
+#guard lasts #[own k] (field t k (inc t (field q t (dec k (ask r q (dec t (.return r))))))) == ("ok","ok")
 #guard lastsAlone #[own k] (field t k (inc t (field q t (dec t (dec k (ask r q (.return r))))))) == "call arguments"
 -- The same call takes the parent.
-#guard lastsAlone #[own k] (field t k (give r t k (.return r))) == "loan across move"
-#guard lastsAlone #[own k] (field t k (field q t (give r q k (.return r)))) == "loan across move"
-#guard lasts #[own k] (inc k (field t k (give r t k (ask p t (dec k (dec p (.return r))))))) == ("call arguments","ok")
+#guard lastsAlone #[own k] (field t k (give r t k (.return r))) == "call arguments"
+#guard lastsAlone #[own k] (field t k (field q t (give r q k (.return r)))) == "call arguments"
+#guard lasts #[own k] (inc k (field t k (give r t k (ask p t (dec k (dec p (.return r))))))) == ("ok","ok")
 #guard lastsAlone #[own k] (inc k (field t k (give r t k (dec k (ask p t (dec p (.return r))))))) == "call arguments"
 -- The same object once lent and once given: the caller needs a second share.
 #guard lastsAlone #[own k] (give r k k (.return r)) == "loan across move"
@@ -1336,7 +1335,7 @@ def lastsAlone (ps : Array Param) (body : Code) : String := wideAlone (fn `lasts
 #guard lastsAlone #[own k] (field t k (inc t (ask r t (dec k (.return r))))) == "outstanding shares"
 -- Each arm has its own loans.
 #guard lasts #[own k,lend v] (field t k (split v (dec k (done p)) (ask r t (dec k (.return r))))) ==
-  ("call arguments","ok")
+  ("ok","ok")
 #guard lastsAlone #[own k,lend v] (field t k (split v (dec k (ask r t (.return r))) (ask r t (dec k (.return r))))) ==
   "call arguments"
 -- An arm that binds the parent's name again: the loan of the old one is not kept.
@@ -1344,16 +1343,16 @@ def lastsAlone (ps : Array Param) (body : Code) : String := wideAlone (fn `lasts
     (.let ⟨k,`k,object,.ctor oneField #[.fvar q]⟩ (ask r t (dec k (.return r)))) (dec q (dec k (done p))))) ==
   "call arguments"
 #guard lastsAlone #[own k,lend v] (field t k (split v (number k (ask r t (.return r))) (dec k (done p)))) ==
-  "loan across move"
+  "call arguments"
 -- A name bound again to a field of the new parent is a loan from that one.
 #guard lastsAlone #[own k,own q] (field t k (field t q (dec q (ask r t (dec k (.return r)))))) == "call arguments"
--- A panic is not a call of an import. A call of a declaration with a body and a construction end the loans.
+-- A panic is not a call of an import. A call of a declaration with a body and a construction keep the loans.
 #guard wideAlone (fn `lasts #[lend k,own q] (dec q (field t k (bind r (.fap `panicCore #[.fvar t]) (.return r)))))
   #[foreign `panicCore #[lend p]] == "panicCore"
 #guard wideAlone (fn `lasts #[lend k,own q] (dec q (field t k (bind r (.fap `body #[.fvar t]) (.return r)))))
-  #[fn `body #[lend p] (inc p (.return p))] == "call arguments"
+  #[fn `body #[lend p] (inc p (.return p))] == "ok"
 #guard lastsAlone #[lend k,own q] (field t k (.let ⟨o,`o,object,.ctor oneField #[.fvar q]⟩
-  (ask r t (dec o (.return r))))) == "call arguments"
+  (ask r t (dec o (.return r))))) == "ok"
 
 /-! An element read through an import with a borrowed result is a loan from the
 array, and from the default if there is one. -/
@@ -1386,11 +1385,11 @@ def only : String × String := ("borrowed import result","ok")
 #guard itemsAlone #[own k,lend v] (item t k v (dec k (inc t (.return t)))) == "retain after move"
 #guard itemsAlone #[own k,lend v] (item t k v (dec k (ask r t (.return r)))) == "call arguments"
 #guard itemsAlone #[own k,lend q,lend v] (item t k v (give r q k (inc t (dec r (.return t))))) == "retain after move"
-#guard itemsAlone #[own k,lend v] (item t k v (give r t k (.return r))) == "loan across move"
+#guard itemsAlone #[own k,lend v] (item t k v (give r t k (.return r))) == "call arguments"
 #guard itemsAlone #[own k,lend v] (field xs k (item t xs v (dec k (inc t (.return t))))) == "retain after move"
 #guard itemsAlone #[own k,lend v] (item xs k v (item t xs v (dec k (inc t (.return t))))) == "retain after move"
 #guard itemsAlone #[own k,lend v] (item t k v (field q t (dec k (inc q (.return q))))) == "retain after move"
-#guard itemsAlone #[own k,lend v] (dec k (item t k v (inc t (.return t)))) == "call arguments"
+#guard itemsAlone #[own k,lend v] (dec k (item t k v (inc t (.return t)))) == "owned argument of a lending import"
 -- The loan has no share to return, to give or to release, and a retain gives one.
 #guard itemsAlone #[lend k,lend v] (item t k v (.return t)) == "return without ownership"
 #guard itemsAlone #[lend k,lend v] (item t k v (give r k t (.return r))) == "call arguments"
@@ -1410,14 +1409,14 @@ def only : String × String := ("borrowed import result","ok")
 #guard itemsAlone #[own k,lend v] (itemOr t .erased k v (dec k (inc t (.return t)))) == "retain after move"
 #guard itemsAlone #[own k,own xs,lend v] (field q k (itemOr t (.fvar q) xs v (dec k (inc t (dec xs (.return t)))))) ==
   "retain after move"
--- The element may not hide a parent, and a new value of the array's name is not the parent.
-#guard itemsAlone #[lend k,lend v] (item k k v (inc k (.return k))) == "shadowed parent"
-#guard itemsAlone #[lend k,lend q,lend v] (itemOr q (.fvar q) k v (inc q (.return q))) == "shadowed parent"
+-- The caller holds a parent that the element hides. A new value of the array's name is not the parent.
+#guard itemsAlone #[lend k,lend v] (item k k v (inc k (.return k))) == "ok"
+#guard itemsAlone #[lend k,lend q,lend v] (itemOr q (.fvar q) k v (inc q (.return q))) == "ok"
 #guard itemsAlone #[lend q,own k,lend v] (item t k v (dec k (field k q (inc t (.return t))))) == "retain after move"
 #guard itemsAlone #[own q,own k,lend v] (item t k v (number k (dec q (inc t (.return t))))) == "retain after move"
 -- An array that the import takes would be consumed by the read.
 #guard wideAlone (fn `items #[own k,lend v] (item t k v (inc t (.return t))))
-  #[foreign `Array.getInternalBorrowed #[nothing o,own k,lend v,nothing p]] == "owned argument of a borrowing read"
+  #[foreign `Array.getInternalBorrowed #[nothing o,own k,lend v,nothing p]] == "owned argument of a lending import"
 #guard wideAlone {fn `items #[lend k,lend v] (.let ⟨t,`t,object,.fap `Array.getInternalBorrowed
   #[.erased,.fvar k,.fvar v,.erased]⟩ (inc t (.return t))) with type := object} #[getAt] == "import result"
 -- The import itself is no entry.
@@ -1451,25 +1450,17 @@ def onward (x y : FVarId) : Code := bind r (.fap `turn #[.fvar x,.fvar y]) (.ret
 #guard verdicts (turn (onward t p)) == ("outstanding shares","ok")
 #guard verdicts (turn (dec t (dec p done))) == ("outstanding shares","ok")
 -- Each share is used once: the new cell and the old tail are both owned.
-#guard wideAlone (turn (onward t t)) == "destructive update"
-#guard wideAlone (turn (onward p p)) == "destructive update"
-#guard wideAlone (turn (dec t done)) == "destructive update"
-#guard wideAlone (turn (dec p done)) == "destructive update"
-#guard wideAlone (turn (dec t (dec p (dec p done)))) == "destructive update"
+#guard wideAlone (turn (onward t t)) == "call arguments"
+#guard wideAlone (turn (onward p p)) == "call arguments"
+#guard wideAlone (turn (dec t done)) == "outstanding shares"
+#guard wideAlone (turn (dec p done)) == "outstanding shares"
+#guard wideAlone (turn (dec t (dec p (dec p done)))) == "release without ownership"
 -- The head stays in the cell, so the join does not own it.
-#guard wideAlone (turn (dec h (onward t p))) == "destructive update"
+#guard wideAlone (turn (dec h (onward t p))) == "release without ownership"
 -- The cell that enters the join must have its field back, and the copy must own the tail.
 #guard wideAlone (turn (onward t p) (fast := .jmp g #[.fvar y])) == "call arguments"
-#guard wideAlone (turn (onward t p) (fast := .oset y 0 (.fvar q) (.jmp g #[.fvar y]))) == "destructive update"
-#guard wideAlone (turn (onward t p) (copied := inc h (dec k (.jmp f #[.erased,.fvar c])))) == "destructive update"
--- The rule needs its flag, also when all other rules are on.
-def flagged (on : Bool) : String :=
-  let d := turn (onward t p)
-  match d.value with
-  | .code body => reason (RC.runCodeCheck (mode := ⟨true,true,true,false,true,true,true,on,false⟩) true .bits32
-      (Module.ofProgram ⟨#[d]⟩) [`turn] .tobject (RC.parameters d.params.toList) body)
-  | .extern _ => ""
-#guard (flagged false,flagged true) == ("destructive update","ok")
+#guard wideAlone (turn (onward t p) (fast := .oset y 0 (.fvar q) (.jmp g #[.fvar y]))) == "call arguments"
+#guard wideAlone (turn (onward t p) (copied := inc h (dec k (.jmp f #[.erased,.fvar c])))) == "call arguments"
 -- The checks without closures reject the program as before.
 #guard (match checkTier1Ownership .bits32 (Module.ofProgram ⟨#[turn (onward t p)]⟩) `turn with
   | .ok _ => false | .error _ => true)

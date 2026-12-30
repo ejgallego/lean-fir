@@ -227,9 +227,11 @@ theorem Boundary.mismatch {m : Module} {f : Name} {d : Decl} {args : Array (Valu
   rw [bad.bindAt []] at bound; cases bound
 
 theorem Instruction.boundary {m : Module} {base : List Location} {s : State a} {c dst : Cut a}
-    (rule : Instruction m base s c dst) : Boundary m s c.slots (locals c.vars base) := by
+    (rule : Instruction m base s c dst) (pre : Owned m s c.vars c.slots base) :
+    Boundary m s c.slots (locals c.vars base) := by
   cases rule with
-  | data | framedRetain => exact .of_code nofun
+  | data | framed | framedProject | framedRetain => exact .of_code nofun
+  | framedHost q rule typed reserve back => exact .of_host rule (rule.closed reserve pre) back
   | host q rule typed back => exact .of_host rule (fun _ _ _ => rfl) back
   | ground rule =>
     cases rule with

@@ -395,7 +395,7 @@ private theorem step_within {s next : State a}
   case apply v xs =>
     obtain ⟨_,run,done⟩ := bind_ok run
     cases done
-    obtain ⟨f,_,_,d,_,found,abi,flag,_,_,_,out⟩ := applyClosure_outcome run
+    obtain ⟨_,f,_,_,d,_,found,abi,flag,_,_,_,out⟩ := applyClosure_outcome run
     rcases out with ⟨_,_,c,fr⟩ | ⟨_,c,fr⟩
     · exact ⟨by rw [c]; trivial,by rw [fr]; exact saved⟩
     · refine ⟨?_,?_⟩

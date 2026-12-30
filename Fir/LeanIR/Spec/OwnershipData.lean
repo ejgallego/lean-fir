@@ -6,7 +6,7 @@ namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {Γ Δ : Context} {t u result : ImpureType} {hold : List Location}
   {k : Code} {d : LCNF.LetDecl .impure}
-  {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites}
+  {Φ : Facts} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites}
 
 def bind (Γ : Context) (d : LCNF.LetDecl .impure) (t : ImpureType) : Context :=
   ⟨d.fvarId,t,.own 0⟩ :: Γ
@@ -16,25 +16,30 @@ theorem ownTokens {γ : Locals a} {v : Value a} {x : FVarId} {base : List Locati
   cases e : v.loc? <;> simp [tokens,locals,e]
 
 /-- A new owned binding adds its tokens above the held shares. -/
-theorem Stack.bound {fund} {m : Module} {fr : List (Frame a)} {σ : Locals a}
-    {base : List Location} (stack : Stack m base fr σ fund hold)
+theorem Stack.bound {F : Cells a} {m : Module} {fr : List (Frame a)} {σ : Locals a}
+    {base : List Location} (stack : Stack m base fr σ F hold)
     (x : FVarId) (v : Value a) (γ : Locals a) :
     (codeRoots m fr ((⟨x,v,.own 0⟩ :: γ) ++ σ) base).owned.Perm
       (tokens v ++ (codeRoots m fr (γ ++ σ) base).owned) :=
   stack.under (by rw [ownTokens])
 
+theorem fresh_away {ω : OpenSlots} {h : Heap a} (inside : ∀ i j, ω i j → i < h.size) :
+    ∀ i j, ω i j → (freshValue h).loc? ≠ some i := by
+  intro i j opened e
+  have := inside i j opened
+  simp [freshValue,Value.loc?] at e
+  subst e; exact Nat.lt_irrefl _ this
+
+theorem _root_.Fir.LeanIR.Spec.LeafEffect.away {ω : OpenSlots} {m : Module} {h g : Heap a} {v : Value a}
+    (effect : LeafEffect m h g v) (inside : ∀ i j, ω i j → i < h.size) : ∀ i j, ω i j → v.loc? ≠ some i := by
+  cases effect with
+  | immediate none => intro _ _ _ e; rw [none] at e; contradiction
+  | fresh => exact fresh_away inside
+
 def Atomic (a : WordSize) (m : Module) (Γ : Context) (d : LCNF.LetDecl .impure)
     (t : ImpureType) : Prop :=
   ∀ {base} (h : Heap a) (sc : Scope a) (γ σ : Locals a), Models base Γ γ → sc.env = env γ →
     ∃ g v, Leaf h sc (γ ++ σ) d.value g v ∧ LeafEffect m h g v ∧ HasType v t
-
-theorem HasType.erased_eq {v : Value a} (ok : HasType v t) (ty : t = .erased ∨ t = .void) :
-    v = .erased := by
-  unfold HasType checkedValue at ok
-  split at ok
-  · obtain ⟨_,_,eq⟩ := bind_ok ok
-    cases eq; rfl
-  · rcases ty with rfl | rfl <;> contradiction
 
 private theorem leaf_erased {h g : Heap a} {sc : Scope a} {γ : Locals a}
     {r : LCNF.LetValue .impure} (rule : Leaf h sc γ r g .erased) : r = .erased := by
@@ -64,25 +69,34 @@ theorem keptProducer_of_leaf {h g : Heap a} {sc : Scope a} {γ : Locals a} {v : 
     generalize d.value = val at rule ⊢
     cases rule <;> trivial
 
+theorem _root_.Fir.LeanIR.Spec.LeafEffect.grow {m : Module} {h g : Heap a} {v : Value a} (effect : LeafEffect m h g v) :
+    g = h ∨ ∃ c, g = h.push c := by
+  cases effect with
+  | immediate => exact .inl rfl
+  | fresh => exact .inr ⟨_,rfl⟩
+
+theorem Kept.grow {h g : Heap a} {F : Cells a} (kept : Kept h F) (grow : g = h ∨ ∃ c, g = h.push c) : Kept g F := by
+  rcases grow with rfl | ⟨c,rfl⟩
+  · exact kept
+  · exact kept.move (.push _ c)
+
 theorem atom (ty : ImpureType.ofExpr? d.type = some u) (fit : fits t u)
-    (rhs : Atomic a m Γ d t) (tail : Body R m result (bind Γ d t) k J) :
-    Body R m result Γ (.let d k) J := by
-  intro base fr σ hold stack cont rt sc γ model eq res js
-  obtain ⟨g,v,rule,effect,val⟩ := rhs rt.heap sc γ σ model eq
+    (rhs : Atomic a m Γ d t) (tail : Body R m result (bind Γ d t) k J (prune Φ d.fvarId)) :
+    Body R m result Γ (.let d k) J Φ := by
+  intro base fr σ F hold stack cont rt sc γ G here
+  obtain ⟨g,v,rule,effect,val⟩ := rhs rt.heap sc γ σ here.model here.names
   have ck := fits_sound fit val
-  have post := model.own d.fvarId val
-  have align : (boundScope sc d.fvarId v).env = env (⟨d.fvarId,v,.own 0⟩ :: γ) :=
-    congrArg ((d.fvarId,v) :: ·) eq
   apply ready
   refine ⟨keptProducer_of_leaf rule ty ck,?_⟩
-  intro _ p
-  refine ⟨cut ((⟨d.fvarId,v,.own 0⟩ :: γ) ++ σ),.data (.leaf rule ty ck effect
-    (stack.dest post align) ?_),?_⟩
-  · exact stack.bound _ _ _
+  intro pre p
+  obtain ⟨back,framed⟩ := here.still stack pre.heap
+  refine ⟨cut ((⟨d.fvarId,v,.own 0⟩ :: γ) ++ σ),framedStep rfl (.leaf rule ty ck effect
+    (stack.bindTo _ _ here.names effect.grow back) (stack.bound _ _ _))
+    (stack.fresh framed (effect.away fun _ _ => pre.heap.permissions.inside pre.heap.maintained)),?_⟩
   · intro o _ next e
     have run := code_step e
     rw [rule.run ty ck] at run
-    cases run; exact tail stack cont _ _ _ post align res js.push
+    cases run; exact tail stack cont _ _ _ G (here.bind d.fvarId val (here.kept.grow effect.grow))
 
 def literalType (a : WordSize) : LCNF.LitValue → ImpureType
   | .nat n => if n ≤ a.maxTaggedPayload then .tagged else .object
@@ -155,47 +169,47 @@ theorem box_ok {e : Expr} {x : FVarId} {st : ScalarType}
 /-- A constructor under initialization. Its exclusive header and exact
 layout are known from allocation, independently of the input data. -/
 def Initializing (R : Assumptions a tier clo lax) (m : Module) (result : ImpureType) (J : Sites)
-    (Γ : Context) (x : FVarId) (layout : ConstructorLayout) (k : Code) : Prop :=
-  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Returns R m base fr σ result →
-    ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
-      Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
-      Captured J sc.joins sc.env →
+    (Γ : Context) (x : FVarId) (layout : ConstructorLayout) (k : Code) (Φ : Facts := []) : Prop :=
+  ∀ {base fr σ F hold}, Stack m base fr σ F hold → Returns R m base fr σ result F →
+    ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a) (G : Cells a), Here J result Φ F base σ rt.heap sc Γ γ G →
       ∀ i (c : HeapCell a) (b : Constructor a), sc.get x = .ok (.object (.heap i)) →
         rt.heap[i]? = some c → c.exclusive → c.object = .ctor b → b.layout = layout →
         Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
 
-theorem initialized {x layout} (proof : Body R m result Γ k J) :
-    Initializing R m result J Γ x layout k :=
-  fun stack cont rt sc γ model eq res js _ _ _ _ _ _ _ _ =>
-    proof stack cont rt sc γ model eq res js
+theorem initialized {x layout} (proof : Body R m result Γ k J Φ) :
+    Initializing R m result J Γ x layout k Φ :=
+  fun stack cont rt sc γ G here _ _ _ _ _ _ _ _ => proof stack cont rt sc γ G here
 
 theorem constructor_ok {info : LCNF.CtorInfo} {args : Array Arg}
     (ty : ImpureType.ofExpr? d.type = some .object)
     (rhs : d.value = .ctor info args) (ref : info.isRef)
     (layout : layoutFits a .leanC info) (size : args.size = info.size)
-    (ev : arguments Γ (fields args.toList) args.toList = some Δ)
-    (tail : Initializing R m result J (bind Δ d .object) d.fvarId ⟨info.size,info.usize,info.ssize⟩ k) : Body R m result Γ (.let d k) J := by
-  intro base fr σ hold stack cont rt sc γ model eq res js
-  obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq ev
+    (ev : arguments Γ (fields args.toList) args.toList = some Δ) (ok : steady Φ Δ)
+    (tail : Initializing R m result J (bind Δ d .object) d.fvarId ⟨info.size,info.usize,info.ssize⟩ k
+      (prune Φ d.fvarId)) : Body R m result Γ (.let d k) J Φ := by
+  intro base fr σ F hold stack cont rt sc γ G here
+  have model := here.model
+  obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model here.names ev
   obtain ⟨rfl,all⟩ := pass.fields_ok
   let v := freshValue rt.heap
   let δ' : Locals a := ⟨d.fvarId,v,.own 0⟩ :: δ
-  have align : (boundScope sc d.fvarId v).env = env δ' :=
-    congrArg ((d.fvarId,v) :: ·) (eq.trans same.symm)
-  have next : Models (locals σ base).owned (bind Δ d .object) δ' := post.own _ rfl
   apply ready
   refine ⟨keptProducer_of_type ty (by simp) (by rw [rhs]; trivial),?_⟩
-  intro _ p
-  refine ⟨cut (δ' ++ σ),.data (.ctor rhs ty ref layout size (extendArgs ops σ)
-    (by simpa using all) (stack.dest next align) (codeRoots m fr (δ ++ σ) base) ?_ ?_),?_⟩
-  · exact stack.under move
-  · exact stack.under (.refl _)
+  intro pre p
+  have still := arguments_holes model ev post same
+  have sub := arguments_sub model ev post same
+  obtain ⟨moved,dest,framed⟩ := here.spent stack pre.heap post same still sub ok (arguments_loans model ev post same) move
+  have next := here.spend stack pre.heap post same still sub ok here.kept
+  refine ⟨cut (δ' ++ σ),framedStep (δ := δ') still (.ctor rhs ty ref layout size (extendArgs ops σ)
+    (by simpa using all) (stack.bindTo _ _ next.names (.inr ⟨_,rfl⟩) dest.sponsors) (codeRoots m fr (δ ++ σ) base) moved
+    (stack.under (.refl _)))
+    (stack.fresh framed (fresh_away fun _ _ => pre.heap.permissions.inside pre.heap.maintained)),?_⟩
   · intro o _ out e
     have run := code_step e
     simp [runCode,evalLet,rhs,ty,ref,layout,size,ops.1,need,ensure,Bind.bind,Except.bind,
       pure,Except.pure,alloc,continueLet,checkedValue,Value.matchesType] at run
     cases run
-    refine tail stack cont _ _ _ next align res js.push rt.heap.size
+    refine tail stack cont _ _ _ G (next.bind (v := v) (t := .object) d.fvarId rfl (here.kept.move (.push _ _))) rt.heap.size
       {object := ctorObject info vs} _ ?_ ?_ rfl rfl ?_
     · simp [Scope.get,need]
     · simp [ctorObject]

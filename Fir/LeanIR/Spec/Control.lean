@@ -38,7 +38,7 @@ inductive ControlRule (m : Module) (base : List Location) (rt : Runtime a) (γ �
       Rebind m base (codeRoots m fr γ base) o (.code (extendJoin sc d) k) fr δ →
       ControlRule m base rt γ δ o (.code sc (.jp d k)) fr
   | jump {sc : Scope a} {j args fr vs env : _} {jc : Join a} :
-      sc.joins.lookup j = some jc → Operands γ sc args vs →
+      sc.joins.lookup j = some jc → args.mapM sc.arg = .ok vs →
       bindParams jc.env jc.decl.params vs = .ok env →
       Rebind m base (codeRoots m fr γ base) o (.code ⟨env,jc.joins,sc.result⟩ jc.decl.value) fr δ →
       ControlRule m base rt γ δ o (.code sc (.jmp j args)) fr
@@ -72,13 +72,13 @@ inductive ControlRule (m : Module) (base : List Location) (rt : Runtime a) (γ �
       Rebind m base (codeRoots m fr γ base) o (.apply fn vs) (.bind sc d.fvarId t k :: fr) δ →
       ControlRule m base rt γ δ o (.code sc (.let d k)) fr
   /-- The application itself. The cut stays: closure and arguments belong to
-  the control. Loans of the saved frames need an owned share there, because
+  the control. Loans of the saved frames start at an owner there, because
   the applied cell may be freed. -/
   | apply {fn xs fr : _} :
-      δ = γ → o = noSlots → xs.isEmpty = false → ApplyShape m rt.heap fn xs →
+      δ = γ → Reserved o (savedRoots m fr (locals γ base)).shares → xs.isEmpty = false → ApplyShape m rt.heap fn xs →
       ReferenceFields rt.heap →
       (∀ i ∈ (savedRoots m fr (locals γ base)).borrowed,
-        i ∈ (savedRoots m fr (locals γ base)).owned) →
+        CallerOwned rt.heap o (savedRoots m fr (locals γ base)) i) →
       ControlRule m base rt γ δ o (.apply fn xs) fr
   /-- An owned result meets the arguments left over by an excess application. -/
   | reapply {v xs fr : _} :
@@ -104,7 +104,7 @@ theorem ControlRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m or
   | jp plan => exact control_progress wf adm ok plan rfl ⟨rfl,plan.move.shares⟩
   | jump locate args bindOk plan =>
     refine control_progress wf adm ok plan ?_ ⟨rfl,plan.move.shares⟩
-    simp [advance,runCode,locate,need,args.1,bindOk,bind,Except.bind]; rfl
+    simp [advance,runCode,locate,need,args,bindOk,bind,Except.bind]; rfl
   | @branch cs sc v n alt fr op tag sel ready plan =>
     refine control_progress wf adm ok plan ?_ ⟨rfl,plan.move.shares⟩
     simp only [advance,runCode,op.lookup,bind,Except.bind,tag]
@@ -139,9 +139,9 @@ theorem ControlRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m or
     · simp [advance,runCode,evalLet,ty,need,rhs,op.lookup,args.1,bind,Except.bind]; rfl
     · have e : rt.heap = rt.heap.push {object := obj} := eq
       have := congrArg Array.size e; simp at this
-  | apply same open_ ne shape refs backed =>
-    subst same; subst open_
-    exact apply_progress wf adm ok ne shape refs backed
+  | apply same keep ne shape refs backed =>
+    subst same
+    exact apply_progress wf adm ok ne shape refs backed keep
   | reapply plan => exact control_progress wf adm ok plan rfl ⟨rfl,plan.move.shares⟩
 
 theorem Roots.add_live {r : Roots} {v : Value a} {b : Bool} {i : Nat}

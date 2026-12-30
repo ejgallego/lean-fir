@@ -5,6 +5,7 @@ alone. Only an exclusive receiver witnessed by the producer may be used. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites} {hold : List Location}
+  {F G : Cells a} {Φ : Facts}
   {Γ Δ : Context} {result t : ImpureType} {k body : Code} {x y : FVarId}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v : Value a}
   {h : Heap a} {i : Nat} {c : HeapCell a} {b d : Constructor a} {l : ConstructorLayout}
@@ -26,11 +27,11 @@ theorem writeUse (get : sc.get x = .ok (.object (.heap i)))
   simp [(Array.getElem?_eq_some_iff.mp old).choose] at same
   subst after; exact ⟨chg,att⟩
 
-theorem scalarUse (pre : Maintained m h noSlots r) (get : sc.get x = .ok (.object (.heap i)))
+theorem scalarUse (pre : Maintained m h o r) (get : sc.get x = .ok (.object (.heap i)))
     (old : h[i]? = some c) (ex : c.exclusive) (obj : c.object = .ctor b)
     (fields : d.objectFields = b.objectFields) (layout : d.layout = b.layout)
     (tag : d.tag ≤ ObjectLayoutLimits.leanC.maxHeapCtorTag) :
-    WriteUse m h (h.setIfInBounds i {c with object := .ctor d}) noSlots noSlots r r sc x := by
+    WriteUse m h (h.setIfInBounds i {c with object := .ctor d}) o o r r sc x := by
   have live : c.live := by simp [HeapCell.exclusive] at ex; exact ex.1.1.1
   have wf := (pre.account.atCell old live).1
   rw [obj] at wf
@@ -90,9 +91,10 @@ def ScalarStore (body : Code) (x : FVarId) : Prop :=
     (∃ n k, body = .setTag x n k)
 
 theorem fill (soft : tier = true) (store : ScalarStore body x) (rule : Filled a Γ x l body k)
-    (tail : Initializing R m result J Γ x l k) : Initializing R m result J Γ x l body := by
-  intro base fr σ hold stack cont rt sc γ model eq res js i c b get old ex shape lay
-  obtain ⟨d,fields,layout,tag,run⟩ := rule sc γ model eq rt i c b get old ex shape lay
+    (tail : Initializing R m result J Γ x l k Φ) : Initializing R m result J Γ x l body Φ := by
+  intro base fr σ F hold stack cont rt sc γ G here i c b get old ex shape lay
+  have eq := here.names
+  obtain ⟨d,fields,layout,tag,run⟩ := rule sc γ here.model eq rt i c b get old ex shape lay
   apply readyWith
   refine withCheck_iff.mpr ⟨?_,?_⟩
   · rcases store with ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> exact True.intro
@@ -105,10 +107,11 @@ theorem fill (soft : tier = true) (store : ScalarStore body x) (rule : Filled a 
     · exact ok
   let next : Runtime a := {rt with heap := rt.heap.setIfInBounds i {c with object := .ctor d}}
   refine advanceTo (dst := cut (γ ++ σ)) (next := ⟨.code sc k,fr,next⟩) soft ?_
-    (stack.align eq) ?_ (tail stack cont next sc γ model eq res js i {c with object := .ctor d} d get ?_ ex rfl (layout.trans lay))
+    (stack.align eq) ?_ (tail stack cont next sc γ G (here.at (here.kept.move (.set old
+      (by simp [shape,HeapObject.fields,fields]) fun _ => ⟨d,rfl⟩))) i {c with object := .ctor d} d get ?_ ex rfl (layout.trans lay))
   · intro o; simp only [step,advance,run]; rfl
-  · refine ⟨⟨_,_,_,_,.refl,?_,.refl⟩,fun j mem => .inl (stack.backed model j mem),
-      by simp [noSlots]⟩
+  · refine ⟨⟨_,_,_,_,.refl,?_,.refl⟩,
+      pre.heap.permissions.write old shape fields⟩
     have write := scalarUse pre.heap.maintained get old ex shape fields layout bound
     rcases store with ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> exact write
   · simp [next,(Array.getElem?_eq_some_iff.mp old).choose]
@@ -157,12 +160,10 @@ theorem fillScalar {slot off st e}
   simp [runCode,get,read,ty,be,modifyCtor,Value.loc?,need,ensure,live_of old live,ex,obj,
     act,Bind.bind,Except.bind,pure,Except.pure]
 
-def shareFlag (fast : Bool) : Value a := .scalar (.uint8 (if fast then 0 else 1))
-
-theorem sharedAt {d : LCNF.LetDecl .impure} {base σ γ fund}
+theorem sharedAt {d : LCNF.LetDecl .impure} {base σ γ} {fund : List Location}
     (soft : tier = true) (rhs : d.value = .isShared x)
     (ty : ImpureType.ofExpr? d.type = some (.scalar .uint8))
-    (stack : Stack m base fr σ (held := hold)) (model : Models fund Γ γ)
+    (stack : Stack m base fr σ F hold) (model : Models fund Γ γ)
     (eq : sc.env = env γ) {act : Action} (accessed : access act x Γ = some (t,Δ))
     (tail : ∀ fast : Bool, (fast → ∃ i c, sc.get x = .ok (.object (.heap i)) ∧
       rt.heap[i]? = some c ∧ c.exclusive) →
@@ -202,13 +203,12 @@ theorem shared {d : LCNF.LetDecl .impure}
     (soft : tier = true) (rhs : d.value = .isShared x)
     (ty : ImpureType.ofExpr? d.type = some (.scalar .uint8))
     (accessed : access .read x Γ = some (t,Δ))
-    (tail : Body R m result (bind Γ d (.scalar .uint8)) k J) :
-    Body R m result Γ (.let d k) J := by
-  intro base fr σ hold stack cont rt sc γ model eq res js
-  apply sharedAt soft rhs ty stack model eq accessed
+    (tail : Body R m result (bind Γ d (.scalar .uint8)) k J (prune Φ d.fvarId)) :
+    Body R m result Γ (.let d k) J Φ := by
+  intro base fr σ F hold stack cont rt sc γ G here
+  apply sharedAt soft rhs ty stack here.model here.names accessed
   intro fast _
   have val : HasType (a := a) (shareFlag fast) (.scalar .uint8) := rfl
-  exact tail stack cont rt _ _ (model.own d.fvarId val)
-    (congrArg ((d.fvarId,shareFlag fast) :: ·) eq) res js.push
+  exact tail stack cont rt _ _ G (here.bind d.fvarId val here.kept)
 
 end Fir.LeanIR.Spec.RC

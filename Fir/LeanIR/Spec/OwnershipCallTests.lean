@@ -31,24 +31,4 @@ run_cmd Lean.Elab.Command.liftCoreM do
     if let .error why := checkTier1Ownership a module entry then
       throwError "A7 call probe rejected {entry} at {repr a}: {why}"
 
-private def ptr (l : Nat) : Value .bits32 := .object (.heap l)
-private def parent : Constructor .bits32 :=
-  ⟨0,#[ptr 1],#[some 8],Array.replicate 4 none⟩
-private def frameHeap : Heap .bits32 :=
-  #[{object := .ctor parent},{object := .string "child"}]
-
-example : RC.Fields.NoOpenReceiver frameHeap (RC.Fields.mask 0 [0]) #[ptr 1] := by
-  apply RC.Fields.noOpenReceiver_mask
-  · intro v mem
-    have same : v = ptr 1 := by simpa using mem
-    subst v
-    decide
-  · decide
-
-example : ¬ RC.Fields.NoOpenReceiver frameHeap (RC.Fields.mask 0 [0]) #[ptr 0] := by
-  intro disjoint
-  have path : Reachable frameHeap #[ptr 0] 0 :=
-    .root (v := ptr 0) (by simp) (by simp [pointsTo,ptr,Value.loc?])
-  exact disjoint 0 ⟨0,by simp [RC.Fields.mask]⟩ 0 path rfl
-
 end Fir.LeanIR.Spec.OwnershipCallTests
