@@ -107,7 +107,8 @@ theorem transferable_of_table_with_reports
     {b : RawTargetBehavior} (runs : instanceRunsIn (.lists calls) hostedServices
       (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) h.artifact h.exportSymbol initial b)
     {u : SourceBehavior} (behavior : SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input u) :
-    Transferable input.rt.world b u ∨ PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u := by
+    Transferable input.rt.world b u ∨
+      PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u ∧ HostFault b := by
   refine transferable_selected_with_reports h prog.accepted request from_.admissible legal start
     selected (private_or_report prog.priv) (fun reason => ?_) runs behavior
   intro q heap s am args w wf typed live mem vals
@@ -134,6 +135,6 @@ theorem transferable_of_table
   rcases transferable_of_table_with_reports served quiet shut h prog request from_
       (fun at_ sent => .inr (selected at_ sent)) legal start runs behavior with ok | fault
   · exact ok
-  · exact (fault.not_private (privateRun_of_selected quiet prog.priv selected)).elim
+  · exact (fault.1.not_private (privateRun_of_selected quiet prog.priv selected)).elim
 
 end FirTalos.Linking.Joint

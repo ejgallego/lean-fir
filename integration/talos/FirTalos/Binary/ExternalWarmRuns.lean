@@ -234,10 +234,25 @@ def KeepsWorld (initial : Nat) : SourceBehavior → Prop
   | .terminates _ w _ | .silentDiverges _ w | .definedFail _ w _ => w = initial
   | _ => True
 
-/-- When the transfer to the binary works for the hosted run `raw` and the source outcome `u`. The source may
-fail in any way if the hosted run is exhausted, because then the binary is exhausted too. -/
+/-- These two hosted endpoints have no safe, failure-free replay. -/
+def HostFault (raw : RawTargetBehavior) : Prop :=
+  ∃ tr, raw = .goesWrong tr ∨ ∃ w err, raw = .definedFail tr w err
+
+/-- Conditions for transfer from the hosted run. An empty source fault needs no
+replay. A visible source fault requires replay of the matching prefix. -/
 def Transferable (initial : Nat) (raw : RawTargetBehavior) (u : SourceBehavior) : Prop :=
-  ClosedOutcome initial u ∨ u = .goesWrong #[] ∨ (∃ t w e, raw = .exhausted t w e) ∧ KeepsWorld initial u
+  ClosedOutcome initial u ∨ u = .goesWrong #[] ∨
+    ((∃ t w e, raw = .exhausted t w e) ∧ KeepsWorld initial u) ∨
+    ∃ tr, u = .goesWrong tr ∧ raw.isSafe ∧ ∀ t w err, raw ≠ .definedFail t w err
+
+theorem transferable_wrong_or_hostFault {initial : Nat} {u : SourceBehavior}
+    (raw : RawTargetBehavior) {tr : Array Observed} (wrong : u = .goesWrong tr) :
+    Transferable initial raw u ∨ HostFault raw := by
+  subst u
+  cases raw with
+  | goesWrong _ => exact .inr ⟨_, .inl rfl⟩
+  | definedFail _ _ _ => exact .inr ⟨_, .inr ⟨_, _, rfl⟩⟩
+  | _ => exact .inl (.inr (.inr (.inr ⟨_, rfl, trivial, fun _ _ _ => nofun⟩)))
 
 private theorem replay_exhausted {raw : RawTargetBehavior} {source : SourceBehavior}
     {input : TargetInit} {rel : TargetResult → SourceResult → Prop}
@@ -255,6 +270,18 @@ private theorem replay_exhausted {raw : RawTargetBehavior} {source : SourceBehav
     | exact ⟨⟨_, sim.1⟩, sim.2.1, fun _ => world.symm⟩
     | exact ⟨⟨_, sim.1⟩, sim.2⟩
     | exact Empty.elim (by assumption)
+
+/-- A fault has no final world. Keep its exact trace and the cut witness,
+including the direction of prefix agreement in case of exhaustion. -/
+private theorem replay_wrong {raw : RawTargetBehavior} {tr : Array Observed}
+    {input : TargetInit} {rel : TargetResult → SourceResult → Prop}
+    {cut : Array Observed → Nat → ExhaustionWitness → Prop}
+    (sim : Behavior.Refines Eq rel cut (keepHost input raw) (.goesWrong tr : SourceBehavior)) :
+    Behavior.Refines Eq rel (fun t _ e => ∃ w, cut t w e)
+      (keepHost input (atWorld input.world raw)) (.goesWrong tr : SourceBehavior) := by
+  cases raw <;> simp only [keepHost, atWorld, Behavior.Refines,
+    Behavior.MatchesWrongPrefix] at sim ⊢
+  all_goals first | exact sim | exact ⟨⟨_, sim.1⟩, sim.2⟩
 
 /-- **Refinement of the source from the hosted run and one transfer.** `transfer` compares a run of the decoded binary
 with the safe hosted run from the same start. How the linker made the binary matters only there. -/
@@ -308,12 +335,13 @@ theorem binaryArtifactRefines_of_transfer {calls : CallGuard}
     tgt hosted sym initial
   obtain ⟨u, behavior, closed, sim⟩ := simulation rs decoded d input init ok
     ⟨world, am, state, args⟩ blocks blockStart raw run
-  rcases closed with closed | rfl | ⟨full, kept⟩
+  rcases closed with closed | rfl | ⟨full, kept⟩ | ⟨tr, wrong, safe, noFail⟩
   case inr.inl => exact ⟨_, behavior, binary_refines_initial_fault binary⟩
   all_goals
     first
       | rw [← world] at closed; obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
       | rw [← world] at kept; obtain ⟨safe, noFail, replay⟩ := replay_exhausted full kept sim
+      | rw [wrong] at sim; have replay := replay_wrong sim; rw [← wrong] at replay
     exact ⟨u, behavior, linked_refines_source rfl (transfer rs decoded d input init ok ⟨world, am, state, args⟩ blocks
       blockStart (args.1.trans (arity ok)) raw out run safe noFail binary) replay⟩
 

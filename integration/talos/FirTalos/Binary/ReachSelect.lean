@@ -143,13 +143,15 @@ theorem transferable_selected_with_reports {calls : CallGuard} {mod : Spec.Modul
     {b : RawTargetBehavior} (runs : instanceRunsIn (.lists calls) hostedServices
       tgt h.artifact h.exportSymbol initial b)
     {u : SourceBehavior} (behavior : SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input u) :
-    Transferable input.rt.world b u ∨ PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u := by
+    Transferable input.rt.world b u ∨
+      PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u ∧ HostFault b := by
   obtain ⟨world, quiet | ⟨n, tr, w, why, failed⟩⟩ :=
     outcome_with_reports accepted accepted.start.2 admissible legal.args legal.owned regular behavior "a"
   · rcases quiet with closed | wrong | publicFault
     · exact .inl (.inl closed)
     · exact .inl (.inr (.inl wrong))
-    · exact .inr publicFault
+    · obtain ⟨_, wrong, _⟩ := publicFault.reports
+      exact (transferable_wrong_or_hostFault b wrong).imp_right fun failed => ⟨publicFault, failed⟩
   left
   have follow (reason : String) : Followed mod (ClosureTables.ofModule h.artifact.symbolic)
       (restrict scope (strict reason src)) tgt False :=
@@ -158,7 +160,7 @@ theorem transferable_selected_with_reports {calls : CallGuard} {mod : Spec.Modul
     strict_fails_twice accepted.start.2 (r := "a") (s := "b") (by decide) failed
   rw [← restrict_atTime_with_reports (AtDispatch.strict_run visibleNames accepted.start.2 "a")] at failed
   rw [← restrict_atTime_with_reports (AtDispatch.strict_run visibleNames accepted.start.2 "b")] at failed'
-  exact .inr (.inr ⟨hosted_exhausts h accepted request legal start
-      (follow "a") (follow "b") failed failed' ne runs, world⟩)
+  exact .inr (.inr (.inl ⟨hosted_exhausts h accepted request legal start
+      (follow "a") (follow "b") failed failed' ne runs, world⟩))
 
 end FirTalos.Linking.Joint
