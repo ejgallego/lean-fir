@@ -77,11 +77,12 @@ private theorem kept_reports_at (empty : m.initOrder = []) (reason : String)
   rcases allowed with panic | privateCall
   · have original : Spec.external src q now = .ok (rt', v) := by
       simpa only [Spec.external, Spec.ask, panic, ↓reduceIte] using ok
-    obtain ⟨event, msg, appended, named, obs⟩ := panicCore_observed_append found ext panic original
+    obtain ⟨step⟩ := panicCore_external_report panic original
+    obtain ⟨event, appended, named, obs⟩ := step.observed_append found ext panic
     rw [appended, Array.mem_push] at mem
     rcases mem with mem | rfl
     · exact prior e mem
-    · exact ⟨n, _, xs, fr, now, q, rt', v, hit, sent, panic, original, named.symm, appended, msg, obs⟩
+    · exact ⟨n, _, xs, fr, now, q, rt', v, hit, sent, panic, original, named.symm, appended, step.message, obs⟩
   · have trace := (private_public_eq privateCall found ext io.symm ok).1
     rw [trace] at mem
     exact prior e mem
