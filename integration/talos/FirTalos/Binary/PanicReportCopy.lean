@@ -109,10 +109,10 @@ private theorem copyMemBytes_eq_writeBytes (mem : Wasm.Mem) {dst : UInt32}
 
 /-- Loop WP for the byte-copy portion of the actual panic-report appender.
 
-The six parameters/locals are in adapted local-index order.  `message` and
-`record` point at the object and record headers; the loop copies the payload
-after each header.  All other store fields and the arbitrary value-stack tail
-are preserved. -/
+The function has one pointer parameter and five locals in emitter order.
+`message` and `record` point at the object and record headers; the loop copies
+the payload after each header.  All other store fields and the arbitrary
+value-stack tail are preserved. -/
 theorem appendFunction_copyLoop_wp {host : Type} {env : Wasm.HostEnv host}
     {module : Wasm.Module} {st : Wasm.Store host} {desc : Descriptor}
     {w : Fir.Wasm.Concrete.Word32} {msg : String} {hdr : Header}
@@ -127,14 +127,15 @@ theorem appendFunction_copyLoop_wp {host : Type} {env : Wasm.HostEnv host}
         c = .Fallthrough
           { st with mem := (st.mem.writeBytes
               (record.toNat + recordHeaderBytes) msg.toUTF8.toList) }
-          { params := [.i32 (UInt32.ofNat w.value), .i32 used, .i32 remaining,
-              .i32 record, .i32 (UInt32.ofNat msg.utf8ByteSize),
-              .i32 (UInt32.ofNat msg.utf8ByteSize)],
-            locals := [], values := tail })
+          { params := [.i32 (UInt32.ofNat w.value)],
+            locals := [.i32 used, .i32 remaining, .i32 record,
+              .i32 (UInt32.ofNat msg.utf8ByteSize), .i32 (UInt32.ofNat msg.utf8ByteSize)],
+            values := tail })
       st
-      { params := [.i32 (UInt32.ofNat w.value), .i32 used, .i32 remaining,
-          .i32 record, .i32 (UInt32.ofNat msg.utf8ByteSize), .i32 0],
-        locals := [], values := tail } env := by
+      { params := [.i32 (UInt32.ofNat w.value)],
+        locals := [.i32 used, .i32 remaining, .i32 record,
+          .i32 (UInt32.ofNat msg.utf8ByteSize), .i32 0],
+        values := tail } env := by
   have hU32 : UInt32.size = 4294967296 := rfl
   have hw : (UInt32.ofNat w.value).toNat = w.value := by
     apply UInt32.toNat_ofNat_of_lt'
@@ -238,17 +239,19 @@ theorem appendFunction_copyLoop_wp {host : Type} {env : Wasm.HostEnv host}
   let Inv : Wasm.AssertionF host := fun cur s =>
     ∃ k, k ≤ msg.utf8ByteSize ∧
       cur = { st with mem := LinkerStringPosRaw.copyMemBytes st.mem dst f k } ∧
-      s = { params := [.i32 (UInt32.ofNat w.value), .i32 used, .i32 remaining,
-            .i32 record, .i32 (UInt32.ofNat msg.utf8ByteSize), .i32 (UInt32.ofNat k)],
-            locals := [], values := tail }
+      s = { params := [.i32 (UInt32.ofNat w.value)],
+            locals := [.i32 used, .i32 remaining, .i32 record,
+              .i32 (UInt32.ofNat msg.utf8ByteSize), .i32 (UInt32.ofNat k)],
+            values := tail }
   let μ : Wasm.Store host → Wasm.Locals → Nat := fun _ s =>
-    match s.params with
-    | [_, _, _, _, _, .i32 index] => msg.utf8ByteSize - index.toNat
+    match s.locals with
+    | [_, _, _, _, .i32 index] => msg.utf8ByteSize - index.toNat
     | _ => 0
   refine Wasm.wp_loop_cons Inv μ ⟨0, Nat.zero_le _, rfl, by simp⟩ ?_
   rintro cur s ⟨k, hk, rfl, rfl⟩
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 5 < 6 by decide, show 4 < 6 by decide, ↓reduceIte,
+    show ¬ 5 < 1 by decide, show 5 < 6 by decide,
+    show ¬ 4 < 1 by decide, show 4 < 6 by decide, ↓reduceIte,
     List.getElem?_cons_succ, List.getElem?_cons_zero,
     Wasm.wp_ltU_cons]
   apply Wasm.wp_iff_cons rfl
@@ -349,7 +352,9 @@ theorem appendFunction_copyLoop_wp {host : Type} {env : Wasm.HostEnv host}
       rw [UInt32.add_comm, hNextIdx]
     simp
     simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-      show 3 < 6 by decide, show 0 < 6 by decide, show 5 < 6 by decide, ↓reduceIte,
+      show ¬ 3 < 1 by decide, show 3 < 6 by decide,
+      show ¬ 5 < 1 by decide, show 5 < 6 by decide,
+      show 0 < 1 by decide, ↓reduceIte,
       List.getElem?_cons_zero, List.getElem?_cons_succ,
       Wasm.wp_add_cons, Wasm.wp_load8U_cons, Wasm.wp_store8_cons,
       Wasm.wp_const_cons, Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_br_cons,
