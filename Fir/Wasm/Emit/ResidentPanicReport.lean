@@ -504,39 +504,6 @@ def link (config : Config) (policy : ResidentLinker.Policy) (module : Module) :
   let module := installBounds descriptor module
   return (← reserveRange descriptor module, descriptor)
 
-/-- The report-linking wrapper preserves imports after its symbolic linker
-has produced the final module. Panic installation and helper linking happen
-before this boundary; `installBounds` and `reserveRange` preserve its imports. -/
-theorem link_preservesLinkedImports
-    (config : Config) (policy : ResidentLinker.Policy) (source prepared linked final : Module)
-    (descriptor : Descriptor)
-    (installed : installFunctions config source = .ok (prepared, descriptor))
-    (linkedSuccess : ResidentLinker.linkModule
-      { policy with publicExports := policy.publicExports.map (·.push resetName) }
-      prepared = .ok linked)
-    (success : link config policy source = .ok (final, descriptor)) :
-    final.imports = linked.imports := by
-  have reserveSuccess : reserveRange descriptor (installBounds descriptor linked) = .ok final := by
-    unfold link at success
-    simp only [Bind.bind, Except.bind] at success
-    rw [installed] at success
-    simp only [linkedSuccess, Except.mapError] at success
-    change (reserveRange descriptor (installBounds descriptor linked)).map
-      (fun result => (result, descriptor)) = .ok (final, descriptor) at success
-    cases range : reserveRange descriptor (installBounds descriptor linked) with
-    | error error =>
-      simp [range, Except.map] at success
-    | ok result =>
-      have mappedEq : Except.ok (ε := Error) (result, descriptor) =
-          Except.ok (ε := Error) (final, descriptor) := by
-        simpa [range, Except.map] using success
-      have pairEq : (result, descriptor) = (final, descriptor) := by
-        exact Except.ok.inj mappedEq
-      have resultEq : result = final := congrArg Prod.fst pairEq
-      subst final
-      rfl
-  exact finalize_preservesImports descriptor linked final reserveSuccess
-
 private def segment (offset size : Nat) : DataSegment :=
   { offset := u32 offset, bytes := Array.replicate size 0 }
 

@@ -226,21 +226,4 @@ theorem prepare_locals_separate (m : Module) :
       obtain ⟨l0, _, rfl⟩ := hl
       exact binaryLocalName_separate l0.1
 
-/-- The wire table seen by Wasm validation cannot lose a distinct export
-or collide with a reserved name. This also holds when the fast path skips
-rewriting the module. -/
-theorem prepare_wire_names (m : Module)
-    (defined : ∀ n ∈ m.exports.toList, n ∈ m.functions.toList.map Function.name)
-    (unique : m.exports.toList.Nodup) :
-    let wire := (prepare m).exports.toList.map Name.toString
-    wire.Nodup ∧ ∀ s ∈ wire, s ≠ "memory" ∧ s.startsWith "fir_" = false := by
-  dsimp only
-  rw [prepare_exports m defined, List.map_map]
-  constructor
-  · rw [List.Nodup, List.pairwise_map]
-    exact List.Pairwise.imp (fun ne h => ne (binaryName_inj h)) unique
-  · intro s mem
-    obtain ⟨n, _, rfl⟩ := List.mem_map.mp mem
-    exact binaryName_separate n
-
 end Fir.Wasm.Emit.BinaryNames

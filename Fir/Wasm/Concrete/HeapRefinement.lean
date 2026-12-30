@@ -618,54 +618,6 @@ theorem ResidentArrayObjectRel.readSize
     Except.ok elements.size
   rw [related.logicalSize]
 
-/-- A successful borrowed read returns the exact related semantic element and
-does not perform any ownership transition. -/
-theorem ResidentArrayObjectRel.readElementBorrowed
-    {state : MemoryState} {witness : RefinementWitness}
-    {address : Word32} {elements : Array Value} {capacity : Nat}
-    {header : Header} {index : Nat} {value : Value}
-    (related :
-      ResidentArrayObjectRel state witness address elements capacity header)
-    (valueAt : elements[index]? = some value) :
-    ∃ word,
-      readResidentArrayElementBorrowed state address index = .ok word ∧
-      ValueRel witness .tobject (.word32 word) value := by
-  obtain ⟨word, read, valueRelated⟩ :=
-    related.liveElements index value valueAt
-  have indexLt : index < elements.size :=
-    (Array.getElem?_eq_some_iff.mp valueAt).1
-  unfold readResidentArrayElementBorrowed
-  rw [related.readHeader]
-  simp only [Bind.bind, Except.bind]
-  rw [if_pos (by simpa [related.logicalSize] using indexLt)]
-  refine ⟨word, ?_, valueRelated⟩
-  rw [read]
-  rfl
-
-/-- Borrowed reads beyond the semantic live prefix fail at the shared source
-bounds boundary; spare physical capacity is never readable as a live value. -/
-theorem ResidentArrayObjectRel.readElementBorrowed_outOfBounds
-    {state : MemoryState} {witness : RefinementWitness}
-    {address : Word32} {elements : Array Value} {capacity : Nat}
-    {header : Header} {index : Nat}
-    (related :
-      ResidentArrayObjectRel state witness address elements capacity header)
-    (outOfBounds : elements.size ≤ index) :
-    readResidentArrayElementBorrowed state address index =
-      .error (.source (.objectFieldOutOfBounds index elements.size)) := by
-  unfold readResidentArrayElementBorrowed
-  rw [related.readHeader]
-  simp only [Bind.bind, Except.bind]
-  have notLt : ¬index < header.aux1.toNat := by
-    rw [related.logicalSize]
-    omega
-  rw [if_neg notLt]
-  change (Except.error
-      (.source (.objectFieldOutOfBounds index header.aux1.toNat)) :
-      Except ConcreteError Word32) =
-    Except.error (.source (.objectFieldOutOfBounds index elements.size))
-  rw [related.logicalSize]
-
 /-- Cell-level resident Array relation. This keeps the semantic identity,
  capacity, reference count, persistence flag, and liveness together while
  excluding ordinary opaque objects. -/

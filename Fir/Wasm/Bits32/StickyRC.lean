@@ -24,11 +24,6 @@ open Fir.LeanIR
 `ObjectLayoutLimits.leanC.rcPolicy`. -/
 def stickyThreshold : Nat := 2 ^ 31 - 1
 
-theorem stickyThreshold_eq : stickyThreshold = 2147483647 := rfl
-
-theorem stickyThreshold_eq_leanC :
-    ObjectLayoutLimits.leanC.rcPolicy = .stickyFreeze stickyThreshold := rfl
-
 /-- Persistent header RC word (`m_rc = 0`). -/
 def persistentWord : Word32 := Word32.zero
 
@@ -61,10 +56,6 @@ def isExclusive (word : Word32) : Bool :=
 def isSharedWord (word : Word32) : Bool :=
   !isExclusive word
 
-/-- Whether a header RC word carries a live finite positive count (`1 ≤ m_rc ≤ 2^31 - 1`). -/
-def isFiniteLive (word : Word32) : Bool :=
-  !isPersistent word && !isFrozen word
-
 @[simp] theorem isPersistent_persistentWord : isPersistent persistentWord = true := rfl
 @[simp] theorem isFrozen_persistentWord : isFrozen persistentWord = false := rfl
 @[simp] theorem isExclusive_persistentWord : isExclusive persistentWord = false := rfl
@@ -77,43 +68,9 @@ def isFiniteLive (word : Word32) : Bool :=
 @[simp] theorem isFrozen_frozenWord : isFrozen frozenWord = true := rfl
 @[simp] theorem isExclusive_frozenWord : isExclusive frozenWord = false := rfl
 
-theorem isPersistent_iff (word : Word32) :
-    isPersistent word = true ↔ word.value = 0 := by
-  simp [isPersistent]
-
 theorem isFrozen_iff (word : Word32) :
     isFrozen word = true ↔ stickyThreshold < word.value := by
   simp [isFrozen]
-
-theorem isExclusive_iff (word : Word32) :
-    isExclusive word = true ↔ word.value = 1 := by
-  simp [isExclusive]
-
-theorem isFiniteLive_iff (word : Word32) :
-    isFiniteLive word = true ↔ 1 ≤ word.value ∧ word.value ≤ stickyThreshold := by
-  unfold isFiniteLive isPersistent isFrozen
-  simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-  omega
-
-theorem rcWord_trichotomy (word : Word32) :
-    isPersistent word = true ∨ isFrozen word = true ∨ isFiniteLive word = true := by
-  by_cases h0 : word.value = 0
-  · exact Or.inl (by simp [isPersistent, h0])
-  · by_cases hF : stickyThreshold < word.value
-    · exact Or.inr (Or.inl (by simp [isFrozen, hF]))
-    · exact Or.inr (Or.inr ((isFiniteLive_iff word).mpr (by omega)))
-
-theorem isPersistent_not_frozen {word : Word32} (h : isPersistent word = true) :
-    isFrozen word = false := by
-  have h0 := (isPersistent_iff word).mp h
-  simp [isFrozen, h0, stickyThreshold]
-
-theorem isFrozen_not_persistent {word : Word32} (h : isFrozen word = true) :
-    isPersistent word = false := by
-  have hF := (isFrozen_iff word).mp h
-  unfold stickyThreshold at hF
-  simp only [isPersistent, decide_eq_false_iff_not]
-  omega
 
 theorem isFrozen_not_exclusive {word : Word32} (h : isFrozen word = true) :
     isExclusive word = false := by
@@ -121,11 +78,6 @@ theorem isFrozen_not_exclusive {word : Word32} (h : isFrozen word = true) :
   unfold stickyThreshold at hF
   simp only [isExclusive, decide_eq_false_iff_not]
   omega
-
-theorem isPersistent_not_exclusive {word : Word32} (h : isPersistent word = true) :
-    isExclusive word = false := by
-  have h0 := (isPersistent_iff word).mp h
-  simp [isExclusive, h0]
 
 /-- Concrete word-level sticky increment by `amount : Nat`.
 No-op on persistent or frozen words; saturates to `frozenWord` (`0x80000000`)
@@ -185,121 +137,13 @@ def markPersistentWord (_word : Word32) : Word32 :=
     simp only [hLe, ↓reduceDIte]
     exact Word32.ext (Nat.add_zero _)
 
-theorem incWord_persistent {word : Word32} (h : isPersistent word = true) (amount : Nat) :
-    incWord word amount = word := by
-  simp [incWord, h]
-
 theorem incWord_frozen {word : Word32} (h : isFrozen word = true) (amount : Nat) :
     incWord word amount = word := by
   simp [incWord, h]
 
-theorem decWord_persistent {word : Word32} (h : isPersistent word = true) :
-    decWord word = .keep word := by
-  simp [decWord, h]
-
 theorem decWord_frozen {word : Word32} (h : isFrozen word = true) :
     decWord word = .keep word := by
   simp [decWord, h]
-
-theorem decWord_isRelease_eq_isExclusive (word : Word32) :
-    (decWord word).isRelease = isExclusive word := by
-  unfold decWord
-  by_cases hP : isPersistent word = true
-  · simp [hP, RcDecResult.isRelease, isPersistent_not_exclusive hP]
-  · by_cases hF : isFrozen word = true
-    · simp [hF, RcDecResult.isRelease, isFrozen_not_exclusive hF]
-    · have hPf : isPersistent word = false := Bool.eq_false_iff.mpr hP
-      have hFf : isFrozen word = false := Bool.eq_false_iff.mpr hF
-      simp only [hPf, hFf, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-      by_cases h1 : word.value = 1
-      · simp [h1, RcDecResult.isRelease, isExclusive]
-      · simp [h1, RcDecResult.isRelease, isExclusive]
-
-/-- Bulk increment is associative across the sticky-freeze boundary: incrementing
-by `a` and then by `b` yields the exact same word as incrementing by `a + b`. -/
-theorem incWord_add (word : Word32) (a b : Nat) :
-    incWord (incWord word a) b = incWord word (a + b) := by
-  by_cases hP : isPersistent word = true
-  · simp [incWord_persistent hP]
-  · by_cases hF : isFrozen word = true
-    · simp [incWord_frozen hF]
-    · have hPf : isPersistent word = false := Bool.eq_false_iff.mpr hP
-      have hFf : isFrozen word = false := Bool.eq_false_iff.mpr hF
-      have ⟨hPos, hLe⟩ := (isFiniteLive_iff word).mp (by simp [isFiniteLive, hPf, hFf])
-      unfold incWord
-      simp only [hPf, hFf, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-      by_cases ha : word.value + a ≤ stickyThreshold
-      · simp only [ha, ↓reduceDIte]
-        have hMidP : isPersistent ⟨word.value + a, by unfold stickyThreshold at ha; unfold wordModulus; omega⟩ = false := by
-          simp only [isPersistent, decide_eq_false_iff_not]; omega
-        have hMidF : isFrozen ⟨word.value + a, by unfold stickyThreshold at ha; unfold wordModulus; omega⟩ = false := by
-          simp only [isFrozen, decide_eq_false_iff_not]; omega
-        simp only [hMidP, hMidF, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-        by_cases hab : word.value + a + b ≤ stickyThreshold
-        · have hab' : word.value + (a + b) ≤ stickyThreshold := by omega
-          simp only [hab, hab', ↓reduceDIte]
-          exact Word32.ext (by simp only; omega)
-        · have hab' : ¬ (word.value + (a + b) ≤ stickyThreshold) := by omega
-          simp only [hab, hab', ↓reduceDIte]
-      · have hab' : ¬ (word.value + (a + b) ≤ stickyThreshold) := by omega
-        simp only [ha, hab', ↓reduceDIte, isPersistent_frozenWord, isFrozen_frozenWord,
-          Bool.false_or, ↓reduceIte]
-
-/-- For a single increment (`amount = 1`) on a live finite word, sticky
-increment agrees identically with wrapping 32-bit `i32.add word 1`: adding 1 to
-`0x7FFFFFFF` wraps cleanly to `0x80000000 = frozenWord`. -/
-theorem incWord_one_eq_wrapping_add {word : Word32}
-    (hFinite : isFiniteLive word = true) :
-    incWord word 1 = Word32.ofNatMod (word.value + 1) := by
-  have ⟨hPos, hLe⟩ := (isFiniteLive_iff word).mp hFinite
-  have hPf : isPersistent word = false := by
-    simp only [isPersistent, decide_eq_false_iff_not]; omega
-  have hFf : isFrozen word = false := by
-    simp only [isFrozen, decide_eq_false_iff_not]; omega
-  unfold incWord
-  simp only [hPf, hFf, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-  apply Word32.ext
-  by_cases hSat : word.value + 1 ≤ stickyThreshold
-  · simp only [hSat, ↓reduceDIte, Word32.ofNatMod_value]
-    have hLt : word.value + 1 < wordModulus := by
-      unfold stickyThreshold at hSat; unfold wordModulus; omega
-    exact (Nat.mod_eq_of_lt hLt).symm
-  · simp only [hSat, ↓reduceDIte, frozenWord_value, Word32.ofNatMod_value]
-    have hEq : word.value + 1 = 2 ^ 31 := by
-      unfold stickyThreshold at hLe hSat; omega
-    rw [hEq]
-    decide
-
-/-- Overflow-free Wasm32 `i32` subtraction check for bulk increment: on any
-finite live word, `amount ≤ stickyThreshold - word.value` is equivalent to
-`word.value + amount ≤ stickyThreshold`. -/
-theorem bulk_inc_overflow_free_check {word : Word32}
-    (hFinite : isFiniteLive word = true) (amount : Nat) :
-    amount ≤ stickyThreshold - word.value ↔ word.value + amount ≤ stickyThreshold := by
-  have ⟨_, hLe⟩ := (isFiniteLive_iff word).mp hFinite
-  omega
-
-/-- Decrementing immediately after a non-saturating increment restores the
-original finite live word. -/
-theorem decWord_incWord_one {word : Word32}
-    (hFinite : isFiniteLive word = true)
-    (hRoom : word.value + 1 ≤ stickyThreshold) :
-    decWord (incWord word 1) = .keep word := by
-  have ⟨hPos, _⟩ := (isFiniteLive_iff word).mp hFinite
-  have hPf : isPersistent word = false := by
-    simp only [isPersistent, decide_eq_false_iff_not]; omega
-  have hFf : isFrozen word = false := by
-    simp only [isFrozen, decide_eq_false_iff_not]; omega
-  unfold incWord
-  simp only [hPf, hFf, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hRoom, ↓reduceDIte]
-  unfold decWord
-  have hNextP : isPersistent ⟨word.value + 1, by unfold stickyThreshold at hRoom; unfold wordModulus; omega⟩ = false := by
-    simp only [isPersistent, decide_eq_false_iff_not]; omega
-  have hNextF : isFrozen ⟨word.value + 1, by unfold stickyThreshold at hRoom; unfold wordModulus; omega⟩ = false := by
-    simp only [isFrozen, decide_eq_false_iff_not]; omega
-  have hNe1 : word.value + 1 ≠ 1 := by omega
-  simp only [hNextP, hNextF, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hNe1]
-  exact congrArg RcDecResult.keep (Word32.ext (by simp only; omega))
 
 /-! ## Abstract RC State and Refinement Relation -/
 
@@ -356,43 +200,9 @@ inductive RcWordRefines : Word32 → Nat → Bool → Bool → Prop where
   | finite (word : Word32) (hPos : 1 ≤ word.value) (hLe : word.value ≤ stickyThreshold) :
       RcWordRefines word word.value false false
 
-theorem rcWordRefines_iff (word : Word32) (rc : Nat) (persistent frozen : Bool) :
-    RcWordRefines word rc persistent frozen ↔
-      (persistent = true ∧ frozen = false ∧ rc = 0 ∧ word = persistentWord) ∨
-      (persistent = false ∧ frozen = true ∧ isFrozen word = true) ∨
-      (persistent = false ∧ frozen = false ∧ 1 ≤ rc ∧ rc ≤ stickyThreshold ∧ word.value = rc) := by
-  constructor
-  · intro h
-    cases h with
-    | persistent => exact Or.inl ⟨rfl, rfl, rfl, rfl⟩
-    | frozen w r hF => exact Or.inr (Or.inl ⟨rfl, rfl, hF⟩)
-    | finite w hPos hLe => exact Or.inr (Or.inr ⟨rfl, rfl, hPos, hLe, rfl⟩)
-  · rintro (⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, hF⟩ | ⟨rfl, rfl, hPos, hLe, hVal⟩)
-    · exact RcWordRefines.persistent
-    · exact RcWordRefines.frozen word rc hF
-    · subst hVal
-      exact RcWordRefines.finite word hPos hLe
-
-/-- Once frozen, the abstract `rc` counter is irrelevant to refinement. -/
-theorem RcWordRefines.frozen_irrelevant_rc {word : Word32} {rc : Nat}
-    (h : RcWordRefines word rc false true) (rc' : Nat) :
-    RcWordRefines word rc' false true := by
-  cases h with
-  | frozen _ _ hF => exact RcWordRefines.frozen word rc' hF
-
 /-- Freshly allocated live objects refine `(rc = 1, persistent = false, frozen = false)`. -/
 theorem freshCell_refines : RcWordRefines exclusiveWord 1 false false :=
   RcWordRefines.finite exclusiveWord (by decide) (by decide)
-
-theorem isPersistent_refines {word : Word32} {rc : Nat} {persistent frozen : Bool}
-    (hRef : RcWordRefines word rc persistent frozen) :
-    isPersistent word = persistent := by
-  cases hRef with
-  | persistent => rfl
-  | frozen w _ hF => exact isFrozen_not_persistent hF
-  | finite w hPos _ =>
-    simp only [isPersistent, decide_eq_false_iff_not]
-    omega
 
 theorem isFrozen_refines {word : Word32} {rc : Nat} {persistent frozen : Bool}
     (hRef : RcWordRefines word rc persistent frozen) :
@@ -403,25 +213,6 @@ theorem isFrozen_refines {word : Word32} {rc : Nat} {persistent frozen : Bool}
   | finite w _ hLe =>
     simp only [isFrozen, decide_eq_false_iff_not]
     omega
-
-/-- Concrete `isExclusive` agrees identically with `!persistent && !frozen && rc == 1`. -/
-theorem isExclusive_refines {word : Word32} {rc : Nat} {persistent frozen : Bool}
-    (hRef : RcWordRefines word rc persistent frozen) :
-    isExclusive word = (!persistent && !frozen && decide (rc = 1)) := by
-  cases hRef with
-  | persistent => rfl
-  | frozen w _ hF =>
-    simp [isFrozen_not_exclusive hF]
-  | finite w _ _ =>
-    simp [isExclusive]
-
-/-- Concrete `isSharedWord` agrees identically with `persistent || frozen || rc != 1`. -/
-theorem isShared_refines {word : Word32} {rc : Nat} {persistent frozen : Bool}
-    (hRef : RcWordRefines word rc persistent frozen) :
-    isSharedWord word = (persistent || frozen || decide (rc ≠ 1)) := by
-  unfold isSharedWord
-  rw [isExclusive_refines hRef]
-  cases persistent <;> cases frozen <;> by_cases h1 : rc = 1 <;> simp [h1]
 
 /-- Concrete `incWord` refines abstract sticky increment for every `amount : Nat`,
 transitioning cleanly to the sticky-frozen state past `2^31 - 1` without
@@ -487,11 +278,6 @@ theorem decWord_refines {word : Word32} {rc : Nat} {persistent frozen : Bool}
         (RcWordRefines.finite ⟨word.value - 1, by have := word.isLt; omega⟩
           (by simp only; omega) (by simp only; omega))
 
-theorem decWord_isRelease_refines {word : Word32} {rc : Nat} {persistent frozen : Bool}
-    (hRef : RcWordRefines word rc persistent frozen) :
-    (decWord word).isRelease = (!persistent && !frozen && decide (rc = 1)) := by
-  rw [decWord_isRelease_eq_isExclusive, isExclusive_refines hRef]
-
 /-- Concrete `markPersistentWord` transitions any live state (finite, frozen,
 or already persistent) to `(rc = 0, persistent = true, frozen = false)`. -/
 theorem markPersistent_refines {word : Word32} {rc : Nat} {persistent frozen : Bool}
@@ -533,33 +319,5 @@ theorem frozen_absorbing {word : Word32} (hFrozen : isFrozen word = true) :
     exact ⟨rfl, hFrozen⟩
   · rw [decWord_frozen hFrozen]
     rfl
-
-/-- Any finite sequence of `inc` and `dec` operations on a frozen word leaves it
-unchanged and never releases it. -/
-theorem frozen_absorbing_ops {word : Word32} (hFrozen : isFrozen word = true)
-    (ops : List RcOp) :
-    runRcOps word ops = .keep word := by
-  induction ops with
-  | nil => rfl
-  | cons op rest ih =>
-    cases op with
-    | inc amount =>
-      simp [runRcOps, applyRcOp, incWord_frozen hFrozen, ih]
-    | dec =>
-      simp [runRcOps, applyRcOp, decWord_frozen hFrozen, ih]
-
-/-- Persistent words are likewise absorbing under all `inc` and `dec` sequences
-and never release. -/
-theorem persistent_absorbing_ops {word : Word32} (hPers : isPersistent word = true)
-    (ops : List RcOp) :
-    runRcOps word ops = .keep word := by
-  induction ops with
-  | nil => rfl
-  | cons op rest ih =>
-    cases op with
-    | inc amount =>
-      simp [runRcOps, applyRcOp, incWord_persistent hPers, ih]
-    | dec =>
-      simp [runRcOps, applyRcOp, decWord_persistent hPers, ih]
 
 end Fir.Wasm.Bits32

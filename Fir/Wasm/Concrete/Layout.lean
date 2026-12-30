@@ -207,18 +207,6 @@ def Word32.decodeImmediate? (word : Word32) : Option Nat :=
   simp only [Word32.encodeImmediate]
   omega
 
-theorem Word32.immediate_ne_zero (payload : Nat)
-    (fits : payload ≤ maxImmediatePayload) :
-    Word32.encodeImmediate payload fits ≠ Word32.zero := by
-  intro equal
-  have values := congrArg Word32.value equal
-  simp [Word32.encodeImmediate, Word32.zero] at values
-
-theorem Word32.immediate_not_heap (payload : Nat)
-    (fits : payload ≤ maxImmediatePayload) :
-    (Word32.encodeImmediate payload fits).classify ≠ .heap := by
-  simp
-
 /-- Stable tags stored in the first header word. These are deliberately not
 Lean's native C runtime tags: W6 has a checked, self-describing memory format
 that can report structured target faults. -/
@@ -365,11 +353,6 @@ def Header.isFrozen (header : Header) : Bool :=
     header.isFrozen = false ↔ header.refCount.toNat ≤ stickyRefCountThreshold := by
   simp only [Header.isFrozen, decide_eq_false_iff_not]
   omega
-
-theorem Header.isFrozen_eq_bits32 (header : Header) :
-    header.isFrozen =
-      Fir.Wasm.Bits32.isFrozen ⟨header.refCount.toNat, header.refCount.toNat_lt⟩ := by
-  rfl
 
 @[simp] theorem Header.isFrozen_frozenRefCount (header : Header) :
     ({ header with refCount := frozenRefCount }).isFrozen = true := by

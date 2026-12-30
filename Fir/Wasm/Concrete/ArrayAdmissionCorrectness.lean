@@ -66,15 +66,6 @@ theorem ofArray
     array.logicalSize_le_maxImmediatePayload
   canonical := canonical }
 
-/-- The generated low-bit test accepts a proof-indexed Nat operand. -/
-theorem lowBit
-    {word : Word32} {payload : UInt64} {logicalSize : Nat}
-    (evidence :
-      ProofIndexedResidentArrayNatAdmission word payload logicalSize) :
-    UInt32.ofNat word.value &&& 1 = 1 := by
-  rw [evidence.canonical]
-  exact Word32.encodeImmediate_and_one payload.toNat evidence.fits
-
 /-- Shift-right-one recovers the exact semantic Nat index. -/
 theorem decode
     {word : Word32} {payload : UInt64} {logicalSize : Nat}
@@ -117,24 +108,6 @@ theorem ofArray
     ProofIndexedResidentArrayUSizeAdmission index elements.size := {
   bound
   logicalSizeFits := array.logicalSize_le_maxImmediatePayload }
-
-/-- A proof-indexed USize index fits wasm32 before W7 narrows it. -/
-theorem index_lt_uint32Size
-    {index : UInt64} {logicalSize : Nat}
-    (evidence : ProofIndexedResidentArrayUSizeAdmission index logicalSize) :
-    index.toNat < UInt32.size := by
-  have bound := evidence.bound
-  have logicalSizeFits := evidence.logicalSizeFits
-  unfold maxImmediatePayload at logicalSizeFits
-  simp [UInt32.size]
-  omega
-
-/-- Wasm32 narrowing preserves the exact semantic USize index. -/
-theorem narrowed_toNat
-    {index : UInt64} {logicalSize : Nat}
-    (evidence : ProofIndexedResidentArrayUSizeAdmission index logicalSize) :
-    (UInt32.ofNat index.toNat).toNat = index.toNat := by
-  simp [Nat.mod_eq_of_lt (evidence.index_lt_uint32Size)]
 
 /-- Narrowing is performed only for a semantic index selected by the erased
 source proof. -/

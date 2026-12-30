@@ -129,9 +129,6 @@ def leafMeaning (run : List Content → Option Content) (req : Request .bits32)
       else .refuse "unsupported result"
   else .refuse "unsupported ownership"
 
-theorem build_fresh {h : Heap .bits32} {c : Content} (o : HeapObject .bits32) (is : c = .leaf o) :
-    build h c = (h.push { object := o }, .object (.heap h.size)) := by subst is; rfl
-
 theorem answerable_leaf {o : HeapObject .bits32} (ok : answerable (.leaf o) = true) (m : Spec.Module) :
     ObjectWF m o ∧ o.fields = #[] := by
   cases o <;> simp_all [answerable, isLeaf, ObjectWF, HeapObject.fields]

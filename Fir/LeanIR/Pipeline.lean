@@ -104,24 +104,4 @@ inductive ProofTarget where
   | toLCNF
   deriving Inhabited, BEq
 
-/--
-The implementation order for the backward proof campaign. Updating Lean's
-pipeline without updating this value fails one of the guards above.
--/
-def reverseProofCampaign : Array ProofTarget :=
-  expectedImpurePasses.reverse.map .pass ++
-  expectedLateMonoPasses.reverse.map .pass ++
-  #[.splitSCC] ++
-  expectedMonoPasses.reverse.map .pass ++
-  expectedBasePasses.reverse.map .pass ++
-  #[.toLCNF]
-
-def isAdministrative : PassKey → Bool
-  | { name := `saveBase, .. }
-  | { name := `saveMono, .. }
-  | { name := `saveImpure, .. }
-  | { name := `inferVisibility, .. }
-  | { name := `toposort, .. } => true
-  | _ => false
-
 end Fir.LeanIR

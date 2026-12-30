@@ -195,28 +195,6 @@ theorem ClosureTables.ofModule_cover (m : Fir.Wasm.Module) :
       simp [left, right, Except.isOk, Except.toBool] at resolves
   exact ⟨_, _, dispatch_lookup left, descriptor_lookup right, mem_packedShapes.mpr (mem_moduleClosures.mp mem).1⟩
 
-/-- No closure packed by a successful concrete partial application can
-be absent from the shapes advertised by its source module. -/
-theorem packed_mem_moduleClosures {m : Fir.Wasm.Module} {f : Name}
-    {arity fixed result} {ks : Array AbiKind} {captures : Array LaneValue}
-    {state next : MemoryState} {address : Word32}
-    (member : RuntimeOp.partialApply f arity fixed ks result ∈ m.runtimeOperations)
-    (packed : allocateClosure state m.closureDispatch m.closureDescriptors
-      f arity ks captures = .ok (next, address)) :
-    (f, ks) ∈ moduleClosures m := by
-  refine mem_moduleClosures.mpr ⟨⟨_, _, _, member⟩, ?_⟩
-  have shape := mem_packedShapes.mpr ⟨_, _, _, member⟩
-  unfold allocateClosure at packed
-  by_cases count : ks.size = captures.size
-  · by_cases partialApp : captures.size < arity
-    · cases target : closureTargetId m.closureDispatch f <;>
-        cases layout : closureDescriptorId m.closureDescriptors ks <;>
-          simp [count, partialApp, target, layout, Bind.bind, Except.bind,
-            Pure.pure, Except.pure, ClosureTables.resolves, ClosureTables.ofModule,
-            Except.isOk, Except.toBool, shape] at packed ⊢
-    · simp [count, partialApp, Bind.bind, Except.bind, Pure.pure, Except.pure] at packed
-  · simp [count, Bind.bind, Except.bind] at packed
-
 /-- The representation law for the actual module, without a side condition
 on the number of operations, target indices or capture descriptors. -/
 theorem represents_module {source : Fir.Wasm.Module} {m} {rt : Spec.Runtime .bits32} {roots}

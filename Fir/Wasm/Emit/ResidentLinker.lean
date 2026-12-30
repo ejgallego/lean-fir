@@ -745,30 +745,6 @@ def prepareUnsafeEagerPersistentCacheArenaModule
       Source.CompileError.manifest
         s!"failed to install persistent lazy-cache initializer: {repr error}"
 
-/-- Prepare and encode a source artifact with persistent lazy-cache globals. -/
-def prepareUnsafeEagerPersistentCacheArenaArtifact
-    (artifact : Source.ModuleArtifact) :
-    Except Source.CompileError Source.ModuleArtifact := do
-  let module ← prepareUnsafeEagerPersistentCacheArenaModule artifact.module
-  let bytes ← Fir.Wasm.Emit.encodeValidated module
-    |>.mapError Source.CompileError.encoding
-  return { artifact with module, bytes }
-
-/--
-Prepare the persistent-cache arena, derive its resident policy from the
-prepared module, link it, and encode the final zero-import artifact.
--/
-def prepareUnsafeEagerPersistentCacheArenaAndLinkArtifact
-    (policyFor : Module → Policy)
-    (artifact : Source.ModuleArtifact) :
-    Except Source.CompileError Source.ModuleArtifact := do
-  let module ← prepareUnsafeEagerPersistentCacheArenaModule
-    artifact.module false
-  let module ← linkModule (policyFor module) module
-  let bytes ← Fir.Wasm.Emit.encodeValidated module
-    |>.mapError Source.CompileError.encoding
-  return { artifact with module, bytes }
-
 /-- The accepted common physical helper prefix, in dependency order. -/
 def commonSteps : Array Step := #[
   .getTag,

@@ -88,44 +88,6 @@ theorem LinearMemory.zeroBytes_post (memory result : LinearMemory)
   cases written
   exact post
 
-/-- Scrubbing beginning at the payload boundary leaves every common-header
-word unchanged. -/
-theorem Header.read_of_zeroBytes_payload (before after : LinearMemory)
-    (address : Word32) (count : Nat)
-    (post : ZeroBytesPost before after (address.value + headerBytes) count) :
-    Header.read after address = Header.read before address := by
-  have wordFrame (offset : Nat) (insideHeader : offset + 4 ≤ headerBytes) :
-      after.readUInt32 (address.value + offset) =
-        before.readUInt32 (address.value + offset) := by
-    unfold LinearMemory.readUInt32
-    rw [post.frame (address.value + offset) (by omega)]
-    rw [post.frame (address.value + offset + 1) (by omega)]
-    rw [post.frame (address.value + offset + 2) (by omega)]
-    rw [post.frame (address.value + offset + 3) (by omega)]
-  unfold Header.read
-  dsimp only
-  rw [wordFrame headerKindOffset (by decide)]
-  rw [wordFrame headerFlagsOffset (by decide)]
-  rw [wordFrame headerRefCountOffset (by decide)]
-  rw [wordFrame headerAllocationBytesOffset (by decide)]
-  rw [wordFrame headerAux0Offset (by decide)]
-  rw [wordFrame headerAux1Offset (by decide)]
-  rw [wordFrame headerAux2Offset (by decide)]
-  rw [wordFrame headerAux3Offset (by decide)]
-
-theorem MemoryState.readLiveHeader_of_zeroBytes_payload
-    (state : MemoryState) (result : LinearMemory) (address : Word32)
-    (count : Nat)
-    (post : ZeroBytesPost state.memory result
-      (address.value + headerBytes) count) :
-    ({ state with memory := result } : MemoryState).readLiveHeader address =
-      state.readLiveHeader address := by
-  have headerFrame := Header.read_of_zeroBytes_payload state.memory result
-    address count post
-  unfold MemoryState.readLiveHeader
-  dsimp only
-  rw [headerFrame, post.size]
-
 /-- A payload scrub wholly inside the allocated prefix preserves the global
 frontier invariant. -/
 theorem MemoryState.FrontierInvariant.zeroBytes
@@ -156,44 +118,6 @@ theorem MemoryState.FrontierInvariant.zeroBytes
       simp [LinearMemory.readByte, resultByte, oldZero] at framed
       subst value
       rfl
-
-/-- Scrubbing one allocation payload produces a complete allocation frame for
-every allocation whose full interval is disjoint from the target interval. -/
-theorem MemoryState.AllocationFrame.ofZeroBytes
-    {before after : MemoryState} {target other : Word32}
-    {targetBytes otherBytes : Nat} {memory : LinearMemory}
-    (resultEq : after = { before with memory })
-    (targetMinimum : headerBytes ≤ targetBytes)
-    (targetInBounds : target.value + targetBytes ≤ before.memory.size)
-    (written : before.memory.zeroBytes (target.value + headerBytes)
-      (targetBytes - headerBytes) = .ok memory)
-    (disjoint : target.value + targetBytes ≤ other.value ∨
-      other.value + otherBytes ≤ target.value) :
-    before.AllocationFrame after other otherBytes := by
-  have scrubEnd :
-      target.value + headerBytes + (targetBytes - headerBytes) =
-        target.value + targetBytes := by omega
-  have scrubInBounds :
-      target.value + headerBytes + (targetBytes - headerBytes) ≤
-        before.memory.size := by
-    rw [scrubEnd]
-    exact targetInBounds
-  have post := before.memory.zeroBytes_post memory
-    (target.value + headerBytes) (targetBytes - headerBytes) scrubInBounds written
-  subst after
-  refine ⟨rfl, post.size, ?_⟩
-  intro offset offsetLt
-  change memory.readByte (other.value + offset) =
-    before.memory.readByte (other.value + offset)
-  apply post.frame
-  cases disjoint with
-  | inl targetBefore =>
-      right
-      rw [scrubEnd]
-      omega
-  | inr otherBefore =>
-      left
-      omega
 
 /-- The complete checked in-place memory transaction succeeds whenever the
 retained allocation contains the replacement object fields. It publishes the

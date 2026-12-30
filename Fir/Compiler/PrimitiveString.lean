@@ -262,22 +262,6 @@ theorem restrictAddrMapToLive_entry_isLive
     · exact ⟨cell, atCell, alive⟩
     · simp [atCell, alive] at mapped
 
-/-- The restriction preserves every root mapping at a closed ownership
-boundary. Deleted dead-location mappings are intentionally not described by
-`AddrMap.Extends`; callers must not use extension across that deletion. -/
-theorem restrictAddrMapToLive_closedRoots
-    {m : Spec.Module} {rt : Spec.Runtime .bits32} {roots}
-    (own : Spec.Ownership m rt roots Spec.noSlots) (addrMap : AddrMap) :
-    (∀ l ∈ roots.owned ++ roots.borrowed,
-      restrictAddrMapToLive rt.heap addrMap l = addrMap l) ∧
-    (∀ l addr, restrictAddrMapToLive rt.heap addrMap l = some addr →
-      Spec.LiveAt rt.heap l) := by
-  constructor
-  · intro l member
-    exact restrictAddrMapToLive_preserves (own.rootsLive l member)
-  · intro l addr mapped
-    exact restrictAddrMapToLive_entry_isLive mapped
-
 private theorem specObjectRel_restrictLive
     {h : Spec.Heap .bits32} {addrMap : AddrMap} {word : Word32}
     {value : Spec.Value .bits32}

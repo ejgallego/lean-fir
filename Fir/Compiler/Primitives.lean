@@ -114,9 +114,6 @@ theorem stringPairParams_sound {ps : List Spec.Param}
           | true => exact ⟨p, q, rfl, hp, hq⟩
       | cons r tail => simp [stringPairParams] at supported
 
-private def BorrowedExtends (r s : Spec.Roots) : Prop :=
-  s.owned = r.owned ∧ ∃ extra, s.borrowed = extra ++ r.borrowed
-
 theorem Ownership.dropBorrowed {m : Spec.Module} {rt : Spec.Runtime .bits32}
     {r s : Spec.Roots} {o : Spec.OpenSlots}
     (owned : s.owned = r.owned)

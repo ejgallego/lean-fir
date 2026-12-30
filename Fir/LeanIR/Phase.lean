@@ -68,8 +68,6 @@ structure CheckedProgram (phase : LCNF.Phase) where
   program : Program phase
   wellFormed : WellFormedAt phase program
 
-abbrev CheckedBaseProgram := CheckedProgram .base
-abbrev CheckedMonoProgram := CheckedProgram .mono
 abbrev CheckedImpureProgram := CheckedProgram .impure
 
 end Fir.LeanIR

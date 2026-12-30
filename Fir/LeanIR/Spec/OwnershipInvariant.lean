@@ -128,15 +128,6 @@ theorem keptProducer_lax {d : LCNF.LetDecl .impure} {f : Name} {args : Array Arg
     cases loose <;> simpa [signatureFor, laxSignature, callSignature, Array.isEmpty] using nil
   exact (Bool.false_ne_true (nonempty.symm.trans empty)).elim
 
-theorem keptProducer_call {d : LCNF.LetDecl .impure} {f : Name} {args : Array Arg}
-    {decl : Decl} {vs : Array (Value a)} {used : List Location}
-    (rhs : d.value = .fap f args) (found : m.program.findDecl? f = some decl)
-    (nonempty : decl.params.isEmpty = false)
-    (mapped : args.mapM sc.arg = .ok vs)
-    (passed : Passed (callSignature tier decl.params.toList) vs.toList used) :
-    KeptProducer m sc d clo lax :=
-  keptProducer_lax (loose := false) rhs found nonempty mapped nofun passed
-
 /-- On a successful return, `checkedValue` preserves the local. A failing
 representation guard has no successful outcome to preserve. -/
 def ReturnFixed (sc : Scope a) (x : FVarId) : Prop :=

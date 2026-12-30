@@ -129,17 +129,6 @@ theorem quotient_estimate_bounds {x y : Nat}
     q ≤ A / B ∧ A / B ≤ q + 2 ∧ A / B < 2 ^ 32
   exact ⟨hdivLow, hdivHigh, hnum63, hquotLow, hquotHigh, hquot32⟩
 
-theorem quotient_lt_two31_implies_short {x y : Nat}
-    (hxy : y ≤ x) (hy64 : 2 ^ 64 ≤ y) (hquot : x / y < 2 ^ 31) :
-    Nat.log2 x - Nat.log2 y < 32 := by
-  have hx : x < 2 ^ 31 * y := (Nat.div_lt_iff_lt_mul (by omega : 0 < y)).1 hquot
-  have bound : x < 2 ^ (Nat.log2 y + 32) := by
-    apply Nat.lt_trans hx
-    rw [show Nat.log2 y + 32 = 31 + (Nat.log2 y + 1) by omega, Nat.pow_add]
-    exact Nat.mul_lt_mul_of_pos_left Nat.lt_log2_self (by decide)
-  have := (Nat.log2_lt (by omega : x ≠ 0)).2 bound
-  omega
-
 theorem normalized_top_divisions {x y : Nat}
     (hxy : y ≤ x) (hy64 : 2 ^ 64 ≤ y)
     (hshort : Nat.log2 x - Nat.log2 y < 32) :

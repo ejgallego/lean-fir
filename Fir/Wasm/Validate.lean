@@ -66,15 +66,6 @@ def listAllUnique [BEq α] : List α → Bool
   | [] => true
   | value :: rest => !rest.contains value && listAllUnique rest
 
-def firstDuplicate? [BEq α] : List α → Option α
-  | [] => none
-  | value :: rest => if rest.contains value then some value else firstDuplicate? rest
-
-def firstDuplicateFVar? : List FVarId → Option FVarId
-  | [] => none
-  | fvarId :: rest =>
-      if rest.any (·.name == fvarId.name) then some fvarId else firstDuplicateFVar? rest
-
 private def duplicatePassStep [BEq α] [Hashable α]
     (state : Std.HashSet α × Std.HashSet α) (value : α) : Std.HashSet α × Std.HashSet α :=
   if state.1.contains value then

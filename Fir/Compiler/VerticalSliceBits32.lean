@@ -400,16 +400,6 @@ theorem sliceProgram_TypedImpureProgram :
     Fir.LeanIR.Spec.TypedImpureProgram .bits32 sliceProgram .leanC :=
   Fir.LeanIR.Spec.checkTypedImpureProgram_sound sliceProgram_typed
 
-/-- `sliceSpecModule` passes `Spec.checkModule .bits32`. -/
-theorem sliceModule_checked :
-    Fir.LeanIR.Spec.checkModule .bits32 sliceSpecModule = true := by
-  cbv
-
-/-- Soundness consequence: `sliceSpecModule.WF .bits32`. -/
-theorem sliceModule_wf :
-    sliceSpecModule.WF .bits32 :=
-  Fir.LeanIR.Spec.checkModule_sound sliceModule_checked
-
 /-- Lowered symbolic Wasm module produced directly by `Fir.Wasm.lower sliceProgram`. -/
 def sliceWasmModule : Fir.Wasm.Module :=
   match Fir.Wasm.lower sliceProgram with

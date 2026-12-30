@@ -55,7 +55,6 @@ private def raw32Local : FVarId := ⟨`raw32⟩
 private def raw64Local : FVarId := ⟨`raw64⟩
 private def savedScratchLocal : FVarId := ⟨`savedScratch⟩
 private def uint8ResultLocal : FVarId := ⟨`uint8Result⟩
-private def usizeResultLocal : FVarId := ⟨`usizeResult⟩
 private def objectResultLocal : FVarId := ⟨`objectResult⟩
 private def valueParam : FVarId := ⟨`value⟩
 private def erasedParam : FVarId := ⟨`erased⟩

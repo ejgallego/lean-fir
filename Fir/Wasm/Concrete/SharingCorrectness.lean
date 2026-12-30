@@ -152,24 +152,4 @@ theorem LiveHeapRel.readIsShared_refines
                 rfl
               exact ⟨shared, concrete, semantic, .uint8 rfl⟩
 
-/-- A mapped stale heap word and its dead semantic location report the same
-`deadObject` failure.  The concrete error retains the physical address; the
-semantic error retains the represented location.  The witness mapping lets
-the later fault layer relate those indices without weakening either side. -/
-theorem LiveHeapRel.readIsShared_deadObject
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {address : Word32} {location : Location} {cell : HeapCell}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : HeapReferenceRel witness address location)
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    readIsShared state address =
-        .error (.sourceAddress (.deadObject address)) ∧
-      Fir.LeanIR.Impure.isShared runtime (.object (.heap location)) =
-        .error (.deadObject location) := by
-  have deadRelated := related.deadCellRel mapped found dead
-  exact ⟨deadRelated.readIsShared_eq, by
-    simp [Fir.LeanIR.Impure.isShared, getLiveCell, found, dead]
-    rfl⟩
-
 end Fir.Wasm.Concrete

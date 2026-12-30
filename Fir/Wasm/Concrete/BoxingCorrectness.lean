@@ -320,39 +320,6 @@ theorem allocateBoxedScalar_objectRel
   · rfl
   · rfl
 
-/--
-The proof-facing resident contract for a heap-only `USize` box.  It exposes
-the stable scalar marker (`5`), full-width payload lane (`8` bytes), ordinary
-owned header, and exact allocation extent consumed by the resident Wasm
-helper.  The payload is unrestricted, so the same theorem covers both small
-values and `UInt64.max`.
--/
-theorem allocateBoxedUSize_residentContract
-    (state result : MemoryState) (payload : UInt32) (address : Word32)
-    (valid : state.FrontierInvariant)
-    (allocated :
-      allocateBoxedScalar state (.usize payload) = .ok (result, address)) :
-    result.FrontierInvariant ∧
-      ∃ header,
-        BoxedObjectRel result address .usize (.usize payload) header ∧
-        header.kind = .boxed ∧
-        header.allocationBytes.toNat = 40 ∧
-        header.aux0 = 5 ∧
-        header.aux1 = 4 ∧
-        header.aux2 = 0 ∧
-        header.aux3 = 0 ∧
-        header.refCount.toNat = 1 ∧
-        header.persistent = false := by
-  obtain ⟨resultValid, header, related, refCount, persistent⟩ :=
-    allocateBoxedScalar_objectRel state result (.usize payload) address valid
-      allocated
-  refine ⟨resultValid, header, related, related.headerKind, ?_, ?_, ?_,
-    related.reserved2, related.reserved3, refCount, persistent⟩
-  · simpa [boxedPayloadBytes, headerBytes, align8] using related.allocationBytes
-  · simpa [BoxedScalar.kind, BoxedScalarKind.code] using related.kindCode
-  · simpa [BoxedScalar.kind, BoxedScalarKind.payloadBytes] using
-      related.payloadBytes
-
 /-- The physical low/high wasm32 payload words installed by any canonical
 heap scalar allocation. Float32 specializes the high word to zero. -/
 theorem allocateBoxedScalar_payloadWords
@@ -376,88 +343,6 @@ theorem allocateBoxedScalar_payloadWords
   exact LinearMemory.readUInt32_pair_of_writeUInt64_eq_ok middle.memory
     result.memory (address.value + headerBytes) scalar.payload payloadInBounds
       payloadWrite
-
-/-- Proof-facing resident contract for a canonical heap-only `Float32` box.
-Only the low four payload bytes are meaningful; the high wasm32 word is
-explicitly zero, so the checked resident unbox helper rejects every malformed
-nonzero-padding representation. -/
-theorem allocateBoxedFloat32_residentContract
-    (state result : MemoryState) (bits : UInt32) (address : Word32)
-    (valid : state.FrontierInvariant)
-    (allocated : allocateBoxedScalar state (.float32 bits) =
-      .ok (result, address)) :
-    result.FrontierInvariant ∧
-      ∃ header,
-        BoxedObjectRel result address .float32 (.float32 bits) header ∧
-        header.kind = .boxed ∧
-        header.allocationBytes.toNat = 40 ∧
-        header.aux0 = 6 ∧
-        header.aux1 = 4 ∧
-        header.aux2 = 0 ∧
-        header.aux3 = 0 ∧
-        header.refCount.toNat = 1 ∧
-        header.persistent = false ∧
-        result.memory.readUInt32 (address.value + headerBytes) = .ok bits ∧
-        result.memory.readUInt32 (address.value + headerBytes + 4) = .ok 0 := by
-  obtain ⟨resultValid, header, related, refCount, persistent⟩ :=
-    allocateBoxedScalar_objectRel state result (.float32 bits) address valid
-      allocated
-  have payloadWords := allocateBoxedScalar_payloadWords state result
-    (.float32 bits) address valid allocated
-  refine ⟨resultValid, header, related, related.headerKind, ?_, ?_, ?_,
-    related.reserved2, related.reserved3, refCount, persistent, ?_, ?_⟩
-  · simpa [target, headerBytes, align8] using related.allocationBytes
-  · simpa [BoxedScalar.kind, BoxedScalarKind.code] using related.kindCode
-  · simpa [BoxedScalar.kind, BoxedScalarKind.payloadBytes] using
-      related.payloadBytes
-  · simpa [BoxedScalar.payload] using payloadWords.1
-  · have highZero :
-        (bits.toUInt64 >>> (32 : UInt64)).toUInt32 = 0 := by
-      apply UInt32.toNat_inj.mp
-      simp [Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt bits.toNat_lt]
-    simpa [BoxedScalar.payload, highZero] using payloadWords.2
-
-/-- Proof-facing resident contract for a canonical heap-only `Float` box.
-All eight payload bytes are meaningful and preserve the exact binary64 bits. -/
-theorem allocateBoxedFloat_residentContract
-    (state result : MemoryState) (bits : UInt64) (address : Word32)
-    (valid : state.FrontierInvariant)
-    (allocated : allocateBoxedScalar state (.float bits) =
-      .ok (result, address)) :
-    result.FrontierInvariant ∧
-      ∃ header,
-        BoxedObjectRel result address .float (.float bits) header ∧
-        header.kind = .boxed ∧
-        header.allocationBytes.toNat = 40 ∧
-        header.aux0 = 7 ∧
-        header.aux1 = 8 ∧
-        header.aux2 = 0 ∧
-        header.aux3 = 0 ∧
-        header.refCount.toNat = 1 ∧
-        header.persistent = false ∧
-        result.memory.readUInt64 (address.value + headerBytes) = .ok bits := by
-  obtain ⟨resultValid, header, related, refCount, persistent⟩ :=
-    allocateBoxedScalar_objectRel state result (.float bits) address valid
-      allocated
-  obtain ⟨middle, objectAllocation, payloadWrite, _⟩ :=
-    allocateBoxedScalar_decompose state result (.float bits) address allocated
-  have middleValid := valid.allocateObject objectAllocation
-  have middleExtent := MemoryState.allocateObject_extent objectAllocation
-  have payloadInBounds :
-      address.value + headerBytes + 7 < middle.memory.size := by
-    have cursorInBounds := middleValid.cursorInBounds
-    rw [middleExtent] at cursorInBounds
-    simp [target, headerBytes, align8] at cursorInBounds ⊢
-    omega
-  have payloadRead := LinearMemory.readUInt64_of_writeUInt64_eq_ok
-    middle.memory result.memory (address.value + headerBytes) bits
-      payloadInBounds (by simpa [BoxedScalar.payload] using payloadWrite)
-  refine ⟨resultValid, header, related, related.headerKind, ?_, ?_, ?_,
-    related.reserved2, related.reserved3, refCount, persistent, payloadRead⟩
-  · simpa [target, headerBytes, align8] using related.allocationBytes
-  · simpa [BoxedScalar.kind, BoxedScalarKind.code] using related.kindCode
-  · simpa [BoxedScalar.kind, BoxedScalarKind.payloadBytes] using
-      related.payloadBytes
 
 def semanticBoxCell (scalar : BoxedScalar) : HeapCell := {
   object := .boxed scalar.kind.semanticType scalar.semanticValue }
@@ -690,17 +575,6 @@ theorem allocateBoxedScalar_liveHeapRel
     exact ((related.promoted payload concreteAddress mapped).prefixExtension extension)
       |>.witnessExtension witnessExtension
 
-theorem scalarFromType_boxedScalarKind (kind : BoxedScalarKind) (payload : UInt64)
-    (allowed : kind.allowsTaggedRepresentation = true) :
-    scalarFromType kind.semanticType payload =
-      .ok (BoxedScalar.ofPayload kind payload).semanticValue := by
-  cases kind with
-  | uint8 => exact scalarFromType_uint8 payload
-  | uint16 => exact scalarFromType_uint16 payload
-  | uint32 => exact scalarFromType_uint32 payload
-  | uint64 | usize | float32 | float =>
-      simp [BoxedScalarKind.allowsTaggedRepresentation] at allowed
-
 /-- Checked heap-box decoding refines the actual semantic `unbox` operation
 for a mapped live boxed cell. The descriptor fixes the ABI result kind; the
 semantic heap branch intentionally returns the stored scalar value. -/
@@ -814,28 +688,6 @@ theorem boxScalar_taggedDisallowed_liveHeapRel
     allocateBoxedScalar_liveHeapRel state result witness runtime scalar address
       related allocated⟩
 
-/-- Every `USize` payload, including values in the ordinary tagged range, uses
-the owned heap-box refinement.  This is the W6 boundary consumed by the
-resident `fir_box_usize`/`fir_unbox_usize` proof. -/
-theorem boxUSize_liveHeapRel
-    (state result : MemoryState) (witness : RefinementWitness)
-    (runtime : RuntimeState) (payload : UInt32) (address : Word32)
-    (related : LiveHeapRel state witness runtime)
-    (boxed : boxScalar state (.usize payload) = .ok (result, address)) :
-    Fir.LeanIR.Impure.box runtime Lean.Compiler.LCNF.ImpureType.usize
-          (.usize payload.toUInt64) =
-        .ok (semanticBoxResult runtime (.usize payload),
-          .object (.heap runtime.nextLocation)) ∧
-      let nextWitness := witness.bindBoxed runtime.nextLocation address .usize
-      LiveHeapRel result nextWitness
-          (semanticBoxResult runtime (.usize payload)) ∧
-        ValueRel nextWitness .tobject (.word32 address)
-          (.object (.heap runtime.nextLocation)) := by
-  simpa [BoxedScalar.kind, BoxedScalarKind.semanticType,
-    BoxedScalar.semanticValue] using
-      boxScalar_taggedDisallowed_liveHeapRel state result witness runtime
-        (.usize payload) address related (by rfl) boxed
-
 /-- The complement of the public tagged branch has one representation-neutral
 heap refinement. This factors the payload-too-large and kind-disallowed cases
 for compiler/runtime clients. -/
@@ -873,29 +725,6 @@ theorem semanticBox_tagged_eq (runtime : RuntimeState) (scalar : BoxedScalar)
     Fir.LeanIR.Impure.box runtime scalar.kind.semanticType scalar.semanticValue =
       .ok (runtime, .object (.tagged scalar.payload)) := by
   rw [semanticBox_split, if_pos ⟨allowed, tagged⟩]
-
-/-- The public concrete boxing operation and semantic boxing agree throughout
-the tagged range, whether wasm32 can use a direct immediate or must allocate a
-persistent promoted representation. -/
-theorem boxScalar_tagged_liveHeapRel
-    (state result : MemoryState) (witness : RefinementWitness)
-    (runtime : RuntimeState) (scalar : BoxedScalar) (word : Word32)
-    (related : LiveHeapRel state witness runtime)
-    (allowed : scalar.kind.allowsTaggedRepresentation = true)
-    (tagged : scalar.payload.toNat ≤ maxTaggedPayload)
-    (boxed : boxScalar state scalar = .ok (result, word)) :
-    Fir.LeanIR.Impure.box runtime scalar.kind.semanticType scalar.semanticValue =
-        .ok (runtime, .object (.tagged scalar.payload)) ∧
-      ∃ nextWitness,
-        LiveHeapRel result nextWitness runtime ∧
-        ValueRel nextWitness .tobject (.word32 word)
-          (.object (.tagged scalar.payload)) := by
-  have encoded : encodeTagged state scalar.payload = .ok (result, word) := by
-    rw [← boxScalar_of_tagged state scalar allowed tagged]
-    exact boxed
-  exact ⟨semanticBox_tagged_eq runtime scalar allowed tagged,
-    encodeTagged_immediate_liveHeapRel state result witness runtime scalar.payload word
-      related encoded⟩
 
 /-- A successful semantic unbox of a tagged object statically excludes every
 heap-only result kind. -/
@@ -969,192 +798,5 @@ theorem LiveHeapRel.readBoxedScalar_tagged_refines
       rw [if_pos (by simpa [allowed] using isPromoted)]
       rw [promoted.decoded]
       rfl
-
-/-- A released mapped object is rejected before the concrete boxed-kind
-decoder inspects its header metadata. -/
-theorem DeadCellRel.readBoxedScalar_eq
-    {state : MemoryState} {address : Word32}
-    (related : DeadCellRel state address) (kind : BoxedScalarKind) :
-    readBoxedScalar state kind address =
-      .error (.sourceAddress (.deadObject address)) := by
-  obtain ⟨_, _, addressHeap, _, _, _, _, _, _, _, _, _, _, _⟩ :=
-    related.header
-  unfold readBoxedScalar
-  rw [addressHeap]
-  simp only
-  rw [related.readLiveHeader_eq]
-  rfl
-
-/-- Stale semantic and concrete heap references agree at the typed unbox
-boundary, retaining the witness-related physical address/source location pair.
--/
-theorem LiveHeapRel.readBoxedScalar_deadObject
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {address : Word32} {location : Location} {cell : HeapCell}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : HeapReferenceRel witness address location)
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) (kind : BoxedScalarKind) :
-    readBoxedScalar state kind address =
-        .error (.sourceAddress (.deadObject address)) ∧
-      Fir.LeanIR.Impure.unbox runtime kind.semanticType
-          (.object (.heap location)) =
-        .error (.deadObject location) := by
-  have deadRelated := related.deadCellRel mapped found dead
-  exact ⟨deadRelated.readBoxedScalar_eq kind, by
-    simp [Fir.LeanIR.Impure.unbox, getLiveCell, found, dead]
-    rfl⟩
-
-/-- A representation-polymorphic object rejected by FIR as a non-scalar is
-rejected by the concrete typed decoder with the same source fault. Tagged
-representations and live boxes are eliminated by the source failure premise;
-every represented live non-box heap shape fails after the common live-header
-read. -/
-theorem LiveHeapRel.readBoxedScalar_expectedScalar_refines
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {word : Word32} {value : Value} (kind : BoxedScalarKind)
-    (related : LiveHeapRel state witness runtime)
-    (valueRelated : ValueRel witness .tobject (.word32 word) value)
-    (unboxFailed :
-      Fir.LeanIR.Impure.unbox runtime kind.semanticType value =
-        .error .expectedScalar) :
-    readBoxedScalar state kind word =
-      .error (.source .expectedScalar) := by
-  have failOfHeader (header : Header)
-      (headerRead : state.readLiveHeader word = .ok header)
-      (notBoxed : header.kind ≠ .boxed)
-      (notPromoted : header.isPromotedTag = false) :
-      readBoxedScalar state kind word =
-        .error (.source .expectedScalar) := by
-    have heap :=
-      (MemoryState.PrefixExtension.readLiveHeader_facts state word header
-        headerRead).1
-    unfold readBoxedScalar
-    rw [heap]
-    simp only [headerRead, Bind.bind, Except.bind, liftMemory]
-    have boxedFalse : (header.kind == .boxed) = false := by
-      cases kindEq : header.kind <;> first | rfl | contradiction
-    rw [boxedFalse]
-    have promotedFalse :
-        (header.kind == ObjectKind.natural && header.persistent &&
-          header.aux0 == promotedTagMarker) = false := by
-      simpa [Header.isPromotedTag] using notPromoted
-    by_cases allowed : kind.allowsTaggedRepresentation = true
-    · simp [allowed, promotedFalse]
-      rfl
-    · have disallowed : kind.allowsTaggedRepresentation = false := by
-        cases value : kind.allowsTaggedRepresentation
-        · rfl
-        · simp [value] at allowed
-      simp [disallowed]
-      rfl
-  cases valueRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | tagged taggedRelated =>
-          by_cases allowed : kind.allowsTaggedRepresentation = true
-          · obtain ⟨_, semantic, _⟩ :=
-              related.readBoxedScalar_tagged_refines taggedRelated kind allowed
-            rw [unboxFailed] at semantic
-            contradiction
-          · have disallowed : kind.allowsTaggedRepresentation = false := by
-              cases value : kind.allowsTaggedRepresentation
-              · rfl
-              · simp [value] at allowed
-            cases taggedRelated with
-            | immediate actualPayload fits =>
-                unfold readBoxedScalar
-                simp [Word32.classify_encodeImmediate, disallowed]
-                rfl
-            | promoted found =>
-                have promoted := related.promoted _ _ found
-                obtain ⟨header, headerRead, headerKind, _, _, _, _, _⟩ :=
-                  promoted.header
-                have addressHeap :=
-                  (MemoryState.PrefixExtension.readLiveHeader_facts state word
-                    header headerRead).1
-                have notBoxed : (header.kind == ObjectKind.boxed) = false := by
-                  rw [headerKind]
-                  decide
-                unfold readBoxedScalar
-                rw [addressHeap]
-                simp only
-                rw [headerRead]
-                simp [Bind.bind, Except.bind, liftMemory, notBoxed, disallowed]
-                rfl
-      | heap heapRelated =>
-          cases heapRelated with
-          | mapped mapped =>
-              obtain ⟨cell, found, cellRelation⟩ :=
-                related.concreteToSemantic _ _ mapped
-              have live : cell.live = true := by
-                cases liveEq : cell.live with
-                | false =>
-                    simp [Fir.LeanIR.Impure.unbox, getLiveCell, found, liveEq]
-                      at unboxFailed
-                    simp only [Bind.bind, Except.bind] at unboxFailed
-                    have faultEq := Except.error.inj unboxFailed
-                    cases faultEq
-                | true => rfl
-              have liveRelated := cellRelation.live_of_eq_true live
-              cases liveRelated with
-              | constructor descriptor objectEq objectRelated headerRead
-                  headerKind refCount persistent cellLive =>
-                  have different :
-                      (ObjectKind.constructor == ObjectKind.natural) = false := by
-                    decide
-                  exact failOfHeader _ headerRead (by simp [headerKind])
-                    (by simp [Header.isPromotedTag, headerKind, different])
-              | boxed descriptor objectEq objectRelated refCount persistent
-                  cellLive =>
-                  simp [Fir.LeanIR.Impure.unbox, getLiveCell, found, live]
-                    at unboxFailed
-                  simp only [Bind.bind, Except.bind] at unboxFailed
-                  rw [objectEq] at unboxFailed
-                  contradiction
-              | natural descriptor objectEq objectRelated refCount persistent
-                  cellLive =>
-                  exact failOfHeader _ objectRelated.headerRead
-                    (by simp [objectRelated.headerKind])
-                    (by simp [Header.isPromotedTag, objectRelated.headerKind,
-                      objectRelated.marker,
-                      bigNaturalMarker, promotedTagMarker])
-              | integer descriptor objectEq objectRelated refCount persistent
-                  cellLive =>
-                  have different :
-                      (ObjectKind.integer == ObjectKind.natural) = false := by
-                    decide
-                  exact failOfHeader _ objectRelated.headerRead
-                    (by simp [objectRelated.headerKind])
-                    (by simp [Header.isPromotedTag, objectRelated.headerKind,
-                      different])
-              | string descriptor objectEq objectRelated refCount persistent
-                  cellLive =>
-                  have different :
-                      (ObjectKind.string == ObjectKind.natural) = false := by
-                    decide
-                  exact failOfHeader _ objectRelated.headerRead
-                    (by simp [objectRelated.headerKind])
-                    (by simp [Header.isPromotedTag, objectRelated.headerKind,
-                      different])
-              | array descriptor objectEq objectRelated refCount persistent
-                  cellLive =>
-                  have different :
-                      (ObjectKind.opaque == ObjectKind.natural) = false := by
-                    decide
-                  exact failOfHeader _ objectRelated.headerRead
-                    (by simp [objectRelated.headerKind])
-                    (by simp [Header.isPromotedTag, objectRelated.headerKind,
-                      different])
-              | closure closureRelated =>
-                  cases closureRelated with
-                  | closure objectEq objectRelated headerRead headerKind
-                      descriptorLookup fixedCount extent refCount persistent
-                      cellLive =>
-                      have different :
-                          (ObjectKind.closure == ObjectKind.natural) = false := by
-                        decide
-                      exact failOfHeader _ headerRead (by simp [headerKind])
-                        (by simp [Header.isPromotedTag, headerKind, different])
 
 end Fir.Wasm.Concrete

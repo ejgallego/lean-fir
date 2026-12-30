@@ -1124,25 +1124,8 @@ theorem applyNameCollision_rejected_by_wasmSupported :
 
 /-! ## Section 2: Core ABI, local-table, label, and runtime-op utilities -/
 
-private theorem abiKind_refines_refl (k : AbiKind) : k.refines k = true := by
-  cases k <;> rfl
-
 private theorem abiKind_leanCompatible_refl (k : AbiKind) : k.leanCompatible k = true := by
   cases k <;> rfl
-
-private theorem abiKind_leanCompatible_symm {a b : AbiKind}
-    (h : a.leanCompatible b = true) : b.leanCompatible a = true := by
-  cases a <;> cases b <;> simp_all [AbiKind.leanCompatible, AbiKind.refines, AbiKind.isObjectLike]
-
-private theorem abiKind_leanCompatible_trans {a b c : AbiKind}
-    (hab : a.leanCompatible b = true) (hbc : b.leanCompatible c = true) :
-    a.leanCompatible c = true := by
-  cases a <;> cases b <;> cases c <;>
-    simp_all [AbiKind.leanCompatible, AbiKind.refines, AbiKind.isObjectLike]
-
-private theorem abiKind_isObjectLike_leanCompatible_tobject {k : AbiKind}
-    (h : k.isObjectLike = true) : k.leanCompatible .tobject = true := by
-  cases k <;> simp_all [AbiKind.isObjectLike, AbiKind.leanCompatible, AbiKind.refines]
 
 private theorem abiKind_isScalar_of_supportedScalarProjectionKind {k : AbiKind}
     (h : supportedScalarProjectionKind k = true) : k.isScalar = true := by
@@ -3682,15 +3665,6 @@ private theorem list_foldlM_congr {α β ε : Type} {f g : β → α → Except 
       | error _ => rfl
       | ok b => exact ih fun b' x hx => h b' x (List.mem_cons_of_mem _ hx)
 
-private theorem array_filterMapM_congr {α β ε : Type} {f g : α → Except ε (Option β)}
-    {xs : Array α} (h : ∀ a, a ∈ xs → f a = g a) :
-    xs.filterMapM f = xs.filterMapM g := by
-  unfold Array.filterMapM
-  rw [← Array.foldlM_toList, ← Array.foldlM_toList]
-  apply list_foldlM_congr
-  intro acc a ha
-  simp only [h a (Array.mem_toList_iff.mp ha)]
-
 theorem compileJump_ok_of_supported
     {ctx : Context} {scopedLocals : LocalKinds} {facts : SupportedCaseFacts}
     {sharing : SupportedSharingFacts} {fvarId : FVarId} {jDecl : LCNF.FunDecl .impure}
@@ -3933,21 +3907,6 @@ private theorem caseAltsNormalized_default_last
   · intro info code rest hEq
     subst hEq
     simpa [caseAltsNormalized] using hNorm
-
-private theorem find_default_none_of_no_default
-    {alts : List (LCNF.Alt .impure)}
-    (hNo : ∀ c, .default c ∉ alts) :
-    alts.find? isDefaultAlt = none := by
-  induction alts with
-  | nil => rfl
-  | cons a rest ih =>
-      cases a with
-      | ctorAlt info code =>
-          simp only [List.find?, isDefaultAlt]
-          exact ih fun c hc => hNo c (List.mem_cons_of_mem _ hc)
-      | default code =>
-          exact False.elim (hNo code List.mem_cons_self)
-      | alt _ _ _ h => nomatch h
 
 private theorem localKindsAgree_joinParams
     {globalLocals locals bodyLocals : LocalKinds}
@@ -7131,17 +7090,6 @@ private theorem mapM_popKinds_append (fn : Name) (stack? : Option OperandStack)
   | some stk =>
       simp only [Option.map_some, Option.mapM_some, popKinds_append_of_matches fn stk actual expected hM,
         Functor.map, Except.map]
-
-private theorem mapM_popKinds_push (fn : Name) (stack? : Option OperandStack)
-    (actual expected results : OperandStack) (hM : stackMatches actual expected = true) :
-    (stack?.map (· ++ actual)).mapM (fun s => do
-      let rem ← popKinds fn s expected
-      return rem ++ results) = .ok (stack?.map (· ++ results)) := by
-  cases stack? with
-  | none => rfl
-  | some stk =>
-      simp only [Option.map_some, Option.mapM_some, Bind.bind, Except.bind, pure, Except.pure,
-        popKinds_append_of_matches fn stk actual expected hM, Functor.map, Except.map]
 
 private theorem option_map_append_assoc (stack? : Option OperandStack) (a b : OperandStack) :
     (stack?.map (· ++ a)).map (· ++ b) = stack?.map (· ++ (a ++ b)) := by

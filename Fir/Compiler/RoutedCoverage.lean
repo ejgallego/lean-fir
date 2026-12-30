@@ -616,68 +616,6 @@ private theorem validateModuleShape_of_validateModule {m : Fir.Wasm.Module}
   | error _ => simp [hS] at hValid
   | ok u => cases u; rfl
 
-private theorem array_forIn_ok_iff {α ε : Type} (xs : Array α) (f : α → Except ε Unit) :
-    (forIn xs () fun x _ => do f x; pure (ForInStep.yield ())) = .ok () ↔
-      ∀ x ∈ xs, f x = .ok () := by
-  have go : ∀ (ys : List α),
-      (forIn ys () fun x _ => do f x; pure (ForInStep.yield ())) = .ok () ↔
-        ∀ x ∈ ys, f x = .ok () := by
-    intro ys
-    induction ys with
-    | nil => simp [pure, Except.pure]
-    | cons y ys ih =>
-        rw [List.forIn_cons]
-        cases hfy : f y with
-        | error e =>
-            simp only [Bind.bind, Except.bind]
-            constructor
-            · intro h; cases h
-            · intro h; have h1 := h y List.mem_cons_self; rw [hfy] at h1; cases h1
-        | ok u =>
-            cases u
-            simp only [Bind.bind, Except.bind, pure, Except.pure] at ih ⊢
-            rw [ih]
-            constructor
-            · intro h x hx
-              rcases List.mem_cons.mp hx with rfl | hx
-              · exact hfy
-              · exact h x hx
-            · intro h x hx; exact h x (List.mem_cons_of_mem _ hx)
-  rw [← Array.forIn_toList, go]
-  exact ⟨fun h x hx => h x (Array.mem_toList_iff.mpr hx),
-         fun h x hx => h x (Array.mem_toList_iff.mp hx)⟩
-
-private theorem list_forIn_ok_iff {α ε : Type} (ys : List α) (f : α → Except ε Unit) :
-    (forIn ys () fun x _ => do f x; pure (ForInStep.yield ())) = .ok () ↔
-      ∀ x ∈ ys, f x = .ok () := by
-  induction ys with
-  | nil => simp [pure, Except.pure]
-  | cons y ys ih =>
-      rw [List.forIn_cons]
-      cases hfy : f y with
-      | error e =>
-          simp only [Bind.bind, Except.bind]
-          constructor
-          · intro h; cases h
-          · intro h; have h1 := h y List.mem_cons_self; rw [hfy] at h1; cases h1
-      | ok u =>
-          cases u
-          simp only [Bind.bind, Except.bind, pure, Except.pure] at ih ⊢
-          rw [ih]
-          constructor
-          · intro h x hx
-            rcases List.mem_cons.mp hx with rfl | hx
-            · exact hfy
-            · exact h x hx
-          · intro h x hx; exact h x (List.mem_cons_of_mem _ hx)
-
-private theorem except_match_ok {ε β : Type} {a : Except ε Unit} {k : Unit → Except ε β}
-    {v : β} (h : (match a with | Except.error err => Except.error err | Except.ok u => k u) = .ok v) :
-    a = .ok () ∧ k () = .ok v := by
-  cases a with
-  | error e => cases h
-  | ok u => cases u; exact ⟨rfl, h⟩
-
 /-! ## Section 2: General `validateModule` Preservation Across `CachedExport.route` -/
 
 /-! ### 2A. Runtime-operation set characterization -/
@@ -902,29 +840,6 @@ private theorem foldl_insertDeclCall_eq_of_map_eq
           obtain ⟨⟨hName, hSig⟩, hTail⟩ := hMap
           simp only [List.foldl_cons, hName, hSig]
           exact ih hTail
-
-private theorem foldl_insertDeclCall_contains_iff
-    (rows : List (Name × Signature)) (init : Std.HashMap Name Signature) (q : Name) :
-    (rows.foldl (fun m r => insertDeclCall' m r.1 r.2) init).contains q = true ↔
-      init.contains q = true ∨ q ∈ rows.map (·.1) := by
-  induction rows generalizing init with
-  | nil => simp
-  | cons r rs ih =>
-      simp only [List.foldl_cons, List.map_cons, List.mem_cons, ih]
-      unfold insertDeclCall'
-      by_cases hC : init.contains r.1 = true
-      · simp only [hC, ↓reduceIte]
-        constructor
-        · intro h; rcases h with h | h; exact Or.inl h; exact Or.inr (Or.inr h)
-        · intro h
-          rcases h with h | rfl | h
-          · exact Or.inl h
-          · exact Or.inl hC
-          · exact Or.inr h
-      · simp only [hC, Bool.false_eq_true, ↓reduceIte, Std.HashMap.contains_insert,
-          Bool.or_eq_true, beq_iff_eq]
-        exact ⟨fun h => by rcases h with (rfl | h) | h; exact Or.inr (Or.inl rfl); exact Or.inl h; exact Or.inr (Or.inr h),
-               fun h => by rcases h with h | rfl | h; exact Or.inl (Or.inr h); exact Or.inl (Or.inl rfl); exact Or.inr h⟩
 
 private theorem foldl_insertDeclCall_imports_contains
     (imps : List Fir.Wasm.Import) (init : Std.HashMap Name Signature) (q : Name) :

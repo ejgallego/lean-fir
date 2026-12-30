@@ -27,28 +27,6 @@ structure Captures (m : AddrMap) (ks : Array AbiKind) (xs : Array (Spec.Value .b
   slot : ∀ (i : Nat) k x, ks[i]? = some k → xs[i]? = some x →
     k.isObjectField = true ∧ ∃ w, lanes[i]? = some (.word32 w) ∧ CaptureRel m k w x
 
-theorem Captures.of_args {args : Array ConcreteValue}
-    (count : ks.size = xs.size)
-    (fit : ∀ (i : Nat) k x, ks[i]? = some k → xs[i]? = some x → captureFits k x = true)
-    (values : TraceRel (SpecValueRel m) args xs) :
-    Captures m ks xs (args.map ConcreteValue.toLaneValue) := by
-  refine ⟨count, by rw [Array.size_map, values.1], ?_⟩
-  intro i k x hk hx
-  have ix := (Array.getElem?_eq_some_iff.mp hx).1
-  have ia : i < args.size := by rw [values.1]; exact ix
-  have v := values.2 i ia ix
-  rw [(Array.getElem?_eq_some_iff.mp hx).2] at v
-  have fits := fit i k x hk hx
-  rw [Array.getElem?_map, Array.getElem?_eq_getElem ia]
-  generalize args[i] = c at v ⊢
-  unfold captureFits at fits
-  split at fits <;> try contradiction
-  all_goals
-    cases v <;> first
-      | exact ⟨rfl, _, rfl, .inl .erased⟩
-      | exact ⟨rfl, _, rfl, .inl (.tagged _ _)⟩
-      | exact ⟨rfl, _, rfl, .inl (.heap _ _ (by assumption) (by assumption))⟩
-
 theorem Captures.typed (caps : Captures m ks xs lanes)
     (i : Nat) (k : AbiKind) (lane : LaneValue)
     (hk : ks[i]? = some k) (hv : lanes[i]? = some lane) :
@@ -174,25 +152,6 @@ theorem HeapRel.closure_of_captures
   unfold WithinCharge
   rw [spent, heapBytes_alloc]
   omega
-
-/-- A partial-application shape from the module, in the argument relation
-used at calls. The source charge buys the actual target allocation and
-maintains the cursor invariant for later steps. -/
-theorem HeapRel.closure_of_charge {mod : Fir.Wasm.Module}
-    (rel : HeapRel (.ofModule mod) h s m) (budget : WithinCharge s h)
-    {args : Array ConcreteValue} (shape : (f, ks) ∈ moduleClosures mod)
-    (lt : xs.size < arity) (fits : arity < UInt32.size)
-    (count : ks.size = xs.size)
-    (fit : ∀ (i : Nat) k x, ks[i]? = some k → xs[i]? = some x → captureFits k x = true)
-    (values : TraceRel (SpecValueRel m) args xs)
-    (room : heapBase + heapBytes (Spec.alloc h (.closure f arity xs)).1 ≤ wordModulus) :
-    ∃ t a next, allocateClosure s mod.closureDispatch mod.closureDescriptors f arity ks
-      (args.map ConcreteValue.toLaneValue) = .ok (t, a) ∧
-      let result := Spec.alloc h (.closure f arity xs)
-      m.Extends next ∧ HeapRel (.ofModule mod) result.1 t next ∧
-      SpecValueRel next (.word32 a) result.2 ∧ WithinCharge t result.1 := by
-  exact rel.closure_of_captures budget (Captures.of_args count fit values)
-    (mem_moduleClosures.mp shape).2 lt fits room
 
 /-- Everything needed to dispatch or snapshot a closure. These facts hold
 at the current heap, including after extension and RC changes. -/

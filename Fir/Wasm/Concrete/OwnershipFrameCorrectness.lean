@@ -1026,26 +1026,6 @@ theorem MemoryState.AllocationFrame.readNaturalLimbs
         simp [naturalLimbBytes] at owned ⊢
         omega)]
 
-theorem MemoryState.AllocationFrame.readNatural_eq
-    {before after : MemoryState} {address : Word32} {header : Header}
-    (frame : before.AllocationFrame after address header.allocationBytes.toNat)
-    (headerRead : before.readLiveHeader address = .ok header)
-    (limbsFit : headerBytes +
-      naturalLimbBytes * header.aux1.toNat ≤
-        header.allocationBytes.toNat) :
-    Fir.Wasm.Concrete.readNatural after address =
-      Fir.Wasm.Concrete.readNatural before address := by
-  obtain ⟨heap, _, _, minimum, _, _⟩ :=
-    MemoryState.PrefixExtension.readLiveHeader_facts before address header headerRead
-  have headerAfter : after.readLiveHeader address = .ok header := by
-    rw [frame.readLiveHeader minimum]
-    exact headerRead
-  unfold Fir.Wasm.Concrete.readNatural
-  simp [heap]
-  rw [headerAfter, headerRead]
-  simp only [liftMemory, Bind.bind, Except.bind]
-  rw [frame.readNaturalLimbs 0 header.aux1.toNat (by simpa using limbsFit)]
-
 /-- Canonical Natural validator admission observes exactly one complete
 allocation.  Consequently it transports across any frame of that allocation,
 including the exact raw header words and the canonical limb sequence. -/
@@ -1709,122 +1689,6 @@ theorem ResidentArrayObjectRel.allocationFrame
     simpa [Nat.add_assoc] using readBefore
   simpa [Nat.add_assoc] using readEq.trans readBefore'
 
-/-- Boxes, heap naturals, heap integers, and strings are the nonrecursive live ownership
-representations. A complete allocation frame preserves their `LiveCellRel`. -/
-theorem LiveCellRel.leaf_allocationFrame
-    {before after : MemoryState} {witness : RefinementWitness}
-    {address : Word32} {cell : HeapCell} {regionHeader : Header}
-    (related : LiveCellRel before witness address cell)
-    (leafCell : NonrecursiveCell cell)
-    (headerRead : Header.read before.memory address = .ok regionHeader)
-    (frame : before.AllocationFrame after address
-      regionHeader.allocationBytes.toNat) :
-    LiveCellRel after witness address cell := by
-  cases related with
-  | constructor descriptor objectEq objectRelated liveHeaderRead headerKind refCount
-        persistent live =>
-      rcases leafCell with ((boxedCell | naturalCell) | stringCell) | integerCell
-      · obtain ⟨kind, scalar, boxedEq⟩ := boxedCell
-        rw [objectEq] at boxedEq
-        contradiction
-      · obtain ⟨value, naturalEq⟩ := naturalCell
-        rw [objectEq] at naturalEq
-        contradiction
-      · obtain ⟨value, stringEq⟩ := stringCell
-        rw [objectEq] at stringEq
-        contradiction
-      · obtain ⟨value, integerEq⟩ := integerCell
-        rw [objectEq] at integerEq
-        contradiction
-  | @boxed kind scalar actualHeader _ descriptor objectEq objectRelated refCount
-        persistent live =>
-      obtain ⟨_, rawRead, _, _, _, _⟩ :=
-        MemoryState.PrefixExtension.readLiveHeader_facts before address actualHeader
-          objectRelated.headerRead
-      rw [headerRead] at rawRead
-      have headerEq := Except.ok.inj rawRead
-      subst regionHeader
-      exact .boxed descriptor objectEq (objectRelated.allocationFrame frame)
-        refCount persistent live
-  | @natural value actualHeader _ descriptor objectEq objectRelated refCount
-        persistent live =>
-      obtain ⟨_, rawRead, _, minimum, _, _⟩ :=
-        MemoryState.PrefixExtension.readLiveHeader_facts before address actualHeader
-          objectRelated.headerRead
-      rw [headerRead] at rawRead
-      have headerEq := Except.ok.inj rawRead
-      subst regionHeader
-      exact .natural descriptor objectEq (objectRelated.allocationFrame frame)
-        refCount persistent live
-  | @integer value actualHeader _ descriptor objectEq objectRelated refCount
-        persistent live =>
-      obtain ⟨_, rawRead, _, _, _, _⟩ :=
-        MemoryState.PrefixExtension.readLiveHeader_facts before address actualHeader
-          objectRelated.headerRead
-      rw [headerRead] at rawRead
-      have headerEq := Except.ok.inj rawRead
-      subst regionHeader
-      exact .integer descriptor objectEq (objectRelated.allocationFrame frame)
-        refCount persistent live
-  | @string value actualHeader _ descriptor objectEq objectRelated refCount
-        persistent live =>
-      obtain ⟨_, rawRead, _, _, _, _⟩ :=
-        MemoryState.PrefixExtension.readLiveHeader_facts before address actualHeader
-          objectRelated.headerRead
-      rw [headerRead] at rawRead
-      have headerEq := Except.ok.inj rawRead
-      subst regionHeader
-      exact .string descriptor objectEq (objectRelated.allocationFrame frame)
-        refCount persistent live
-  | @array elements capacity actualHeader _ descriptor objectEq objectRelated
-        refCount persistent live =>
-      rcases leafCell with ((boxedCell | naturalCell) | stringCell) | integerCell
-      · obtain ⟨kind, scalar, boxedEq⟩ := boxedCell
-        rw [objectEq] at boxedEq
-        contradiction
-      · obtain ⟨value, naturalEq⟩ := naturalCell
-        rw [objectEq] at naturalEq
-        contradiction
-      · obtain ⟨value, stringEq⟩ := stringCell
-        rw [objectEq] at stringEq
-        contradiction
-      · obtain ⟨value, integerEq⟩ := integerCell
-        rw [objectEq] at integerEq
-        contradiction
-  | closure closureRelated =>
-      obtain ⟨function, arity, captures, closureEq⟩ := closureRelated.objectEq
-      rcases leafCell with ((boxedCell | naturalCell) | stringCell) | integerCell
-      · obtain ⟨kind, scalar, boxedEq⟩ := boxedCell
-        rw [closureEq] at boxedEq
-        contradiction
-      · obtain ⟨value, naturalEq⟩ := naturalCell
-        rw [closureEq] at naturalEq
-        contradiction
-      · obtain ⟨value, stringEq⟩ := stringCell
-        rw [closureEq] at stringEq
-        contradiction
-      · obtain ⟨value, integerEq⟩ := integerCell
-        rw [closureEq] at integerEq
-        contradiction
-
-/-- Whole cells whose live branch is nonrecursive transport across a complete
-allocation frame; dead branches require only their canonical raw header. -/
-theorem CellRel.leaf_allocationFrame
-    {before after : MemoryState} {witness : RefinementWitness}
-    {address : Word32} {cell : HeapCell} {header : Header}
-    (related : CellRel before witness address cell)
-    (leafCell : cell.live = true → NonrecursiveCell cell)
-    (headerRead : Header.read before.memory address = .ok header)
-    (frame : before.AllocationFrame after address header.allocationBytes.toNat) :
-    CellRel after witness address cell := by
-  cases related with
-  | live liveRelated =>
-      exact .live (liveRelated.leaf_allocationFrame
-        (leafCell liveRelated.live_eq_true) headerRead frame)
-  | dead count dead descriptor deadRelated =>
-      exact .dead count dead descriptor
-        (deadRelated.allocationFrame headerRead frame)
-
 /-- Every currently modeled live or dead heap-cell representation transports
 across a frame of its complete descriptor allocation. -/
 theorem LiveCellRel.allocationFrame
@@ -2123,21 +1987,6 @@ theorem LiveCellRel.ownershipHeader
           exact ⟨_, headerRead, rawRead, by
             simp [Header.isPromotedTag, headerKind, different], persistent, refCount⟩
 
-/-- A stale mapped allocation rejects increment before reference-count
-arithmetic or a header write. -/
-theorem DeadCellRel.incrementReference_eq
-    {state : MemoryState} {address : Word32}
-    (related : DeadCellRel state address) (amount : Nat) (check : Bool) :
-    Fir.Wasm.Concrete.incrementReference state address amount check =
-      .error (.sourceAddress (.deadObject address)) := by
-  obtain ⟨_, _, addressHeap, _, _, _, _, _, _, _, _, _, _, _⟩ :=
-    related.header
-  unfold Fir.Wasm.Concrete.incrementReference
-  rw [addressHeap]
-  simp only
-  rw [related.readLiveHeader_eq]
-  rfl
-
 /-- Every fuel branch of one stale decrement rejects at the released-header
 read, before fuel, reference-count, descriptor, or child processing. -/
 theorem DeadCellRel.decrementReferenceOnceFuel_eq
@@ -2150,75 +1999,6 @@ theorem DeadCellRel.decrementReferenceOnceFuel_eq
     related.header
   cases fuel <;> simp only [decrementReferenceOnceFuel] <;>
     rw [addressHeap, related.readLiveHeader_eq] <;> rfl
-
-/-- The public one-step stale decrement inherits the fuel-indexed boundary. -/
-theorem DeadCellRel.decrementReferenceOnce_eq
-    {state : MemoryState} {address : Word32}
-    (related : DeadCellRel state address) (check : Bool)
-    (descriptors : ClosureDescriptorTable := #[]) :
-    decrementReferenceOnce state address check descriptors =
-      .error (.sourceAddress (.deadObject address)) := by
-  unfold decrementReferenceOnce
-  exact related.decrementReferenceOnceFuel_eq _ check descriptors
-
-/-- A positive repeated decrement stops at its first stale one-step
-transition. Amount zero remains the operation's intentional empty fold. -/
-theorem DeadCellRel.decrementReference_succ_eq
-    {state : MemoryState} {address : Word32}
-    (related : DeadCellRel state address) (amount : Nat) (check : Bool)
-    (descriptors : ClosureDescriptorTable := #[]) :
-    decrementReference state address (amount + 1) check descriptors =
-      .error (.sourceAddress (.deadObject address)) := by
-  simp only [decrementReference, List.replicate_succ, List.foldlM_cons,
-    Bind.bind, Except.bind]
-  rw [related.decrementReferenceOnce_eq check descriptors]
-
-/-- A stale mapped increment has the same exact concrete/source fault and no
-post-state at either level. -/
-theorem LiveHeapRel.incrementReference_deadObject
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {address : Word32} {location : Location} {cell : HeapCell}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : HeapReferenceRel witness address location)
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) (amount : Nat) (check : Bool) :
-    incrementReference state address amount check =
-        .error (.sourceAddress (.deadObject address)) ∧
-      Fir.LeanIR.Impure.incValue runtime (.object (.heap location)) amount check =
-        .error (.deadObject location) := by
-  have deadRelated := related.deadCellRel mapped found dead
-  exact ⟨deadRelated.incrementReference_eq amount check, by
-    simp [Fir.LeanIR.Impure.incValue, Fir.LeanIR.Impure.incLocation,
-      getLiveCell, found, dead]
-    rfl⟩
-
-/-- Every positive stale decrement has the same exact boundary; the first
-failed step prevents any concrete or semantic update. -/
-theorem LiveHeapRel.decrementReference_deadObject
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {address : Word32} {location : Location} {cell : HeapCell}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : HeapReferenceRel witness address location)
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) (amount : Nat) (check : Bool)
-    (descriptors : ClosureDescriptorTable := #[]) :
-    decrementReference state address (amount + 1) check
-        descriptors =
-        .error (.sourceAddress (.deadObject address)) ∧
-      Fir.LeanIR.Impure.decValue runtime (.object (.heap location))
-          (amount + 1) check = .error (.deadObject location) := by
-  have deadRelated := related.deadCellRel mapped found dead
-  refine ⟨deadRelated.decrementReference_succ_eq amount check
-    descriptors, ?_⟩
-  have semanticOnce :
-      Fir.LeanIR.Impure.decValueOnce runtime (.object (.heap location)) check =
-        .error (.deadObject location) := by
-    simp [Fir.LeanIR.Impure.decValueOnce, Fir.LeanIR.Impure.decLocation,
-      Fir.LeanIR.Impure.decLocationFuel, getLiveCell, found, dead]
-    rfl
-  simp only [Fir.LeanIR.Impure.decValue, List.replicate_succ,
-    List.foldlM_cons, Bind.bind, Except.bind]
-  rw [semanticOnce]
 
 /-- A positive-fuel decrement of a represented live, ordinary, zero-count
 cell reaches the exact physical underflow boundary before reading ownership
@@ -2253,20 +2033,6 @@ theorem LiveCellRel.decrementReferenceOnceFuel_underflow_eq
   rw [if_pos (by simp [headerZero])]
   rfl
 
-/-- The public one-step decrement inherits the exact represented-cell
-underflow boundary from its positive cursor-derived fuel budget. -/
-theorem LiveCellRel.decrementReferenceOnce_underflow_eq
-    {state : MemoryState} {witness : RefinementWitness}
-    {address : Word32} {cell : HeapCell}
-    (related : LiveCellRel state witness address cell)
-    (ordinary : cell.persistent = false) (zero : cell.rc = 0)
-    (check : Bool) (descriptors : ClosureDescriptorTable := #[]) :
-    decrementReferenceOnce state address check descriptors =
-      .error (.sourceAddress (.referenceCountUnderflow address)) := by
-  unfold decrementReferenceOnce
-  exact related.decrementReferenceOnceFuel_underflow_eq ordinary zero _ check
-    descriptors
-
 /-- A positive semantic release budget selects the matching source underflow
 before any owned child can be visited. -/
 theorem LiveCellRel.decLocationFuel_underflow_eq
@@ -2283,48 +2049,6 @@ theorem LiveCellRel.decLocationFuel_underflow_eq
   rw [if_neg (by simp [ordinary])]
   rw [if_pos zero]
   rfl
-
-/-- Every positive repeated decrement of a mapped live, ordinary, zero-count
-cell has the same exact concrete/source underflow; the first failing step
-prevents header writes and recursive ownership release. -/
-theorem LiveHeapRel.decrementReference_underflow
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {address : Word32} {location : Location} {cell : HeapCell}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : HeapReferenceRel witness address location)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true) (ordinary : cell.persistent = false)
-    (zero : cell.rc = 0) (amount : Nat) (check : Bool)
-    (descriptors : ClosureDescriptorTable := #[]) :
-    decrementReference state address (amount + 1) check descriptors =
-        .error (.sourceAddress (.referenceCountUnderflow address)) ∧
-      Fir.LeanIR.Impure.decValue runtime (.object (.heap location))
-          (amount + 1) check =
-        .error (.referenceCountUnderflow location) := by
-  have mappedLookup :
-      witness.locations.lookup? location = some address := by
-    cases mapped with
-    | mapped found => exact found
-  obtain ⟨mappedCell, mappedFound, cellRelation⟩ :=
-    related.concreteToSemantic location address mappedLookup
-  rw [found] at mappedFound
-  have cellEq := Option.some.inj mappedFound
-  subst mappedCell
-  have targetRelated := cellRelation.live_of_eq_true live
-  have concreteOnce :=
-    targetRelated.decrementReferenceOnce_underflow_eq ordinary zero check
-      descriptors
-  have semanticOnce :=
-    targetRelated.decLocationFuel_underflow_eq ordinary zero runtime location
-      found runtime.heap.length
-  constructor
-  · simp only [decrementReference, List.replicate_succ, List.foldlM_cons,
-      Bind.bind, Except.bind]
-    rw [concreteOnce]
-  · simp only [Fir.LeanIR.Impure.decValue, List.replicate_succ,
-      List.foldlM_cons, Bind.bind, Except.bind,
-      Fir.LeanIR.Impure.decValueOnce, Fir.LeanIR.Impure.decLocation]
-    rw [semanticOnce]
 
 /-- A represented persistent cell makes the concrete increment operation an
 exact no-op, independently of the requested count. -/
@@ -2468,24 +2192,6 @@ theorem LiveHeapRel.incrementReference_refines_with_capacity
         resultEq headerInBounds headerWrite sameExtent
     exact ⟨result, nextRuntime, operation, by rw [semanticEq, semanticUpdate],
       finalRelated, by simp [resultEq], capacity⟩
-
-theorem LiveHeapRel.incrementReference_refines
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {location : Location} {address : Word32} {cell : HeapCell}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : witness.locations.lookup? location = some address)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (amount : Nat) (fits : cell.rc + amount ≤ stickyRefCountThreshold) (check : Bool) :
-    ∃ result nextRuntime,
-      incrementReference state address amount check = .ok result ∧
-      Fir.LeanIR.Impure.incValue runtime (.object (.heap location)) amount check =
-        .ok nextRuntime ∧
-      LiveHeapRel result witness nextRuntime := by
-  obtain ⟨result, nextRuntime, concrete, semantic, finalRelated, _, _⟩ :=
-    related.incrementReference_refines_with_capacity mapped found live amount fits
-      check
-  exact ⟨result, nextRuntime, concrete, semantic, finalRelated⟩
 
 /-- One typed ownership word is either a mapped semantic heap value or an
 exact concrete/semantic no-op for closure-application retention. The latter
@@ -3186,50 +2892,6 @@ theorem LiveHeapRel.decrementReferenceOnce_refines_leaf_one_with_payload_frame
   exact ⟨result, nextRuntime, operation,
     by rw [semanticEq, show { cell with rc := 0, live := false } = replacement by rfl,
       semanticUpdate], finalRelated, capacity, payloadFrame⟩
-
-/-- Compatibility projection of the stronger leaf payload-framing result. -/
-theorem LiveHeapRel.decrementReferenceOnce_refines_leaf_one_with_capacity
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {location : Location} {address : Word32} {cell : HeapCell}
-    {descriptors : ClosureDescriptorTable}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : witness.locations.lookup? location = some address)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (leafCell : NonrecursiveCell cell)
-    (ordinary : cell.persistent = false)
-    (one : cell.rc = 1) (check : Bool) :
-    ∃ result nextRuntime,
-      decrementReferenceOnce state address check descriptors = .ok result ∧
-      Fir.LeanIR.Impure.decValueOnce runtime (.object (.heap location)) check =
-        .ok nextRuntime ∧
-      LiveHeapRel result witness nextRuntime ∧
-      MappedHeaderCapacityTransport state result witness := by
-  obtain ⟨result, nextRuntime, concrete, semantic, finalRelated, capacity, _⟩ :=
-    related.decrementReferenceOnce_refines_leaf_one_with_payload_frame
-      (descriptors := descriptors) mapped found live leafCell ordinary one check
-  exact ⟨result, nextRuntime, concrete, semantic, finalRelated, capacity⟩
-
-theorem LiveHeapRel.decrementReferenceOnce_refines_leaf_one
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {location : Location} {address : Word32} {cell : HeapCell}
-    {descriptors : ClosureDescriptorTable}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : witness.locations.lookup? location = some address)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (leafCell : NonrecursiveCell cell)
-    (ordinary : cell.persistent = false)
-    (one : cell.rc = 1) (check : Bool) :
-    ∃ result nextRuntime,
-      decrementReferenceOnce state address check descriptors = .ok result ∧
-      Fir.LeanIR.Impure.decValueOnce runtime (.object (.heap location)) check =
-        .ok nextRuntime ∧
-      LiveHeapRel result witness nextRuntime := by
-  obtain ⟨result, nextRuntime, concrete, semantic, finalRelated, _⟩ :=
-    related.decrementReferenceOnce_refines_leaf_one_with_capacity
-      (descriptors := descriptors) mapped found live leafCell ordinary one check
-  exact ⟨result, nextRuntime, concrete, semantic, finalRelated⟩
 
 /-- The established whole-heap above-one refinement is valid at every
 positive explicit fuel budget, not only the two public derived budgets. -/
@@ -4004,73 +3666,6 @@ theorem LiveHeapRel.decrementReference_refines_with_capacity
             decrementReference_preserves_heapCursor concreteOperation,
             firstCapacity.trans restCapacity⟩
 
-theorem LiveHeapRel.decrementReference_refines
-    {state : MemoryState} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location} {address : Word32}
-    {amount : Nat}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : witness.locations.lookup? location = some address)
-    (check : Bool)
-    (semanticOperation :
-      Fir.LeanIR.Impure.decValue runtime (.object (.heap location)) amount check =
-        .ok nextRuntime) :
-    ∃ result,
-      decrementReference state address amount check witness.closureDescriptors = .ok result ∧
-      LiveHeapRel result witness nextRuntime := by
-  obtain ⟨result, concrete, finalRelated, _, _⟩ :=
-    related.decrementReference_refines_with_capacity mapped check
-      semanticOperation
-  exact ⟨result, concrete, finalRelated⟩
-
-/-- Explicitly deleting an already released ordinary allocation fails at the
-live-header read; the physical-zero sentinel exception is unreachable because
-every `DeadCellRel` address classifies as a heap word. -/
-theorem DeadCellRel.deleteObject_eq
-    {state : MemoryState} {address : Word32}
-    (related : DeadCellRel state address) :
-    deleteObject state address =
-      .error (.sourceAddress (.deadObject address)) := by
-  obtain ⟨_, _, addressHeap, _, _, _, _, _, _, _, _, _, _, _⟩ :=
-    related.header
-  have addressNeZero : address ≠ Word32.zero := by
-    intro equal
-    subst address
-    change ObjectWordClass.sentinel = ObjectWordClass.heap at addressHeap
-    contradiction
-  have addressValueNeZero : address.value ≠ 0 := by
-    intro equal
-    have sentinel : address.classify = .sentinel := by
-      simp [Word32.classify, equal]
-    rw [sentinel] at addressHeap
-    contradiction
-  have addressZeroCheck : (address == Word32.zero) = false := by
-    change (address.value == 0) = false
-    simp [addressValueNeZero]
-  unfold deleteObject
-  rw [if_neg (by simp [addressZeroCheck])]
-  rw [addressHeap]
-  simp only [↓reduceIte, Bind.bind, Except.bind]
-  rw [related.readLiveHeader_eq]
-  rfl
-
-/-- Stale explicit deletion preserves the exact concrete-address/source-location
-fault and produces no post-state. -/
-theorem LiveHeapRel.deleteObject_deadObject
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {address : Word32} {location : Location} {cell : HeapCell}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : HeapReferenceRel witness address location)
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    deleteObject state address =
-        .error (.sourceAddress (.deadObject address)) ∧
-      Fir.LeanIR.Impure.deleteValue runtime (.object (.heap location)) =
-        .error (.deadObject location) := by
-  have deadRelated := related.deadCellRel mapped found dead
-  exact ⟨deadRelated.deleteObject_eq, by
-    simp [Fir.LeanIR.Impure.deleteValue, getLiveCell, found, dead]
-    rfl⟩
-
 /-- The erased failed-reset sentinel is a delete-specific no-op in both the
 source and concrete runtimes. This does not introduce an ordinary object
 relation for physical zero. -/
@@ -4175,20 +3770,5 @@ theorem LiveHeapRel.deleteObject_refines_with_capacity
       headerInBounds headerWrite rfl
   exact ⟨released, concreteDelete, finalRelated, capacity, by
     simp [releasedEq]⟩
-
-theorem LiveHeapRel.deleteObject_refines
-    {state : MemoryState} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location} {address : Word32}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : witness.locations.lookup? location = some address)
-    (semanticOperation :
-      Fir.LeanIR.Impure.deleteValue runtime (.object (.heap location)) =
-        .ok nextRuntime) :
-    ∃ result,
-      deleteObject state address = .ok result ∧
-      LiveHeapRel result witness nextRuntime := by
-  obtain ⟨result, concrete, finalRelated, _, _⟩ :=
-    related.deleteObject_refines_with_capacity mapped semanticOperation
-  exact ⟨result, concrete, finalRelated⟩
 
 end Fir.Wasm.Concrete

@@ -5,25 +5,6 @@ namespace Fir.Wasm.Concrete
 open Lean.Compiler
 open Fir.LeanIR.Impure
 
-/-- A sequence of earlier writes to exactly one packed coordinate is fully
-removed by the source runtime's replacement filter. This is the reusable
-premise for repeated concrete writes at that coordinate. -/
-theorem scalarFields_filter_same_coordinate
-    (fields : List ScalarField) (slotIndex byteOffset : Nat)
-    (same : ∀ field ∈ fields,
-      field.width = slotIndex ∧ field.offset = byteOffset) :
-    fields.filter (fun old =>
-      old.width != slotIndex || old.offset != byteOffset) = [] := by
-  induction fields with
-  | nil => rfl
-  | cons field fields induction =>
-      have head := same field (by simp)
-      have tail : ∀ old ∈ fields,
-          old.width = slotIndex ∧ old.offset = byteOffset := by
-        intro old member
-        exact same old (by simp [member])
-      simp [head.1, head.2, induction tail]
-
 /-- Concrete byte width of one semantic packed scalar. -/
 def scalarValueByteSize : ScalarValue → Nat
   | .uint8 _ => 1
@@ -32,22 +13,6 @@ def scalarValueByteSize : ScalarValue → Nat
   | .uint64 _ => 8
   | .float32Bits _ => 4
   | .float64Bits _ => 8
-
-/-- If every earlier write names the replaced coordinate, the retained-field
-disjointness premise is vacuous. -/
-theorem scalarFields_retainedDisjoint_same_coordinate
-    (fields : List ScalarField) (slotIndex byteOffset bytes : Nat)
-    (same : ∀ field ∈ fields,
-      field.width = slotIndex ∧ field.offset = byteOffset) :
-    ∀ field ∈ fields,
-      field.width ≠ slotIndex ∨ field.offset ≠ byteOffset →
-      field.offset + scalarValueByteSize field.value ≤ byteOffset ∨
-        byteOffset + bytes ≤ field.offset := by
-  intro field member different
-  have coordinate := same field member
-  rcases different with widthNe | offsetNe
-  · exact (widthNe coordinate.1).elim
-  · exact (offsetNe coordinate.2).elim
 
 /-- A compiler-shaped packed `UInt64` replacement reads back exactly and
 frames every previously implemented constructor observation. -/

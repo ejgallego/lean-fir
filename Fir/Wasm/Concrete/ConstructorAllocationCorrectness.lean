@@ -407,34 +407,6 @@ theorem LinearMemory.readUInt32_of_zero_bytes (memory : LinearMemory)
   rw [h0, h1, h2, h3]
   rfl
 
-theorem LinearMemory.readUInt64_of_zero_bytes (memory : LinearMemory)
-    (address : Nat)
-    (zero : ∀ offset, offset < 8 → memory[address + offset]? = some 0) :
-    memory.readUInt64 address = .ok 0 := by
-  have h0 : memory[address]? = some 0 := by simpa using zero 0 (by decide)
-  have h1 : memory[address + 1]? = some 0 := zero 1 (by decide)
-  have h2 : memory[address + 2]? = some 0 := zero 2 (by decide)
-  have h3 : memory[address + 3]? = some 0 := zero 3 (by decide)
-  have h4 : memory[address + 4]? = some 0 := zero 4 (by decide)
-  have h5 : memory[address + 5]? = some 0 := zero 5 (by decide)
-  have h6 : memory[address + 6]? = some 0 := zero 6 (by decide)
-  have h7 : memory[address + 7]? = some 0 := zero 7 (by decide)
-  have low : memory.readUInt32 address = .ok 0 := by
-    unfold LinearMemory.readUInt32 LinearMemory.readByte
-    rw [h0, h1, h2, h3]
-    rfl
-  have high : memory.readUInt32 (address + 4) = .ok 0 := by
-    unfold LinearMemory.readUInt32 LinearMemory.readByte
-    rw [h4]
-    have h5' : memory[address + 4 + 1]? = some 0 := by simpa using h5
-    have h6' : memory[address + 4 + 2]? = some 0 := by simpa using h6
-    have h7' : memory[address + 4 + 3]? = some 0 := by simpa using h7
-    rw [h5', h6', h7']
-    rfl
-  unfold LinearMemory.readUInt64
-  rw [low, high]
-  rfl
-
 /-- The non-empty concrete constructor allocator establishes the decoded
 constructor relation for the semantic object allocated by W2. -/
 theorem allocateConstructor_nonempty_objectRel

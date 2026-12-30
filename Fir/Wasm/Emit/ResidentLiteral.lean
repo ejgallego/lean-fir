@@ -47,9 +47,6 @@ def isStringLiteral : RuntimeOp → Bool
       result == .object || result == .tobject
   | _ => false
 
-def isSupportedLiteral (operation : RuntimeOp) : Bool :=
-  isNaturalLiteral operation || isStringLiteral operation
-
 def naturalName (ordinal : Nat) : Name :=
   Name.mkSimple s!"fir_nat_literal_{ordinal}"
 

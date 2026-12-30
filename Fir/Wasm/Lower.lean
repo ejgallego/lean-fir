@@ -586,64 +586,8 @@ def erasedParameterCarrierType (type : Expr) : Bool :=
   | LCNF.ImpureType.float | LCNF.ImpureType.float32 => false
   | _ => type == LCNF.ImpureType.tobject || type == LCNF.ImpureType.tagged
 
-theorem erasedParameterSinkType_tobject :
-    erasedParameterSinkType LCNF.ImpureType.tobject = false := rfl
-
-theorem erasedParameterSinkType_uint8 :
-    erasedParameterSinkType LCNF.ImpureType.uint8 = false := rfl
-
-theorem erasedParameterSinkType_uint16 :
-    erasedParameterSinkType LCNF.ImpureType.uint16 = false := rfl
-
-theorem erasedParameterSinkType_uint32 :
-    erasedParameterSinkType LCNF.ImpureType.uint32 = false := rfl
-
-theorem erasedParameterSinkType_uint64 :
-    erasedParameterSinkType LCNF.ImpureType.uint64 = false := rfl
-
-theorem erasedParameterSinkType_usize :
-    erasedParameterSinkType LCNF.ImpureType.usize = false := rfl
-
-theorem erasedParameterSinkType_float :
-    erasedParameterSinkType LCNF.ImpureType.float = false := rfl
-
-theorem erasedParameterSinkType_float32 :
-    erasedParameterSinkType LCNF.ImpureType.float32 = false := rfl
-
-theorem erasedParameterCarrierType_tobject :
-    erasedParameterCarrierType LCNF.ImpureType.tobject = true := rfl
-
 theorem erasedParameterCarrierType_uint8 :
     erasedParameterCarrierType LCNF.ImpureType.uint8 = false := rfl
-
-theorem erasedParameterCarrierType_uint16 :
-    erasedParameterCarrierType LCNF.ImpureType.uint16 = false := rfl
-
-theorem erasedParameterCarrierType_uint32 :
-    erasedParameterCarrierType LCNF.ImpureType.uint32 = false := rfl
-
-theorem erasedParameterCarrierType_uint64 :
-    erasedParameterCarrierType LCNF.ImpureType.uint64 = false := rfl
-
-theorem erasedParameterCarrierType_usize :
-    erasedParameterCarrierType LCNF.ImpureType.usize = false := rfl
-
-theorem erasedParameterCarrierType_float :
-    erasedParameterCarrierType LCNF.ImpureType.float = false := rfl
-
-theorem erasedParameterCarrierType_float32 :
-    erasedParameterCarrierType LCNF.ImpureType.float32 = false := rfl
-
-/-- One argument position either does not mention the tracked parameter or
-forwards it exactly to a raw physical-erased parameter. This is the base case
-consumed by the transitive declaration/parameter query below. -/
-def argUsesOnlyAtErasedParameter (tracked : FVarId)
-    (param : LCNF.Param .impure) (arg : LCNF.Arg .impure) : Bool :=
-  match arg with
-  | .erased => true
-  | .fvar fvarId =>
-      !sameFVar tracked fvarId || erasedParameterSinkType param.type
-  | .type _ h => nomatch h
 
 /-- A finite upper bound for simple declaration/parameter forwarding paths.
 Every recursive edge consumes one unit, so malformed cycles cannot make the
@@ -947,21 +891,6 @@ private theorem namedExternalUseRejected
   simp only [namedArgsUseOnlyAtErasedParametersAux, reference, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte, lookup, rejected, Bool.and_false]
 
-/-- Check the tracked parameter's uses in one statically named call. Every
-tracked occurrence must reach either a raw physical-erased target or a
-transitively erased-only object carrier. -/
-@[no_expose] def namedArgsUseOnlyAtErasedParameters (program : Fir.LeanIR.ImpureProgram)
-    (tracked : FVarId) (name : Name) (args : Array (LCNF.Arg .impure)) : Bool :=
-  namedArgsUseOnlyAtErasedParametersAux program
-    (erasedParameterTraversalFuel program) [] tracked name args
-
-/-- A let-value use is admissible for an erased-only parameter exactly when
-it is forwarded through a statically named transitive erased lane. -/
-@[no_expose] def letValueUsesOnlyAtErasedParameters (program : Fir.LeanIR.ImpureProgram)
-    (tracked : FVarId) (value : LCNF.LetValue .impure) : Bool :=
-  letValueUsesOnlyAtErasedParametersAux program
-    (erasedParameterTraversalFuel program) [] tracked value
-
 /-
 Conservative structural recognizer for the compiler's erased type-parameter
 facade. A tracked parameter may be absent or forwarded through named
@@ -991,32 +920,10 @@ theorem directExternalUseBlocksUniversalErasure
     call, letValueUsesOnlyAtErasedParametersAux,
     namedExternalUseRejected lookup external paired notSink]
 
-@[no_expose] def fvarUsesOnlyAtErasedParametersAlt (program : Fir.LeanIR.ImpureProgram)
-    (tracked : FVarId) (alt : LCNF.Alt .impure) : Bool :=
-  fvarUsesOnlyAtErasedParametersAltAux program
-    (erasedParameterTraversalFuel program) [] tracked alt
-
-/-- Some tracked occurrence reaches a raw `erased` or `void` parameter through
-zero or more transitively erased-only object-carrier declaration parameters. -/
-@[no_expose] def namedArgsForwardToErasedParameter (program : Fir.LeanIR.ImpureProgram)
-    (tracked : FVarId) (name : Name) (args : Array (LCNF.Arg .impure)) : Bool :=
-  namedArgsForwardToErasedParameterAux program
-    (erasedParameterTraversalFuel program) [] tracked name args
-
-@[no_expose] def letValueForwardsToErasedParameter (program : Fir.LeanIR.ImpureProgram)
-    (tracked : FVarId) (value : LCNF.LetValue .impure) : Bool :=
-  letValueForwardsToErasedParameterAux program
-    (erasedParameterTraversalFuel program) [] tracked value
-
 @[no_expose] def fvarForwardedToErasedParameter (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (code : LCNF.Code .impure) : Bool :=
   fvarForwardedToErasedParameterAux program
     (erasedParameterTraversalFuel program) [] tracked code
-
-@[no_expose] def fvarForwardedToErasedParameterAlt (program : Fir.LeanIR.ImpureProgram)
-    (tracked : FVarId) (alt : LCNF.Alt .impure) : Bool :=
-  fvarForwardedToErasedParameterAltAux program
-    (erasedParameterTraversalFuel program) [] tracked alt
 
 /-- A compiler-declared `tobject` or `tagged` parameter which is semantically
 erased by every use in its declaration body, with at least one finite
@@ -1029,18 +936,6 @@ def erasedOnlyParameter (program : Fir.LeanIR.ImpureProgram)
         fvarUsesOnlyAtErasedParameters program param.fvarId code &&
           fvarForwardedToErasedParameter program param.fvarId code
     | .extern _ => false
-
-/-- Proof-facing inversion for a code declaration. Clients need not unfold
-the traversal fuel or visited-node implementation. -/
-theorem erasedOnlyParameter_code_eq_true_iff
-    (program : Fir.LeanIR.ImpureProgram) (decl : LCNF.Decl .impure)
-    (param : LCNF.Param .impure) (code : LCNF.Code .impure)
-    (value : decl.value = .code code) :
-    erasedOnlyParameter program decl param = true ↔
-      erasedParameterCarrierType param.type = true ∧
-        fvarUsesOnlyAtErasedParameters program param.fvarId code = true ∧
-        fvarForwardedToErasedParameter program param.fvarId code = true := by
-  simp [erasedOnlyParameter, value]
 
 /-
 Check the source-level control invariant emitted by Lean 4.33's
@@ -1325,40 +1220,6 @@ def checkedDeclarationParameterKinds (program : Fir.LeanIR.ImpureProgram)
     (decl : LCNF.Decl .impure) : Except CompileError (Array AbiKind) :=
   decl.params.mapM (checkedDeclarationParamKind program decl)
 
-/-- The refined erased ABI is selected exactly at the structural admission
-boundary: the compiler declared an ordinary `tobject` lane, while this
-declaration uses it only by forwarding it to a physical-erased parameter. This
-is the proof-facing contract; no declaration-name convention and no global ABI
-subtyping rule is involved. -/
-theorem declarationParamKind?_eq_erased_iff
-    (program : Fir.LeanIR.ImpureProgram) (decl : LCNF.Decl .impure)
-    (param : LCNF.Param .impure)
-    (declared : abiKind? param.type = .ok (some .tobject)) :
-    declarationParamKind? program decl param = some .erased ↔
-      erasedOnlyParameter program decl param = true := by
-  unfold declarationParamKind?
-  rw [declared]
-  change (if erasedOnlyParameter program decl param = true then
-      some AbiKind.erased else some AbiKind.tobject) = some AbiKind.erased ↔
-    erasedOnlyParameter program decl param = true
-  simp
-
-/-- The same structural admission boundary for Lean's explicit-boxing
-`tagged` carrier. Ordinary tagged parameters are unaffected because the
-classifier also requires forwarding-only use and a finite erased sink. -/
-theorem declarationParamKind?_eq_erased_iff_of_tagged
-    (program : Fir.LeanIR.ImpureProgram) (decl : LCNF.Decl .impure)
-    (param : LCNF.Param .impure)
-    (declared : abiKind? param.type = .ok (some .tagged)) :
-    declarationParamKind? program decl param = some .erased ↔
-      erasedOnlyParameter program decl param = true := by
-  unfold declarationParamKind?
-  rw [declared]
-  change (if erasedOnlyParameter program decl param = true then
-      some AbiKind.erased else some AbiKind.tagged) = some AbiKind.erased ↔
-    erasedOnlyParameter program decl param = true
-  simp
-
 def addParams (locals : LocalKinds) (params : Array (LCNF.Param .impure)) :
     Except CompileError LocalKinds := do
   params.foldlM (init := locals) fun locals param => do
@@ -1374,12 +1235,6 @@ def addDeclarationParams (program : Fir.LeanIR.ImpureProgram)
     Except CompileError LocalKinds := do
   decl.params.foldlM (init := locals) fun locals param => do
     let kind ← checkedDeclarationParamKind program decl param
-    return insertLocal locals param.fvarId kind
-
-def addJoinParams (locals : LocalKinds) (decl : LCNF.FunDecl .impure) :
-    Except CompileError LocalKinds := do
-  decl.params.foldlM (init := locals) fun locals param => do
-    let kind ← checkedJoinParamKind decl param
     return insertLocal locals param.fvarId kind
 
 /-- The alternative array embedded in a `cases` node is structurally smaller
@@ -1909,25 +1764,6 @@ theorem findLocalKind?_replaceLocalKind
           by_cases updatedQuery : updated.name = query.name <;>
             simp_all [replaceLocalKind, findLocalKind?, sameFVar]
 
-/-- A sequence of row-kind rewrites preserves whether a queried local exists. -/
-theorem findLocalKind?_applyEffectiveLocalKindUpdates_isSome
-    (locals : LocalKinds) (updates : List (FVarId × AbiKind))
-    (query : FVarId) :
-    (findLocalKind? (applyEffectiveLocalKindUpdates locals updates) query).isSome =
-      (findLocalKind? locals query).isSome := by
-  induction updates generalizing locals with
-  | nil => rfl
-  | cons update rest ih =>
-      obtain ⟨updated, kind⟩ := update
-      change
-        (findLocalKind?
-          (applyEffectiveLocalKindUpdates
-            (replaceLocalKind locals updated kind) rest) query).isSome =
-          (findLocalKind? locals query).isSome
-      rw [ih]
-      rw [findLocalKind?_replaceLocalKind]
-      split <;> simp
-
 /-- Rewrites for locals with different names leave a queried lookup exact. -/
 theorem findLocalKind?_applyEffectiveLocalKindUpdates_of_avoids
     (locals : LocalKinds) (updates : List (FVarId × AbiKind))
@@ -2136,9 +1972,6 @@ def directAbiKind? (type : Expr) : Option AbiKind :=
   match abiKind? type with
   | .ok (some kind) => some kind
   | _ => none
-
-def parameterKinds? (params : Array (LCNF.Param .impure)) : Option (Array AbiKind) :=
-  params.mapM fun param => directAbiKind? param.type
 
 def kindsRefine (actual expected : Array AbiKind) : Bool :=
   actual.size == expected.size &&
@@ -2508,53 +2341,6 @@ theorem compileLetValue_fap_cached
         .globalGet (2 * cacheIndex + 1) targetResultKind] := by
   simp [compileLetValue, letValueKind, kindEq, targetEq, targetResultEq,
     paramsEq, cacheEq]
-  rfl
-
-/-- Transparent compiler equation for closure allocation by partial
-application. -/
-theorem compileLetValue_pap
-    (context : Context) (fvarId : FVarId) (type : Expr) (name : Name)
-    (args : Array (LCNF.Arg .impure)) (target : LCNF.Decl .impure)
-    (resultKind : AbiKind) (argumentCode : List Instruction)
-    (argumentKinds : Array AbiKind)
-    (kindEq : checkedAbiKind type = .ok resultKind)
-    (argumentsEq :
-      compilePartialArguments context target args =
-        .ok (argumentCode, argumentKinds))
-    (targetEq : context.program.findDecl? name = some target)
-    (fixedLt : args.size < target.params.size) :
-    compileLetValue context {
-      fvarId
-      binderName := fvarId.name
-      type
-      value := .pap name args } =
-      .ok (argumentCode ++ [
-        .call (.runtime (.partialApply name target.params.size args.size
-          argumentKinds resultKind))]) := by
-  simp [compileLetValue, letValueKind, kindEq, argumentsEq, targetEq,
-    Nat.not_le.mpr fixedLt]
-  rfl
-
-/-- Transparent compiler equation for nonempty closure application. The
-generated trampoline is pure Wasm control flow around semantic metadata and
-capture reads; target declarations remain ordinary direct calls. -/
-theorem compileLetValue_fvar_dispatch
-    (context : Context) (declId closureId : FVarId) (type : Expr)
-    (args : Array (LCNF.Arg .impure)) (resultKind closureKind : AbiKind)
-    (argumentCode : List Instruction) (argumentKinds : Array AbiKind)
-    (kindEq : checkedAbiKind type = .ok resultKind)
-    (closureEq : getLocal context closureId =
-      .ok (.localGet closureId, closureKind))
-    (argumentsEq : compileArgs context args = .ok (argumentCode, argumentKinds))
-    (nonempty : args.isEmpty = false) :
-    compileLetValue context {
-      fvarId := declId
-      binderName := declId.name
-      type
-      value := .fvar closureId args } =
-      .ok (compileClosureDispatch context declId closureId resultKind
-        argumentCode argumentKinds) := by
-  simp [compileLetValue, letValueKind, kindEq, closureEq, argumentsEq, nonempty]
   rfl
 
 def compileJump (context : Context) (fvarId : FVarId) (args : Array (LCNF.Arg .impure)) :

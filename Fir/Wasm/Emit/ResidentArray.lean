@@ -773,8 +773,6 @@ private def toListFunctionFor (validation : InputValidation) : Function := {
     .localGet listLocal,
     .ret] }
 
-def toListFunction : Function := toListFunctionFor .checked
-
 private def elementAddressFor (array index cursor : FVarId) :
     List Instruction :=
   /- `objectSlotBytes` is the fixed W6 object-lane width (4 bytes). Compute
@@ -1218,8 +1216,6 @@ private def pushFunctionFor (validation : InputValidation) : Function := {
     .localGet objectResultLocal,
     .ret] }
 
-def pushFunction : Function := pushFunctionFor .checked
-
 /-- Reference-counted implementation of upstream `Array.pop`. -/
 private def popFunctionFor (validation : InputValidation) : Function := {
   name := externalName `Array.pop
@@ -1268,8 +1264,6 @@ private def popFunctionFor (validation : InputValidation) : Function := {
     .localSet addressLocal] ++
     initializeHeader [.localGet sizeLocal] [.localGet capacityLocal] ++
     copyElementsBody true ++ consumeSharedArray ++ retypeAddress }
-
-def popFunction : Function := popFunctionFor .checked
 
 private def copyUpdatedElementsBody : List Instruction := [
   .localGet arrayParam,
@@ -1397,8 +1391,6 @@ private def usetFunctionFor (inputValidation : InputValidation)
     decodeProofUSizeIndex proofIndexValidation indexParam indexLocal ++
     replaceAtDecodedIndexBody inputValidation }
 
-def usetFunction : Function := usetFunctionFor .checked .checked
-
 private def setFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) : Function := {
   name := externalName `Array.set
@@ -1411,8 +1403,6 @@ private def setFunctionFor (inputValidation : InputValidation)
     loadSize arrayParam ++
     decodeProofNaturalIndex proofIndexValidation indexParam indexLocal ++
     replaceAtDecodedIndexBody inputValidation }
-
-def setFunction : Function := setFunctionFor .checked .checked
 
 private def trustedSetCallSiteRewrite : ResidentCallSite.Rewrite := {
   target := .declaration `Array.set
@@ -1597,8 +1587,6 @@ private def setBangFunctionFor (validation : InputValidation)
     decodeSetBangIndex report? ++
     replaceAtDecodedIndexBody validation }
 
-def setBangFunction : Function := setBangFunctionFor .checked
-
 /-!
 ## Proof-visible trusted replacement helpers
 
@@ -1607,10 +1595,6 @@ without making the validation modes or their constructors public.  The
 resident linker continues to construct exactly the same function values; the
 aliases and equations below are only a stable source-shape boundary for W6.
 -/
-
-/-- Closed executable body of the production trusted `Array.uset` helper. -/
-def trustedUsetFunctionBody : List Instruction :=
-  (usetFunctionFor .trusted .trusted).body
 
 /-- Proof-visible value of the production trusted `Array.uset` helper. -/
 def trustedUsetFunction : Function :=
@@ -1625,13 +1609,6 @@ def trustedUsetFunction : Function :=
       results := #[.object] } := by
   simp [trustedUsetFunction, Function.signature, usetFunctionFor]
 
-theorem trustedUsetFunction_body :
-    trustedUsetFunction.body = trustedUsetFunctionBody := rfl
-
-/-- Closed executable body of the production trusted `Array.set` helper. -/
-def trustedSetFunctionBody : List Instruction :=
-  (setFunctionFor .trusted .trusted).body
-
 /-- Proof-visible value of the production trusted `Array.set` helper. -/
 def trustedSetFunction : Function :=
   setFunctionFor .trusted .trusted
@@ -1644,14 +1621,6 @@ def trustedSetFunction : Function :=
       params := #[.erased, .object, .tobject, .tobject, .erased]
       results := #[.object] } := by
   simp [trustedSetFunction, Function.signature, setFunctionFor]
-
-theorem trustedSetFunction_body :
-    trustedSetFunction.body = trustedSetFunctionBody := rfl
-
-/-- Closed executable body of the trusted `Array.set!` helper that modules
-without a report range link. -/
-def trustedSetBangFunctionBody : List Instruction :=
-  (setBangFunctionFor .trusted).body
 
 /-- Proof-visible value of the trusted `Array.set!` helper that modules without
 a report range link. It never reports a failed bounds check. -/
@@ -1666,9 +1635,6 @@ def trustedSetBangFunction : Function :=
       params := #[.erased, .object, .tobject, .tobject]
       results := #[.object] } := by
   simp [trustedSetBangFunction, Function.signature, setBangFunctionFor]
-
-theorem trustedSetBangFunction_body :
-    trustedSetBangFunction.body = trustedSetBangFunctionBody := rfl
 
 /-- Proof-visible value of the trusted `Array.set!` helper that modules with a
 report range link: the same body, calling `report` on a failed bounds check. -/
@@ -1735,8 +1701,6 @@ private def swapFunctionFor (inputValidation : InputValidation)
     initializeHeader [.localGet sizeLocal] [.localGet capacityLocal] ++
     copyElementsBody true ++ consumeSharedArray ++
     callSwapDecodedElements addressLocal ++ retypeAddress }
-
-def swapFunction : Function := swapFunctionFor .checked .checked
 
 private def inputAddressPrefixDelta (checked trusted : Function) : Bool :=
   let validation := requireArray arrayParam
@@ -2305,24 +2269,6 @@ def sharedCopyCapacity (newSize : Nat) : Nat := newSize
 /-- Shared-copy capacity chosen by `sharedPushCapacityBody` when pushing onto a
 shared array of `size` elements (resulting in `size + 1` elements). -/
 def sharedPushCapacity (size : Nat) : Nat := 2 * (size + 1)
-
-theorem sharedCopyCapacity_le (newSize : Nat) :
-    sharedCopyCapacity newSize ≤ 2 * newSize := by
-  simp only [sharedCopyCapacity]; omega
-
-theorem sharedCopyCapacity_allocation_le (newSize : Nat) :
-    align8 (headerBytes + objectSlotBytes * sharedCopyCapacity newSize) ≤
-      48 + 8 * newSize := by
-  simp only [sharedCopyCapacity, align8, headerBytes, objectSlotBytes, target]; omega
-
-theorem sharedPushCapacity_le (size : Nat) :
-    sharedPushCapacity size ≤ 2 * (size + 1) := by
-  simp only [sharedPushCapacity]; omega
-
-theorem sharedPushCapacity_allocation_le (size : Nat) :
-    align8 (headerBytes + objectSlotBytes * sharedPushCapacity size) ≤
-      48 + 8 * (size + 1) := by
-  simp only [sharedPushCapacity, align8, headerBytes, objectSlotBytes, target]; omega
 
 #guard !sharedPushCapacityBody.any (callSiteContains (.localGet capacityLocal))
 #guard replaceSharedArrayBody.take 2 ==

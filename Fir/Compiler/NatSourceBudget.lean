@@ -109,59 +109,6 @@ theorem wide_buffers {x y : Nat} {h : Spec.Heap .bits32} {vs : Array (Spec.Value
   have left : 2^64 ≤ x := (Nat.le_log2 nz).1 (by omega)
   exact wide_division (operand left args (by simp)) (operand large args (by simp)) wide small
 
-/-- At the wide fallback the operands themselves pay for two distinct
-cells. The current algorithm requests a divisor-sized cell and the answer.
-A scoped raw buffer would need only the payload. This is a per-call
-upper bound, without assuming that either margin is available. -/
-theorem wide_call_peak {m : Spec.Module} {src : Spec.ExternalOracle .bits32} {entry input time}
-    {next : Spec.State .bits32} {req : Spec.Request .bits32} {op : Nat → Nat → Nat}
-    {x y : Nat} {h : Spec.Heap .bits32} {w w' v report}
-    (small : SmallRun m src entry input)
-    (reached : Spec.atTime m (Spec.stickyRcPolicy .bits32) src
-      (Spec.start m entry input.args input.rt) time = .inr next)
-    (table : leafTable req.name = some (fn2 op))
-    (args : contents h req.args = some [Leaf.give x, Leaf.give y])
-    (reply : scalarPrimitives.meaning req h w = .ok v next.rt.heap w' report)
-    (large : 2^64 ≤ y) (wide : 32 ≤ x.log2 - y.log2) :
-    payloadBytes (.natural y) + naturalAllocationBytes (op x y) ≤ 524240 + charge (op x y) ∧
-    cellBytes (.natural y) + naturalAllocationBytes (op x y) ≤ 524272 + charge (op x y) := by
-  have heap := small.heap reached
-  rw [(source_charge table args reply).1] at heap
-  obtain ⟨raw, cell⟩ := wide_buffers args large wide (by omega)
-  have size := result_le_charge (op x y)
-  exact ⟨Nat.add_le_add raw size, Nat.add_le_add cell size⟩
-
 open Fir.Compiler.NatPowerCost
-
-/-- At every product of a source power, bound the whole cold sequence and
-the three live values separately. Even an immediate gets one raw limb here.
-These are upper bounds for the schedule, without a claim that the source
-budget provides this much additional memory. -/
-theorem power_call_peak {m : Spec.Module} {src : Spec.ExternalOracle .bits32} {entry input time}
-    {next : Spec.State .bits32} {req : Spec.Request .bits32}
-    {x y : Nat} {h : Spec.Heap .bits32} {w w' v report}
-    (small : SmallRun m src entry input)
-    (reached : Spec.atTime m (Spec.stickyRcPolicy .bits32) src
-      (Spec.start m entry input.args input.rt) time = .inr next)
-    (operation : req.name = ``Nat.pow)
-    (args : contents h req.args = some [Leaf.give x, Leaf.give y])
-    (reply : scalarPrimitives.meaning req h w = .ok v next.rt.heap w' report)
-    (hx : 2 ≤ x) (hy : 0 < y) (heap : Impure.maxTaggedPayload < x ^ y) :
-    (powerRequests x y).length ≤ 45 ∧
-    ((powerRequests x y).map naturalAllocationBytes).sum ≤ 4195915 ∧
-    ∀ p ∈ schedule 0 1 y, let ns := p.live.map (x ^ ·)
-      (ns.map naturalAllocationBytes).sum ≤ 2097177 ∧
-      (ns.map (fun n => payloadBytes (.natural n))).sum ≤ 2097081 := by
-  have table : leafTable req.name = some (fn2 Nat.pow) := by rw [operation]; rfl
-  have cost := (source_charge table args reply).1
-  change heapBytes next.rt.heap = heapBytes h + charge (x ^ y) at cost
-  have budget := small.heap reached
-  have bound : charge (x ^ y) ≤ floorBytes := by omega
-  obtain ⟨_, length, _, total⟩ := power_peak hx hy heap bound
-  refine ⟨length, total, fun p mem => ?_⟩
-  obtain ⟨cells, raw⟩ := power_live hx hy heap mem
-  unfold floorBytes at bound
-  dsimp only
-  constructor <;> omega
 
 end Fir.Compiler.NatAllocation

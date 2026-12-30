@@ -150,13 +150,6 @@ theorem LiveMap.start_iff (pair : LiveMap L H)
 
 /-! ## `HeapRel` -/
 
-theorem restrict_state
-    (owned : Spec.Ownership m rt roots Spec.noSlots)
-    (held : ∀ l ∈ base, Spec.LiveAt rt.heap l)
-    (related : StateRel (HeapRel tables) am rt state base host) :
-    StateRel (LiveMappedHeapRel tables) (restrictAddrMapToLive rt.heap am) rt state base host :=
-  (liveMapped tables).closed_state owned held related
-
 theorem live_legal_iff :
     LegalInput m entry slots oracle (LiveMappedHeapRel tables) M abi input ↔
       LegalInput m entry slots oracle (HeapRel tables) M abi input := (liveMapped tables).legal_iff

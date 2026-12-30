@@ -809,48 +809,10 @@ def appliesNothing : Nat → LCNF.Code .impure → Bool
   | _ + 1, .fun _ _ h => nomatch h
   | _ + 1, .jmp .. | _ + 1, .return _ | _ + 1, .unreach _ => true
 
-theorem not_applies_of_appliesNothing {n : Nat} {code : LCNF.Code .impure}
-    (h : appliesNothing n code = true) : ¬ Applies code := by
-  intro applies
-  induction applies generalizing n with
-  | site value some =>
-    cases n with
-    | zero => cases h
-    | succ n => simp [appliesNothing, value, some] at h
-  | arm mem _ ih =>
-    cases n with
-    | zero => cases h
-    | succ n =>
-      simp only [appliesNothing, List.all_eq_true] at h
-      exact ih (h _ mem)
-  | «let» _ ih | jp _ ih =>
-    cases n with
-    | zero => cases h
-    | succ n =>
-      simp only [appliesNothing, Bool.and_eq_true] at h
-      exact ih h.2
-  | body _ ih =>
-    cases n with
-    | zero => cases h
-    | succ n =>
-      simp only [appliesNothing, Bool.and_eq_true] at h
-      exact ih h.1
-  | oset _ ih | uset _ ih | sset _ ih | setTag _ ih | del _ ih | inc _ ih | dec _ ih =>
-    cases n with
-    | zero => cases h
-    | succ n => exact ih (by simpa only [appliesNothing] using h)
-
 def applicationFree (fuel : Nat) (program : Fir.LeanIR.ImpureProgram) : Bool :=
   program.decls.toList.all fun d => match d.value with
     | .code code => appliesNothing fuel code
     | .extern _ => true
-
-theorem ApplicationFree.of_check {program : Fir.LeanIR.ImpureProgram} (fuel : Nat)
-    (h : applicationFree fuel program = true) : ApplicationFree program := by
-  intro d mem code value
-  have one := List.all_eq_true.mp h d (Array.mem_toList_iff.mpr mem)
-  simp only [value] at one
-  exact not_applies_of_appliesNothing one
 
 /-! ### The calls of an apply function -/
 
@@ -882,59 +844,5 @@ theorem applyArguments_mem {expected : Array AbiKind}
         · rw [if_pos object] at one; cases one; exact .inr ⟨_, rfl⟩
         · rw [if_neg object] at one; cases one
     · exact ih tail mem rest
-
-private theorem applyArguments_calls {expected : Array AbiKind}
-    {r : List Instruction × Array AbiKind} (ok : applyArguments expected = some r) :
-    CallsOnly P r.1 :=
-  .plain fun i mem => by
-    rcases applyArguments_mem ok i mem with rfl | ⟨_, rfl⟩ <;> rfl
-
-/-- A row of an apply function calls its target, and an apply function for
-fewer arguments. -/
-theorem applyCandidateAt_calls {n fixed : Nat} {target : LCNF.Decl .impure} {ps : Array AbiKind}
-    {r : List Instruction × List Instruction} (known : P target.name)
-    (fewer : ∀ k, 0 < k → k < n → P (applyName k))
-    (ok : applyCandidateAt n target ps fixed = some r) : CallsOnly P r.1 ∧ CallsOnly P r.2 := by
-  unfold applyCandidateAt at ok
-  dsimp only at ok
-  obtain ⟨args, passed, ok⟩ := Option.bind_eq_some_iff.mp ok
-  have code := applyArguments_calls (P := P) passed
-  have excess : ∀ {d c k a ks row}, compileClosureCandidateAt d c k a ks target ps fixed = some row →
-      min n (ps.size - fixed) < n → CallsOnly P (applyExcess n (min n (ps.size - fixed))) := by
-    intro d c k a ks row one more
-    have small : ¬ (fixed ≥ ps.size) := by
-      intro large
-      unfold compileClosureCandidateAt at one
-      simp [large] at one
-    exact .append (.append (.flat rfl) (.plain (by
-      intro i mem; obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem; rfl)))
-      (.cons (.declaration (fewer _ (by omega) (by omega))) (.flat rfl))
-  split at ok
-  · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
-    obtain ⟨matcher, body⟩ := candidate_calls known code one
-    have body := body.append (.cons (.flat rfl) (.flat rfl) :
-      CallsOnly P [.i32Const .tobject 0, .localSet applyResultId])
-    split at ok
-    · next more => cases ok; exact ⟨matcher, body.append (excess one more)⟩
-    · cases ok; exact ⟨matcher, body⟩
-  · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
-    obtain ⟨matcher, body⟩ := candidate_calls known code one
-    split at ok
-    · next more => cases ok; exact ⟨matcher, body.append (excess one more)⟩
-    · cases ok; exact ⟨matcher, body⟩
-
-theorem applyFunction_calls {program : Fir.LeanIR.ImpureProgram}
-    {targets : Array (LCNF.Decl .impure)} {n : Nat} (known : ∀ d ∈ targets, P d.name)
-    (fewer : ∀ k, 0 < k → k < n → P (applyName k)) :
-    CallsOnly P (applyFunction program targets n).body := by
-  refine .append ?_ (.cons (.flat rfl) (.flat rfl))
-  rw [compileClosureCandidateChain_eq]
-  refine chainFrom_calls (.flat rfl) ?_
-  intro r mem
-  obtain ⟨d, hd, mem⟩ := List.mem_flatMap.mp mem
-  split at mem
-  · cases mem
-  · obtain ⟨_, _, row⟩ := List.mem_filterMap.mp mem
-    exact applyCandidateAt_calls (known d (by simpa using hd)) fewer row
 
 end Fir.Wasm

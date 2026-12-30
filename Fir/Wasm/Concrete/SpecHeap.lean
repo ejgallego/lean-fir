@@ -155,33 +155,4 @@ theorem HeapRel.initial : HeapRel tables #[] MemoryState.initial AddrMap.empty w
   live := fun _ _ h => by simp at h
   disjoint := fun _ _ _ _ _ _ _ _ _ h => by simp at h
 
-/-- The existing constructor proofs carry over. -/
-theorem HeapRel.ofConstructors (rel : SpecHeapRel h state addrMap) : HeapRel tables h state addrMap where
-  frontier := rel.frontier
-  cursorPos := rel.cursorPos
-  domainBound := rel.domainBound
-  live := by
-    intro l cell at_ alive
-    obtain ⟨addr,map,heap,obj⟩ := rel.liveMapped l cell at_ alive
-    refine ⟨addr,map,heap,?_⟩
-    cases e : cell.object <;> rw [e] at obj <;> try exact obj.elim
-    obtain ⟨hdr,read,_,_,extent,_,_,_,_,rc⟩ := obj.header
-    exact ⟨hdr,read,extent,rc,by simpa only [ObjectRel,e] using obj⟩
-  disjoint := rel.disjoint
-
-/-- The two relations agree on heaps of constructors. -/
-theorem HeapRel.toConstructors (rel : HeapRel tables h state addrMap)
-    (only : ∀ (l : Spec.Location) cell, h[l]? = some cell → cell.live = true → ∃ c, cell.object = .ctor c) :
-    SpecHeapRel h state addrMap where
-  frontier := rel.frontier
-  cursorPos := rel.cursorPos
-  domainBound := rel.domainBound
-  liveMapped := by
-    intro l cell at_ alive
-    obtain ⟨addr,map,heap,hdr,_,_,_,obj⟩ := rel.live l cell at_ alive
-    obtain ⟨c,e⟩ := only l cell at_ alive
-    refine ⟨addr,map,heap,?_⟩
-    rw [e]; simpa only [ObjectRel,e] using obj
-  disjoint := rel.disjoint
-
 end Fir.Wasm.Concrete.SpecHeap

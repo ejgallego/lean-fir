@@ -448,13 +448,6 @@ theorem HeapRel.alloc_in (rel : HeapRel tables h s m) (free : Blocks blocks h s 
             exact (known _ mem l rfl).elim fun _ k => k.known (m.extend_extends h.size a₀ rel.fresh) (.heap l _ map heap)
       exact ⟨ext, next, val, left, Nat.le_refl _, Nat.le_add_right ..⟩
 
-/-- With a released block of the right size, the allocation does not look at the frontier. -/
-theorem allocateIn_reuses {op : MemoryState → Except ConcreteError (MemoryState × Word32)} {b : ReleasedBlock}
-    {t₀ : MemoryState} {a₀ : Word32} (alone : op .initial = .ok (t₀, a₀))
-    (found : blocks.takeExact (t₀.heapCursor - MemoryState.initial.heapCursor) = some (b, rest)) :
-    Fir.Wasm.Concrete.allocateIn op blocks s = .ok (s.moveTo t₀ a₀ b, rest, b.address) := by
-  simp only [Fir.Wasm.Concrete.allocateIn, alone, found]
-
 /-- An allocation fails only if no released block fits and the operation fails at the frontier. -/
 theorem allocateIn_fails {op : MemoryState → Except ConcreteError (MemoryState × Word32)} {e : ConcreteError}
     (ran : Fir.Wasm.Concrete.allocateIn op blocks s = .error e) : op s = .error e ∧

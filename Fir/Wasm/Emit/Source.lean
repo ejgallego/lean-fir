@@ -802,32 +802,6 @@ def compileEntryModuleWiseInternalized (entry : Name)
     retainedExternalNames
 
 /--
-Compile several public entries by replaying each entry's recursively required
-postponed source modules, then link the independently captured module closures.
-This is the multi-entry counterpart of `compileEntryModuleWiseInternalized`.
-It preserves the source-module boundary (including private specializations)
-while exposing several logical roots from one physical Wasm package.
--/
-def compileEntriesModuleWiseInternalized (entries : Array Name)
-    (retainedExternalNames : Array String := #[]) :
-    CoreM Fir.Compiler.Lcnf.Artifact := do
-  let some entry := entries[0]? |
-    throwError "module-wise multi-entry capture requires at least one entry"
-  unless (entries.foldl (init := #[]) addUniqueName).size == entries.size do
-    throwError "module-wise multi-entry capture received duplicate entries: {entries}"
-  let artifacts ← entries.mapM fun root =>
-    compileEntryModuleWiseInternalized root retainedExternalNames
-  let artifact ← mergeSeparatelyCompiledArtifacts entry artifacts
-  for root in entries do
-    let some declaration := artifact.program.findDecl? root |
-      throwError "module-wise multi-entry capture did not contain root `{root}`"
-    if artifact.externalNames.contains declaration.name then
-      throwError "module-wise multi-entry root `{root}` remained external"
-  match pruneUnreachableDeclarations artifact (entries.extract 1 entries.size) with
-  | .ok artifact => return artifact
-  | .error message => throwError message
-
-/--
 Capture an entry at the same source-unit boundary Lean made available, then
 compile every recursively discovered ordinary imported source root as its own
 LCNF unit. A module built with `compiler.postponeCompile=true` must first replay

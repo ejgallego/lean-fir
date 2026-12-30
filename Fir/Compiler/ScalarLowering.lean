@@ -324,43 +324,6 @@ private theorem scalarSupportedCode_chain_cons
         scalarLiteralLetChainCode, headSupport, value] at supported
       exact ⟨kind, rfl, supported⟩
 
-theorem supportedScalarLiteralLetChain_literalFacts
-    {program : ImpureProgram} {locals : Fir.Wasm.LocalKinds}
-    {expected : Option AbiKind} {lets : List (LCNF.LetDecl .impure)}
-    {returnId : FVarId}
-    (supported : Fir.Wasm.supportedCode program locals expected
-      (scalarLiteralLetChainCode lets returnId) = true)
-    (literalShape : ∀ decl, decl ∈ lets →
-      ∃ literal, decl.value = .lit literal ∧
-        ¬ ∃ payload, RuntimeLiteral literal payload) :
-    ∀ decl, decl ∈ lets →
-      ∃ literal kind,
-        decl.value = .lit literal ∧
-        Fir.Wasm.letValueKind decl = .ok kind ∧ kind.isScalar = true ∧
-        (∀ context, Fir.Wasm.compileLetValue context decl =
-          .ok (Fir.Wasm.compileLiteral kind literal)) := by
-  induction lets generalizing locals with
-  | nil =>
-      intro decl member
-      simp at member
-  | cons head rest ih =>
-      obtain ⟨headLiteral, headValue, headNotRuntime⟩ := literalShape head (by simp)
-      obtain ⟨headKind, headSupported, restSupported⟩ :=
-        scalarSupportedCode_chain_cons program locals expected head rest returnId
-          headValue supported
-      obtain ⟨headKindOk, headScalar, headCompiled⟩ := scalarKind_of_supportedLiteral
-        headValue headNotRuntime headSupported
-      have restShape : ∀ decl, decl ∈ rest →
-          ∃ literal, decl.value = .lit literal ∧
-            ¬ ∃ payload, RuntimeLiteral literal payload := by
-        intro decl member
-        exact literalShape decl (by simp [member])
-      intro decl member
-      rcases List.mem_cons.mp member with same | tailMember
-      · cases same
-        exact ⟨headLiteral, headKind, headValue, headKindOk, headScalar, headCompiled⟩
-      · exact ih restSupported restShape decl tailMember
-
 /-- Supported literal chains determine the actual raw and effective local
 rows. The terminal return lookup is derived from the same source environment
 that feeds those rows. -/
@@ -676,33 +639,5 @@ theorem lowerDecl_supportedScalarLiteralLetChain_row
       value, kindOk, scalar, compiled _⟩
   exact ⟨function, actual, result, lowered, returnLocal, compatible,
     functionResult, literalPremise⟩
-
-/-- A row with the exposed production facts validates under every module
-context by the scalar-chain instruction checker theorem. -/
-theorem lowerDecl_supportedScalarLiteralLetChain_validated
-    {program : ImpureProgram} {decl : LCNF.Decl .impure}
-    {lets : List (LCNF.LetDecl .impure)} {returnId : FVarId}
-    {cachedDeclarations : Array Name}
-    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
-    (supported : WasmSupported program) (member : decl ∈ program.decls)
-    (isChain : decl.value = .code (scalarLiteralLetChainCode lets returnId))
-    (literalShape : ∀ sourceDecl, sourceDecl ∈ lets →
-      ∃ literal, sourceDecl.value = .lit literal ∧
-        ¬ ∃ payload, RuntimeLiteral literal payload) :
-    ∃ function : Fir.Wasm.Function,
-      Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
-        closureCandidates? decl = .ok (some function) ∧
-      ∀ module : Fir.Wasm.Module, Fir.Wasm.validateFunction module function = .ok () := by
-  obtain ⟨function, actual, result, lowered, returnLocal, compatible,
-      functionResult, literalFacts⟩ :=
-    lowerDecl_supportedScalarLiteralLetChain_row
-      (cachedDeclarations := cachedDeclarations)
-      (closureCandidates? := closureCandidates?)
-      supported member isChain literalShape
-  refine ⟨function, lowered, ?_⟩
-  intro module
-  exact validateFunction_loweredScalarLiteralLetChain_fromTables
-    (module := module) supported member isChain lowered returnLocal
-    compatible functionResult literalFacts
 
 end Fir.Compiler.Coverage

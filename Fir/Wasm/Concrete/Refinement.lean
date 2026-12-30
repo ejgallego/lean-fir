@@ -86,14 +86,6 @@ structure RefinementWitness where
   closureDescriptors : ClosureDescriptorTable := #[]
   deriving Inhabited, Repr
 
-def RefinementWitness.withClosureDispatch (witness : RefinementWitness)
-    (dispatch : Array Lean.Name) : RefinementWitness :=
-  { witness with closureDispatch := dispatch }
-
-def RefinementWitness.withClosureDescriptors (witness : RefinementWitness)
-    (descriptors : ClosureDescriptorTable) : RefinementWitness :=
-  { witness with closureDescriptors := descriptors }
-
 def RefinementWitness.withClosureTables (witness : RefinementWitness)
     (dispatch : Array Lean.Name) (descriptors : ClosureDescriptorTable) :
     RefinementWitness :=
@@ -480,12 +472,6 @@ theorem trans {first second third : RefinementWitness}
     ClosureAllocationsPersistent first third := by
   intro address function arity captureKinds found
   exact left (right found)
-
-theorem ofDescriptorsEq {before after : RefinementWitness}
-    (descriptorsEq : after.descriptors = before.descriptors) :
-    ClosureAllocationsPersistent before after := by
-  intro address function arity captureKinds found
-  simpa [descriptorsEq] using found
 
 /-- Pushing a non-closure descriptor may shadow an old allocation, but cannot
 make a new closure descriptor visible. -/
@@ -1476,32 +1462,6 @@ theorem ValueRel.physical_type {witness : RefinementWitness} {kind : AbiKind}
     concrete.valueType = kind.valueType := by
   cases related <;> rfl
 
-theorem TaggedReferenceRel.immediate_not_sentinel
-    {witness : RefinementWitness} {word : Word32} {payload : UInt64}
-    (related : TaggedReferenceRel witness word payload)
-    (notPromoted : ∀ address,
-      ¬ witness.promotedTags.Contains payload address) :
-    word ≠ Word32.zero := by
-  cases related with
-  | immediate payload fits => exact Word32.immediate_ne_zero payload.toNat fits
-  | promoted found => exact False.elim (notPromoted _ found)
-
-theorem HeapReferenceRel.is_heap {witness : RefinementWitness}
-    (valid : witness.WellFormed) {word : Word32} {location : Location}
-    (related : HeapReferenceRel witness word location) :
-    word.classify = .heap := by
-  cases related with
-  | mapped found => exact valid.locationHeap _ _ found
-
-theorem TaggedReferenceRel.promoted_is_heap {witness : RefinementWitness}
-    (valid : witness.WellFormed) {word : Word32} {payload : UInt64}
-    (related : TaggedReferenceRel witness word payload)
-    (tooLarge : maxImmediatePayload < payload.toNat) :
-    word.classify = .heap := by
-  cases related with
-  | immediate _ fits => omega
-  | promoted found => exact valid.promotedHeap _ _ found
-
 theorem ValueRel.new_heap_location (witness : RefinementWitness)
     (location : Location) (address : Word32) :
     ValueRel (witness.bindLocation location address) .object (.word32 address)
@@ -1513,13 +1473,6 @@ theorem ValueRel.new_promoted_tag (witness : RefinementWitness)
     ValueRel (witness.promoteTag payload address) .tagged (.word32 address)
       (.object (.tagged payload)) :=
   .tagged (.promoted (RefinementWitness.contains_promoteTag_self witness payload address))
-
-theorem ValueRel.new_promoted_tobject (witness : RefinementWitness)
-    (payload : UInt64) (address : Word32) :
-    ValueRel (witness.promoteTag payload address) .tobject (.word32 address)
-      (.object (.tagged payload)) :=
-  .tobject (.tagged
-    (.promoted (RefinementWitness.contains_promoteTag_self witness payload address)))
 
 theorem ValueRel.new_boxed_result (witness : RefinementWitness)
     (location : Location) (address : Word32) (kind : BoxedScalarKind) :

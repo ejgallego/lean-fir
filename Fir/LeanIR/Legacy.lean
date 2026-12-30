@@ -140,10 +140,6 @@ theorem supportedCode?_complete {code : LCNF.Code .impure} :
   | unreach type =>
       rfl
 
-theorem supportedLetValue?_eq_true {value : LCNF.LetValue .impure} :
-    supportedLetValue? value = true ↔ SupportedLetValue value :=
-  ⟨supportedLetValue?_sound, supportedLetValue?_complete⟩
-
 theorem supportedCode?_eq_true {code : LCNF.Code .impure} :
     supportedCode? code = true ↔ SupportedCode code :=
   ⟨supportedCode?_sound code, supportedCode?_complete⟩
@@ -202,11 +198,6 @@ theorem evalLetValue_sound {val : LCNF.LetValue .impure} {result : Value} :
   · cases h
     constructor
 
-theorem evalLetValue_complete {val : LCNF.LetValue .impure} {result : Value} :
-    EvalLetValue val result → evalLetValue val = .ok result := by
-  intro h
-  cases h <;> rfl
-
 theorem evalLetValue_supported_ok {val : LCNF.LetValue .impure}
     (hsup : SupportedLetValue val) : ∃ result, evalLetValue val = .ok result := by
   cases hsup with
@@ -248,28 +239,6 @@ theorem eval_sound {env : Env} {code : LCNF.Code .impure} {result : Value} :
   | inc hk ih =>
       exact Eval.inc (ih h)
 
-theorem eval_complete {env : Env} {code : LCNF.Code .impure} {result : Value} :
-    Eval env code result → eval env code = .ok result := by
-  intro h
-  induction h with
-  | letDecl hval hk ih =>
-      rename_i env decl k value result
-      rw [show eval env (.let decl k) =
-          (do
-            let value ← evalLetValue decl.value
-            eval (bind env decl.fvarId value) k) by rfl]
-      rw [evalLetValue_complete hval]
-      change eval (bind env decl.fvarId value) k = .ok _
-      exact ih
-  | ret hlookup =>
-      simp [eval, hlookup]
-  | inc hk ih =>
-      simp [eval, ih]
-
-theorem eval_iff {env : Env} {code : LCNF.Code .impure} {result : Value} :
-    SupportedCode code → (eval env code = .ok result ↔ Eval env code result) :=
-  fun hsup => ⟨eval_sound hsup, eval_complete⟩
-
 theorem eval_supported_ne_unsupported {env : Env} {code : LCNF.Code .impure}
     (hsup : SupportedCode code) :
     eval env code ≠ .error .unsupported := by
@@ -295,37 +264,6 @@ theorem eval_supported?_ne_unsupported {env : Env} {code : LCNF.Code .impure}
     (hsup : supportedCode? code = true) :
     eval env code ≠ .error .unsupported :=
   eval_supported_ne_unsupported ((supportedCode?_eq_true).1 hsup)
-
-theorem eval_return_eq {env : Env} {x : FVarId} {value : Value}
-    (hlookup : lookup env x = some value) :
-    eval env (.return x) = .ok value := by
-  simp [eval, hlookup]
-
-theorem eval_let_lit_return (env : Env) (x : FVarId) (type : Expr)
-    (value : LCNF.LitValue) :
-  eval env (.let { fvarId := x, binderName := x.name, type := type, value := .lit value }
-      (.return x)) = .ok (.lit value) := by
-  change eval (bind env x (.lit value)) (.return x) = .ok (.lit value)
-  simp [eval]
-
-theorem eval_unknown_return (x : FVarId) :
-    eval ({} : Env) (.return x) = .error (.unknownVar x) := by
-  simp [eval, lookup]
-
-theorem eval_unreachable (env : Env) (type : Expr) :
-    eval env (.unreach type) = .error .unreachable := by
-  simp [eval]
-
-theorem eval_inc (env : Env) (fvarId : FVarId) (n : Nat) (check persistent : Bool)
-    (k : LCNF.Code .impure) :
-    eval env (.inc fvarId n check persistent k) = eval env k := by
-  rfl
-
-theorem eval_let_erased_return (env : Env) (x : FVarId) (type : Expr) :
-  eval env (.let { fvarId := x, binderName := x.name, type := type, value := .erased }
-      (.return x)) = .ok .erased := by
-  change eval (bind env x .erased) (.return x) = .ok .erased
-  simp [eval]
 
 end Legacy
 

@@ -789,18 +789,6 @@ private def ugetFunctionFor (inputValidation : InputValidation)
     dataAddress sourceParam indexLocal ++
     [load, .ret] }
 
-def ugetByteFunction : Function :=
-  ugetFunctionFor .checked .checked `ByteArray.uget 1 .uint8
-    (.i32Load8U .uint8 0)
-
-def ugetUInt32LEFunction : Function :=
-  ugetFunctionFor .checked .checked `ByteArray.ugetUInt32LE 4 .uint32
-    (.i32Load .uint32 0)
-
-def ugetUInt64LEFunction : Function :=
-  ugetFunctionFor .checked .checked `ByteArray.ugetUInt64LE 8 .uint64
-    (.i64Load .uint64 0)
-
 private def wideSetFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation)
     (declaration : Name) (width : Nat)
@@ -854,14 +842,6 @@ private def wideSetFunctionFor (inputValidation : InputValidation)
         .localGet addressLocal,
         .call (.declaration retypeObjectName),
         .ret])] }
-
-def usetUInt32LEFunction : Function :=
-  wideSetFunctionFor .checked .checked `ByteArray.usetUInt32LE 4 .uint32
-    (.i32Store .uint32 0)
-
-def usetUInt64LEFunction : Function :=
-  wideSetFunctionFor .checked .checked `ByteArray.usetUInt64LE 8 .uint64
-    (.i64Store .uint64 0)
 
 /-- Compute doubled growth capacity clamped to `maxContainerBytes` (`2^31 - 1`),
 trapping via marked OOM only when `requiredSize` itself exceeds `maxContainerBytes`. -/
@@ -957,8 +937,6 @@ private def pushFunctionFor (validation : InputValidation) : Function := {
         .localGet addressLocal,
         .call (.declaration retypeObjectName),
         .ret])] }
-
-def pushFunction : Function := pushFunctionFor .checked
 
 private def appendWideBytes (object loopLabel : FVarId) : List Instruction :=
   appendByteAddress object ++ [.localSet destinationCursorLocal] ++ [
@@ -1063,9 +1041,6 @@ private def pushUInt64LEFunctionFor (inputValidation : InputValidation)
         .localGet addressLocal,
         .call (.declaration retypeObjectName),
         .ret])] }
-
-def pushUInt64LEFunction : Function :=
-  pushUInt64LEFunctionFor .checked .checked
 
 /-- Decode a canonical `Nat` into a `uint32`, saturating valid naturals
 `≥ 2^32` (one-limb with nonzero high word or multi-limb) to `0xFFFFFFFF`.
@@ -1224,8 +1199,6 @@ private def copySliceFunctionFor (validation : InputValidation) : Function := {
       .localGet addressLocal,
       .call (.declaration retypeObjectName),
       .ret]] }
-
-def copySliceFunction : Function := copySliceFunctionFor .checked
 
 private def functionsFor (validation : CallValidation) : Array Function := #[
   validateFunction,

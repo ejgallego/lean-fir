@@ -56,16 +56,6 @@ def supportedCaseDiscriminatorMode? : AbiKind → Option CaseDiscriminatorMode
   | .uint8 => some .scalarUInt8
   | _ => none
 
-def addSupportedParams? (locals : LocalKinds) (params : Array (LCNF.Param .impure)) :
-    Option LocalKinds :=
-  params.foldlM (init := locals) fun locals param => do
-    if !abiTypeKnown param.type then
-      none
-    else
-      match abiValueKind? param.type with
-      | some kind => some (insertLocal locals param.fvarId kind)
-      | none => some locals
-
 def addSupportedDeclarationParams? (program : Fir.LeanIR.ImpureProgram)
     (decl : LCNF.Decl .impure) (locals : LocalKinds := []) :
     Option LocalKinds := do
@@ -522,44 +512,6 @@ def supportedAltWithJoins (program : Fir.LeanIR.ImpureProgram)
       (eraseSupportedCaseFact facts discr) sharing code
   | .alt _ _ _ h => nomatch h
 
-/-- The proof-visible list traversal is extensionally the ordinary
-one-alternative validation of every member. -/
-theorem supportedAltsWithJoins_eq_all
-    (program : Fir.LeanIR.ImpureProgram)
-    (joins : JoinPoints) (locals : LocalKinds)
-    (expectedResult : Option AbiKind) (facts : SupportedCaseFacts)
-    (sharing : SupportedSharingFacts) (mode : CaseDiscriminatorMode)
-    (discr : FVarId) (alternatives : List (LCNF.Alt .impure)) :
-    supportedAltsWithJoins program joins locals expectedResult facts sharing mode
-        discr alternatives =
-      alternatives.all (supportedAltWithJoins program joins locals
-        expectedResult facts sharing mode discr) := by
-  induction alternatives with
-  | nil => simp [supportedAltsWithJoins]
-  | cons alternative rest ih =>
-      cases alternative with
-      | alt ctorName params code impossible => nomatch impossible
-      | ctorAlt info code purity =>
-          simp [supportedAltsWithJoins, supportedAltWithJoins, ih,
-            Bool.and_assoc]
-      | default code =>
-          simp [supportedAltsWithJoins, supportedAltWithJoins, ih]
-
-/-- In particular, the total traversal used by `supportedCodeWithJoins`
-accepts exactly the alternatives accepted by the former `Array.all` shape. -/
-theorem supportedAltsWithJoins_toList_eq_arrayAll
-    (program : Fir.LeanIR.ImpureProgram)
-    (joins : JoinPoints) (locals : LocalKinds)
-    (expectedResult : Option AbiKind) (facts : SupportedCaseFacts)
-    (sharing : SupportedSharingFacts) (mode : CaseDiscriminatorMode)
-    (discr : FVarId) (alternatives : Array (LCNF.Alt .impure)) :
-    supportedAltsWithJoins program joins locals expectedResult facts sharing mode
-        discr alternatives.toList =
-      alternatives.all (supportedAltWithJoins program joins locals
-        expectedResult facts sharing mode discr) := by
-  rw [supportedAltsWithJoins_eq_all]
-  simp
-
 /-- Every member accepted by the total alternative-list traversal is accepted
 by the corresponding one-alternative judgment. -/
 theorem supportedAltWithJoins_of_mem
@@ -796,12 +748,6 @@ theorem closureFlowSafeProgram_singleton_code (program : Fir.LeanIR.ImpureProgra
     closureFlowSafeProgram program = closureFlowSafeCode program [] code := by
   rw [closureFlowSafeProgram_singleton program declaration declarations, body]
 
-theorem closureFlowSafeProgram_singleton_extern (program : Fir.LeanIR.ImpureProgram)
-    (declaration : LCNF.Decl .impure) (declarations : program.decls = #[declaration])
-    (external : ExternAttrData) (body : declaration.value = .extern external) :
-    closureFlowSafeProgram program = true := by
-  rw [closureFlowSafeProgram_singleton program declaration declarations, body]
-
 /--
 Static evidence carried from a constructor value through `reset` to `reuse`.
 
@@ -1006,53 +952,6 @@ theorem findFittingReuseCapacityEvidence?_retained_layoutFits
       (.retainedAtLeast available) found).2
   exact
     (ReuseCapacityEvidence.retainedAtLeast_fits_iff available info).mp fits
-
-/-- An accepted result-producing head checks its continuation under the
-authoritative fact transfer. -/
-theorem reuseCapacitySafeCode_let_head
-    (facts nextFacts : ReuseCapacityFacts)
-    (decl : LCNF.LetDecl .impure)
-    (continuation : LCNF.Code .impure)
-    (transfer : reuseCapacityLetFacts? facts decl = some nextFacts)
-    (safe : reuseCapacitySafeCode facts (.let decl continuation) = true) :
-    reuseCapacitySafeCode nextFacts continuation = true := by
-  simpa only [reuseCapacitySafeCode, transfer] using safe
-
-/--
-Every reuse at the head of an accepted code spine has tracked, fitting
-capacity evidence. This is the decomposition rule used by the
-syntax-directed concrete simulation.
--/
-theorem reuseCapacitySafeCode_reuse_head
-    (facts : ReuseCapacityFacts) (decl : LCNF.LetDecl .impure)
-    (continuation : LCNF.Code .impure) (tokenId : FVarId)
-    (info : LCNF.CtorInfo) (updateHeader : Bool)
-    (args : Array (LCNF.Arg .impure))
-    (valueEq : decl.value = .reuse tokenId info updateHeader args)
-    (safe : reuseCapacitySafeCode facts (.let decl continuation) = true) :
-    ∃ evidence,
-      findFittingReuseCapacityEvidence? facts tokenId info = some evidence ∧
-        findReuseCapacityEvidence? facts tokenId = some evidence ∧
-        evidence.fits info = true := by
-  cases found :
-      findFittingReuseCapacityEvidence? facts tokenId info with
-  | some evidence =>
-    have tracked :=
-      findFittingReuseCapacityEvidence?_eq_some facts tokenId info evidence found
-    exact ⟨evidence, rfl, tracked⟩
-  | none =>
-    simp [reuseCapacitySafeCode, reuseCapacityLetFacts?, valueEq, found] at safe
-
-theorem reuseCapacitySafeProgram_code
-    (program : Fir.LeanIR.ImpureProgram) (decl : LCNF.Decl .impure)
-    (code : LCNF.Code .impure)
-    (safe : reuseCapacitySafeProgram program = true)
-    (member : decl ∈ program.decls)
-    (valueEq : decl.value = .code code) :
-    reuseCapacitySafeCode [] code = true := by
-  unfold reuseCapacitySafeProgram at safe
-  have declSafe := (Array.all_eq_true'.mp safe) decl member
-  simpa [valueEq] using declSafe
 
 def supportedDecl (program : Fir.LeanIR.ImpureProgram)
     (decl : LCNF.Decl .impure) : Bool :=

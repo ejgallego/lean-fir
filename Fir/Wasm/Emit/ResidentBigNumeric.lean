@@ -86,7 +86,6 @@ private def borrowLocal : FVarId := ⟨`borrowValue⟩
 private def carryExtraLocal : FVarId := ⟨`carryExtra⟩
 private def borrowExtraLocal : FVarId := ⟨`borrowExtra⟩
 private def compareLocal : FVarId := ⟨`compareValue⟩
-private def nextIndexLocal : FVarId := ⟨`nextIndex⟩
 private def nextLastLocal : FVarId := ⟨`nextLast⟩
 private def leftSignLocal : FVarId := ⟨`leftSign⟩
 private def rightSignLocal : FVarId := ⟨`rightSign⟩

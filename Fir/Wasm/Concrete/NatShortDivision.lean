@@ -174,30 +174,6 @@ def remainder (x y q : Nat) : Nat :=
   if n < 2 then (UInt64.ofNat x - UInt64.ofNat y * UInt64.ofNat q).toNat
   else (pass x y q (2 * n)).value
 
-theorem remainder_eq {x y : Nat} (pos : 0 < y) (small : x / y < base) :
-    remainder x y (x / y) = x % y := by
-  have width := measured_eq pos small
-  unfold remainder
-  dsimp only
-  split
-  next word =>
-    have lt : x % y < UInt64.size := by
-      split at width
-      · unfold UInt64.size; omega
-      next nz => rw [limb_count] at width; exact (Nat.log2_lt nz).1 (by omega : (x % y).log2 < 64)
-    have h := congrArg UInt64.ofNat (Nat.mod_add_div x y).symm
-    rw [UInt64.ofNat_add, UInt64.ofNat_mul] at h
-    rw [h, UInt64.add_sub_cancel, UInt64.toNat_ofNat_of_lt' lt]
-  next many =>
-    have fits : x % y < base ^ (2 * measured x y (x / y)) := by
-      split at width
-      · omega
-      next nz =>
-        rw [width, Nat.pow_mul, show base ^ 2 = UInt64.size by rfl]
-        exact (naturalLimbs_pow_bounds _ (by omega)).2
-    have sub : x - x / y * y = x % y := by rw [Nat.mul_comm, ← Nat.mod_eq_sub_mul_div]
-    rw [pass_write_exact small (Nat.div_mul_le_self x y) (by rw [sub]; exact fits), sub]
-
 /-- The arithmetic result and the single requested extent. The write
 branch allocates from the measured count before reconstructing the value. -/
 def run (quotient : Bool) (x y : Nat) : Option (Nat × Nat) :=
@@ -206,54 +182,5 @@ def run (quotient : Bool) (x y : Nat) : Option (Nat × Nat) :=
       let n := measured x y q
       let r := remainder x y q
       (r, if n < 2 then naturalAllocationBytes r else align8 (headerBytes + naturalLimbBytes * n))
-
-theorem exact_result {x y : Nat} (hxy : y ≤ x) (hy : 2^64 ≤ y)
-    (short : x.log2 - y.log2 < 32) :
-    run true x y = some (x / y, naturalAllocationBytes (x / y)) ∧
-    run false x y = some (x % y, naturalAllocationBytes (x % y)) := by
-  obtain ⟨ok, bound⟩ := corrected hxy hy short
-  have pos : 0 < y := by omega
-  simp only [run, ok, Option.map_some, Bool.false_eq_true, ↓reduceIte, remainder_eq pos bound, true_and]
-  split
-  · rfl
-  next many =>
-    have width := measured_eq pos bound
-    split at width
-    · omega
-    next nz =>
-      rw [width] at many ⊢
-      have large : ¬ x % y ≤ Fir.LeanIR.Impure.maxTaggedPayload := by
-        intro small
-        have := (Nat.log2_lt nz).2 (by
-          unfold Fir.LeanIR.Impure.maxTaggedPayload at small
-          omega : x % y < 2^64)
-        rw [limb_count] at many
-        omega
-      rw [naturalAllocationBytes, ite_eq_right large]
-
-/-- Difference of two potentially wrapped counts, when the difference
-itself fits in an unsigned register. -/
-private theorem word_delta {a b : Nat} (le : b ≤ a) (lt : a - b < UInt32.size) :
-    (UInt32.ofNat a - UInt32.ofNat b).toNat = a - b := by
-  have h := congrArg UInt32.ofNat (Nat.sub_add_cancel le)
-  rw [UInt32.ofNat_add] at h
-  rw [← h, UInt32.add_sub_cancel, UInt32.toNat_ofNat_of_lt' lt]
-
-/-- Both unsigned guards accept every immediate quotient on this branch,
-even if computing each individual bit length wrapped a register. -/
-theorem immediate_quotient {x y : Nat} (hxy : y ≤ x) (hy : 2^64 ≤ y)
-    (small : x / y ≤ maxImmediatePayload) :
-    (UInt32.ofNat (naturalLimbs x).length - UInt32.ofNat (naturalLimbs y).length).toNat < 2 ∧
-    (UInt32.ofNat (x.log2 + 1) - UInt32.ofNat (y.log2 + 1)).toNat < 32 ∧
-    run true x y = some (x / y, 0) := by
-  have short := quotient_lt_two31_implies_short hxy hy (by unfold maxImmediatePayload at small; omega)
-  have := (Nat.le_log2 (by omega : x ≠ 0)).2 (Nat.le_trans (Nat.log2_self_le (by omega)) hxy)
-  refine ⟨?_, ?_, ?_⟩
-  · rw [limb_count, limb_count, word_delta (by omega) (by unfold UInt32.size; omega)]
-    omega
-  · rw [word_delta (by omega) (by unfold UInt32.size; omega)]
-    omega
-  · change x / y ≤ Fir.LeanIR.Impure.maxTaggedPayload at small
-    rw [(exact_result hxy hy short).1, naturalAllocationBytes, ite_eq_left small]
 
 end Fir.Wasm.Concrete.NatShortDivision

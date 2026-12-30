@@ -170,25 +170,4 @@ theorem HeapRel.ctor_spent (rel : HeapRel tables h s m)
     Nat.add_sub_of_le min]
   simp only [ConstructorLayout.ofInfo, align8_align8]
 
-/-- Actual heap constructor execution. The mixed frame in the successful
-branch includes non-constructors and the cut uses the original state. -/
-theorem HeapRel.ctor_dichotomy (rel : HeapRel tables h s m)
-    {info : LCNF.CtorInfo} {fields : Array Word32} {xs : Array (Spec.Value .bits32)}
-    (fits : Spec.layoutFits .bits32 .leanC info = true) (ref : info.isRef = true)
-    (arity : fields.size = info.size) (count : xs.size = info.size)
-    (words : ∀ (i : Nat) (x : Spec.Value .bits32), xs[i]? = some x →
-      ∃ w, fields[i]? = some w ∧ SpecObjectRel m w x)
-    (trace : Array (Spec.Event .bits32)) (world step : Nat) :
-    (∃ t a next, allocateConstructor s info fields = .ok (t, a) ∧
-      let result := Spec.alloc h (.ctor (newCtor info xs))
-      m.Extends next ∧ HeapRel tables result.1 t next ∧ SpecValueRel next (.word32 a) result.2) ∨
-    (∃ ev, SpecAllocExhaustedCut s info fields trace world step trace world ev) := by
-  rcases spec_allocCtor_dichotomy rel.constructors info fields xs fits ref arity count words
-      trace world step with ⟨t, a, ok, _⟩ | ⟨_, ev, _, _, cut⟩
-  · obtain ⟨h', v, next, eval, post⟩ := rel.alloc_ctor fits arity count words ok
-    rw [ite_eq_left ref] at eval
-    cases eval
-    exact .inl ⟨t, a, next, ok, post⟩
-  · exact .inr ⟨ev, cut⟩
-
 end Fir.Wasm.Concrete.SpecHeap

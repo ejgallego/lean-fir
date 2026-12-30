@@ -168,20 +168,6 @@ private def singletonResult? (results : Array AbiKind) : Option AbiKind :=
   | [kind] => some kind
   | _ => none
 
-/-- The proof-friendly list test has the same result as the original array
-singleton pattern, including empty and multi-result failure cases. -/
-private theorem singletonResult?_eq_arrayPattern (results : Array AbiKind) :
-    singletonResult? results =
-      (match results with | #[kind] => some kind | _ => none) := by
-  cases results with
-  | mk kinds =>
-    cases kinds with
-    | nil => rfl
-    | cons head tail =>
-      cases tail with
-      | nil => rfl
-      | cons _ _ => rfl
-
 example : singletonResult? #[] = none := rfl
 example : singletonResult? #[.tobject] = some .tobject := rfl
 example : singletonResult? #[.tobject, .uint32] = none := rfl

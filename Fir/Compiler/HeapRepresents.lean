@@ -233,17 +233,6 @@ def ClosureTables.Cover (tables : ClosureTables) (closures : List (Lean.Name × 
 def ClosureTables.ofShapes (closures : List (Lean.Name × Array Fir.Wasm.AbiKind)) : ClosureTables :=
   ⟨(closures.map (·.1)).toArray,(closures.map (·.2)).toArray,closures⟩
 
-theorem ClosureTables.ofShapes_cover {closures} (small : closures.length < 2 ^ 32) :
-    (ClosureTables.ofShapes closures).Cover closures := by
-  intro f kinds mem
-  obtain ⟨i,at_⟩ := List.getElem?_of_mem mem
-  have lt := (List.getElem?_eq_some_iff.mp at_).1
-  have same : (UInt32.ofNat i).toNat = i := by
-    simp only [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-  exact ⟨UInt32.ofNat i,UInt32.ofNat i,
-    by simp [ofShapes,ClosureDispatchTable.lookup?,same,at_],
-    by simp [ofShapes,ClosureDescriptorTable.lookup?,same,at_],mem⟩
-
 /-- Data needed to lay out a source object. A fresh input uses the artifact's
 paired shapes. Repacking an existing representation can retain the two
 indices it already uses, without assuming any extra source-side shape law. -/

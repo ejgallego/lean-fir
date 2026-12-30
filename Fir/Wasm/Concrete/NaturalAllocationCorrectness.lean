@@ -575,21 +575,6 @@ theorem uint32Field_success (field : String) (value : Nat) (result : UInt32)
     exact ⟨fits, (Except.ok.inj encoded).symm⟩
   next overflow => contradiction
 
-/-- Above the immediate range, a value below `2^64` costs one limb. -/
-theorem naturalAllocationBytes_of_one_limb (value : Nat)
-    (large : ¬value ≤ maxImmediatePayload) (fits : value < UInt64.size) :
-    naturalAllocationBytes value = align8 (headerBytes + naturalLimbBytes) := by
-  unfold naturalAllocationBytes
-  have notTagged : ¬ value ≤ maxTaggedPayload := by
-    have limitsEq : maxTaggedPayload = maxImmediatePayload := by decide
-    rw [limitsEq]
-    exact large
-  rw [if_neg notTagged]
-  have limbs : naturalLimbs value = [UInt64.ofNat value] := by
-    unfold naturalLimbs
-    simp [fits]
-  simp [limbs]
-
 /-- Encoding a tag succeeds within the budget of the natural it represents. -/
 theorem MemoryState.FrontierInvariant.encodeTagged_eq_ok_of_budget
     {state : MemoryState} (valid : state.FrontierInvariant) (value : Nat)

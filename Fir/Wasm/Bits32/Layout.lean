@@ -121,23 +121,6 @@ def pureWasm32ValueType : ImpureType → Option ValueType
 @[simp] theorem pureWasm32ValueType_float :
     pureWasm32ValueType (.scalar .float) = some .f64 := rfl
 
-theorem pureWasm32ValueType_of_refines {actual expected : ImpureType}
-    (h : actual.refines expected = true) :
-    pureWasm32ValueType actual = pureWasm32ValueType expected := by
-  cases actual with
-  | scalar a =>
-    cases expected with
-    | scalar b => cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
-    | _ => cases a <;> exact absurd h (by decide)
-  | _ =>
-    cases expected with
-    | scalar b => cases b <;> exact absurd h (by decide)
-    | _ => first | rfl | exact absurd h (by decide)
-
-theorem pureWasm32ValueType_eq_none_iff (ty : ImpureType) :
-    pureWasm32ValueType ty = none ↔ ty = .void := by
-  cases ty <;> simp [pureWasm32ValueType]
-
 /-! ## 32-bit Machine Words and Tagged Immediate Encoding -/
 
 def wordModulus : Nat := 2 ^ 32
@@ -147,8 +130,6 @@ def maxImmediatePayload : Nat := WordSize.bits32.maxTaggedPayload
 theorem wordModulus_eq : wordModulus = 4294967296 := rfl
 
 theorem maxImmediatePayload_eq : maxImmediatePayload = 2 ^ 31 - 1 := rfl
-
-theorem maxImmediatePayload_eq_val : maxImmediatePayload = 2147483647 := rfl
 
 /-- Mathematical model of one 32-bit Wasm word (`value < 2^32`). -/
 structure Word32 where
@@ -225,23 +206,6 @@ def Word32.toBitVec (word : Word32) : BitVec 32 :=
 @[simp] theorem Word32.ofBitVec_value (v : BitVec 32) :
     (Word32.ofBitVec v).value = v.toNat := rfl
 
-theorem Word32.ofNat?_eq_some_iff (n : Nat) (w : Word32) :
-    Word32.ofNat? n = some w ↔ w.value = n := by
-  unfold Word32.ofNat?
-  split
-  · constructor
-    · intro h
-      cases h
-      rfl
-    · intro h
-      congr 1
-      exact Word32.ext h.symm
-  · constructor
-    · intro h; cases h
-    · intro h
-      have hLt : n < wordModulus := h ▸ w.isLt
-      contradiction
-
 @[simp] theorem Word32.ofUInt32_toUInt32 (word : Word32) :
     Word32.ofUInt32 word.toUInt32 = word := by
   apply Word32.ext
@@ -290,20 +254,6 @@ def Word32.classify (word : Word32) : ObjectWordClass :=
 
 @[simp] theorem Word32.classify_zero : Word32.zero.classify = .sentinel := rfl
 
-theorem Word32.classify_sentinel_iff (word : Word32) :
-    word.classify = .sentinel ↔ word = Word32.zero := by
-  unfold Word32.classify
-  split
-  · rename_i h0
-    exact ⟨fun _ => Word32.ext h0, fun _ => rfl⟩
-  · rename_i h0
-    have hNe : word ≠ Word32.zero := fun h => h0 (congrArg Word32.value h)
-    split
-    · exact Iff.intro (fun h => nomatch h) (fun h => absurd h hNe)
-    · split
-      · exact Iff.intro (fun h => nomatch h) (fun h => absurd h hNe)
-      · exact Iff.intro (fun h => nomatch h) (fun h => absurd h hNe)
-
 theorem Word32.classify_immediate_iff (word : Word32) :
     word.classify = .immediate ↔ word.value % 2 = 1 := by
   unfold Word32.classify
@@ -323,36 +273,6 @@ theorem Word32.classify_immediate_iff (word : Word32) :
       · constructor
         · intro h; cases h
         · intro hOdd; exact absurd hOdd hNotOdd
-
-theorem Word32.classify_heap_iff (word : Word32) :
-    word.classify = .heap ↔ word.value ≠ 0 ∧ word.value % target.heapAlignment = 0 := by
-  unfold Word32.classify
-  split
-  · rename_i h0
-    constructor
-    · intro h; cases h
-    · intro ⟨hNe, _⟩; exact absurd h0 hNe
-  · rename_i hNe
-    split
-    · rename_i hOdd
-      constructor
-      · intro h; cases h
-      · intro ⟨_, hAlign⟩
-        simp only [target_heapAlignment] at hAlign
-        omega
-    · split
-      · rename_i _ hAlign
-        exact ⟨fun _ => ⟨hNe, hAlign⟩, fun _ => rfl⟩
-      · rename_i _ hNotAlign
-        constructor
-        · intro h; cases h
-        · intro ⟨_, hAlign⟩; exact absurd hAlign hNotAlign
-
-theorem Word32.heap_even {word : Word32} (h : word.classify = .heap) :
-    word.value % 2 = 0 := by
-  have ⟨_, hAlign⟩ := (Word32.classify_heap_iff word).mp h
-  simp only [target_heapAlignment] at hAlign
-  omega
 
 /-- Encode a 31-bit natural payload `payload ≤ 2^31 - 1` into a tagged immediate word. -/
 def Word32.encodeImmediate (payload : Nat) (fits : payload ≤ maxImmediatePayload) : Word32 :=
@@ -407,50 +327,6 @@ theorem Word32.encodeImmediate_decodeImmediate {word : Word32} {payload : Nat}
     omega
   · cases h
 
-theorem Word32.encodeImmediate?_eq_some_iff (payload : Nat) (word : Word32) :
-    Word32.encodeImmediate? payload = some word ↔
-      payload ≤ maxImmediatePayload ∧ word.value = payload * 2 + 1 := by
-  unfold Word32.encodeImmediate?
-  split
-  · rename_i fits
-    constructor
-    · intro h
-      cases h
-      exact ⟨fits, rfl⟩
-    · intro ⟨_, hVal⟩
-      congr 1
-      exact Word32.ext hVal.symm
-  · rename_i hNot
-    constructor
-    · intro h; cases h
-    · intro ⟨fits, _⟩; exact absurd fits hNot
-
-theorem Word32.encodeImmediate_injective {p₁ p₂ : Nat}
-    {h₁ : p₁ ≤ maxImmediatePayload} {h₂ : p₂ ≤ maxImmediatePayload}
-    (hEq : Word32.encodeImmediate p₁ h₁ = Word32.encodeImmediate p₂ h₂) :
-    p₁ = p₂ := by
-  have hVal := congrArg Word32.value hEq
-  simp only [Word32.encodeImmediate_value] at hVal
-  omega
-
-theorem Word32.immediate_ne_zero (payload : Nat)
-    (fits : payload ≤ maxImmediatePayload) :
-    Word32.encodeImmediate payload fits ≠ Word32.zero := by
-  intro hEq
-  have hVal := congrArg Word32.value hEq
-  simp only [Word32.encodeImmediate_value, Word32.zero_value] at hVal
-  omega
-
-theorem Word32.immediate_not_heap (payload : Nat)
-    (fits : payload ≤ maxImmediatePayload) :
-    (Word32.encodeImmediate payload fits).classify ≠ .heap := by
-  simp
-
-theorem Word32.decodeImmediate?_eq_none_of_heap {word : Word32}
-    (h : word.classify = .heap) :
-    word.decodeImmediate? = none := by
-  simp [Word32.decodeImmediate?, h]
-
 /-! ## Small Signed `Int` Immediate Encoding (`WordSize.bits32`) -/
 
 /-- Encode a signed `Int` payload using `WordSize.bits32.encodeSmallIntPayload`. -/
@@ -476,19 +352,6 @@ def Word32.decodeSmallInt? (word : Word32) : Option Int :=
 @[simp] theorem Word32.classify_encodeSmallInt (value : Int) :
     (Word32.encodeSmallInt value).classify = .immediate :=
   Word32.classify_encodeImmediate _ _
-
-theorem Word32.decodeSmallInt?_encodeSmallInt (value : Int)
-    (hSmall : WordSize.bits32.isSmallInt value = true) :
-    (Word32.encodeSmallInt value).decodeSmallInt? = some value := by
-  simp only [Word32.decodeSmallInt?, Word32.encodeSmallInt,
-    Word32.decodeImmediate?_encodeImmediate, Option.map_some]
-  congr 1
-  exact WordSize.decodeSmallIntPayload_encodeSmallIntPayload .bits32 value hSmall
-
-theorem Word32.decodeSmallInt?_encodeSmallInt? (value : Int)
-    (hSmall : WordSize.bits32.isSmallInt value = true) :
-    (Word32.encodeSmallInt? value).bind Word32.decodeSmallInt? = some value := by
-  simp [Word32.encodeSmallInt?, hSmall, Word32.decodeSmallInt?_encodeSmallInt]
 
 theorem Word32.encodeSmallInt_decodeSmallInt {word : Word32} {value : Int}
     (hDec : word.decodeSmallInt? = some value) :
@@ -570,19 +433,6 @@ def scalarBoxRepr (st : ScalarType) : ScalarBoxRepr :=
 @[simp] theorem scalarBoxRepr_usize : scalarBoxRepr .usize = .heapBoxed 4 := rfl
 @[simp] theorem scalarBoxRepr_float32 : scalarBoxRepr .float32 = .heapBoxed 4 := rfl
 @[simp] theorem scalarBoxRepr_float : scalarBoxRepr .float = .heapBoxed 8 := rfl
-
-theorem scalarBoxRepr_immediate_iff (st : ScalarType) :
-    scalarBoxRepr st = .immediateTagged ↔ st.boxIsTagged .bits32 = true := by
-  cases st <;> decide
-
-theorem boxIsTagged_bits32_iff (st : ScalarType) :
-    st.boxIsTagged .bits32 = true ↔ st = .uint8 ∨ st = .uint16 := by
-  cases st <;> decide
-
-theorem boxIsHeap_bits32_iff (st : ScalarType) :
-    st.boxIsTagged .bits32 = false ↔
-      st = .uint32 ∨ st = .uint64 ∨ st = .usize ∨ st = .float32 ∨ st = .float := by
-  cases st <;> decide
 
 /-- Immediate tagged encoding of `UInt8` on Pure Wasm32. -/
 def Word32.encodeTaggedUInt8 (v : UInt8) : Word32 :=
@@ -703,19 +553,6 @@ def ObjectHeader.ofWords? : List Word32 → Option ObjectHeader
   cases header
   rfl
 
-theorem ObjectHeader.words_ofWords? {ws : List Word32} {header : ObjectHeader}
-    (h : ObjectHeader.ofWords? ws = some header) :
-    header.words = ws := by
-  match ws with
-  | [kind, flags, refCount, allocationBytes, aux0, aux1, aux2, aux3] =>
-    simp only [ObjectHeader.ofWords?, Option.some.injEq] at h
-    subst h
-    rfl
-  | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] | [_, _, _, _, _]
-  | [_, _, _, _, _, _] | [_, _, _, _, _, _, _]
-  | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ =>
-    simp [ObjectHeader.ofWords?] at h
-
 /-- Aligned allocation size of a heap-boxed scalar object. -/
 def boxedAllocationBytes (st : ScalarType) : Nat :=
   align8 (headerBytes + st.byteWidth .bits32)
@@ -723,10 +560,6 @@ def boxedAllocationBytes (st : ScalarType) : Nat :=
 @[simp] theorem boxedAllocationBytes_mod_heapAlignment (st : ScalarType) :
     boxedAllocationBytes st % target.heapAlignment = 0 :=
   align8_mod _
-
-theorem boxedAllocationBytes_ge (st : ScalarType) :
-    headerBytes + st.byteWidth .bits32 ≤ boxedAllocationBytes st :=
-  align8_ge _
 
 /-! ## Byte Ranges and Constructor Layout Math -/
 
@@ -746,16 +579,6 @@ def ByteRange.disjoint (r₁ r₂ : ByteRange) : Prop :=
 
 def ByteRange.within (r outer : ByteRange) : Prop :=
   outer.start ≤ r.start ∧ r.stop ≤ outer.stop
-
-theorem ByteRange.disjoint_symm {r₁ r₂ : ByteRange} (h : r₁.disjoint r₂) :
-    r₂.disjoint r₁ :=
-  h.symm
-
-theorem ByteRange.not_contains_both_of_disjoint {r₁ r₂ : ByteRange}
-    (h : r₁.disjoint r₂) (addr : Nat) :
-    ¬ (r₁.contains addr ∧ r₂.contains addr) := by
-  intro ⟨⟨h1a, h1b⟩, ⟨h2a, h2b⟩⟩
-  rcases h with h12 | h21 <;> omega
 
 theorem ByteRange.disjoint_of_within {a b outerA outerB : ByteRange}
     (ha : a.within outerA) (hb : b.within outerB) (hDisj : outerA.disjoint outerB) :
@@ -781,9 +604,6 @@ def ConstructorLayout.ofInfo (info : LCNF.CtorInfo) : ConstructorLayout where
   numObjs := info.size
   numUSizes := info.usize
   scalarBytes := info.ssize
-
-def ConstructorLayout.isNullary (layout : ConstructorLayout) : Bool :=
-  layout.numObjs == 0 && layout.numUSizes == 0 && layout.scalarBytes == 0
 
 def ConstructorLayout.objectFieldsOffset (_layout : ConstructorLayout) : Nat :=
   headerBytes
@@ -849,44 +669,10 @@ def ConstructorLayout.scalarFieldOffset? (layout : ConstructorLayout)
     layout.scalarFieldOffset byteOffset =
       headerBytes + 4 * (layout.numObjs + layout.numUSizes) + byteOffset := rfl
 
-theorem ConstructorLayout.usizeSlotOffset?_eq_usizeFieldOffset?
-    (layout : ConstructorLayout) (usizeIdx : Nat) :
-    layout.usizeSlotOffset? (layout.numObjs + usizeIdx) =
-      layout.usizeFieldOffset? usizeIdx := by
-  unfold ConstructorLayout.usizeSlotOffset? ConstructorLayout.usizeFieldOffset?
-    ConstructorLayout.usizeFieldOffset
-  have hGe : layout.numObjs ≤ layout.numObjs + usizeIdx := Nat.le_add_right _ _
-  have hSub : layout.numObjs + usizeIdx - layout.numObjs = usizeIdx := Nat.add_sub_cancel_left _ _
-  simp [hGe, hSub]
-
-theorem ConstructorLayout.scalarFieldOffset?_eq_some_iff (layout : ConstructorLayout)
-    (slotIdx byteOffset : Nat) (ty : ScalarType) (off : Nat) :
-    layout.scalarFieldOffset? slotIdx byteOffset ty = some off ↔
-      slotIdx = layout.numObjs + layout.numUSizes ∧
-      ty ≠ .usize ∧
-      byteOffset + ty.byteWidth .bits32 ≤ layout.scalarBytes ∧
-      off = layout.scalarFieldOffset byteOffset := by
-  unfold ConstructorLayout.scalarFieldOffset? ConstructorLayout.scalarFieldOffset
-  split
-  · rename_i h
-    rcases h with ⟨hSlot, hTy, hBound⟩
-    subst hSlot
-    simp [hTy, hBound, eq_comm]
-  · rename_i hNot
-    constructor
-    · intro h; cases h
-    · rintro ⟨hSlot, hTy, hBound, _⟩
-      exact absurd ⟨hSlot, hTy, hBound⟩ hNot
-
 @[simp] theorem ConstructorLayout.allocationBytes_mod_heapAlignment
     (layout : ConstructorLayout) :
     layout.allocationBytes % target.heapAlignment = 0 :=
   align8_mod _
-
-theorem ConstructorLayout.unalignedBytes_le_allocationBytes
-    (layout : ConstructorLayout) :
-    layout.unalignedBytes ≤ layout.allocationBytes :=
-  align8_ge _
 
 @[simp] theorem ConstructorLayout.objectFieldOffset_mod_slotBytes
     (layout : ConstructorLayout) (objIdx : Nat) :
@@ -902,9 +688,6 @@ theorem ConstructorLayout.unalignedBytes_le_allocationBytes
 
 /-! ## Disjointness and Containment Theorems -/
 
-def ConstructorLayout.headerRange (_layout : ConstructorLayout) : ByteRange :=
-  ⟨0, headerBytes⟩
-
 def ConstructorLayout.objectRegion (layout : ConstructorLayout) : ByteRange :=
   ⟨layout.objectFieldsOffset, target.slotBytes * layout.numObjs⟩
 
@@ -913,9 +696,6 @@ def ConstructorLayout.usizeRegion (layout : ConstructorLayout) : ByteRange :=
 
 def ConstructorLayout.scalarRegion (layout : ConstructorLayout) : ByteRange :=
   ⟨layout.scalarAreaOffset, layout.scalarBytes⟩
-
-def ConstructorLayout.allocationRange (layout : ConstructorLayout) : ByteRange :=
-  ⟨0, layout.allocationBytes⟩
 
 def ConstructorLayout.objectFieldRange (layout : ConstructorLayout) (objIdx : Nat) : ByteRange :=
   ⟨layout.objectFieldOffset objIdx, target.slotBytes⟩
@@ -927,34 +707,10 @@ def ConstructorLayout.scalarFieldRange (layout : ConstructorLayout)
     (byteOffset : Nat) (ty : ScalarType) : ByteRange :=
   ⟨layout.scalarFieldOffset byteOffset, ty.byteWidth .bits32⟩
 
-def ConstructorLayout.scalarByteRange (layout : ConstructorLayout) (byteOffset : Nat) : ByteRange :=
-  ⟨layout.scalarFieldOffset byteOffset, 1⟩
-
-theorem ConstructorLayout.header_disjoint_objectRegion (layout : ConstructorLayout) :
-    layout.headerRange.disjoint layout.objectRegion := by
-  exact Or.inl (by simp [headerRange, objectRegion, objectFieldsOffset, ByteRange.stop])
-
-theorem ConstructorLayout.header_disjoint_usizeRegion (layout : ConstructorLayout) :
-    layout.headerRange.disjoint layout.usizeRegion := by
-  exact Or.inl (by
-    simp [headerRange, usizeRegion, usizeFieldsOffset, ByteRange.stop, headerBytes, target])
-
-theorem ConstructorLayout.header_disjoint_scalarRegion (layout : ConstructorLayout) :
-    layout.headerRange.disjoint layout.scalarRegion := by
-  exact Or.inl (by
-    simp [headerRange, scalarRegion, scalarAreaOffset, ByteRange.stop, headerBytes, target])
-
 theorem ConstructorLayout.objectRegion_disjoint_usizeRegion (layout : ConstructorLayout) :
     layout.objectRegion.disjoint layout.usizeRegion := by
   exact Or.inl (by
     simp [objectRegion, usizeRegion, objectFieldsOffset, usizeFieldsOffset, ByteRange.stop])
-
-theorem ConstructorLayout.objectRegion_disjoint_scalarRegion (layout : ConstructorLayout) :
-    layout.objectRegion.disjoint layout.scalarRegion := by
-  exact Or.inl (by
-    simp only [objectRegion, scalarRegion, objectFieldsOffset, scalarAreaOffset, ByteRange.stop,
-      target_slotBytes]
-    omega)
 
 theorem ConstructorLayout.usizeRegion_disjoint_scalarRegion (layout : ConstructorLayout) :
     layout.usizeRegion.disjoint layout.scalarRegion := by
@@ -985,58 +741,6 @@ theorem ConstructorLayout.scalarFieldRange_within_scalarRegion (layout : Constru
     scalarFieldOffset, scalarAreaOffset, target_slotBytes]
   omega
 
-theorem ConstructorLayout.scalarByteRange_within_scalarRegion (layout : ConstructorLayout)
-    {byteOffset : Nat} (h : byteOffset < layout.scalarBytes) :
-    (layout.scalarByteRange byteOffset).within layout.scalarRegion := by
-  simp only [ByteRange.within, ByteRange.stop, scalarByteRange, scalarRegion,
-    scalarFieldOffset, scalarAreaOffset, target_slotBytes]
-  omega
-
-theorem ConstructorLayout.objectField_disjoint_objectField (layout : ConstructorLayout)
-    {i j : Nat} (hNe : i ≠ j) :
-    (layout.objectFieldRange i).disjoint (layout.objectFieldRange j) := by
-  simp only [ByteRange.disjoint, ByteRange.stop, objectFieldRange, objectFieldOffset,
-    target_slotBytes]
-  omega
-
-theorem ConstructorLayout.usizeField_disjoint_usizeField (layout : ConstructorLayout)
-    {i j : Nat} (hNe : i ≠ j) :
-    (layout.usizeFieldRange i).disjoint (layout.usizeFieldRange j) := by
-  simp only [ByteRange.disjoint, ByteRange.stop, usizeFieldRange, usizeFieldOffset,
-    target_slotBytes]
-  omega
-
-theorem ConstructorLayout.scalarByte_disjoint_scalarByte (layout : ConstructorLayout)
-    {b₁ b₂ : Nat} (hNe : b₁ ≠ b₂) :
-    (layout.scalarByteRange b₁).disjoint (layout.scalarByteRange b₂) := by
-  simp only [ByteRange.disjoint, ByteRange.stop, scalarByteRange, scalarFieldOffset]
-  omega
-
-theorem ConstructorLayout.objectField_disjoint_header (layout : ConstructorLayout)
-    {objIdx : Nat} (h : objIdx < layout.numObjs) :
-    (layout.objectFieldRange objIdx).disjoint layout.headerRange :=
-  (ByteRange.disjoint_of_within
-    (layout.objectFieldRange_within_objectRegion h)
-    ⟨Nat.le_refl _, Nat.le_refl _⟩
-    layout.header_disjoint_objectRegion.symm)
-
-theorem ConstructorLayout.usizeField_disjoint_header (layout : ConstructorLayout)
-    {usizeIdx : Nat} (h : usizeIdx < layout.numUSizes) :
-    (layout.usizeFieldRange usizeIdx).disjoint layout.headerRange :=
-  (ByteRange.disjoint_of_within
-    (layout.usizeFieldRange_within_usizeRegion h)
-    ⟨Nat.le_refl _, Nat.le_refl _⟩
-    layout.header_disjoint_usizeRegion.symm)
-
-theorem ConstructorLayout.scalarField_disjoint_header (layout : ConstructorLayout)
-    {byteOffset : Nat} {ty : ScalarType}
-    (h : byteOffset + ty.byteWidth .bits32 ≤ layout.scalarBytes) :
-    (layout.scalarFieldRange byteOffset ty).disjoint layout.headerRange :=
-  (ByteRange.disjoint_of_within
-    (layout.scalarFieldRange_within_scalarRegion h)
-    ⟨Nat.le_refl _, Nat.le_refl _⟩
-    layout.header_disjoint_scalarRegion.symm)
-
 theorem ConstructorLayout.objectField_disjoint_usizeField (layout : ConstructorLayout)
     {objIdx usizeIdx : Nat} (hObj : objIdx < layout.numObjs) (hUsize : usizeIdx < layout.numUSizes) :
     (layout.objectFieldRange objIdx).disjoint (layout.usizeFieldRange usizeIdx) :=
@@ -1044,16 +748,6 @@ theorem ConstructorLayout.objectField_disjoint_usizeField (layout : ConstructorL
     (layout.objectFieldRange_within_objectRegion hObj)
     (layout.usizeFieldRange_within_usizeRegion hUsize)
     layout.objectRegion_disjoint_usizeRegion
-
-theorem ConstructorLayout.objectField_disjoint_scalarField (layout : ConstructorLayout)
-    {objIdx byteOffset : Nat} {ty : ScalarType}
-    (hObj : objIdx < layout.numObjs)
-    (hScalar : byteOffset + ty.byteWidth .bits32 ≤ layout.scalarBytes) :
-    (layout.objectFieldRange objIdx).disjoint (layout.scalarFieldRange byteOffset ty) :=
-  ByteRange.disjoint_of_within
-    (layout.objectFieldRange_within_objectRegion hObj)
-    (layout.scalarFieldRange_within_scalarRegion hScalar)
-    layout.objectRegion_disjoint_scalarRegion
 
 theorem ConstructorLayout.usizeField_disjoint_scalarField (layout : ConstructorLayout)
     {usizeIdx byteOffset : Nat} {ty : ScalarType}
@@ -1065,121 +759,13 @@ theorem ConstructorLayout.usizeField_disjoint_scalarField (layout : ConstructorL
     (layout.scalarFieldRange_within_scalarRegion hScalar)
     layout.usizeRegion_disjoint_scalarRegion
 
-theorem ConstructorLayout.headerRange_within_allocation (layout : ConstructorLayout) :
-    layout.headerRange.within layout.allocationRange := by
-  have hAlign := layout.unalignedBytes_le_allocationBytes
-  simp only [ByteRange.within, ByteRange.stop, headerRange, allocationRange]
-  unfold unalignedBytes scalarAreaOffset at hAlign
-  omega
-
-theorem ConstructorLayout.objectFieldRange_within_allocation (layout : ConstructorLayout)
-    {objIdx : Nat} (hObj : objIdx < layout.numObjs) :
-    (layout.objectFieldRange objIdx).within layout.allocationRange := by
-  have hAlign := layout.unalignedBytes_le_allocationBytes
-  simp only [ByteRange.within, ByteRange.stop, objectFieldRange, allocationRange,
-    objectFieldOffset, target_slotBytes]
-  unfold unalignedBytes scalarAreaOffset at hAlign
-  simp only [target_slotBytes] at hAlign
-  omega
-
-theorem ConstructorLayout.usizeFieldRange_within_allocation (layout : ConstructorLayout)
-    {usizeIdx : Nat} (hUsize : usizeIdx < layout.numUSizes) :
-    (layout.usizeFieldRange usizeIdx).within layout.allocationRange := by
-  have hAlign := layout.unalignedBytes_le_allocationBytes
-  simp only [ByteRange.within, ByteRange.stop, usizeFieldRange, allocationRange,
-    usizeFieldOffset, target_slotBytes]
-  unfold unalignedBytes scalarAreaOffset at hAlign
-  simp only [target_slotBytes] at hAlign
-  omega
-
-theorem ConstructorLayout.scalarFieldRange_within_allocation (layout : ConstructorLayout)
-    {byteOffset : Nat} {ty : ScalarType}
-    (hScalar : byteOffset + ty.byteWidth .bits32 ≤ layout.scalarBytes) :
-    (layout.scalarFieldRange byteOffset ty).within layout.allocationRange := by
-  have hAlign := layout.unalignedBytes_le_allocationBytes
-  simp only [ByteRange.within, ByteRange.stop, scalarFieldRange, allocationRange,
-    scalarFieldOffset, target_slotBytes]
-  unfold unalignedBytes scalarAreaOffset at hAlign
-  simp only [target_slotBytes] at hAlign
-  omega
-
 /-! ## `ObjectLayoutLimits.leanC` Bounds -/
-
-/-- Heap constructor layout bounds relative to an `ObjectLayoutLimits` profile. -/
-def ConstructorLayout.withinLimits (limits : ObjectLayoutLimits)
-    (layout : ConstructorLayout) : Prop :=
-  layout.tag ≤ limits.maxHeapCtorTag ∧
-  layout.numObjs ≤ limits.maxObjectFields ∧
-  target.slotBytes * layout.numUSizes + layout.scalarBytes ≤ limits.maxScalarAreaBytes
-
-/-- Pure Wasm32 heap constructor bounds matching `ObjectLayoutLimits.leanC`:
-`tag ≤ 243`, `numObjs ≤ 255`, `4 * numUSizes + scalarBytes ≤ 1023`. -/
-def ConstructorLayout.withinLeanCLimits (layout : ConstructorLayout) : Prop :=
-  layout.withinLimits ObjectLayoutLimits.leanC
 
 def ConstructorLayout.checkWithinLeanCLimits (layout : ConstructorLayout) : Bool :=
   decide (layout.tag ≤ ObjectLayoutLimits.leanC.maxHeapCtorTag) &&
   decide (layout.numObjs ≤ ObjectLayoutLimits.leanC.maxObjectFields) &&
   decide (target.slotBytes * layout.numUSizes + layout.scalarBytes ≤
     ObjectLayoutLimits.leanC.maxScalarAreaBytes)
-
-theorem ConstructorLayout.checkWithinLeanCLimits_iff (layout : ConstructorLayout) :
-    layout.checkWithinLeanCLimits = true ↔ layout.withinLeanCLimits := by
-  simp only [checkWithinLeanCLimits, withinLeanCLimits, withinLimits,
-    Bool.and_eq_true, decide_eq_true_eq, and_assoc]
-
-theorem ConstructorLayout.withinLeanCLimits_iff (layout : ConstructorLayout) :
-    layout.withinLeanCLimits ↔
-      layout.tag ≤ 243 ∧ layout.numObjs ≤ 255 ∧ 4 * layout.numUSizes + layout.scalarBytes ≤ 1023 := by
-  rfl
-
-theorem ConstructorLayout.withinLeanCLimits_unalignedBytes_le {layout : ConstructorLayout}
-    (h : layout.withinLeanCLimits) :
-    layout.unalignedBytes ≤ 2075 := by
-  have ⟨_, hObjs, hScalar⟩ := (layout.withinLeanCLimits_iff).mp h
-  unfold unalignedBytes scalarAreaOffset
-  simp only [headerBytes, target_slotBytes]
-  omega
-
-theorem ConstructorLayout.withinLeanCLimits_allocationBytes_le {layout : ConstructorLayout}
-    (h : layout.withinLeanCLimits) :
-    layout.allocationBytes ≤ 2080 := by
-  have hUnaligned := layout.withinLeanCLimits_unalignedBytes_le h
-  unfold allocationBytes align8
-  omega
-
-theorem ConstructorLayout.withinLeanCLimits_allocationBytes_fits_uint16
-    {layout : ConstructorLayout} (h : layout.withinLeanCLimits) :
-    layout.allocationBytes < UInt16.size := by
-  have hLe := layout.withinLeanCLimits_allocationBytes_le h
-  simp only [UInt16.size]
-  omega
-
-theorem ConstructorLayout.withinLeanCLimits_tag_fits_uint8
-    {layout : ConstructorLayout} (h : layout.withinLeanCLimits) :
-    layout.tag < UInt8.size := by
-  have ⟨hTag, _, _⟩ := (layout.withinLeanCLimits_iff).mp h
-  simp only [UInt8.size]
-  omega
-
-theorem ConstructorLayout.withinLeanCLimits_numObjs_fits_uint8
-    {layout : ConstructorLayout} (h : layout.withinLeanCLimits) :
-    layout.numObjs < UInt8.size := by
-  have ⟨_, hObjs, _⟩ := (layout.withinLeanCLimits_iff).mp h
-  simp only [UInt8.size]
-  omega
-
-theorem ConstructorLayout.withinLeanCLimits_numUSizes_le
-    {layout : ConstructorLayout} (h : layout.withinLeanCLimits) :
-    layout.numUSizes ≤ 255 := by
-  have ⟨_, _, hScalar⟩ := (layout.withinLeanCLimits_iff).mp h
-  omega
-
-theorem ConstructorLayout.withinLeanCLimits_scalarBytes_le
-    {layout : ConstructorLayout} (h : layout.withinLeanCLimits) :
-    layout.scalarBytes ≤ 1023 := by
-  have ⟨_, _, hScalar⟩ := (layout.withinLeanCLimits_iff).mp h
-  omega
 
 /-- Construct the canonical 32-byte physical `ObjectHeader` for a heap
 constructor (`kind = 1`, `aux0 = tag`, `aux1 = numObjs`, `aux2 = numUSizes`,
@@ -1194,27 +780,5 @@ def ConstructorLayout.toHeader (layout : ConstructorLayout)
   aux1 := Word32.ofNatMod layout.numObjs
   aux2 := Word32.ofNatMod layout.numUSizes
   aux3 := Word32.ofNatMod layout.scalarBytes
-
-theorem ConstructorLayout.toHeader_exact {layout : ConstructorLayout}
-    (h : layout.withinLeanCLimits) (flags rcWord : Word32) :
-    let hdr := layout.toHeader flags rcWord
-    hdr.allocationBytes.value = layout.allocationBytes ∧
-    hdr.aux0.value = layout.tag ∧
-    hdr.aux1.value = layout.numObjs ∧
-    hdr.aux2.value = layout.numUSizes ∧
-    hdr.aux3.value = layout.scalarBytes := by
-  have hAlloc := layout.withinLeanCLimits_allocationBytes_le h
-  have ⟨hTag, hObjs, _⟩ := (layout.withinLeanCLimits_iff).mp h
-  have hUsize := layout.withinLeanCLimits_numUSizes_le h
-  have hScalar := layout.withinLeanCLimits_scalarBytes_le h
-  simp only [toHeader, Word32.ofNatMod_value]
-  refine ⟨Nat.mod_eq_of_lt ?_, Nat.mod_eq_of_lt ?_, Nat.mod_eq_of_lt ?_,
-    Nat.mod_eq_of_lt ?_, Nat.mod_eq_of_lt ?_⟩ <;>
-    (unfold wordModulus; omega)
-
-/-- Nullary constructor immediate tag bound (`tag ≤ 2^31 - 1`), distinct from
-the heap constructor tag bound (`tag ≤ 243`). -/
-def ConstructorLayout.nullaryFitsImmediate (layout : ConstructorLayout) : Prop :=
-  layout.tag ≤ maxImmediatePayload
 
 end Fir.Wasm.Bits32

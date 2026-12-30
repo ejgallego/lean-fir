@@ -112,12 +112,6 @@ def semanticExternalRuntimeAfter (request : ExternalRequest)
   world := response.world
   trace := before.trace.push (semanticExternalEvent request response.value) }
 
-theorem semanticExternalRuntimeAfter_eq_resumeExternal
-    (request : ExternalRequest) (waiting : MachineState)
-    (response : ExternalResponse) :
-    (resumeExternal request waiting response).runtime =
-      semanticExternalRuntimeAfter request waiting.runtime response := rfl
-
 def ConcreteRuntimeState.applyExternalResponse
     (request : ConcreteExternalRequest) (before : ConcreteRuntimeState)
     (response : ConcreteExternalResponse) : ConcreteRuntimeState := {

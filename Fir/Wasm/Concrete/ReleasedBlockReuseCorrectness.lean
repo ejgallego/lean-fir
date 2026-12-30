@@ -53,24 +53,6 @@ theorem Valid.minimum {state : MemoryState} {block : ReleasedBlock}
   subst extentHeader
   simpa [extentEq] using minimum
 
-/-- Reusable entries are ordinary dead blocks, never shared or persistent
-live objects. -/
-theorem Valid.canonicalReleasedHeader
-    {state : MemoryState} {block : ReleasedBlock}
-    (valid : block.Valid state) :
-    ∃ header,
-      Header.read state.memory block.address = .ok header ∧
-      header.kind = .freed ∧ header.persistent = false ∧
-      header.live = false ∧ header.refCount = 0 ∧
-      header.allocationBytes.toNat = block.bytes := by
-  obtain ⟨header, headerRead, _, kind, persistent, live, refCount, _, _, _, _,
-      _, _, _⟩ := valid.dead.header
-  obtain ⟨extentHeader, extentRead, extentEq⟩ := valid.exactExtent
-  rw [headerRead] at extentRead
-  have headerEq := Except.ok.inj extentRead
-  subst extentHeader
-  exact ⟨header, headerRead, kind, persistent, live, refCount, extentEq⟩
-
 /-- Fresh monotone allocation transports every older released entry. -/
 theorem Valid.prefixExtension
     {before after : MemoryState} {block : ReleasedBlock}

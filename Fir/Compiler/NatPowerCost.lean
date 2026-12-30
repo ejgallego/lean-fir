@@ -82,22 +82,9 @@ private theorem bounds (i k w : Nat) (hik : i < k) (hw : 0 < w) :
           specialize mem p
           grind [Product.live, Product.out]
 
-theorem products_last (y : Nat) (hy : 0 < y) :
-    (products 0 1 y).getLast? = some y := by
-  simpa only [products, Nat.one_mul, Nat.zero_add] using (bounds 0 1 y (by decide) hy).1
-
 theorem products_length_le (y : Nat) (hy : 0 < y) :
     (products 0 1 y).length ≤ 2 * Nat.log2 y + 1 :=
   (bounds 0 1 y (by decide) hy).2.1
-
-theorem products_member_le {y e : Nat} (hy : 0 < y) (he : e ∈ products 0 1 y) :
-    e ≤ y := by
-  obtain ⟨p, mem, rfl⟩ := List.mem_map.mp he
-  simpa using ((bounds 0 1 y (by decide) hy).2.2.1 p mem).1
-
-theorem live_sum_le {y : Nat} {p : Product} (hy : 0 < y) (mem : p ∈ schedule 0 1 y) :
-    p.live.sum ≤ 2 * y := by
-  simpa using ((bounds 0 1 y (by decide) hy).2.2.1 p mem).2
 
 theorem products_sum_le (y : Nat) (hy : 0 < y) :
     (products 0 1 y).sum ≤ 4 * y := by

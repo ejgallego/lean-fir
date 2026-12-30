@@ -224,14 +224,6 @@ def specCtorAllocationBytes (c : Spec.Constructor .bits32) : Nat :=
     target.semanticSlotBytes * (c.objectFields.size + c.usizeFields.size) +
     c.scalarBytes.size)
 
-theorem specCtorAllocationBytes_ge_header (c : Spec.Constructor .bits32) :
-    headerBytes ≤ specCtorAllocationBytes c := by
-  unfold specCtorAllocationBytes
-  have h := align8_ge (headerBytes +
-    target.semanticSlotBytes * (c.objectFields.size + c.usizeFields.size) +
-    c.scalarBytes.size)
-  omega
-
 theorem specCtorAllocationBytes_ge_raw (c : Spec.Constructor .bits32) :
     headerBytes + target.semanticSlotBytes * (c.objectFields.size + c.usizeFields.size) +
       c.scalarBytes.size ≤ specCtorAllocationBytes c :=
@@ -320,32 +312,6 @@ theorem SpecHeapRel.initial :
     domainBound := fun _ _ h => by simp [AddrMap.empty] at h
     liveMapped := fun _ _ h => by simp at h
     disjoint := fun _ _ _ _ _ _ _ _ _ h => by simp at h }
-
-/-- `addrMap` is injective on all live locations in `SpecHeapRel`. -/
-theorem SpecHeapRel.injective_on_live {h : Spec.Heap .bits32} {state : MemoryState}
-    {addrMap : AddrMap} (hRel : SpecHeapRel h state addrMap)
-    {l₁ l₂ : Spec.Location} {c₁ c₂ : Spec.HeapCell .bits32} {a : Word32}
-    (h₁ : h[l₁]? = some c₁) (hLive₁ : c₁.live = true)
-    (h₂ : h[l₂]? = some c₂) (hLive₂ : c₂.live = true)
-    (hMap₁ : addrMap l₁ = some a) (hMap₂ : addrMap l₂ = some a) :
-    l₁ = l₂ := by
-  by_cases hEq : l₁ = l₂
-  · exact hEq
-  · exfalso
-    obtain ⟨a₁, hm₁, _, hObj₁⟩ := hRel.liveMapped l₁ c₁ h₁ hLive₁
-    obtain ⟨a₂, hm₂, _, hObj₂⟩ := hRel.liveMapped l₂ c₂ h₂ hLive₂
-    rw [hMap₁] at hm₁; cases hm₁
-    rw [hMap₂] at hm₂; cases hm₂
-    cases hObjEq₁ : c₁.object <;> simp [hObjEq₁] at hObj₁
-    cases hObjEq₂ : c₂.object <;> simp [hObjEq₂] at hObj₂
-    obtain ⟨hdr₁, hRead₁, _⟩ := hObj₁.header
-    obtain ⟨hdr₂, hRead₂, _⟩ := hObj₂.header
-    have hFacts₁ := MemoryState.PrefixExtension.readLiveHeader_facts state a hdr₁ hRead₁
-    have hFacts₂ := MemoryState.PrefixExtension.readLiveHeader_facts state a hdr₂ hRead₂
-    have hDisj := hRel.disjoint l₁ l₂ c₁ c₂ a a hdr₁ hdr₂ hEq h₁ hLive₁ h₂ hLive₂
-      hMap₁ hMap₂ hRead₁ hRead₂
-    have hHdrPos : 0 < headerBytes := by decide
-    omega
 
 /-- Extract constructor cell relation from `SpecHeapRel` and `Spec.live`. -/
 theorem SpecHeapRel.liveCtor {h : Spec.Heap .bits32} {state : MemoryState}
@@ -3501,15 +3467,6 @@ private theorem specWrite_bytes_eq {c c' : Spec.Constructor .bits32} {slot off :
     refine ⟨hNotU, hSlot, hFit, rfl, rfl, rfl, hSize',
       fun k hk => hIn k (Nat.zero_le k) (by omega),
       fun j hj => hOut j (by simpa using hj)⟩
-
-private theorem nat_div_toUInt8_of_uint16 (v : UInt16) :
-    (v.toNat / 256 ^ 0).toUInt8 = (v >>> UInt16.ofNat 0).toUInt8 ∧
-    (v.toNat / 256 ^ 1).toUInt8 = (v >>> UInt16.ofNat 8).toUInt8 := by
-  constructor <;> (
-    apply UInt8.toNat_inj.mp
-    simp only [Nat.toUInt8, UInt8.toNat_ofNat', UInt16.toNat_toUInt8,
-      UInt16.toNat_shiftRight, UInt16.toNat_ofNat',
-      Nat.reducePow, Nat.reduceMod, Nat.shiftRight_eq_div_pow, Nat.div_one])
 
 private theorem nat_div_toUInt8_of_uint32 (v : UInt32) :
     (v.toNat / 256 ^ 0).toUInt8 = LinearMemory.byte32 v 0 ∧

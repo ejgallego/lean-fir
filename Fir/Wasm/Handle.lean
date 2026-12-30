@@ -155,11 +155,6 @@ def HandleTable.Encodes (table : HandleTable) (kind : AbiKind) (handle : Handle)
     (value : Value) : Prop :=
   table.decodeAs kind handle = .ok value
 
-theorem HandleTable.decode_of_encodes {table : HandleTable} {kind : AbiKind}
-    {handle : Handle} {value : Value} (encoding : table.Encodes kind handle value) :
-    table.decodeAs kind handle = .ok value :=
-  encoding
-
 @[simp] theorem HandleTable.decode_reserved (table : HandleTable) :
     table.decode reservedHandle = .error (.unknownHandle reservedHandle) := by
   simp [HandleTable.decode, reservedHandle]

@@ -33,10 +33,6 @@ def start (room : s.AddressSpaceBudget bytes) : NatWorkspace s bytes where
   size := rfl
   frame _ _ := rfl
 
-theorem address_lt (w : NatWorkspace s bytes) (i : Fin bytes) :
-    s.heapCursor + i.val < wordModulus :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left i.isLt _) w.budget.endWithinAddressSpace
-
 private theorem index (w : NatWorkspace s bytes) (i : Fin bytes) :
     s.heapCursor + i.val < w.memory.size := by
   rw [w.size]
@@ -56,10 +52,6 @@ def write (w : NatWorkspace s bytes) (i : Fin bytes) (v : UInt8) :
 
 @[simp] theorem read_write (w : NatWorkspace s bytes) (i : Fin bytes) (v : UInt8) :
     (w.write i v).read i = v := by simp [read, write]
-
-theorem read_write_other (w : NatWorkspace s bytes) (i j : Fin bytes)
-    (ne : i ≠ j) (v : UInt8) : (w.write i v).read j = w.read j := by
-  exact Array.getElem_set_ne (w.index i) (w.index j) (by omega)
 
 /-- Count down without computing an end address in a machine word. -/
 private def scrub (m : LinearMemory) (start : Nat) : Nat → LinearMemory
@@ -107,11 +99,6 @@ theorem close_eq (w : NatWorkspace s bytes) (valid : s.FrontierInvariant) :
     exact (LinearMemory.growToFit_zero_from _ _ _ valid.unusedZero i h.1
       (Nat.lt_of_lt_of_le h.2 (LinearMemory.growToFit_size_ge _ _))).symm
   next h => exact w.frame i (by omega)
-
-theorem close_eq_self (w : NatWorkspace s bytes) (valid : s.FrontierInvariant)
-    (inside : s.heapCursor + bytes ≤ s.memory.size) : w.close = s := by
-  rw [w.close_eq valid]
-  simp [LinearMemory.growToFit, inside]
 
 theorem close_byte (w : NatWorkspace s bytes) (valid : s.FrontierInvariant)
     (i : Nat) (old : i < s.memory.size) : w.close.memory[i]? = s.memory[i]? := by

@@ -250,10 +250,6 @@ theorem external_ask {oracle : ExternalOracle a} {q : Request a} {rt : Runtime a
   rw [typed]
   rfl
 
-theorem Request.typed_of_panicCore {q : Request a} (name : q.name = `panicCore)
-    (h : Heap a) : q.typed h = true :=
-  q.typed_of_unconditioned (by rw [name]; cases q.publicIO <;> rfl) h
-
 /-- Scalars have the same types in every heap. -/
 theorem Request.typed_scalars {q : Request a} (scalars : ∀ v ∈ q.args, ∃ x, v = .scalar x)
     (h k : Heap a) : q.typed h = q.typed k := by

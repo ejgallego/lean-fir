@@ -22,18 +22,6 @@ def integerAllocationBytes (value : Int) : Nat :=
     (headerBytes + naturalLimbBytes *
       (naturalLimbs (integerMagnitude value)).length)
 
-theorem integerOfSignMagnitude_roundtrip (value : Int) :
-    integerOfSignMagnitude (integerSign value == 1)
-      (integerMagnitude value) = value := by
-  cases value <;> simp [integerSign, integerMagnitude,
-    integerOfSignMagnitude] <;> omega
-
-theorem integerMagnitude_ne_zero_of_negative {value : Int}
-    (negative : integerSign value = 1) : integerMagnitude value ≠ 0 := by
-  cases value with
-  | ofNat value => simp [integerSign] at negative
-  | negSucc value => simp [integerMagnitude]
-
 /--
 One exact source-path budget makes heap-integer construction constructive and
 transports the residual address-space budget across the allocation and

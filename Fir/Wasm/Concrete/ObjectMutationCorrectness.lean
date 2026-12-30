@@ -465,30 +465,4 @@ theorem LiveHeapRel.writeObjectField_refines_with_capacity
       rw [objectEq] at storedObjectEq
       contradiction
 
-theorem LiveHeapRel.writeObjectField_refines
-    {state : MemoryState} {witness : RefinementWitness} {runtime : RuntimeState}
-    {location : Location} {address : Word32} {cell : HeapCell}
-    {semantic : ConstructorObject} {info : LCNF.CtorInfo}
-    {fieldKinds : Array AbiKind}
-    (related : LiveHeapRel state witness runtime)
-    (mapped : witness.locations.lookup? location = some address)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? address =
-      some (.constructor info fieldKinds))
-    (index : Nat) (kind : AbiKind) (value : Value) (word : Word32)
-    (indexValid : index < semantic.objectFields.size)
-    (kindAt : fieldKinds[index]? = some kind)
-    (valueRelated : ValueRel witness kind (.word32 word) value) :
-    ∃ result nextRuntime,
-      writeObjectField state address index word = .ok result ∧
-      Fir.LeanIR.Impure.setObjectField runtime (.object (.heap location)) index value =
-        .ok nextRuntime ∧
-      LiveHeapRel result witness nextRuntime := by
-  obtain ⟨result, nextRuntime, concrete, semanticOperation, finalRelated, _, _⟩ :=
-    related.writeObjectField_refines_with_capacity mapped found live objectEq
-      descriptorFound index kind value word indexValid kindAt valueRelated
-  exact ⟨result, nextRuntime, concrete, semanticOperation, finalRelated⟩
-
 end Fir.Wasm.Concrete

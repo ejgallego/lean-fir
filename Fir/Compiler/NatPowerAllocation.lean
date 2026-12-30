@@ -84,74 +84,7 @@ theorem narrow_powerCount (count : Nat) :
   unfold headerBytes naturalLimbBytes wordModulus
   omega
 
-/-- When the register trial overflows on a power of two, a result that
-fits the source charge is written canonically with one allocation. -/
-theorem direct_power {bit y : Nat} (tagged : y ≤ maxImmediatePayload)
-    (index : bit / 64 < UInt32.size) (wide : UInt64.size ≤ (2 ^ bit) ^ y)
-    {s : MemoryState} (valid : s.FrontierInvariant) (blocks : ReleasedBlockIndex)
-    (room : s.AddressSpaceBudget (charge ((2 ^ bit) ^ y))) :
-    let n := (2 ^ bit) ^ y
-    let count := (UInt32.ofNat (min (powerCount bit y) 0xffffffff)).toNat
-    count < 536870908 ∧ powerLimbs bit y = naturalLimbs n ∧
-    naturalAllocationBytes n = headerBytes + naturalLimbBytes * count ∧
-    ∃ (t : MemoryState) (rest : ReleasedBlockIndex) (a : Word32),
-      allocateIn (fun m => allocateNatural m n) blocks s = .ok (t, rest, a) ∧
-      t.heapCursor ≤ s.heapCursor + charge n := by
-  intro n count
-  have cost := result_le_charge n
-  have enough := room.weaken cost
-  have extent : naturalAllocationBytes n = headerBytes + naturalLimbBytes * powerCount bit y := by
-    have big : ¬ n ≤ Impure.maxTaggedPayload :=
-      Nat.not_le_of_lt (Nat.lt_of_lt_of_le (by decide : Impure.maxTaggedPayload < UInt64.size) wide)
-    rw [powerCount_eq, naturalAllocationBytes, ite_eq_right big, align8_limbs]
-  have fit : count < 536870908 := by
-    apply (narrow_powerCount _).1.mpr
-    rw [← extent]
-    have := enough.endWithinAddressSpace
-    have := enough.cursorPositive
-    omega
-  obtain ⟨t, rest, a, ran, delta⟩ := allocate_in_bound valid n blocks enough
-  exact ⟨fit, powerLimbs_eq index tagged, by unfold count; rw [extent, (narrow_powerCount _).2 fit],
-    t, rest, a, ran, by omega⟩
-
 /-! ## Worst case for the generic loop -/
-
-/-- Even a cold allocator without any matching blocks can process this list
-of requests if the sum of canonical extents fits. No availability of released
-blocks, prior capacity or pre-grown pages is assumed. -/
-theorem fresh_requests (ns : List Nat) {s : MemoryState} (valid : s.FrontierInvariant)
-    (room : s.AddressSpaceBudget (ns.map naturalAllocationBytes).sum) :
-    ∃ t, ns.foldlM (fun u n => (allocateNatural u n).map Prod.fst) s = .ok t ∧
-      t.FrontierInvariant ∧ t.heapCursor = s.heapCursor + (ns.map naturalAllocationBytes).sum := by
-  induction ns generalizing s with
-  | nil => exact ⟨s, rfl, valid, rfl⟩
-  | cons n ns ih =>
-    rw [List.map_cons, List.sum_cons] at room ⊢
-    obtain ⟨u, _, ran, remaining⟩ := valid.allocateNatural_eq_ok_of_budget n room (by omega)
-    obtain ⟨next, cursor⟩ := fresh_extent valid ran
-    obtain ⟨t, run, done, endAt⟩ := ih next (remaining.weaken (by omega))
-    refine ⟨t, ?_, done, by omega⟩
-    rw [List.foldlM_cons, ran]
-    exact run
-
-/-- A release or reuse between products may change any bytes below the
-frontier. Given a valid frontier no further than the cold prefix, the next
-request succeeds regardless of the free list and preserves the bound for
-the next prefix. -/
-theorem next_product {s u : MemoryState} {prior suffix : List Nat} {n bytes : Nat}
-    (room : s.AddressSpaceBudget bytes)
-    (cost : ((prior ++ n :: suffix).map naturalAllocationBytes).sum ≤ bytes)
-    (valid : u.FrontierInvariant) (positive : 0 < u.heapCursor)
-    (progress : u.heapCursor ≤ s.heapCursor + (prior.map naturalAllocationBytes).sum)
-    (blocks : ReleasedBlockIndex) :
-    ∃ (t : MemoryState) (rest : ReleasedBlockIndex) (a : Word32),
-      allocateIn (fun m => allocateNatural m n) blocks u = .ok (t, rest, a) ∧
-      t.heapCursor ≤ s.heapCursor + ((prior ++ [n]).map naturalAllocationBytes).sum := by
-  rw [List.map_append, List.sum_append, List.map_cons, List.sum_cons] at cost
-  have limit := room.endWithinAddressSpace
-  obtain ⟨t, rest, a, ran, delta⟩ := allocate_in_bound valid n blocks ⟨positive, by omega⟩
-  rw [List.map_append, List.sum_append, List.map_singleton, List.sum_singleton]
-  exact ⟨t, rest, a, ran, by omega⟩
 
 /-- Taking floors of the individual logarithms only decreases the sum.
 Comparing the product to one power avoids rounding up once per exponent. -/
@@ -197,23 +130,6 @@ open NatPowerCost
 multiply loop. The final product, including multiplication by one, counts. -/
 def powerRequests (x y : Nat) := (products 0 1 y).map (x ^ ·)
 
-theorem powerRequests_last (x : Nat) {y : Nat} (hy : 0 < y) :
-    (powerRequests x y).getLast? = some (x ^ y) := by
-  simp [powerRequests, List.getLast?_map, products_last y hy]
-
-/-- At every product call the loop holds at most the accumulator, the
-factor and the new product. Each of these values, if allocated, fits
-in one slot of the final result's canonical size. -/
-theorem power_slot {x y n : Nat} (hx : 2 ≤ x) (hy : 0 < y) (mem : n ∈ powerRequests x y) :
-    naturalAllocationBytes n ≤ naturalAllocationBytes (x ^ y) := by
-  obtain ⟨e, he, rfl⟩ := List.mem_map.mp mem
-  have le : x ^ e ≤ x ^ y := Nat.pow_le_pow_right (by omega) (products_member_le hy he)
-  have size := (Nat.le_log2 (by exact Nat.ne_of_gt (Nat.pow_pos (by omega)) : x ^ y ≠ 0)).2
-    (Nat.le_trans (Nat.log2_self_le (Nat.ne_of_gt (Nat.pow_pos (by omega)))) le)
-  simp only [naturalAllocationBytes, align8_limbs]
-  simp only [NatShortDivision.limb_count, naturalLimbBytes]
-  split <;> split <;> omega
-
 /-- An upper bound for the whole loop with no reuse. The sum of the
 exponents is at most four times the exponent of the last product. -/
 theorem power_bytes {x y : Nat} (hx : 2 ≤ x) (hy : 0 < y) :
@@ -224,24 +140,6 @@ theorem power_bytes {x y : Nat} (hx : 2 ≤ x) (hy : 0 < y) :
   have length := products_length_le y hy
   unfold powerRequests
   omega
-
-/-- Upper bounds on *simultaneously* live storage. The three values
-are the old accumulator, the old factor and the new product. In the raw
-bound even an immediate has a limb. No assumption of exact-size reuse
-or permission to overwrite a borrowed operand is needed for either sum.
-This is a size bound, not a proof of a packing algorithm. -/
-theorem power_live {x y : Nat} {p : Product} (hx : 2 ≤ x) (hy : 0 < y)
-    (heap : Impure.maxTaggedPayload < x ^ y) (mem : p ∈ schedule 0 1 y) :
-    let ns := p.live.map (x ^ ·)
-    (ns.map naturalAllocationBytes).sum ≤ 2 * charge (x ^ y) + 25 ∧
-    (ns.map (fun n => payloadBytes (.natural n))).sum + 71 ≤ 2 * charge (x ^ y) := by
-  have log := log_multiple hx (by decide : 0 < 2) (live_sum_le hy mem)
-  have length : p.live.length = 3 := rfl
-  have cost : charge (x ^ y) = 32 + (x ^ y).log2 / 8 + 16 := by
-    rw [charge, ite_eq_right (Nat.not_le_of_lt heap), objectBytes, headerBytes]
-  obtain ⟨objs, raw⟩ := aggregate_cost hx p.live
-  dsimp only
-  constructor <;> omega
 
 /-- A non-tagged source answer charged within the one MiB floor implies
 an exponent below 2^23, at most 45 products and a conservative cold
@@ -262,20 +160,5 @@ theorem power_peak {x y : Nat} (hx : 2 ≤ x) (hy : 0 < y)
   have short : y < 2 ^ 23 := by omega
   have bits := (Nat.log2_lt (by omega : y ≠ 0)).2 short
   omega
-
-/-- Even when every lookup would miss, the budget covers the whole
-allocation sequence. The final product is exactly the source answer. -/
-theorem generic_power {x y : Nat} (hx : 2 ≤ x) (hy : 0 < y)
-    (heap : Impure.maxTaggedPayload < x ^ y) (small : charge (x ^ y) ≤ floorBytes)
-    {s : MemoryState} (valid : s.FrontierInvariant)
-    (room : s.AddressSpaceBudget (charge (x ^ y) + 3147339)) :
-    let ns := powerRequests x y
-    ns.getLast? = some (x ^ y) ∧
-    ∃ t, ns.foldlM (fun u n => (allocateNatural u n).map Prod.fst) s = .ok t ∧
-      t.FrontierInvariant ∧ t.heapCursor ≤ s.heapCursor + charge (x ^ y) + 3147339 := by
-  intro ns
-  have cost := (power_peak hx hy heap small).2.2.1
-  obtain ⟨t, ran, done, endAt⟩ := fresh_requests ns valid (room.weaken cost)
-  exact ⟨powerRequests_last x hy, t, ran, done, by unfold ns at endAt; omega⟩
 
 end Fir.Compiler.NatAllocation

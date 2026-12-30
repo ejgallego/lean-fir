@@ -181,23 +181,6 @@ theorem step_box
   | object value => cases eval
   | erased => cases eval
 
-/-- The box result type admitted by the same successful source step cannot
-be erased or void. The only input premise is the Tier 1 `RC.fits` guard. -/
-theorem step_box_output_not_erased_void
-    (boxed : decl.value = .box type x)
-    (outputType : ImpureType)
-    (outputTypeEq : ImpureType.ofExpr? decl.type = some outputType)
-    (outputFits : ∀ scalar, sc.get x = .ok (.scalar scalar) →
-      Spec.RC.fits (Spec.RC.boxType .bits32 scalar.type) outputType)
-    (annotation : ∀ scalar, sc.get x = .ok (.scalar scalar) →
-      ImpureType.ofExpr? type = some (.scalar scalar.type))
-    (ctrl : st.control = .code sc (.let decl tail))
-    (step : Spec.step mod policy oracle st = .inr next) :
-    outputType ≠ .erased ∧ outputType ≠ .void := by
-  obtain ⟨scalar, _, get, _, _, _⟩ :=
-    step_box boxed outputType outputTypeEq outputFits annotation ctrl step
-  exact BoxOutputFits.not_erased_void (outputFits scalar get)
-
 /-- A successful compiler result for a `.box` let has exactly one local read
 followed by the selected boxing import. -/
 private theorem abiKind_beq_true_of_ne (left right : AbiKind) (ne : left ≠ right) :

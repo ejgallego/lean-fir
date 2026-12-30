@@ -784,52 +784,6 @@ theorem ClosureObjectRel.freshCellRel
   exact .closure rfl tablesRelated (by simpa [header] using headerRead) rfl
     descriptorAt fixedCount extent rfl rfl rfl
 
-/-- Successful allocation establishes both the concrete frontier invariant
-and the canonical fresh semantic closure cell under the module's tables. -/
-theorem allocateClosure_cellRel
-    (state result : MemoryState) (witness : RefinementWitness)
-    (dispatch : ClosureDispatchTable) (descriptors : ClosureDescriptorTable)
-    (function : Lean.Name) (arity : Nat)
-    (captureKinds : Array AbiKind) (captures : Array LaneValue)
-    (semantic : Array Value) (location : Location) (address : Word32)
-    (targetId descriptorId : UInt32)
-    (valid : state.FrontierInvariant)
-    (count : captureKinds.size = captures.size)
-    (semanticCount : semantic.size = captures.size)
-    (capturesLtArity : captures.size < arity)
-    (targetIdEq : closureTargetId dispatch function = .ok targetId)
-    (targetLookup : dispatch.lookup? targetId = some function)
-    (descriptorIdEq : closureDescriptorId descriptors captureKinds = .ok descriptorId)
-    (descriptorLookup : descriptors.lookup? descriptorId = some captureKinds)
-    (dispatchEq : witness.closureDispatch = dispatch)
-    (descriptorsEq : witness.closureDescriptors = descriptors)
-    (arityFits : arity < UInt32.size)
-    (fixedFits : captures.size < UInt32.size)
-    (captureRelated : ∀ (index : Nat) (kind : AbiKind) (lane : LaneValue)
-        (value : Value),
-      captureKinds[index]? = some kind →
-      captures[index]? = some lane →
-      semantic[index]? = some value →
-      ValueRel witness kind lane value)
-    (locationFresh : witness.locations.lookup? location = none)
-    (descriptorFresh : ∀ old descriptor,
-      witness.descriptors.lookup? old = some descriptor →
-      address.value ≠ old.value)
-    (allocated : allocateClosure state dispatch descriptors function arity
-      captureKinds captures = .ok (result, address)) :
-    result.FrontierInvariant ∧
-    ClosureCellRel result
-      (witness.bindClosure location address function arity captureKinds) address
-      ({ object := .closure function arity semantic } : HeapCell) := by
-  obtain ⟨finalValid, objectRelated, headerRead, extent⟩ :=
-    allocateClosure_objectRel state result witness dispatch descriptors function
-      arity captureKinds captures semantic location address targetId descriptorId
-      valid count semanticCount capturesLtArity targetIdEq targetLookup descriptorIdEq
-      descriptorLookup arityFits fixedFits captureRelated locationFresh
-      descriptorFresh allocated
-  exact ⟨finalValid, objectRelated.freshCellRel dispatchEq descriptorsEq
-    descriptorLookup fixedFits semanticCount headerRead extent⟩
-
 /-- A public closure allocation preserves every byte below the old frontier,
 so all previously decoded objects can be transported uniformly. -/
 theorem allocateClosure_prefixExtension

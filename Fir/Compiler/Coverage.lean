@@ -20,109 +20,6 @@ theorem accepted_program_names_unique {m : Spec.Module} {entry : Name}
   have moduleChecked : Spec.checkModule .bits32 m = true := accepted.start.1
   exact (Spec.checkModule_sound moduleChecked).typed.names
 
-theorem validateSupportedDecl_succeeds
-    (program : ImpureProgram) (decl : LCNF.Decl .impure)
-    (supported : supportedDecl program decl = true)
-    (reuseSafe : match decl.value with
-      | .extern _ => True
-      | .code code => reuseCapacitySafeCode [] code = true) :
-    validateSupportedDecl program decl = .ok () := by
-  cases valueEq : decl.value with
-  | extern attr =>
-      simp [validateSupportedDecl, valueEq, supported]
-      rfl
-  | code code =>
-      have safeCode : reuseCapacitySafeCode [] code = true := by
-        simpa [valueEq] using reuseSafe
-      simp [validateSupportedDecl, valueEq, supported, safeCode]
-      rfl
-
-theorem validateSupported_succeeds
-    (program : ImpureProgram) (supported : WasmSupported program) :
-    validateSupported program = .ok () := by
-  have supportFacts : supportedProgram program = true := supported
-  simp only [supportedProgram, Bool.and_eq_true] at supportFacts
-  have declarationsSupported :
-      ∀ decl ∈ program.decls, supportedDecl program decl = true :=
-    Array.all_eq_true'.mp supportFacts.1.1
-  have declarationsReuseSafe :
-      ∀ decl ∈ program.decls,
-        match decl.value with
-        | .extern _ => True
-        | .code code => reuseCapacitySafeCode [] code = true := by
-    intro decl member
-    cases valueEq : decl.value with
-    | extern _ => trivial
-    | code code =>
-        exact reuseCapacitySafeProgram_code program decl code
-          supportFacts.2 member valueEq
-  have listValidation (decls : List (LCNF.Decl .impure))
-      (supports : ∀ decl ∈ decls, supportedDecl program decl = true)
-      (reuseSafe : ∀ decl ∈ decls,
-        match decl.value with
-        | .extern _ => True
-        | .code code => reuseCapacitySafeCode [] code = true) :
-      decls.forM (validateSupportedDecl program) = .ok () := by
-    induction decls with
-    | nil => rfl
-    | cons decl rest ih =>
-        have headSupported := supports decl (by simp)
-        have headReuseSafe := reuseSafe decl (by simp)
-        have tailSupported : ∀ item ∈ rest, supportedDecl program item = true := by
-          intro item member
-          exact supports item (by simp [member])
-        have tailReuseSafe : ∀ item ∈ rest,
-            match item.value with
-            | .extern _ => True
-            | .code code => reuseCapacitySafeCode [] code = true := by
-          intro item member
-          exact reuseSafe item (by simp [member])
-        change ForM.forM (decl :: rest) (validateSupportedDecl program) = .ok ()
-        rw [List.forM_cons]
-        rw [validateSupportedDecl_succeeds program decl headSupported headReuseSafe]
-        change rest.forM (validateSupportedDecl program) = .ok ()
-        exact ih tailSupported tailReuseSafe
-  unfold validateSupported
-  rw [← Array.toArray_toList (xs := program.decls)]
-  simp only [Array.forM_eq_forM]
-  rw [List.forM_toArray]
-  apply listValidation
-  · intro decl member
-    exact declarationsSupported decl (by simpa using member)
-  · intro decl member
-    exact declarationsReuseSafe decl (by simpa using member)
-
-theorem supportedDecl_resultKinds_succeeds
-    (program : ImpureProgram) (decl : LCNF.Decl .impure)
-    (supported : supportedDecl program decl = true) :
-    ∃ results, resultKinds decl.type = .ok results := by
-  have typeKnown : abiTypeKnown decl.type = true := by
-    have facts := supported
-    simp only [supportedDecl, Bool.and_eq_true] at facts
-    exact facts.2.1.2
-  unfold abiTypeKnown at typeKnown
-  cases kindEq : abiKind? decl.type with
-  | error error => simp [kindEq] at typeKnown
-  | ok kind? =>
-      cases kind? with
-      | none =>
-          refine ⟨#[], ?_⟩
-          unfold resultKinds
-          rw [kindEq]
-          rfl
-      | some kind =>
-          refine ⟨#[kind], ?_⟩
-          unfold resultKinds
-          rw [kindEq]
-          rfl
-
-theorem lowerSupported_eq_lower
-    (program : ImpureProgram) (supported : WasmSupported program) :
-    lowerSupported program = (lower program).mapError .lowering := by
-  unfold lowerSupported
-  rw [validateSupported_succeeds program supported]
-  cases lower program <;> rfl
-
 /-- Production lowering exports the lowered declarations, and not the generated
 apply functions, and carries its initializer and runtime metadata from the
 generated functions. -/
@@ -725,25 +622,6 @@ theorem compileCode_return_checked_labels
   · exact checkInstructions_localGet_ret checkContext fvarId actual result
       resolved compatible functionResult
   · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction]
-
-/-- Compose production return lowering with symbolic validation for arbitrary
-compiler and checker environments. Successful `getLocal` supplies the exact
-instruction; the checker premises discharge lookup and result-stack validity. -/
-theorem compileCode_return_checkInstructions
-    {compileContext : Fir.Wasm.Context} {checkContext : CheckContext}
-    {fvarId : FVarId} {actual result : AbiKind}
-    (localCompiled : getLocal compileContext fvarId =
-      .ok (.localGet fvarId, actual))
-    (resolved : checkContext.localKind? fvarId = some actual)
-    (compatible : actual.leanCompatible result = true)
-    (functionResult : checkContext.function.results = #[result]) :
-    ∃ instructions,
-      compileCode compileContext (.return fvarId) = .ok instructions ∧
-      checkInstructions checkContext (some []) instructions =
-        .ok { fallthrough := none, branches := [] } := by
-  obtain ⟨code,compiled,checked,_⟩ := compileCode_return_checked_labels
-    localCompiled resolved compatible functionResult
-  exact ⟨code,compiled,checked⟩
 
 /-- Validate any finite scalar literal let chain ending in a represented
 return. Each binder's emitted constant, local store and resolved kind are
@@ -1689,39 +1567,6 @@ private theorem collectLocals_names_mem_codeBinders
         simpa using mapped
       exact rawNamesSublist.mem (by simpa using rawNameMember)
 
-/-- Every emitted local row of a successfully lowered code declaration comes
-from a binder in that declaration's source body. -/
-theorem lowerDecl_code_function_local_names_mem
-    {program : ImpureProgram} {decl : LCNF.Decl .impure}
-    {code : LCNF.Code .impure} {function : Fir.Wasm.Function}
-    {cachedDeclarations : Array Name}
-    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
-    (isCode : decl.value = .code code)
-    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
-      closureCandidates? decl = .ok (some function)) :
-    ∀ entry ∈ function.locals, entry.fst.name ∈
-      (Fir.LeanIR.ImpureHygiene.codeBinders code).map FVarId.name := by
-  obtain ⟨params, collected, refined, body, results, paramsOk, collectedOk,
-      refinedOk, bodyOk, resultShape, functionName, functionParams,
-      functionResults, functionLocals, functionBody⟩ :=
-    lowerDecl_code_success_fields isCode lowered
-  have refinedNames := refineNamedCallLocalKinds_names program collected code
-    refined refinedOk
-  have collectedNames := collectLocals_names_mem_codeBinders code collected collectedOk
-  intro entry member
-  have reversedMember : entry ∈ refined.reverse := by
-    simpa [functionLocals] using member
-  have refinedMember : entry ∈ refined := by simpa using reversedMember
-  have refinedNameMember : entry.fst.name ∈
-      refined.map (fun row => row.fst.name) := List.mem_map.mpr ⟨entry, refinedMember, rfl⟩
-  have collectedNameMember : entry.fst.name ∈
-      collected.map (fun row => row.fst.name) := by
-    rw [← refinedNames]
-    exact refinedNameMember
-  obtain ⟨row, rowMember, nameEq⟩ := List.mem_map.mp collectedNameMember
-  rw [← nameEq]
-  exact collectedNames row rowMember
-
 private theorem collectLocals_names_nodup
     (code : LCNF.Code .impure) (locals : Fir.Wasm.LocalKinds)
     (success : Fir.Wasm.collectLocals [] code = .ok locals) :
@@ -1754,21 +1599,6 @@ private theorem refinedLocal_names_mem_codeBinders
   obtain ⟨row, rowMember, nameEq⟩ := List.mem_map.mp collectedNameMember
   rw [← nameEq]
   exact collectedNames row rowMember
-
-private theorem binderNames_nodup
-    (binders : List FVarId)
-    (unique : Fir.LeanIR.ImpureHygiene.BinderNamesUnique binders) :
-    (binders.map FVarId.name).Nodup := by
-  induction binders with
-  | nil => simp
-  | cons head tail ih =>
-      have pairwise := List.pairwise_cons.mp unique
-      rw [List.map_cons, List.nodup_cons]
-      constructor
-      · intro member
-        obtain ⟨other, otherMember, same⟩ := List.mem_map.mp member
-        exact pairwise.1 other otherMember same.symm
-      · exact ih pairwise.2
 
 private theorem fvarNames_nodup_of_nodup : ∀ values : List FVarId,
     values.Nodup → (values.map FVarId.name).Nodup
@@ -2606,62 +2436,5 @@ theorem lowerDecl_supported_return_validated
       (closureCandidates? := closureCandidates?) supported declMember isReturn
   exact ⟨function, lowered, fun module =>
     (return_validation supported declMember isReturn lowered module).2.2⟩
-
-theorem lower_success_supported_return_validator_shape
-    {program : ImpureProgram} {module : Fir.Wasm.Module}
-    {decl : LCNF.Decl .impure} {fvarId : FVarId}
-    (supported : WasmSupported program)
-    (declMember : decl ∈ program.decls)
-    (isReturn : decl.value = .code (.return fvarId))
-    (success : Fir.Wasm.lower program = .ok module) :
-    ∃ function,
-      Fir.Wasm.lowerDeclWithClosureCandidates program
-        (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function) ∧
-      function ∈ module.functions ∧
-      ((function.params ++ function.locals).map fun entry => entry.fst).toList.Nodup ∧
-      (Fir.Wasm.collectLabels function.body).Nodup ∧
-      Fir.Wasm.collectLabels function.body = [] := by
-  obtain ⟨function, lowered, _⟩ :=
-    lowerDecl_supported_return_validated (cachedDeclarations := cachedDeclarationNames program)
-      (closureCandidates? := none) supported declMember isReturn
-  obtain ⟨unique, labels, _⟩ := return_validation supported declMember isReturn lowered module
-  exact ⟨function, lowered, lower_success_emitted_function_member success declMember lowered,
-    unique, by simp [labels], labels⟩
-
-/-- The actual declaration return branch passes symbolic validation when the
-validator environment resolves its local and the emitted singleton result ABI
-is Lean-compatible with that local. The premises are the remaining source to
-validator context bridge for this branch. -/
-theorem lowerDecl_return_checkInstructions
-    {program : Fir.LeanIR.ImpureProgram} {decl : LCNF.Decl .impure}
-    {fvarId : FVarId} {function : Fir.Wasm.Function}
-    {cachedDeclarations : Array Name}
-    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
-    {checkContext : CheckContext} {result : AbiKind}
-    (isReturn : decl.value = .code (.return fvarId))
-    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
-      closureCandidates? decl = .ok (some function))
-    :
-    ∃ params actual,
-      Fir.Wasm.addDeclarationParams program decl = .ok params ∧
-      Fir.Wasm.getLocal
-        (Fir.Wasm.Context.mk program params.reverse [] cachedDeclarations
-          closureCandidates?) fvarId = .ok (.localGet fvarId, actual) ∧
-      function.params = params.reverse.toArray ∧ function.locals = #[] ∧
-      (checkContext.localKind? fvarId = some actual →
-        actual.leanCompatible result = true →
-        checkContext.function.results = #[result] →
-        checkInstructions checkContext (some []) function.body =
-          .ok { fallthrough := none, branches := [] }) := by
-  obtain ⟨params, loweredKind, paramsResult, localResult,
-      functionName, functionParams, functionLocals, functionBody⟩ :=
-    lowerDecl_return_success_instructions isReturn lowered
-  refine ⟨params, loweredKind, paramsResult, localResult, functionParams,
-    functionLocals, ?_⟩
-  intro resolved compatible functionResult
-  have checked := checkInstructions_localGet_ret checkContext fvarId
-    loweredKind result resolved compatible functionResult
-  rw [functionBody]
-  exact checked
 
 end Fir.Compiler.Coverage

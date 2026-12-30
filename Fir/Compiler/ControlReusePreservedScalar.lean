@@ -533,11 +533,6 @@ theorem reuseModule_checked :
     Fir.LeanIR.Spec.checkModule .bits32 reuseSpecModule = true := by
   cbv
 
-/-- Soundness consequence: `reuseSpecModule.WF .bits32`. -/
-theorem reuseModule_wf :
-    reuseSpecModule.WF .bits32 :=
-  Fir.LeanIR.Spec.checkModule_sound reuseModule_checked
-
 /-- Lowered symbolic Wasm module produced directly by `Fir.Wasm.lower reuseProgram`. -/
 def reuseWasmModule : Fir.Wasm.Module :=
   match Fir.Wasm.lower reuseProgram with

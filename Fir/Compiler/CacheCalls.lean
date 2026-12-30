@@ -63,18 +63,6 @@ inductive CacheCallSourceAlt (name : Name) : LCNF.Alt .impure → Prop where
 
 end
 
-/-- Inserting one call target preserves every existing initializer name and
-can add only that target. -/
-private theorem mem_addUniqueName {names : Array Name} {inserted sought : Name}
-    (member : sought ∈ addUniqueName names inserted) :
-    sought ∈ names ∨ sought = inserted := by
-  unfold addUniqueName at member
-  split at member
-  · exact Or.inl member
-  · rcases Array.mem_push.mp member with old | eq
-    · exact Or.inl old
-    · exact Or.inr eq
-
 /-- Appending straight-line instructions after a function body preserves an
 instruction fragment already found in that body. -/
 theorem Fragment.appendRight {code : List Instruction} {body suffix : List Instruction}

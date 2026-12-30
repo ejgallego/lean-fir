@@ -524,28 +524,6 @@ def ValidCutIsReal
       ValidCut targetInit tTrace tWorld tEv →
       TargetBehaves art.artifact art.exportSymbol targetInit (.exhausted tTrace tWorld tEv)
 
-/-- Combining `ValidCutIsReal` with `NoExhaustionWithinHeadroom` forbids any
-valid exhaustion cut from existing when a run fits target headroom. -/
-theorem ValidCutIsReal.noCutWithinHeadroom
-    {arch : WordSize} {backend : TargetBackend arch}
-    {E₁ R₁ X₁ SourceInput TargetInit : Type}
-    {program : ImpureProgram} {entries : Array Name} {entry : Name}
-    {art : CompiledArtifact backend program entries entry}
-    {ValidCut : TargetInit → Array E₁ → Nat → X₁ → Prop}
-    {LegalInput : backend.EntryAbi → SourceInput → Prop}
-    {RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop}
-    {FitsHeadroom : SourceInput → TargetInit → Prop}
-    {TargetBehaves : backend.Artifact → backend.Export → TargetInit → Behavior E₁ R₁ X₁ → Prop}
-    (hReal : ValidCutIsReal art ValidCut LegalInput RelatedStart TargetBehaves)
-    (hNoEx : NoExhaustionWithinHeadroom art LegalInput RelatedStart FitsHeadroom TargetBehaves) :
-    ∀ sourceInput targetInit,
-      LegalInput art.abi sourceInput →
-      RelatedStart art sourceInput targetInit →
-      FitsHeadroom sourceInput targetInit →
-      ∀ tTrace tWorld tEv, ¬ ValidCut targetInit tTrace tWorld tEv :=
-  fun s t hL hR hF tr w ev hCut =>
-    hNoEx s t hL hR hF tr w ev (hReal s t hL hR tr w ev hCut)
-
 /-- Composed start relation threading a legal intermediate input between an
 upstream layer (`RelatedTopMid`) and a downstream `ArtifactRefines` layer
 (`RelatedMidTgt`). -/

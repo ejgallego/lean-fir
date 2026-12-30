@@ -182,10 +182,6 @@ theorem fn2_give (f : α → β → γ) (x : α) (y : β) :
     fn2 f [Leaf.give x, Leaf.give y] = some (Leaf.give (f x y)) := by
   simp [fn2, fn2?, Leaf.read_give]
 
-theorem fn3_give (f : α → β → γ → δ) (x : α) (y : β) (z : γ) :
-    fn3 f [Leaf.give x, Leaf.give y, Leaf.give z] = some (Leaf.give (f x y z)) := by
-  simp [fn3, fn3?, Leaf.read_give]
-
 end Functions
 
 /-! ## The table -/

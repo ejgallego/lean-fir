@@ -42,8 +42,6 @@ def log2HelperName : Name := `fir_ext_Nat_log2
 
 private def valueParam : FVarId := ⟨`value⟩
 private def countParam : FVarId := ⟨`count⟩
-private def valueLowLocal : FVarId := ⟨`valueLow⟩
-private def valueHighLocal : FVarId := ⟨`valueHigh⟩
 private def countLowLocal : FVarId := ⟨`countLow⟩
 private def countHighLocal : FVarId := ⟨`countHigh⟩
 private def shiftedLocal : FVarId := ⟨`shifted⟩
