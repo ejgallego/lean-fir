@@ -1388,14 +1388,6 @@ theorem plan_keeps_import_of {n : Name} {before : ResidentLinker.Step → Prop}
       post
       exact hasExtImport_of_runtime_filter hPlanned _
 
-theorem applyPersistentPlan_keeps_import {n : Name} (hDecl : StringReadDecl n)
-    {xs : Array ResidentLinker.Step} {m out : FwModule}
-    (_light : ∀ s ∈ xs, isTailCallStep s = false)
-    (hPre : ∀ s ∈ xs, PreStringStep s)
-    (hImp : HasExtImport n m)
-    (ok : applyPersistentPlan xs m = .ok out) : HasExtImport n out := by
-  exact plan_keeps_import_of (preStringStep_keeps_import hDecl) hPre hImp ok
-
 /-- Steps before an installing step must preserve the import. -/
 def WaitingFor (n : Name) (before : ResidentLinker.Step → Prop)
     (xs : List ResidentLinker.Step) (m : FwModule) : Prop :=
@@ -1627,6 +1619,25 @@ theorem ImportPlan.compiled {group : List FwFunction} {target : ResidentLinker.S
   exact plan.compiled inv ⟨pre, post, split,
     fun inst front => ⟨earlier, import_ready hNePanic compiled srcAt key inst front⟩⟩ compiled
 
+theorem names_after_step {s : ResidentLinker.Step} {m out : FwModule}
+    (light : isTailCallStep s = false)
+    (ok : applyStep false s m = .ok out) :
+    Names m.functions out.functions := by
+  have hSteps : applySteps false [s] m = .ok out := by
+    rw [applySteps, ok]; rfl
+  have track := steps_track (W := fun _ => False) [s]
+    (fun t mem => ⟨by rw [List.mem_singleton.mp mem]; exact light, fun _ x => x.elim⟩) m out hSteps
+  exact track.names
+
+theorem applyStep_keeps_name {s : ResidentLinker.Step} {m out : FwModule} {nm : Name}
+    (light : isTailCallStep s = false)
+    (hIn : ∃ g ∈ m.functions, g.name = nm)
+    (ok : applyStep false s m = .ok out) :
+    ∃ g ∈ out.functions, g.name = nm := by
+  obtain ⟨g, memG, eqG⟩ := hIn
+  obtain ⟨g', memG', nameEq⟩ := names_after_step light ok g memG
+  exact ⟨g', memG', nameEq.trans eqG⟩
+
 /-- Numeric helpers installed together, independently of any external import. -/
 structure NumericGroup (deps : List FwFunction) : Prop where
   inv : ∀ d ∈ deps, ReadHelperInvariants d
@@ -1635,48 +1646,65 @@ structure NumericGroup (deps : List FwFunction) : Prop where
 
 namespace NumericGroup
 
-variable {deps : List FwFunction}
+variable {deps : List FwFunction} {earlier : ResidentLinker.Step → Prop}
 
 /-- A dependency has already been installed or is still to be supplied by the
 numeric step. Only the names need to survive the probe's omission of bodies. -/
-def Ready (deps : List FwFunction) (xs : List ResidentLinker.Step) (m : FwModule) : Prop :=
-  .numericAvailable ∈ xs ∨ ∀ d ∈ deps, ∃ g ∈ m.functions, g.name = d.name
+def Ready (deps : List FwFunction) (earlier : ResidentLinker.Step → Prop)
+    (xs : List ResidentLinker.Step) (m : FwModule) : Prop :=
+  (∃ pre post, xs = pre ++ .numericAvailable :: post ∧ ∀ t ∈ pre, earlier t) ∨
+    ∀ d ∈ deps, ∃ g ∈ m.functions, g.name = d.name
+
+private theorem next {s : ResidentLinker.Step} {xs : List ResidentLinker.Step} {m : FwModule}
+    (ready : Ready deps earlier (s :: xs) m) (later : s ≠ .numericAvailable) : Ready deps earlier xs m := by
+  refine ready.imp_left ?_
+  rintro ⟨pre, post, split, before⟩
+  cases pre with
+  | nil => exact (later (List.cons.inj split).1).elim
+  | cons p pre =>
+    exact ⟨pre, post, (List.cons.inj split).2, (List.forall_mem_cons.mp before).2⟩
+
+theorem Ready.atTarget {s : ResidentLinker.Step} {xs : List ResidentLinker.Step} {m : FwModule}
+    (ready : Ready deps earlier (s :: xs) m) (later : s ≠ .numericAvailable) (atTarget : ¬ earlier s) :
+    ∀ d ∈ deps, ∃ g ∈ m.functions, g.name = d.name := by
+  refine ready.resolve_left ?_
+  rintro ⟨pre, post, split, before⟩
+  cases pre with
+  | nil => exact later (List.cons.inj split).1
+  | cons p pre => exact atTarget ((List.cons.inj split).1.symm ▸ (List.forall_mem_cons.mp before).1)
 
 private theorem names {m out : FwModule} {xs : List ResidentLinker.Step}
-    (move : Names m.functions out.functions) (ready : Ready deps xs m) : Ready deps xs out := by
+    (move : Names m.functions out.functions) (ready : Ready deps earlier xs m) : Ready deps earlier xs out := by
   refine ready.imp_right fun all d hd => ?_
   obtain ⟨f, mem, named⟩ := all d hd
   obtain ⟨g, there, eq⟩ := move f mem
   exact ⟨g, there, eq.trans named⟩
 
-private theorem probe {m : FwModule} {xs : List ResidentLinker.Step} (ready : Ready deps xs m) :
-    Ready deps xs (probeModule m) := by
+private theorem probe {m : FwModule} {xs : List ResidentLinker.Step} (ready : Ready deps earlier xs m) :
+    Ready deps earlier xs (probeModule m) := by
   refine names ?_ ready
   intro f mem
   exact ⟨{ f with body := [] }, Array.mem_push_of_mem _ (Array.mem_map_of_mem mem), rfl⟩
 
 private theorem step (num : NumericGroup deps) {m out : FwModule}
     {s : ResidentLinker.Step} {xs : List ResidentLinker.Step}
-    (light : isTailCallStep s = false) (ready : Ready deps (s :: xs) m)
+    (light : isTailCallStep s = false) (ready : Ready deps earlier (s :: xs) m)
     (ok : applyStep false s m = .ok out) :
-    Ready deps xs out := by
+    Ready deps earlier xs out := by
   by_cases now : s = .numericAvailable
   · subst s
     right
     intro d hd
     obtain ⟨g, mem, same⟩ := (num.install ok d hd).here
     exact ⟨g, mem, same.name⟩
-  have one : applySteps false [s] m = .ok out := by rw [applySteps, ok]; rfl
-  have track := steps_track (W := fun _ => False) [s]
-    (fun t mem => ⟨by rw [List.mem_singleton.mp mem]; exact light, fun _ x => x.elim⟩) m out one
-  exact names track.names (ready.imp_left fun mem => (List.mem_cons.mp mem).resolve_left (Ne.symm now))
+  exact names (names_after_step light ok) (next ready now)
 
 private theorem steps (num : NumericGroup deps) (pending : List ResidentLinker.Step)
     {xs : List ResidentLinker.Step} {m out : FwModule}
     (light : ∀ s ∈ pending, isTailCallStep s = false)
-    (ready : Ready deps (pending ++ xs) m)
+    (ready : Ready deps earlier (pending ++ xs) m)
     (ok : applySteps false pending m = .ok out) :
-    Ready deps xs out := by
+    Ready deps earlier xs out := by
   induction pending generalizing m with
   | nil => rw [applySteps] at ok; cases ok; exact ready
   | cons s rest ih =>
@@ -1685,8 +1713,8 @@ private theorem steps (num : NumericGroup deps) (pending : List ResidentLinker.S
     exact ih (fun t ht => light t (List.mem_cons_of_mem s ht))
       (num.step (light s (by simp)) ready first) more
 
-theorem input (num : NumericGroup deps) :
-    PlanInvariant (Ready deps) where
+theorem input (num : NumericGroup deps) (earlier : ResidentLinker.Step → Prop) :
+    PlanInvariant (Ready deps earlier) where
   probe := probe
   step l h ok := num.step l h ok
   plan := by
@@ -1703,7 +1731,7 @@ theorem input (num : NumericGroup deps) :
       rintro rfl
       simp [isTailCallStep] at isTail
     exact names (tails_stage (G := fun _ _ _ => False) (D := fun _ => False) k m).names
-      (ready.imp_left fun mem => (List.mem_cons.mp mem).resolve_left ne)
+      (next ready (Ne.symm ne))
 
 /-- All programs get the same unconditionally installed numeric group. -/
 theorem compiled {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
@@ -1739,17 +1767,63 @@ theorem followedBy {group : List FwFunction} {target : ResidentLinker.Step}
     (srcAt : art.source.imports[l]? = some row)
     (key : row.key = .external nm) :
     Kept art.linked.functions (group ++ deps) := by
-  have plan : HelperPlan group target (fun xs m => WaitingFor nm before xs m ∧ Ready deps xs m) :=
-    { toPlanInvariant := (waitingFor_invariant keep).and num.input
+  have plan : HelperPlan group target
+      (fun xs m => WaitingFor nm before xs m ∧ Ready deps (fun _ => True) xs m) :=
+    { toPlanInvariant := (waitingFor_invariant keep).and (num.input _)
       plain, uncached
-      install := fun h ok => install h.1.2 (h.2.resolve_left (by simp)) ok }
+      install := fun h ok => install h.1.2 (h.2.resolve_left (by rintro ⟨p, q, e, _⟩; cases p <;> cases e)) ok }
   obtain ⟨pre, post, split, earlier, numeric⟩ := placed
+  obtain ⟨p, q, e⟩ := List.append_of_mem numeric
   have kept := plan.compiled inv ⟨pre, post, split,
-    fun inst front => ⟨⟨earlier, import_ready quiet compiled srcAt key inst front⟩, .inl numeric⟩⟩ compiled
+    fun inst front => ⟨⟨earlier, import_ready quiet compiled srcAt key inst front⟩, .inl ⟨p, q, e, fun _ _ => trivial⟩⟩⟩ compiled
   intro f mem
   rcases List.mem_append.mp mem with left | right
   · exact kept f left
   · exact num.compiled compiled f right
+
+/-- The selected policy installs the numeric dependencies before either
+trusted reader and omits the corresponding checked passes. -/
+def BeforeReads (deps : List FwFunction) : StepInv := fun _ xs m =>
+  (∀ s ∈ xs, s ≠ .byteArraysAvailable ∧ s ≠ .stringOperations) ∧
+  Ready deps (fun s => s ≠ .byteArraysTrustedAvailable ∧ s ≠ .stringOperationsAvailable) xs m
+
+theorem beforeReads (num : NumericGroup deps) (source : FwModule) :
+    PlanInvariant (BeforeReads deps source) := by
+  refine PlanInvariant.and ?_ (num.input _)
+  exact {
+    probe := fun h => h
+    step := fun _ h _ => (List.forall_mem_cons.mp h).2
+    tails := fun _ _ h => (List.forall_mem_cons.mp h).2
+    plan := fun _ h _ => (List.forall_mem_append.mp h).2 }
+
+theorem beforeReads_start {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {p s : FwModule} {d : ResidentPanicReport.Descriptor}
+    (_ : compileBinaryArtifact program entries = .ok art)
+    (_ : ResidentPanicReport.installFunctions { capacity := floorReportBytes } (prepare art.source) = .ok (p, d))
+    (_ : Linker.Front (Linker.artifactFrontPolicy art entries) p s) :
+    BeforeReads deps (prepare art.source) (Linker.artifactFrontPolicy art entries).steps.toList s := by
+  have hSplitNum : (Linker.artifactFrontPolicy art entries).steps.toList =
+      (ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
+      .numericAvailable ::
+      [.bigNumeric, .natArithmeticAvailable, .fixedWidthAvailable,
+       .floatAvailable, .arraysTrustedAvailable, .byteArraysTrustedAvailable,
+       .natModAvailable, .natShiftAvailable, .platformAvailable, .usizeAvailable,
+       .stringOperationsAvailable, .hashAvailable, .nameAvailable, .stringLiterals,
+       .fallbacksAvailable, .directSelfTailCallsAvailable] := by
+    simp [Linker.artifactFrontPolicy, ResidentLinker.closedApplicationAvailablePolicy,
+      ResidentLinker.closedApplicationFamilySteps, Array.toList_append]
+  refine ⟨?_, .inl ⟨_, _, hSplitNum, ?_⟩⟩
+  · intro st hMem
+    rw [hSplitNum] at hMem
+    rcases List.mem_append.mp hMem with hC | hF
+    · unfold ResidentLinker.availableCommonSteps at hC
+      have hIn := (Array.mem_filter.mp (Array.mem_toList_iff.mp hC)).1
+      constructor <;> (intro hEq; subst hEq; simp [ResidentLinker.commonSteps] at hIn)
+    · constructor <;> (intro hEq; subst hEq; simp at hF)
+  · intro st hIn
+    unfold ResidentLinker.availableCommonSteps at hIn
+    have hC := (Array.mem_filter.mp (Array.mem_toList_iff.mp hIn)).1
+    constructor <;> (intro eq; subst eq; simp [ResidentLinker.commonSteps] at hC)
 
 end NumericGroup
 

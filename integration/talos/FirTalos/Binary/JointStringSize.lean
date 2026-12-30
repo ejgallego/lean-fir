@@ -370,183 +370,29 @@ private theorem numericAvailable_installs_naturalDeps {m out : FwModule}
     subst h
     exact hAllocMem
 
-/-- Step invariant: `.stringOperations` never appears, and either `makeNaturalName` is
-already in `m.functions` or `.numericAvailable` precedes `.stringOperationsAvailable`. -/
-def MakeNatBeforeString : StepInv := fun _ ss m =>
-  (∀ s ∈ ss, s ≠ .stringOperations) ∧
-  ((∃ g ∈ m.functions, g.name = ResidentNumeric.makeNaturalName) ∨
-   ∃ pre post, ss = pre ++ .numericAvailable :: post ∧ .stringOperationsAvailable ∉ pre)
+private theorem numericNaturalDeps_invariants :
+    ∀ f ∈ numericNaturalDeps, ReadHelperInvariants f := by
+  intro f hf
+  simp only [numericNaturalDeps, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl
+  · exact numericMakeNatural_invariants
+  · exact allocateOneLimb_invariants
 
-private theorem splitList {α : Type} {a b pre post : List α} {x : α}
-    (hEq : a ++ b = pre ++ x :: post) :
-    (∃ pre1 post1, a = pre1 ++ x :: post1 ∧ pre = pre1) ∨
-    (∃ pre2, pre = a ++ pre2 ∧ b = pre2 ++ x :: post) := by
-  induction a generalizing pre with
-  | nil => exact .inr ⟨pre, rfl, by simpa using hEq⟩
-  | cons hd tl ih =>
-    cases pre with
-    | nil =>
-      simp only [List.cons_append, List.nil_append, List.cons.injEq] at hEq
-      obtain ⟨rfl, _⟩ := hEq
-      exact .inl ⟨[], tl, rfl, rfl⟩
-    | cons p0 pre' =>
-      simp only [List.cons_append, List.cons.injEq] at hEq
-      obtain ⟨rfl, hTail⟩ := hEq
-      rcases ih hTail with ⟨pre1, post1, hA, hP⟩ | ⟨pre2, hP, hB⟩
-      · exact .inl ⟨hd :: pre1, post1, by simp [hA], by simp [hP]⟩
-      · exact .inr ⟨pre2, by simp [hP], hB⟩
-
-private theorem applyStep_keeps_name {s : ResidentLinker.Step} {m out : FwModule} {nm : Name}
-    (light : isTailCallStep s = false)
-    (hIn : ∃ g ∈ m.functions, g.name = nm)
-    (ok : applyStep false s m = .ok out) :
-    ∃ g ∈ out.functions, g.name = nm := by
-  have hSteps : applySteps false [s] m = .ok out := by
-    rw [applySteps, ok]; rfl
-  have track := steps_track (W := fun _ => False) [s]
-    (fun t mem => ⟨by rw [List.mem_singleton.mp mem]; exact light, fun _ x => x.elim⟩) m out hSteps
-  obtain ⟨g, memG, eqG⟩ := hIn
-  obtain ⟨g', memG', nameEq⟩ := track.names g memG
-  exact ⟨g', memG', nameEq.trans eqG⟩
-
-private theorem makeNatBeforeString_invariant (source : FwModule) :
-    PlanInvariant (MakeNatBeforeString source) where
-  probe {ss m} h := by
-    refine ⟨h.1, ?_⟩
-    rcases h.2 with ⟨g, memG, eqG⟩ | hPend
-    · left
-      refine ⟨{ g with body := [] }, ?_, eqG⟩
-      exact Array.mem_push_of_mem _ (Array.mem_map_of_mem memG)
-    · exact .inr hPend
-  step {s ss m out} light h ok := by
-    refine ⟨fun t ht => h.1 t (List.mem_cons_of_mem s ht), ?_⟩
-    rcases h.2 with hIn | ⟨pre, post, hEq, hNoStr⟩
-    · exact .inl (applyStep_keeps_name light hIn ok)
-    · cases pre with
-      | nil =>
-        simp only [List.nil_append, List.cons.injEq] at hEq
-        obtain ⟨rfl, rfl⟩ := hEq
-        left
-        have hR := numericAvailable_installs_naturalDeps ok ResidentNumeric.makeNaturalFunction
-          (by simp [numericNaturalDeps])
-        obtain ⟨g, memG, sameG⟩ := hR.here
-        exact ⟨g, memG, sameG.name⟩
-      | cons p0 pre' =>
-        simp only [List.cons_append, List.cons.injEq] at hEq
-        obtain ⟨rfl, rfl⟩ := hEq
-        exact .inr ⟨pre', post, rfl, fun hMem => hNoStr (List.mem_cons_of_mem _ hMem)⟩
-  tails {s ss m} k hTail h := by
-    refine ⟨fun t ht => h.1 t (List.mem_cons_of_mem s ht), ?_⟩
-    rcases h.2 with ⟨g, memG, eqG⟩ | ⟨pre, post, hEq, hNoStr⟩
-    · left
-      obtain ⟨idx, hLt, rfl⟩ := Array.mem_iff_getElem.mp memG
-      refine ⟨(helperTailCalls k m).functions[idx]'(by simp [helperTailCalls, hLt]),
-        Array.getElem_mem (by simp [helperTailCalls, hLt]), ?_⟩
-      simp only [helperTailCalls, Array.getElem_mapIdx]
-      split
-      · exact eqG
-      · unfold TailCall.rewriteFunction; split <;> exact eqG
-    · cases pre with
-      | nil =>
-        simp only [List.nil_append, List.cons.injEq] at hEq
-        obtain ⟨rfl, _⟩ := hEq
-        simp [isTailCallStep] at hTail
-      | cons p0 pre' =>
-        simp only [List.cons_append, List.cons.injEq] at hEq
-        obtain ⟨rfl, rfl⟩ := hEq
-        exact .inr ⟨pre', post, rfl, fun hMem => hNoStr (List.mem_cons_of_mem _ hMem)⟩
-  plan {xs ss m out} light h ok := by
-    refine ⟨fun t ht => h.1 t (List.mem_append_right _ ht), ?_⟩
-    rcases persistentPlan xs m out ok with ⟨hE, rfl⟩ | ⟨p, plan, r⟩
-    · have hNil : xs.toList = [] := by simp [Array.isEmpty_iff.mp hE]
-      rw [hNil, List.nil_append] at h
-      exact h.2
-    · rcases h.2 with ⟨g, memG, eqG⟩ | ⟨pre, post, hEq, hNoStr⟩
-      · left
-        have hInP : ∃ g ∈ p.functions, g.name = ResidentNumeric.makeNaturalName := by
-          have track := steps_track (W := fun _ => False) xs.toList
-            (fun t mem => ⟨light t (by simpa using mem), fun _ x => x.elim⟩) (probeModule m) p r.steps
-          have hInProbe : { g with body := [] } ∈ (probeModule m).functions :=
-            Array.mem_push_of_mem _ (Array.mem_map_of_mem memG)
-          obtain ⟨g', memG', nameEq⟩ := track.names _ hInProbe
-          exact ⟨g', memG', nameEq.trans eqG⟩
-        exact plan_probed_helper_local r light numericMakeNatural_invariants.helper hInP
-      · rcases splitList hEq with ⟨pre1, post1, hXs, _⟩ | ⟨pre2, rfl, hSs⟩
-        · left
-          have hRootP : Rooted p.functions ResidentNumeric.makeNaturalFunction := by
-            have hStepNum : ∀ (steps : List ResidentLinker.Step)
-                (_ : ∀ s ∈ steps, isTailCallStep s = false) {a b : FwModule},
-                applySteps false steps a = .ok b →
-                ∀ p1 p2, steps = p1 ++ .numericAvailable :: p2 →
-                Rooted b.functions ResidentNumeric.makeNaturalFunction := by
-              intro steps
-              induction steps with
-              | nil => intro _ _ _ _ p1 _ hE; cases p1 <;> simp at hE
-              | cons s tl ih =>
-                intro lS a b ok p1 p2 hE
-                rw [applySteps] at ok
-                obtain ⟨mid, h1, h2⟩ := bind_ok ok
-                have lTl : ∀ t ∈ tl, isTailCallStep t = false := fun t ht => lS t (List.mem_cons_of_mem s ht)
-                cases p1 with
-                | nil =>
-                  simp only [List.nil_append, List.cons.injEq] at hE
-                  obtain ⟨rfl, rfl⟩ := hE
-                  have hR := numericAvailable_installs_naturalDeps h1 ResidentNumeric.makeNaturalFunction
-                    (by simp [numericNaturalDeps])
-                  have track := steps_track (W := fun _ => False) tl
-                    (fun t mem => ⟨lTl t mem, fun _ x => x.elim⟩) mid b h2
-                  exact hR.next track.stay track.names
-                | cons q0 p1' =>
-                  simp only [List.cons_append, List.cons.injEq] at hE
-                  obtain ⟨rfl, rfl⟩ := hE
-                  exact ih lTl h2 p1' p2 rfl
-            exact hStepNum xs.toList (fun s hs => light s (by simpa using hs)) r.steps pre1 post1 hXs
-          have hRootOut := plan_rooted_of_probe_local r light hRootP
-          obtain ⟨g, memG, sameG⟩ := hRootOut.here
-          exact ⟨g, memG, sameG.name⟩
-        · exact .inr ⟨pre2, post, hSs, fun hMem => hNoStr (List.mem_append_right _ hMem)⟩
-
-private theorem makeNatBeforeString_start {program : ImpureProgram} {entries : Array Name}
-    {art : BinaryArtifact} {p s : FwModule} {d : ResidentPanicReport.Descriptor}
-    (_ : compileBinaryArtifact program entries = .ok art)
-    (_ : ResidentPanicReport.installFunctions { capacity := floorReportBytes } (prepare art.source) = .ok (p, d))
-    (_ : Linker.Front (Linker.artifactFrontPolicy art entries) p s) :
-    MakeNatBeforeString (prepare art.source) (Linker.artifactFrontPolicy art entries).steps.toList s := by
-  have hSplitNum : (Linker.artifactFrontPolicy art entries).steps.toList =
-      (ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
-      .numericAvailable ::
-      [.bigNumeric, .natArithmeticAvailable, .fixedWidthAvailable,
-       .floatAvailable, .arraysTrustedAvailable, .byteArraysTrustedAvailable,
-       .natModAvailable, .natShiftAvailable, .platformAvailable, .usizeAvailable,
-       .stringOperationsAvailable, .hashAvailable, .nameAvailable, .stringLiterals,
-       .fallbacksAvailable, .directSelfTailCallsAvailable] := by
-    simp [Linker.artifactFrontPolicy, ResidentLinker.closedApplicationAvailablePolicy,
-      ResidentLinker.closedApplicationFamilySteps, Array.toList_append]
-  refine ⟨?_, .inr ⟨(ResidentLinker.availableCommonSteps (prepare art.source)).toList, _, hSplitNum, ?_⟩⟩
-  · intro st hMem hEq
-    subst hEq
-    rw [hSplitNum] at hMem
-    rcases List.mem_append.mp hMem with hC | hF
-    · unfold ResidentLinker.availableCommonSteps at hC
-      have hIn := (Array.mem_filter.mp (Array.mem_toList_iff.mp hC)).1
-      simp [ResidentLinker.commonSteps] at hIn
-    · simp at hF
-  · intro hIn
-    unfold ResidentLinker.availableCommonSteps at hIn
-    have hC := (Array.mem_filter.mp (Array.mem_toList_iff.mp hIn)).1
-    simp [ResidentLinker.commonSteps] at hC
+theorem numericNaturalGroup : NumericGroup numericNaturalDeps :=
+  ⟨numericNaturalDeps_invariants, numericAvailable_installs_naturalDeps⟩
 
 /-- Complete `HelperInstalled` for `String.utf8ByteSize` and `String.length`. -/
 def stringSizeInstalled :
     HelperInstalled (fun t => ∃ n, t = .declaration n ∧ StringSizeDecl n)
       (fun _ t p fs => ∃ n, t = .declaration n ∧ StringSizeDecl n ∧
         p = [.call (.declaration (stringSizeHelper n).name)] ∧ fs = [stringSizeHelper n]) :=
-  .of_steps MakeNatBeforeString (fun _ _ _ => True) makeNatBeforeString_invariant (fun _ => .any)
-    (fun ok install front => ⟨makeNatBeforeString_start ok install front, trivial⟩)
+  .of_steps (NumericGroup.BeforeReads numericNaturalDeps) (fun _ _ _ => True)
+    numericNaturalGroup.beforeReads (fun _ => .any)
+    (fun ok install front => ⟨NumericGroup.beforeReads_start ok install front, trivial⟩)
     (by
       rintro source _ ⟨n, rfl, hDecl⟩ s nc light ss m out ready run
       have hSD := stringSize_to_stringRead hDecl
-      have hNoS1 : s ≠ .stringOperations := ready.1 s (by simp)
+      have hNoS1 : s ≠ .stringOperations := (ready.1 s (by simp)).2
       have mkSame : Slots n n m.functions out.functions →
           StepAt (fun p fs => ∃ k, CallTarget.declaration n = CallTarget.declaration k ∧
             StringSizeDecl k ∧ p = [.call (.declaration (stringSizeHelper k).name)] ∧
@@ -558,14 +404,8 @@ def stringSizeInstalled :
       · rcases stringRead_step_installs (.inr hS2) hSD run with hId | ⟨hHas, hSl⟩
         · exact mkSame hId
         · have hMkIn : ∃ g ∈ m.functions, g.name = ResidentNumeric.makeNaturalName := by
-            rcases ready.2 with hIn | ⟨pre, post, hEq, hNoStr⟩
-            · exact hIn
-            · subst hS2
-              cases pre with
-              | nil => simp at hEq
-              | cons p0 pre' =>
-                simp only [List.cons_append, List.cons.injEq] at hEq
-                exact absurd (hEq.1 ▸ List.mem_cons_self) hNoStr
+            exact ready.2.atTarget (by rw [hS2]; nofun) (fun h => h.2 hS2)
+              ResidentNumeric.makeNaturalFunction (by simp [numericNaturalDeps])
           have hMkOut : ∃ g ∈ out.functions, g.name = ResidentNumeric.makeNaturalName :=
             applyStep_keeps_name light hMkIn run
           rw [← stringSize_helper_name hDecl] at hSl
@@ -616,14 +456,6 @@ private theorem stringSizeAll_invariants {n : Name} (hDecl : StringSizeDecl n) :
     · exact stringExpectedAlloc_invariants
     · exact stringValidate_invariants
     · exact stringByteLength_invariants
-
-private theorem numericNaturalDeps_invariants :
-    ∀ f ∈ numericNaturalDeps, ReadHelperInvariants f := by
-  intro f hf
-  simp only [numericNaturalDeps, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl
-  · exact numericMakeNatural_invariants
-  · exact allocateOneLimb_invariants
 
 private theorem stringOpAvailable_installs_stringSize {n : Name} (hDecl : StringSizeDecl n)
     {m out : FwModule} (hImp : HasExtImport n m)
@@ -802,9 +634,6 @@ private theorem stringOpAvailable_installs_stringSize {n : Name} (hDecl : String
     · exact hExpRoot
     · exact hValRoot
     · exact hByteLenRoot
-
-theorem numericNaturalGroup : NumericGroup numericNaturalDeps :=
-  ⟨numericNaturalDeps_invariants, numericAvailable_installs_naturalDeps⟩
 
 /-- **Compiled dependency shipping for `String.utf8ByteSize` and `String.length`:**
 every helper in `stringSizeAll nm ++ numericNaturalDeps` is shipped intact (`Kept`)

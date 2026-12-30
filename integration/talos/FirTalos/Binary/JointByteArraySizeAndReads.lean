@@ -233,213 +233,25 @@ private theorem numericAvailable_installs_readDeps {m out : FwModule}
       calls_of_declCalls _ (by decide +kernel) (fun _ h => by cases h),
       numericHigh_invariants.helper, numericHigh_invariants.real⟩
 
-private theorem splitList {α : Type} {a b pre post : List α} {x : α}
-    (hEq : a ++ b = pre ++ x :: post) :
-    (∃ pre1 post1, a = pre1 ++ x :: post1 ∧ pre = pre1) ∨
-    (∃ pre2, pre = a ++ pre2 ∧ b = pre2 ++ x :: post) := by
-  induction a generalizing pre with
-  | nil => exact .inr ⟨pre, rfl, by simpa using hEq⟩
-  | cons hd tl ih =>
-    cases pre with
-    | nil =>
-      simp only [List.cons_append, List.nil_append, List.cons.injEq] at hEq
-      obtain ⟨rfl, _⟩ := hEq
-      exact .inl ⟨[], tl, rfl, rfl⟩
-    | cons p0 pre' =>
-      simp only [List.cons_append, List.cons.injEq] at hEq
-      obtain ⟨rfl, hTail⟩ := hEq
-      rcases ih hTail with ⟨pre1, post1, hA, hP⟩ | ⟨pre2, hP, hB⟩
-      · exact .inl ⟨hd :: pre1, post1, by simp [hA], by simp [hP]⟩
-      · exact .inr ⟨pre2, by simp [hP], hB⟩
-
-private theorem applyStep_keeps_name {s : ResidentLinker.Step} {m out : FwModule} {nm : Name}
-    (light : isTailCallStep s = false)
-    (hIn : ∃ g ∈ m.functions, g.name = nm)
-    (ok : applyStep false s m = .ok out) :
-    ∃ g ∈ out.functions, g.name = nm := by
-  have hSteps : applySteps false [s] m = .ok out := by
-    rw [applySteps, ok]; rfl
-  have track := steps_track (W := fun _ => False) [s]
-    (fun t mem => ⟨by rw [List.mem_singleton.mp mem]; exact light, fun _ x => x.elim⟩) m out hSteps
-  obtain ⟨g, memG, eqG⟩ := hIn
-  obtain ⟨g', memG', nameEq⟩ := track.names g memG
-  exact ⟨g', memG', nameEq.trans eqG⟩
-
 /-- All three `numericReadDeps` names are present in `m.functions`. -/
 def HasNumericReadNames (m : FwModule) : Prop :=
   (∃ g ∈ m.functions, g.name = ResidentNumeric.validateNaturalName) ∧
   (∃ g ∈ m.functions, g.name = ResidentNumeric.naturalLowName) ∧
   (∃ g ∈ m.functions, g.name = ResidentNumeric.naturalHighName)
 
-/-- Step invariant: neither `.byteArraysAvailable` nor `.stringOperations` appears, and either
-`HasNumericReadNames m` already holds or `.numericAvailable` precedes both
-`.byteArraysTrustedAvailable` and `.stringOperationsAvailable`. -/
-def NumericReadBeforeTarget : StepInv := fun _ ss m =>
-  (∀ s ∈ ss, s ≠ .byteArraysAvailable ∧ s ≠ .stringOperations) ∧
-  (HasNumericReadNames m ∨
-   ∃ pre post, ss = pre ++ .numericAvailable :: post ∧
-     .byteArraysTrustedAvailable ∉ pre ∧ .stringOperationsAvailable ∉ pre)
-
-private theorem numericReadBeforeTarget_invariant (source : FwModule) :
-    PlanInvariant (NumericReadBeforeTarget source) where
-  probe {ss m} h := by
-    refine ⟨h.1, ?_⟩
-    rcases h.2 with ⟨hV, hL, hH⟩ | hPend
-    · left
-      refine ⟨?_, ?_, ?_⟩
-      · obtain ⟨g, memG, eqG⟩ := hV
-        exact ⟨{ g with body := [] }, Array.mem_push_of_mem _ (Array.mem_map_of_mem memG), eqG⟩
-      · obtain ⟨g, memG, eqG⟩ := hL
-        exact ⟨{ g with body := [] }, Array.mem_push_of_mem _ (Array.mem_map_of_mem memG), eqG⟩
-      · obtain ⟨g, memG, eqG⟩ := hH
-        exact ⟨{ g with body := [] }, Array.mem_push_of_mem _ (Array.mem_map_of_mem memG), eqG⟩
-    · exact .inr hPend
-  step {s ss m out} light h ok := by
-    refine ⟨fun t ht => h.1 t (List.mem_cons_of_mem s ht), ?_⟩
-    rcases h.2 with ⟨hV, hL, hH⟩ | ⟨pre, post, hEq, hNoBA, hNoStr⟩
-    · exact .inl ⟨applyStep_keeps_name light hV ok, applyStep_keeps_name light hL ok,
-        applyStep_keeps_name light hH ok⟩
-    · cases pre with
-      | nil =>
-        simp only [List.nil_append, List.cons.injEq] at hEq
-        obtain ⟨rfl, rfl⟩ := hEq
-        left
-        have hR := numericAvailable_installs_readDeps ok
-        have h1 := (hR ResidentNumeric.validateNaturalFunction (by simp [numericReadDeps])).here
-        have h2 := (hR ResidentNumeric.naturalLowFunction (by simp [numericReadDeps])).here
-        have h3 := (hR ResidentNumeric.naturalHighFunction (by simp [numericReadDeps])).here
-        exact ⟨⟨h1.choose, h1.choose_spec.1, h1.choose_spec.2.name⟩,
-          ⟨h2.choose, h2.choose_spec.1, h2.choose_spec.2.name⟩,
-          ⟨h3.choose, h3.choose_spec.1, h3.choose_spec.2.name⟩⟩
-      | cons p0 pre' =>
-        simp only [List.cons_append, List.cons.injEq] at hEq
-        obtain ⟨rfl, rfl⟩ := hEq
-        exact .inr ⟨pre', post, rfl,
-          fun hm => hNoBA (List.mem_cons_of_mem _ hm),
-          fun hm => hNoStr (List.mem_cons_of_mem _ hm)⟩
-  tails {s ss m} k hTail h := by
-    refine ⟨fun t ht => h.1 t (List.mem_cons_of_mem s ht), ?_⟩
-    rcases h.2 with ⟨hV, hL, hH⟩ | ⟨pre, post, hEq, hNoBA, hNoStr⟩
-    · left
-      have liftName : ∀ {nm : Name}, (∃ g ∈ m.functions, g.name = nm) →
-          ∃ g ∈ (helperTailCalls k m).functions, g.name = nm := by
-        rintro nm ⟨g, memG, eqG⟩
-        obtain ⟨idx, hLt, rfl⟩ := Array.mem_iff_getElem.mp memG
-        refine ⟨(helperTailCalls k m).functions[idx]'(by simp [helperTailCalls, hLt]),
-          Array.getElem_mem (by simp [helperTailCalls, hLt]), ?_⟩
-        simp only [helperTailCalls, Array.getElem_mapIdx]
-        split
-        · exact eqG
-        · unfold TailCall.rewriteFunction; split <;> exact eqG
-      exact ⟨liftName hV, liftName hL, liftName hH⟩
-    · cases pre with
-      | nil =>
-        simp only [List.nil_append, List.cons.injEq] at hEq
-        obtain ⟨rfl, _⟩ := hEq
-        simp [isTailCallStep] at hTail
-      | cons p0 pre' =>
-        simp only [List.cons_append, List.cons.injEq] at hEq
-        obtain ⟨rfl, rfl⟩ := hEq
-        exact .inr ⟨pre', post, rfl,
-          fun hm => hNoBA (List.mem_cons_of_mem _ hm),
-          fun hm => hNoStr (List.mem_cons_of_mem _ hm)⟩
-  plan {xs ss m out} light h ok := by
-    refine ⟨fun t ht => h.1 t (List.mem_append_right _ ht), ?_⟩
-    rcases persistentPlan xs m out ok with ⟨hE, rfl⟩ | ⟨p, plan, r⟩
-    · have hNil : xs.toList = [] := by simp [Array.isEmpty_iff.mp hE]
-      rw [hNil, List.nil_append] at h
-      exact h.2
-    · rcases h.2 with ⟨hV, hL, hH⟩ | ⟨pre, post, hEq, hNoBA, hNoStr⟩
-      · left
-        have liftPlan : ∀ {d : FwFunction}, isHelper d.name = true →
-            (∃ g ∈ m.functions, g.name = d.name) → ∃ g ∈ out.functions, g.name = d.name := by
-          intro d hHelp ⟨g, memG, eqG⟩
-          have hInP : ∃ g ∈ p.functions, g.name = d.name := by
-            have track := steps_track (W := fun _ => False) xs.toList
-              (fun t mem => ⟨light t (by simpa using mem), fun _ x => x.elim⟩) (probeModule m) p r.steps
-            have hInProbe : { g with body := [] } ∈ (probeModule m).functions :=
-              Array.mem_push_of_mem _ (Array.mem_map_of_mem memG)
-            obtain ⟨g', memG', nameEq⟩ := track.names _ hInProbe
-            exact ⟨g', memG', nameEq.trans eqG⟩
-          exact plan_probed_helper_local r light hHelp hInP
-        exact ⟨liftPlan numericValidate_invariants.helper hV,
-          liftPlan numericLow_invariants.helper hL,
-          liftPlan numericHigh_invariants.helper hH⟩
-      · rcases splitList hEq with ⟨pre1, post1, hXs, _⟩ | ⟨pre2, rfl, hSs⟩
-        · left
-          have hRootP : ∀ d ∈ numericReadDeps, Rooted p.functions d := by
-            have hStepNum : ∀ (steps : List ResidentLinker.Step)
-                (_ : ∀ s ∈ steps, isTailCallStep s = false) {a b : FwModule},
-                applySteps false steps a = .ok b →
-                ∀ p1 p2, steps = p1 ++ .numericAvailable :: p2 →
-                ∀ d ∈ numericReadDeps, Rooted b.functions d := by
-              intro steps
-              induction steps with
-              | nil => intro _ _ _ _ p1 _ hE; cases p1 <;> simp at hE
-              | cons s tl ih =>
-                intro lS a b ok p1 p2 hE d hd
-                rw [applySteps] at ok
-                obtain ⟨mid, h1, h2⟩ := bind_ok ok
-                have lTl : ∀ t ∈ tl, isTailCallStep t = false := fun t ht => lS t (List.mem_cons_of_mem s ht)
-                cases p1 with
-                | nil =>
-                  simp only [List.nil_append, List.cons.injEq] at hE
-                  obtain ⟨rfl, rfl⟩ := hE
-                  have hR := numericAvailable_installs_readDeps h1 d hd
-                  have track := steps_track (W := fun _ => False) tl
-                    (fun t mem => ⟨lTl t mem, fun _ x => x.elim⟩) mid b h2
-                  exact hR.next track.stay track.names
-                | cons q0 p1' =>
-                  simp only [List.cons_append, List.cons.injEq] at hE
-                  obtain ⟨rfl, rfl⟩ := hE
-                  exact ih lTl h2 p1' p2 rfl d hd
-            exact hStepNum xs.toList (fun s hs => light s (by simpa using hs)) r.steps pre1 post1 hXs
-          have liftRoot : ∀ d ∈ numericReadDeps, ∃ g ∈ out.functions, g.name = d.name := fun d hd => by
-            have hOut := plan_rooted_of_probe_local r light (hRootP d hd)
-            obtain ⟨g, memG, sameG⟩ := hOut.here
-            exact ⟨g, memG, sameG.name⟩
-          exact ⟨liftRoot ResidentNumeric.validateNaturalFunction (by simp [numericReadDeps]),
-            liftRoot ResidentNumeric.naturalLowFunction (by simp [numericReadDeps]),
-            liftRoot ResidentNumeric.naturalHighFunction (by simp [numericReadDeps])⟩
-        · exact .inr ⟨pre2, post, hSs,
-            fun hm => hNoBA (List.mem_append_right _ hm),
-            fun hm => hNoStr (List.mem_append_right _ hm)⟩
-
-private theorem numericReadBeforeTarget_start {program : ImpureProgram} {entries : Array Name}
-    {art : BinaryArtifact} {p s : FwModule} {d : ResidentPanicReport.Descriptor}
-    (_ : compileBinaryArtifact program entries = .ok art)
-    (_ : ResidentPanicReport.installFunctions { capacity := floorReportBytes } (prepare art.source) = .ok (p, d))
-    (_ : Linker.Front (Linker.artifactFrontPolicy art entries) p s) :
-    NumericReadBeforeTarget (prepare art.source) (Linker.artifactFrontPolicy art entries).steps.toList s := by
-  have hSplitNum : (Linker.artifactFrontPolicy art entries).steps.toList =
-      (ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
-      .numericAvailable ::
-      [.bigNumeric, .natArithmeticAvailable, .fixedWidthAvailable,
-       .floatAvailable, .arraysTrustedAvailable, .byteArraysTrustedAvailable,
-       .natModAvailable, .natShiftAvailable, .platformAvailable, .usizeAvailable,
-       .stringOperationsAvailable, .hashAvailable, .nameAvailable, .stringLiterals,
-       .fallbacksAvailable, .directSelfTailCallsAvailable] := by
-    simp [Linker.artifactFrontPolicy, ResidentLinker.closedApplicationAvailablePolicy,
-      ResidentLinker.closedApplicationFamilySteps, Array.toList_append]
-  refine ⟨?_, .inr ⟨(ResidentLinker.availableCommonSteps (prepare art.source)).toList, _, hSplitNum, ?_, ?_⟩⟩
-  · intro st hMem
-    rw [hSplitNum] at hMem
-    rcases List.mem_append.mp hMem with hC | hF
-    · unfold ResidentLinker.availableCommonSteps at hC
-      have hIn := (Array.mem_filter.mp (Array.mem_toList_iff.mp hC)).1
-      constructor <;> (intro hEq; subst hEq; simp [ResidentLinker.commonSteps] at hIn)
-    · constructor <;> (intro hEq; subst hEq; simp at hF)
-  · intro hIn
-    unfold ResidentLinker.availableCommonSteps at hIn
-    have hC := (Array.mem_filter.mp (Array.mem_toList_iff.mp hIn)).1
-    simp [ResidentLinker.commonSteps] at hC
-  · intro hIn
-    unfold ResidentLinker.availableCommonSteps at hIn
-    have hC := (Array.mem_filter.mp (Array.mem_toList_iff.mp hIn)).1
-    simp [ResidentLinker.commonSteps] at hC
-
 private theorem numericReads : NumericGroup numericReadDeps :=
   ⟨numericReadDeps_invariants, numericAvailable_installs_readDeps⟩
+
+private theorem names_after_numeric {s : ResidentLinker.Step} {m out : FwModule}
+    (light : isTailCallStep s = false)
+    (names : ∀ d ∈ numericReadDeps, ∃ g ∈ m.functions, g.name = d.name)
+    (ok : applyStep false s m = .ok out) : HasNumericReadNames out :=
+  ⟨applyStep_keeps_name light (names ResidentNumeric.validateNaturalFunction
+      (by simp [numericReadDeps])) ok,
+   applyStep_keeps_name light (names ResidentNumeric.naturalLowFunction
+      (by simp [numericReadDeps])) ok,
+   applyStep_keeps_name light (names ResidentNumeric.naturalHighFunction
+      (by simp [numericReadDeps])) ok⟩
 
 /-! ## Section 3: Complete Unconditional `ByteArray.get` Entry (`tableHostIn`) -/
 
@@ -634,8 +446,9 @@ def byteArrayGetInstalled :
     HelperInstalled (fun t => ∃ n, t = .declaration n ∧ ByteArrayGetOwn n)
       (fun _ t p fs => ∃ n, t = .declaration n ∧ ByteArrayGetOwn n ∧
         p = [.call (.declaration byteArrayGetTrusted.name)] ∧ fs = [byteArrayGetTrusted]) :=
-  .of_steps NumericReadBeforeTarget (fun _ _ _ => True) numericReadBeforeTarget_invariant (fun _ => .any)
-    (fun ok install front => ⟨numericReadBeforeTarget_start ok install front, trivial⟩)
+  .of_steps (NumericGroup.BeforeReads numericReadDeps) (fun _ _ _ => True)
+    numericReads.beforeReads (fun _ => .any)
+    (fun ok install front => ⟨NumericGroup.beforeReads_start ok install front, trivial⟩)
     (by
       rintro source _ ⟨n, rfl, hOwn⟩ s nc light ss m out ready run
       rw [ByteArrayGetOwn] at hOwn; subst hOwn
@@ -654,15 +467,7 @@ def byteArrayGetInstalled :
       · subst hBA2
         rcases byteArrayGet_step_installs run with hId | ⟨hHas, hSl⟩
         · exact mkSame hId
-        · have hNumM : HasNumericReadNames m := by
-            rcases ready.2 with hIn | ⟨pre, post, hEq, hNoBA, _⟩
-            · exact hIn
-            · cases pre with
-              | nil => simp at hEq
-              | cons p0 pre' =>
-                simp only [List.cons_append, List.cons.injEq] at hEq
-                exact absurd (hEq.1 ▸ List.mem_cons_self) hNoBA
-          have hDecMem : ∃ g ∈ out.functions, g.name = ResidentByteArray.decodeNatural32Name := by
+        · have hDecMem : ∃ g ∈ out.functions, g.name = ResidentByteArray.decodeNatural32Name := by
             obtain ⟨g, hG, hSame⟩ := hHas ResidentByteArray.decodeNatural32Function (by simp)
             exact ⟨g, hG, hSame.name⟩
           have hRoot : Rooted out.functions byteArrayGetTrusted := by
@@ -722,12 +527,10 @@ open private internalizeSelected trustedCalls selectedInternalHelperNames functi
   from Fir.Wasm.Emit.ResidentByteArray in
 private theorem byteArrayTrusted_installs_decodeNat32 {m out : FwModule}
     (hImp : HasExtImport ``ByteArray.get m)
-    (hNum : HasNumericReadNames m)
+    (hNum : ∀ d ∈ numericReadDeps, ∃ g ∈ m.functions, g.name = d.name)
     (ok : applyStep false .byteArraysTrustedAvailable m = .ok out) :
     Rooted out.functions ResidentByteArray.decodeNatural32Function := by
-  have hNumOut : HasNumericReadNames out :=
-    ⟨applyStep_keeps_name rfl hNum.1 ok, applyStep_keeps_name rfl hNum.2.1 ok,
-     applyStep_keeps_name rfl hNum.2.2 ok⟩
+  have hNumOut := names_after_numeric rfl hNum ok
   obtain ⟨imp, hMem, hKey⟩ := hImp
   obtain ⟨idxImp, hLtImp, hAtImp⟩ := Array.mem_iff_getElem.mp hMem
   have hAny : m.imports.any (·.declaration? == some ``ByteArray.get) = true :=
@@ -804,10 +607,7 @@ theorem compiled_byteArrayGet_kept_deps {program : ImpureProgram} {entries : Arr
       rfl nofun preByteArrayStep_keeps_import ?_ ?_ (by decide) ?_ compiled srcAt key
     · intro m out imp numeric ok d hd
       obtain rfl := List.mem_singleton.mp hd
-      exact byteArrayTrusted_installs_decodeNat32 imp
-        ⟨numeric ResidentNumeric.validateNaturalFunction (by simp [numericReadDeps]),
-         numeric ResidentNumeric.naturalLowFunction (by simp [numericReadDeps]),
-         numeric ResidentNumeric.naturalHighFunction (by simp [numericReadDeps])⟩ ok
+      exact byteArrayTrusted_installs_decodeNat32 imp numeric ok
     · intro d hd
       obtain rfl := List.mem_singleton.mp hd
       exact byteArrayDecodeNat32_invariants
@@ -1221,8 +1021,9 @@ def stringGetUTF8ByteInstalled :
       (fun _ t p fs => ∃ n, t = .declaration n ∧ StringGetUTF8ByteOwn n ∧
         p = [.call (.declaration ResidentString.getUTF8ByteFunction.name)] ∧
         fs = [ResidentString.getUTF8ByteFunction]) :=
-  .of_steps NumericReadBeforeTarget (fun _ _ _ => True) numericReadBeforeTarget_invariant (fun _ => .any)
-    (fun ok install front => ⟨numericReadBeforeTarget_start ok install front, trivial⟩)
+  .of_steps (NumericGroup.BeforeReads numericReadDeps) (fun _ _ _ => True)
+    numericReads.beforeReads (fun _ => .any)
+    (fun ok install front => ⟨NumericGroup.beforeReads_start ok install front, trivial⟩)
     (by
       rintro source _ ⟨n, rfl, hOwn⟩ s nc light ss m out ready run
       rw [StringGetUTF8ByteOwn] at hOwn; subst hOwn
@@ -1251,18 +1052,8 @@ def stringGetUTF8ByteInstalled :
         · exact mkSame hId
         rcases stringRead_step_installs (.inr hS2) hSD run with hId | ⟨hHas, hSl⟩
         · exact mkSame hId
-        · have hNumM : HasNumericReadNames m := by
-            rcases ready.2 with hIn | ⟨pre, post, hEq, _, hNoStr⟩
-            · exact hIn
-            · subst hS2
-              cases pre with
-              | nil => simp at hEq
-              | cons p0 pre' =>
-                simp only [List.cons_append, List.cons.injEq] at hEq
-                exact absurd (hEq.1 ▸ List.mem_cons_self) hNoStr
-          have hNumOut : HasNumericReadNames out :=
-            ⟨applyStep_keeps_name light hNumM.1 run, applyStep_keeps_name light hNumM.2.1 run,
-             applyStep_keeps_name light hNumM.2.2 run⟩
+        · have hNumOut := names_after_numeric light
+            (ready.2.atTarget (by rw [hS2]; nofun) (fun h => h.2 hS2)) run
           have hMem : ∀ d ∈ stringReadHelpers ``String.getUTF8Byte, ∃ g ∈ out.functions, g.name = d.name :=
             fun d hd => let ⟨g, hG, hSame⟩ := hHas d hd; ⟨g, hG, hSame.name⟩
           have hRoot : Rooted out.functions ResidentString.getUTF8ByteFunction := by
@@ -1404,8 +1195,9 @@ def stringDecodeCharInstalled :
       (fun _ t p fs => ∃ n, t = .declaration n ∧ StringDecodeCharOwn n ∧
         p = [.call (.declaration ResidentString.decodeCharFunction.name)] ∧
         fs = [ResidentString.decodeCharFunction]) :=
-  .of_steps NumericReadBeforeTarget (fun _ _ _ => True) numericReadBeforeTarget_invariant (fun _ => .any)
-    (fun ok install front => ⟨numericReadBeforeTarget_start ok install front, trivial⟩)
+  .of_steps (NumericGroup.BeforeReads numericReadDeps) (fun _ _ _ => True)
+    numericReads.beforeReads (fun _ => .any)
+    (fun ok install front => ⟨NumericGroup.beforeReads_start ok install front, trivial⟩)
     (by
       rintro source _ ⟨n, rfl, hOwn⟩ s nc light ss m out ready run
       rw [StringDecodeCharOwn] at hOwn; subst hOwn
@@ -1421,18 +1213,8 @@ def stringDecodeCharInstalled :
       by_cases hS2 : s = .stringOperationsAvailable
       · rcases stringRead_step_installs (.inr hS2) hSD run with hId | ⟨hHas, hSl⟩
         · exact mkSame hId
-        · have hNumM : HasNumericReadNames m := by
-            rcases ready.2 with hIn | ⟨pre, post, hEq, _, hNoStr⟩
-            · exact hIn
-            · subst hS2
-              cases pre with
-              | nil => simp at hEq
-              | cons p0 pre' =>
-                simp only [List.cons_append, List.cons.injEq] at hEq
-                exact absurd (hEq.1 ▸ List.mem_cons_self) hNoStr
-          have hNumOut : HasNumericReadNames out :=
-            ⟨applyStep_keeps_name light hNumM.1 run, applyStep_keeps_name light hNumM.2.1 run,
-             applyStep_keeps_name light hNumM.2.2 run⟩
+        · have hNumOut := names_after_numeric light
+            (ready.2.atTarget (by rw [hS2]; nofun) (fun h => h.2 hS2)) run
           have hMem : ∀ d ∈ stringReadHelpers ``String.decodeChar, ∃ g ∈ out.functions, g.name = d.name :=
             fun d hd => let ⟨g, hG, hSame⟩ := hHas d hd; ⟨g, hG, hSame.name⟩
           have hRoot : Rooted out.functions ResidentString.decodeCharFunction := by
