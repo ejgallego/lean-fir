@@ -648,30 +648,17 @@ private theorem setIfInBounds_push_comm {h : Heap .bits32} {l : Location} {c' : 
           Array.getElem?_push_lt ltJ, ← Array.getElem?_eq_getElem ltJ]
     · rw [Array.getElem?_eq_none (by simp; omega), Array.getElem?_eq_none (by simp; omega)]
 
-/-- On any `LiveArgs` heap, `retainsList h vs` succeeds whenever every value in
-`vs` is an element of a live array in `q.args` (and fits in `tobject`). -/
-private theorem retainsList_ok_of_live (rel : HeapRel tables h s am) {vs : List (Value .bits32)}
-    (live : ∀ v ∈ vs, ∃ w, SpecObjectRel am w v ∧ ∀ l, pointsTo v l → LiveAt h l) :
-    ∃ h', retainsList h vs = .ok h' := by
-  induction vs generalizing h s with
-  | nil => exact ⟨h, rfl⟩
-  | cons v vs ih =>
-    obtain ⟨w, obj, lv⟩ := live v (List.mem_cons_self ..)
-    have step : ∃ mid, retains h v = .ok mid := by
-      cases obj with
-      | erased | tagged => exact ⟨h, rfl⟩
-      | heap l _ _ _ =>
-        obtain ⟨c, hc, hlc⟩ := lv l rfl
-        rw [retains_cell, hc]; simp [hlc]
-    obtain ⟨mid, hStep⟩ := step
-    obtain ⟨t₁, _, _, rel₁⟩ := rel.inc_value obj hStep
-    obtain ⟨h', hRest⟩ := ih rel₁ (fun u hu => by
-      obtain ⟨wu, obju, lvu⟩ := live u (List.mem_cons_of_mem _ hu)
-      refine ⟨wu, obju, fun l pt => ?_⟩
-      obtain ⟨c, hc, hlc⟩ := lvu l pt
-      obtain ⟨d, hd, hld, _⟩ := retainsPreserveCell hStep hc
-      exact ⟨d, hd, hld.trans hlc⟩)
-    exact ⟨h', by simp [retainsList, hStep, hRest, Bind.bind, Except.bind]⟩
+/-- The words read from a represented array describe object-compatible
+elements. The request keeps every referenced element live. -/
+theorem liveArrayElements {xs args : Array (Value .bits32)} {words : Array Word32}
+    (live : LiveArgs h args)
+    (reachable : ∀ u ∈ xs, ∀ x, pointsTo u x → Reachable h args x)
+    (each : ∀ (i : Nat) u, xs[i]? = some u → ∃ w, words[i]? = some w ∧ SpecObjectRel am w u) :
+    ∀ u ∈ xs, u.matchesType .tobject = true ∧ ∀ x, pointsTo u x → LiveAt h x := by
+  intro u mem
+  obtain ⟨i, lt, eq⟩ := Array.getElem_of_mem mem
+  obtain ⟨_, _, obj⟩ := each i u (by rw [Array.getElem?_eq_getElem lt, eq])
+  exact ⟨by cases obj <;> rfl, fun x pt => live x (reachable u mem x pt)⟩
 
 /-- Shared-array allocation-first helper: allocates the new array in `allocateIn`
 FIRST, then retains the copied element words via `incrementMany`, then decrements
@@ -2720,6 +2707,25 @@ def arrayWriteHostIn (descriptors : ClosureDescriptorTable) (m : Spec.Module) : 
         | some plan => execWriteHost descriptors s w plan
       else .refuse "unsupported array write"
 
+/-- A push copies or transfers the old elements. Neither path invokes
+closure release, so a caller can use an empty descriptor table. -/
+theorem arrayWriteHostIn_push_descriptors (d₁ d₂ : ClosureDescriptorTable) (m : Spec.Module)
+    (args : Array ConcreteValue) (s : MemoryState) (w : Nat) :
+    arrayWriteHostIn d₁ m ``Array.push args s w = arrayWriteHostIn d₂ m ``Array.push args s w := by
+  unfold arrayWriteHostIn
+  cases m.program.findDecl? ``Array.push with
+  | none => rfl
+  | some d =>
+    dsimp only
+    split
+    · rw [show writeOp ``Array.push = some .push from rfl, Option.bind_some]
+      cases hp : planWrite (hostWriteReader s) .push (d.params.toList.zip args.toList) with
+      | none => rfl
+      | some p =>
+        obtain ⟨a, v, ex, rfl⟩ := planWrite_of_push hp
+        cases a <;> cases v <;> rfl
+    · rfl
+
 /-- Released-block-aware Wasm32 target host for `Array.mkEmpty` and
 `Array.emptyWithCapacity` (no `ClosureDescriptorTable` needed). -/
 def arrayAllocHostIn (m : Spec.Module) : TargetOracle := fun f args s w =>
@@ -3118,11 +3124,8 @@ theorem arrayWriteHostIn_related (m : Spec.Module) {q : Request .bits32} {args :
             have hGuard : (false && decide (xs.size < hdr.aux2.toNat)) = false := rfl
             simp only [hGuard, Bool.false_eq_true, ↓reduceIte, hRdW]
             have hRetOk : ∃ h₁, retainsList h xs.toList = .ok h₁ :=
-              retainsList_ok_of_live rel.1 fun u hu => by
-                have huA : u ∈ xs := Array.mem_toList_iff.mp hu
-                obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem huA
-                obtain ⟨w0, _, ho0⟩ := hWElems i xs[i] (Array.getElem?_eq_getElem hi)
-                exact ⟨w0, ho0, fun x pt => live x (hReachElem _ huA x pt)⟩
+              retainsList_ok_of_liveElements fun u hu =>
+                liveArrayElements live hReachElem hWElems u (Array.mem_toList_iff.mp hu)
             obtain ⟨h₁, hRet⟩ := hRetOk
             rw [hRet]
             simp only [Spec.alloc]
@@ -3388,11 +3391,8 @@ theorem arrayWriteHostIn_related (m : Spec.Module) {q : Request .bits32} {args :
               rw [Array.toList_pop] at this
               exact Array.mem_toList_iff.mp (List.dropLast_subset _ this)
             have hRetOk : ∃ h₁, retainsList h xs.pop.toList = .ok h₁ :=
-              retainsList_ok_of_live rel.1 fun u hu => by
-                have huA : u ∈ xs := hPopSub u (Array.mem_toList_iff.mp hu)
-                obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem huA
-                obtain ⟨w0, _, ho0⟩ := hWElems i xs[i] (Array.getElem?_eq_getElem hi)
-                exact ⟨w0, ho0, fun x pt => live x (hReachElem _ huA x pt)⟩
+              retainsList_ok_of_liveElements fun u hu =>
+                liveArrayElements live hReachElem hWElems u (hPopSub u (Array.mem_toList_iff.mp hu))
             obtain ⟨h₁, hRet⟩ := hRetOk
             rw [hRet]
             simp only [Spec.alloc]
@@ -3570,11 +3570,8 @@ theorem arrayWriteHostIn_related (m : Spec.Module) {q : Request .bits32} {args :
             have hLtW : idx < words.size := by omega
             simp only [hLtW, ↓reduceDIte]
             have hRetOk : ∃ h₁, retainsList h (xs.toList.eraseIdx idx) = .ok h₁ :=
-              retainsList_ok_of_live rel.1 fun u hu => by
-                have huA : u ∈ xs := Array.mem_toList_iff.mp (List.mem_of_mem_eraseIdx hu)
-                obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem huA
-                obtain ⟨w0, _, ho0⟩ := hWElems i xs[i] (Array.getElem?_eq_getElem hi)
-                exact ⟨w0, ho0, fun x pt => live x (hReachElem _ huA x pt)⟩
+              retainsList_ok_of_liveElements fun u hu =>
+                liveArrayElements live hReachElem hWElems u (Array.mem_toList_iff.mp (List.mem_of_mem_eraseIdx hu))
             obtain ⟨h₁, hRet⟩ := hRetOk
             rw [hRet]
             simp only [Spec.alloc]
@@ -3736,11 +3733,8 @@ theorem arrayWriteHostIn_related (m : Spec.Module) {q : Request .bits32} {args :
             have hkjW : kj < words.size := by omega
             simp only [hkiW, hkjW, ↓reduceDIte]
             have hRetOk : ∃ h₁, retainsList h xs.toList = .ok h₁ :=
-              retainsList_ok_of_live rel.1 fun u hu => by
-                have huA : u ∈ xs := Array.mem_toList_iff.mp hu
-                obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem huA
-                obtain ⟨w0, _, ho0⟩ := hWElems i xs[i] (Array.getElem?_eq_getElem hi)
-                exact ⟨w0, ho0, fun x pt => live x (hReachElem _ huA x pt)⟩
+              retainsList_ok_of_liveElements fun u hu =>
+                liveArrayElements live hReachElem hWElems u (Array.mem_toList_iff.mp hu)
             obtain ⟨h₁, hRet⟩ := hRetOk
             rw [hRet]
             simp only [Spec.alloc]

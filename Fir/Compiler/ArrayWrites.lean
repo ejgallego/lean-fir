@@ -129,6 +129,20 @@ def planWrite {α : Type} (rd : WriteReader α) : WriteOp → List (Spec.Param �
     else none
   | _, _ => none
 
+/-- A successful push plan always has the push constructor, even for an
+arbitrary reader or a malformed argument list. -/
+theorem planWrite_of_push {α : Type} {rd : WriteReader α} {zs : List (Spec.Param × α)}
+    {p : WritePlan α} (hp : planWrite rd .push zs = some p) :
+    ∃ a v exclusive, p = .push a v exclusive := by
+  match zs with
+  | [(_, _), (_, a), (_, v)] =>
+    simp only [planWrite] at hp
+    split at hp
+    · obtain ⟨⟨_, ex⟩, _, rfl⟩ := Option.map_eq_some_iff.mp hp
+      exact ⟨a, v, ex, rfl⟩
+    · cases hp
+  | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => cases hp
+
 /-- All 7 array writes return an owned heap object (`object` or `tobject`). -/
 def admitsWrite (mode : ResultMode) (result : ImpureType) : Bool :=
   decide (mode = .owned) && (decide (result = .object) || decide (result = .tobject))
@@ -623,6 +637,62 @@ def execWrite (h : Heap .bits32) (w : Nat) : WritePlan (Value .bits32) → Reply
               .ok res h' w none
         else .refuse "unsupported array write"
       else .refuse "unsupported array write"
+
+/-- Retaining a list succeeds when its values are object words and every
+referenced heap cell is live.  This statement is independent of the target
+memory relation. -/
+theorem retainsList_ok_of_liveElements {h : Spec.Heap .bits32}
+    {vs : List (Spec.Value .bits32)}
+    (each : ∀ v ∈ vs,
+      v.matchesType .tobject = true ∧
+        ∀ l, Spec.pointsTo v l → Spec.LiveAt h l) :
+    ∃ h', retainsList h vs = .ok h' := by
+  induction vs generalizing h with
+  | nil => exact ⟨h, rfl⟩
+  | cons v vs ih =>
+    obtain ⟨vWord, vLive⟩ := each v (by simp)
+    have step : ∃ mid, Spec.retains h v = .ok mid := by
+      cases v with
+      | scalar _ => cases vWord
+      | erased => exact ⟨h, rfl⟩
+      | object r =>
+        cases r with
+        | tagged n fits => exact ⟨h, rfl⟩
+        | heap l =>
+          obtain ⟨c, hc, hLive⟩ := vLive l rfl
+          refine ⟨h.setIfInBounds l (c.retain 1), ?_⟩
+          rw [retains_cell, hc]
+          simp [hLive]
+    obtain ⟨mid, step⟩ := step
+    have eachMid : ∀ u ∈ vs,
+        u.matchesType .tobject = true ∧
+          ∀ l, Spec.pointsTo u l → Spec.LiveAt mid l := by
+      intro u hu
+      obtain ⟨uWord, uLive⟩ := each u (List.mem_cons_of_mem _ hu)
+      refine ⟨uWord, ?_⟩
+      intro l points
+      obtain ⟨c, hc, cLive⟩ := uLive l points
+      obtain ⟨d, hd, dLive, _, _, _⟩ :=
+        Spec.retainsPreserveCell step hc
+      exact ⟨d, hd, dLive.trans cLive⟩
+    obtain ⟨last, tail⟩ := ih eachMid
+    exact ⟨last, by simp [retainsList, step, tail, Bind.bind, Except.bind]⟩
+
+/-- Both exclusive transfer and shared copy return after validating a live array. -/
+theorem execWrite_push_ok {h : Heap .bits32} {a : Value .bits32} {l : Location}
+    {c : HeapCell .bits32} {xs : Array (Value .bits32)}
+    (w : Nat) (val : Value .bits32) (exclusive : Bool)
+    (at_ : arrayCellAt h a = some (l, c, xs))
+    (each : ∀ v ∈ xs, v.matchesType .tobject = true ∧ ∀ x, v.loc? = some x → LiveAt h x) :
+    ∃ v h', execWrite h w (.push a val exclusive) = .ok v h' w none := by
+  simp only [execWrite, at_]
+  cases exclusive with
+  | true => exact ⟨_, _, rfl⟩
+  | false =>
+    obtain ⟨_, ret⟩ := retainsList_ok_of_liveElements (h := h) (vs := xs.toList)
+      fun v mem => each v (Array.mem_toList_iff.mp mem)
+    rw [ret]
+    exact ⟨_, _, rfl⟩
 
 def arrayWriteMeaning : ExternalOracle .bits32 := fun q h w =>
   if admitsWrite q.resultMode q.result then
@@ -3852,6 +3922,68 @@ theorem arrayWrite_pure_owned {m : Spec.Module} {rt₁ rt₂ : Runtime .bits32}
     rw [Array.getElem?_eq_getElem hj] at hy; cases hy
     exact same_lift_reachable (hElems.2 n hi hj)
       (hKeep₁ xs₁[n] (Array.getElem_mem hi)) (hKeep₂ xs₂[n] (Array.getElem_mem hj))
+
+/-- A plan for a push into an owned heap cannot fail. An array has no
+open fields, so ownership supplies all the live references the copy retains. -/
+private theorem pushPlan_ok {m : Spec.Module} {rt : Runtime .bits32}
+    {r : Roots} {o : OpenSlots} {zs : List (Spec.Param × Value .bits32)}
+    {plan : WritePlan (Value .bits32)} (own : Ownership m rt r o)
+    (planned : planWrite (sourceWriteReader rt.heap) .push zs = some plan) :
+    ∃ v h', execWrite rt.heap rt.world plan = .ok v h' rt.world none := by
+  obtain ⟨a, val, ex, rfl⟩ := planWrite_of_push planned
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rd⟩ := planWrite_push planned
+  obtain ⟨⟨l, c, xs⟩, at_, _⟩ := Option.map_eq_some_iff.mp rd
+  obtain ⟨_, cell, live, obj⟩ := arrayCellAt_some at_
+  apply execWrite_push_ok rt.world val ex at_
+  have valid := (own.coherent l c cell live).1
+  rw [obj] at valid
+  intro u mem
+  refine ⟨valid u mem, fun x points => ?_⟩
+  obtain ⟨i, lt, rfl⟩ := Array.getElem_of_mem mem
+  have closed : o l i = false := by
+    apply Bool.eq_false_iff.mpr
+    intro open_
+    obtain ⟨d, _, found, _, _, _, ctor, _⟩ := own.opened l i open_
+    cases cell.symm.trans found
+    cases obj.symm.trans ctor
+  obtain ⟨_, graph⟩ := own.graph
+  obtain ⟨d, atD, alive, _⟩ := graph l c i xs[i] x cell live
+    (by rw [obj]; exact Array.getElem?_eq_getElem lt) closed points
+  exact ⟨d, atD, alive⟩
+
+/-- Different sharing can change the array plan. On call states it cannot
+change either the answer or whether the primitive refuses the request. -/
+theorem arrayWrite_pure_push {m : Spec.Module} {rt rt' : Runtime .bits32}
+    {caller caller' : Roots} {q : Request .bits32} {ys : Array (Value .bits32)}
+    {o o' : OpenSlots} (name : q.name = ``Array.push)
+    (wf : q.wellFormed m) (wf' : { q with args := ys }.wellFormed m)
+    (call : CallState m rt caller q o) (call' : CallState m rt' caller' { q with args := ys } o')
+    (rel : TraceRel (Same rt.heap rt'.heap) q.args ys) :
+    match arrayWriteMeaning q rt.heap rt.world, arrayWriteMeaning { q with args := ys } rt'.heap rt'.world with
+    | .ok v h' w' r, .ok u k' z' s => Same h' k' v u ∧ r = s ∧ w' = rt.world ∧ z' = rt'.world
+    | .refuse a, .refuse b | .panic a, .panic b => a = b
+    | _, _ => False := by
+  have results := @arrayWrite_pure_owned m rt rt' caller caller' q ys o o'
+    wf wf' call.owned call'.owned call.closed call'.closed call.backed call'.backed rel
+  have op : writeOp q.name = some .push := by rw [name]; rfl
+  simp only [arrayWriteMeaning, op, Option.bind_some] at results ⊢
+  cases fine : admitsWrite q.resultMode q.result with
+  | false => rfl
+  | true =>
+    simp only [fine, ite_true] at results ⊢
+    have both := planWrite_agree_same (ag := same_writeReader (h := rt.heap) (k := rt'.heap))
+      .push (pairs_of q.params.toList rel)
+    generalize hp : planWrite (sourceWriteReader rt.heap) .push (q.params.toList.zip q.args.toList) = p at both results ⊢
+    generalize hp' : planWrite (sourceWriteReader rt'.heap) .push (q.params.toList.zip ys.toList) = p' at both results ⊢
+    cases p with
+    | none => cases both; rfl
+    | some plan =>
+      cases p' with
+      | none => cases both
+      | some plan' =>
+        obtain ⟨v, h, done1⟩ := pushPlan_ok call.owned hp
+        obtain ⟨u, k, done2⟩ := pushPlan_ok call'.owned hp'
+        simpa only [done1, done2] using results done1 done2
 
 /-! ## 6. Unconditional `Primitives` for array allocations -/
 
