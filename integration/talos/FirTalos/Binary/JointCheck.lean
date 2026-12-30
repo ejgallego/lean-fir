@@ -4,11 +4,11 @@ import FirTalos.Binary.JointTheorem
 /-!
 # The program premises of the table contract as one check
 
-`tableContract?` decides the premises of `tableContract` on the program and on its compiled binary. An answer `some`
-carries the proof, so that the check needs no lemma of its own. The two premises on the source oracle stay open.
+`tableContract?` checks program and binary premises for diagnostics. A successful result carries the proof.
+The two premises on the source oracle stay open.
 
-The program at the end creates a closure and applies it. It is a regression check that such programs are in the domain.
-The theorem does not depend on it.
+The regression checks exercise a closure call and the distinction between declared and called imports.
+The theorem is independent of these checks.
 -/
 
 set_option autoImplicit false
@@ -375,6 +375,22 @@ private def import? (mod : Spec.Module) (source : FwModule) (i : Fir.Wasm.Import
         some ⟨.inr (.inr ⟨op', by unfold targetOf; rw [key], closure⟩)⟩
       else none
 
+/-- Lowering retains unused externals. Only require a helper for a row that
+a function of the routed module calls, as in `ImportsCovered`. -/
+private def imports? (mod : Spec.Module) (entries : Array Name) (source : FwModule) :
+    Proof (ImportsCovered (fun m t => All.entry.covers m t ∨ ClosureCall t) mod entries source) := do
+  -- Defer routing until the first uncovered row and share the call list.
+  let used : Thunk (Option (List CallTarget)) := Thunk.mk fun _ => do
+    let before ← (CachedExport.route (prepare source) (entries.map Fir.Wasm.Symbol.binaryName)).toOption
+    return before.functions.toList.flatMap fun f => targets f.body
+  let ⟨rows⟩ ← each (fun i => orElse (import? mod source i) fun _ =>
+    check (used.get.any (fun ts => !ts.contains (targetOf source i)) = true)) source.imports.toList
+  return ⟨fun R eq i mem called => by
+    refine (rows i (Array.mem_toList_iff.mpr mem)).elim id (fun unused => False.elim ?_)
+    obtain ⟨f, member, hit⟩ := called
+    simp [used, Thunk.get, eq, Except.toOption, Option.any] at unused
+    exact unused f member hit⟩
+
 private def private? (mod : Spec.Module) : Proof (PrivatePrimitives mod) := do
   let ⟨h⟩ ← each (p := fun d => ∀ attr, d.value = .extern attr → Spec.isPanicCore d.name attr = false →
       (mod.metaOf d.name).publicIO = false)
@@ -440,10 +456,10 @@ def tableContract? (mod : Spec.Module) (entries : Array Name) (entry : Name) : E
       | some (symbol, abi) => do
         let ⟨priv⟩ ← need "private" (private? mod)
         let ⟨externals⟩ ← need "externals" (externals? mod entry art.source)
-        let ⟨imports⟩ ← need "imports" (each (import? mod art.source) art.source.imports.toList)
+        let ⟨imports⟩ ← need "imports" (imports? mod entries art.source)
         return ⟨⟨art, symbol, abi, compiled, exported⟩, fun _ admissible agrees _ =>
           tableContract _ (accepted_of_accepts accepted) priv admissible agrees externals
-            (fun _ _ i mem _ => imports i (Array.mem_toList_iff.mpr mem)) (warmUnchanged _ _)⟩
+            imports (warmUnchanged _ _)⟩
   else .error "accepted"
 
 /-! ## A program that creates and applies a closure -/
@@ -472,5 +488,30 @@ private def mod := Spec.Module.ofProgram ⟨#[second, entry]⟩
     uses (fun | .partialApply .. => true | _ => false) && uses ResidentRuntime.isClosureMatch
 -- The check without closures refuses it.
 #guard !(Spec.checkTier1Ownership .bits32 mod `entry).isOk
+
+/-! ## Declared, called and reachable imports -/
+
+-- The table requires borrowed arguments for Nat.land. Lowering still imports
+-- this declaration with owned arguments when there are no calls to it.
+private def landControl (withCaller : Bool) : Spec.Module :=
+  let identity := decl `entry #[param `x tobject] (.return (v `x))
+  let caller := decl `other #[param `x tobject, param `y tobject]
+    (.let ⟨v `r, `r, tobject, .fap ``Nat.land #[.fvar (v `x), .fvar (v `y)]⟩ (.return (v `r)))
+  let land : Spec.Decl := { caller with name := ``Nat.land, value := .extern ⟨[]⟩ }
+  Spec.Module.ofProgram ⟨if withCaller then #[identity, land, caller] else #[identity, land]⟩
+    (fun _ => { publicIO := false })
+
+#guard match tableContract? (landControl false) #[`entry] `entry with
+  | .ok ⟨compiled, _⟩ => compiled.artifact.source.imports.any fun i =>
+    match i.key with | .external f => f == ``Nat.land | _ => false
+  | .error _ => false
+
+-- A call in a different function still counts, even when the entry cannot reach it.
+#guard match tableContract? (landControl true) #[`entry] `entry with
+  | .error "imports" => true
+  | _ => false
+#guard match tableContract? (landControl true) #[`other] `other with
+  | .error "externals" => true
+  | _ => false
 
 end FirTalos.Linking.Joint.Check
