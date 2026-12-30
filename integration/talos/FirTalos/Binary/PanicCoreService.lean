@@ -54,9 +54,12 @@ def Input.event (p : Input mod tables guard req rt) : ConcreteExternalEvent :=
 
 theorem Input.run (p : Input mod tables guard req rt) (tgt : TargetOracle) :
     ∃ (defaultWord : Word32) (mid finalMem : MemoryState) (blocks : ReleasedBlockIndex)
-      (am' : AddrMap) (hdr : Header),
+      (am' : AddrMap) (hdr : Header) (loc : Spec.Location),
       p.defaultArg = .word32 defaultWord ∧ SpecObjectRel p.am defaultWord p.value ∧
       incrementReference rt.heap defaultWord 1 true = .ok mid ∧
+      MemRel (Hosting.lists guard) tables p.retainedHeap mid p.am ∧
+      SpecObjectRel p.am p.ptr (.object (.heap loc)) ∧
+      Spec.releaseAt p.retainedHeap.size p.retainedHeap (.object (.heap loc)) = .ok p.nextHeap ∧
       (∀ {start g : Nat} {a : Wasm.Store Host} {b : Wasm.Store Unit},
         a.host.runtime.heap = mid → StoreView start g a b → heapBase ≤ start →
         StringAt b.mem p.ptr p.message ∧ start ≤ p.ptr.value) ∧
@@ -69,7 +72,7 @@ theorem Input.run (p : Input mod tables guard req rt) (tgt : TargetOracle) :
       hostedServices.observe tgt p.event = some (.report p.message) ∧
       p.am.Extends am' ∧ MemRel (Hosting.lists guard) tables p.nextHeap
         {finalMem with released := blocks} am' := by
-  obtain ⟨defaultWord, mid, loc, cell, arg, defRel, inc, _, _, kept, _, mapped, at_, live, str, view⟩ :=
+  obtain ⟨defaultWord, mid, loc, cell, arg, defRel, inc, _, _, kept, msgEq, mapped, at_, live, str, view⟩ :=
     hostedServices_panicReport_lists_increment_message (_tgt := tgt)
       p.found p.external p.panic p.isPanic p.args p.read p.heap p.defaultRel p.messageRel
       p.retain p.release
@@ -97,8 +100,11 @@ theorem Input.run (p : Input mod tables guard req rt) (tgt : TargetOracle) :
       obtain ⟨finalMem, blocks⟩ := pair
       have same : {finalMem with released := blocks} = mem := by simpa [done] using call
       subst mem
-      refine ⟨defaultWord, mid, finalMem, blocks, am', hdr, arg, defRel, inc, view, classify, read,
+      refine ⟨defaultWord, mid, finalMem, blocks, am', hdr, loc, arg, defRel, inc, kept,
+        .heap loc p.ptr mapped classify, ?_, view, classify, read,
         kind, ?_, invoke, observed, extends_, after⟩
+      · rw [← msgEq]
+        exact p.release
       intro descriptors
       rw [releaseOnce_string_eq mid mid.released p.ptr true descriptors #[] classify hdr read kind]
       exact done
