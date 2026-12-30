@@ -154,7 +154,7 @@ private theorem panicImport_notInitializer
     simp [Fir.Wasm.Module.callSignature?, found]
   rw [lookup, signature] at initValid
   simp [Fir.Wasm.Function.signature, ResidentPanicReport.panicFunction] at initValid
-  
+
 
 private theorem routeOne_keeps_nonInitializer
     {m out : Fir.Wasm.Module} {name : Name} {f : Fir.Wasm.Function}
