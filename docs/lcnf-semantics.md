@@ -39,6 +39,61 @@ Choices to know about:
 Undefined behavior has one form, `goesWrong`. It covers C's undefined behavior
 and all conditions of the machine that C does not check.
 
+## Where to start reading
+
+| File | Contents |
+| --- | --- |
+| [Arch.lean](../Fir/LeanIR/Arch.lean) | word size, which scalars are immediate, `ImpureType` |
+| [Model.lean](../Fir/LeanIR/Spec/Model.lean) | `Value`, `HeapObject`, `HeapCell`, `Frame`, `Control`, `State` |
+| [Step.lean](../Fir/LeanIR/Spec/Step.lean) | `runCode`, `applyClosure`, `invoke`, `step` |
+| [Execution.lean](../Fir/LeanIR/Spec/Execution.lean) | finite and infinite runs |
+| [Check.lean](../Fir/LeanIR/Spec/Check.lean) | the structural check of a program |
+| [HeapWF.lean](../Fir/LeanIR/Spec/HeapWF.lean) | the ownership invariant and what the theorems assume about the host |
+
+The first three files define the language. The others are about it.
+
+## An example
+
+`swap` exchanges the components of a pair. This is Lean's output, with the types of
+the variables left out:
+
+```lean
+def swap p : obj :=
+  let fst.1 := oproj[0] p;
+  let snd.2 := oproj[1] p;
+  jp resetjp.3 _x.4 isShared.5 : obj :=
+    jp reusejp.6 _x.7 : obj :=
+      return _x.7;
+    cases isShared.5 : obj
+    | Bool.false =>
+      oset _x.4 [1] := fst.1;
+      oset _x.4 [0] := snd.2;
+      goto reusejp.6 _x.4
+    | Bool.true =>
+      let reuseFailAlloc.8 := ctor_0[Prod.mk] snd.2 fst.1;
+      goto reusejp.6 reuseFailAlloc.8;
+  let isSharedCheck.9 := isShared p;
+  cases isSharedCheck.9 : obj
+  | Bool.false =>
+    goto resetjp.3 p isSharedCheck.9
+  | Bool.true =>
+    inc snd.2;
+    inc fst.1;
+    dec p;
+    goto resetjp.3 ◾ isSharedCheck.9
+```
+
+The argument is cell 0, the pair `(3, 5)`. These are the heaps that `step` produces:
+
+| Count of cell 0 | Path | Heap at the end | Result |
+| --- | --- | --- | --- |
+| 1 | `isShared` gives 0; two `oset` in place | cell 0 = `(5, 3)`, count 1 | cell 0 |
+| 2 | `isShared` gives 1; `dec p`, then a new pair | cell 0 = `(3, 5)`, count 1; cell 1 = `(5, 3)`, count 1 | cell 1 |
+
+Between the two `oset`, cell 0 is `(3, 3)`: the field that held 5 has moved to
+`snd.2`. The ownership proof calls this an *open slot*. On the second path the join
+point receives an erased value, since there is nothing to reuse.
+
 ## What is proved
 
 | Theorem | Programs | Statement |
@@ -102,14 +157,3 @@ main reason is code between the test and the reuse of an object.
    assumption about overflow or about objects shared between threads.
 5. `ExpandResetReuse` drops a store of an unchanged scalar field without comparing
    the types. Where is it guaranteed that they agree?
-
-## Showing it in 30 minutes
-
-| Minutes | File | Show | Skip |
-| --- | --- | --- | --- |
-| 5 | `Arch.lean` | `WordSize`, `boxIsTagged`, `ImpureType` | small integers |
-| 7 | `Spec/Model.lean` | `Value`, `HeapObject`, `HeapCell`, `Frame`, `Control`, `State` | signature helpers |
-| 8 | `Spec/Step.lean` | the table, `runCode`, `applyClosure`, `step` | `Constructor.read`, `finishInit` |
-| 4 | `Spec/Execution.lean` | `Runs`, `Executes`, `executes_unique` | proofs |
-| 4 | `Spec/HeapWF.lean` | the glossary, `Ownership`, `Admissible` | `Renaming` |
-| 2 | this page | limits and questions | |
