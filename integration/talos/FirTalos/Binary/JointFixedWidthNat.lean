@@ -73,20 +73,27 @@ open private inlineOfNatLocal inlineOfNatResultLocal inlineToNatLocal inlineToNa
 
 /-! ## 1. Catalog of all 15 clean `Nat ↔ FixedWidth` conversions, `Typed`, and disjointness -/
 
-/-- The 12 non-allocating `Nat → FixedWidth` declaration names. -/
+/-- The 9 borrowing non-allocating `Nat → FixedWidth` declaration names. -/
 def nonAllocDeclList : Array Name := #[
-  ``UInt8.ofBitVec, ``UInt8.ofNat, ``UInt8.ofNatLT,
+  ``UInt8.ofNat, ``UInt8.ofNatLT,
   ``UInt16.ofNat,
-  ``UInt32.ofBitVec, ``UInt32.ofNat, ``UInt32.ofNatLT,
-  ``UInt64.ofBitVec, ``UInt64.ofNat, ``UInt64.ofNatLT,
+  ``UInt32.ofNat, ``UInt32.ofNatLT,
+  ``UInt64.ofNat, ``UInt64.ofNatLT,
   ``USize.ofNat, ``USize.ofNatLT]
+
+/-- The 3 owned-argument `Nat → FixedWidth` `ofBitVec` declaration names (handled in
+`JointOfBitVec.lean`, included in `allFixedWidthNatDecls` so `fwn_spares_other_steps`
+is shared without duplicating the 37-step preservation proof). -/
+def ofBitVecDeclList : Array Name := #[
+  ``UInt8.ofBitVec, ``UInt32.ofBitVec, ``UInt64.ofBitVec]
 
 /-- The 3 allocating `FixedWidth → Nat` declaration names. -/
 def allocDeclList : Array Name := #[
   ``UInt32.toNat, ``UInt64.toNat, ``USize.toNat]
 
-/-- All 15 clean `Nat ↔ FixedWidth` declaration names. -/
-def allFixedWidthNatDecls : Array Name := nonAllocDeclList ++ allocDeclList
+/-- All 15 `Nat ↔ FixedWidth` declaration names (9 borrowed `ofNat`/`ofNatLT`,
+3 allocating `toNat`, and 3 owned `ofBitVec`). -/
+def allFixedWidthNatDecls : Array Name := nonAllocDeclList ++ allocDeclList ++ ofBitVecDeclList
 
 /-- Ownership predicate for all 12 `NonAllocNatConv` declarations. -/
 def NonAllocOwn (n : Name) : Prop := ∃ k : NonAllocNatConv, k.declName = n
@@ -407,36 +414,6 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
             (by simp [NonAllocNatConv.declName, scalarTable, leafTable, natTable, intTable,
               byteTable, word32Table, word64Table, usizeTable, fn1, fn1?, hRead, Leaf.give,
               Bind.bind, Option.bind, pure]) rfl
-    | uint8OfBitVec =>
-      have hAdm : Spec.ArgType.admits h v0 (.below (2 ^ 8)) = true := by
-        simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
-          hArgs, Bool.false_or, Bool.and_eq_true] at typed
-        simpa using typed.1.2
-      obtain ⟨c0, n, hC0, hRead, hLt⟩ := below_content_of_admits hAdm hLive0 hNotSc0
-      have hLt' : n < 256 := hLt
-      exact hFinish c0 (.uint8 (UInt8.ofNat n)) hC0
-        (by simp [NonAllocNatConv.declName, scalarTable, leafTable, natTable, intTable,
-          byteTable, fn1?, hRead, hLt', Leaf.give, Bind.bind, Option.bind, pure]) rfl
-    | uint32OfBitVec =>
-      have hAdm : Spec.ArgType.admits h v0 (.below (2 ^ 32)) = true := by
-        simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
-          hArgs, Bool.false_or, Bool.and_eq_true] at typed
-        simpa using typed.1.2
-      obtain ⟨c0, n, hC0, hRead, hLt⟩ := below_content_of_admits hAdm hLive0 hNotSc0
-      have hLt' : n < 4294967296 := hLt
-      exact hFinish c0 (.uint32 (UInt32.ofNat n)) hC0
-        (by simp [NonAllocNatConv.declName, scalarTable, leafTable, natTable, intTable,
-          byteTable, word32Table, fn1?, hRead, hLt', Leaf.give, Bind.bind, Option.bind, pure]) rfl
-    | uint64OfBitVec =>
-      have hAdm : Spec.ArgType.admits h v0 (.below (2 ^ 64)) = true := by
-        simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
-          hArgs, Bool.false_or, Bool.and_eq_true] at typed
-        simpa using typed.1.2
-      obtain ⟨c0, n, hC0, hRead, hLt⟩ := below_content_of_admits hAdm hLive0 hNotSc0
-      have hLt' : n < 18446744073709551616 := hLt
-      exact hFinish c0 (.uint64 (UInt64.ofNat n)) hC0
-        (by simp [NonAllocNatConv.declName, scalarTable, leafTable, natTable, intTable,
-          byteTable, word32Table, word64Table, fn1?, hRead, hLt', Leaf.give, Bind.bind, Option.bind, pure]) rfl
     | uint8OfNatLT | uint32OfNatLT | uint64OfNatLT | usizeOfNatLT =>
       simp [NonAllocNatConv.hasProof] at hHasP
   | true =>

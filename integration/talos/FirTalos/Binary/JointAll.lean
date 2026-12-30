@@ -13,6 +13,7 @@ import FirTalos.Binary.JointNatMul
 import FirTalos.Binary.JointIntOfNat
 import FirTalos.Binary.JointUInt32DecEq
 import FirTalos.Binary.JointSmallToNat
+import FirTalos.Binary.JointOfBitVec
 import FirTalos.Binary.ArrayEmptyEntry
 import FirTalos.Binary.ArrayPushEntry
 
@@ -24,8 +25,8 @@ The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
 `HelperEntry.owning` lifts them. The operations in item 13 own an argument and release it.
 
 1. **`JointFixedWidth.Fixed.released`** — all pure fixed-width ops (via `JointNatAddSub.all`)
-2. **`JointFixedWidthNat.FixedWidthNat.entry`** — all **15** `Nat ↔ FixedWidth` conversions
-   (`UInt8/16/32/64/USize.ofNat`, `UInt8/32/64.ofBitVec`, `UInt8/32/64/USize.ofNatLT`,
+2. **`JointFixedWidthNat.FixedWidthNat.entry`** — all **12** borrowing `Nat ↔ FixedWidth` conversions
+   (`UInt8/16/32/64/USize.ofNat`, `UInt8/32/64/USize.ofNatLT`,
    `UInt32/64/USize.toNat`, including inline `USize.ofNat` & `USize.toNat`)
 3. **`JointNatDecision.Decision.released`** — all **6** `Nat`/`Int` decisions
    (`Nat.{decEq, decLt, decLe}`, `Int.{decEq, decLt, decLe}`, via `JointNatAddSub.all`)
@@ -42,7 +43,8 @@ The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
 11. **`JointByteArraySizeAndReads.ByteArraySizeAndReads.byteArrayGetEntry`** — `ByteArray.get`
 12. **`JointByteArraySize.ByteArraySize.entry`** — `ByteArray.size`
 13. **`IntArith.negSuccEntry`**, **`ByteArraySizeAndReads.stringGetUTF8ByteEntry`**,
-    **`IntOfNat.entry`** — `Int.negSucc`, `String.getUTF8Byte`, `Int.ofNat`
+    **`IntOfNat.entry`**, **`OfBitVec.entry`** — `Int.negSucc`, `String.getUTF8Byte`, `Int.ofNat`,
+    `UInt8.ofBitVec`, `UInt32.ofBitVec`, `UInt64.ofBitVec`
 14. `NatBitwise.entry` covers `Nat.log2`, `Nat.land`, `Nat.lor` and `Nat.shiftRight`.
 15. `StringPosRawAlloc.entry` covers `String.Pos.Raw.next` and `String.Pos.Raw.prev`.
 16. `StringPosRawExtract.extractEntry` covers `String.Pos.Raw.extract`.
@@ -123,13 +125,13 @@ private theorem not_natAddSubAll_owns {n : Name}
   · exact list_not_contains_ne (by simp) hNotOther (CallTarget.declaration.inj eq).symm
   · exact list_not_contains_ne (by simp) hNotOther (CallTarget.declaration.inj eq).symm
 
-/-- Every target owned by `FixedWidthNat.entry` is one of the 15 explicit `Nat ↔ FixedWidth`
+/-- Every target owned by `FixedWidthNat.entry` is one of the 12 explicit borrowing `Nat ↔ FixedWidth`
 declarations. -/
 private theorem fixedWidthNat_owns_mem {t : CallTarget} (h : FixedWidthNat.entry.owns t) :
     ∃ n, t = .declaration n ∧
-      n ∈ ([``UInt8.ofBitVec, ``UInt8.ofNat, ``UInt8.ofNatLT, ``UInt16.ofNat,
-        ``UInt32.ofBitVec, ``UInt32.ofNat, ``UInt32.ofNatLT,
-        ``UInt64.ofBitVec, ``UInt64.ofNat, ``UInt64.ofNatLT,
+      n ∈ ([``UInt8.ofNat, ``UInt8.ofNatLT, ``UInt16.ofNat,
+        ``UInt32.ofNat, ``UInt32.ofNatLT,
+        ``UInt64.ofNat, ``UInt64.ofNatLT,
         ``USize.ofNat, ``USize.ofNatLT,
         ``UInt32.toNat, ``UInt64.toNat, ``USize.toNat] : List Name) := by
   rcases h with ⟨n, rfl, k, rfl⟩ | ⟨n, rfl, a, rfl⟩
@@ -304,24 +306,39 @@ private theorem stage6_declared {t : CallTarget} (h : stage6.owns t) : ∃ n, t 
 /-- These rows are selected directly in the owned table. The two
 constructors borrow their capacity and accept either erased borrow bit. -/
 private def ownedNames : List Name :=
-  [``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat, ``Array.mkEmpty, ``Array.emptyWithCapacity, ``Array.push]
+  [``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat,
+   ``UInt8.ofBitVec, ``UInt32.ofBitVec, ``UInt64.ofBitVec,
+   ``Array.mkEmpty, ``Array.emptyWithCapacity, ``Array.push]
 
 private noncomputable def owned : HelperEntry callPrimitives callHost :=
   (IntArith.negSuccEntry.union ByteArraySizeAndReads.stringGetUTF8ByteEntry (by
     rintro t ⟨_, rfl, rfl⟩ ⟨_, eq, rfl⟩
     exact absurd (CallTarget.declaration.inj eq) (by decide))).union
-  (IntOfNat.entry.union (ArrayAlloc.allocEntry.union ArrayWrite.pushEntry (by
+  ((IntOfNat.entry.union OfBitVec.entry (by
+      rintro t ⟨_, rfl, rfl⟩ ⟨_, eq, op, hOp⟩
+      cases eq; cases op <;> exact absurd hOp (by decide))).union
+    (ArrayAlloc.allocEntry.union ArrayWrite.pushEntry (by
       rintro t ⟨_, rfl, rfl | rfl⟩ ⟨_, eq, rfl⟩ <;>
         exact absurd (CallTarget.declaration.inj eq) (by decide))) (by
-    rintro t ⟨_, rfl, rfl⟩ (⟨_, eq, rfl | rfl⟩ | ⟨_, eq, rfl⟩) <;>
-      exact absurd (CallTarget.declaration.inj eq) (by decide))) (by
-    rintro t (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) (⟨_, eq, rfl⟩ | (⟨_, eq, rfl | rfl⟩ | ⟨_, eq, rfl⟩)) <;>
-      exact absurd (CallTarget.declaration.inj eq) (by decide))
+    rintro t (⟨_, rfl, rfl⟩ | ⟨_, rfl, op, rfl⟩) (⟨_, eq, rfl | rfl⟩ | ⟨_, eq, rfl⟩)
+    · exact absurd (CallTarget.declaration.inj eq) (by decide)
+    · exact absurd (CallTarget.declaration.inj eq) (by decide)
+    · exact absurd (CallTarget.declaration.inj eq) (by decide)
+    · cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide)
+    · cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide)
+    · cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide))) (by
+    rintro t (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) ((⟨_, eq, rfl⟩ | ⟨_, eq, op, rfl⟩) | (⟨_, eq, rfl | rfl⟩ | ⟨_, eq, rfl⟩))
+    all_goals first
+      | exact absurd (CallTarget.declaration.inj eq) (by decide)
+      | (cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide)))
 
 private theorem owned_owns_mem {t : CallTarget} (h : owned.owns t) :
     ∃ n, t = .declaration n ∧ n ∈ ownedNames := by
-  rcases h with (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) | ⟨_, rfl, rfl⟩ | (⟨_, rfl, rfl | rfl⟩ | ⟨_, rfl, rfl⟩) <;>
-    exact ⟨_, rfl, by decide +kernel⟩
+  rcases h with (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) | (⟨_, rfl, rfl⟩ | ⟨_, rfl, op, rfl⟩) |
+      (⟨_, rfl, rfl | rfl⟩ | ⟨_, rfl, rfl⟩)
+  all_goals first
+    | exact ⟨_, rfl, by decide +kernel⟩
+    | (cases op <;> exact ⟨_, rfl, by decide +kernel⟩)
 
 /-- These operations preserve the caller's shares. The existing read table
 already owns the get and isValid operations on raw string positions. -/

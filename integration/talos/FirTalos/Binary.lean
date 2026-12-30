@@ -203,6 +203,7 @@ import FirTalos.Binary.LinkerMiscResident
 import FirTalos.Binary.PlanNamesAbsent
 import FirTalos.Binary.JointUInt32DecEq
 import FirTalos.Binary.JointSmallToNat
+import FirTalos.Binary.JointOfBitVec
 import FirTalos.Binary.StringTailGrowth
 import FirTalos.Binary.JointAll
 import FirTalos.Binary.JointTheorem

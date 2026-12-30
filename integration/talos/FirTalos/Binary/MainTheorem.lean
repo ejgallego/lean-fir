@@ -297,10 +297,10 @@ theorem binary_fixedWidth_meetsContract
     MeetsContract binaryModel artifact scalarPrimitives.meaning (scalarExternalTarget mod) :=
   binaryMeetsContract_fixedWidth_of_binary artifact accepted privateImports typed ops
 
-/-- **5. Single-call `Nat → FixedWidth` conversions (11 ops)
+/-- **5. Single-call borrowing `Nat → FixedWidth` conversions (8 ops)
 (`binary_fixedWidthNat_meetsContract`):**
-Covers `UInt8.{ofBitVec, ofNat, ofNatLT}`, `UInt16.ofNat`,
-`UInt32.{ofBitVec, ofNat, ofNatLT}`, `UInt64.{ofBitVec, ofNat, ofNatLT}`, and
+Covers `UInt8.{ofNat, ofNatLT}`, `UInt16.ofNat`,
+`UInt32.{ofNat, ofNatLT}`, `UInt64.{ofNat, ofNatLT}`, and
 `USize.ofNatLT` alongside core runtime ops, stated purely in terms of
 `artifact.artifact.source` with no `h` witness. -/
 theorem binary_fixedWidthNat_meetsContract

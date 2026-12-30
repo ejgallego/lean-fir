@@ -27,13 +27,14 @@ Closes all 16 `Nat ↔ FixedWidth` conversion primitives omitted from
 `LinkerFixedWidth.lean`, completing 100% coverage of `byteTable`, `word32Table`,
 `word64Table`, and `usizeTable` in `Fir.Compiler.Primitives.scalarPrimitives`:
 
-1. **12 non-allocating `Nat → FixedWidth` conversions** (exact over arbitrary
+1. **9 borrowing non-allocating `Nat → FixedWidth` conversions** (exact over arbitrary
    canonical immediate and multi-limb heap `Nat` values, zero traps, unchanged
-   memory/globals):
-   - `UInt8.ofBitVec`, `UInt8.ofNat`, `UInt8.ofNatLT`
+   memory/globals; the 3 owned-argument `UInt{8,32,64}.ofBitVec` ops are proved in
+   `JointOfBitVec.lean`):
+   - `UInt8.ofNat`, `UInt8.ofNatLT`
    - `UInt16.ofNat`
-   - `UInt32.ofBitVec`, `UInt32.ofNat`, `UInt32.ofNatLT`
-   - `UInt64.ofBitVec`, `UInt64.ofNat`, `UInt64.ofNatLT`
+   - `UInt32.ofNat`, `UInt32.ofNatLT`
+   - `UInt64.ofNat`, `UInt64.ofNatLT`
    - `USize.ofNat` (both helper and inline `ofNatCallSiteRewrite`), `USize.ofNatLT`
    Proves `Wasm.TerminatesWith` and `Linking.Operation` over `ScalarStore`
    (simultaneously covering `HostedStoreRel` and `RoomStore`).
@@ -601,9 +602,8 @@ private theorem wp_terminatesWith_call {host : Type} {m : Wasm.Module} {env : Wa
     Wasm.wp m (.call idx :: rest) Q store locals env :=
   Wasm.wp_call_tw hRun (by rintro final values ⟨rfl, rfl⟩; exact hNext)
 
-/-- Unified `Wasm.TerminatesWith` for the 5 single-parameter 32-bit `ofNat`/`ofBitVec`
-helpers in `ResidentFixedWidth`: `UInt8.ofBitVec`, `UInt8.ofNat`, `UInt16.ofNat`,
-`UInt32.ofBitVec`, `UInt32.ofNat`. -/
+/-- Unified `Wasm.TerminatesWith` for the 3 single-parameter 32-bit `ofNat`
+helpers in `ResidentFixedWidth`: `UInt8.ofNat`, `UInt16.ofNat`, `UInt32.ofNat`. -/
 theorem terminatesWith_ofNat32
     {host : Type} {sm : Fir.Wasm.Module} {m : Wasm.Module} {env : Wasm.HostEnv host}
     (H : BigNumericNatHelpers sm m env)
@@ -721,7 +721,7 @@ theorem terminatesWith_ofNatLT32
   simp [FirTalos.Correctness.FunctionBodyPost, arguments, Wasm.Function.numParams,
     hParamKind, hRetKind]
 
-/-- Unified `Wasm.TerminatesWith` for `UInt64.ofBitVec` and `UInt64.ofNat`. -/
+/-- `Wasm.TerminatesWith` for `UInt64.ofNat`. -/
 theorem terminatesWith_uint64OfNatural
     {host : Type} {sm : Fir.Wasm.Module} {m : Wasm.Module} {env : Wasm.HostEnv host}
     (H : BigNumericNatHelpers sm m env)
@@ -970,18 +970,16 @@ theorem wp_usizeOfNatCallSiteRewrite
         rw [hUp2.2 hk2]
         exact hUp1.2 hk1)
 
-/-! ### `Linking.Operation` over `ScalarStore` for all 12 non-allocating `Nat → FixedWidth` ops -/
+/-! ### `Linking.Operation` over `ScalarStore` for all 9 borrowing non-allocating `Nat → FixedWidth` ops -/
 
-/-- Exact catalog of the 12 non-allocating `Nat → FixedWidth` conversions. -/
+/-- Exact catalog of the 9 borrowing non-allocating `Nat → FixedWidth` conversions
+(the 3 owned-argument `UInt{8,32,64}.ofBitVec` ops live in `JointOfBitVec.lean`). -/
 inductive NonAllocNatConv where
-  | uint8OfBitVec
   | uint8OfNat
   | uint8OfNatLT
   | uint16OfNat
-  | uint32OfBitVec
   | uint32OfNat
   | uint32OfNatLT
-  | uint64OfBitVec
   | uint64OfNat
   | uint64OfNatLT
   | usizeOfNat
@@ -989,28 +987,22 @@ inductive NonAllocNatConv where
   deriving DecidableEq, Repr
 
 def NonAllocNatConv.declName : NonAllocNatConv → Name
-  | .uint8OfBitVec => ``UInt8.ofBitVec
   | .uint8OfNat => ``UInt8.ofNat
   | .uint8OfNatLT => ``UInt8.ofNatLT
   | .uint16OfNat => ``UInt16.ofNat
-  | .uint32OfBitVec => ``UInt32.ofBitVec
   | .uint32OfNat => ``UInt32.ofNat
   | .uint32OfNatLT => ``UInt32.ofNatLT
-  | .uint64OfBitVec => ``UInt64.ofBitVec
   | .uint64OfNat => ``UInt64.ofNat
   | .uint64OfNatLT => ``UInt64.ofNatLT
   | .usizeOfNat => ``USize.ofNat
   | .usizeOfNatLT => ``USize.ofNatLT
 
 def NonAllocNatConv.helperFn : NonAllocNatConv → Fir.Wasm.Function
-  | .uint8OfBitVec => ResidentFixedWidth.uint8OfBitVecFunction
   | .uint8OfNat => ResidentFixedWidth.uint8OfNatFunction
   | .uint8OfNatLT => ResidentFixedWidth.uint8OfNatLTFunction
   | .uint16OfNat => ResidentFixedWidth.ofNatFunction
-  | .uint32OfBitVec => ResidentFixedWidth.uint32OfBitVecFunction
   | .uint32OfNat => ResidentFixedWidth.uint32OfNatFunction
   | .uint32OfNatLT => ResidentFixedWidth.uint32OfNatLTFunction
-  | .uint64OfBitVec => ResidentFixedWidth.uint64OfBitVecFunction
   | .uint64OfNat => ResidentFixedWidth.uint64OfNatFunction
   | .uint64OfNatLT => ResidentFixedWidth.uint64OfNatLTFunction
   | .usizeOfNat => ResidentUSize.ofNatFunction
@@ -1021,31 +1013,30 @@ def NonAllocNatConv.hasProof : NonAllocNatConv → Bool
   | _ => false
 
 def NonAllocNatConv.isBounded : NonAllocNatConv → Bool
-  | .uint8OfBitVec | .uint8OfNatLT | .uint32OfBitVec | .uint32OfNatLT
-  | .uint64OfBitVec | .uint64OfNatLT | .usizeOfNatLT => true
+  | .uint8OfNatLT | .uint32OfNatLT | .uint64OfNatLT | .usizeOfNatLT => true
   | _ => false
 
 def NonAllocNatConv.resultScalar : NonAllocNatConv → ScalarType
-  | .uint8OfBitVec | .uint8OfNat | .uint8OfNatLT => .uint8
+  | .uint8OfNat | .uint8OfNatLT => .uint8
   | .uint16OfNat => .uint16
-  | .uint32OfBitVec | .uint32OfNat | .uint32OfNatLT => .uint32
-  | .uint64OfBitVec | .uint64OfNat | .uint64OfNatLT => .uint64
+  | .uint32OfNat | .uint32OfNatLT => .uint32
+  | .uint64OfNat | .uint64OfNatLT => .uint64
   | .usizeOfNat | .usizeOfNatLT => .usize
 
 def NonAllocNatConv.resultAbiKind : NonAllocNatConv → AbiKind
-  | .uint8OfBitVec | .uint8OfNat | .uint8OfNatLT => .uint8
+  | .uint8OfNat | .uint8OfNatLT => .uint8
   | .uint16OfNat => .uint16
-  | .uint32OfBitVec | .uint32OfNat | .uint32OfNatLT => .uint32
-  | .uint64OfBitVec | .uint64OfNat | .uint64OfNatLT => .uint64
+  | .uint32OfNat | .uint32OfNatLT => .uint32
+  | .uint64OfNat | .uint64OfNatLT => .uint64
   | .usizeOfNat | .usizeOfNatLT => .usize
 
 def NonAllocNatConv.evalValue (k : NonAllocNatConv) (n : Nat) : Wasm.Value :=
   match k with
-  | .uint8OfBitVec | .uint8OfNat | .uint8OfNatLT => .i32 (UInt8.ofNat n).toUInt32
+  | .uint8OfNat | .uint8OfNatLT => .i32 (UInt8.ofNat n).toUInt32
   | .uint16OfNat => .i32 (UInt16.ofNat n).toUInt32
-  | .uint32OfBitVec | .uint32OfNat | .uint32OfNatLT
+  | .uint32OfNat | .uint32OfNatLT
   | .usizeOfNat | .usizeOfNatLT => .i32 (UInt32.ofNat n)
-  | .uint64OfBitVec | .uint64OfNat | .uint64OfNatLT => .i64 (UInt64.ofNat n)
+  | .uint64OfNat | .uint64OfNatLT => .i64 (UInt64.ofNat n)
 
 private theorem fn1?_gives_scalar {α β : Type} [Leaf α] [Leaf β] {f : α → Option β}
     (gives : ∀ y : β, ∃ sv, Leaf.give y = .scalar sv) {args : List Content} {c : Content}
@@ -1098,14 +1089,11 @@ private theorem fn2?_gives_scalar {α β γ : Type} [Leaf α] [Leaf β] [Leaf γ
 theorem NonAllocNatConv.returns_scalar (k : NonAllocNatConv) (args : List Content) (c : Content)
     (ok : scalarTable k.declName args = some c) : ∃ sv, c = .scalar sv := by
   cases k with
-  | uint8OfBitVec => exact fn1?_gives_scalar (α := Nat) (β := UInt8) (fun y => ⟨.uint8 y, rfl⟩) ok
   | uint8OfNat => exact fn1?_gives_scalar (α := Nat) (β := UInt8) (fun y => ⟨.uint8 y, rfl⟩) ok
   | uint8OfNatLT => exact fn2?_gives_scalar (α := Nat) (β := Gone) (γ := UInt8) (fun y => ⟨.uint8 y, rfl⟩) ok
   | uint16OfNat => exact fn1?_gives_scalar (α := Nat) (β := UInt16) (fun y => ⟨.uint16 y, rfl⟩) ok
-  | uint32OfBitVec => exact fn1?_gives_scalar (α := Nat) (β := UInt32) (fun y => ⟨.uint32 y, rfl⟩) ok
   | uint32OfNat => exact fn1?_gives_scalar (α := Nat) (β := UInt32) (fun y => ⟨.uint32 y, rfl⟩) ok
   | uint32OfNatLT => exact fn2?_gives_scalar (α := Nat) (β := Gone) (γ := UInt32) (fun y => ⟨.uint32 y, rfl⟩) ok
-  | uint64OfBitVec => exact fn1?_gives_scalar (α := Nat) (β := UInt64) (fun y => ⟨.uint64 y, rfl⟩) ok
   | uint64OfNat => exact fn1?_gives_scalar (α := Nat) (β := UInt64) (fun y => ⟨.uint64 y, rfl⟩) ok
   | uint64OfNatLT => exact fn2?_gives_scalar (α := Nat) (β := Gone) (γ := UInt64) (fun y => ⟨.uint64 y, rfl⟩) ok
   | usizeOfNat => exact fn1?_gives_scalar (α := Nat) (β := Word) (fun y => ⟨.usize y, rfl⟩) ok
@@ -1179,7 +1167,7 @@ theorem canonicalNat_observe_none {m : Spec.Module} {tables : ClosureTables} {tg
     · simpa only [hostedServices, panic, canonicalNatTarget, pass, ↓reduceIte] using silent
     · simp [hostedServices, panic, canonicalNatTarget, pass]
 
-/-- Unified `Wasm.TerminatesWith` for all 12 `NonAllocNatConv` helpers. -/
+/-- Unified `Wasm.TerminatesWith` for all 9 borrowing `NonAllocNatConv` helpers. -/
 theorem NonAllocNatConv.terminatesWith
     {host : Type} {sm : Fir.Wasm.Module} {m : Wasm.Module} {env : Wasm.HostEnv host}
     (H : BigNumericNatHelpers sm m env) (k : NonAllocNatConv)
@@ -1195,9 +1183,6 @@ theorem NonAllocNatConv.terminatesWith
       ((if k.hasProof then [.i32 0, .i32 word] else [.i32 word]) ++ tail)
       (fun final values => final = store ∧ values = k.evalValue n :: tail) := by
   cases k with
-  | uint8OfBitVec =>
-    simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask8] using
-      terminatesWith_ofNat32 H rfl adapted notImport found memRel natRel
   | uint8OfNat =>
     simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask8] using
       terminatesWith_ofNat32 H rfl adapted notImport found memRel natRel
@@ -1207,18 +1192,12 @@ theorem NonAllocNatConv.terminatesWith
   | uint16OfNat =>
     simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask16] using
       terminatesWith_ofNat32 H rfl adapted notImport found memRel natRel
-  | uint32OfBitVec =>
-    simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask32] using
-      terminatesWith_ofNat32 H rfl adapted notImport found memRel natRel
   | uint32OfNat =>
     simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask32] using
       terminatesWith_ofNat32 H rfl adapted notImport found memRel natRel
   | uint32OfNatLT =>
     simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask32] using
       terminatesWith_ofNatLT32 (proofWord := 0) H rfl adapted notImport found memRel natRel
-  | uint64OfBitVec =>
-    simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue] using
-      terminatesWith_uint64OfNatural H adapted notImport found memRel natRel
   | uint64OfNat =>
     simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue] using
       terminatesWith_uint64OfNatural H adapted notImport found memRel natRel
@@ -1451,21 +1430,6 @@ theorem NonAllocNatConv.scalarTarget_ok {mod : Spec.Module} (k : NonAllocNatConv
                             simp only [h3, Option.some.injEq] at ok2
                             exact ⟨x, y, n, g, b, rfl, h1, h2, h3, ok2⟩
               cases k with
-              | uint8OfBitVec =>
-                obtain ⟨x, n, b, rfl, hRn, hF, hG⟩ := hFn1Opt (β := UInt8) hTab
-                have hSv : sv = .uint8 b := by cases hG; rfl
-                subst hSv
-                have hB : b = UInt8.ofNat n := by
-                  split at hF
-                  · cases hF; rfl
-                  · cases hF
-                subst hB
-                obtain ⟨w, hArgs, hDW, hP0⟩ := hDecode1 rfl (by simpa [NonAllocNatConv.hasProof] using hArgsSize) hRn
-                refine ⟨w, n, hArgs, hDW, ⟨d, rfl, hP0⟩, ?_⟩
-                simp only [NonAllocNatConv.evalValue, physicalOfLane, lane, ConcreteValue.toLaneValue,
-                  Word32.ofUInt8]
-                apply congrArg Value.i32; apply UInt32.toNat_inj.mp
-                simp [UInt32.toNat_ofNat', UInt8.toNat_toUInt32, UInt8.toNat_ofNat']; omega
               | uint8OfNat =>
                 obtain ⟨x, n, b, rfl, hRn, hF, hG⟩ := hFn1Opt (β := UInt8) hTab
                 have hSv : sv = .uint8 b := by cases hG; rfl
@@ -1501,21 +1465,6 @@ theorem NonAllocNatConv.scalarTarget_ok {mod : Spec.Module} (k : NonAllocNatConv
                   Word32.ofUInt16]
                 apply congrArg Value.i32; apply UInt32.toNat_inj.mp
                 simp [UInt32.toNat_ofNat', UInt16.toNat_toUInt32, UInt16.toNat_ofNat']; omega
-              | uint32OfBitVec =>
-                obtain ⟨x, n, b, rfl, hRn, hF, hG⟩ := hFn1Opt (β := UInt32) hTab
-                have hSv : sv = .uint32 b := by cases hG; rfl
-                subst hSv
-                have hB : b = UInt32.ofNat n := by
-                  split at hF
-                  · cases hF; rfl
-                  · cases hF
-                subst hB
-                obtain ⟨w, hArgs, hDW, hP0⟩ := hDecode1 rfl (by simpa [NonAllocNatConv.hasProof] using hArgsSize) hRn
-                refine ⟨w, n, hArgs, hDW, ⟨d, rfl, hP0⟩, ?_⟩
-                simp only [NonAllocNatConv.evalValue, physicalOfLane, lane, ConcreteValue.toLaneValue,
-                  Word32.ofUInt32]
-                apply congrArg Value.i32; apply UInt32.toNat_inj.mp
-                simp [UInt32.toNat_ofNat']
               | uint32OfNat =>
                 obtain ⟨x, n, b, rfl, hRn, hF, hG⟩ := hFn1Opt (β := UInt32) hTab
                 have hSv : sv = .uint32 b := by cases hG; rfl
@@ -1541,18 +1490,6 @@ theorem NonAllocNatConv.scalarTarget_ok {mod : Spec.Module} (k : NonAllocNatConv
                   Word32.ofUInt32]
                 apply congrArg Value.i32; apply UInt32.toNat_inj.mp
                 simp [UInt32.toNat_ofNat']
-              | uint64OfBitVec =>
-                obtain ⟨x, n, b, rfl, hRn, hF, hG⟩ := hFn1Opt (β := UInt64) hTab
-                have hSv : sv = .uint64 b := by cases hG; rfl
-                subst hSv
-                have hB : b = UInt64.ofNat n := by
-                  split at hF
-                  · cases hF; rfl
-                  · cases hF
-                subst hB
-                obtain ⟨w, hArgs, hDW, hP0⟩ := hDecode1 rfl (by simpa [NonAllocNatConv.hasProof] using hArgsSize) hRn
-                exact ⟨w, n, hArgs, hDW, ⟨d, rfl, hP0⟩, by
-                  simp [NonAllocNatConv.evalValue, physicalOfLane, lane, ConcreteValue.toLaneValue]⟩
               | uint64OfNat =>
                 obtain ⟨x, n, b, rfl, hRn, hF, hG⟩ := hFn1Opt (β := UInt64) hTab
                 have hSv : sv = .uint64 b := by cases hG; rfl
@@ -1866,9 +1803,6 @@ theorem NonAllocNatConv.operation_of_scalarStore
                 values = k.evalValue nVal :: restStack) := by
             rw [hTakeDrop, hStack]
             cases k with
-            | uint8OfBitVec =>
-              simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask8] using
-                terminatesWith_ofNat32 (tail := restStack) H rfl adapted notImport found hResMem hNatRel
             | uint8OfNat =>
               simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask8] using
                 terminatesWith_ofNat32 (tail := restStack) H rfl adapted notImport found hResMem hNatRel
@@ -1878,18 +1812,12 @@ theorem NonAllocNatConv.operation_of_scalarStore
             | uint16OfNat =>
               simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask16] using
                 terminatesWith_ofNat32 (tail := restStack) H rfl adapted notImport found hResMem hNatRel
-            | uint32OfBitVec =>
-              simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask32] using
-                terminatesWith_ofNat32 (tail := restStack) H rfl adapted notImport found hResMem hNatRel
             | uint32OfNat =>
               simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask32] using
                 terminatesWith_ofNat32 (tail := restStack) H rfl adapted notImport found hResMem hNatRel
             | uint32OfNatLT =>
               simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue, u32_ofNat_and_mask32] using
                 terminatesWith_ofNatLT32 (proofWord := proofArg) (tail := restStack) H rfl adapted notImport found hResMem hNatRel
-            | uint64OfBitVec =>
-              simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue] using
-                terminatesWith_uint64OfNatural (tail := restStack) H adapted notImport found hResMem hNatRel
             | uint64OfNat =>
               simpa [NonAllocNatConv.hasProof, NonAllocNatConv.evalValue] using
                 terminatesWith_uint64OfNatural (tail := restStack) H adapted notImport found hResMem hNatRel

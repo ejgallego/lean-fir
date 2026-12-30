@@ -128,13 +128,13 @@ def numericAllocNatGroup (g : Nat) : List Fir.Wasm.Function := [
   ResidentNumeric.allocateOneLimbFunction,
   ResidentNumeric.makeNaturalFunction]
 
-/-- Single-call subset of `NonAllocNatConv` (11 of the 12 conversions; excludes
+/-- Single-call subset of `NonAllocNatConv` (8 of the 9 borrowing conversions; excludes
 `USize.ofNat`, which uses the inline call-site rewrite `ResidentUSize.ofNatCallSiteRewrite`). -/
 def NonAllocNatConv.isSingleCall : NonAllocNatConv → Bool
   | .usizeOfNat => false
   | _ => true
 
-/-- Whether a `NonAllocNatConv` is installed by `.fixedWidthAvailable` (10 ops)
+/-- Whether a `NonAllocNatConv` is installed by `.fixedWidthAvailable` (7 ops)
 versus `.usizeAvailable` (`USize.ofNat`, `USize.ofNatLT`). -/
 def NonAllocNatConv.isFixedWidth : NonAllocNatConv → Bool
   | .usizeOfNat | .usizeOfNatLT => false
@@ -622,14 +622,11 @@ private theorem NonAllocNatConv.helperFn_name_uExt (k : NonAllocNatConv) :
       k.helperFn.name =
         Name.mkSimple s!"fir_ext_{(Name.str (Name.str .anonymous a) b).toString.replace "." "_"}" := by
   cases k with
-  | uint8OfBitVec  => exact ⟨"UInt8",  "ofBitVec", escape_UInt8,  by decide, rfl⟩
   | uint8OfNat     => exact ⟨"UInt8",  "ofNat",    escape_UInt8,  by decide, rfl⟩
   | uint8OfNatLT   => exact ⟨"UInt8",  "ofNatLT",  escape_UInt8,  by decide, rfl⟩
   | uint16OfNat    => exact ⟨"UInt16", "ofNat",    escape_UInt16, by decide, rfl⟩
-  | uint32OfBitVec => exact ⟨"UInt32", "ofBitVec", escape_UInt32, by decide, rfl⟩
   | uint32OfNat    => exact ⟨"UInt32", "ofNat",    escape_UInt32, by decide, rfl⟩
   | uint32OfNatLT  => exact ⟨"UInt32", "ofNatLT",  escape_UInt32, by decide, rfl⟩
-  | uint64OfBitVec => exact ⟨"UInt64", "ofBitVec", escape_UInt64, by decide, rfl⟩
   | uint64OfNat    => exact ⟨"UInt64", "ofNat",    escape_UInt64, by decide, rfl⟩
   | uint64OfNatLT  => exact ⟨"UInt64", "ofNatLT",  escape_UInt64, by decide, rfl⟩
   | usizeOfNat     => exact ⟨"USize",  "ofNat",    escape_USize,  by decide, rfl⟩
@@ -2542,9 +2539,9 @@ private theorem NonAllocNatConv.fixedWidth_in_functions {k : NonAllocNatConv}
   | usizeOfNat | usizeOfNatLT => simp [NonAllocNatConv.isFixedWidth] at hFW
   | _ => exact ⟨by simp [NonAllocNatConv.helperFn, ResidentFixedWidth.functions], rfl⟩
 
-/-- `.fixedWidthAvailable` installs the resident helper for every one of the 10
-`ResidentFixedWidth` `NonAllocNatConv` conversions (`UInt8.{ofBitVec, ofNat, ofNatLT}`,
-`UInt16.ofNat`, `UInt32.{ofBitVec, ofNat, ofNatLT}`, `UInt64.{ofBitVec, ofNat, ofNatLT}`),
+/-- `.fixedWidthAvailable` installs the resident helper for every one of the 7
+`ResidentFixedWidth` borrowing `NonAllocNatConv` conversions (`UInt8.{ofNat, ofNatLT}`,
+`UInt16.ofNat`, `UInt32.{ofNat, ofNatLT}`, `UInt64.{ofNat, ofNatLT}`),
 preserving `Slots` when absent and installing `Rooted` + `bigNumericNatGroup` calls when present! -/
 theorem fixedWidth_groupInstalls (k : NonAllocNatConv) (hFW : k.isFixedWidth = true) :
     GroupInstalls BigNumericNamesReady NonAllocNatConv.SingleMakes bigNumericNatGroup
@@ -2901,7 +2898,7 @@ theorem float_alloc_installs_uint64ToNat {m out : Fir.Wasm.Module}
 
 end FloatAllocInstalls
 
-/-- Combined `GroupInstalls` for ALL 11 single-call `NonAllocNatConv` ops across
+/-- Combined `GroupInstalls` for ALL 8 single-call borrowing `NonAllocNatConv` ops across
 `.bigNumeric`, `.fixedWidthAvailable`, `.usizeAvailable`, and any other step `s`
 that leaves `k.declName` probe slots untouched! -/
 theorem singleCallNatConv_groupInstalls (k : NonAllocNatConv) (hSingle : k.isSingleCall = true)
@@ -3046,8 +3043,8 @@ theorem fixedWidthNat_mixedPlacement
 
 /-- **End-to-end 3-clause binary contract (`MeetsContract binaryModel`)** for
 regular and simple-ground entries whose private externals are drawn from the
-11 single-call `NonAllocNatConv` conversions (`UInt8.{ofBitVec, ofNat, ofNatLT}`,
-`UInt16.ofNat`, `UInt32.{ofBitVec, ofNat, ofNatLT}`, `UInt64.{ofBitVec, ofNat, ofNatLT}`,
+8 single-call borrowing `NonAllocNatConv` conversions (`UInt8.{ofNat, ofNatLT}`,
+`UInt16.ofNat`, `UInt32.{ofNat, ofNatLT}`, `UInt64.{ofNat, ofNatLT}`,
 `USize.ofNatLT`) alongside any `NonAllocatingOps ∨ AllocatingOps` core runtime ops.
 
 The intermediate hosted refinement and headroom bounds run against

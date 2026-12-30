@@ -277,8 +277,8 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
   let first := orElse (orElse (orElse (orElse (orElse (some' (p := Fixed.Typed m) (fixed? e))
     fun _ => some' (p := Decision.Typed m) (decision? e)) fun _ => reads) fun _ => some' (stringCmp? e))
     fun _ => some' (posRaw? e)) fun _ => sums
-  let conversions := orElse (some' (p := FixedWidthNat.NonAllocTyped m) ([.uint8OfBitVec, .uint8OfNat, .uint8OfNatLT, .uint16OfNat,
-      .uint32OfBitVec, .uint32OfNat, .uint32OfNatLT, .uint64OfBitVec, .uint64OfNat, .uint64OfNatLT, .usizeOfNat,
+  let conversions := orElse (some' (p := FixedWidthNat.NonAllocTyped m) ([.uint8OfNat, .uint8OfNatLT, .uint16OfNat,
+      .uint32OfNat, .uint32OfNatLT, .uint64OfNat, .uint64OfNatLT, .usizeOfNat,
       .usizeOfNatLT].findSome? (fromNat? e)))
     fun _ => some' (p := FixedWidthNat.AllocTyped m) ([.uint32ToNat, .uint64ToNat, .usizeToNat].findSome? (toNat? e))
   let internal := orElse (some' (element? e `Array.getInternalBorrowed .tobject))
@@ -311,9 +311,12 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
   let push (_ : Unit) : Proof (ArrayWrite.ArrayPushTyped m n) := do
     let ⟨typed⟩ ← row (ArrayWrite.pushRow erasedBorrow)
     return ⟨typed.1, erasedBorrow, typed.2⟩
+  let ofBitVec : Proof (OfBitVec.OfBitVecTyped m n) :=
+    ([OfBitVec.Op.uint8, .uint32, .uint64] : List OfBitVec.Op).findSome?
+      fun op => (row op.row).map fun ⟨h⟩ => ⟨op, h⟩
   let owned := orElse (orElse (some' (row negSucc)) fun _ => some' (row stringByte))
-    fun _ => orElse (some' (row IntOfNat.intOfNatRow)) fun _ =>
-      orElse (some' (alloc ())) fun _ => some' (push ())
+    fun _ => orElse (orElse (some' (row IntOfNat.intOfNatRow)) fun _ => some' ofBitVec)
+      fun _ => orElse (some' (alloc ())) fun _ => some' (push ())
   let initial := orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
     fun _ => some' (p := IntArith.CleanIntTyped m) ([.natAbs, .neg, .add, .sub].findSome? (int? e)))
     fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes
@@ -357,6 +360,9 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
 #guard checksSignature ``UInt8.toBitVec [uint8] tobject false
 #guard checksSignature ``UInt16.toNat [uint16] tagged false
 #guard checksSignature ``Int.ofNat [tobject] tobject false
+#guard checksSignature ``UInt8.ofBitVec [tobject] uint8 false
+#guard checksSignature ``UInt32.ofBitVec [tobject] uint32 false
+#guard checksSignature ``UInt64.ofBitVec [tobject] uint64 false
 #guard [``Array.mkEmpty, ``Array.emptyWithCapacity].all fun n =>
   checksSignature n [erased, tobject] object &&
   !(checksSignature n [erased, tobject] object false) &&
@@ -387,6 +393,15 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
 #guard !(checksSignature ``UInt16.toNat [uint8] tagged false)
 #guard !(checksSignature ``Int.ofNat [tobject] tobject true)
 #guard !(checksSignature ``Int.ofNat [tobject, tobject] tobject false)
+#guard !(checksSignature ``UInt8.ofBitVec [tobject] uint8 true)
+#guard !(checksSignature ``UInt8.ofBitVec [tobject] uint32 false)
+#guard !(checksSignature ``UInt8.ofBitVec [tobject, erased] uint8 false)
+#guard !(checksSignature ``UInt32.ofBitVec [tobject] uint32 true)
+#guard !(checksSignature ``UInt32.ofBitVec [tobject] uint8 false)
+#guard !(checksSignature ``UInt32.ofBitVec [tobject, erased] uint32 false)
+#guard !(checksSignature ``UInt64.ofBitVec [tobject] uint64 true)
+#guard !(checksSignature ``UInt64.ofBitVec [tobject] uint32 false)
+#guard !(checksSignature ``UInt64.ofBitVec [tobject, erased] uint64 false)
 
 end
 

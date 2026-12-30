@@ -5,12 +5,13 @@ import FirTalos.Binary.JointStringSize
 import FirTalos.Binary.JointIntArith
 import FirTalos.Binary.JointByteArraySize
 import FirTalos.Binary.JointByteArraySizeAndReads
+import FirTalos.Binary.JointOfBitVec
 
 /-!
 # Coverage at Lean's actual signatures
 
 The table covers each function below as Lean declares it, in every module with that declaration.
-`String.getUTF8Byte` and `Int.negSucc` own an argument, and their helpers release it.
+`String.getUTF8Byte`, `Int.negSucc`, and `UInt{8,32,64}.ofBitVec` own an argument, and their helpers release it.
 -/
 
 set_option autoImplicit false
@@ -57,6 +58,18 @@ theorem arrayPush {n : Lean.Name} (typed : ArrayWrite.ArrayPushTyped m n) :
 theorem intNegSucc (decl : Declared m negSucc) : All.entry.covers m (.declaration negSucc.name) :=
   .inr (.inl (.inl ⟨_, rfl, rfl, decl⟩))
 
+theorem uint8OfBitVec (decl : Declared m OfBitVec.Op.uint8.row) :
+    All.entry.covers m (.declaration OfBitVec.Op.uint8.declName) :=
+  .inr (.inr (.inl (.inr ⟨_, rfl, .uint8, rfl, decl⟩)))
+
+theorem uint32OfBitVec (decl : Declared m OfBitVec.Op.uint32.row) :
+    All.entry.covers m (.declaration OfBitVec.Op.uint32.declName) :=
+  .inr (.inr (.inl (.inr ⟨_, rfl, .uint32, rfl, decl⟩)))
+
+theorem uint64OfBitVec (decl : Declared m OfBitVec.Op.uint64.row) :
+    All.entry.covers m (.declaration OfBitVec.Op.uint64.declName) :=
+  .inr (.inr (.inl (.inr ⟨_, rfl, .uint64, rfl, decl⟩)))
+
 /-! ## The same through Lean's pipeline
 
 Each function calls one declaration. The check answers with the contract of the
@@ -72,11 +85,15 @@ def negate (n : Nat) : Int := .negSucc n
 def capacity (n : Nat) : Array Nat := Array.emptyWithCapacity n
 def create (n : Nat) : Array Nat := Array.mkEmpty n
 def push (xs : Array Nat) (v : Nat) := xs.push v
+def bv8 (x : BitVec 8) : UInt8 := UInt8.ofBitVec x
+def bv32 (x : BitVec 32) : UInt32 := UInt32.ofBitVec x
+def bv64 (x : BitVec 64) : UInt64 := UInt64.ofBitVec x
 
 open Lean in
 run_cmd Elab.Command.liftCoreM do
   for (entry, covered) in [(``bytes, true), (``chars, true), (``size, true), (``byteAt, true),
-      (``negate, true), (``capacity, true), (``create, true), (``push, true)] do
+      (``negate, true), (``capacity, true), (``create, true), (``push, true),
+      (``bv8, true), (``bv32, true), (``bv64, true)] do
     let artifact ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry entry
     let mod := Spec.Module.ofProgram artifact.program (fun _ => { publicIO := false })
     match Check.tableContract? mod #[entry] entry with
