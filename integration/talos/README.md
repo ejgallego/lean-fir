@@ -93,19 +93,10 @@ by those wrappers. `FirTalos/Correctness/FunctionExamples.lean` closes the
 first representative W3 instance: it follows the actual `abiLiteralProgram`
 through lowering, adaptation, host resolution, local `CodeWP`, exported-name
 resolution, and observation comparison to prove the premise-free
-`abiLiteralMain_export_correct` total-correctness theorem.
-`FirTalos/Correctness/FunctionCtorProjectionExample.lean` supplies the next
-one: it composes the actual two-literal, pair-allocation, projection, and
-return body and proves `abiCtorProjectionMain_export_correct`. This fixture
-also generalizes the exported-return bridge to distinguish the initial source
-runtime from the returned runtime, which is required once execution allocates
-a heap object. `FirTalos/Correctness/FunctionCaseExample.lean` follows the
-actual nested `Bool.false`/`Bool.true` tests and proves the premise-free
-`abiCaseMain_export_correct`; its path-sensitive proof executes only the true
-arm while retaining structural lowering evidence for the missed arm.
-`FirTalos/Correctness/FunctionDefaultCaseExample.lean` completes the initial
-four-program corpus: the false test misses into the separately compiled
-default fallback and yields `abiDefaultCaseMain_export_correct`.
+`abiLiteralMain_export_correct` total-correctness theorem. The earlier
+constructor-projection, case, and default-case example fixtures were retired
+in Wave 0 once superseded by the general hosted and joint binary theorems
+(`HostedSteps.compiled_meetsContract_hosted` and `Joint.tableContract`).
 `FirTalos/Correctness/SupportedExport.lean` now factors the shared boundary:
 one witness certifies fragment admission, lowering, adaptation, host
 resolution, export/function lookup, and the single-result ABI, while its

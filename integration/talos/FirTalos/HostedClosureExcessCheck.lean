@@ -1,4 +1,4 @@
-import FirTalos.HostedClosureExcess
+import FirTalos.HostedModel
 
 /-! Executable regression for the excess-argument path. The apply function gives
 the result of the source. -/
