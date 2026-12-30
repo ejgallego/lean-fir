@@ -45,7 +45,7 @@ open private PersistentPreserved persistentPreserved_refl persistentPreserved_tr
   from FirTalos.HostedBalancedRC
 open private check_let_tail_dc' from FirTalos.HostedDirectCallContract
 open private readDeclaredCaches readDeclaredCachesFrom from FirTalos.HostedCacheState
-open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
+open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
 open private execOne_hostedAtomic_preserves_host from FirTalos.HostedTrace
 open private binderNamesUnique_let_step progress_of_runCode_or_fault
   from FirTalos.HostedGeneralSimulation

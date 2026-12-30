@@ -1,4 +1,4 @@
-import Fir.LeanIR.Spec.OwnershipArgs
+import Fir.LeanIR.Spec.Ownership.Args
 import Fir.Wasm.ValidateLaws
 
 /-!

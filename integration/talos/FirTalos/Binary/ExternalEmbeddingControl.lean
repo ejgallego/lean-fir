@@ -1,6 +1,6 @@
 import FirTalos.Binary.ExternalEmbeddingInit
 import FirTalos.Binary.ExternalEmbeddingApplyEnd
-import Fir.LeanIR.Spec.Closure
+import Fir.LeanIR.Spec.Proofs.Closure
 
 /-! # Initialization and closure-application source transitions -/
 

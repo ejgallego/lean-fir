@@ -1,6 +1,6 @@
 import Fir.Compiler.ArrayHost
 import Fir.Compiler.ArrayWrites
-import Fir.LeanIR.Spec.Liveness
+import Fir.LeanIR.Spec.Proofs.Liveness
 
 /-!
 # Primitives that consume arguments

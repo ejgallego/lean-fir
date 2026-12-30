@@ -35,7 +35,7 @@ open FirTalos.HostedTrace
 open FirTalos.ClosureShapes (KindsFit projects)
 open private split_program from FirTalos.HostedContinuation
 open private bind_success from FirTalos.HostedEntry
-open private bindList bind_eq from Fir.LeanIR.Spec.OwnershipParams
+open private bindList bind_eq from Fir.LeanIR.Spec.Ownership.Params
 open private transfer_charge from FirTalos.HostedClosureTransfer
 open private PersistentPreserved persistentPreserved_refl persistentPreserved_trans persistentPreserved_retains
   persistentPreserved_release persistentPreserved_setIfInBounds_of_nonPersistent

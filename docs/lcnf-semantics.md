@@ -50,7 +50,8 @@ and all conditions of the machine that C does not check.
 | [Check.lean](../Fir/LeanIR/Spec/Check.lean) | the structural check of a program |
 | [HeapWF.lean](../Fir/LeanIR/Spec/HeapWF.lean) | the ownership invariant and what the theorems assume about the host |
 
-The first three files define the language. The others are about it.
+The first three files define the language. The others are about it. The proofs are
+in the subfolders `Ownership` and `Proofs`, and the tests in `Tests`.
 
 ## An example
 

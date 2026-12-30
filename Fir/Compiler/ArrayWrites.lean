@@ -1,5 +1,5 @@
 import Fir.Compiler.ArrayReads
-import Fir.LeanIR.Spec.Soundness
+import Fir.LeanIR.Spec.Ownership.Soundness
 
 set_option autoImplicit false
 

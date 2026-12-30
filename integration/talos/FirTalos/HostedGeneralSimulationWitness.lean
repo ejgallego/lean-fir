@@ -57,7 +57,7 @@ open private route_empty_dc containsDirectSelfTailCall_declArgs
   lowerDecl_name_eq lowerDecl_code_isSome array_findIdx?_of_mem_nodup
   lowerWithClosureTargetFilter_imports_no_code_decl lowerDecl_results_size_one
   validateFunction_checked from FirTalos.HostedDirectCall
-open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
+open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
 
 /-! ## 1. Reusable Initial `SimStateRel` Constructor (`mkInitialSimState`) -/
 

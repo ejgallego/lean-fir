@@ -1,6 +1,6 @@
 import Fir.LeanIR.Spec.Model
 import Fir.LeanIR.Spec.HeapWF
-import Fir.LeanIR.Spec.OwnershipParams
+import Fir.LeanIR.Spec.Ownership.Params
 
 /-!
 # Argument contract for `Array.mkEmpty` and `Array.emptyWithCapacity`

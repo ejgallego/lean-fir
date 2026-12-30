@@ -1,5 +1,5 @@
 import Fir.Compiler.Primitives
-import Fir.LeanIR.Spec.Preservation
+import Fir.LeanIR.Spec.Proofs.Preservation
 
 set_option autoImplicit false
 

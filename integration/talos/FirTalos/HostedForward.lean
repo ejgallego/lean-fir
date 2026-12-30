@@ -127,7 +127,7 @@ def NoLocalFault (mod : Spec.Module) (entry : Name) (oracle : Spec.ExternalOracl
   ∀ n, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
     (Spec.start mod entry input.args input.rt) n ≠ .inl (.goesWrong input.rt.trace)
 
-open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
+open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
 
 private theorem bind_one (v : Spec.Value .bits32) (env : Spec.Env .bits32)
     (kept : ∀ t, ImpureType.ofExpr? p.type = some t → t ≠ .erased ∧ t ≠ .void) :

@@ -1,4 +1,4 @@
-import Fir.LeanIR.Spec.OwnershipCheck
+import Fir.LeanIR.Spec.Ownership.Check
 
 /-!
 # Semantics of Final Impure LCNF
@@ -36,7 +36,11 @@ The main results:
 No check accepts a program with an initialization order. That part of the
 machine is only tested.
 
+The files of this folder are the definitions. `Spec/Ownership` has the ownership
+checks and their proofs, `Spec/Proofs` the other lemmas, and `Spec/Tests` the
+regression tests.
+
 `Fir.Validation.SpecCorpus` runs the machine on programs compiled by Lean and
 compares the results with native values. `make examples` builds it together with
-the regression tests `Spec.Tests` and `Spec.SoundnessTests`.
+the regression tests.
 -/

@@ -50,7 +50,7 @@ open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint from FirTalos.Binary.AllocOpsPlaced
 open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
-open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
+open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
 open private compiled_code_entry from FirTalos.HostedVoidEntry
 open private NoFail noFail_need noFail_ensure noFail_checkedValue noFail_arrayMapM
   from FirTalos.HostedBalancedRC

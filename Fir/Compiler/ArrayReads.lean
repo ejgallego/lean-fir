@@ -1,5 +1,5 @@
 import Fir.Compiler.LeafPrimitives
-import Fir.LeanIR.Spec.Soundness
+import Fir.LeanIR.Spec.Ownership.Soundness
 import Fir.Wasm.Emit.ResidentPanicReport
 
 set_option autoImplicit false

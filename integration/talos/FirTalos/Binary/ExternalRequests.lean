@@ -16,7 +16,7 @@ namespace FirTalos.Linking
 
 open Lean Fir.LeanIR
 open Fir.Compiler.Contract
-open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
+open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
 open private boundVals_eq_extArgs inputs_of_bindParams_shape
   from FirTalos.HostedGeneralExternalCall
 

@@ -1,4 +1,4 @@
-import Fir.LeanIR.Spec.OwnershipCheck
+import Fir.LeanIR.Spec.Ownership.Check
 import Fir.LeanIR.Spec.Execution
 import Fir.Wasm.Lower
 

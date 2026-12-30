@@ -66,7 +66,7 @@ open FirTalos.Linker (Code Free Front Placed keep andThen substOne planCode Plan
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
+open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
 open private applyStep applySteps applyPersistentPlan applyStepsPlanned isTailCallStep
   requiresMaterializedBodies rewriteProbeName rewriteProbeLabel RewritePlan helperTailCalls
   from Fir.Wasm.Emit.ResidentLinker

@@ -60,7 +60,7 @@ def emittedTakeHasIncrement : Bool :=
 #guard emittedTakeHasIncrement = true
 
 open Lean.Compiler Fir.LeanIR.Spec Fir.Wasm.Concrete.SpecHeap
-open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
+open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
 def sourceX : FVarId := ⟨`x⟩
 def sourceY : FVarId := ⟨`y⟩
 def sourceDecl : Decl := {

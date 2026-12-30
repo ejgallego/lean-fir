@@ -1,6 +1,6 @@
 import Fir.Compiler.Target
 import Fir.LeanIR.Spec.Execution
-import Fir.LeanIR.Spec.OwnershipCheck
+import Fir.LeanIR.Spec.Ownership.Check
 import Fir.Compiler.Unrefined
 import Fir.Wasm.Lower
 import Fir.Wasm.Concrete.SpecBridge

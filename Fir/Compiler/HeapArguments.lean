@@ -1,5 +1,5 @@
 import Fir.Compiler.HeapClosureCall
-import Fir.LeanIR.Spec.OwnershipParams
+import Fir.LeanIR.Spec.Ownership.Params
 
 /-!
 # Operand loads for boxed calls

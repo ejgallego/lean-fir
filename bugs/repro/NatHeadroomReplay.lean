@@ -314,7 +314,7 @@ private theorem not_correct {source : Spec.Module} {input : SourceInput}
 private theorem got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
     Spec.RC.get opt msg = .ok ⟨u, h⟩ := by cases h; rfl
 
-open private Fir.LeanIR.Spec.RC.checkLet from Fir.LeanIR.Spec.OwnershipCheck
+open private Fir.LeanIR.Spec.RC.checkLet from Fir.LeanIR.Spec.Ownership.Check
 attribute [local cbv_opaque] Fir.LeanIR.Spec.RC.checkLet
 
 /-- The declarations have identical shape for every primitive tested.

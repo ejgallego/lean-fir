@@ -3,28 +3,20 @@ import Fir.LeanIR.Phase
 import Fir.Compiler.Resource
 
 /-!
-# Backend-independent compiler correctness interfaces (`wasm32`, `arm64`, `x86_64`)
+# Behaviors and the interface of a backend
 
-Defines the CompCert/CakeML-grounded behavioral semantics, heterogeneous
-transitive refinement relation, evidenced resource exhaustion, and multi-export
-backend interfaces shared across FIR's 32-bit WebAssembly backend (`arch = .bits32`,
-Talos) and future 64-bit native ISA backends (`arch = .bits64`, `arm64` / `x86_64`).
+`Behavior` is the observable outcome of a run. The source semantics
+(`Fir.LeanIR.Spec`) and the targets share it. It follows CompCert: a run ends, fails
+in a defined way, diverges silently, reacts forever, or goes wrong. A target can
+also run out of resources (`exhausted`), with evidence.
 
-Design invariants (hardened against Fable's `Probe.lean`, Astra's review, and the
-Agy CompCert/CakeML & multi-target audits):
-1. CompCert 5-outcome behaviors (`terminates`, `definedFail`, `silentDiverges`,
-   `reacts` stream, `goesWrong` with visible prefix) plus a separate, typed,
-   evidence-carrying `exhausted` outcome.
-2. Heterogeneous `Behavior.Refines` parameterized by `EventRel`, `ResultRel`,
-   and `ValidCut`, with proved reflexivity (`Refines.refl`) and full heterogeneous
-   transitivity (`Refines.trans`, including two successive exhaustion cuts and
-   `goesWrong` prefixes).
-3. `ArtifactRefines` enforces target totality (no stuck/empty `TargetBehaves`),
-   non-vacuous start existence, and universal refinement over ALL related starts.
-4. CakeML-style deterministic oracle lifting (`artifactRefines_of_forward_oracle`)
-   avoids unsatisfiable cross-branch constraints under non-deterministic hosts.
-5. Multi-export `TargetBackend` supports both single-entry Wasm compilation and
-   multi-symbol native object images (`arm64` / `x86_64`).
+- `Behavior.Refines` relates a target behavior to a source behavior. It is
+  reflexive and transitive, so that proofs of consecutive passes compose.
+- `ArtifactRefines` states correctness of a compiled artifact: every related start
+  has a target behavior, and each one refines a source behavior.
+- `artifactRefines_of_forward_oracle` derives this from a forward simulation, for a
+  deterministic host.
+- `TargetBackend` is what a backend provides. It allows several exported functions.
 -/
 
 namespace Fir.Compiler
@@ -447,8 +439,7 @@ structure CompiledArtifact {arch : WordSize} (backend : TargetBackend arch)
   compiled : backend.compile program entries = .ok artifact
   exported : backend.lookupExport artifact entry = some (exportSymbol, abi)
 
-/-- Whole-program backward behavioral refinement for a fixed compiled artifact,
-hardened against all `Probe.lean` / `Probe2.lean` / review counterexamples:
+/-- Correctness of a compiled artifact:
 1. `startExists`: every legal input has at least one related target start (non-vacuous).
 2. `targetTotal`: every related target start produces at least one maximal behavior
    (stuck/unexpected traps are target `.goesWrong`, defeating empty `TargetBehaves`).

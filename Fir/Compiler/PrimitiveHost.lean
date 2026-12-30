@@ -1,6 +1,6 @@
 import Fir.Compiler.PrimitiveHeap
 import Fir.Compiler.PrimitiveTable
-import Fir.LeanIR.Spec.OwnershipParams
+import Fir.LeanIR.Spec.Ownership.Params
 
 set_option autoImplicit false
 

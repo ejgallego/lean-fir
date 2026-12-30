@@ -38,7 +38,7 @@ open Fir.Wasm.Emit.CachedExport
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 
-open private Fir.LeanIR.Spec.RC.bindList Fir.LeanIR.Spec.RC.bind_eq from Fir.LeanIR.Spec.OwnershipParams
+open private Fir.LeanIR.Spec.RC.bindList Fir.LeanIR.Spec.RC.bind_eq from Fir.LeanIR.Spec.Ownership.Params
 open private split_program Elided.lower from FirTalos.HostedContinuation
 open private return_compiled return_source return_adapted from FirTalos.HostedReturn
 open private literal_compiled from Fir.Compiler.HeapLiterals

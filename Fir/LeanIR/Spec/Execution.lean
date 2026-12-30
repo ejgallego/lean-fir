@@ -1,4 +1,4 @@
-import Fir.LeanIR.Spec.StepProof
+import Fir.LeanIR.Spec.Proofs.StepProof
 import Fir.LeanIR.Spec.Behavior
 
 /-!

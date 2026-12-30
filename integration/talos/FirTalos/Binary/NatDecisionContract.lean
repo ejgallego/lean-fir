@@ -313,7 +313,7 @@ private theorem foldl_roots_add_mem (ps : List (Spec.Param × Spec.Value .bits32
       · exact .inl (Spec.Roots.add_live hPt)
       · exact .inr ⟨p', hTail, hPt⟩
 
-open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
+open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
 
 private theorem bindParams_lookup_mem_args {ps : Array Spec.Param} {args : Array (Spec.Value .bits32)}
     {env : Spec.Env .bits32} (bound : Spec.bindParams [] ps args = .ok env) :
@@ -5387,7 +5387,7 @@ end OperationBridges
 section EndToEndContract
 
 open FirTalos.Binary.ExternalEmbedding
-open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
+open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
 
 /-! ### 6.1 `CanonicalArgsAt` and `canonicalLiveTarget` bridges -/
 

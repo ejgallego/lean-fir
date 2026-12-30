@@ -123,7 +123,7 @@ open private check_let_tail_dc' check_inc_tail_dc' check_dec_tail_dc'
   step_code_oracle_indep from FirTalos.HostedDirectCallContract
 open private readDeclaredCaches readDeclaredCachesFrom from FirTalos.HostedCacheState
 open private no_fields from FirTalos.HostedInline
-open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
+open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
 open private hostedAtomic_emitted execOne_hostedAtomic_preserves_host from FirTalos.HostedTrace
 
 /-! ## 1. Structural Sub-Code & Label/Join-Point Stack Invariant (`SubCode`, `LabelStackRel`) -/

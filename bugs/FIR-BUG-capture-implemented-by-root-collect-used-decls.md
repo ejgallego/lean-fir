@@ -8,8 +8,8 @@ phase: impure
 pass: capture
 discovered-by: spec-checker
 first-seen: 2026-12-23
-reproduction: Fir/LeanIR/Spec/Tests.lean
-regression: Fir/LeanIR/Spec/Tests.lean
+reproduction: Fir/LeanIR/Spec/Tests/Machine.lean
+regression: Fir/LeanIR/Spec/Tests/Machine.lean
 ---
 
 # Summary
@@ -29,7 +29,7 @@ where `Source.record` carries `@[implemented_by NativeEffects.recordImpl]`) via
 ## Exact commands
 
 ```sh
-lake env lean Fir/LeanIR/Spec/Tests.lean
+lake env lean Fir/LeanIR/Spec/Tests/Machine.lean
 ```
 
 ## Expected semantics
@@ -76,7 +76,7 @@ none
 
 Fixed in `26f8cadb8`. Lean still compiles the original roots. Collection and
 `Artifact.entry` use the implementation symbols installed by the compiler.
-`auditImplementedBy` in `Fir/LeanIR/Spec/Tests.lean` checks a direct entry,
+`auditImplementedBy` in `Fir/LeanIR/Spec/Tests/Machine.lean` checks a direct entry,
 an otherwise unreferenced dependency and a repeated request for the alias
 and the implementation together. Each capture contains the implementation
 exactly once. The 443-entry audit passes on both widths without a panic.

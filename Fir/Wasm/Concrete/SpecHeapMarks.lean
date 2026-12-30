@@ -1,5 +1,5 @@
 import Fir.Wasm.Concrete.SpecHeapPersist
-import Fir.LeanIR.Spec.Forest
+import Fir.LeanIR.Spec.Proofs.Forest
 
 set_option autoImplicit false
 
