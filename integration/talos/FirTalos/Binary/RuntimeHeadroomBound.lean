@@ -136,7 +136,7 @@ theorem cursor_bound
     exact False.elim h
   | exhaustion _ _ _ noRoom _ _ _ _ =>
     exact (noRoom trivial budget room (fun n s at_ => (small.2 n s at_).1)).elim
-  | sourceFault _ _ fault _ | sourceFaultAfter _ _ fault _ _ _ _ =>
+  | sourceFault _ _ fault _ _ | sourceFaultAfter _ _ fault _ _ _ _ _ =>
     exact (small.1 _ _ fault).elim
   | next st' _ later progress =>
     exact cursor_bound decls accepted admissible resolved trace args owned steps grow budget room small k st'

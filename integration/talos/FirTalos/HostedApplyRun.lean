@@ -284,7 +284,7 @@ theorem enter_function (checked : Spec.checkModule .bits32 mod = true)
     simp only [Bool.not_eq_true', Array.isEmpty_eq_false_iff] at this
     exact Array.size_pos_iff.mpr this
   rcases source_call source found boxed some_ top with fault | ⟨body, resTy, env, isCode, result, bound, atNext⟩
-  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace⟩
+  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace (.other source trivial)⟩
   obtain ⟨entered⟩ := callee body isCode
   cases Option.some.inj (called.symm.trans entered.callId)
   have paramCount : params.size = decl.params.size := by

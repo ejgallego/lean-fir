@@ -62,7 +62,7 @@ theorem general_step_apply_return {targets : Array Spec.Decl}
       exact general_step_closure_return (CustomFrame := CustomFrame) preserved known.mono st hBody direct
     · rcases return_value preserved st hBody (kEq ▸ passes) (wfEq ▸ frame.top) with
         fault | ⟨v, w, time, later, kind, val, source, back⟩
-      · exact ⟨.sourceFault (st.n + 1) st.rt.trace fault rfl⟩
+      · exact ⟨.sourceFault (st.n + 1) st.rt.trace fault rfl .here⟩
       · rw [sfEq] at source
         rw [wfEq] at back
         rw [amEq] at val around
@@ -72,7 +72,7 @@ theorem general_step_apply_return {targets : Array Spec.Decl}
   | @pending sf wf _ _ n taken callee ls outer extra fields depth slots passes more count loads values called below =>
     rcases return_value preserved st hBody (kEq ▸ passes) (wfEq ▸ ⟨_, _, _, rfl⟩) with
       fault | ⟨v, w, time, later, kind, val, source, back⟩
-    · exact ⟨.sourceFault (st.n + 1) st.rt.trace fault rfl⟩
+    · exact ⟨.sourceFault (st.n + 1) st.rt.trace fault rfl .here⟩
     rw [sfEq] at source
     rw [wfEq] at back
     rw [amEq] at val around
@@ -402,9 +402,9 @@ theorem general_step_fallback {targets : Array Spec.Decl}
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
   obtain ⟨⟨nonempty, vs, used, mappedVs, passedVs⟩, hLetKept⟩ := hProducer
   -- the source
-  rcases apply_take hSrcAt hVal read live shape with ⟨N, later, fault⟩ |
+  rcases apply_take hSrcAt hVal read live shape with ⟨N, later, fault, origin⟩ |
     ⟨ty, args, decl, env, heap, type, mapped, found, boxed, flag, count, lt, bound, transfer, at1, _⟩
-  · exact ⟨.sourceFault N st.rt.trace fault rfl⟩
+  · exact ⟨.sourceFault N st.rt.trace fault rfl origin⟩
   cases Option.some.inj (hTyDecl.symm.trans type)
   have same : vs = args := Except.ok.inj (mappedVs.symm.trans mapped)
   subst vs

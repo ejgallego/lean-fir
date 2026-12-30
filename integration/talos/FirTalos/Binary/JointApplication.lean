@@ -313,7 +313,8 @@ noncomputable def HelperEntry.closed (E : HelperEntry prims host) (declared : �
 open SourceFailure
 
 /-- Refine all legal source invocations, including a public fault when
-the guarded entry reaches the corresponding explicit trap. The placement
+the source stops at an explicit unreach. The hosted trap follows from the
+simulation, including direct self-call elimination. The placement
 premise is the usual operation proof for each decoded import. For calls
 outside the private table the selection premise requires a panic report. -/
 theorem application_refines (E : HelperEntry prims host) (K : ClosureEntry host)
@@ -338,15 +339,14 @@ theorem application_refines (E : HelperEntry prims host) (K : ClosureEntry host)
       ∃ cells, AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g cells ∧
         JointOperations K R art h.artifact c ρ rows hosts tgt init (binarySlots art) g cells) →
     (∀ input, legal input → SelectedOrReports (E.scope mod) mod (Spec.stickyRcPolicy .bits32) src entry input) →
-    (∀ input initial b u, legal input → RelatedStart (MemRel true tables) h input initial →
-      instanceRunsIn (.lists (fitGuard mod)) hostedServices tgt h.artifact h.exportSymbol initial b →
-      source input u → PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u → HostFault b →
-      ReachesUnreachable h.artifact h.exportSymbol tgt hosts'.env initial) →
+    (∀ input u, legal input → source input u →
+      PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u →
+      StopsAtUnreach mod src (Spec.start mod entry input.args input.rt)) →
     ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
       (binaryModel.ValidCut (host mod) art artifact.exportSymbol)
       (LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches)
       (RelatedStart (binaryHeapRel art)) source (binaryModel.Behaves (host mod)) := by
-  intro art tables tgt legal source operations selected trap
+  intro art tables tgt legal source operations selected unreach
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
@@ -366,7 +366,11 @@ theorem application_refines (E : HelperEntry prims host) (K : ClosureEntry host)
         (selected input ok) ok start runs behavior with ordinary | ⟨fault, bad⟩
     · exact .inl ordinary
     · obtain ⟨tr, wrong, _⟩ := fault.reports
-      exact .inr ⟨⟨tr, wrong⟩, trap input initial b u ok start runs behavior fault bad⟩
+      rcases hosted_unreach h accepted request ok start from_.admissible oracle guarded
+          (unreach input u ok behavior fault) runs with ⟨f, row, k, st, ls, rest, hit, op⟩ | ⟨_, _, _, full⟩
+      · exact .inr ⟨⟨tr, wrong⟩, instance_start_clear h accepted ok start _, f, k, st, ls, rest, row, hit, op⟩
+      · subst b
+        rcases bad with ⟨_, impossible | ⟨_, _, impossible⟩⟩ <;> cases impossible
 
 /-- **The joint contract for every table.** -/
 theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
@@ -400,7 +404,7 @@ theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
     refine application_refines E K every artifact h accepted priv from_ shut parts layout linked resolved guarded
       (fun _ _ d => operations resolved d)
       (fun input _ => fun at_ sent => .inr (selected input at_ sent)) ?_
-    intro input _ _ _ _ _ _ _ fault _
+    intro input _ _ _ fault
     exact (fault.not_private (privateRun_of_selected E.quiet priv (selected input))).elim
   · rintro input init legal start ⟨base, small⟩ trace world why
     have noFail := jointNoFailure E artifact accepted priv from_ shut calls legal start base small

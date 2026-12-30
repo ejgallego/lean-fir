@@ -128,8 +128,8 @@ theorem cursor_bound_external
     | definedFail _ _ _ _ _ _ source _ _ => exact (noDefinedFail _ _ _ _ source).elim
     | exhaustion _ _ _ noRoom _ _ _ _ =>
       exact (noRoom trivial budget room (fun n s at_ => (small.2 n s at_).1)).elim
-    | sourceFault _ _ fault _ => exact (small.1 _ _ fault).elim
-    | sourceFaultAfter _ _ fault _ _ _ => exact (small.1 _ _ fault).elim
+    | sourceFault _ _ fault _ _ => exact (small.1 _ _ fault).elim
+    | sourceFaultAfter _ _ fault _ _ _ _ => exact (small.1 _ _ fault).elim
     | next st' _ _ progress =>
       exact cursor_bound_external stepFn grow
         externalState budget room small noDefinedFail k st'

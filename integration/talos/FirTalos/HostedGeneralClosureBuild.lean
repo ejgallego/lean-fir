@@ -93,7 +93,7 @@ theorem general_step_pap (resolved : FirTalos.Concrete.resolveHostsIn reuse art.
       noFail_bind (noFail_ensure _ _) fun _ => noFail_bind (noFail_arrayMapM (noFail_scopeArg st.sc) raw) fun _ =>
       noFail_bind noFail_bindParams fun _ => noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
   rcases hProg with ⟨next, hStep⟩ | hFault
-  case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+  case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
   obtain ⟨arity, kinds, kResult, restCode, last, hKind, hSize, hCodeEq, compiledRest, emittedRest, ends⟩ :=
     pap_ends hVal rfl hStep hComp st.emitted st.image art.adaptedFromSource resolved known st.dispatch st.descriptors
       st.heapRel st.targetAt

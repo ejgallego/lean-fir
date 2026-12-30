@@ -86,7 +86,7 @@ theorem general_step_closure_return {base : List Spec.Location} {g : Nat → Spe
     | none => exact noFail_pure _
     | some t => exact noFail_bind (noFail_checkedValue v t) fun _ => noFail_pure _
   rcases hProg with ⟨next, hStep⟩ | hFault
-  case inr => exact ⟨.sourceFault (n + 1) rt.trace hFault rfl⟩
+  case inr => exact ⟨.sourceFault (n + 1) rt.trace hFault rfl .here⟩
   obtain ⟨v, hGet, hVMatches, hNextEq⟩ : ∃ v, sc.get x = .ok v ∧ v.matchesType resTy = true ∧
       next = ⟨.ret v, sFrames, rt⟩ := by
     have hRun : Spec.advance mod (Spec.stickyRcPolicy .bits32) oracle
@@ -113,7 +113,7 @@ theorem general_step_closure_return {base : List Spec.Location} {g : Nat → Spe
       tailStack =>
     obtain ⟨caller⟩ := caller
     rcases return_frame_progress_or_fault hAtRet1 caller.kept with ⟨_, hStepPop⟩ | hFaultPop
-    case inr => exact ⟨.sourceFault (n + 2) rt.trace hFaultPop rfl⟩
+    case inr => exact ⟨.sourceFault (n + 2) rt.trace hFaultPop rfl (.other hAtRet1 trivial)⟩
     have hAtRet2 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (n + 2) =
         .inr ⟨.code (Spec.boundScope callerSc y v) tail, sRest, rt⟩ := by

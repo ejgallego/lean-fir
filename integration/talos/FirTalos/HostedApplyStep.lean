@@ -85,10 +85,10 @@ theorem apply_step {targets : Array Spec.Decl}
   subst tablesEq
   -- the source
   rcases apply_closure source with fault | ⟨loc, c, f, arity, fixed, rfl, live, shape⟩
-  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace⟩
+  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace (.other source trivial)⟩
   rcases apply_object source live shape with fault |
     ⟨decl, env, heap, _, found, boxed, flag, count, lt, bound, effect, atNext⟩
-  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace⟩
+  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace (.other source trivial)⟩
   have declMem : decl ∈ mod.program.decls := Array.mem_of_find?_eq_some found
   have declName : decl.name = f := by simpa using Array.find?_some found
   subst f

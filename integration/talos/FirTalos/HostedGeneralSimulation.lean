@@ -638,6 +638,20 @@ theorem SimStateRel.toCodeImage {mod entry art tables hosts services oracle tgt 
 
 /-! ## 4. General Step Outcome & Minimal `OpenStepObligations` -/
 
+/-- A fault in a simulated step either happens at the matched instruction,
+or at a specific intermediate source control (for example, entering a call or
+resuming its caller). Intermediate controls cannot hide an explicit unreach.
+The time of the stopped behavior alone cannot express this, since it persists
+at every later time. -/
+inductive FaultOrigin (mod : Spec.Module) (oracle : Spec.ExternalOracle .bits32)
+    (start : Spec.State .bits32) (n : Nat) : Nat → Prop where
+  | here : FaultOrigin mod oracle start n (n + 1)
+  | other {i : Nat} {s : Spec.State .bits32}
+      (before : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start i = .inr s)
+      (different : match s.control with
+        | .code _ (.unreach _) => False
+        | _ => True) : FaultOrigin mod oracle start n (i + 1)
+
 /-- Outcome of one general simulation step from `st : SimStateRel` (6 outcomes,
 including `.sourceFault` so Tier-1 `Accepted` sources require NO `NoFault` /
 `checkOwnership` assumption!). -/
@@ -710,7 +724,8 @@ inductive GeneralStepOutcome
       (faultN : Nat) (faultTr : Array (Spec.Event .bits32))
       (hFault : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) faultN = .inl (.goesWrong faultTr))
-      (hTrEq : faultTr = st.rt.trace) :
+      (hTrEq : faultTr = st.rt.trace)
+      (origin : FaultOrigin mod oracle (Spec.start mod entry input.args input.rt) st.n faultN) :
       GeneralStepOutcome st
   /-- A callback can publish its event before the receiving let rejects a
   narrowed value. Use the actual target state where the same public prefix
@@ -723,7 +738,8 @@ inductive GeneralStepOutcome
       (atTarget : atTime (returnMachine (readInstance art init) (services.trap tgt)
         art.adapted.wasmModule hosts.env) initial time = .inr state)
       (trace : TraceRel Eq ((hostedTrace state).filterMap (services.observe tgt))
-        (publicObservedTrace mod faultTr)) :
+        (publicObservedTrace mod faultTr))
+      (origin : FaultOrigin mod oracle (Spec.start mod entry input.args input.rt) st.n faultN) :
       GeneralStepOutcome st
   | next
       (st' : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
@@ -1171,7 +1187,8 @@ private theorem directCall_progress_or_fault
       ImpureType.ofExpr? calleeDecl.type = some calleeTy ∧
       Spec.bindParams [] calleeDecl.params rawVals = .ok calleeEnv) ∨
     (∃ faultN, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) faultN = .inl (.goesWrong rt.trace)) := by
+      (Spec.start mod entry input.args input.rt) faultN = .inl (.goesWrong rt.trace) ∧
+      FaultOrigin mod oracle (Spec.start mod entry input.args input.rt) n faultN) := by
   have hProg1 : (∃ mid, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.code sc (.let d tail), sFrames, rt⟩ = .inr mid) ∨
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -1230,7 +1247,7 @@ private theorem directCall_progress_or_fault
         | failure why => exact False.elim (hNoFailInvoke why hInv)
         | invalid =>
             right
-            refine ⟨n + 2, ?_⟩
+            refine ⟨n + 2, ?_, .other hAt1 trivial⟩
             rw [Spec.atTime, hAt1]; simp [Spec.step, Spec.advance, hInv, bind, Except.bind]
     | ok _ =>
         left
@@ -1243,7 +1260,7 @@ private theorem directCall_progress_or_fault
           | none => rw [hO] at hCTyNeed; cases hCTyNeed
           | some t => rw [hO] at hCTyNeed; cases hCTyNeed; rfl
         exact ⟨letTy, rawVals, calleeTy, calleeEnv, hLetTy, hRaw, hCalleeTy, hBind⟩
-  · exact .inr ⟨n + 1, hFault1⟩
+  · exact .inr ⟨n + 1, hFault1, .here⟩
 
 private theorem return_frame_progress_or_fault
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
@@ -1515,7 +1532,7 @@ theorem general_step_with_customReturn
           .inl (.goesWrong st.rt.trace) := by
         rw [Spec.atTime, st.sourceAt, hBody]
         simp [Spec.step, Spec.advance, Spec.runCode, throw, throwThe, MonadExceptOf.throw]
-      exact ⟨.sourceFault (st.n + 1) st.rt.trace hWrong rfl⟩
+      exact ⟨.sourceFault (st.n + 1) st.rt.trace hWrong rfl .here⟩
   | «return» x =>
       rcases st with ⟨n, time, decl, declBody, fn, labels, joinsCtx, checkLabels, curFlow,
         sc, body, sFrames, rt, am, store, ls, code, prog, outer, curLabels, restWasm,
@@ -1620,10 +1637,10 @@ theorem general_step_with_customReturn
                   descriptors := descriptors, ready := ready, idle := idle, dispatch := dispatch
                   chargeKeep := chargeKeep, targetAt := hTargetNext }
                 (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-            · exact ⟨.sourceFault (n + 2) rt.trace hFaultPop rfl⟩
+            · exact ⟨.sourceFault (n + 2) rt.trace hFaultPop rfl (.other hAtRet1 trivial)⟩
         | custom hCustom =>
             exact hCustomRet x rfl hCustom ⟨v, hGet, hVMatches⟩
-      · exact ⟨.sourceFault (n + 1) rt.trace hFault rfl⟩
+      · exact ⟨.sourceFault (n + 1) rt.trace hFault rfl .here⟩
   | inc x amount check persistent tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -1646,7 +1663,7 @@ theorem general_step_with_customReturn
                 checkCode := ⟨g0, hChkRest⟩, compiled := hCompRest
                 hygiene := hHyg, sourceAt := hAtNext }
               (by dsimp only; omega) (Nat.le_refl _) (.inr (by dsimp only; rw [hBody]; simp))⟩
-          · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
       | false =>
           have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
               ⟨.code st.sc (.inc x amount check false tail), st.sFrames, st.rt⟩ = .inr next) ∨
@@ -1721,7 +1738,7 @@ theorem general_step_with_customReturn
                       rw [cursor, heapBytes_retains retained]; exact hb
                     targetAt := hLater }
                   (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-          · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
   | dec x amount check persistent known tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -1744,7 +1761,7 @@ theorem general_step_with_customReturn
                 checkCode := ⟨g0, hChkRest⟩, compiled := hCompRest
                 hygiene := hHyg, sourceAt := hAtNext }
               (by dsimp only; omega) (Nat.le_refl _) (.inr (by dsimp only; rw [hBody]; simp))⟩
-          · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
       | false =>
           have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
               ⟨.code st.sc (.dec x amount check false known tail), st.sFrames, st.rt⟩ = .inr next) ∨
@@ -1823,7 +1840,7 @@ theorem general_step_with_customReturn
                       rw [cursor, heapBytes_release released]; exact hb
                     targetAt := hLater }
                   (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-          · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
   | oset x i arg tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -1879,7 +1896,7 @@ theorem general_step_with_customReturn
             chargeKeep := fun hG {extra} b => hKeepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
             targetAt := hLater }
           (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
   | uset x i y tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -1937,7 +1954,7 @@ theorem general_step_with_customReturn
             chargeKeep := fun hG {extra} b => hKeepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
             targetAt := hLater }
           (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
   | sset x width offset y ty tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -2010,7 +2027,7 @@ theorem general_step_with_customReturn
             chargeKeep := fun hG {extra} b => hKeepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
             targetAt := hLater }
           (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
   | setTag x tag tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -2060,7 +2077,7 @@ theorem general_step_with_customReturn
             chargeKeep := fun hG {extra} b => hKeepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
             targetAt := hLater }
           (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
   | del x tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -2110,7 +2127,7 @@ theorem general_step_with_customReturn
             chargeKeep := fun hG {extra} b => hKeepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
             targetAt := hLater }
           (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
   | cases cs =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -2145,7 +2162,7 @@ theorem general_step_with_customReturn
             rcases hProgOrSize with hPos | hSz
             · exact .inl (by dsimp only; omega)
             · exact .inr (by dsimp only; rw [hBody]; exact hSz))⟩
-      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+      · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
   | jp d k =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -2228,7 +2245,7 @@ theorem general_step_with_customReturn
                         noFail_bind (noFail_checkedValue _ _) fun _ => ih vs' _
             exact go jc.decl.params.toList rawVals.toList jc.env why eq
       rcases hProg with ⟨next, hStep⟩ | hFault
-      case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+      case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
       have hRun : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
           ⟨.code st.sc (.jmp j args), st.sFrames, st.rt⟩ st.sc (.jmp j args) = .ok next := by
         unfold Spec.step Spec.advance at hStep
@@ -2508,7 +2525,7 @@ theorem general_step_with_customReturn
             rw [Spec.atTime, hSrcAt]
             simp [Spec.step, Spec.advance, Spec.runCode, Spec.evalLet, hTyDecl, Spec.need,
               hVal, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-          exact ⟨.sourceFault (st.n + 1) st.rt.trace hWrong rfl⟩
+          exact ⟨.sourceFault (st.n + 1) st.rt.trace hWrong rfl .here⟩
       | erased =>
           have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
               ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
@@ -2519,7 +2536,7 @@ theorem general_step_with_customReturn
             exact noFail_bind (noFail_need _) fun _ =>
               noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
           rcases hProg with ⟨next, hStep⟩ | hFault
-          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
           obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
           obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
           have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
@@ -2566,7 +2583,7 @@ theorem general_step_with_customReturn
                 · exact noFail_pure _
             | _ => exact noFail_pure _
           rcases hProg with ⟨next, hStep⟩ | hFault
-          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
           obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
           obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
           by_cases hRtLit : ∃ p, RuntimeLiteral lit p
@@ -2755,9 +2772,9 @@ theorem general_step_with_customReturn
                   · cases hEns
                 · exact .inr hFaultE
               rcases hEnumFacts with ⟨rfl, hBound⟩ | hFaultE
-              case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultE rfl⟩
+              case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultE rfl .here⟩
               rcases enum_source_or_fault hVal hRef hBound hKept hSrcAt with hStepAll | hFaultE
-              case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultE rfl⟩
+              case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultE rfl .here⟩
               obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
               obtain ⟨kEnum, hValEq⟩ := enum_compiled hVal head
               obtain ⟨host, selected, invoke⟩ := st.heapRel.enum hRef hBound kEnum
@@ -2836,7 +2853,7 @@ theorem general_step_with_customReturn
                 exact noFail_bind (noFail_arrayMapM (noFail_scopeArg st.sc) raw) fun _ =>
                   noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
               rcases hProg with ⟨next, hStep⟩ | hFault
-              case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+              case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
               obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
               obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
               have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
@@ -2956,7 +2973,7 @@ theorem general_step_with_customReturn
               noFail_bind (noFail_ctorAt _ _) fun _ => noFail_bind (noFail_need _) fun _ =>
               noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
           rcases hProg with ⟨next, hStep⟩ | hFault
-          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
           obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
           have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
           have imported : ImportedCallObservationLaw art.adapted.wasmModule hosts.env :=
@@ -3054,7 +3071,7 @@ theorem general_step_with_customReturn
               noFail_bind (noFail_need _) fun _ => noFail_bind (noFail_need _) fun _ =>
               noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
           rcases hProg with ⟨next, hStep⟩ | hFault
-          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
           obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
           obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
           have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
@@ -3174,7 +3191,7 @@ theorem general_step_with_customReturn
                   noFail_continueLet _ _ _ _ _ _
             | _ => intro _ h; cases h
           rcases hProg with ⟨next, hStep⟩ | hFault
-          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
           obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
           obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
           have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
@@ -3281,7 +3298,7 @@ theorem general_step_with_customReturn
                   noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
             | _ => intro _ h; cases h
           rcases hProg with ⟨next, hStep⟩ | hFault
-          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
           obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
           obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
           have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
@@ -3376,7 +3393,7 @@ theorem general_step_with_customReturn
               noFail_bind (noFail_need _) fun _ => noFail_bind (noFail_live _ _) fun _ =>
               noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
           rcases hProg with ⟨next, hStep⟩ | hFault
-          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
           obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
           obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
           have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
@@ -3492,7 +3509,7 @@ theorem general_step_with_customReturn
                   exact noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
             | _ => intro _ h; cases h
           rcases hProg with ⟨next, hStep⟩ | hFault
-          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
           obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
           have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
           rcases box_ends hVal hTyDecl ⟨hErDecl, hNotVoid⟩ hStep head part st.image
@@ -3628,7 +3645,7 @@ theorem general_step_with_customReturn
                 have returned := call.hit_return hSrcAt hClass hit
                 rcases return_frame_progress_or_fault (input := input) returned (kept tDecl hTyDecl)
                   with ⟨_, resumed⟩ | fault
-                case inr => exact ⟨.sourceFault (st.n + 3) st.rt.trace fault rfl⟩
+                case inr => exact ⟨.sourceFault (st.n + 3) st.rt.trace fault rfl (.other returned trivial)⟩
                 obtain ⟨matched, locals, later, empty, ⟨image⟩⟩ :=
                   st.cachesRel.loadLocal (rt := st.rt) selected hit evalCall setCall st.image
                     st.emptyStack localLookup shape st.targetAt
@@ -3671,30 +3688,27 @@ theorem general_step_with_customReturn
                       noFail_bind (noFail_arrayMapM (noFail_scopeArg st.sc) args) fun _ =>
                         noFail_pure _
                   rcases hProgF with ⟨next, hStepF⟩ | hFaultF
-                  · have hWrong : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                        (Spec.start mod entry input.args input.rt) (st.n + 2) =
-                        .inl (.goesWrong st.rt.trace) := by
-                      have hRunF : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
-                          ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc (.let d tail) = .ok next := by
-                        unfold Spec.step Spec.advance at hStepF; dsimp only at hStepF
-                        cases hR : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
-                            ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc (.let d tail) with
-                        | error e => rw [hR] at hStepF; cases e <;> simp [bind, Except.bind] at hStepF
-                        | ok m => rw [hR] at hStepF; simp [bind, Except.bind, pure, Except.pure] at hStepF; subst m; rfl
-                      simp only [Spec.runCode, Spec.evalLet, hVal] at hRunF
-                      obtain ⟨w, _, hRunF⟩ := bind_success hRunF
-                      obtain ⟨rvs, _, hRunF⟩ := bind_success hRunF
-                      simp only [pure, Except.pure, Except.ok.injEq] at hRunF
-                      subst next
-                      have hAt1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                          (Spec.start mod entry input.args input.rt) (st.n + 1) =
-                          .inr ⟨.call callee rvs, .bind st.sc d.fvarId w tail :: st.sFrames, st.rt⟩ := by
-                        rw [Spec.atTime, hSrcAt]; exact hStepF
-                      rw [Spec.atTime, hAt1]
-                      simp [Spec.step, Spec.advance, Spec.invoke, hFind, Spec.need,
-                        Bind.bind, Except.bind]
-                    exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl⟩
-                  · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultF rfl⟩
+                  · have hRunF : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
+                        ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc (.let d tail) = .ok next := by
+                      unfold Spec.step Spec.advance at hStepF; dsimp only at hStepF
+                      cases hR : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
+                          ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc (.let d tail) with
+                      | error e => rw [hR] at hStepF; cases e <;> simp [bind, Except.bind] at hStepF
+                      | ok m => rw [hR] at hStepF; simp [bind, Except.bind, pure, Except.pure] at hStepF; subst m; rfl
+                    simp only [Spec.runCode, Spec.evalLet, hVal] at hRunF
+                    obtain ⟨w, _, hRunF⟩ := bind_success hRunF
+                    obtain ⟨rvs, _, hRunF⟩ := bind_success hRunF
+                    simp only [pure, Except.pure, Except.ok.injEq] at hRunF
+                    subst next
+                    have hAt1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                        (Spec.start mod entry input.args input.rt) (st.n + 1) =
+                        .inr ⟨.call callee rvs, .bind st.sc d.fvarId w tail :: st.sFrames, st.rt⟩ := by
+                      rw [Spec.atTime, hSrcAt]; exact hStepF
+                    refine ⟨.sourceFault (st.n + 2) st.rt.trace ?_ rfl (.other hAt1 trivial)⟩
+                    rw [Spec.atTime, hAt1]
+                    simp [Spec.step, Spec.advance, Spec.invoke, hFind, Spec.need,
+                      Bind.bind, Except.bind]
+                  · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultF rfl .here⟩
               | some calleeDecl =>
                   cases hCalleeVal : calleeDecl.value with
                   | extern attr =>
@@ -3717,8 +3731,8 @@ theorem general_step_with_customReturn
                                 calleeDecl.params[i]? = some p → args[i]? = some a →
                                 ImpureType.ofExpr? p.type = some .erased → st.sc.arg a = .ok .erased by
                                 rcases directCall_progress_or_fault hSrcAt hVal hFind hReg hCalleeVal with
-                                  ⟨letTy, rawVals, calleeTy, calleeEnv, hLetTy, hRaw, hCalleeTy, hBind⟩ | ⟨faultN, hFaultDC⟩
-                                case inr => exact ⟨.sourceFault faultN st.rt.trace hFaultDC rfl⟩
+                                  ⟨letTy, rawVals, calleeTy, calleeEnv, hLetTy, hRaw, hCalleeTy, hBind⟩ | ⟨faultN, hFaultDC, origin⟩
+                                case inr => exact ⟨.sourceFault faultN st.rt.trace hFaultDC rfl origin⟩
                                 have hSameLet : letTy = tDecl := Option.some.inj (hLetTy.symm.trans hTyDecl)
                                 subst letTy
                                 by_cases hCTyKept : calleeTy ≠ .erased ∧ calleeTy ≠ .void
@@ -5023,11 +5037,11 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
               .inl (.inr (.inl ⟨(cur.n, ⟨.code cur.sc cur.body, cur.sFrames, cur.rt⟩, fAt, wit,
                 cur.store.host.runtime.trace, cur.store.host.runtime.world),
                 cur.sourceAt, cur.traceRel, cur.worldEq, (fun g b => hNo g (extra := 0) b (by decide)), hIdx, ⟨cut, hCl⟩, hLv, hSt⟩)))
-            (fun faultN faultTr hFault hTrEq =>
+            (fun faultN faultTr hFault hTrEq _ =>
               .inl (.inr (.inr ⟨(faultN, faultTr, cur.time,
                 ⟨cur.store, .running cur.ls (cur.prog ++ cur.outer), cur.curLabels ++ cur.restWasm⟩),
                 hFault, cur.targetAt, hTrEq ▸ cur.traceRel⟩)))
-            (fun faultN faultTr hFault time state atTarget trace =>
+            (fun faultN faultTr hFault time state atTarget trace _ =>
               .inl (.inr (.inr ⟨(faultN, faultTr, time, state), hFault, atTarget, trace⟩)))
             (fun cur' _ _ _ => .inr cur'))
         (fun pair =>
@@ -5206,7 +5220,7 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
           | topReturn _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
           | definedFail _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
           | exhaustion _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
-          | sourceFault _ _ _ _ | sourceFaultAfter _ _ _ _ _ _ _ =>
+          | sourceFault _ _ _ _ _ | sourceFaultAfter _ _ _ _ _ _ _ _ =>
               rw [hOut] at hNextEq; cases hNextEq
           | next cur' hN hTGe hProg =>
               rw [hOut] at hNextEq

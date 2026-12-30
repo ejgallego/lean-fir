@@ -158,7 +158,8 @@ theorem apply_under
     (live : Spec.live rt.heap loc = .ok c) (shape : c.object = .closure f arity fixed)
     (size : fixed.size + raw.size < arity)
     (kept : ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void) :
-    (∃ N, n < N ∧ Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start N = .inl (.goesWrong rt.trace)) ∨
+    (∃ N, n < N ∧ Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start N = .inl (.goesWrong rt.trace) ∧
+      FaultOrigin mod oracle start n N) ∨
     ∃ ty args decl env heap, ImpureType.ofExpr? d.type = some ty ∧ raw.mapM sc.arg = .ok args ∧
       mod.program.findDecl? f = some decl ∧ Spec.boxedABI decl = true ∧ (mod.metaOf f).boxedABI = true ∧
       decl.params.size = arity ∧ (fixed ++ args).size < arity ∧
@@ -179,7 +180,7 @@ theorem apply_under
   rw [ite_eq_left less] at at2
   rw [whole] at bound
   rcases next_or_fault at2 rfl (noFail_continueLet _ _ _ _ _ _) with ⟨s3, run, at3⟩ | fault
-  case inr => exact .inl ⟨_, by omega, fault⟩
+  case inr => exact .inl ⟨_, by omega, fault, .other at2 trivial⟩
   have no : (ty == .erased || ty == .void) = false := by
     obtain ⟨a, b⟩ := kept ty type
     cases ty with
@@ -241,9 +242,9 @@ theorem general_step_under (checked : Spec.checkModule .bits32 mod = true) (noIn
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
   obtain ⟨⟨nonempty, _⟩, hLetKept⟩ := hProducer
   -- the source
-  rcases apply_under hSrcAt hVal read live shape size hLetKept with ⟨N, later, fault⟩ |
+  rcases apply_under hSrcAt hVal read live shape size hLetKept with ⟨N, later, fault, origin⟩ |
     ⟨ty, args, decl, env, heap, type, mapped, found, boxed, flag, count, less, bound, transfer, hMatch, at1, at3⟩
-  · exact ⟨.sourceFault N st.rt.trace fault rfl⟩
+  · exact ⟨.sourceFault N st.rt.trace fault rfl origin⟩
   cases Option.some.inj (hTyDecl.symm.trans type)
   have lt : fixed.size < arity := by omega
   have declMem : decl ∈ mod.program.decls := Array.mem_of_find?_eq_some found

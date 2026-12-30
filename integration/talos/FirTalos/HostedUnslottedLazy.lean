@@ -1351,7 +1351,7 @@ private theorem unslotted_cacheTop_return
             .inl (.goesWrong st.rt.trace) := by
           rw [show st.n + 2 = (st.n + 1) + 1 by omega, Spec.atTime, hAtRet1]
           simp [Spec.step, Spec.advance, Spec.cache, hPers, Bind.bind, Except.bind]
-        exact ⟨.inl (.sourceFault (st.n + 2) st.rt.trace hFault2 rfl)⟩
+        exact ⟨.inl (.sourceFault (st.n + 2) st.rt.trace hFault2 rfl (.other hAtRet1 trivial))⟩
     | ok persisted =>
         let srcRt : Spec.Runtime .bits32 :=
           { st.rt with heap := persisted, globals := (entry, v) :: st.rt.globals }
@@ -1398,7 +1398,7 @@ private theorem unslotted_cacheTop_return
             hSameBase := hSameBase
             hTerm := hTerm
             hCursor := rfl }⟩
-  · exact ⟨.inl (.sourceFault (st.n + 1) st.rt.trace hFault rfl)⟩
+  · exact ⟨.inl (.sourceFault (st.n + 1) st.rt.trace hFault rfl .here)⟩
 
 /-- Complete step function for an unslotted `closedLazy` entry on the routed
 pre-tail artifact `artN`: handles top-level `.cache entry` returns via

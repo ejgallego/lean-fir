@@ -720,8 +720,8 @@ theorem nonRegular_fap_sourceFault
                   simp [Spec.ensure]
               | moduleInit =>
                   simp [Spec.ensure]
-    exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong2 rfl⟩
-  · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault1 rfl⟩
+    exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong2 rfl (.other hAt1 trivial)⟩
+  · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault1 rfl .here⟩
 
 /-- **Disjunct 3a** (`ImpureType.ofExpr? d.type = some .void`) is unconditionally
 vacuous under `st.compiled` (`compileLetValue` fails on `.void` for `.fap`)! -/
@@ -823,7 +823,7 @@ theorem argFault_fap_sourceFault
     obtain ⟨_, _, hRun⟩ := bind_success hRun
     obtain ⟨rvs, hRvs, _⟩ := bind_success hRun
     exact hMapErr rvs hRvs
-  · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+  · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
 
 /-! ## 3. Polymorphic `.erased`-Returning Call Frame (Push + Return Lemmas) -/
 
@@ -944,7 +944,7 @@ theorem erasedCall_enter_obligation
   have hCalleeName : calleeDecl.name = callee := by
     have hP := Array.find?_some hFind; simpa using hP
   rcases directCall_progress_or_fault hSrcAt hVal hFind hReg hCalleeVal with
-    ⟨letTy, rawVals, calleeTy, calleeEnv, hLetTy, hRaw, hCalleeTy, hBind⟩ | ⟨faultN, hFaultDC⟩
+    ⟨letTy, rawVals, calleeTy, calleeEnv, hLetTy, hRaw, hCalleeTy, hBind⟩ | ⟨faultN, hFaultDC, origin⟩
   · have hSameLet : letTy = .erased := Option.some.inj (hLetTy.symm.trans hLetEr)
     have hSameCallee : calleeTy = .erased := Option.some.inj (hCalleeTy.symm.trans hCalleeEr)
     subst letTy calleeTy
@@ -1133,7 +1133,7 @@ theorem erasedCall_enter_obligation
         descriptors := st.descriptors, ready := st.ready, idle := st.idle, dispatch := st.dispatch
         chargeKeep := st.chargeKeep, targetAt := hAfterCall }
       (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-  · exact ⟨.sourceFault faultN st.rt.trace hFaultDC rfl⟩
+  · exact ⟨.sourceFault faultN st.rt.trace hFaultDC rfl origin⟩
 
 /-- Real return lemma paired with `erasedCall_enter_obligation`: when a callee
 with `resTy = .erased` returns `x` holding `.erased` (with no erased-coercion
@@ -1172,7 +1172,7 @@ theorem erasedBind_return_obligation
         | failure why =>
             unfold Spec.Scope.get Spec.need at hGet
             cases hLook : st.sc.env.lookup x <;> rw [hLook] at hGet <;> cases hGet
-      exact ⟨.sourceFault (st.n + 1) st.rt.trace hWrong rfl⟩
+      exact ⟨.sourceFault (st.n + 1) st.rt.trace hWrong rfl .here⟩
   | ok v =>
       have hvEq : v = .erased := hValErased v hGet
       subst v

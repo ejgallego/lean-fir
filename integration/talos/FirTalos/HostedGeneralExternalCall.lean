@@ -1860,7 +1860,8 @@ private theorem external_preInvoke_or_fault
               .inr ⟨.ret v (mod.metaOf callee).resultMode,
                 .bind sc d.fvarId letTy tail :: sFrames, rt'⟩)) ∨
     (∃ faultN, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) faultN = .inl (.goesWrong rt.trace)) := by
+      (Spec.start mod entry input.args input.rt) faultN = .inl (.goesWrong rt.trace) ∧
+      FaultOrigin mod oracle (Spec.start mod entry input.args input.rt) n faultN) := by
   have hProg1 : (∃ mid, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.code sc (.let d tail), sFrames, rt⟩ = .inr mid) ∨
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -1910,26 +1911,26 @@ private theorem external_preInvoke_or_fault
         cases err with
         | failure why => exact False.elim (noFail_bindParams calleeDecl.params rawVals why hBind)
         | invalid =>
-            right; refine ⟨n + 2, ?_⟩
+            right; refine ⟨n + 2, ?_, .other hAt1 trivial⟩
             rw [Spec.atTime, hAt1]
             simp [Spec.step, Spec.advance, Spec.invoke, hFind, Spec.need, hBind,
               Bind.bind, Except.bind]
     | ok calleeEnv =>
         cases hCTy : ImpureType.ofExpr? calleeDecl.type with
         | none =>
-            right; refine ⟨n + 2, ?_⟩
+            right; refine ⟨n + 2, ?_, .other hAt1 trivial⟩
             rw [Spec.atTime, hAt1]
             simp [Spec.step, Spec.advance, Spec.invoke, hFind, Spec.need, hBind, hCTy,
               Bind.bind, Except.bind]
         | some calleeTy =>
             cases hIC : (mod.metaOf callee).initClass with
             | simpleGround | closedLazy | ioInit =>
-                right; refine ⟨n + 2, ?_⟩
+                right; refine ⟨n + 2, ?_, .other hAt1 trivial⟩
                 rw [Spec.atTime, hAt1]
                 simp [Spec.step, Spec.advance, Spec.invoke, hFind, Spec.need, hBind, hCTy,
                   hIC, hRawNonempty, Spec.ensure, Bind.bind, Except.bind]
             | initEffect | moduleInit =>
-                right; refine ⟨n + 2, ?_⟩
+                right; refine ⟨n + 2, ?_, .other hAt1 trivial⟩
                 rw [Spec.atTime, hAt1]
                 simp [Spec.step, Spec.advance, Spec.invoke, hFind, Spec.need, hBind, hCTy,
                   hIC, Spec.ensure, Bind.bind, Except.bind]
@@ -1942,7 +1943,7 @@ private theorem external_preInvoke_or_fault
                           noFail_arrayMapM (fun p => noFail_need _) calleeDecl.params
                         exact False.elim (hNF why hLoad)
                     | invalid =>
-                        right; refine ⟨n + 2, ?_⟩
+                        right; refine ⟨n + 2, ?_, .other hAt1 trivial⟩
                         rw [Spec.atTime, hAt1]
                         have hInv : Spec.invoke mod oracle
                             ⟨.call callee rawVals, .bind sc d.fvarId letTy tail :: sFrames, rt⟩
@@ -1989,7 +1990,7 @@ private theorem external_preInvoke_or_fault
                     | ok pair =>
                         rcases pair with ⟨rt', v⟩
                         unfold Spec.step Spec.advance; dsimp only; rw [hInvEq]; rfl
-  · exact .inr ⟨n + 1, hFault1⟩
+  · exact .inr ⟨n + 1, hFault1, .here⟩
 
 private theorem boundVals_eq_extArgs
     {ps : Array Spec.Param} {boundVals : List (Spec.Value .bits32)}
@@ -2274,7 +2275,7 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
   rcases external_preInvoke_or_fault hSrcAt hVal hNonempty hFind hExtern with
     ⟨letTy, rawVals, calleeEnv, calleeTy, extArgs, hLetTy, hRaw, hRawNonempty,
-      hBind, hCalleeTy, hReg, hLoad, hAt1, hInvokeEq⟩ | ⟨faultN, hFault⟩
+      hBind, hCalleeTy, hReg, hLoad, hAt1, hInvokeEq⟩ | ⟨faultN, hFault, origin⟩
   · -- Pre-invoke succeeded; inspect `Spec.external oracle req st.rt` (which runs `reportPanic`)
     let req : Spec.Request .bits32 :=
       ⟨callee, calleeDecl.params, calleeTy, extArgs, (mod.metaOf callee).publicIO,
@@ -2340,7 +2341,7 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                 .inl (.goesWrong st.rt.trace) := by
               rw [Spec.atTime, hAt1]
               exact hInvokeEq _ hExt
-            exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl⟩
+            exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl (.other hAt1 trivial)⟩
     | ok pair =>
         rcases pair with ⟨nextRt, vRet⟩
         -- Unpack `Spec.external` and `Spec.reportPanic`
@@ -2675,8 +2676,8 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
             rw [Spec.atTime, hAt2]
             simp [Spec.step, Spec.advance, Spec.continueLet, hChkFault, Bind.bind, Except.bind]
           exact ⟨.sourceFaultAfter (st.n + 3) nextSpecRt.trace hFault3
-            (st.time + calleeDecl.params.size + 2) _ hAtAfter hTraceNext⟩
-  · exact ⟨.sourceFault faultN st.rt.trace hFault rfl⟩
+            (st.time + calleeDecl.params.size + 2) _ hAtAfter hTraceNext (.other hAt2 trivial)⟩
+  · exact ⟨.sourceFault faultN st.rt.trace hFault rfl origin⟩
 
 private theorem named_dispatch_args
     {m : Spec.Module} {sc : Spec.Scope .bits32} {callee : Name} {args : Array Spec.Arg}
@@ -2749,7 +2750,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
   rcases external_preInvoke_or_fault hSrcAt hVal hNonempty hFind hExtern with
     ⟨letTy, rawVals, calleeEnv, calleeTy, extArgs, hLetTy, hRaw, hRawNonempty,
-      hBind, hCalleeTy, hReg, hLoad, hAt1, hInvokeEq⟩ | ⟨faultN, hFault⟩
+      hBind, hCalleeTy, hReg, hLoad, hAt1, hInvokeEq⟩ | ⟨faultN, hFault, origin⟩
   · have checked := WideCheck.wide_import accepted.1 ctxExt.entryArgs ctxExt.initialOwned admissible
       hAt1 hFind hExtern hBind
     have hRep := checked_representation accepted ctxExt.entryArgs ctxExt.initialOwned admissible
@@ -2887,7 +2888,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
             .inl (.goesWrong st.rt.trace) := by
           rw [Spec.atTime, hAt1]
           exact hInvokeEq _ (Spec.external_untyped hTyped)
-        exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl⟩
+        exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl (.other hAt1 trivial)⟩
     | true =>
     -- Case split on the source oracle reply `oracle q st.rt.heap st.rt.world`.
     have hRelReply := ctxExt.oracleRel q st.rt.heap st.store.host.runtime.heap st.am
@@ -3014,7 +3015,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
                     .inl (.goesWrong st.rt.trace) := by
                   rw [Spec.atTime, hAt1]
                   exact hInvokeEq _ hExtErr
-                exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl⟩
+                exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl (.other hAt1 trivial)⟩
         | ok xs =>
             cases hResObs : Spec.observe h v with
             | error err =>
@@ -3041,7 +3042,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
                         .inl (.goesWrong st.rt.trace) := by
                       rw [Spec.atTime, hAt1]
                       exact hInvokeEq _ hExtErr
-                    exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl⟩
+                    exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl (.other hAt1 trivial)⟩
             | ok r =>
                 -- Both `observe` calls succeeded. The source reaches `st.n + 2` with `nextSpecRt`.
                 let srcEvent : Spec.Event .bits32 := ⟨callee, xs, r, world, report⟩
@@ -3301,7 +3302,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
                       rw [Spec.atTime, hAt2]
                       simp [Spec.step, Spec.advance, Spec.continueLet, hChkFault, Bind.bind, Except.bind]
                     exact ⟨.sourceFaultAfter (st.n + 3) nextSpecRt.trace hFault3
-                      (st.time + calleeDecl.params.size + 2) _ hAtAfter hTraceNext⟩
-  · exact ⟨.sourceFault faultN st.rt.trace hFault rfl⟩
+                      (st.time + calleeDecl.params.size + 2) _ hAtAfter hTraceNext (.other hAt2 trivial)⟩
+  · exact ⟨.sourceFault faultN st.rt.trace hFault rfl origin⟩
 
 end FirTalos.HostedSteps

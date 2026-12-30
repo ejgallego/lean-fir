@@ -101,7 +101,7 @@ theorem resume_let
     (target : atTime (returnMachine (readInstance art init) (services.trap tgt) art.adapted.wasmModule hosts.env)
       initial time = .inr ⟨store, .running out rest, inner ++ wRest⟩) : Nonempty (GeneralStepOutcome st) := by
   rcases return_frame_progress_or_fault source caller.kept with ⟨_, pop⟩ | fault
-  case inr => exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace⟩
+  case inr => exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace (.other source trivial)⟩
   have next : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) (n + 1) = .inr ⟨.code (Spec.boundScope sc y v) tail, sRest, rt⟩ := by
     rw [Spec.atTime, source]; exact pop oracle

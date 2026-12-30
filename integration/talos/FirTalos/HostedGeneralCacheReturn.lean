@@ -2593,7 +2593,7 @@ theorem generalFrameV2_cacheTop_return
           .inl (.goesWrong st.rt.trace) := by
         rw [Spec.atTime, hAtRet1]
         simp [Spec.step, Spec.advance, Spec.cache, hPers, Bind.bind, Except.bind]
-      exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl⟩
+      exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl (.other hAtRet1 trivial)⟩
   | ok persisted =>
       let finalRt : Spec.Runtime .bits32 :=
         { st.rt with heap := persisted, globals := (name, v) :: st.rt.globals }
@@ -2729,7 +2729,7 @@ theorem generalFrameV2_cacheBind_return
           .inl (.goesWrong st.rt.trace) := by
         rw [Spec.atTime, hAtRet1]
         simp [Spec.step, Spec.advance, Spec.cache, hPers, Bind.bind, Except.bind]
-      exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl⟩
+      exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl (.other hAtRet1 trivial)⟩
   | ok persisted =>
       let rt' : Spec.Runtime .bits32 :=
         { st.rt with heap := persisted, globals := (name, v) :: st.rt.globals }
@@ -2822,7 +2822,7 @@ theorem generalFrameV2_cacheBind_return
             chargeKeep := hCharge', targetAt := hTargetNext }
         exact ⟨.next st' (by dsimp only [st']; omega) (by dsimp only [st']; omega)
           (.inl (by dsimp only [st']; omega))⟩
-      · exact ⟨.sourceFault (st.n + 3) st.rt.trace hFaultPop rfl⟩
+      · exact ⟨.sourceFault (st.n + 3) st.rt.trace hFaultPop rfl (.other hAtRet2 trivial)⟩
 
 /-- **Return theorem for `GeneralFrameV2.cacheNested` (`{reuse : FirTalos.Concrete.Hosting}`):**
 Double-publication routed inline miss. Private evaluator returns first to the routed
@@ -2922,7 +2922,7 @@ theorem generalFrameV2_cacheNested_return
           .inl (.goesWrong st.rt.trace) := by
         rw [Spec.atTime, hAtRet1]
         simp [Spec.step, Spec.advance, Spec.cache, hPers, Bind.bind, Except.bind]
-      exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl⟩
+      exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl (.other hAtRet1 trivial)⟩
   | ok persisted =>
       let rt' : Spec.Runtime .bits32 :=
         { st.rt with heap := persisted, globals := (name, v) :: st.rt.globals }
@@ -3037,7 +3037,7 @@ theorem generalFrameV2_cacheNested_return
             chargeKeep := hCharge', targetAt := hTargetNext }
         exact ⟨.next st' (by dsimp only [st']; omega) (by dsimp only [st']; omega)
           (.inl (by dsimp only [st']; omega))⟩
-      · exact ⟨.sourceFault (st.n + 3) st.rt.trace hFaultPop rfl⟩
+      · exact ⟨.sourceFault (st.n + 3) st.rt.trace hFaultPop rfl (.other hAtRet2 trivial)⟩
 
 /-- **Unified return discharge (`{reuse : FirTalos.Concrete.Hosting}`):**
 Discharges ALL non-`erasedBind` `GeneralFrameV2` frames (`cacheTop`, `cacheBind`, `cacheNested`)

@@ -1047,8 +1047,8 @@ private theorem nullary_nonempty_fap_sourceFault
       dsimp only
       rw [hFind]
       simp [Spec.need, hNullary, hBindFail, Bind.bind, Except.bind]
-    exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong2 rfl⟩
-  · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault1 rfl⟩
+    exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong2 rfl (.other hAt1 trivial)⟩
+  · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault1 rfl .here⟩
 
 /-- A `.void`-typed internal `.code` callee cannot be called in a `.let` on `artN`
 (its signature in `n` equals its signature in `m`, which has 0 results). -/

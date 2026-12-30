@@ -35,14 +35,15 @@ theorem applied_closure {start : Spec.State .bits32} {n : Nat} {sc : Spec.Scope 
     {tail : Spec.Code} {fr : List (Spec.Frame .bits32)} {rt : Spec.Runtime .bits32} {x : FVarId} {raw : Array Spec.Arg}
     (at_ : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start n = .inr ⟨.code sc (.let d tail), fr, rt⟩)
     (rhs : d.value = .fvar x raw) :
-    (∃ N, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start N = .inl (.goesWrong rt.trace)) ∨
+    (∃ N, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start N = .inl (.goesWrong rt.trace) ∧
+      FaultOrigin mod oracle start n N) ∨
     ∃ loc c f arity fixed, sc.get x = .ok (.object (.heap loc)) ∧ Spec.live rt.heap loc = .ok c ∧
       c.object = .closure f arity fixed := by
   rcases next_or_fault at_ rfl (by
     simp only [Spec.runCode]; unfold Spec.evalLet; rw [rhs]
     exact noFail_bind (noFail_need _) fun _ => noFail_bind (noFail_need _) fun _ =>
       noFail_bind (noFail_arrayMapM (noFail_scopeArg sc) raw) fun _ => noFail_pure _) with ⟨s1, run, at1⟩ | fault
-  case inr => exact .inl ⟨_, fault⟩
+  case inr => exact .inl ⟨_, fault, .here⟩
   simp only [Spec.runCode] at run
   unfold Spec.evalLet at run
   obtain ⟨ty, _, run⟩ := bind_success run
@@ -53,7 +54,7 @@ theorem applied_closure {start : Spec.State .bits32} {n : Nat} {sc : Spec.Scope 
   obtain ⟨args, _, run⟩ := bind_success run
   cases run
   rcases next_or_fault at1 rfl (noFail_applyClosure _ _ _) with ⟨s2, run, _⟩ | fault
-  case inr => exact .inl ⟨_, fault⟩
+  case inr => exact .inl ⟨_, fault, .other at1 trivial⟩
   unfold Spec.applyClosure at run
   obtain ⟨loc, ptr, run⟩ := bind_success run
   obtain ⟨c, live, run⟩ := bind_success run
@@ -79,8 +80,8 @@ theorem general_step_closures {targets : Array Spec.Decl}
   cases hVal : d.value with
   | pap f raw => exact general_step_pap (CustomFrame := CustomFrame) known.resolved known.tablesEq known.known known.mono st hBody hVal
   | fvar x raw =>
-    rcases applied_closure (hBody ▸ st.sourceAt) hVal with ⟨N, fault⟩ | ⟨loc, c, f, arity, fixed, read, live, shape⟩
-    · exact ⟨.sourceFault N st.rt.trace fault rfl⟩
+    rcases applied_closure (hBody ▸ st.sourceAt) hVal with ⟨N, fault, origin⟩ | ⟨loc, c, f, arity, fixed, read, live, shape⟩
+    · exact ⟨.sourceFault N st.rt.trace fault rfl origin⟩
     by_cases row : ∃ r ∈ siteRows st.ctx d x raw, r.1 = rowTest x f arity fixed.size
     · have few : fixed.size + raw.size ≤ arity := by
         obtain ⟨r, mem, test⟩ := row

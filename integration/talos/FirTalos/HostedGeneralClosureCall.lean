@@ -455,7 +455,8 @@ theorem apply_take
     (at_ : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start n = .inr ⟨.code sc (.let d tail), fr, rt⟩)
     (rhs : d.value = .fvar x raw) (read : sc.get x = .ok (.object (.heap loc)))
     (live : Spec.live rt.heap loc = .ok c) (shape : c.object = .closure f arity fixed) :
-    (∃ N, n < N ∧ Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start N = .inl (.goesWrong rt.trace)) ∨
+    (∃ N, n < N ∧ Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start N = .inl (.goesWrong rt.trace) ∧
+      FaultOrigin mod oracle start n N) ∨
     ∃ ty args decl env heap, ImpureType.ofExpr? d.type = some ty ∧ raw.mapM sc.arg = .ok args ∧
       mod.program.findDecl? f = some decl ∧ Spec.boxedABI decl = true ∧ (mod.metaOf f).boxedABI = true ∧
       decl.params.size = arity ∧ fixed.size < arity ∧
@@ -476,7 +477,7 @@ theorem apply_take
     simp only [Spec.runCode]; unfold Spec.evalLet; rw [rhs]
     exact noFail_bind (noFail_need _) fun _ => noFail_bind (noFail_need _) fun _ =>
       noFail_bind (noFail_arrayMapM (noFail_scopeArg sc) raw) fun _ => noFail_pure _) with ⟨s1, run, at1⟩ | fault
-  case inr => exact .inl ⟨_, Nat.lt_succ_self _, fault⟩
+  case inr => exact .inl ⟨_, Nat.lt_succ_self _, fault, .here⟩
   simp only [Spec.runCode] at run
   unfold Spec.evalLet at run
   obtain ⟨ty, type, run⟩ := bind_success run
@@ -490,7 +491,7 @@ theorem apply_take
   -- the closure is taken
   rcases apply_object at1 live shape with fault |
     ⟨decl, env, heap, _, find, boxed, flag, count, lt, bound, effect, at2⟩
-  · exact .inl ⟨_, by omega, fault⟩
+  · exact .inl ⟨_, by omega, fault, .other at1 trivial⟩
   exact .inr ⟨ty, args, decl, env, heap, Spec.need_ok type, mapped, find, boxed, flag, count, lt, bound, effect, at1,
     at2⟩
 
@@ -552,7 +553,8 @@ theorem apply_exact
     (rhs : d.value = .fvar x raw) (read : sc.get x = .ok (.object (.heap loc)))
     (live : Spec.live rt.heap loc = .ok c) (shape : c.object = .closure f arity fixed)
     (size : fixed.size + raw.size = arity) :
-    (∃ N, n < N ∧ Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start N = .inl (.goesWrong rt.trace)) ∨
+    (∃ N, n < N ∧ Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start N = .inl (.goesWrong rt.trace) ∧
+      FaultOrigin mod oracle start n N) ∨
     ∃ ty args decl body resTy env heap, ImpureType.ofExpr? d.type = some ty ∧ raw.mapM sc.arg = .ok args ∧
       mod.program.findDecl? f = some decl ∧ decl.value = .code body ∧ Spec.boxedABI decl = true ∧
       decl.params.size = arity ∧ fixed.size < arity ∧ ImpureType.ofExpr? decl.type = some resTy ∧
@@ -570,7 +572,7 @@ theorem apply_exact
   rw [ite_eq_right (by omega), ite_eq_right (by omega), whole] at at2
   -- the function is entered
   rcases source_call at2 found boxed (by omega) (.inl ⟨_, _, _, _, _, rfl⟩) with fault | ⟨body, resTy, env, isCode, result, bound, at3⟩
-  · exact .inl ⟨_, by omega, fault⟩
+  · exact .inl ⟨_, by omega, fault, .other at2 trivial⟩
   exact .inr ⟨ty, args, decl, body, resTy, env, heap, type, mapped, found, isCode, boxed, count, lt,
     result, bound, effect, at1, at3⟩
 end
@@ -770,10 +772,10 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
   obtain ⟨⟨nonempty, _⟩, hLetKept⟩ := hProducer
   -- the source
-  rcases apply_exact hSrcAt hVal read live shape size with ⟨N, later, fault⟩ |
+  rcases apply_exact hSrcAt hVal read live shape size with ⟨N, later, fault, origin⟩ |
     ⟨ty, args, decl, body, resTy, env, heap, type, mapped, found, isCode, boxed, count, lt, result, bound, transfer,
       at1, at3⟩
-  · exact ⟨.sourceFault N st.rt.trace fault rfl⟩
+  · exact ⟨.sourceFault N st.rt.trace fault rfl origin⟩
   cases Option.some.inj (hTyDecl.symm.trans type)
   have declMem : decl ∈ mod.program.decls := Array.mem_of_find?_eq_some found
   have declName : decl.name = f := by simpa using Array.find?_some found
