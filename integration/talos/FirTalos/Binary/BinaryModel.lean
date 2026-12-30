@@ -1513,6 +1513,18 @@ theorem binary_transport_step {source : Fir.Wasm.Module} {bytes : ByteArray}
     | some idx => dsimp only; rw [hRun]
   exact ⟨hInitStore, hDesc, hBinInit, hReadMem, hRun⟩
 
+/-- The report descriptor transported from any decoded source binary starts
+above the heap base and ends at the source module's linked report boundary. -/
+theorem translatedReportDescriptor_bounds {source : Fir.Wasm.Module} {bytes : ByteArray}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    (d : Decoded source bytes rows decoded) :
+    heapBase ≤ (reportDescriptor (translated source rows)).start ∧
+      (reportDescriptor (translated source rows)).finish = linkedReportFinish source := by
+  constructor
+  · rw [← (binary_transport_step d).2.1, (reportDescriptor_eq_linked d).1]
+    exact linkedReportStart_ge_heapBase source
+  · rw [← (binary_transport_step d).2.1, (reportDescriptor_eq_linked d).2]
+
 /-- The translated functions of a compiled module are emitted code. -/
 theorem translated_emitted {source : Fir.Wasm.Module} {bytes : ByteArray}
     {rows : List Wasm.Function} {decoded : Wasm.Module}
