@@ -7,10 +7,12 @@ import FirTalos.Binary.ExternalNameArrays
 import FirTalos.Binary.ExternalSlots
 import FirTalos.Binary.ByteArrayTail
 import FirTalos.Binary.ContainerAlloc
+import FirTalos.Binary.ContainerTail
 import FirTalos.Binary.HelperExports
 import FirTalos.Binary.HelperStays
 import FirTalos.Binary.LinkerStringPosRaw
 import FirTalos.Binary.LinkerStringRead
+import FirTalos.ConcreteResidentNat
 import FirTalos.Resident.FreeListsCode
 import FirTalos.ResidentUnbox
 
@@ -246,14 +248,38 @@ theorem byteArray_live_size_lt_maxU32 {tables : ClosureTables} {state : MemorySt
   have hU : UInt32.size = 4294967296 := rfl
   omega
 
+/-- A live `ByteArray` cell admitted by the tagged heap contract has both its
+logical size and its stored capacity at most the shared runtime allocation cap.
+This is the source invariant used to split successful growth from the marked
+over-cap trap branch. -/
+theorem byteArray_live_size_capacity_le_maxContainer
+    {tables : ClosureTables} {state : MemoryState}
+    {addrMap : AddrMap} {addr : Word32} {cell : Spec.HeapCell .bits32} {b : ByteArray}
+    (hObj : cell.object = .byteArray b)
+    (hCell : CellRel tables state addrMap addr cell) :
+    ∃ hdr, state.readLiveHeader addr = .ok hdr ∧
+      b.size ≤ hdr.aux2.toNat ∧
+      hdr.aux2.toNat ≤ ResidentContainerLayout.maxContainerBytes ∧
+      b.size ≤ ResidentContainerLayout.maxContainerBytes := by
+  obtain ⟨hdr, hRead, _, _, hRel⟩ := hCell
+  unfold ObjectRel at hRel
+  rw [hObj] at hRel
+  obtain ⟨_, _, _, hSizeLeCap, hCapLeMax, _, _, _⟩ := hRel
+  have hSame : Fir.Wasm.Concrete.maxImmediatePayload =
+      ResidentContainerLayout.maxContainerBytes := rfl
+  have hCapBound : hdr.aux2.toNat ≤ ResidentContainerLayout.maxContainerBytes := by
+    simpa [hSame] using hCapLeMax
+  exact ⟨hdr, hRead, hSizeLeCap, hCapBound, Nat.le_trans hSizeLeCap hCapBound⟩
+
 /-- `ByteArray.push` shared/grow allocation (`align8 (32 + 2*(size+1))`) fits within
 `Contract.objectBytes (.byteArray (b.push v))`. -/
 theorem byteArray_push_alloc_le_objectBytes (b : ByteArray) (v : UInt8) :
     align8 (headerBytes + 2 * (b.size + 1)) ≤ Contract.objectBytes (.byteArray (b.push v)) := by
   have hSz : (b.push v).size = b.size + 1 := ByteArray.size_push
-  have hB : headerBytes = 32 := rfl
-  have hG := ResidentByteArray.sharedGrowthCapacity_allocation_le (b.size + 1)
-  simp only [ResidentByteArray.sharedGrowthCapacity] at hG
+  have hRound := Fir.Wasm.Bits32.align8_le_add_seven (headerBytes + 2 * (b.size + 1))
+  have hRoundConcrete : Fir.Wasm.Concrete.align8 (headerBytes + 2 * (b.size + 1)) ≤
+      headerBytes + 2 * (b.size + 1) + 7 := by
+    simpa [Fir.Wasm.Concrete.align8, Fir.Wasm.Bits32.align8] using hRound
   simp only [Contract.objectBytes, hSz]
   omega
 
@@ -261,9 +287,10 @@ theorem byteArray_push_alloc_le_objectBytes (b : ByteArray) (v : UInt8) :
 theorem byteArray_pushUInt64LE_alloc_le_objectBytes (b' : ByteArray) {sz count : Nat}
     (hSz : b'.size = sz + count) :
     align8 (headerBytes + 2 * (sz + count)) ≤ Contract.objectBytes (.byteArray b') := by
-  have hB : headerBytes = 32 := rfl
-  have hG := ResidentByteArray.sharedGrowthCapacity_allocation_le (sz + count)
-  simp only [ResidentByteArray.sharedGrowthCapacity] at hG
+  have hRound := Fir.Wasm.Bits32.align8_le_add_seven (headerBytes + 2 * (sz + count))
+  have hRoundConcrete : Fir.Wasm.Concrete.align8 (headerBytes + 2 * (sz + count)) ≤
+      headerBytes + 2 * (sz + count) + 7 := by
+    simpa [Fir.Wasm.Concrete.align8, Fir.Wasm.Bits32.align8] using hRound
   simp only [Contract.objectBytes, hSz]
   omega
 
@@ -286,8 +313,10 @@ theorem byteArray_copySlice_alloc_le_objectBytes (b' : ByteArray) {newSize : Nat
   have hB : headerBytes = 32 := rfl
   simp only [Contract.objectBytes, hSz]
   cases exact
-  · have hG := ResidentByteArray.sharedGrowthCapacity_allocation_le newSize
-    simp only [ResidentByteArray.sharedGrowthCapacity] at hG
+  · have hRound := Fir.Wasm.Bits32.align8_le_add_seven (headerBytes + 2 * newSize)
+    have hRoundConcrete : Fir.Wasm.Concrete.align8 (headerBytes + 2 * newSize) ≤
+        headerBytes + 2 * newSize + 7 := by
+      simpa [Fir.Wasm.Concrete.align8, Fir.Wasm.Bits32.align8] using hRound
     simp only [Bool.false_eq_true, ↓reduceIte]; omega
   · have hE := ResidentByteArray.sharedExactCapacity_allocation_le newSize
     simp only [ResidentByteArray.sharedExactCapacity] at hE
@@ -320,6 +349,55 @@ theorem memmoveMem_outside (mem : Wasm.Mem) {dst src : UInt32} {cnt x : Nat}
     (memmoveMem mem dst src cnt).bytes x = mem.bytes x := by
   unfold memmoveMem; dsimp only
   rw [ite_eq_right (by omega)]
+
+/-- A copy ending before an allocator-cleared suffix preserves every zero byte
+in that suffix. This is the frame needed when growth copies old payload bytes
+into a fresh `ContainerTail.zeroTailFill` allocation. -/
+theorem memmoveMem_preserves_zeroTailFill_byte (mem : Wasm.Mem)
+    {address cursor endOffset dst src i : UInt32} {cnt : Nat}
+    (inside : address.toNat + cursor.toNat ≤ i.toNat ∧
+      i.toNat < address.toNat + endOffset.toNat)
+    (copyEndsBefore : dst.toNat + cnt ≤ i.toNat) :
+    (memmoveMem (FirTalos.Binary.ContainerTail.zeroTailFill mem address cursor endOffset)
+      dst src cnt).read8 i = 0 := by
+  change (memmoveMem (FirTalos.Binary.ContainerTail.zeroTailFill mem address cursor endOffset)
+    dst src cnt).bytes i.toNat = 0
+  rw [memmoveMem_outside _ (Or.inr copyEndsBefore)]
+  change (FirTalos.Binary.ContainerTail.zeroTailFill mem address cursor endOffset).read8 i = 0
+  exact FirTalos.Binary.ContainerTail.zeroTailFill_byte mem address cursor endOffset i inside
+
+/-- A byte store leaves every other byte unchanged. Growth uses this after the
+copied prefix to install the newly appended byte beside the cleared tail. -/
+theorem write8_read8_outside (mem : Wasm.Mem) {addr i : UInt32} (value : UInt8)
+    (outside : i.toNat ≠ addr.toNat) :
+    (mem.write8 addr value).read8 i = mem.read8 i := by
+  change (if i.toNat = addr.toNat then value else mem.bytes i.toNat) = mem.bytes i.toNat
+  simp [outside]
+
+theorem write32_bytes_outside (mem : Wasm.Mem) (addr value : UInt32) {i : Nat}
+    (outside : i < addr.toNat ∨ addr.toNat + 4 ≤ i) :
+    (mem.write32 addr value).bytes i = mem.bytes i := by
+  exact mem_write32_byte_outside outside
+
+theorem write64_bytes_outside (mem : Wasm.Mem) (addr : UInt32) (value : UInt64) {i : Nat}
+    (outside : i < addr.toNat ∨ addr.toNat + 8 ≤ i) :
+    (mem.write64 addr value).bytes i = mem.bytes i := by
+  exact mem_write64_byte_outside outside
+
+/-- Copying an old payload prefix and then writing one appended byte preserves
+the allocator's zeroed suffix, provided both writes end before the suffix. -/
+theorem memmoveMem_write8_preserves_zeroTailFill_byte (mem : Wasm.Mem)
+    {address cursor endOffset copyDst src writeDst i : UInt32} {copyCount : Nat}
+    (inside : address.toNat + cursor.toNat ≤ i.toNat ∧
+      i.toNat < address.toNat + endOffset.toNat)
+    (copyEndsBefore : copyDst.toNat + copyCount ≤ address.toNat + cursor.toNat)
+    (writeStartsBefore : writeDst.toNat < address.toNat + cursor.toNat)
+    (value : UInt8) :
+    ((memmoveMem (FirTalos.Binary.ContainerTail.zeroTailFill mem address cursor endOffset)
+      copyDst src copyCount).write8 writeDst value).read8 i = 0 := by
+  rw [write8_read8_outside _ value (by omega)]
+  exact memmoveMem_preserves_zeroTailFill_byte mem inside
+    (Nat.le_trans copyEndsBefore inside.1)
 
 theorem memmoveMem_inside (mem : Wasm.Mem) {dst src : UInt32} {cnt i : Nat}
     (hi : i < cnt) :
@@ -2723,6 +2801,33 @@ def writeBytesLE64 (mem : Wasm.Mem) (dst : UInt32) (v : UInt64) (cnt : Nat) : Wa
 @[simp] theorem writeBytesLE64_pages (mem : Wasm.Mem) (dst : UInt32) (v : UInt64) (cnt : Nat) :
     (writeBytesLE64 mem dst v cnt).pages = mem.pages := rfl
 
+theorem writeBytesLE64_outside (mem : Wasm.Mem) (dst : UInt32) (v : UInt64)
+    {cnt x : Nat} (out : x < dst.toNat ∨ dst.toNat + cnt ≤ x) :
+    (writeBytesLE64 mem dst v cnt).bytes x = mem.bytes x := by
+  unfold writeBytesLE64; dsimp only
+  rw [ite_eq_right (by omega)]
+
+/-- A copied prefix followed by an LE wide append still leaves the untouched
+spare-capacity suffix zero. -/
+theorem memmoveMem_writeBytesLE64_preserves_zeroTailFill_byte (mem : Wasm.Mem)
+    {address cursor endOffset copyDst src writeDst i : UInt32} {copyCount writeCount : Nat}
+    (v : UInt64)
+    (inside : address.toNat + cursor.toNat ≤ i.toNat ∧
+      i.toNat < address.toNat + endOffset.toNat)
+    (copyEndsBefore : copyDst.toNat + copyCount ≤ address.toNat + cursor.toNat)
+    (writeEndsBefore : writeDst.toNat + writeCount ≤ address.toNat + cursor.toNat) :
+    (writeBytesLE64
+      (memmoveMem (FirTalos.Binary.ContainerTail.zeroTailFill mem address cursor endOffset)
+        copyDst src copyCount) writeDst v writeCount).read8 i = 0 := by
+  change (writeBytesLE64
+    (memmoveMem (FirTalos.Binary.ContainerTail.zeroTailFill mem address cursor endOffset)
+      copyDst src copyCount) writeDst v writeCount).bytes i.toNat = 0
+  rw [writeBytesLE64_outside _ _ _ (Or.inr (Nat.le_trans writeEndsBefore inside.1))]
+  change (memmoveMem (FirTalos.Binary.ContainerTail.zeroTailFill mem address cursor endOffset)
+    copyDst src copyCount).read8 i = 0
+  exact memmoveMem_preserves_zeroTailFill_byte mem inside
+    (Nat.le_trans copyEndsBefore inside.1)
+
 theorem writeBytesLE64_zero (mem : Wasm.Mem) (dst : UInt32) (v : UInt64) :
     writeBytesLE64 mem dst v 0 = mem := by
   cases mem with
@@ -3491,8 +3596,7 @@ private theorem pushTrusted_body {sm : Fir.Wasm.Module} {gf : Wasm.Function}
       .localGet 7, .const 0, .eq, .iff 0 0 [.localGet 0, .ret] [],
       .const 0, .localSet 8] ++
       selectReusableProg 0 4 5 8 ++ [
-      .localGet 8, .iff 0 0 [] [
-        adaptedSelectDoubledCapacity pushTrusted oomIdx],
+      .localGet 8, .iff 0 0 [] (adaptedSelectDoubledCapacity pushTrusted oomIdx),
       .localGet 8,
       .iff 0 0
         [.localGet 0, .const (UInt32.ofNat headerBytes), .add, .localGet 3, .add,
@@ -3736,11 +3840,16 @@ theorem push_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
     show ¬ (8 < 2) by decide, show 8 < 2 + 10 by decide, ↓reduceIte,
     List.set_cons_zero, List.set_cons_succ, show 8 - 2 = 6 by decide]
+  have hReuseZero :
+      ({ params := [.i32 dest, .i32 val.toUInt32],
+         locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+           .i32 (UInt32.ofNat (size + 1)),
+           .i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + 1))),
+           .i32 1, .i32 0, .i32 0, .i32 0, .i32 0], values := [] } : Wasm.Locals).get 8 =
+        some (.i32 0) := by rfl
   refine wp_selectReusable_false (by rfl) (by rfl) (by rfl) hInHdr hFlags hRc
     (by rw [UInt32.toNat_ofNat_of_lt' hCapU32, UInt32.toNat_ofNat_of_lt' (by omega)]; exact hNoReuse) ?_
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show ¬ (8 < 2) by decide, show 8 < 2 + 10 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, show 8 - 2 = 6 by decide]
+  simp only [Wasm.wp_localGet_cons, hReuseZero]
   apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
   rw [adaptedSelectDoubledCapacity_push]
   wp_run [hNoReqOom]
@@ -3752,34 +3861,118 @@ theorem push_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   wp_run [hDouble]
   apply Wasm.wp_iff_cons rfl
   rcases hClamp with hClamp | hNoClamp
-  · have hClamp32 : UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
-        UInt32.ofNat (2 * (size + 1)) := by
-      change (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
-        (UInt32.ofNat (2 * (size + 1))).toNat
-      rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
-        UInt32.toNat_ofNat_of_lt' hGrowU32]
-      exact hClamp
-    rw [ite_eq_left (by simp only [hClamp32, ↓reduceIte]; decide)]
-    have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + 1) =
-        ResidentContainerLayout.maxContainerBytes :=
-      FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_max (size + 1) hClamp
-    rw [← hGrowthEq]
-    wp_run
-  · have hNoClamp32 : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
-        UInt32.ofNat (2 * (size + 1))) := by
-      change ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
-        (UInt32.ofNat (2 * (size + 1))).toNat
-      rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
-        UInt32.toNat_ofNat_of_lt' hGrowU32]
-      omega
-    rw [ite_eq_right (by simp only [hNoClamp32, ↓reduceIte]; decide)]
-    have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + 1) =
-        2 * (size + 1) :=
-      FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_double (size + 1) hNoClamp
-    rw [← hGrowthEq]
-    wp_run
   all_goals
-    simp only [List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
+    first
+    | have hClamp32 : UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+          UInt32.ofNat (2 * (size + 1)) := by
+        change (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+          (UInt32.ofNat (2 * (size + 1))).toNat
+        rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+          UInt32.toNat_ofNat_of_lt' hGrowU32]
+        exact hClamp
+      have hClamp32Sum : UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+          UInt32.ofNat (size + 1) + UInt32.ofNat (size + 1) := by
+        rw [hDouble]
+        exact hClamp32
+      rw [ite_eq_left (by simp only [hClamp32Sum, ↓reduceIte]; decide)]
+      have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + 1) =
+          ResidentContainerLayout.maxContainerBytes :=
+        FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_max (size + 1) hClamp
+      have hGrowthWord : UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + 1)) =
+          UInt32.ofNat ResidentContainerLayout.maxContainerBytes := by rw [hGrowthEq]
+      rw [← hGrowthWord]
+      have hReuseZeroAfterClamp :
+          ({ params := [.i32 dest, .i32 val.toUInt32],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + 1)),
+               .i32 (UInt32.ofNat ResidentContainerLayout.maxContainerBytes), .i32 1,
+               .i32 0, .i32 0, .i32 0, .i32 0],
+             values := [] } : Wasm.Locals).get 8 = some (.i32 0) := by rfl
+      have hReuseZeroAfterClamp' :
+          ({ params := [.i32 dest, .i32 val.toUInt32],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + 1)),
+               .i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + 1))), .i32 1,
+               .i32 0, .i32 0, .i32 0, .i32 0],
+             values := [] } : Wasm.Locals).get 8 = some (.i32 0) := by
+        rw [hGrowthEq]
+        exact hReuseZeroAfterClamp
+      have hReuseZeroAfterClampAny (values : List Wasm.Value) :
+          ({ params := [.i32 dest, .i32 val.toUInt32],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + 1)),
+               .i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + 1))), .i32 1,
+               .i32 0, .i32 0, .i32 0, .i32 0], values := values } : Wasm.Locals).get 8 =
+            some (.i32 0) := by
+        exact hReuseZeroAfterClamp'
+      simp only [Wasm.Locals.get] at hReuseZeroAfterClampAny
+      simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+        List.set_nil, List.set_cons_zero, List.set_cons_succ,
+        List.cons_append, List.length_cons, List.length_nil, show ¬ (8 < 2) by decide,
+        show 6 < 2 + 10 by decide, show ¬ (6 < 2) by decide,
+        show 8 < 2 + 10 by decide, Nat.reduceAdd, ↓reduceIte,
+        show 6 - 2 = 4 by decide]
+      repeat' simp only [Wasm.wp_nil]
+      rw [hReuseZeroAfterClampAny []]
+      simp only [Wasm.wp_nil]
+    | have hNoClamp32 : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+          UInt32.ofNat (2 * (size + 1))) := by
+        change ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+          (UInt32.ofNat (2 * (size + 1))).toNat
+        rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+          UInt32.toNat_ofNat_of_lt' hGrowU32]
+        omega
+      have hNoClamp32Sum : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+          UInt32.ofNat (size + 1) + UInt32.ofNat (size + 1)) := by
+        rw [hDouble]
+        exact hNoClamp32
+      rw [ite_eq_right (by simp only [hNoClamp32Sum, ↓reduceIte]; decide)]
+      have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + 1) =
+          2 * (size + 1) :=
+        FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_double (size + 1) hNoClamp
+      have hGrowthWord : UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + 1)) =
+          UInt32.ofNat (size + 1) + UInt32.ofNat (size + 1) := by
+        rw [hGrowthEq, ← hDouble]
+      rw [← hGrowthWord]
+      have hReuseZeroAfterDouble :
+          ({ params := [.i32 dest, .i32 val.toUInt32],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + 1)),
+               .i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + 1))), .i32 1,
+               .i32 0, .i32 0, .i32 0, .i32 0],
+             values := [] } : Wasm.Locals).get 8 = some (.i32 0) := by rfl
+      have hReuseZeroAfterDouble' :
+          ({ params := [.i32 dest, .i32 val.toUInt32],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + 1)),
+               .i32 (UInt32.ofNat (2 * (size + 1))), .i32 1,
+               .i32 0, .i32 0, .i32 0, .i32 0],
+             values := [] } : Wasm.Locals).get 8 = some (.i32 0) := by
+        rw [hGrowthEq] at hReuseZeroAfterDouble
+        exact hReuseZeroAfterDouble
+      have hReuseZeroAfterDoubleAny (values : List Wasm.Value) :
+          ({ params := [.i32 dest, .i32 val.toUInt32],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + 1)),
+               .i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + 1))), .i32 1,
+               .i32 0, .i32 0, .i32 0, .i32 0], values := values } : Wasm.Locals).get 8 =
+            some (.i32 0) := by
+        exact hReuseZeroAfterDouble
+      simp only [Wasm.Locals.get] at hReuseZeroAfterDoubleAny
+      simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+        List.set_nil, List.set_cons_zero, List.set_cons_succ,
+        List.cons_append, List.length_cons, List.length_nil, show ¬ (8 < 2) by decide,
+        show 6 < 2 + 10 by decide, show ¬ (6 < 2) by decide,
+        show 8 < 2 + 10 by decide, Nat.reduceAdd, ↓reduceIte,
+        show 6 - 2 = 4 by decide]
+      repeat' simp only [Wasm.wp_nil]
+      rw [hReuseZeroAfterDoubleAny []]
+      simp only [Wasm.wp_nil]
+  all_goals
+    simp only [FirTalos.Correctness.FunctionBodyPost, List.take_zero, List.drop_zero,
+      List.nil_append, Nat.reduceAdd,
+      hNP, hNR, hLoc, Wasm.wp_localGet_cons, Wasm.Locals.get,
+      List.length_cons, List.length_nil,
       show ¬ (8 < 2) by decide, show 8 < 2 + 10 by decide, ↓reduceIte,
       List.getElem?_cons_zero, List.getElem?_cons_succ, show 8 - 2 = 6 by decide]
     apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
@@ -3879,11 +4072,585 @@ theorem push_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     apply Wasm.wp_iff_cons rfl; rw [ite_eq_left (by decide)]
     exact wp_call_trap (oomTrap_traps hClosed hOomAdapt hOomFound hGlobal) rfl
 
+def byteArrayAllocatedStore (raw : Wasm.Store Unit) (addr : UInt32)
+    (size capacity : Nat) : Wasm.Store Unit :=
+  containerAllocationStore raw addr ObjectKind.byteArray.code
+    ResidentByteArray.byteArrayMarker (UInt32.ofNat size) (UInt32.ofNat capacity)
+    (UInt32.ofNat (align8 (headerBytes + capacity)))
+    (UInt32.ofNat (headerBytes + size))
+
+/-- Store produced after `copyBytes` copies `copiedBytes` old payload bytes to
+the fresh allocation named by `byteArrayAllocatedStore`. -/
+def byteArrayCopiedStore (raw : Wasm.Store Unit) (addr src : UInt32)
+    (size capacity copiedBytes : Nat) : Wasm.Store Unit :=
+  { byteArrayAllocatedStore raw addr size capacity with
+    mem := memmoveMem (byteArrayAllocatedStore raw addr size capacity).mem
+      (UInt32.ofNat headerBytes + addr) (UInt32.ofNat headerBytes + src) copiedBytes }
+
+/-- Copying no farther than the new logical end preserves the zeroed padding
+tail installed by `containerAllocationStore`. This shared postcondition is
+used by the exact-copy `usetUInt32LE` and `usetUInt64LE` consumers. -/
+theorem byteArrayCopiedStore_padding_zero
+    (raw : Wasm.Store Unit) (addr src : UInt32)
+    (size capacity copiedBytes : Nat)
+    (hSizePos : 0 < size) (hSizeLe : size ≤ capacity)
+    (hCapLeMax : capacity ≤ ResidentContainerLayout.maxContainerBytes)
+    (hAddrEnd : addr.toNat + align8 (headerBytes + capacity) ≤ UInt32.size)
+    (i : Nat)
+    (hStart : addr.toNat + headerBytes + size ≤ i)
+    (hEnd : i < addr.toNat + align8 (headerBytes + capacity))
+    (hCopyLe : copiedBytes ≤ size) :
+    (byteArrayCopiedStore raw addr src size capacity copiedBytes).mem.bytes i = 0 := by
+  have hEndLtU32 : align8 (headerBytes + capacity) < UInt32.size := by
+    have hU : UInt32.size = 4294967296 := rfl
+    unfold align8 headerBytes ResidentContainerLayout.maxContainerBytes at *
+    omega
+  have hPayloadLe : headerBytes + size ≤ align8 (headerBytes + capacity) := by
+    calc
+      headerBytes + size ≤ headerBytes + capacity := Nat.add_le_add_left hSizeLe _
+      _ ≤ align8 (headerBytes + capacity) := align8_ge _
+  have hPayloadLtU32 : headerBytes + size < UInt32.size :=
+    Nat.lt_of_le_of_lt hPayloadLe hEndLtU32
+  have hPayloadNat : (UInt32.ofNat (headerBytes + size)).toNat = headerBytes + size :=
+    UInt32.toNat_ofNat_of_lt' hPayloadLtU32
+  have hEndNat : (UInt32.ofNat (align8 (headerBytes + capacity))).toNat =
+      align8 (headerBytes + capacity) := UInt32.toNat_ofNat_of_lt' hEndLtU32
+  have hExtentAboveHeader : headerBytes < align8 (headerBytes + capacity) := by
+    calc
+      headerBytes < headerBytes + size := by omega
+      _ ≤ headerBytes + capacity := Nat.add_le_add_left hSizeLe _
+      _ ≤ align8 (headerBytes + capacity) := align8_ge _
+  have hDataBaseNoWrap : headerBytes + addr.toNat < UInt32.size := by
+    calc
+      headerBytes + addr.toNat = addr.toNat + headerBytes := by omega
+      _ < addr.toNat + align8 (headerBytes + capacity) := Nat.add_lt_add_left hExtentAboveHeader _
+      _ ≤ UInt32.size := hAddrEnd
+  have hDataBaseNat : (UInt32.ofNat headerBytes + addr).toNat =
+      headerBytes + addr.toNat := by
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by have := hDataBaseNoWrap; omega),
+      Nat.mod_eq_of_lt hDataBaseNoWrap]
+  have hCopyEndsBefore : (UInt32.ofNat headerBytes + addr).toNat + copiedBytes ≤
+      addr.toNat + (UInt32.ofNat (headerBytes + size)).toNat := by
+    rw [hDataBaseNat, hPayloadNat]
+    omega
+  have hIltU32 : i < UInt32.size := by omega
+  have hInside : addr.toNat + (UInt32.ofNat (headerBytes + size)).toNat ≤
+        (UInt32.ofNat i).toNat ∧
+      (UInt32.ofNat i).toNat < addr.toNat +
+        (UInt32.ofNat (align8 (headerBytes + capacity))).toNat := by
+    rw [hPayloadNat, hEndNat, UInt32.toNat_ofNat_of_lt' hIltU32]
+    omega
+  have hZero := memmoveMem_preserves_zeroTailFill_byte
+    (writeHeader32Aux2 raw.mem addr ObjectKind.byteArray.code
+      ResidentByteArray.byteArrayMarker (UInt32.ofNat size) (UInt32.ofNat capacity)
+      (UInt32.ofNat (align8 (headerBytes + capacity))))
+    (address := addr)
+    (cursor := UInt32.ofNat (headerBytes + size))
+    (endOffset := UInt32.ofNat (align8 (headerBytes + capacity)))
+    (dst := UInt32.ofNat headerBytes + addr)
+    (src := UInt32.ofNat headerBytes + src)
+    (i := UInt32.ofNat i)
+    (cnt := copiedBytes)
+    hInside (Nat.le_trans hCopyEndsBefore hInside.1)
+  simpa [byteArrayCopiedStore, byteArrayAllocatedStore, containerAllocationStore,
+    Wasm.Mem.read8, UInt32.toNat_ofNat_of_lt' hIltU32] using hZero
+
+def byteArrayCopiedWrite32Store (raw : Wasm.Store Unit) (addr src : UInt32) (size : Nat)
+    (idx value : UInt32) : Wasm.Store Unit :=
+  { byteArrayCopiedStore raw addr src size size size with
+    mem := (byteArrayCopiedStore raw addr src size size size).mem.write32
+      (addr + UInt32.ofNat headerBytes + idx) value }
+
+def byteArrayCopiedWrite64Store (raw : Wasm.Store Unit) (addr src : UInt32) (size : Nat)
+    (idx : UInt32) (value : UInt64) : Wasm.Store Unit :=
+  { byteArrayCopiedStore raw addr src size size size with
+    mem := (byteArrayCopiedStore raw addr src size size size).mem.write64
+      (addr + UInt32.ofNat headerBytes + idx) value }
+
+/-- An exact copy followed by an in-bounds UInt32 write leaves the allocator's
+rounded payload suffix zero. `hPtr` records the no-wrap address conversion so
+the write interval can be compared with the logical payload end. -/
+theorem byteArrayCopiedWrite32Store_padding_zero
+    (raw : Wasm.Store Unit) (addr src idx value : UInt32) (size i : Nat)
+    (hSizePos : 0 < size)
+    (hSizeLeMax : size ≤ ResidentContainerLayout.maxContainerBytes)
+    (hAddrEnd : addr.toNat + align8 (headerBytes + size) ≤ UInt32.size)
+    (hIdxEnd : idx.toNat + 4 ≤ size)
+    (hPtr : (addr + UInt32.ofNat headerBytes + idx).toNat =
+      addr.toNat + headerBytes + idx.toNat)
+    (hStart : addr.toNat + headerBytes + size ≤ i)
+    (hEnd : i < addr.toNat + align8 (headerBytes + size)) :
+    (byteArrayCopiedWrite32Store raw addr src size idx value).mem.bytes i = 0 := by
+  have hCopy := byteArrayCopiedStore_padding_zero raw addr src size size size
+    hSizePos (by omega) hSizeLeMax hAddrEnd i hStart hEnd (by omega)
+  change ((byteArrayCopiedStore raw addr src size size size).mem.write32
+    (addr + UInt32.ofNat headerBytes + idx) value).bytes i = 0
+  have hWriteBeforeTail : (addr + UInt32.ofNat headerBytes + idx).toNat + 4 ≤ i := by
+    rw [hPtr]
+    omega
+  rw [write32_bytes_outside _ _ _ (Or.inr hWriteBeforeTail)]
+  exact hCopy
+
+/-- UInt64 counterpart of `byteArrayCopiedWrite32Store_padding_zero`, sharing
+the exact same copy-tail theorem and changing only the written width. -/
+theorem byteArrayCopiedWrite64Store_padding_zero
+    (raw : Wasm.Store Unit) (addr src idx : UInt32) (value : UInt64) (size i : Nat)
+    (hSizePos : 0 < size)
+    (hSizeLeMax : size ≤ ResidentContainerLayout.maxContainerBytes)
+    (hAddrEnd : addr.toNat + align8 (headerBytes + size) ≤ UInt32.size)
+    (hIdxEnd : idx.toNat + 8 ≤ size)
+    (hPtr : (addr + UInt32.ofNat headerBytes + idx).toNat =
+      addr.toNat + headerBytes + idx.toNat)
+    (hStart : addr.toNat + headerBytes + size ≤ i)
+    (hEnd : i < addr.toNat + align8 (headerBytes + size)) :
+    (byteArrayCopiedWrite64Store raw addr src size idx value).mem.bytes i = 0 := by
+  have hCopy := byteArrayCopiedStore_padding_zero raw addr src size size size
+    hSizePos (by omega) hSizeLeMax hAddrEnd i hStart hEnd (by omega)
+  change ((byteArrayCopiedStore raw addr src size size size).mem.write64
+    (addr + UInt32.ofNat headerBytes + idx) value).bytes i = 0
+  have hWriteBeforeTail : (addr + UInt32.ofNat headerBytes + idx).toNat + 8 ≤ i := by
+    rw [hPtr]
+    omega
+  rw [write64_bytes_outside _ _ _ (Or.inr hWriteBeforeTail)]
+  exact hCopy
+
+/-- Exact `(size, size)` allocation for an allocating `uset` copy, followed by
+the real linked `copyBytes` call from that allocator result. The copy entry
+store is the allocation's header and zeroed tail, not an unconstrained store.
+
+Tags: `program-instance`, `retain-control`. -/
+private theorem byteArrayAllocateExactCopy_runs
+    {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {oomIdx allocIdx expIdx heapAllocIdx copyIdx : Nat}
+    {gAlloc gExp gCopy : Wasm.Function}
+    {b raw : Wasm.Store Unit} {dest newAddr : UInt32} {size : Nat}
+    (hClosed : n.imports = [])
+    (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
+    (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
+    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.expectedAllocationName) = some expIdx)
+    (hHeapAllocCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some heapAllocIdx)
+    (hCopyCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.copyBytesName) = some copyIdx)
+    (hAllocAdapt : FirTalos.function sm ResidentByteArray.allocateFunction = .ok gAlloc)
+    (hAllocFound : n.funcs[allocIdx]? = some gAlloc)
+    (hExpAdapt : FirTalos.function sm ResidentByteArray.expectedAllocationFunction = .ok gExp)
+    (hExpFound : n.funcs[expIdx]? = some gExp)
+    (hCopyAdapt : FirTalos.function sm ResidentByteArray.copyBytesFunction = .ok gCopy)
+    (hCopyFound : n.funcs[copyIdx]? = some gCopy)
+    (hSizePos : 0 < size)
+    (hSizeLeMax : size ≤ ResidentContainerLayout.maxContainerBytes)
+    (hHeapAllocRun : Wasm.TerminatesWith {} n heapAllocIdx b
+      [.i32 (UInt32.ofNat (align8 (headerBytes + size)))]
+      (fun st' vs => st' = raw ∧ vs = [.i32 newAddr] ∧
+        newAddr.toNat % target.heapAlignment = 0 ∧
+        newAddr.toNat + align8 (headerBytes + size) ≤ UInt32.size ∧
+        newAddr.toNat + align8 (headerBytes + size) ≤ raw.mem.pages * wasmPageBytes))
+    (hSrcFit : (UInt32.ofNat headerBytes + dest).toNat + size ≤
+      (byteArrayAllocatedStore raw newAddr size size).mem.pages * wasmPageBytes)
+    (hSrcU32 : (UInt32.ofNat headerBytes + dest).toNat + size ≤ UInt32.size) :
+    Wasm.TerminatesWith {} n allocIdx b
+        [.i32 (UInt32.ofNat size), .i32 (UInt32.ofNat size)]
+        (fun st' vs => st' = byteArrayAllocatedStore raw newAddr size size ∧
+          vs = [.i32 newAddr]) ∧
+      Wasm.TerminatesWith {} n copyIdx
+        (byteArrayAllocatedStore raw newAddr size size)
+        [.i32 (UInt32.ofNat size), .i32 (UInt32.ofNat headerBytes + dest),
+          .i32 (UInt32.ofNat headerBytes + newAddr)]
+        (fun st' vs => st' = byteArrayCopiedStore raw newAddr dest size size size ∧ vs = []) ∧
+      newAddr.toNat % target.heapAlignment = 0 ∧
+      newAddr.toNat + align8 (headerBytes + size) ≤ UInt32.size ∧
+      newAddr.toNat + align8 (headerBytes + size) ≤ raw.mem.pages * wasmPageBytes := by
+  have hAllocFull :=
+    FirTalos.Binary.LinkerStringPosRaw.byteArrayAllocate_runs
+      (hClosed := hClosed) (hOomCall := hOomCall) (hExpCall := hExpCall)
+      (hAllocCall := hHeapAllocCall) (hAdapt := hAllocAdapt) (hFound := hAllocFound)
+      (hExpAdapt := hExpAdapt) (hExpFound := hExpFound)
+      (hLe := le_rfl) (hFits := hSizeLeMax) (hAllocRun := hHeapAllocRun) (tail := [])
+  have hAllocRun : Wasm.TerminatesWith {} n allocIdx b
+      [.i32 (UInt32.ofNat size), .i32 (UInt32.ofNat size)]
+      (fun st' vs => st' = byteArrayAllocatedStore raw newAddr size size ∧ vs = [.i32 newAddr]) :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_conseq hAllocFull
+      (fun _ _ h => ⟨by simpa [byteArrayAllocatedStore] using h.1, h.2.1⟩)
+  obtain ⟨_, _, hAllocatedPost, _⟩ :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_exists_exact hAllocFull
+  rcases hAllocatedPost with ⟨_, _, hExtentU32, hExtentPages, hAligned⟩
+  have hSizeLtU32 : size < UInt32.size := by
+    have hMax : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+      unfold ResidentContainerLayout.maxContainerBytes
+      decide
+    omega
+  have hHeaderLtEnd : headerBytes < align8 (headerBytes + size) := by
+    calc
+      headerBytes < headerBytes + size := by omega
+      _ ≤ align8 (headerBytes + size) := align8_ge _
+  have hHeaderBaseNoWrap : headerBytes + newAddr.toNat < UInt32.size := by
+    calc
+      headerBytes + newAddr.toNat = newAddr.toNat + headerBytes := by omega
+      _ < newAddr.toNat + align8 (headerBytes + size) := Nat.add_lt_add_left hHeaderLtEnd _
+      _ ≤ UInt32.size := hExtentU32
+  have hHeaderBaseNat : (UInt32.ofNat headerBytes + newAddr).toNat =
+      headerBytes + newAddr.toNat := by
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega),
+      Nat.mod_eq_of_lt hHeaderBaseNoWrap]
+  have hAllocatedPages :
+      (byteArrayAllocatedStore raw newAddr size size).mem.pages = raw.mem.pages := by
+    simp [byteArrayAllocatedStore, containerAllocationStore]
+  have hCopyDstFit : (UInt32.ofNat headerBytes + newAddr).toNat + size ≤
+      (byteArrayAllocatedStore raw newAddr size size).mem.pages * wasmPageBytes := by
+    rw [hHeaderBaseNat, hAllocatedPages]
+    calc
+      headerBytes + newAddr.toNat + size = newAddr.toNat + (headerBytes + size) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + size) := Nat.add_le_add_left (align8_ge _) _
+      _ ≤ raw.mem.pages * wasmPageBytes := hExtentPages
+  have hCopyDstU32 : (UInt32.ofNat headerBytes + newAddr).toNat + size ≤ UInt32.size := by
+    rw [hHeaderBaseNat]
+    calc
+      headerBytes + newAddr.toNat + size = newAddr.toNat + (headerBytes + size) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + size) := Nat.add_le_add_left (align8_ge _) _
+      _ ≤ UInt32.size := hExtentU32
+  have hCopyRaw := copyBytes_runs (tail := []) hClosed hCopyAdapt hCopyFound
+    hCopyDstFit hSrcFit hCopyDstU32 hSrcU32 hSizeLtU32
+  have hCopyRun : Wasm.TerminatesWith {} n copyIdx
+      (byteArrayAllocatedStore raw newAddr size size)
+      [.i32 (UInt32.ofNat size), .i32 (UInt32.ofNat headerBytes + dest),
+        .i32 (UInt32.ofNat headerBytes + newAddr)]
+      (fun st' vs => st' = byteArrayCopiedStore raw newAddr dest size size size ∧ vs = []) := by
+    simpa [byteArrayCopiedStore] using hCopyRaw
+  exact ⟨hAllocRun, hCopyRun, hAligned, hExtentU32, hExtentPages⟩
+
+/-- `ByteArray.push` with allocation discharged by the linked
+`ResidentByteArray.allocateFunction` theorem. The copy premise starts from
+that allocator's exact result, including its zeroed spare-capacity suffix;
+this prevents a successful growth proof from silently treating allocation as
+memory preserving. The lower-level allocator run remains an explicit premise,
+as it is owned by the allocator proof lane. This module has no linked
+`StoreView` consumer for `releaseConsumed`, so preservation of the new tail
+across that call remains an explicit release-frame premise.
+
+Tags: `program-instance`, `retain-control`. -/
+theorem push_grow_allocated_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {fIdx oomIdx allocIdx expIdx heapAllocIdx copyIdx relIdx retIdx : Nat}
+    {gf gAlloc gExp gCopy : Wasm.Function}
+    {b bRaw b3 : Wasm.Store Unit} {dest newAddr flags rc : UInt32} {val : UInt8}
+    {size cap : Nat} {tail : List Wasm.Value}
+    (hClosed : n.imports = [])
+    (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
+    (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
+    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.expectedAllocationName) = some expIdx)
+    (hHeapAllocCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some heapAllocIdx)
+    (hCopyCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.copyBytesName) = some copyIdx)
+    (hRelCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.releaseConsumedName) = some relIdx)
+    (hRetCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.retypeObjectName) = some retIdx)
+    (hAdapt : FirTalos.function sm pushTrusted = .ok gf)
+    (hFound : n.funcs[fIdx]? = some gf)
+    (hAllocAdapt : FirTalos.function sm ResidentByteArray.allocateFunction = .ok gAlloc)
+    (hAllocFound : n.funcs[allocIdx]? = some gAlloc)
+    (hExpAdapt : FirTalos.function sm ResidentByteArray.expectedAllocationFunction = .ok gExp)
+    (hExpFound : n.funcs[expIdx]? = some gExp)
+    (hCopyAdapt : FirTalos.function sm ResidentByteArray.copyBytesFunction = .ok gCopy)
+    (hCopyFound : n.funcs[copyIdx]? = some gCopy)
+    (hRequiredLeMax : size + 1 ≤ ResidentContainerLayout.maxContainerBytes)
+    (hCapU32 : cap < UInt32.size)
+    (hInHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
+    (hFlags : b.mem.read32 (dest + UInt32.ofNat headerFlagsOffset) = flags)
+    (hRc : b.mem.read32 (dest + UInt32.ofNat headerRefCountOffset) = rc)
+    (hSz : b.mem.read32 (dest + UInt32.ofNat headerAux1Offset) = UInt32.ofNat size)
+    (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = UInt32.ofNat cap)
+    (hNoReuse : cap < size + 1 ∨ flags ≠ liveFlag ∨ rc ≠ 1)
+    (hHeapAllocRun : Wasm.TerminatesWith {} n heapAllocIdx b
+      [.i32 (UInt32.ofNat (align8 (headerBytes +
+        ResidentByteArray.sharedGrowthCapacity (size + 1))))]
+      (fun st' vs => st' = bRaw ∧ vs = [.i32 newAddr] ∧
+        newAddr.toNat % target.heapAlignment = 0 ∧
+        newAddr.toNat + align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + 1)) ≤ UInt32.size ∧
+        newAddr.toNat + align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + 1)) ≤ bRaw.mem.pages * wasmPageBytes))
+    (hSrcFitAfterAlloc : (UInt32.ofNat headerBytes + dest).toNat + size ≤
+      (byteArrayAllocatedStore bRaw newAddr (size + 1)
+        (ResidentByteArray.sharedGrowthCapacity (size + 1))).mem.pages * wasmPageBytes)
+    (hSrcU32 : (UInt32.ofNat headerBytes + dest).toNat + size ≤ UInt32.size)
+    (hRelRun : Wasm.TerminatesWith {} n relIdx
+      { byteArrayCopiedStore bRaw newAddr dest (size + 1)
+          (ResidentByteArray.sharedGrowthCapacity (size + 1)) size with
+        mem := ((byteArrayCopiedStore bRaw newAddr dest (size + 1)
+          (ResidentByteArray.sharedGrowthCapacity (size + 1)) size).mem.write8
+        (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size) val) }
+      [.i32 dest] (fun st' vs => st' = b3 ∧ vs = [] ∧
+        ∀ i, newAddr.toNat + headerBytes + size + 1 ≤ i →
+          i < newAddr.toNat + align8 (headerBytes +
+            ResidentByteArray.sharedGrowthCapacity (size + 1)) →
+          st'.mem.bytes i =
+            ({ byteArrayCopiedStore bRaw newAddr dest (size + 1)
+                (ResidentByteArray.sharedGrowthCapacity (size + 1)) size with
+              mem := ((byteArrayCopiedStore bRaw newAddr dest (size + 1)
+                (ResidentByteArray.sharedGrowthCapacity (size + 1)) size).mem.write8
+              (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size) val) }).mem.bytes i))
+    (hRetRun : Wasm.TerminatesWith {} n retIdx b3 [.i32 newAddr]
+      (fun st' vs => st' = b3 ∧ vs = [.i32 newAddr])) :
+    Wasm.TerminatesWith {} n fIdx b
+      ([.i32 val.toUInt32, .i32 dest] ++ tail)
+      (fun b' out => b' = b3 ∧ out = .i32 newAddr :: tail ∧
+        ∀ i, newAddr.toNat + headerBytes + size + 1 ≤ i →
+          i < newAddr.toNat + align8 (headerBytes +
+            ResidentByteArray.sharedGrowthCapacity (size + 1)) →
+          b'.mem.bytes i = 0) := by
+  have hGrowthBounds :=
+    FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_allocator_bounds
+      (size + 1) hRequiredLeMax
+  have hSizeLtU32 : size < UInt32.size := by
+    have hMax : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+      unfold ResidentContainerLayout.maxContainerBytes
+      decide
+    omega
+  have hAllocFull :=
+      (FirTalos.Binary.LinkerStringPosRaw.byteArrayAllocate_runs
+        (hClosed := hClosed)
+        (hOomCall := hOomCall)
+        (hExpCall := hExpCall)
+        (hAllocCall := hHeapAllocCall)
+        (hAdapt := hAllocAdapt)
+        (hFound := hAllocFound)
+        (hExpAdapt := hExpAdapt)
+        (hExpFound := hExpFound)
+        (hLe := hGrowthBounds.1)
+        (hFits := hGrowthBounds.2.1)
+        (hAllocRun := hHeapAllocRun)
+        (tail := []))
+  have hAllocRun : Wasm.TerminatesWith {} n allocIdx b
+      [.i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + 1))),
+       .i32 (UInt32.ofNat (size + 1))]
+      (fun st' vs => st' = byteArrayAllocatedStore bRaw newAddr (size + 1)
+        (ResidentByteArray.sharedGrowthCapacity (size + 1)) ∧ vs = [.i32 newAddr]) :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_conseq hAllocFull
+      (fun _ _ h => ⟨by simpa [byteArrayAllocatedStore] using h.1, h.2.1⟩)
+  obtain ⟨_, _, hAllocatedPost, _hAllocatedExact⟩ :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_exists_exact hAllocFull
+  rcases hAllocatedPost with ⟨_, _, hExtentU32, hExtentPages, _⟩
+  have hGrowthSizeLe : size ≤ ResidentByteArray.sharedGrowthCapacity (size + 1) := by
+    omega
+  have hPayloadLe :=
+    FirTalos.Binary.ContainerAlloc.containerPayloadEnd_le_allocation hGrowthSizeLe
+  have hPayloadNextLe :=
+    FirTalos.Binary.ContainerAlloc.containerPayloadEnd_le_allocation hGrowthBounds.1
+  have hAllocHeaderLe : headerBytes <
+      align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + 1)) := by
+    have hCapPos : 0 < ResidentByteArray.sharedGrowthCapacity (size + 1) := by omega
+    calc
+      headerBytes < headerBytes + ResidentByteArray.sharedGrowthCapacity (size + 1) := by omega
+      _ ≤ align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + 1)) :=
+        align8_ge _
+  have hAllocHeaderEnd : headerBytes + newAddr.toNat < UInt32.size := by
+    calc
+      headerBytes + newAddr.toNat = newAddr.toNat + headerBytes := by omega
+      _ < newAddr.toNat + align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + 1)) :=
+        Nat.add_lt_add_left hAllocHeaderLe _
+      _ ≤ UInt32.size := hExtentU32
+  have hHeaderLtU32 : headerBytes < UInt32.size := by omega
+  have hAllocatedPages :
+      (byteArrayAllocatedStore bRaw newAddr (size + 1)
+        (ResidentByteArray.sharedGrowthCapacity (size + 1))).mem.pages = bRaw.mem.pages := by
+    simp [byteArrayAllocatedStore, containerAllocationStore]
+  have hDstToNat : (UInt32.ofNat headerBytes + newAddr).toNat =
+      headerBytes + newAddr.toNat := by
+    have hBaseLt : headerBytes + newAddr.toNat < UInt32.size := hAllocHeaderEnd
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' hHeaderLtU32,
+      Nat.mod_eq_of_lt hBaseLt]
+  have hDstFit : (UInt32.ofNat headerBytes + newAddr).toNat + size ≤
+      (byteArrayAllocatedStore bRaw newAddr (size + 1)
+        (ResidentByteArray.sharedGrowthCapacity (size + 1))).mem.pages * wasmPageBytes := by
+    rw [hDstToNat, hAllocatedPages]
+    calc
+      headerBytes + newAddr.toNat + size = newAddr.toNat + (headerBytes + size) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + 1)) :=
+        Nat.add_le_add_left hPayloadLe _
+      _ ≤ bRaw.mem.pages * wasmPageBytes := by simpa [wasmPageBytes] using hExtentPages
+  have hDstU32 : (UInt32.ofNat headerBytes + newAddr).toNat + size ≤ UInt32.size := by
+    rw [hDstToNat]
+    calc
+      headerBytes + newAddr.toNat + size = newAddr.toNat + (headerBytes + size) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + 1)) :=
+        Nat.add_le_add_left hPayloadLe _
+      _ ≤ UInt32.size := by simpa using hExtentU32
+  have hB2Pages :
+      (byteArrayCopiedStore bRaw newAddr dest (size + 1)
+        (ResidentByteArray.sharedGrowthCapacity (size + 1)) size).mem.pages = bRaw.mem.pages := by
+    simp [byteArrayCopiedStore, byteArrayAllocatedStore, containerAllocationStore,
+      memmoveMem_pages, hAllocatedPages]
+  have hInWr : newAddr.toNat + headerBytes + size + 1 ≤
+      (byteArrayCopiedStore bRaw newAddr dest (size + 1)
+        (ResidentByteArray.sharedGrowthCapacity (size + 1)) size).mem.pages * wasmPageBytes := by
+    rw [hB2Pages]
+    calc
+      newAddr.toNat + headerBytes + size + 1 = newAddr.toNat + (headerBytes + (size + 1)) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + 1)) :=
+        Nat.add_le_add_left hPayloadNextLe _
+      _ ≤ bRaw.mem.pages * wasmPageBytes := hExtentPages
+  have hU32Wr : newAddr.toNat + headerBytes + size < UInt32.size := by
+    calc
+      newAddr.toNat + headerBytes + size < newAddr.toNat + (headerBytes + (size + 1)) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + 1)) :=
+        Nat.add_le_add_left hPayloadNextLe _
+      _ ≤ UInt32.size := hExtentU32
+  have hCopyRunBase : Wasm.TerminatesWith {} n copyIdx
+      (byteArrayAllocatedStore bRaw newAddr (size + 1)
+        (ResidentByteArray.sharedGrowthCapacity (size + 1)))
+      [.i32 (UInt32.ofNat size), .i32 (UInt32.ofNat headerBytes + dest),
+       .i32 (UInt32.ofNat headerBytes + newAddr)]
+      (fun st' vs => st' = byteArrayCopiedStore bRaw newAddr dest (size + 1)
+        (ResidentByteArray.sharedGrowthCapacity (size + 1)) size ∧ vs = []) :=
+    copyBytes_runs hClosed hCopyAdapt hCopyFound hDstFit hSrcFitAfterAlloc hDstU32 hSrcU32 hSizeLtU32
+  have hRelRunWeak : Wasm.TerminatesWith {} n relIdx
+      ({ byteArrayCopiedStore bRaw newAddr dest (size + 1)
+          (ResidentByteArray.sharedGrowthCapacity (size + 1)) size with
+        mem := ((byteArrayCopiedStore bRaw newAddr dest (size + 1)
+          (ResidentByteArray.sharedGrowthCapacity (size + 1)) size).mem.write8
+          (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size) val) })
+      [.i32 dest] (fun st' vs => st' = b3 ∧ vs = []) :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_conseq hRelRun
+      (fun _ _ h => ⟨h.1, h.2.1⟩)
+  have hRelTailFrame : ∀ i,
+      newAddr.toNat + headerBytes + size + 1 ≤ i →
+      i < newAddr.toNat + align8 (headerBytes +
+        ResidentByteArray.sharedGrowthCapacity (size + 1)) →
+      b3.mem.bytes i =
+        ({ byteArrayCopiedStore bRaw newAddr dest (size + 1)
+            (ResidentByteArray.sharedGrowthCapacity (size + 1)) size with
+          mem := ((byteArrayCopiedStore bRaw newAddr dest (size + 1)
+            (ResidentByteArray.sharedGrowthCapacity (size + 1)) size).mem.write8
+          (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size) val) }).mem.bytes i := by
+    obtain ⟨final, values, hPost, _hExact⟩ :=
+      FirTalos.Concrete.ResidentNat.terminatesWith_exists_exact hRelRun
+    rcases hPost with ⟨hFinal, _, hFrame⟩
+    subst final
+    exact hFrame
+  have hPushRun := push_grow_runs (tail := tail)
+    (hClosed := hClosed)
+    (hOomCall := hOomCall)
+    (hAllocCall := hAllocCall)
+    (hCopyCall := hCopyCall)
+    (hRelCall := hRelCall)
+    (hRetCall := hRetCall)
+    (hAdapt := hAdapt)
+    (hFound := hFound)
+    (hRequiredLeMax := hRequiredLeMax)
+    (hCapU32 := hCapU32)
+    (hInHdr := hInHdr)
+    (hFlags := hFlags)
+    (hRc := hRc)
+    (hSz := hSz)
+    (hCap := hCap)
+    (hNoReuse := hNoReuse)
+    (hAllocRun := hAllocRun)
+    (hCopyRun := hCopyRunBase)
+    (hInWr := hInWr)
+    (hU32Wr := hU32Wr)
+    (hRelRun := hRelRunWeak)
+    (hRetRun := hRetRun)
+  have hCursorToNat :=
+    FirTalos.Binary.ContainerAlloc.containerPayloadEnd_toNat
+      (size := size + 1) hGrowthBounds.1 hGrowthBounds.2.1
+  have hCursorToNat' : (UInt32.ofNat (headerBytes + size + 1)).toNat =
+      headerBytes + size + 1 := by
+    simpa [Fir.Wasm.Bits32.headerBytes, Fir.Wasm.Concrete.headerBytes,
+      Nat.add_assoc] using hCursorToNat
+  have hEndToNat :=
+    FirTalos.Binary.ContainerAlloc.containerAllocation_end_toNat hGrowthBounds.2.1
+  have hEndToNat' :
+      (UInt32.ofNat (align8 (headerBytes +
+        ResidentByteArray.sharedGrowthCapacity (size + 1)))).toNat =
+      align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + 1)) := by
+    simpa [Fir.Wasm.Bits32.headerBytes, Fir.Wasm.Concrete.headerBytes,
+      Fir.Wasm.Bits32.align8, Fir.Wasm.Concrete.align8] using hEndToNat
+  have hTailZero : ∀ i,
+      newAddr.toNat + headerBytes + size + 1 ≤ i →
+      i < newAddr.toNat + align8 (headerBytes +
+        ResidentByteArray.sharedGrowthCapacity (size + 1)) →
+      b3.mem.bytes i = 0 := by
+    intro i hStart hEnd
+    have hIltU32 : i < UInt32.size := by
+      have hExtentLt : align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + 1)) < UInt32.size :=
+        hGrowthBounds.2.2.2
+      omega
+    have hInside : newAddr.toNat + (UInt32.ofNat (headerBytes + size + 1)).toNat ≤
+          (UInt32.ofNat i).toNat ∧
+        (UInt32.ofNat i).toNat < newAddr.toNat +
+          (UInt32.ofNat (align8 (headerBytes +
+            ResidentByteArray.sharedGrowthCapacity (size + 1)))).toNat := by
+      rw [hCursorToNat', hEndToNat', UInt32.toNat_ofNat_of_lt' hIltU32]
+      omega
+    have hCopyEndsBefore : (UInt32.ofNat headerBytes + newAddr).toNat + size ≤
+        newAddr.toNat + (UInt32.ofNat (headerBytes + size + 1)).toNat := by
+      rw [hDstToNat, hCursorToNat']
+      omega
+    have hWriteHead : (newAddr + UInt32.ofNat headerBytes).toNat =
+        newAddr.toNat + headerBytes := by
+      calc
+        (newAddr + UInt32.ofNat headerBytes).toNat =
+            (UInt32.ofNat headerBytes + newAddr).toNat := by rw [UInt32.add_comm]
+        _ = headerBytes + newAddr.toNat := hDstToNat
+        _ = newAddr.toNat + headerBytes := by omega
+    have hWriteToNat :
+        (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size).toNat =
+          newAddr.toNat + headerBytes + size := by
+      rw [UInt32.toNat_add, hWriteHead, UInt32.toNat_ofNat_of_lt' (by omega),
+        Nat.mod_eq_of_lt (by omega)]
+    have hWriteStartsBefore :
+        (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size).toNat <
+          newAddr.toNat + (UInt32.ofNat (headerBytes + size + 1)).toNat := by
+      rw [hWriteToNat, hCursorToNat']
+      omega
+    let allocMem : Wasm.Mem := writeHeader32Aux2 bRaw.mem newAddr ObjectKind.byteArray.code
+        ResidentByteArray.byteArrayMarker (UInt32.ofNat (size + 1))
+        (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + 1)))
+        (UInt32.ofNat (align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + 1))))
+    have hAppendZero := memmoveMem_write8_preserves_zeroTailFill_byte
+        allocMem
+        (address := newAddr)
+        (cursor := UInt32.ofNat (headerBytes + (size + 1)))
+        (endOffset := UInt32.ofNat (align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + 1))))
+        (copyDst := UInt32.ofNat headerBytes + newAddr)
+        (src := UInt32.ofNat headerBytes + dest)
+        (writeDst := newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size)
+        (i := UInt32.ofNat i)
+        (copyCount := size)
+        hInside hCopyEndsBefore hWriteStartsBefore val
+    have hWrittenZero :
+        ({ byteArrayCopiedStore bRaw newAddr dest (size + 1)
+            (ResidentByteArray.sharedGrowthCapacity (size + 1)) size with
+          mem := ((byteArrayCopiedStore bRaw newAddr dest (size + 1)
+            (ResidentByteArray.sharedGrowthCapacity (size + 1)) size).mem.write8
+          (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size) val) }).mem.bytes i = 0 := by
+      have hRequiredLtU32 : size + 1 < UInt32.size := by
+        have hMax : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+          unfold ResidentContainerLayout.maxContainerBytes
+          decide
+        omega
+      have hSizeWord : UInt32.ofNat (size + 1) = UInt32.ofNat size + 1 := by
+        apply UInt32.toNat_inj.mp
+        rw [UInt32.toNat_ofNat_of_lt' hRequiredLtU32, UInt32.toNat_add,
+          UInt32.toNat_ofNat_of_lt' hSizeLtU32,
+          show (1 : UInt32).toNat = 1 by decide]
+        rw [Nat.mod_eq_of_lt hRequiredLtU32]
+      simpa [byteArrayCopiedStore, byteArrayAllocatedStore,
+        containerAllocationStore, allocMem, Wasm.Mem.read8, hSizeWord,
+        Fir.Wasm.Bits32.align8, Fir.Wasm.Concrete.align8,
+        Fir.Wasm.Bits32.headerBytes, Fir.Wasm.Concrete.headerBytes,
+        UInt32.toNat_ofNat_of_lt' hIltU32] using hAppendZero
+    exact (hRelTailFrame i hStart hEnd).trans hWrittenZero
+  refine FirTalos.Concrete.ResidentNat.terminatesWith_conseq hPushRun ?_
+  intro final out hPost
+  rcases hPost with ⟨rfl, rfl⟩
+  exact ⟨rfl, rfl, hTailZero⟩
+
 /-- `ByteArray.push` takes the marked OOM path for a U32-representable required
 size above the shared cap. The allocator cap bound rules out reuse. -/
 theorem push_oom_required_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {g fIdx oomIdx allocIdx copyIdx relIdx retIdx : Nat} {gf gOom : Wasm.Function}
-    {b : Wasm.Store Unit} {dest cap flags rc : UInt32} {size : Nat} {val : UInt8}
+    {b : Wasm.Store Unit} {dest flags rc : UInt32} {cap size : Nat} {val : UInt8}
     (hClosed : n.imports = [])
     (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
     (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
@@ -3919,8 +4686,10 @@ theorem push_oom_required_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   rw [hInitEq]
   have hAdd1 : (1 : UInt32) + UInt32.ofNat size = UInt32.ofNat (size + 1) := by
     apply UInt32.toNat_inj.mp
-    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' hRequiredU32,
-      show (1 : UInt32).toNat = 1 by decide, Nat.mod_eq_of_lt (by omega)]; omega
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega),
+      show (1 : UInt32).toNat = 1 by decide,
+      UInt32.toNat_ofNat_of_lt' hRequiredU32]
+    rw [show 1 + size = size + 1 by omega, Nat.mod_eq_of_lt hRequiredU32]
   have hNoOverflow : ¬ (UInt32.ofNat (size + 1) < UInt32.ofNat size) := by
     change ¬ (UInt32.ofNat (size + 1)).toNat < (UInt32.ofNat size).toNat
     rw [UInt32.toNat_ofNat_of_lt' hRequiredU32, UInt32.toNat_ofNat_of_lt' (by omega)]
@@ -3934,7 +4703,7 @@ theorem push_oom_required_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hCapU32 : cap < UInt32.size := by
     have hMax : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
       unfold ResidentContainerLayout.maxContainerBytes; decide
-    omega
+    exact Nat.lt_of_le_of_lt hCapLeMax hMax
   have hNoReuse : cap < size + 1 ∨ flags ≠ liveFlag ∨ rc ≠ 1 :=
     Or.inl (by omega)
   have hB20 : ¬ (dest.toNat + (UInt32.ofNat headerAux1Offset).toNat + 4 > b.mem.pages * 65536) := by
@@ -3999,8 +4768,7 @@ private theorem pushUInt64LETrusted_body {sm : Fir.Wasm.Module} {gf : Wasm.Funct
       .localGet 9, .const 0, .eq, .iff 0 0 [.localGet 0, .ret] [],
       .const 0, .localSet 10] ++
       selectReusableProg 0 6 7 10 ++ [
-      .localGet 10, .iff 0 0 [] [
-        adaptedSelectDoubledCapacity pushUInt64LETrusted oomIdx],
+      .localGet 10, .iff 0 0 [] (adaptedSelectDoubledCapacity pushUInt64LETrusted oomIdx),
       .localGet 10,
       .iff 0 0
         ([.localGet 6, .localGet 5, .sub, .const 8, .ltU,
@@ -4588,11 +5356,16 @@ theorem pushUInt64LE_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
     show ¬ (10 < 4) by decide, show 10 < 4 + 12 by decide, ↓reduceIte,
     List.set_cons_zero, List.set_cons_succ, show 10 - 4 = 6 by decide]
+  have hReuseZero :
+      ({ params := [.i32 dest, .i64 val, .i32 (UInt32.ofNat cnt), .i32 proof],
+         locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+           .i32 (UInt32.ofNat (size + cnt)),
+           .i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + cnt))),
+           .i32 (UInt32.ofNat cnt), .i32 0, .i32 0, .i64 val, .i32 0, .i32 0, .i32 0],
+         values := [] } : Wasm.Locals).get 10 = some (.i32 0) := by rfl
   refine wp_selectReusable_false (by rfl) (by rfl) (by rfl) hInHdr hFlags hRc
     (by rw [UInt32.toNat_ofNat_of_lt' hCapU32, UInt32.toNat_ofNat_of_lt' (by omega)]; exact hNoReuse) ?_
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show ¬ (10 < 4) by decide, show 10 < 4 + 12 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, show 10 - 4 = 6 by decide]
+  simp only [Wasm.wp_localGet_cons, hReuseZero]
   apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
   rw [adaptedSelectDoubledCapacity_push64]
   wp_run [hNoReqOom]
@@ -4604,34 +5377,118 @@ theorem pushUInt64LE_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   wp_run [hDouble]
   apply Wasm.wp_iff_cons rfl
   rcases hClamp with hClamp | hNoClamp
-  · have hClamp32 : UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
-        UInt32.ofNat (2 * (size + cnt)) := by
-      change (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
-        (UInt32.ofNat (2 * (size + cnt))).toNat
-      rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
-        UInt32.toNat_ofNat_of_lt' hGrowU32]
-      exact hClamp
-    rw [ite_eq_left (by simp only [hClamp32, ↓reduceIte]; decide)]
-    have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + cnt) =
-        ResidentContainerLayout.maxContainerBytes :=
-      FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_max (size + cnt) hClamp
-    rw [← hGrowthEq]
-    wp_run
-  · have hNoClamp32 : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
-        UInt32.ofNat (2 * (size + cnt))) := by
-      change ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
-        (UInt32.ofNat (2 * (size + cnt))).toNat
-      rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
-        UInt32.toNat_ofNat_of_lt' hGrowU32]
-      omega
-    rw [ite_eq_right (by simp only [hNoClamp32, ↓reduceIte]; decide)]
-    have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + cnt) =
-        2 * (size + cnt) :=
-      FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_double (size + cnt) hNoClamp
-    rw [← hGrowthEq]
-    wp_run
   all_goals
-    simp only [List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
+    first
+    | have hClamp32 : UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+          UInt32.ofNat (2 * (size + cnt)) := by
+        change (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+          (UInt32.ofNat (2 * (size + cnt))).toNat
+        rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+          UInt32.toNat_ofNat_of_lt' hGrowU32]
+        exact hClamp
+      have hClamp32Sum : UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+          UInt32.ofNat (size + cnt) + UInt32.ofNat (size + cnt) := by
+        rw [hDouble]
+        exact hClamp32
+      rw [ite_eq_left (by simp only [hClamp32Sum, ↓reduceIte]; decide)]
+      have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + cnt) =
+          ResidentContainerLayout.maxContainerBytes :=
+        FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_max (size + cnt) hClamp
+      have hGrowthWord : UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + cnt)) =
+          UInt32.ofNat ResidentContainerLayout.maxContainerBytes := by rw [hGrowthEq]
+      rw [← hGrowthWord]
+      have hReuseZeroAfterClamp :
+          ({ params := [.i32 dest, .i64 val, .i32 (UInt32.ofNat cnt), .i32 proof],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + cnt)),
+               .i32 (UInt32.ofNat ResidentContainerLayout.maxContainerBytes),
+               .i32 (UInt32.ofNat cnt), .i32 0, .i32 0, .i64 val, .i32 0, .i32 0, .i32 0],
+             values := [] } : Wasm.Locals).get 10 = some (.i32 0) := by rfl
+      have hReuseZeroAfterClamp' :
+          ({ params := [.i32 dest, .i64 val, .i32 (UInt32.ofNat cnt), .i32 proof],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + cnt)),
+               .i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + cnt))),
+               .i32 (UInt32.ofNat cnt), .i32 0, .i32 0, .i64 val, .i32 0, .i32 0, .i32 0],
+             values := [] } : Wasm.Locals).get 10 = some (.i32 0) := by
+        rw [hGrowthEq]
+        exact hReuseZeroAfterClamp
+      have hReuseZeroAfterClampAny (values : List Wasm.Value) :
+          ({ params := [.i32 dest, .i64 val, .i32 (UInt32.ofNat cnt), .i32 proof],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + cnt)),
+               .i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + cnt))),
+               .i32 (UInt32.ofNat cnt), .i32 0, .i32 0, .i64 val, .i32 0, .i32 0, .i32 0],
+             values := values } : Wasm.Locals).get 10 = some (.i32 0) := by
+        exact hReuseZeroAfterClamp'
+      simp only [Wasm.Locals.get] at hReuseZeroAfterClampAny
+      simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+        List.set_nil, List.set_cons_zero, List.set_cons_succ,
+        List.cons_append, List.length_cons, List.length_nil, show ¬ (10 < 4) by decide,
+        show 8 < 4 + 12 by decide, show ¬ (8 < 4) by decide,
+        show 10 < 4 + 12 by decide, Nat.reduceAdd, ↓reduceIte,
+        show 8 - 4 = 4 by decide]
+      repeat' simp only [Wasm.wp_nil]
+      rw [hReuseZeroAfterClampAny []]
+      simp only [Wasm.wp_nil]
+    | have hNoClamp32 : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+          UInt32.ofNat (2 * (size + cnt))) := by
+        change ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes).toNat <
+          (UInt32.ofNat (2 * (size + cnt))).toNat
+        rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
+          UInt32.toNat_ofNat_of_lt' hGrowU32]
+        omega
+      have hNoClamp32Sum : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+          UInt32.ofNat (size + cnt) + UInt32.ofNat (size + cnt)) := by
+        rw [hDouble]
+        exact hNoClamp32
+      rw [ite_eq_right (by simp only [hNoClamp32Sum, ↓reduceIte]; decide)]
+      have hGrowthEq : ResidentByteArray.sharedGrowthCapacity (size + cnt) =
+          2 * (size + cnt) :=
+        FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_double (size + cnt) hNoClamp
+      have hGrowthWord : UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + cnt)) =
+          UInt32.ofNat (size + cnt) + UInt32.ofNat (size + cnt) := by
+        rw [hGrowthEq, ← hDouble]
+      rw [← hGrowthWord]
+      have hReuseZeroAfterDouble :
+          ({ params := [.i32 dest, .i64 val, .i32 (UInt32.ofNat cnt), .i32 proof],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + cnt)),
+               .i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + cnt))),
+               .i32 (UInt32.ofNat cnt), .i32 0, .i32 0, .i64 val, .i32 0, .i32 0, .i32 0],
+             values := [] } : Wasm.Locals).get 10 = some (.i32 0) := by rfl
+      have hReuseZeroAfterDouble' :
+          ({ params := [.i32 dest, .i64 val, .i32 (UInt32.ofNat cnt), .i32 proof],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + cnt)),
+               .i32 (UInt32.ofNat (2 * (size + cnt))),
+               .i32 (UInt32.ofNat cnt), .i32 0, .i32 0, .i64 val, .i32 0, .i32 0, .i32 0],
+             values := [] } : Wasm.Locals).get 10 = some (.i32 0) := by
+        rw [hGrowthEq] at hReuseZeroAfterDouble
+        exact hReuseZeroAfterDouble
+      have hReuseZeroAfterDoubleAny (values : List Wasm.Value) :
+          ({ params := [.i32 dest, .i64 val, .i32 (UInt32.ofNat cnt), .i32 proof],
+             locals := [.i32 0, .i32 (UInt32.ofNat size), .i32 (UInt32.ofNat cap),
+               .i32 (UInt32.ofNat (size + cnt)),
+               .i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + cnt))),
+               .i32 (UInt32.ofNat cnt), .i32 0, .i32 0, .i64 val, .i32 0, .i32 0, .i32 0],
+             values := values } : Wasm.Locals).get 10 = some (.i32 0) := by
+        exact hReuseZeroAfterDouble
+      simp only [Wasm.Locals.get] at hReuseZeroAfterDoubleAny
+      simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+        List.set_nil, List.set_cons_zero, List.set_cons_succ,
+        List.cons_append, List.length_cons, List.length_nil, show ¬ (10 < 4) by decide,
+        show 8 < 4 + 12 by decide, show ¬ (8 < 4) by decide,
+        show 10 < 4 + 12 by decide, Nat.reduceAdd, ↓reduceIte,
+        show 8 - 4 = 4 by decide]
+      repeat' simp only [Wasm.wp_nil]
+      rw [hReuseZeroAfterDoubleAny []]
+      simp only [Wasm.wp_nil]
+  all_goals
+    simp only [FirTalos.Correctness.FunctionBodyPost, List.take_zero, List.drop_zero,
+      List.nil_append, Nat.reduceAdd,
+      hNP, hNR, hLoc, Wasm.wp_localGet_cons, Wasm.Locals.get,
+      List.length_cons, List.length_nil,
       show ¬ (10 < 4) by decide, show 10 < 4 + 12 by decide, ↓reduceIte,
       List.getElem?_cons_zero, List.getElem?_cons_succ, show 10 - 4 = 6 by decide]
     apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
@@ -4664,11 +5521,339 @@ theorem pushUInt64LE_grow_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       List.take_succ_cons, List.take_zero, List.nil_append]
     exact ⟨trivial, rfl⟩
 
+/-- `ByteArray.pushUInt64LE` with allocation discharged by the linked allocator
+proof. The exact allocation result carries a zeroed suffix; copying the old
+prefix and writing the requested low LE bytes stop at the new payload end.
+The release boundary explicitly carries the remaining suffix-frame premise.
+
+Tags: `program-instance`, `retain-control`. -/
+theorem pushUInt64LE_grow_allocated_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {fIdx oomIdx allocIdx expIdx heapAllocIdx copyIdx relIdx retIdx : Nat}
+    {gf gAlloc gExp gCopy : Wasm.Function}
+    {b bRaw b3 : Wasm.Store Unit} {dest newAddr proof flags rc : UInt32} {val : UInt64}
+    {size cap cnt : Nat} {tail : List Wasm.Value}
+    (hClosed : n.imports = [])
+    (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
+    (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
+    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.expectedAllocationName) = some expIdx)
+    (hHeapAllocCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some heapAllocIdx)
+    (hCopyCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.copyBytesName) = some copyIdx)
+    (hRelCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.releaseConsumedName) = some relIdx)
+    (hRetCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.retypeObjectName) = some retIdx)
+    (hAdapt : FirTalos.function sm pushUInt64LETrusted = .ok gf)
+    (hFound : n.funcs[fIdx]? = some gf)
+    (hAllocAdapt : FirTalos.function sm ResidentByteArray.allocateFunction = .ok gAlloc)
+    (hAllocFound : n.funcs[allocIdx]? = some gAlloc)
+    (hExpAdapt : FirTalos.function sm ResidentByteArray.expectedAllocationFunction = .ok gExp)
+    (hExpFound : n.funcs[expIdx]? = some gExp)
+    (hCopyAdapt : FirTalos.function sm ResidentByteArray.copyBytesFunction = .ok gCopy)
+    (hCopyFound : n.funcs[copyIdx]? = some gCopy)
+    (hCntPos : 0 < cnt) (hCntLe : cnt ≤ 8)
+    (hRequiredLeMax : size + cnt ≤ ResidentContainerLayout.maxContainerBytes)
+    (hCapU32 : cap < UInt32.size)
+    (hInHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
+    (hFlags : b.mem.read32 (dest + UInt32.ofNat headerFlagsOffset) = flags)
+    (hRc : b.mem.read32 (dest + UInt32.ofNat headerRefCountOffset) = rc)
+    (hSz : b.mem.read32 (dest + UInt32.ofNat headerAux1Offset) = UInt32.ofNat size)
+    (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = UInt32.ofNat cap)
+    (hNoReuse : cap < size + cnt ∨ flags ≠ liveFlag ∨ rc ≠ 1)
+    (hHeapAllocRun : Wasm.TerminatesWith {} n heapAllocIdx b
+      [.i32 (UInt32.ofNat (align8 (headerBytes +
+        ResidentByteArray.sharedGrowthCapacity (size + cnt))))]
+      (fun st' vs => st' = bRaw ∧ vs = [.i32 newAddr] ∧
+        newAddr.toNat % target.heapAlignment = 0 ∧
+        newAddr.toNat + align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + cnt)) ≤ UInt32.size ∧
+        newAddr.toNat + align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + cnt)) ≤ bRaw.mem.pages * wasmPageBytes))
+    (hSrcFitAfterAlloc : (UInt32.ofNat headerBytes + dest).toNat + size ≤
+      (byteArrayAllocatedStore bRaw newAddr (size + cnt)
+        (ResidentByteArray.sharedGrowthCapacity (size + cnt))).mem.pages * wasmPageBytes)
+    (hSrcU32 : (UInt32.ofNat headerBytes + dest).toNat + size ≤ UInt32.size)
+    (hRelRun : Wasm.TerminatesWith {} n relIdx
+      { byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+          (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size with
+        mem := (writeBytesLE64 (byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+          (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size).mem
+          (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size) val cnt) }
+      [.i32 dest] (fun st' vs => st' = b3 ∧ vs = [] ∧
+        ∀ i, newAddr.toNat + headerBytes + size + cnt ≤ i →
+          i < newAddr.toNat + align8 (headerBytes +
+            ResidentByteArray.sharedGrowthCapacity (size + cnt)) →
+          st'.mem.bytes i =
+            ({ byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+                (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size with
+              mem := (writeBytesLE64 (byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+                (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size).mem
+                (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size) val cnt) }).mem.bytes i))
+    (hRetRun : Wasm.TerminatesWith {} n retIdx b3 [.i32 newAddr]
+      (fun st' vs => st' = b3 ∧ vs = [.i32 newAddr])) :
+    Wasm.TerminatesWith {} n fIdx b
+      ([.i32 proof, .i32 (UInt32.ofNat cnt), .i64 val, .i32 dest] ++ tail)
+      (fun b' out => b' = b3 ∧ out = .i32 newAddr :: tail ∧
+        ∀ i, newAddr.toNat + headerBytes + size + cnt ≤ i →
+          i < newAddr.toNat + align8 (headerBytes +
+            ResidentByteArray.sharedGrowthCapacity (size + cnt)) →
+          b'.mem.bytes i = 0) := by
+  have hGrowthBounds :=
+    FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_allocator_bounds
+      (size + cnt) hRequiredLeMax
+  have hSizeLtU32 : size < UInt32.size := by
+    have hMax : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+      unfold ResidentContainerLayout.maxContainerBytes
+      decide
+    omega
+  have hAllocFull :=
+      (FirTalos.Binary.LinkerStringPosRaw.byteArrayAllocate_runs
+        (hClosed := hClosed)
+        (hOomCall := hOomCall)
+        (hExpCall := hExpCall)
+        (hAllocCall := hHeapAllocCall)
+        (hAdapt := hAllocAdapt)
+        (hFound := hAllocFound)
+        (hExpAdapt := hExpAdapt)
+        (hExpFound := hExpFound)
+        (hLe := hGrowthBounds.1)
+        (hFits := hGrowthBounds.2.1)
+        (hAllocRun := hHeapAllocRun)
+        (tail := []))
+  have hAllocRun : Wasm.TerminatesWith {} n allocIdx b
+      [.i32 (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + cnt))),
+       .i32 (UInt32.ofNat (size + cnt))]
+      (fun st' vs => st' = byteArrayAllocatedStore bRaw newAddr (size + cnt)
+        (ResidentByteArray.sharedGrowthCapacity (size + cnt)) ∧ vs = [.i32 newAddr]) :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_conseq hAllocFull
+      (fun _ _ h => ⟨by simpa [byteArrayAllocatedStore] using h.1, h.2.1⟩)
+  obtain ⟨_, _, hAllocatedPost, _hAllocatedExact⟩ :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_exists_exact hAllocFull
+  rcases hAllocatedPost with ⟨_, _, hExtentU32, hExtentPages, _⟩
+  have hGrowthSizeLe : size ≤ ResidentByteArray.sharedGrowthCapacity (size + cnt) := by
+    omega
+  have hPayloadLe :=
+    FirTalos.Binary.ContainerAlloc.containerPayloadEnd_le_allocation hGrowthSizeLe
+  have hPayloadNextLe :=
+    FirTalos.Binary.ContainerAlloc.containerPayloadEnd_le_allocation hGrowthBounds.1
+  have hAllocHeaderLe : headerBytes <
+      align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + cnt)) := by
+    have hCapPos : 0 < ResidentByteArray.sharedGrowthCapacity (size + cnt) := by omega
+    calc
+      headerBytes < headerBytes + ResidentByteArray.sharedGrowthCapacity (size + cnt) := by omega
+      _ ≤ align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + cnt)) :=
+        align8_ge _
+  have hAllocHeaderEnd : headerBytes + newAddr.toNat < UInt32.size := by
+    calc
+      headerBytes + newAddr.toNat = newAddr.toNat + headerBytes := by omega
+      _ < newAddr.toNat + align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + cnt)) :=
+        Nat.add_lt_add_left hAllocHeaderLe _
+      _ ≤ UInt32.size := hExtentU32
+  have hHeaderLtU32 : headerBytes < UInt32.size := by omega
+  have hAllocatedPages :
+      (byteArrayAllocatedStore bRaw newAddr (size + cnt)
+        (ResidentByteArray.sharedGrowthCapacity (size + cnt))).mem.pages = bRaw.mem.pages := by
+    simp [byteArrayAllocatedStore, containerAllocationStore]
+  have hDstToNat : (UInt32.ofNat headerBytes + newAddr).toNat =
+      headerBytes + newAddr.toNat := by
+    have hBaseLt : headerBytes + newAddr.toNat < UInt32.size := hAllocHeaderEnd
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' hHeaderLtU32,
+      Nat.mod_eq_of_lt hBaseLt]
+  have hDstFit : (UInt32.ofNat headerBytes + newAddr).toNat + size ≤
+      (byteArrayAllocatedStore bRaw newAddr (size + cnt)
+        (ResidentByteArray.sharedGrowthCapacity (size + cnt))).mem.pages * wasmPageBytes := by
+    rw [hDstToNat, hAllocatedPages]
+    calc
+      headerBytes + newAddr.toNat + size = newAddr.toNat + (headerBytes + size) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + cnt)) :=
+        Nat.add_le_add_left hPayloadLe _
+      _ ≤ bRaw.mem.pages * wasmPageBytes := by simpa [wasmPageBytes] using hExtentPages
+  have hDstU32 : (UInt32.ofNat headerBytes + newAddr).toNat + size ≤ UInt32.size := by
+    rw [hDstToNat]
+    calc
+      headerBytes + newAddr.toNat + size = newAddr.toNat + (headerBytes + size) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + cnt)) :=
+        Nat.add_le_add_left hPayloadLe _
+      _ ≤ UInt32.size := by simpa using hExtentU32
+  have hB2Pages :
+      (byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+        (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size).mem.pages = bRaw.mem.pages := by
+    simp [byteArrayCopiedStore, byteArrayAllocatedStore, containerAllocationStore,
+      memmoveMem_pages, hAllocatedPages]
+  have hInWr : newAddr.toNat + headerBytes + size + cnt ≤
+      (byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+        (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size).mem.pages * wasmPageBytes := by
+    rw [hB2Pages]
+    calc
+      newAddr.toNat + headerBytes + size + cnt = newAddr.toNat + (headerBytes + (size + cnt)) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + cnt)) :=
+        Nat.add_le_add_left hPayloadNextLe _
+      _ ≤ bRaw.mem.pages * wasmPageBytes := hExtentPages
+  have hU32Wr : newAddr.toNat + headerBytes + size + cnt ≤ UInt32.size := by
+    calc
+      newAddr.toNat + headerBytes + size + cnt = newAddr.toNat + (headerBytes + (size + cnt)) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + cnt)) :=
+        Nat.add_le_add_left hPayloadNextLe _
+      _ ≤ UInt32.size := hExtentU32
+  have hCopyRunBase : Wasm.TerminatesWith {} n copyIdx
+      (byteArrayAllocatedStore bRaw newAddr (size + cnt)
+        (ResidentByteArray.sharedGrowthCapacity (size + cnt)))
+      [.i32 (UInt32.ofNat size), .i32 (UInt32.ofNat headerBytes + dest),
+       .i32 (UInt32.ofNat headerBytes + newAddr)]
+      (fun st' vs => st' = byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+        (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size ∧ vs = []) :=
+    copyBytes_runs hClosed hCopyAdapt hCopyFound hDstFit hSrcFitAfterAlloc hDstU32 hSrcU32 hSizeLtU32
+  have hRelRunWeak : Wasm.TerminatesWith {} n relIdx
+      ({ byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+          (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size with
+        mem := writeBytesLE64 (byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+          (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size).mem
+          (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size) val cnt })
+      [.i32 dest] (fun st' vs => st' = b3 ∧ vs = []) :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_conseq hRelRun
+      (fun _ _ h => ⟨h.1, h.2.1⟩)
+  have hRelTailFrame : ∀ i,
+      newAddr.toNat + headerBytes + size + cnt ≤ i →
+      i < newAddr.toNat + align8 (headerBytes +
+        ResidentByteArray.sharedGrowthCapacity (size + cnt)) →
+      b3.mem.bytes i =
+        ({ byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+            (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size with
+          mem := writeBytesLE64 (byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+            (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size).mem
+            (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size) val cnt }).mem.bytes i := by
+    obtain ⟨final, values, hPost, _hExact⟩ :=
+      FirTalos.Concrete.ResidentNat.terminatesWith_exists_exact hRelRun
+    rcases hPost with ⟨hFinal, _, hFrame⟩
+    subst final
+    exact hFrame
+  have hPushRun := pushUInt64LE_grow_runs (proof := proof) (tail := tail)
+    (hClosed := hClosed)
+    (hOomCall := hOomCall)
+    (hAllocCall := hAllocCall)
+    (hCopyCall := hCopyCall)
+    (hRelCall := hRelCall)
+    (hRetCall := hRetCall)
+    (hAdapt := hAdapt)
+    (hFound := hFound)
+    (hCntPos := hCntPos)
+    (hCntLe := hCntLe)
+    (hRequiredLeMax := hRequiredLeMax)
+    (hCapU32 := hCapU32)
+    (hInHdr := hInHdr)
+    (hFlags := hFlags)
+    (hRc := hRc)
+    (hSz := hSz)
+    (hCap := hCap)
+    (hNoReuse := hNoReuse)
+    (hAllocRun := hAllocRun)
+    (hCopyRun := hCopyRunBase)
+    (hInWr := hInWr)
+    (hU32Wr := hU32Wr)
+    (hRelRun := hRelRunWeak)
+    (hRetRun := hRetRun)
+  have hCursorToNat :=
+    FirTalos.Binary.ContainerAlloc.containerPayloadEnd_toNat
+      (size := size + cnt) hGrowthBounds.1 hGrowthBounds.2.1
+  have hCursorToNat' : (UInt32.ofNat (headerBytes + size + cnt)).toNat =
+      headerBytes + size + cnt := by
+    simpa [Fir.Wasm.Bits32.headerBytes, Fir.Wasm.Concrete.headerBytes,
+      Nat.add_assoc] using hCursorToNat
+  have hEndToNat :=
+    FirTalos.Binary.ContainerAlloc.containerAllocation_end_toNat hGrowthBounds.2.1
+  have hEndToNat' :
+      (UInt32.ofNat (align8 (headerBytes +
+        ResidentByteArray.sharedGrowthCapacity (size + cnt)))).toNat =
+      align8 (headerBytes + ResidentByteArray.sharedGrowthCapacity (size + cnt)) := by
+    simpa [Fir.Wasm.Bits32.headerBytes, Fir.Wasm.Concrete.headerBytes,
+      Fir.Wasm.Bits32.align8, Fir.Wasm.Concrete.align8] using hEndToNat
+  have hTailZero : ∀ i,
+      newAddr.toNat + headerBytes + size + cnt ≤ i →
+      i < newAddr.toNat + align8 (headerBytes +
+        ResidentByteArray.sharedGrowthCapacity (size + cnt)) →
+      b3.mem.bytes i = 0 := by
+    intro i hStart hEnd
+    have hIltU32 : i < UInt32.size := by
+      have hExtentLt : align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + cnt)) < UInt32.size :=
+        hGrowthBounds.2.2.2
+      omega
+    have hInside : newAddr.toNat + (UInt32.ofNat (headerBytes + size + cnt)).toNat ≤
+          (UInt32.ofNat i).toNat ∧
+        (UInt32.ofNat i).toNat < newAddr.toNat +
+          (UInt32.ofNat (align8 (headerBytes +
+            ResidentByteArray.sharedGrowthCapacity (size + cnt)))).toNat := by
+      rw [hCursorToNat', hEndToNat', UInt32.toNat_ofNat_of_lt' hIltU32]
+      omega
+    have hCopyEndsBefore : (UInt32.ofNat headerBytes + newAddr).toNat + size ≤
+        newAddr.toNat + (UInt32.ofNat (headerBytes + size + cnt)).toNat := by
+      rw [hDstToNat, hCursorToNat']
+      omega
+    have hWriteHead : (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size).toNat =
+        newAddr.toNat + headerBytes + size := by
+      have hFirst : (newAddr + UInt32.ofNat headerBytes).toNat =
+          newAddr.toNat + headerBytes := by
+        calc
+          (newAddr + UInt32.ofNat headerBytes).toNat =
+              (UInt32.ofNat headerBytes + newAddr).toNat := by rw [UInt32.add_comm]
+          _ = headerBytes + newAddr.toNat := hDstToNat
+          _ = newAddr.toNat + headerBytes := by omega
+      have hSizeLt : size < UInt32.size := by
+        unfold headerBytes at hU32Wr
+        omega
+      have hWriteHeadLt : (newAddr + UInt32.ofNat headerBytes).toNat + size < UInt32.size := by
+        rw [hFirst]
+        unfold headerBytes at hU32Wr
+        omega
+      calc
+        (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size).toNat =
+            ((newAddr + UInt32.ofNat headerBytes).toNat + size) % UInt32.size := by
+          rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' hSizeLt]
+        _ = newAddr.toNat + headerBytes + size := by
+          rw [← hFirst]
+          exact Nat.mod_eq_of_lt hWriteHeadLt
+    have hWriteEndsBefore : (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size).toNat + cnt ≤
+        newAddr.toNat + (UInt32.ofNat (headerBytes + size + cnt)).toNat := by
+      rw [hWriteHead, hCursorToNat']
+      omega
+    let allocMem : Wasm.Mem := writeHeader32Aux2 bRaw.mem newAddr ObjectKind.byteArray.code
+        ResidentByteArray.byteArrayMarker (UInt32.ofNat (size + cnt))
+        (UInt32.ofNat (ResidentByteArray.sharedGrowthCapacity (size + cnt)))
+        (UInt32.ofNat (align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + cnt))))
+    have hAppendZero := memmoveMem_writeBytesLE64_preserves_zeroTailFill_byte allocMem val
+        (address := newAddr)
+        (cursor := UInt32.ofNat (headerBytes + size + cnt))
+        (endOffset := UInt32.ofNat (align8 (headerBytes +
+          ResidentByteArray.sharedGrowthCapacity (size + cnt))))
+        (copyDst := UInt32.ofNat headerBytes + newAddr)
+        (src := UInt32.ofNat headerBytes + dest)
+        (writeDst := newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size)
+        (i := UInt32.ofNat i)
+        (copyCount := size)
+        (writeCount := cnt)
+        hInside hCopyEndsBefore hWriteEndsBefore
+    have hWrittenZero :
+        ({ byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+            (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size with
+          mem := (writeBytesLE64 (byteArrayCopiedStore bRaw newAddr dest (size + cnt)
+            (ResidentByteArray.sharedGrowthCapacity (size + cnt)) size).mem
+            (newAddr + UInt32.ofNat headerBytes + UInt32.ofNat size) val cnt) }).mem.bytes i = 0 := by
+      simpa [byteArrayCopiedStore, byteArrayAllocatedStore,
+        containerAllocationStore, allocMem, Wasm.Mem.read8,
+        Nat.add_assoc,
+        Fir.Wasm.Bits32.align8, Fir.Wasm.Concrete.align8,
+        Fir.Wasm.Bits32.headerBytes, Fir.Wasm.Concrete.headerBytes,
+        UInt32.toNat_ofNat_of_lt' hIltU32] using hAppendZero
+    exact (hRelTailFrame i hStart hEnd).trans hWrittenZero
+  refine FirTalos.Concrete.ResidentNat.terminatesWith_conseq hPushRun ?_
+  intro final out hPost
+  rcases hPost with ⟨rfl, rfl⟩
+  exact ⟨rfl, rfl, hTailZero⟩
+
 /-- `ByteArray.pushUInt64LE` takes the marked OOM path for a U32-representable
 required size above the shared cap. The allocator cap bound rules out reuse. -/
 theorem pushUInt64LE_oom_required_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {g fIdx oomIdx allocIdx copyIdx relIdx retIdx : Nat} {gf gOom : Wasm.Function}
-    {b : Wasm.Store Unit} {dest cap flags rc proof : UInt32} {size cnt : Nat} {val : UInt64}
+    {b : Wasm.Store Unit} {dest flags rc proof : UInt32} {cap size cnt : Nat} {val : UInt64}
     (hClosed : n.imports = [])
     (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
     (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
@@ -4707,15 +5892,31 @@ theorem pushUInt64LE_oom_required_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
           .i64 0, .i32 0, .i32 0, .i32 0], values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
+  have hCntLtU32 : cnt < UInt32.size := by omega
+  have hSizeLtU32 : size < UInt32.size := by omega
+  have hCntU64 : cnt < UInt64.size := by
+    exact Nat.lt_trans hCntLtU32 (by decide)
   have hWrap : UInt32.ofNat ((UInt64.ofNat (UInt32.ofNat cnt).toNat).toNat % 2 ^ 32) = UInt32.ofNat cnt := by
-    have hCntU32 : (UInt32.ofNat cnt).toNat = cnt := UInt32.toNat_ofNat_of_lt' (by omega)
+    have hCntU32 : (UInt32.ofNat cnt).toNat = cnt := UInt32.toNat_ofNat_of_lt' hCntLtU32
+    have hWrapNatLt :
+        (UInt64.ofNat (UInt32.ofNat cnt).toNat).toNat % 2 ^ 32 < UInt32.size := by
+      have hMod := Nat.mod_lt (UInt64.ofNat (UInt32.ofNat cnt).toNat).toNat (by norm_num : 0 < 2 ^ 32)
+      simpa [UInt32.size] using hMod
     apply UInt32.toNat_inj.mp
-    rw [hCntU32, UInt64.toNat_ofNat_of_lt' (by unfold UInt64.size; omega),
-      Nat.mod_eq_of_lt (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]
+    calc
+      (UInt32.ofNat ((UInt64.ofNat (UInt32.ofNat cnt).toNat).toNat % 2 ^ 32)).toNat =
+          (UInt64.ofNat (UInt32.ofNat cnt).toNat).toNat % 2 ^ 32 :=
+        UInt32.toNat_ofNat_of_lt' hWrapNatLt
+      _ = (UInt64.ofNat cnt).toNat % 2 ^ 32 := by rw [hCntU32]
+      _ = cnt % 2 ^ 32 := by rw [UInt64.toNat_ofNat_of_lt' hCntU64]
+      _ = cnt := Nat.mod_eq_of_lt hCntLtU32
+      _ = (UInt32.ofNat cnt).toNat := by rw [UInt32.toNat_ofNat_of_lt' hCntLtU32]
   have hAddCnt : UInt32.ofNat cnt + UInt32.ofNat size = UInt32.ofNat (size + cnt) := by
+    have hCntU32 : (UInt32.ofNat cnt).toNat = cnt := UInt32.toNat_ofNat_of_lt' hCntLtU32
+    have hSizeU32 : (UInt32.ofNat size).toNat = size := UInt32.toNat_ofNat_of_lt' hSizeLtU32
     apply UInt32.toNat_inj.mp
-    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega),
-      UInt32.toNat_ofNat_of_lt' hRequiredU32, Nat.mod_eq_of_lt (by omega)]; omega
+    rw [UInt32.toNat_add, hCntU32, hSizeU32, UInt32.toNat_ofNat_of_lt' hRequiredU32]
+    rw [Nat.add_comm cnt size, Nat.mod_eq_of_lt hRequiredU32]
   have hNoOverflow : ¬ (UInt32.ofNat (size + cnt) < UInt32.ofNat size) := by
     change ¬ (UInt32.ofNat (size + cnt)).toNat < (UInt32.ofNat size).toNat
     rw [UInt32.toNat_ofNat_of_lt' hRequiredU32, UInt32.toNat_ofNat_of_lt' (by omega)]
@@ -5639,7 +6840,12 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
         UInt32.toNat_ofNat_of_lt' hNewSizeU32]
       omega
-    wp_run [hNoReqOom]
+    simp only [Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
+      Wasm.wp_ltU_cons, List.length_cons, List.length_nil,
+      List.cons_append,
+      show ¬ (16 < 6) by decide, show 16 < 6 + 16 by decide,
+      ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      show 16 - 6 = 10 by decide]
     apply Wasm.wp_iff_cons rfl
     rw [ite_eq_right (by simp only [hNoReqOom, ↓reduceIte]; decide)]
     rw [Wasm.wp_nil]; dsimp only
@@ -5656,7 +6862,12 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
           UInt32.toNat_ofNat_of_lt' hDblU32, Nat.mod_eq_of_lt (by omega)]; omega
       rw [hEx, ite_eq_left (by decide)]
       rw [adaptedSelectDoubledCapacity_copySlice]
-      wp_run [hNoReqOom]
+      simp only [Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
+        Wasm.wp_ltU_cons, List.length_cons, List.length_nil,
+        List.cons_append,
+        show ¬ (16 < 6) by decide, show 16 < 6 + 16 by decide,
+        ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        show 16 - 6 = 10 by decide]
       apply Wasm.wp_iff_cons rfl
       rw [ite_eq_right (by simp only [hNoReqOom, ↓reduceIte]; decide)]
       rw [Wasm.wp_nil]; dsimp only
@@ -5670,12 +6881,22 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
           rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
             UInt32.toNat_ofNat_of_lt' hDblU32]
           exact hClamp
+        have hClamp32Sum : UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+            UInt32.ofNat newSize + UInt32.ofNat newSize := by
+          rw [hDbl]
+          exact hClamp32
         have hGrowthEq : ResidentByteArray.sharedGrowthCapacity newSize =
             ResidentContainerLayout.maxContainerBytes :=
           FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_max newSize hClamp
-        rw [ite_eq_left (by simp only [hClamp32, ↓reduceIte]; decide)]
-        rw [hNC, hGrowthEq] at hN
-        wp_run
+        rw [ite_eq_left (by simp only [hClamp32Sum, ↓reduceIte]; decide)]
+        rw [hEx, hNC, hGrowthEq] at hN
+        simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+          List.cons_append,
+          List.nil_append,
+          List.length_cons, List.length_nil, show ¬ (17 < 6) by decide,
+          show 17 < 6 + 16 by decide, ↓reduceIte, List.set_cons_zero,
+          List.set_cons_succ, show 17 - 6 = 11 by decide]
+        simp only [Wasm.wp_nil, List.nil_append]
         exact hN
       · have hNoClamp32 : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
             UInt32.ofNat (2 * newSize)) := by
@@ -5684,20 +6905,41 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
           rw [UInt32.toNat_ofNat_of_lt' (by unfold ResidentContainerLayout.maxContainerBytes; decide),
             UInt32.toNat_ofNat_of_lt' hDblU32]
           omega
+        have hNoClamp32Sum : ¬ (UInt32.ofNat ResidentContainerLayout.maxContainerBytes <
+            UInt32.ofNat newSize + UInt32.ofNat newSize) := by
+          rw [hDbl]
+          exact hNoClamp32
         have hGrowthEq : ResidentByteArray.sharedGrowthCapacity newSize = 2 * newSize :=
           FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_eq_double newSize (by omega)
-        rw [ite_eq_right (by simp only [hNoClamp32, ↓reduceIte]; decide)]
-        rw [hNC, hGrowthEq] at hN
-        wp_run
+        rw [ite_eq_right (by simp only [hNoClamp32Sum, ↓reduceIte]; decide)]
+        rw [hEx, hNC, hGrowthEq] at hN
+        rw [← hDbl] at hN
+        simp only [Wasm.wp_nil, List.nil_append]
         exact hN
     · have hNC : newCap = newSize := by simp [newCap, hEx]
       rw [ite_eq_right (by simp only [hEx, ↓reduceIte]; decide)]
-      wp_run
-      rw [hNC] at hN; exact hN
+      simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons,
+        Wasm.Locals.set?, List.cons_append, List.length_cons, List.length_nil,
+        show ¬ (16 < 6) by decide, show 16 < 6 + 16 by decide,
+        show ¬ (17 < 6) by decide, show 17 < 6 + 16 by decide,
+        ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        List.set_cons_zero, List.set_cons_succ,
+        show 16 - 6 = 10 by decide, show 17 - 6 = 11 by decide]
+      rw [hNC] at hN
+      simp only [Wasm.wp_nil, List.nil_append]
+      exact hN
   refine hNewCapStep _ _ ?_
+  have hNewCapLt : newCap < UInt32.size := by
+    by_cases hEx : exactW = 0
+    · have hCapMax := FirTalos.Binary.ByteArrayTail.sharedGrowthCapacity_le_max newSize
+      have hMax : ResidentContainerLayout.maxContainerBytes < UInt32.size := by
+        unfold ResidentContainerLayout.maxContainerBytes
+        decide
+      simpa [newCap, hEx] using lt_of_le_of_lt hCapMax hMax
+    · simpa [newCap, hEx] using hNewSizeU32
   have hNoOvCap : ¬ (UInt32.ofNat newCap < UInt32.ofNat newSize) := by
     change ¬ ((UInt32.ofNat newCap).toNat < (UInt32.ofNat newSize).toNat)
-    rw [UInt32.toNat_ofNat_of_lt' hNewCapU32, UInt32.toNat_ofNat_of_lt' hNewSizeU32]
+    rw [UInt32.toNat_ofNat_of_lt' hNewCapLt, UInt32.toNat_ofNat_of_lt' hNewSizeU32]
     exact not_lt_of_ge (by
       by_cases hEx : exactW = 0
       · simp only [newCap, hEx, ↓reduceIte]
@@ -5705,14 +6947,13 @@ theorem copySlice_copy_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       · simp only [newCap, hEx, ↓reduceIte]
         exact Nat.le_refl newSize)
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_ltU_cons,
+    List.cons_append,
     List.length_cons, List.length_nil,
     show ¬ (16 < 6) by decide, show 16 < 6 + 16 by decide,
     show ¬ (17 < 6) by decide, show 17 < 6 + 16 by decide, ↓reduceIte,
     List.getElem?_cons_zero, List.getElem?_cons_succ,
     show 16 - 6 = 10 by decide, show 17 - 6 = 11 by decide]
-  apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by simp only [hNoOvCap, ↓reduceIte]; decide)]
-  rw [Wasm.wp_nil]; dsimp only; rw [Wasm.wp_nil]; dsimp only
-  simp only [List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
+  simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, List.length_cons, List.length_nil,
     show ¬ (18 < 6) by decide, show 18 < 6 + 16 by decide, ↓reduceIte,
     List.getElem?_cons_zero, List.getElem?_cons_succ, show 18 - 6 = 12 by decide]
   apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
@@ -7052,5 +8293,279 @@ theorem byteArrayFullGroup_ships {g n : Nat} {df : Fir.Wasm.Function}
     · exact free_of_simple_ba _ "fir_byte_array_copy_bytes" rfl (by decide) (by decide) (by decide)
     · exact free_of_simple_ba _ "fir_byte_array_release_consumed" rfl (by decide) (by decide) (by decide)
   exact CoreHelperStays.kept_post_link_free hKeptPruned hFree hLast
+
+/-- Exact-size `usetUInt32LE` copy path consuming the linked ByteArray allocator.
+The zeroed suffix comes from the allocation, survives the shared `copyBytes`
+step, and crosses release only under its explicit byte-frame contract.
+
+Tags: `program-instance`, `retain-control`. -/
+theorem usetUInt32LE_copy_allocated_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {fIdx oomIdx allocIdx expIdx heapAllocIdx copyIdx relIdx retIdx : Nat}
+    {gf gAlloc gExp gCopy : Wasm.Function}
+    {b raw b3 : Wasm.Store Unit} {dest newAddr idx val proof flags rc : UInt32}
+    {size cap : Nat} {tail : List Wasm.Value}
+    (hClosed : n.imports = [])
+    (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
+    (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
+    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.expectedAllocationName) = some expIdx)
+    (hHeapAllocCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some heapAllocIdx)
+    (hCopyCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.copyBytesName) = some copyIdx)
+    (hRelCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.releaseConsumedName) = some relIdx)
+    (hRetCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.retypeObjectName) = some retIdx)
+    (hAdapt : FirTalos.function sm usetUInt32LETrusted = .ok gf)
+    (hFound : n.funcs[fIdx]? = some gf)
+    (hAllocAdapt : FirTalos.function sm ResidentByteArray.allocateFunction = .ok gAlloc)
+    (hAllocFound : n.funcs[allocIdx]? = some gAlloc)
+    (hExpAdapt : FirTalos.function sm ResidentByteArray.expectedAllocationFunction = .ok gExp)
+    (hExpFound : n.funcs[expIdx]? = some gExp)
+    (hCopyAdapt : FirTalos.function sm ResidentByteArray.copyBytesFunction = .ok gCopy)
+    (hCopyFound : n.funcs[copyIdx]? = some gCopy)
+    (hSizeU32 : size < UInt32.size) (hCapU32 : cap < UInt32.size)
+    (hSizeLeMax : size ≤ ResidentContainerLayout.maxContainerBytes)
+    (hInHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
+    (hFlags : b.mem.read32 (dest + UInt32.ofNat headerFlagsOffset) = flags)
+    (hRc : b.mem.read32 (dest + UInt32.ofNat headerRefCountOffset) = rc)
+    (hSz : b.mem.read32 (dest + UInt32.ofNat headerAux1Offset) = UInt32.ofNat size)
+    (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = UInt32.ofNat cap)
+    (hNoReuse : cap < size ∨ flags ≠ liveFlag ∨ rc ≠ 1)
+    (hHeapAllocRun : Wasm.TerminatesWith {} n heapAllocIdx b
+      [.i32 (UInt32.ofNat (align8 (headerBytes + size)))]
+      (fun st' vs => st' = raw ∧ vs = [.i32 newAddr] ∧
+        newAddr.toNat % target.heapAlignment = 0 ∧
+        newAddr.toNat + align8 (headerBytes + size) ≤ UInt32.size ∧
+        newAddr.toNat + align8 (headerBytes + size) ≤ raw.mem.pages * wasmPageBytes))
+    (hSrcFit : (UInt32.ofNat headerBytes + dest).toNat + size ≤
+      (byteArrayAllocatedStore raw newAddr size size).mem.pages * wasmPageBytes)
+    (hSrcU32 : (UInt32.ofNat headerBytes + dest).toNat + size ≤ UInt32.size)
+    (hIdxEnd : idx.toNat + 4 ≤ size)
+    (hRelRun : Wasm.TerminatesWith {} n relIdx
+      (byteArrayCopiedWrite32Store raw newAddr dest size idx val) [.i32 dest]
+      (fun st' vs => st' = b3 ∧ vs = [] ∧
+        ∀ i, newAddr.toNat + headerBytes + size ≤ i →
+          i < newAddr.toNat + align8 (headerBytes + size) →
+          st'.mem.bytes i =
+            (byteArrayCopiedWrite32Store raw newAddr dest size idx val).mem.bytes i))
+    (hRetRun : Wasm.TerminatesWith {} n retIdx b3 [.i32 newAddr]
+      (fun st' vs => st' = b3 ∧ vs = [.i32 newAddr])) :
+    Wasm.TerminatesWith {} n fIdx b
+      ([.i32 proof, .i32 val, .i32 idx, .i32 dest] ++ tail)
+      (fun b' out => b' = b3 ∧ out = .i32 newAddr :: tail ∧
+        ∀ i, newAddr.toNat + headerBytes + size ≤ i →
+          i < newAddr.toNat + align8 (headerBytes + size) → b'.mem.bytes i = 0) := by
+  have hSizePos : 0 < size := by omega
+  have ⟨hAllocRun, hCopyRun, _hAligned, hExtentU32, hExtentPages⟩ :=
+    byteArrayAllocateExactCopy_runs hClosed hOomCall hAllocCall hExpCall hHeapAllocCall hCopyCall
+      hAllocAdapt hAllocFound hExpAdapt hExpFound hCopyAdapt hCopyFound
+      hSizePos hSizeLeMax hHeapAllocRun hSrcFit hSrcU32
+  let b2 := byteArrayCopiedStore raw newAddr dest size size size
+  have hCopyPages : b2.mem.pages = raw.mem.pages := by
+    simp [b2, byteArrayCopiedStore, byteArrayAllocatedStore, containerAllocationStore]
+  have hInWr : newAddr.toNat + headerBytes + idx.toNat + 4 ≤ b2.mem.pages * wasmPageBytes := by
+    rw [hCopyPages]
+    calc
+      newAddr.toNat + headerBytes + idx.toNat + 4 ≤ newAddr.toNat + (headerBytes + size) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + size) := Nat.add_le_add_left (align8_ge _) _
+      _ ≤ raw.mem.pages * wasmPageBytes := hExtentPages
+  have hWriteEndU32 : newAddr.toNat + headerBytes + idx.toNat + 4 ≤ UInt32.size := by
+    calc
+      newAddr.toNat + headerBytes + idx.toNat + 4 ≤ newAddr.toNat + (headerBytes + size) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + size) := Nat.add_le_add_left (align8_ge _) _
+      _ ≤ UInt32.size := hExtentU32
+  have hU32Wr : newAddr.toNat + headerBytes + idx.toNat ≤ UInt32.size - 4 := by omega
+  have hRelRunFull : Wasm.TerminatesWith {} n relIdx
+      { b2 with mem := b2.mem.write32 (newAddr + UInt32.ofNat headerBytes + idx) val }
+      [.i32 dest]
+      (fun st' vs => st' = b3 ∧ vs = [] ∧
+        ∀ i, newAddr.toNat + headerBytes + size ≤ i →
+          i < newAddr.toNat + align8 (headerBytes + size) →
+          st'.mem.bytes i =
+            (byteArrayCopiedWrite32Store raw newAddr dest size idx val).mem.bytes i) := by
+    simpa [b2, byteArrayCopiedWrite32Store] using hRelRun
+  have hRelRunWeak : Wasm.TerminatesWith {} n relIdx
+      { b2 with mem := b2.mem.write32 (newAddr + UInt32.ofNat headerBytes + idx) val }
+      [.i32 dest] (fun st' vs => st' = b3 ∧ vs = []) :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_conseq hRelRunFull
+      (fun _ _ h => ⟨h.1, h.2.1⟩)
+  have hCore : Wasm.TerminatesWith {} n fIdx b
+      ([.i32 proof, .i32 val, .i32 idx, .i32 dest] ++ tail)
+      (fun b' out => b' = b3 ∧ out = .i32 newAddr :: tail) := usetUInt32LE_copy_runs
+    (proof := proof) (tail := tail)
+    (hClosed := hClosed) (hAllocCall := hAllocCall) (hCopyCall := hCopyCall)
+    (hRelCall := hRelCall) (hRetCall := hRetCall) (hAdapt := hAdapt) (hFound := hFound)
+    (hSizeU32 := hSizeU32) (hCapU32 := hCapU32) (hInHdr := hInHdr)
+    (hFlags := hFlags) (hRc := hRc) (hSz := hSz) (hCap := hCap) (hNoReuse := hNoReuse)
+    (hAllocRun := hAllocRun) (hCopyRun := hCopyRun) (hInWr := hInWr) (hU32Wr := hU32Wr)
+    (hRelRun := hRelRunWeak) (hRetRun := hRetRun)
+  obtain ⟨_, _, hRelPost, _⟩ :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_exists_exact hRelRunFull
+  rcases hRelPost with ⟨rfl, rfl, hFrame⟩
+  have hHeaderLtEnd : headerBytes < align8 (headerBytes + size) := by
+    calc
+      headerBytes < headerBytes + size := by omega
+      _ ≤ align8 (headerBytes + size) := align8_ge _
+  have hHeaderBaseNoWrap : headerBytes + newAddr.toNat < UInt32.size := by
+    calc
+      headerBytes + newAddr.toNat = newAddr.toNat + headerBytes := by omega
+      _ < newAddr.toNat + align8 (headerBytes + size) := Nat.add_lt_add_left hHeaderLtEnd _
+      _ ≤ UInt32.size := hExtentU32
+  have hPtr : (idx + (UInt32.ofNat headerBytes + newAddr)).toNat =
+      newAddr.toNat + headerBytes + idx.toNat := by
+    have hPtrNoWrap : idx.toNat + (newAddr.toNat + headerBytes) < UInt32.size := by omega
+    have h1 : (UInt32.ofNat headerBytes + newAddr).toNat = newAddr.toNat + headerBytes := by
+      rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt hHeaderBaseNoWrap]
+      omega
+    rw [UInt32.toNat_add, h1, Nat.mod_eq_of_lt hPtrNoWrap]
+    omega
+  have hPtrEq : idx + (UInt32.ofNat headerBytes + newAddr) =
+      newAddr + UInt32.ofNat headerBytes + idx := by
+    rw [UInt32.add_comm (UInt32.ofNat headerBytes) newAddr, UInt32.add_comm]
+  have hWritePtr : (newAddr + UInt32.ofNat headerBytes + idx).toNat =
+      newAddr.toNat + headerBytes + idx.toNat := by
+    rw [← hPtrEq, hPtr]
+  exact FirTalos.Concrete.ResidentNat.terminatesWith_conseq hCore
+    (fun _ _ h => by
+      rcases h with ⟨rfl, rfl⟩
+      refine ⟨rfl, rfl, ?_⟩
+      intro i hStart hEnd
+      rw [hFrame i hStart hEnd]
+      exact byteArrayCopiedWrite32Store_padding_zero raw newAddr dest idx val size i
+        hSizePos hSizeLeMax hExtentU32 hIdxEnd hWritePtr hStart hEnd)
+
+/-- UInt64 counterpart of `usetUInt32LE_copy_allocated_runs`: the exact-size
+allocation and copy share the same suffix proof, with an eight-byte write
+frame at the release boundary.
+
+Tags: `program-instance`, `retain-control`. -/
+theorem usetUInt64LE_copy_allocated_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {fIdx oomIdx allocIdx expIdx heapAllocIdx copyIdx relIdx retIdx : Nat}
+    {gf gAlloc gExp gCopy : Wasm.Function}
+    {b raw b3 : Wasm.Store Unit} {dest newAddr idx proof flags rc : UInt32} {val : UInt64}
+    {size cap : Nat} {tail : List Wasm.Value}
+    (hClosed : n.imports = [])
+    (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
+    (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.allocateName) = some allocIdx)
+    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.expectedAllocationName) = some expIdx)
+    (hHeapAllocCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some heapAllocIdx)
+    (hCopyCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.copyBytesName) = some copyIdx)
+    (hRelCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.releaseConsumedName) = some relIdx)
+    (hRetCall : FirTalos.callIndex? sm (.declaration ResidentByteArray.retypeObjectName) = some retIdx)
+    (hAdapt : FirTalos.function sm usetUInt64LETrusted = .ok gf)
+    (hFound : n.funcs[fIdx]? = some gf)
+    (hAllocAdapt : FirTalos.function sm ResidentByteArray.allocateFunction = .ok gAlloc)
+    (hAllocFound : n.funcs[allocIdx]? = some gAlloc)
+    (hExpAdapt : FirTalos.function sm ResidentByteArray.expectedAllocationFunction = .ok gExp)
+    (hExpFound : n.funcs[expIdx]? = some gExp)
+    (hCopyAdapt : FirTalos.function sm ResidentByteArray.copyBytesFunction = .ok gCopy)
+    (hCopyFound : n.funcs[copyIdx]? = some gCopy)
+    (hSizeU32 : size < UInt32.size) (hCapU32 : cap < UInt32.size)
+    (hSizeLeMax : size ≤ ResidentContainerLayout.maxContainerBytes)
+    (hInHdr : dest.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes)
+    (hFlags : b.mem.read32 (dest + UInt32.ofNat headerFlagsOffset) = flags)
+    (hRc : b.mem.read32 (dest + UInt32.ofNat headerRefCountOffset) = rc)
+    (hSz : b.mem.read32 (dest + UInt32.ofNat headerAux1Offset) = UInt32.ofNat size)
+    (hCap : b.mem.read32 (dest + UInt32.ofNat headerAux2Offset) = UInt32.ofNat cap)
+    (hNoReuse : cap < size ∨ flags ≠ liveFlag ∨ rc ≠ 1)
+    (hHeapAllocRun : Wasm.TerminatesWith {} n heapAllocIdx b
+      [.i32 (UInt32.ofNat (align8 (headerBytes + size)))]
+      (fun st' vs => st' = raw ∧ vs = [.i32 newAddr] ∧
+        newAddr.toNat % target.heapAlignment = 0 ∧
+        newAddr.toNat + align8 (headerBytes + size) ≤ UInt32.size ∧
+        newAddr.toNat + align8 (headerBytes + size) ≤ raw.mem.pages * wasmPageBytes))
+    (hSrcFit : (UInt32.ofNat headerBytes + dest).toNat + size ≤
+      (byteArrayAllocatedStore raw newAddr size size).mem.pages * wasmPageBytes)
+    (hSrcU32 : (UInt32.ofNat headerBytes + dest).toNat + size ≤ UInt32.size)
+    (hIdxEnd : idx.toNat + 8 ≤ size)
+    (hRelRun : Wasm.TerminatesWith {} n relIdx
+      (byteArrayCopiedWrite64Store raw newAddr dest size idx val) [.i32 dest]
+      (fun st' vs => st' = b3 ∧ vs = [] ∧
+        ∀ i, newAddr.toNat + headerBytes + size ≤ i →
+          i < newAddr.toNat + align8 (headerBytes + size) →
+          st'.mem.bytes i =
+            (byteArrayCopiedWrite64Store raw newAddr dest size idx val).mem.bytes i))
+    (hRetRun : Wasm.TerminatesWith {} n retIdx b3 [.i32 newAddr]
+      (fun st' vs => st' = b3 ∧ vs = [.i32 newAddr])) :
+    Wasm.TerminatesWith {} n fIdx b
+      ([.i32 proof, .i64 val, .i32 idx, .i32 dest] ++ tail)
+      (fun b' out => b' = b3 ∧ out = .i32 newAddr :: tail ∧
+        ∀ i, newAddr.toNat + headerBytes + size ≤ i →
+          i < newAddr.toNat + align8 (headerBytes + size) → b'.mem.bytes i = 0) := by
+  have hSizePos : 0 < size := by omega
+  have ⟨hAllocRun, hCopyRun, _hAligned, hExtentU32, hExtentPages⟩ :=
+    byteArrayAllocateExactCopy_runs hClosed hOomCall hAllocCall hExpCall hHeapAllocCall hCopyCall
+      hAllocAdapt hAllocFound hExpAdapt hExpFound hCopyAdapt hCopyFound
+      hSizePos hSizeLeMax hHeapAllocRun hSrcFit hSrcU32
+  let b2 := byteArrayCopiedStore raw newAddr dest size size size
+  have hCopyPages : b2.mem.pages = raw.mem.pages := by
+    simp [b2, byteArrayCopiedStore, byteArrayAllocatedStore, containerAllocationStore]
+  have hInWr : newAddr.toNat + headerBytes + idx.toNat + 8 ≤ b2.mem.pages * wasmPageBytes := by
+    rw [hCopyPages]
+    calc
+      newAddr.toNat + headerBytes + idx.toNat + 8 ≤ newAddr.toNat + (headerBytes + size) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + size) := Nat.add_le_add_left (align8_ge _) _
+      _ ≤ raw.mem.pages * wasmPageBytes := hExtentPages
+  have hWriteEndU32 : newAddr.toNat + headerBytes + idx.toNat + 8 ≤ UInt32.size := by
+    calc
+      newAddr.toNat + headerBytes + idx.toNat + 8 ≤ newAddr.toNat + (headerBytes + size) := by omega
+      _ ≤ newAddr.toNat + align8 (headerBytes + size) := Nat.add_le_add_left (align8_ge _) _
+      _ ≤ UInt32.size := hExtentU32
+  have hU32Wr : newAddr.toNat + headerBytes + idx.toNat ≤ UInt32.size - 8 := by omega
+  have hRelRunFull : Wasm.TerminatesWith {} n relIdx
+      { b2 with mem := b2.mem.write64 (newAddr + UInt32.ofNat headerBytes + idx) val }
+      [.i32 dest]
+      (fun st' vs => st' = b3 ∧ vs = [] ∧
+        ∀ i, newAddr.toNat + headerBytes + size ≤ i →
+          i < newAddr.toNat + align8 (headerBytes + size) →
+          st'.mem.bytes i =
+            (byteArrayCopiedWrite64Store raw newAddr dest size idx val).mem.bytes i) := by
+    simpa [b2, byteArrayCopiedWrite64Store] using hRelRun
+  have hRelRunWeak : Wasm.TerminatesWith {} n relIdx
+      { b2 with mem := b2.mem.write64 (newAddr + UInt32.ofNat headerBytes + idx) val }
+      [.i32 dest] (fun st' vs => st' = b3 ∧ vs = []) :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_conseq hRelRunFull
+      (fun _ _ h => ⟨h.1, h.2.1⟩)
+  have hCore : Wasm.TerminatesWith {} n fIdx b
+      ([.i32 proof, .i64 val, .i32 idx, .i32 dest] ++ tail)
+      (fun b' out => b' = b3 ∧ out = .i32 newAddr :: tail) := usetUInt64LE_copy_runs
+    (proof := proof) (tail := tail)
+    (hClosed := hClosed) (hAllocCall := hAllocCall) (hCopyCall := hCopyCall)
+    (hRelCall := hRelCall) (hRetCall := hRetCall) (hAdapt := hAdapt) (hFound := hFound)
+    (hSizeU32 := hSizeU32) (hCapU32 := hCapU32) (hInHdr := hInHdr)
+    (hFlags := hFlags) (hRc := hRc) (hSz := hSz) (hCap := hCap) (hNoReuse := hNoReuse)
+    (hAllocRun := hAllocRun) (hCopyRun := hCopyRun) (hInWr := hInWr) (hU32Wr := hU32Wr)
+    (hRelRun := hRelRunWeak) (hRetRun := hRetRun)
+  obtain ⟨_, _, hRelPost, _⟩ :=
+    FirTalos.Concrete.ResidentNat.terminatesWith_exists_exact hRelRunFull
+  rcases hRelPost with ⟨rfl, rfl, hFrame⟩
+  have hHeaderLtEnd : headerBytes < align8 (headerBytes + size) := by
+    calc
+      headerBytes < headerBytes + size := by omega
+      _ ≤ align8 (headerBytes + size) := align8_ge _
+  have hHeaderBaseNoWrap : headerBytes + newAddr.toNat < UInt32.size := by
+    calc
+      headerBytes + newAddr.toNat = newAddr.toNat + headerBytes := by omega
+      _ < newAddr.toNat + align8 (headerBytes + size) := Nat.add_lt_add_left hHeaderLtEnd _
+      _ ≤ UInt32.size := hExtentU32
+  have hPtr : (idx + (UInt32.ofNat headerBytes + newAddr)).toNat =
+      newAddr.toNat + headerBytes + idx.toNat := by
+    have hPtrNoWrap : idx.toNat + (newAddr.toNat + headerBytes) < UInt32.size := by omega
+    have h1 : (UInt32.ofNat headerBytes + newAddr).toNat = newAddr.toNat + headerBytes := by
+      rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt hHeaderBaseNoWrap]
+      omega
+    rw [UInt32.toNat_add, h1, Nat.mod_eq_of_lt hPtrNoWrap]
+    omega
+  have hPtrEq : idx + (UInt32.ofNat headerBytes + newAddr) =
+      newAddr + UInt32.ofNat headerBytes + idx := by
+    rw [UInt32.add_comm (UInt32.ofNat headerBytes) newAddr, UInt32.add_comm]
+  have hWritePtr : (newAddr + UInt32.ofNat headerBytes + idx).toNat =
+      newAddr.toNat + headerBytes + idx.toNat := by
+    rw [← hPtrEq, hPtr]
+  exact FirTalos.Concrete.ResidentNat.terminatesWith_conseq hCore
+    (fun _ _ h => by
+      rcases h with ⟨rfl, rfl⟩
+      refine ⟨rfl, rfl, ?_⟩
+      intro i hStart hEnd
+      rw [hFrame i hStart hEnd]
+      exact byteArrayCopiedWrite64Store_padding_zero raw newAddr dest idx val size i
+        hSizePos hSizeLeMax hExtentU32 hIdxEnd hWritePtr hStart hEnd)
 
 end FirTalos.Binary.LinkerByteArray
