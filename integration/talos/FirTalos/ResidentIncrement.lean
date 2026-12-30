@@ -318,9 +318,11 @@ theorem related_after {s t : MemoryState} {a : Word32} {hdr : Header} {mem : Was
       subst write
       exact ResidentRelease.ResidentMemoryRel.writeHeaderRefCount memory exact_ (by omega) w
 
-/-- Whenever the model's increment succeeds, a function with the increment
-body returns nothing, and memory and model are related again. -/
-theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {idx : Nat} {s t : MemoryState}
+/-- A successful increment reads only its own live header. In particular
+the other bytes of the input may belong to a payload that is still being
+copied. The same branch proof serves both a whole related memory and this
+partially initialized one. -/
+theorem body_runs_of_header {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {idx : Nat} {s t : MemoryState}
     {a : Word32} {tail : List Wasm.Value}
     (shape : f.body = [.localGet objectParam, .i32Const .uint32 1, .i32And,
       .ifElse (checkedImmediateBody check) (heapBody amount check)])
@@ -329,11 +331,14 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
     (adapted : FirTalos.function sm f = .ok tf)
     (notImport : module.imports[idx]? = none)
     (found : module.funcs[idx - module.imports.length]? = some tf)
-    (memory : ResidentMemoryRel s st.mem)
-    (canonical : ∀ hdr, s.readLiveHeader a = .ok hdr → hdr.ExactWords s.memory a)
-    (run : incrementReference s a amount check = .ok t) :
+    (run : incrementReference s a amount check = .ok t)
+    {Post : Wasm.Mem → Prop}
+    (unchanged : a.classify ≠ .heap → t = s → Post st.mem)
+    (atHeap : ∀ hdr, s.readLiveHeader a = .ok hdr →
+      HeaderAt st.mem (UInt32.ofNat a.value) hdr ∧
+        Post (after st.mem (UInt32.ofNat a.value) hdr amount)) :
     Wasm.TerminatesWith env module idx st (.i32 (UInt32.ofNat a.value) :: tail)
-      (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail st.mem mem) := by
+      (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ Post mem) := by
   obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
   obtain ⟨p, r, l⟩ := signature
   obtain ⟨kind, l, i32⟩ : ∃ kind, f.locals = #[(oldCountLocal, kind)] ∧ kind.valueType = .i32 := by
@@ -351,13 +356,13 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
   have results : tf.results.length = 0 := by rw [resultsEq, r]; rfl
   have word : (UInt32.ofNat a.value).toNat = a.value :=
     UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
-  have finish (mem : Wasm.Mem) (rel : ResidentMemoryRel t mem) (same : SameTail st.mem mem) :
+  have finish (mem : Wasm.Mem) (post : Post mem) :
       FirTalos.Correctness.FunctionBodyPost tf (.i32 (UInt32.ofNat a.value) :: tail)
-        (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail st.mem mem)
+        (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ Post mem)
         (.Return { st with mem := mem } []) := by
     simp only [FirTalos.Correctness.FunctionBodyPost, results, Wasm.Function.numParams, params, List.take_zero,
       List.nil_append, List.drop_succ_cons, List.drop_zero]
-    exact ⟨trivial, mem, rfl, rel, same⟩
+    exact ⟨trivial, mem, rfl, post⟩
   rw [body]
   simp only [Wasm.Function.numParams, params, Wasm.Function.toLocals, locals_, List.take_succ_cons,
     List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append]
@@ -384,7 +389,8 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
     | false => rw [c] at unfolded; cases unfolded
     | true =>
       rw [c] at unfolded; cases unfolded
-      refine wp_choose (locals := ⟨[.i32 (UInt32.ofNat a.value)], [.i32 0], []⟩) (finish st.mem memory (.refl _)) fun R done => ?_
+      refine wp_choose (locals := ⟨[.i32 (UInt32.ofNat a.value)], [.i32 0], []⟩)
+        (finish st.mem (unchanged (by rw [class_]; decide) rfl)) fun R done => ?_
       rw [odd, ite_eq_left (c := a.value % 2 = 1) is, ite_eq_left (by decide)]
       exact wp_leave rfl done
   | sentinel =>
@@ -398,7 +404,8 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
     | false => rw [c] at unfolded; cases unfolded
     | true =>
       rw [c] at unfolded; cases unfolded
-      refine wp_choose (locals := ⟨[.i32 (UInt32.ofNat a.value)], [.i32 0], []⟩) (finish st.mem memory (.refl _)) fun R done => ?_
+      refine wp_choose (locals := ⟨[.i32 (UInt32.ofNat a.value)], [.i32 0], []⟩)
+        (finish st.mem (unchanged (by rw [class_]; decide) rfl)) fun R done => ?_
       rw [odd, ite_eq_right (c := a.value % 2 = 1) (by omega), ite_eq_right (by decide), is]
       simp only [heap, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_singleton, Nat.zero_lt_one, ite_true,
         List.getElem?_cons_zero, Wasm.wp_const_cons, Wasm.wp_eq_cons]
@@ -411,7 +418,7 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
     cases read : s.readLiveHeader a with
     | error e => simp [read, liftMemory, Bind.bind, Except.bind] at unfolded
     | ok hdr =>
-      obtain ⟨_, _, live, minimum, _, inside⟩ := MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read
+      have live := (MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read).2.2.1
       have shape : a.value ≠ 0 ∧ a.value % 2 ≠ 1 ∧ a.value % 8 = 0 := by
         unfold Word32.classify at class_
         split at class_ <;> try cases class_
@@ -420,14 +427,41 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
         case isFalse => cases class_
         exact ⟨by assumption, by assumption, by assumption⟩
       refine wp_choose (locals := ⟨[.i32 (UInt32.ofNat a.value)], [.i32 0], []⟩)
-        (finish _ (related_after memory read (canonical hdr read) run) (tail_after memory (by omega) amount)) fun R done => ?_
+        (finish _ (atHeap hdr read).2) fun R done => ?_
       rw [odd, ite_eq_right (c := a.value % 2 = 1) shape.2.1, ite_eq_right (by decide)]
-      refine wp_heap (headerAt memory (canonical hdr read) (by omega)) live ?_ ?_ (model_heap read run).1 done
+      refine wp_heap (atHeap hdr read).1 live ?_ ?_ (model_heap read run).1 done
       · intro zero
         exact shape.1 (by rw [← word, zero]; rfl)
       · apply UInt32.toNat_inj.mp
         rw [UInt32.toNat_and, word]
         exact (Nat.and_two_pow_sub_one_eq_mod a.value 3).trans shape.2.2
+
+/-- Whenever the model's increment succeeds, a function with the increment
+body returns nothing, and memory and model are related again. -/
+theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {idx : Nat} {s t : MemoryState}
+    {a : Word32} {tail : List Wasm.Value}
+    (shape : f.body = [.localGet objectParam, .i32Const .uint32 1, .i32And,
+      .ifElse (checkedImmediateBody check) (heapBody amount check)])
+    (signature : f.params = #[(objectParam, .tobject)] ∧ f.results = #[] ∧
+      f.locals.toList.map (fun x => (x.1, x.2.valueType)) = [(oldCountLocal, .i32)])
+    (adapted : FirTalos.function sm f = .ok tf)
+    (notImport : module.imports[idx]? = none)
+    (found : module.funcs[idx - module.imports.length]? = some tf)
+    (memory : ResidentMemoryRel s st.mem)
+    (canonical : ∀ hdr, s.readLiveHeader a = .ok hdr → hdr.ExactWords s.memory a)
+    (run : incrementReference s a amount check = .ok t) :
+    Wasm.TerminatesWith env module idx st (.i32 (UInt32.ofNat a.value) :: tail)
+      (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail st.mem mem) := by
+  refine body_runs_of_header (Post := fun mem => ResidentMemoryRel t mem ∧ SameTail st.mem mem)
+    shape signature adapted notImport found run ?_ ?_
+  · rintro _ rfl
+    exact ⟨memory, .refl _⟩
+  · intro hdr read
+    obtain ⟨_, _, _, minimum, _, inside⟩ :=
+      MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read
+    exact ⟨headerAt memory (canonical hdr read) (by omega),
+      related_after memory read (canonical hdr read) run,
+      tail_after memory (by omega) amount⟩
 
 /-- The function that FIR emits for one increment operation. -/
 theorem increment_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {idx ordinal : Nat}
