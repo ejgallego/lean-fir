@@ -2,6 +2,7 @@ import Fir.Compiler.OwnedArguments
 import Fir.Compiler.ArrayWriteHost
 import Fir.Compiler.ByteArrayWriteHost
 import Fir.Compiler.ByteArrayPushHost
+import Fir.Compiler.ByteArrayCopySliceHost
 
 /-!
 # The host for primitives that consume arguments
@@ -146,6 +147,7 @@ def CallRoute.host {n : Name} (route : CallRoute n) (m : Spec.Module)
   | .array _ => arrayWriteHostIn #[] m n args s w
   | .byteArrayEmpty _ => byteArrayEmptyHostIn m n args s w
   | .byteArrayPush _ => byteArrayPushHostIn m n args s w
+  | .byteArrayCopySlice _ => byteArrayCopySliceHostIn m n args s w
 
 def callHost (m : Spec.Module) : TargetOracle := fun f args s w =>
   (callRoute f ((m.program.findDecl? f).all fun d => allLentAt d.params args)).host m args s w
@@ -237,6 +239,15 @@ theorem callHost_byteArrayPush (m : Spec.Module) {q : Request .bits32} {args : A
   rw [callHost_route m w wf live rel vals, gives, callRoute_byteArrayPush name]
   rfl
 
+/-- For `ByteArray.copySlice` consuming its heap destination, `callHost` uses `byteArrayCopySliceHostIn`. -/
+theorem callHost_byteArrayCopySlice (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
+    (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
+    (vals : TraceRel (SpecValueRel am) args q.args) (gives : allLent q.params q.args = false)
+    (name : q.name = ``ByteArray.copySlice) :
+    callHost m q.name args s w = byteArrayCopySliceHostIn m q.name args s w := by
+  rw [callHost_route m w wf live rel vals, gives, callRoute_byteArrayCopySlice name]
+  rfl
+
 private theorem ownedHost_answer (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
     (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
     (vals : TraceRel (SpecValueRel am) args q.args) {cs : List Content}
@@ -302,6 +313,13 @@ theorem callHost_related (m : Spec.Module) {q : Request .bits32} {args : Array C
       | false => rfl
       | true => rw [hL] at route; simp [callRoute, name, isArrayAlloc, writeOp] at route
     exact byteArrayPushHostIn_related m name gives wf live rel vals ok
+  | byteArrayCopySlice name =>
+    rw [route] at ok
+    rcases byteArrayCopySliceHostIn_related m name wf live rel vals ok with
+      ⟨e, hEx, hShort⟩ | ⟨x, t, am', hOk, hSz, hExt, hMem, hVal, hGrow, hCost⟩
+    · exact .inl ⟨e, hEx, Nat.lt_of_lt_of_le hShort (Nat.le_add_right ..)⟩
+    · exact .inr ⟨x, t, am', hOk, hSz, hExt, hMem, hVal, hGrow,
+        Nat.le_trans hCost (Nat.le_add_right ..)⟩
   | scalar =>
     rw [route] at ok
     change ownedMeaning (scalarTable q.name) q h w = .ok v h' w none at ok

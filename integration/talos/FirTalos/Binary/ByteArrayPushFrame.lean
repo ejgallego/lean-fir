@@ -37,7 +37,7 @@ open FirTalos.Linking.ArrayPushRecycle (recycleRun)
 open Fir.Wasm.Emit.ResidentAllocator (allocateFunction recycleName oomFrontierMark)
 open Fir.Wasm.Emit.ResidentContainerLayout (maxContainerBytes)
 
-private theorem byte32_eq_leByte32 (v : UInt32) {r : Nat} (hr : r < 4) :
+theorem byte32_eq_leByte32 (v : UInt32) {r : Nat} (hr : r < 4) :
     LinearMemory.byte32 v (8 * r) = leByte32 v r := by
   have hAnd : ∀ n : Nat, n % 256 = n % 256 &&& 255 := fun n => by
     rw [show (255 : Nat) = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
@@ -48,7 +48,7 @@ private theorem byte32_eq_leByte32 (v : UInt32) {r : Nat} (hr : r < 4) :
     simp [LinearMemory.byte32, leByte32, UInt32.toNat_shiftRight, UInt32.toNat_toUInt8]
     exact hAnd _)
 
-private theorem readUInt32_byte_eq {mem : LinearMemory} {pos : Nat} {w : UInt32}
+theorem readUInt32_byte_eq {mem : LinearMemory} {pos : Nat} {w : UInt32}
     (hRd : mem.readUInt32 pos = .ok w) {r : Nat} (hr : r < 4) :
     mem.readByte (pos + r) = .ok (LinearMemory.byte32 w (8 * r)) := by
   unfold LinearMemory.readUInt32 at hRd
