@@ -1,4 +1,7 @@
 import FirTalos.Binary.ReachQuiet
+import FirTalos.HostedPanicEvidence
+import FirTalos.HostedGeneralExternalCall
+import Batteries.Tactic.OpenPrivate
 
 /-! A reached panicCore request uses the source reporting protocol, which
 returns the borrowed default in the caller's world and appends its visible
@@ -13,19 +16,8 @@ open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
 variable {m : Spec.Module} {src : Spec.ExternalOracle .bits32}
   {π : Spec.ExclusivityPolicy .bits32} {entry : Name} {input : SourceInput}
 
-private theorem reportPanic_reply_shape
-    (q : Spec.Request .bits32) (rt : Spec.Runtime .bits32)
-    {reply : Spec.Reply .bits32}
-    (success : Spec.reportPanic q rt = .ok reply) :
-    ∃ value heap, reply = .ok value heap rt.world none := by
-  unfold Spec.reportPanic at success
-  simp only [Bind.bind, Except.bind, pure, Except.pure] at success
-  repeat' first
-    | split at success
-    | contradiction
-    | simp_all
-  cases success
-  exact ⟨_, _, rfl⟩
+open FirTalos.HostedSteps
+open private observe_string_of_live from FirTalos.HostedGeneralExternalCall
 
 /-- A successful panicCore call ignores the external oracle. The event records
 the exact `reportPanic` result (whose optional report is `none`) and the caller
@@ -34,11 +26,12 @@ theorem panicCore_external_report
     {q : Spec.Request .bits32} {rt rt' : Spec.Runtime .bits32} {v : Spec.Value .bits32}
     (panic : Spec.isPanicCore q.name q.attr = true)
     (run : Spec.external src q rt = .ok (rt', v)) :
-    ∃ raw heap argsObs resultObs,
+    ∃ raw heap argsObs resultObs message,
       Spec.reportPanic q rt = .ok (.ok raw heap rt.world none) ∧
       Spec.checkedValue raw q.result = .ok v ∧
       rt.heap.size ≤ heap.size ∧
       q.args.mapM (Spec.observe rt.heap) = .ok argsObs ∧
+      argsObs.back? = some (.string message) ∧
       Spec.observe heap v = .ok resultObs ∧
       rt'.heap = heap ∧ rt'.globals = rt.globals ∧ rt'.world = rt.world ∧
       rt'.trace = rt.trace.push ⟨q.name, argsObs, resultObs, rt.world, none⟩ := by
@@ -48,7 +41,9 @@ theorem panicCore_external_report
   unfold Spec.ask at run
   simp only [panic, ↓reduceIte] at run
   obtain ⟨reply, reportRun, run⟩ := Spec.bind_ok run
-  obtain ⟨raw, heap, replyEq⟩ := reportPanic_reply_shape (q := q) (rt := rt) reportRun
+  obtain ⟨raw, msg, _, _, _, _, _, message, _, heap, args, _, _, _, loc, live, str, _, _, replyEq⟩ :=
+    reportPanic_success_inv q rt reply reportRun
+  have observedMsg := observe_string_of_live loc live str
   rw [replyEq] at run
   simp only [Bind.bind, Except.bind, pure, Except.pure] at run
   obtain ⟨value, checked, run⟩ := Spec.bind_ok run
@@ -61,7 +56,8 @@ theorem panicCore_external_report
     rcases run with ⟨storeEq, valueEq⟩
     subst rt'
     subst v
-    refine ⟨raw, heap, argsObs, resultObs, ?_, checked, ?_, argsObserved,
+    refine ⟨raw, heap, argsObs, resultObs, message, ?_, checked, ?_, argsObserved,
+      reportPanic_observed_message q rt raw msg message argsObs args observedMsg argsObserved,
       resultObserved, rfl, rfl, rfl, rfl⟩
     · exact reportRun.trans (congrArg Except.ok replyEq)
     · have growth := Spec.ensure_ok growth
@@ -74,7 +70,7 @@ theorem panicCore_world
     (panic : Spec.isPanicCore q.name q.attr = true) :
     PreservesAt m (InWorld w₀) src q := by
   intro _ _ _ _ rt rt' v run same
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, world, trace⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, world, trace⟩ :=
     panicCore_external_report (src := src) panic run
   refine ⟨world.trans same.1, fun e mem => ?_⟩
   rw [trace, Array.mem_push] at mem
