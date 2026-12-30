@@ -1,5 +1,6 @@
 import FirTalos.Binary.PanicCoreInstalled
 import FirTalos.Binary.PanicCorePlacement
+import FirTalos.Binary.ExternalImport
 
 set_option autoImplicit false
 
@@ -9,24 +10,42 @@ open Lean Fir.Wasm.Emit Fir.Compiler.Contract Fir.Wasm.Emit.ResidentPanicReport
 open Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
 open FirTalos.Binary.PanicCorePlacement
-open private rewrite from Fir.Wasm.Emit.BinaryNames
+open FirTalos.Linking
+open private boundOk from FirTalos.HostedAdapterCoverage
+open private installFunctions_panicImport_signature from FirTalos.Binary.PanicCorePlacement
 
-private theorem panic_prepared {m : Fir.Wasm.Module} {imp : Fir.Wasm.Import}
-    (mem : imp ∈ m.imports) (key : imp.key = .external panicFunction.name) :
-    HasPanicCoreImport (BinaryNames.prepare m) := by
-  have kept : imp ∈ (BinaryNames.prepare m).imports := by
-    unfold BinaryNames.prepare
-    dsimp only
-    split
-    · exact mem
-    · refine Array.mem_map.mpr ⟨imp, mem, ?_⟩
-      simp [key]
-  unfold HasPanicCoreImport
-  cases h : (BinaryNames.prepare m).imports.find? (·.declaration? == some panicFunction.name) with
-  | none =>
-    have absent := Array.find?_eq_none.mp h imp kept
-    simp [Fir.Wasm.Import.declaration?, key] at absent
-  | some i => exact ⟨i, rfl⟩
+/-- Name lookup in the prepared module selects the same import record,
+including its argument and result kinds. -/
+theorem compiled_prepared_external_lookup
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {imp : Fir.Wasm.Import} {name : Name}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (mem : imp ∈ art.source.imports) (key : imp.key = .external name) :
+    (BinaryNames.prepare art.source).imports.find? (·.declaration? == some name) = some imp := by
+  obtain ⟨i, lt, eq⟩ := Array.getElem_of_mem mem
+  have found : art.source.imports[i]? = some imp := by rw [Array.getElem?_eq_getElem lt, eq]
+  have target := compiled_prepared_external_import_index compiled found key
+  unfold FirTalos.findImportTarget? at target
+  obtain ⟨bound, _, first⟩ := Array.findIdx?_eq_some_iff_getElem.mp target
+  refine Array.find?_eq_some_iff_getElem.mpr ⟨by simp [Fir.Wasm.Import.declaration?, key],
+    i, bound, ?_, fun j lt' => ?_⟩
+  · have prepared : (BinaryNames.prepare art.source).imports[i]? = some imp := by
+      rw [FirTalos.Renaming.prepare_eq, FirTalos.Renaming.renMod_eq]
+      simp [found, FirTalos.Renaming.renImport, key]
+    exact (Array.getElem?_eq_some_iff.mp prepared).2
+  · simpa using first j lt'
+
+/-- The successful linker check determines the actual import signature. -/
+theorem signature_of_compiled
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {imp : Fir.Wasm.Import}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (mem : imp ∈ art.source.imports) (key : imp.key = .external panicFunction.name) :
+    imp.signature = panicFunction.signature := by
+  obtain ⟨_, link⟩ := FirTalos.Linker.compiled_link compiled
+  unfold ResidentPanicReport.link at link
+  obtain ⟨⟨_, _⟩, installed, _⟩ := boundOk link
+  exact installFunctions_panicImport_signature (compiled_prepared_external_lookup compiled mem key) installed
 
 /-- For any compiled program, only the actual import key and the retained
 call are needed to identify the reporting code in the decoded artifact. -/
@@ -47,7 +66,7 @@ theorem installation_of_compiled
     injection name with name
     exact ⟨_, Array.getElem_mem lt, name.symm⟩
   obtain ⟨_, _, _, _, _, here, name, shape, incs, decs, inc, _, dec⟩ :=
-    linkedPanicShape_of_residentLink rfl rfl (panic_prepared mem key) link retained
+    linkedPanicShape_of_residentLink rfl rfl ⟨imp, compiled_prepared_external_lookup compiled mem key⟩ link retained
   exact installation_of_resolved compiled bytes heap descriptors call here name shape incs decs inc dec
 
 end FirTalos.Binary.PanicCoreService
