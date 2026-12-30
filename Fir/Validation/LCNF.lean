@@ -219,9 +219,9 @@ private def externalString (request : ExternalRequest) (runtime : RuntimeState)
   return value
 
 /-- Sign bit of the 31-bit two's complement payload of an immediate `Int`. -/
-private def intPayloadSignBit : Nat := 1073741824
+def intPayloadSignBit : Nat := 1073741824
 
-private def intPayloadMask : Nat := 2147483647
+def intPayloadMask : Nat := 2147483647
 
 private def immediateIntPayload? : Int → Option UInt64
   | .ofNat value =>
@@ -238,7 +238,7 @@ private def encodeIntValue (runtime : RuntimeState) (value : Int) : RuntimeState
       let (runtime, reference) := alloc runtime (.integer value)
       (runtime, .object reference)
 
-private def decodeImmediateInt (payload : UInt64) : Except String Int := do
+def decodeImmediateInt (payload : UInt64) : Except String Int := do
   let payload := payload.toNat
   if payload > intPayloadMask then
     throw s!"invalid immediate Int payload {payload}"
@@ -3279,7 +3279,7 @@ private def dispatchNamedExternal? : List NamedExternalHandler → ExternalReque
         dispatchNamedExternal? handlers request runtime
 
 /-- Pure runtime primitives explicitly modeled by the validation backend. -/
-private def validationExternals : ExternalImpl where
+def validationExternals : ExternalImpl where
   call request runtime :=
     if request.name == ``Nat.add then
       natAddExternal request runtime
@@ -3418,12 +3418,12 @@ private def EncodedArgumentPaths.findValue?
     (paths : EncodedArgumentPaths) (path : ArgumentPath) : Option Value :=
   (paths.find? fun entry => entry.1 == path).map (fun entry => entry.2)
 
-private inductive ConstructorFieldKind where
+inductive ConstructorFieldKind where
   | object
   | usize
   | scalar (bytes : Nat)
 
-private def constructorFieldKind : ValidationSchema → Except String ConstructorFieldKind
+def constructorFieldKind : ValidationSchema → Except String ConstructorFieldKind
   | .usize => return .usize
   | .bits 8 => return .scalar 1
   | .bits 16 => return .scalar 2
@@ -3457,7 +3457,7 @@ private def boxedScalarValue : ValidationSchema → ValidationDatum → Except S
   | .float64, .bits 64 value => return .scalar (.float64Bits value)
   | schema, datum => mismatch schema datum
 
-private structure ConstructorFieldCounts where
+structure ConstructorFieldCounts where
   objects : Nat := 0
   usizes : Nat := 0
   scalars1 : Nat := 0
@@ -3465,7 +3465,7 @@ private structure ConstructorFieldCounts where
   scalars4 : Nat := 0
   scalars8 : Nat := 0
 
-private def ConstructorFieldCounts.incrementScalar
+def ConstructorFieldCounts.incrementScalar
     (counts : ConstructorFieldCounts) : Nat → ConstructorFieldCounts
   | 1 => { counts with scalars1 := counts.scalars1 + 1 }
   | 2 => { counts with scalars2 := counts.scalars2 + 1 }
@@ -3473,7 +3473,7 @@ private def ConstructorFieldCounts.incrementScalar
   | 8 => { counts with scalars8 := counts.scalars8 + 1 }
   | _ => counts
 
-private def ConstructorFieldCounts.scalarCount
+def ConstructorFieldCounts.scalarCount
     (counts : ConstructorFieldCounts) : Nat → Nat
   | 1 => counts.scalars1
   | 2 => counts.scalars2
@@ -3481,15 +3481,15 @@ private def ConstructorFieldCounts.scalarCount
   | 8 => counts.scalars8
   | _ => 0
 
-private def ConstructorFieldCounts.scalarBytes (counts : ConstructorFieldCounts) : Nat :=
+def ConstructorFieldCounts.scalarBytes (counts : ConstructorFieldCounts) : Nat :=
   counts.scalars1 + 2 * counts.scalars2 +
     4 * counts.scalars4 + 8 * counts.scalars8
 
-private def ConstructorFieldCounts.scalarFields (counts : ConstructorFieldCounts) : Nat :=
+def ConstructorFieldCounts.scalarFields (counts : ConstructorFieldCounts) : Nat :=
   counts.scalars1 + counts.scalars2 + counts.scalars4 + counts.scalars8
 
 /-- Lean packs larger scalar fields before smaller ones, preserving source order per width. -/
-private def ConstructorFieldCounts.scalarBaseOffset
+def ConstructorFieldCounts.scalarBaseOffset
     (counts : ConstructorFieldCounts) : Nat → Nat
   | 8 => 0
   | 4 => 8 * counts.scalars8
@@ -3497,7 +3497,7 @@ private def ConstructorFieldCounts.scalarBaseOffset
   | 1 => 8 * counts.scalars8 + 4 * counts.scalars4 + 2 * counts.scalars2
   | _ => 0
 
-private def constructorFieldCounts
+def constructorFieldCounts
     (kinds : Array ConstructorFieldKind) : ConstructorFieldCounts :=
   kinds.foldl (init := {}) fun counts kind =>
     match kind with
