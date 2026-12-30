@@ -55,12 +55,16 @@ apart.
 
 ### Single source of truth
 
-The live values of these five counts (plus `Covers`) and every open obligation
-live **solely in the Verso Blueprint**
+The Verso Blueprint
 ([Overview](../blueprint/FirBlueprint/Chapters/Overview.lean) and tagged open
-nodes in [UnifiedFrontier](../blueprint/FirBlueprint/Chapters/UnifiedFrontier.lean)),
-queried directly from the built Blueprint via
-`python3 scripts/proof_swarm.py counts` and `lake exe vbp query`. Do not
+nodes in [UnifiedFrontier](../blueprint/FirBlueprint/Chapters/UnifiedFrontier.lean))
+is the single prose tracker for these five counts (plus `Covers`). Until Verso
+Blueprint computes open conditions directly from Lean
+([blueprint-requirements.md](blueprint-requirements.md)),
+**`FirTalos.Linking.Joint.Gaps` (`integration/talos/FirTalos/Binary/JointCorrect.lean`)
+is the reference for linking conditions** rather than
+`python3 scripts/proof_swarm.py counts`, and **every commit that changes `Gaps`
+or `All.entry` updates its Blueprint entry in the same landing**. Do not
 maintain duplicate manual scorecards in markdown; if the Blueprint lacks a view
 needed to track these counts, fix the Blueprint itself.
 

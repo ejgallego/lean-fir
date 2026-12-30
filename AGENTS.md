@@ -34,8 +34,12 @@ These rules apply to every agent and worktree in this repository.
 - **Verso Blueprint (`blueprint/`) is the single source of truth** for theorem
   status, open proof obligations, and the five proof-strategy counts defined in
   [docs/proof-strategy.md](docs/proof-strategy.md).
-- Query live progress from the built Blueprint (`python3 scripts/proof_swarm.py counts`
-  and `lake exe vbp query`). Do not maintain parallel manual scorecards in
+- Until Verso Blueprint computes open conditions directly from Lean
+  ([docs/blueprint-requirements.md](docs/blueprint-requirements.md)),
+  `FirTalos.Linking.Joint.Gaps` (`integration/talos/FirTalos/Binary/JointCorrect.lean`)
+  is the reference for linking conditions rather than `scripts/proof_swarm.py counts`.
+  **Every commit that changes `Gaps` or `All.entry` must update its Blueprint
+  entry in the same landing.** Do not maintain parallel manual scorecards in
   markdown files.
 - `docs/proof-strategy.md` is a concise method guide and `coordination/STATUS.md`
   is a live operational roster only (active owners, branches, worktrees, and
