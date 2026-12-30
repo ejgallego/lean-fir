@@ -267,7 +267,7 @@ is the authoritative reference for open linking conditions rather than
 *
   * Part 3: Linking theorem bridge & hypotheses beyond helpers
   * `count-3-hypotheses`
-  * `Joint.tableContract`, `Joint.correct_of_gaps`, `Joint.private_of_publicImported`, `SelfContained`, `BytesOnlyRuns` proved ({bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[]); open linking fields tracked in `Joint.Gaps`
+  * `Joint.tableContract`, `Joint.tableCorrect`, `Joint.correct_of_gaps`, `Joint.private_of_publicImported`, `SelfContained`, `BytesOnlyRuns` proved ({bpref "v2-table-correct"}[], {bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[]); open linking fields tracked in `Joint.Gaps`
   * {bpref "open-part3-bridge-to-correct"}[], {bpref "open-part3-imports-covered"}[], {bpref "open-part3-public-io-and-privacy"}[]
 *
   * Coverage (`Covers`, counted apart)
@@ -299,9 +299,9 @@ Every entry below points directly to kernel-checked Lean declarations via
   * {bpref "tier1-core-refinement"}[], {bpref "v2-hosted-unified-contract"}[]
 *
   * Unified joint-table binary contract & bridge to `Correct`
-  * *Proved (`Joint.correct_of_gaps`, `private_of_publicImported`, `warmUnchanged`; remaining open fields in `Joint.Gaps`)*
-  * `Joint.All.entry`, `Joint.tableContract`, `Joint.correct_of_gaps`, `Joint.private_of_publicImported`, `Joint.ClosureEntry.pair`
-  * {bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[], {bpref "v2-joint-closure-operations"}[]
+  * *Proved (`Joint.tableCorrect` for programs that use only proved helpers, `Joint.correct_of_gaps`, `private_of_publicImported`, `warmUnchanged`; remaining open fields in `Joint.Gaps`)*
+  * `Joint.All.entry`, `Joint.tableContract`, `Joint.tableCorrect`, `Joint.correct_of_gaps`, `Joint.private_of_publicImported`, `Joint.ClosureEntry.pair`
+  * {bpref "v2-table-correct"}[], {bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[], {bpref "v2-joint-closure-operations"}[]
 *
   * Lean `v4.37.1` signature coverage
   * *5/5 closed, with owned arguments; `Int.ofNat` has no table entry*

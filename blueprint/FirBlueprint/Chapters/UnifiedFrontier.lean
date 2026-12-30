@@ -1219,6 +1219,17 @@ linking conditions are the fields of `FirTalos.Linking.Joint.Gaps`
 {bpref "open-part3-public-io-and-privacy"}[]).
 :::
 
+:::theorem "v2-table-correct" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.tableCorrect, FirTalos.Linking.Joint.correct_of_tableCorrect, FirTalos.Linking.Joint.goal_of_gaps") (uses := "v2-joint-table-contract, open-part2-warm-unchanged, open-part3-bridge-to-correct")
+*First goal, proved (`Joint.tableCorrect`):* the bytes behave like the source
+for every accepted program that uses only proved helpers, for every entry and
+every pair of related hosts. The only premise beyond those of `Correct` is
+`Joint.Gaps`: each runtime import that the program calls, and each external
+declaration that a run can enter, has an entry in `All.entry`. The theorem does
+not say how many programs satisfy `Accepted` and `Gaps`; the program sweep
+measures that. `Joint.goal_of_gaps` derives `CompilerV2Goal` from `Gaps` for all
+accepted programs and `Covers typedBinaryBackend`.
+:::
+
 :::theorem "v2-signature-gaps" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.SignatureGaps.utf8ByteSize, FirTalos.Linking.Joint.SignatureGaps.length, FirTalos.Linking.Joint.SignatureGaps.byteArraySize, FirTalos.Linking.Joint.SignatureGaps.getUTF8Byte, FirTalos.Linking.Joint.SignatureGaps.intNegSucc")
 *Lean `v4.37.1` signature coverage (`SignatureGaps`):* `All.entry` covers
 all five registered declarations at Lean's actual signatures, in every module
@@ -1261,8 +1272,8 @@ for any public-I/O consumer path by carrying the observation from the reply.
 
 :::theorem "open-part2-warm-unchanged" (parent := "frontier") (owner := "wasm32") (tags := "count-2-passes") (lean := "FirTalos.Linking.warmUnchanged") (uses := "v2-joint-table-contract, v2-runtime-decrement-adapt")
 *Part 2 pass refinement (`count-2-passes`, closed for Theorem B):* By maintainer
-decision, `ResidentRelease.droppableKinds` is empty until Theorem B is
-proved, so `specializeCheckedDecrementFunction` leaves every function unchanged
+decision, `ResidentRelease.droppableKinds` was made empty for the proof of
+{bpref "v2-table-correct"}[], so `specializeCheckedDecrementFunction` leaves every function unchanged
 and `FirTalos.Linking.warmUnchanged` discharges `Gaps.unchanged`
 unconditionally for every binary artifact. Re-enabling the `tagged`-local
 decrement optimization later requires its semantic refinement proof.
@@ -1322,13 +1333,14 @@ helper coverage and the lowered runtime-operation producer classification
 :::
 
 :::theorem "open-part3-public-io-and-privacy" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract")
-*Part 3 external-coverage scoping & public I/O (`count-3-hypotheses`,
-`Gaps.externals`):* `Joint.private_of_publicImported` already derives
+*Part 3 external coverage & public I/O (`count-3-hypotheses`,
+`Gaps.externals`):* `Joint.private_of_publicImported` derives
 `PrivatePrimitives` from `PublicImported` and `SelfContained` for every
-compiled binary artifact. Remaining work scopes `Gaps.externals` from all
-declared externals (which fails on uncalled declarations such as `panicCore`)
-strictly to calls a run can reach, and supplies the host relation for public
-I/O imports when moving beyond self-contained binaries.
+compiled binary artifact. `Gaps.externals` asks for a table entry only for the
+external declarations that a run can enter, so a declaration that is never
+called, such as `panicCore`, is no obstacle. Open: a table entry for every
+external that an accepted program can enter (the `count-3-helpers` nodes), and
+the host relation for public I/O imports beyond self-contained binaries.
 :::
 
 :::theorem "open-covers-stage4-link" (parent := "frontier") (owner := "wasm32") (tags := "count-covers") (uses := "v2-encode-coverage, v2-link-coverage-partial")
@@ -1358,6 +1370,7 @@ modifying the source semantics or top-level theorem.
 `hosted_wide_correct` ({bpref "tier1-core-refinement"}[]), the unified
 `Joint.tableContract` and `Joint.correct_of_gaps` bridge
 ({bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[]),
+the first goal `Joint.tableCorrect` ({bpref "v2-table-correct"}[]),
 `FirTalos.Linking.warmUnchanged` ({bpref "open-part2-warm-unchanged"}[]), all
 five registered Lean `v4.37.1` signatures ({bpref "v2-signature-gaps"}[]), and
 Stages 1–3 + closed-scalar Stage 4 `Covers` ({bpref "v2-main-theorem-facade"}[],
@@ -1376,7 +1389,7 @@ open obligations ({bpref "open-part1-unrefined-lowering"}[],
 {bpref "open-covers-stage4-link"}[]) completes the goal.
 :::
 
-:::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, v2-joint-table-contract, v2-main-theorem-facade, open-part1-unrefined-lowering, open-part1-public-report-boundary, open-part2-warm-unchanged, open-part3-helper-int-of-nat, open-part3-helper-wide-nat-div-mod-pow, open-part3-helper-int-mul, open-part3-helper-float-and-nat-staged, open-part3-helper-container-writes, open-part3-bridge-to-correct, open-part3-imports-covered, open-part3-public-io-and-privacy, open-covers-stage4-link, behavior-refines-trans")
+:::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, v2-joint-table-contract, v2-table-correct, v2-main-theorem-facade, open-part1-unrefined-lowering, open-part1-public-report-boundary, open-part2-warm-unchanged, open-part3-helper-int-of-nat, open-part3-helper-wide-nat-div-mod-pow, open-part3-helper-int-mul, open-part3-helper-float-and-nat-staged, open-part3-helper-container-writes, open-part3-bridge-to-correct, open-part3-imports-covered, open-part3-public-io-and-privacy, open-covers-stage4-link, behavior-refines-trans")
 Assemble source preservation, Pure Wasm32 lowering and sticky RC, Tier 1 hosted
 simulation ({bpref "tier1-core-refinement"}[]), the unified joint-table binary
 contract ({bpref "v2-joint-table-contract"}[]), and Stages 1–3 `Covers`
