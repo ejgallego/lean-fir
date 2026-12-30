@@ -55,7 +55,7 @@ def Input.event (p : Input mod tables guard req rt) : ConcreteExternalEvent :=
 theorem Input.run (p : Input mod tables guard req rt) (tgt : TargetOracle) :
     ∃ (defaultWord : Word32) (mid finalMem : MemoryState) (blocks : ReleasedBlockIndex)
       (am' : AddrMap) (hdr : Header),
-      p.defaultArg = .word32 defaultWord ∧
+      p.defaultArg = .word32 defaultWord ∧ SpecObjectRel p.am defaultWord p.value ∧
       incrementReference rt.heap defaultWord 1 true = .ok mid ∧
       (∀ {start g : Nat} {a : Wasm.Store Host} {b : Wasm.Store Unit},
         a.host.runtime.heap = mid → StoreView start g a b → heapBase ≤ start →
@@ -69,7 +69,7 @@ theorem Input.run (p : Input mod tables guard req rt) (tgt : TargetOracle) :
       hostedServices.observe tgt p.event = some (.report p.message) ∧
       p.am.Extends am' ∧ MemRel (Hosting.lists guard) tables p.nextHeap
         {finalMem with released := blocks} am' := by
-  obtain ⟨defaultWord, mid, loc, cell, arg, _, inc, _, _, kept, _, mapped, at_, live, str, view⟩ :=
+  obtain ⟨defaultWord, mid, loc, cell, arg, defRel, inc, _, _, kept, _, mapped, at_, live, str, view⟩ :=
     hostedServices_panicReport_lists_increment_message (_tgt := tgt)
       p.found p.external p.panic p.isPanic p.args p.read p.heap p.defaultRel p.messageRel
       p.retain p.release
@@ -97,10 +97,45 @@ theorem Input.run (p : Input mod tables guard req rt) (tgt : TargetOracle) :
       obtain ⟨finalMem, blocks⟩ := pair
       have same : {finalMem with released := blocks} = mem := by simpa [done] using call
       subst mem
-      refine ⟨defaultWord, mid, finalMem, blocks, am', hdr, arg, inc, view, classify, read,
+      refine ⟨defaultWord, mid, finalMem, blocks, am', hdr, arg, defRel, inc, view, classify, read,
         kind, ?_, invoke, observed, extends_, after⟩
       intro descriptors
       rw [releaseOnce_string_eq mid mid.released p.ptr true descriptors #[] classify hdr read kind]
       exact done
+
+/-- The hosted import consumes its lanes in parameter order. It pushes the
+same event as the call above even when the borrowed result aliases the message.
+The three stores match the linked retain, append and release steps in order. -/
+theorem Input.physical {a : Wasm.Store Host} {op : ExternalOperation}
+    {tgt : TargetOracle} {defaultWord : Word32} {mid finalMem : MemoryState}
+    {blocks : ReleasedBlockIndex} (p : Input mod tables guard req a.host.runtime)
+    (impl : a.host.externals = hostedServices.externals tgt)
+    (params : op.signature.params = #[.erased, .tobject, .object])
+    (request : concreteExternalRequest op .tobject req.args = req)
+    (arg : p.defaultArg = .word32 defaultWord)
+    (invoke : (hostedServices.externals tgt).invoke req a.host.runtime =
+      .ok ({a.host.runtime with
+        heap := {finalMem with released := blocks}
+        trace := a.host.runtime.trace.push p.event}, p.defaultArg.toLaneValue)) :
+    let retained := replaceHeap a mid
+    let reported := replaceRuntime retained
+      {retained.host.runtime with trace := retained.host.runtime.trace.push p.event}
+    externalStep op .tobject a
+      [.i32 0, .i32 (UInt32.ofNat defaultWord.value), .i32 (UInt32.ofNat p.ptr.value)] =
+      .Return [.i32 (UInt32.ofNat defaultWord.value)] (setHeap reported finalMem blocks) := by
+  have decoded : decodePhysicalLanes 0 op.signature.params.toList
+      [.i32 0, .i32 (UInt32.ofNat defaultWord.value), .i32 (UInt32.ofNat p.ptr.value)] =
+      .ok req.args.toList := by
+    rw [params, p.args, arg]
+    change Except.ok [LaneValue.word32 Word32.zero,
+      .word32 (Word32.ofUInt32 (UInt32.ofNat defaultWord.value)),
+      .word32 (Word32.ofUInt32 (UInt32.ofNat p.ptr.value))] =
+      Except.ok [LaneValue.word32 Word32.zero, .word32 defaultWord, .word32 p.ptr]
+    rw [Word32.ofUInt32_ofNat_value, Word32.ofUInt32_ofNat_value]
+  unfold externalStep
+  simp only [decoded, Array.toArray_toList, request, impl, invoke, arg,
+    ConcreteValue.toLaneValue, LaneValue.valueType, AbiKind.valueType, physicalOfLane,
+    setHeap, replaceHeap, replaceRuntime, clearFailure,
+    show (ValueType.i32 == ValueType.i32) = true from rfl, ↓reduceIte]
 
 end FirTalos.Binary.PanicCoreService
