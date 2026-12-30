@@ -152,6 +152,34 @@ section
 open Fir.Wasm.Concrete FirTalos.Concrete FirTalos.HostedSteps
 open private decrementWrapper decrementOnceCall checkedDecrementCalls from Fir.Wasm.Emit.ResidentRelease
 
+/-- Installation of the generated wrapper and its recursive callee. This
+applies to a decrement called by another helper as well as a direct import. -/
+theorem decrement_wrapper_installed {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {rs : List Function} {decoded : Wasm.Module}
+    (success : compileBinaryArtifact program entries = .ok art)
+    (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
+    {g i ordinal : Nat} {check : Bool} {f : Fir.Wasm.Function} (heap : HeapStart art.linked g)
+    (wrapper : decrementWrapper ordinal 1 check = .ok f) (found : art.linked.functions[i]? = some f) :
+    let n := FirTalos.Binary.CompiledTransport.translated art.linked rs
+    n.imports = [] ∧ art.source.closureDescriptors.size ≤ UInt32.size ∧
+      ∃ gf self release recycle,
+        FirTalos.function art.linked f = .ok gf ∧ n.funcs[i]? = some gf ∧
+        FirTalos.callIndex? art.linked (.declaration decrementOnceName) = some self ∧
+        Installed n self release recycle g
+          (closureProgram self recycle art.source.closureDescriptors.toList 0) := by
+  have r := decoded_rows d
+  have empty : (FirTalos.Binary.CompiledTransport.translated art.linked rs).imports = [] := by rw [r.imports, d.closed]; rfl
+  obtain ⟨gf, here, adapted⟩ := r.row i f found
+  have called : .declaration decrementOnceName ∈ targets f.body := by
+    cases check <;> (cases wrapper; simp [targets, targetsOne, decrementOnceCall, checkedDecrementCalls])
+  obtain ⟨self, own⟩ : ∃ self, FirTalos.callIndex? art.linked (.declaration decrementOnceName) = some self := by
+    have code := adapted
+    unfold FirTalos.function at code
+    obtain ⟨q, code, _⟩ := FirTalos.Linker.bind_ok code
+    exact targets_found _ _ _ code _ called
+  obtain ⟨small, release, recycle, functions⟩ := release_installed success r d.closed own heap
+  exact ⟨empty, small, gf, self, release, recycle, adapted, here, own, functions⟩
+
 /-- The decrement in a decoded binary does what the hosted decrement does. Of the module there remain to be shown that the
 wrapper is in it (`found`), and that the hosts use the closure table of the lowered program (`table`). -/
 theorem operation_decrement_decoded {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
@@ -166,17 +194,8 @@ theorem operation_decrement_decoded {program : Fir.LeanIR.ImpureProgram} {entrie
     (host : env.funcs[k]? = some (CallGuard.strict.wrap (.dec 1 check known)
       { decrementFn 1 check known with invoke := decrementReuse 1 check })) :
     Operation m (FirTalos.Binary.CompiledTransport.translated art.linked rs) env R view full ends z k [.call i] := by
-  have r := decoded_rows d
-  have empty : (FirTalos.Binary.CompiledTransport.translated art.linked rs).imports = [] := by rw [r.imports, d.closed]; rfl
-  obtain ⟨gf, here, adapted⟩ := r.row i f found
-  have called : .declaration decrementOnceName ∈ targets f.body := by
-    cases check <;> (cases wrapper; simp [targets, targetsOne, decrementOnceCall, checkedDecrementCalls])
-  obtain ⟨self, own⟩ : ∃ self, FirTalos.callIndex? art.linked (.declaration decrementOnceName) = some self := by
-    have code := adapted
-    unfold FirTalos.function at code
-    obtain ⟨q, code, _⟩ := FirTalos.Linker.bind_ok code
-    exact targets_found _ _ _ code _ called
-  obtain ⟨small, release, recycle, functions⟩ := release_installed success r d.closed own heap
+  obtain ⟨empty, small, _, _, _, _, adapted, here, own, functions⟩ :=
+    decrement_wrapper_installed success d heap wrapper found
   exact operation_decrement_linked writing table empty (FirTalos.Binary.BinaryModel.translated_emitted d) wrapper adapted here small own functions imported host
 
 open FirTalos.Binary.HelperStays (Resolved Decrements IsDecrement Moved wrapper_name)
