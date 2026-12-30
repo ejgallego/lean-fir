@@ -76,6 +76,11 @@ def ResetPair.valid (h : Heap a) (pair : ResetPair a) : Prop :=
     ∃ c, h[pair.original]? = some c ∧ c.exclusive = true) ∨
   (pair.shared = .scalar (.uint8 1) ∧ pair.token = .erased)
 
+/-- The slots that can be open in a constructor: its fields, and the slots from `maxObjectFields` on, which no object has.
+An open slot of the second kind takes no share away. It only says that the object has one owner. -/
+def Openable (obj : Constructor a) (j : Nat) : Prop :=
+  j < obj.objectFields.size ∨ ObjectLayoutLimits.leanC.maxObjectFields ≤ j
+
 structure Ownership (m : Module) (rt : Runtime a) (roots : Roots) (o : OpenSlots) : Prop where
   rootsLive : ∀ l ∈ roots.owned ++ roots.borrowed, LiveAt rt.heap l
   loans : ∀ l ∈ roots.borrowed, ∃ c, rt.heap[l]? = some c ∧
@@ -89,7 +94,7 @@ structure Ownership (m : Module) (rt : Runtime a) (roots : Roots) (o : OpenSlots
      (c.persistent = false ∧ c.frozen = false ∧ 0 < c.rc ∧ c.rc ≤ maxExactRC ∧
       c.rc = roots.owned.count l + slotCount rt.heap o l))
   opened : ∀ l j, o l j → ∃ c obj, rt.heap[l]? = some c ∧ c.exclusive ∧
-    l ∉ roots.borrowed ∧ l ∈ roots.owned ∧ c.object = .ctor obj ∧ j < obj.objectFields.size
+    l ∉ roots.borrowed ∧ l ∈ roots.owned ∧ c.object = .ctor obj ∧ Openable obj j
   /-- A ranking simultaneously rules out cycles and validates every closed edge. -/
   graph : ∃ rank : Location → Nat, ∀ l c j v child, rt.heap[l]? = some c → c.live →
     c.object.fields[j]? = some v → o l j = false → pointsTo v child →

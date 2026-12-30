@@ -46,7 +46,7 @@ structure Permissions (h : Heap a) (o : OpenSlots) (r : Roots) : Prop where
       ∃ c, h[i]? = some c ∧ c.live ∧ (c.persistent ∨ c.frozen)
   openSlot : ∀ i j, o i j → r.owned.count i = 1 ∧ slotCount h o i = 0 ∧
     i ∉ r.borrowed ∧ ∀ c, h[i]? = some c → c.persistent = false ∧ c.frozen = false ∧
-      ∃ x, c.object = .ctor x ∧ j < x.objectFields.size
+      ∃ x, c.object = .ctor x ∧ Openable x j
 
 theorem Permissions.reserved (perm : Permissions h o r) : Reserved o r.shares := by
   intro i ne
