@@ -19,6 +19,7 @@ open FirTalos.Binary.CompiledAbi (mapError_ok)
 open FirTalos.Binary.HelperStays FirTalos.Binary.HelperExports FirTalos.Binary.CoreHelperStays
 open FirTalos.Binary.LinkerArrayWrite FirTalos.Binary.LinkerArrayWriteFull
 open FirTalos.Linking.Joint.NatAddSub (compiled_oomTrap_ships)
+open FirTalos.Binary.LinkerStringRead (kept_func_at eq_of_same_noLocals)
 open Fir.Wasm.Emit.ResidentAllocator (allocateFunction allocateName oomTrapFunction oomTrapName)
 
 open private applyStep from Fir.Wasm.Emit.ResidentLinker
@@ -88,7 +89,6 @@ private theorem array_step_requires_core_names {m out : FwModule}
 
 theorem site_allocator_and_oom_decoded {mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts}
     (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
-    (hClosed : art.linked.imports = #[])
     {allocIdx oomIdx : Nat}
     (hAllocCall : FirTalos.callIndex? art.linked (.declaration allocateName) = some allocIdx)
     (hOomCall : FirTalos.callIndex? art.linked (.declaration oomTrapName) = some oomIdx) :
@@ -97,35 +97,14 @@ theorem site_allocator_and_oom_decoded {mod entries entry art hosted before p s 
       (translated art.linked rows).funcs[allocIdx]? = some gAlloc ∧
       FirTalos.function art.linked (oomTrapFunction g) = .ok gOom ∧
       (translated art.linked rows).funcs[oomIdx]? = some gOom := by
-  have hR := decoded_rows site.bytes
-  have hThere : ∀ {nm : Name} {i : Nat},
-      FirTalos.callIndex? art.linked (.declaration nm) = some i →
-      ∃ f ∈ art.linked.functions, f.name = nm := by
-    intro nm i index
-    obtain ⟨j, lt, eq, _⟩ := Linker.defined_target index (by simp [hClosed])
-    injection eq with eq
-    exact ⟨_, Array.getElem_mem lt, eq.symm⟩
-  obtain ⟨iA, gAlloc, hIdxA, hAtA, hCodeA⟩ := found_by_name hR hClosed site.frontier.allocator
-  rw [show (allocateFunction g).name = allocateName from rfl, hAllocCall] at hIdxA
-  cases hIdxA
-  have hKeptOom := compiled_oomTrap_ships site.compiled site.bytes.valid site.frontier
-  obtain ⟨fO, hMemO, hSameO⟩ := hKeptOom (oomTrapFunction g) (by simp) (hThere hOomCall)
-  obtain ⟨iO, gOom, hIdxO, hAtO, hCodeO⟩ := found_by_name hR hClosed hMemO
-  rw [hSameO.name, show (oomTrapFunction g).name = oomTrapName from rfl, hOomCall] at hIdxO
-  cases hIdxO
-  have hLocEq : fO.locals = (oomTrapFunction g).locals := by
-    have h := hSameO.locals
-    simp only [oomTrapFunction, Linker.slots] at h ⊢
-    exact Array.eq_empty_of_size_eq_zero (by simpa using congrArg List.length h)
-  have hEqFO : fO = oomTrapFunction g := by
-    rcases fO with ⟨fn, fp, fr, fl, fb⟩
-    have hName := hSameO.name
-    have hBody := hSameO.body
-    have hParams := hSameO.params
-    have hResults := hSameO.results
-    simp only [oomTrapFunction] at hName hBody hParams hResults hLocEq ⊢
-    subst hName; subst hBody; subst hLocEq; subst hParams; subst hResults; rfl
-  rw [hEqFO] at hCodeO
-  exact ⟨gAlloc, gOom, hCodeA, hAtA, hCodeO, hAtO⟩
+  obtain ⟨_, gAlloc, index, atAlloc, alloc⟩ :=
+    found_by_name (decoded_rows site.bytes) site.bytes.closed site.frontier.allocator
+  rw [show (allocateFunction g).name = allocateName from rfl, hAllocCall] at index
+  cases index
+  have kept := compiled_oomTrap_ships site.compiled site.bytes.valid site.frontier
+  obtain ⟨_, gOom, same, oom, atOom⟩ :=
+    kept_func_at site.bytes kept (f := oomTrapFunction g) (by simp) hOomCall
+  rw [eq_of_same_noLocals same rfl] at oom
+  exact ⟨gAlloc, gOom, alloc, atAlloc, oom, atOom⟩
 
 end FirTalos.Linking.Joint.ArrayAlloc

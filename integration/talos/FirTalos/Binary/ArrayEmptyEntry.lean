@@ -62,7 +62,7 @@ theorem arrayAllocOperates :
   obtain ⟨allocIdx, hAllocCall⟩ := callIndex_of_same_contains (callee := allocateName)
     sameAE hAdaptAE (by decide)
   obtain ⟨gAlloc, gOom, hAdaptAlloc, hFoundAlloc, hAdaptOom, hFoundOom⟩ :=
-    site_allocator_and_oom_decoded site site.bytes.closed hAllocCall hOomCall
+    site_allocator_and_oom_decoded site hAllocCall hOomCall
   have code : FirTalos.Binary.ArrayEmptyRun.Decoded nm art.linked nMod g i
       oomIdx allocIdx aeIdx adapted adAE gAlloc gOom :=
     ⟨hOwn, hClosedN, hMem32N, hOomCall, hAllocCall, hAECall, hAdaptExact, hFunc,

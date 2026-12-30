@@ -61,7 +61,7 @@ theorem arrayPushOperates (service : Served callPrimitives
   obtain ⟨incIdx, hIncCall⟩ := callIndex_of_same_contains
     (callee := incrementOnceName) (.refl _) hAdaptExact (by decide)
   obtain ⟨gAlloc, gOom, hAdaptAlloc, hFoundAlloc, hAdaptOom, hFoundOom⟩ :=
-    site_allocator_and_oom_decoded site site.bytes.closed hAllocCall hOomCall
+    site_allocator_and_oom_decoded site hAllocCall hOomCall
   have hKeptInc := compiled_incrementOnce_ships site.compiled
   have hIncThere : ∃ f ∈ art.linked.functions, f.name = incrementOnceName := by
     obtain ⟨jInc, hLtInc, hEqInc, _⟩ :=
