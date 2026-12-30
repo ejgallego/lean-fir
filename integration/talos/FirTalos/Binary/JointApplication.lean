@@ -161,11 +161,8 @@ private theorem report_bounds (d : Decoded art.linked art.bytes rows decoded) :
     let n := translated art.linked rows
     heapBase ≤ (reportDescriptor n).start ∧ (reportDescriptor n).finish ≤ linkedReportFinish art.linked := by
   intro n
-  have desc : reportDescriptor decoded = reportDescriptor n := (binary_transport_step d).2.1
-  constructor
-  · rw [← desc, (reportDescriptor_eq_linked d).1]
-    exact linkedReportStart_ge_heapBase _
-  · rw [← desc, (reportDescriptor_eq_linked d).2]
+  have reportBounds := FirTalos.Binary.BinaryModel.translatedReportDescriptor_bounds d
+  exact ⟨reportBounds.1, reportBounds.2.le⟩
 
 /-- **A safe hosted run and the run of the binary agree**, also during an application. This is
 `pinned_hostedInstance_binaryRuns_warm` with the state of the application. -/

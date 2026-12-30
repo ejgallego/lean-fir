@@ -78,12 +78,10 @@ theorem hostedStore_binaryRuns_over {art : BinaryArtifact} {hosted : HostedArtif
     safe binary
   have initial : R₀ s.store (binaryInitialStore n slots init) := base entry.store
   have fits : start ≤ UInt32.size := initial.startLe.trans (Nat.le_of_lt initial.store.lists.fits)
-  have desc : reportDescriptor decoded = reportDescriptor n := (binary_transport_step d).2.1
-  have first : heapBase ≤ (reportDescriptor n).start := by
-    rw [← desc, (reportDescriptor_eq_linked d).1]
-    exact linkedReportStart_ge_heapBase _
+  have reportBounds := FirTalos.Binary.BinaryModel.translatedReportDescriptor_bounds d
+  have first : heapBase ≤ (reportDescriptor n).start := reportBounds.1
   have last : (reportDescriptor n).finish ≤ start := by
-    rw [← desc, (reportDescriptor_eq_linked d).2]
+    rw [reportBounds.2]
   have link : Linked T m n hosts.env R (shows (observer n slots init)) (ReadableMarked n g) HostedExhausted :=
     Linker.linked_of_layout layout beforeRows (rows_of_decoded d)
       (operations (reading hostedStoreRel_reading)

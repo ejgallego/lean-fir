@@ -124,13 +124,10 @@ private theorem pinnedHostedEntry_binaryRuns_all_warm {program : Fir.LeanIR.Impu
   have startBase : heapBase ≤ start := by
     change heapBase ≤ linkedReportFinish art.linked
     exact linkedReportFinish_ge_heapBase art.linked
-  have reportDescriptorEq : reportDescriptor decoded = reportDescriptor n :=
-    (binary_transport_step d).2.1
-  have reportLow : heapBase ≤ (reportDescriptor n).start := by
-    rw [← reportDescriptorEq, (reportDescriptor_eq_linked d).1]
-    exact linkedReportStart_ge_heapBase _
+  have reportBounds := FirTalos.Binary.BinaryModel.translatedReportDescriptor_bounds d
+  have reportLow : heapBase ≤ (reportDescriptor n).start := reportBounds.1
   have reportHigh : (reportDescriptor n).finish ≤ start := by
-    rw [← reportDescriptorEq, (reportDescriptor_eq_linked d).2]
+    rw [reportBounds.2]
   have startFits : start ≤ UInt32.size := by
     change linkedReportFinish art.linked ≤ UInt32.size
     rw [hStart.finish]

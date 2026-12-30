@@ -87,12 +87,10 @@ theorem pinned_binary_excludes_warm_at {before : Linker.Mod}
       initial (binaryInitialStore n slots init) :=
     ⟨sized, initializeInstance_externals hosted input (hostedServices.externals tgt)⟩
   have fits : start ≤ UInt32.size := rel.startLe.trans (Nat.le_of_lt rel.store.lists.fits)
-  have desc : reportDescriptor decoded = reportDescriptor n := (binary_transport_step d).2.1
-  have first : heapBase ≤ (reportDescriptor n).start := by
-    rw [← desc, (reportDescriptor_eq_linked d).1]
-    exact linkedReportStart_ge_heapBase _
+  have reportBounds := FirTalos.Binary.BinaryModel.translatedReportDescriptor_bounds d
+  have first : heapBase ≤ (reportDescriptor n).start := reportBounds.1
   have last : (reportDescriptor n).finish ≤ start := by
-    rw [← desc, (reportDescriptor_eq_linked d).2]
+    rw [reportBounds.2]
   have header : Fir.Wasm.Emit.ResidentPanicReport.reportHeaderBytes ≤ (reportDescriptor n).byteLength := by
     rw [(reportDescriptor_translated_eq d base.data).2.1]
     decide

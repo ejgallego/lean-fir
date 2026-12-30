@@ -87,12 +87,10 @@ theorem pinned_instance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
     (closureDispatch hosted.symbolic) (closureDescriptors hosted.symbolic) (ReportImage n observe))
   have ready : R initial (binaryInitialStore n [] init) := ⟨rel, rfl⟩
   have fits : start ≤ UInt32.size := rel.startLe.trans (Nat.le_of_lt rel.store.lists.fits)
-  have desc : reportDescriptor decoded = reportDescriptor n := (binary_transport_step d).2.1
-  have first : heapBase ≤ (reportDescriptor n).start := by
-    rw [← desc, (reportDescriptor_eq_linked d).1]
-    exact linkedReportStart_ge_heapBase _
+  have reportBounds := FirTalos.Binary.BinaryModel.translatedReportDescriptor_bounds d
+  have first : heapBase ≤ (reportDescriptor n).start := reportBounds.1
   have last : (reportDescriptor n).finish ≤ start := by
-    rw [← desc, (reportDescriptor_eq_linked d).2]
+    rw [reportBounds.2]
   have linked : Linked T m n hosts.env R (shows (observer n [] init)) (ReadableMarked n g)
       HostedExhausted :=
     Linker.linked_of_layout layout link.rows (rows_of_decoded d)

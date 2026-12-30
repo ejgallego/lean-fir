@@ -123,13 +123,11 @@ theorem roomOperations_no_projection {before : FwModule} {art : BinaryArtifact} 
   have store := rel.1.rel.1
   have fits : linkedReportFinish art.linked ≤ UInt32.size :=
     store.startLe.trans (Nat.le_of_lt store.store.lists.fits)
-  have desc : reportDescriptor decoded = reportDescriptor (translated art.linked rows) :=
-    (binary_transport_step d).2.1
-  have first : Fir.Wasm.Concrete.heapBase ≤ (reportDescriptor (translated art.linked rows)).start := by
-    rw [← desc, (reportDescriptor_eq_linked d).1]
-    exact linkedReportStart_ge_heapBase _
+  have reportBounds := FirTalos.Binary.BinaryModel.translatedReportDescriptor_bounds d
+  have first : Fir.Wasm.Concrete.heapBase ≤ (reportDescriptor (translated art.linked rows)).start :=
+    reportBounds.1
   have last : (reportDescriptor (translated art.linked rows)).finish ≤ linkedReportFinish art.linked := by
-    rw [← desc, (reportDescriptor_eq_linked d).2]
+    rw [reportBounds.2]
   have header : reportHeaderBytes ≤ (reportDescriptor (translated art.linked rows)).byteLength := by
     rw [(reportDescriptor_translated_eq d base.data).2.1]
     decide
