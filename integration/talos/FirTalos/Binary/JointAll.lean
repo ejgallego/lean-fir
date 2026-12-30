@@ -11,6 +11,7 @@ import FirTalos.Binary.JointUSizeRepr
 import FirTalos.Binary.JointFloatEntry
 import FirTalos.Binary.JointNatMul
 import FirTalos.Binary.JointIntOfNat
+import FirTalos.Binary.JointUInt32DecEq
 
 /-!
 # Master Unified Joint-Table Entry (`FirTalos.Linking.Joint.All.entry`)
@@ -46,6 +47,7 @@ The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
 18. `Floats.released` covers all **16** IEEE-754 `Float` primitives (`UInt64.toFloat`,
     `Float.{ofModel, ofBits, add, sub, mul, div, neg, beq, decLt, decLe, abs, sqrt, floor, round, toUInt64}`).
 19. `NatMul.entry` covers arbitrary-precision `Nat.mul`.
+20. `UInt32DecEq.uint32DecEqEntry` covers `UInt32.decEq` (closing 100% of `word32Table`).
 -/
 
 set_option autoImplicit false
@@ -329,23 +331,31 @@ private theorem bitwiseAndStrings_mem {t : CallTarget} (h : bitwiseAndStrings.ow
   subst n
   exact ⟨_, rfl, by decide +kernel⟩
 
-/-- All 16 IEEE-754 `Float` primitives and arbitrary-precision `Nat.mul`. -/
+/-- All 16 IEEE-754 `Float` primitives, arbitrary-precision `Nat.mul`, and `UInt32.decEq`. -/
 private noncomputable def floatsAndMul : HelperEntry tablePrimitives tableHostIn :=
-  Floats.released.union NatMul.entry (by
+  (Floats.released.union NatMul.entry (by
     rintro t ⟨n, eq, hPure⟩ rfl
     cases eq
     have hF : LinkerFloat.pureFloatDecls.contains ``Nat.mul = false := by decide +kernel
     have hT : LinkerFloat.pureFloatDecls.contains ``Nat.mul = true := hPure
-    rw [hT] at hF; cases hF)
+    rw [hT] at hF; cases hF)).union
+  UInt32DecEq.uint32DecEqEntry (by
+    rintro t (⟨n, eq, hPure⟩ | eq) rfl
+    · cases eq
+      have hF : LinkerFloat.pureFloatDecls.contains ``UInt32.decEq = false := by decide +kernel
+      have hT : LinkerFloat.pureFloatDecls.contains ``UInt32.decEq = true := hPure
+      rw [hT] at hF; cases hF
+    · exact absurd (CallTarget.declaration.inj eq) (by decide))
 
 private def floatsAndMulNames : List Name :=
-  LinkerFloat.pureFloatDecls.toList ++ [``Nat.mul]
+  LinkerFloat.pureFloatDecls.toList ++ [``Nat.mul, ``UInt32.decEq]
 
 private theorem floatsAndMul_mem {t : CallTarget} (h : floatsAndMul.owns t) :
     ∃ n, t = .declaration n ∧ n ∈ floatsAndMulNames := by
-  rcases h with ⟨n, rfl, hPure⟩ | rfl
+  rcases h with (⟨n, rfl, hPure⟩ | rfl) | rfl
   · exact ⟨n, rfl, List.mem_append_left _ (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp hPure))⟩
   · exact ⟨``Nat.mul, rfl, List.mem_append_right _ (by simp)⟩
+  · exact ⟨``UInt32.decEq, rfl, List.mem_append_right _ (by simp)⟩
 
 private theorem outside_stage6 {n : Name}
     (hMem : n ∈ [``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat] ++

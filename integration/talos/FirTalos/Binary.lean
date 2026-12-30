@@ -199,6 +199,8 @@ import FirTalos.Binary.FloatNumericAgreement
 import FirTalos.Binary.JointFloatEntry
 import FirTalos.Binary.JointNatMul
 import FirTalos.Binary.JointIntOfNat
+import FirTalos.Binary.LinkerMiscResident
+import FirTalos.Binary.JointUInt32DecEq
 import FirTalos.Binary.JointAll
 import FirTalos.Binary.JointTheorem
 import FirTalos.Binary.JointCheck

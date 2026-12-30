@@ -1202,8 +1202,8 @@ external helper, and closure obligations.
 :::theorem "v2-joint-table-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.All.entry, FirTalos.Linking.Joint.tableContract, FirTalos.Linking.Joint.Check.covers?, FirTalos.Linking.Joint.Check.Covered, FirTalos.Linking.Joint.Check.tableContract?, FirTalos.Linking.Joint.private_of_publicImported")
 *Unified joint-table binary contract with closures (`JointAll`, `JointTheorem`,
 `JointCheck`, `JointCorrect`):* `All.entry` unites unconditional `HelperEntry`
-families—fixed-width ops, all 16 IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth`
-conversions, 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor,
+families—fixed-width ops plus `UInt32.decEq` (100% of `word32Table`), all 16
+IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth` conversions, 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor,
 shiftRight}`, 6 `Int` ops (`natAbs, neg, add, sub, negSucc, ofNat`), 6 `Array`
 read ops, `String.{compare, decEq, decidableLT, utf8ByteSize, length,
 getUTF8Byte}`, `ByteArray.{size, uget, get}`, all 5 `String.Pos.Raw.{get,
