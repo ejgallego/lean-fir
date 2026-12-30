@@ -2,28 +2,29 @@ import Fir.Wasm.Emit.ResidentString
 import Fir.Wasm.Emit.ResidentByteArray
 
 /-!
-Reproduces `bugs/FIR-BUG-wasm-none-string-bytearray-2gb-tagged-limit.md`:
-`ResidentString.allocateCapacityFunction` and `ResidentByteArray.allocateFunction`
-accept capacities up to `0xFFFFFFD8` (`> 2^31 - 1`), while `utf8ByteSizeFunction`
-returns `.tagged` directly from `makeNaturalName` without checking `< 2^31`.
+Regression for FIR-BUG-wasm-none-string-bytearray-2gb-tagged-limit.
+Check the actual unsigned comparison and marked out-of-memory call. Searching
+for the constant 0x80000000 cannot distinguish the two allocator versions.
+The execution proofs are in FirTalos.Binary.LinkerStringPosRaw.
 -/
 
 open Fir.Wasm Fir.Wasm.Emit
 
 namespace StringByteArray2GbTaggedLimit
 
-private def containsConst (target : UInt32) : List Instruction → Bool
-  | [] => false
-  | .i32Const _ v :: rest => (v == target) || containsConst target rest
-  | .block _ body :: rest => containsConst target body || containsConst target rest
-  | .loop _ body :: rest => containsConst target body || containsConst target rest
-  | .ifElse t e :: rest => containsConst target t || containsConst target e || containsConst target rest
-  | _ :: rest => containsConst target rest
+private def checksCapacity (fn : Fir.Wasm.Function) : Bool :=
+  match fn.params[1]?, fn.body.drop 4 with
+  | some (capacity, AbiKind.uint32), .i32Const .uint32 limit :: .localGet arg :: .i32LtU ::
+      .ifElse [.call (.declaration trap)] [] :: _ =>
+    limit.toNat == Bits32.maxImmediatePayload && arg == capacity && trap == ResidentAllocator.oomTrapName
+  | _, _ => false
 
+#guard ResidentContainerLayout.maxContainerBytes == Bits32.maxImmediatePayload
 #guard ResidentString.utf8ByteSizeFunction.results == #[.tagged]
-#guard containsConst 0x80000000 ResidentString.utf8ByteSizeFunction.body == false
-#guard containsConst 0x80000000 ResidentByteArray.sizeFunction.body == false
-#guard containsConst 0x80000000 ResidentString.allocateCapacityFunction.body == false
-#guard containsConst 0x80000000 ResidentByteArray.allocateFunction.body == false
+#guard ResidentByteArray.sizeFunction.results == #[.tagged]
+#guard checksCapacity ResidentString.allocateCapacityFunction
+#guard checksCapacity ResidentByteArray.allocateFunction
+#guard ResidentByteArray.sharedGrowthCapacity (2 ^ 30 - 1) == 2 ^ 31 - 2
+#guard ResidentByteArray.sharedGrowthCapacity (2 ^ 30) == Bits32.maxImmediatePayload
 
 end StringByteArray2GbTaggedLimit
