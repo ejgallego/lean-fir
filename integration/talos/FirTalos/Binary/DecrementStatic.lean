@@ -61,6 +61,23 @@ theorem spec_specialize (l : LocalKinds) (p : List Instruction) :
       refine .keep (fun n => ?_) tail
       cases i <;> first | exact n | exact h1 _ _ rfl | exact h2 _ _ rfl | exact h3 _ _ rfl
 
+/-- A result for some of the kinds holds for all of them. -/
+theorem Spec.more {l l' : LocalKinds} {p q : List Instruction} (h : Spec l p q)
+    (sub : ∀ v, findLocalKind? l v = some .tagged → findLocalKind? l' v = some .tagged) : Spec l' p q := by
+  induction h with
+  | nil => exact .nil
+  | drop kind _ ih => exact .drop (sub _ kind) ih
+  | keep flat _ ih => exact .keep flat ih
+  | block _ _ a b => exact .block a b
+  | loop _ _ a b => exact .loop a b
+  | ifElse _ _ _ a b c => exact .ifElse a b c
+
+/-- What the pass does with a function, in terms of all its locals. -/
+theorem spec_function (f : Function) :
+    Spec (f.params.toList ++ f.locals.toList) f.body
+      (Fir.Wasm.Emit.ResidentRelease.specializeCheckedDecrementFunction f).body :=
+  (spec_specialize (Fir.Wasm.Emit.ResidentRelease.droppableKinds f) f.body).more fun _ kind => nomatch kind
+
 /-! ## Validation -/
 
 theorem check_cons {c : CheckContext} {s : Option OperandStack} {i : Instruction} {p : List Instruction} {fl : Flow}

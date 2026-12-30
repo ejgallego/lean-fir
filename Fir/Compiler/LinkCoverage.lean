@@ -9202,7 +9202,7 @@ private theorem plan1_tail6_unhandled_ops (mA : Fir.Wasm.Module) (ops : Array Ru
         apply Array.ext'; rw [Array.toList_map]
         apply list_map_eq_self_of_forall; intro f hf
         unfold ResidentRelease.specializeCheckedDecrementFunction
-        have hBody : rrSpecDecInstrs (f.params.toList ++ f.locals.toList) f.body = f.body := by
+        have hBody : rrSpecDecInstrs (ResidentRelease.droppableKinds f) f.body = f.body := by
           apply specializeCheckedDecrementInstructions_no_dec
           have hf' := Array.mem_push.mp (Array.mem_toList_iff.mp hf)
           rcases hf' with hOld | rfl
@@ -13660,7 +13660,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
       apply Array.ext'; rw [Array.toList_map]
       apply list_map_eq_self_of_forall; intro f hf
       unfold ResidentRelease.specializeCheckedDecrementFunction
-      have hBody : rrSpecDecInstrs (f.params.toList ++ f.locals.toList) f.body = f.body := by
+      have hBody : rrSpecDecInstrs (ResidentRelease.droppableKinds f) f.body = f.body := by
         apply specializeCheckedDecrementInstructions_no_dec
         simp only [instC, List.mem_cons, List.not_mem_nil, or_false] at hf
         rcases hf with rfl | rfl | rfl

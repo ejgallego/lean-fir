@@ -33,6 +33,10 @@ def WarmUnchanged (art : BinaryArtifact) (entries : Array Name) : Prop :=
       (availableCallSiteRewrites (artifactFrontPolicy art entries).steps Rp) f
     ResidentRelease.specializeCheckedDecrementFunction localFn = localFn
 
+/-- The pass that leaves out decrements is off (`ResidentRelease.droppableKinds`), so this holds for every program. -/
+theorem warmUnchanged (art : BinaryArtifact) (entries : Array Name) : WarmUnchanged art entries :=
+  fun _ _ _ _ _ _ _ _ _ => ResidentRelease.specializeCheckedDecrementFunction_eq _
+
 /-- Every function of the routed prepared module survives the front end up to
 `Kept keep` when all source externals are hierarchical and disjoint from
 prepared definitions. -/

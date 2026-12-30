@@ -76,6 +76,6 @@ theorem specialized_body (flow : StrictFlow m f [] [] f.body []) :
     let g := specializeCheckedDecrementFunction f
     StrictFlow m g [] [] g.body [] := by
   exact strictFlow_congr (m₁ := m) (fn₁ := f) rfl rfl (fun _ _ h => h) rfl rfl
-    (fun _ h => h) (strictFlow_of_spec (spec_specialize _ _) flow)
+    (fun _ h => h) (strictFlow_of_spec (spec_function f) flow)
 
 end FirTalos.Binary.RuntimeDecrementAdapt

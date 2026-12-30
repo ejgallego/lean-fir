@@ -332,9 +332,8 @@ theorem specializeCheckedDecrementInstructions_ren (ρ : Name → Name)
 theorem specializeCheckedDecrementFunction_ren (ρ : Name → Name) (f : Function) :
     ResidentRelease.specializeCheckedDecrementFunction (renFun ρ f) =
       renFun ρ (ResidentRelease.specializeCheckedDecrementFunction f) := by
-  have hLoc : (renFun ρ f).params.toList ++ (renFun ρ f).locals.toList =
-      (f.params.toList ++ f.locals.toList).map renLocalBind := by
-    simp [renFun, Array.toList_map, List.map_append]
+  have hLoc : ResidentRelease.droppableKinds (renFun ρ f) =
+      (ResidentRelease.droppableKinds f).map renLocalBind := rfl
   have hBody : (renFun ρ f).body = renCode ρ f.body := rfl
   unfold ResidentRelease.specializeCheckedDecrementFunction
   rw [hLoc, hBody, specializeCheckedDecrementInstructions_ren]
@@ -2143,7 +2142,7 @@ theorem adapted_linked_in {reuse : Hosting} {g : Function → Function} {m : Mod
       rw [a5, b5]
       refine DecrementPass.body_code (refined f).names (refined f).names ?_ a3 b3 a4 b4
       rw [← (refined f).body]
-      exact DecrementPass.spec_specialize _ _
+      exact DecrementPass.spec_function _
   missing := by
     intro j none_
     have none_ : m.functions[j]? = none := by simpa [DecrementPass.source] using none_

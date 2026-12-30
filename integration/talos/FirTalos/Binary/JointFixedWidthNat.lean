@@ -982,17 +982,17 @@ private theorem fwnTrack_releases (m : FwModule) :
   post
   fwn_added
   refine fwnTrans (fwnMap fun f cf => ?_) (fwnMap (hRw _))
-  have hBlk := specialize_blocks (f.params.toList ++ f.locals.toList) f.body cf.blocks
+  have hBlk := specialize_blocks (ResidentRelease.droppableKinds f) f.body cf.blocks
   refine ⟨rfl, ⟨cf.name, ?_⟩, ?_⟩
   · intro i mem
     rw [show (ResidentRelease.specializeCheckedDecrementFunction f).body =
-      specializeCheckedDecrementInstructions (f.params.toList ++ f.locals.toList) f.body from rfl,
+      specializeCheckedDecrementInstructions (ResidentRelease.droppableKinds f) f.body from rfl,
       hBlk] at mem
     obtain ⟨j, inside, rfl⟩ := List.mem_map.mp mem
     obtain ⟨l, b, rfl⟩ := cf.blocks j inside
     exact ⟨l, _, rfl⟩
   · intro j l b at_ c
-    change (specializeCheckedDecrementInstructions (f.params.toList ++ f.locals.toList) f.body)[j]? = _
+    change (specializeCheckedDecrementInstructions (ResidentRelease.droppableKinds f) f.body)[j]? = _
     rw [hBlk, List.getElem?_map, at_, Option.map_some]
     dsimp only
     rw [fwn_specialize_fixed _ b c]

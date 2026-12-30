@@ -282,16 +282,15 @@ theorem emitted_specializeCheckedDecrementFunction (f : Fn) (h : emitted f.body 
     emitted (ResidentRelease.specializeCheckedDecrementFunction f).body = true :=
   emitted_specializeCheckedDecrementInstructions _ _ h
 
-/-- Witness demonstrating why checked-decrement specialization can genuinely
+/-- With all local kinds, checked-decrement specialization can genuinely
 expose a new direct self-tail call: removing `.localGet y; .call (.runtime (.dec 1 true none))`
 for a `.tagged` local `y` right before `.localGet x; .ret` turns a `TailStable`
 function into one rewritten by `TailCall.rewriteFunction`. -/
 theorem specializeCheckedDecrement_can_expose_selfTailCall :
     ∃ f : Fn,
       TailStable f ∧
-      containsDirectSelfTailCall
-        (ResidentRelease.specializeCheckedDecrementFunction f)
-        (ResidentRelease.specializeCheckedDecrementFunction f).body = true := by
+      containsDirectSelfTailCall f
+        (specializeCheckedDecrementInstructions (f.params.toList ++ f.locals.toList) f.body) = true := by
   let x : FVarId := ⟨`x⟩
   let y : FVarId := ⟨`y⟩
   let f : Fn := {
@@ -311,12 +310,11 @@ theorem specializeCheckedDecrement_can_expose_selfTailCall :
     simp only [f, x, y]
     repeat (rw [containsDirectSelfTailCall.eq_def]; simp only [instructionContainsDirectSelfTailCall.eq_def, Bool.false_or])
     rfl
-  · have hBody : (ResidentRelease.specializeCheckedDecrementFunction f).body = [
+  · have hBody : specializeCheckedDecrementInstructions (f.params.toList ++ f.locals.toList) f.body = [
         .call (.declaration `selfLoop),
         .localSet x,
         .localGet x,
         .ret] := by
-      unfold ResidentRelease.specializeCheckedDecrementFunction
       simp only [f, x, y]
       rw [specializeCheckedDecrementInstructions.eq_def]; dsimp only
       rw [specializeCheckedDecrementInstructions.eq_def]; dsimp only
@@ -331,7 +329,7 @@ theorem specializeCheckedDecrement_can_expose_selfTailCall :
       rw [specializeCheckedDecrementInstructions.eq_def]; dsimp only
       rw [specializeCheckedDecrementInstructions.eq_def]
     rw [hBody, containsDirectSelfTailCall.eq_def]
-    simp [ResidentRelease.specializeCheckedDecrementFunction, f, x, sameFVar]
+    simp [f, x, sameFVar]
 
 /-- Front-end preservation for a `RuntimeOnly` function whose refined copy is
 unchanged by `specializeCheckedDecrements` (for instance under `NoCheckedDec`). -/

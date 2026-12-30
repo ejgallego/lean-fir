@@ -466,13 +466,47 @@ private def specializeCheckedDecrementInstructions
       instruction :: specializeCheckedDecrementInstructions locals rest
 termination_by instructions => sizeOf instructions
 
+/-- The local kinds that let the linker leave out a checked decrement.
+
+Empty for now, so the pass changes no program. The first correctness theorem needs no proof about the pass then. To
+switch it on, use `function.params.toList ++ function.locals.toList`, and prove that a local declared `tagged` holds a
+small number in each run. The simulation is in `FirTalos/Binary/Decrement*.lean`. -/
+def droppableKinds (_function : Function) : LocalKinds := []
+
 /-- Specialize only compiler-shaped checked decrement sites using their exact
 symbolic local kind. This is deliberately independent of declaration names and
 physical Wasm indices. -/
 def specializeCheckedDecrementFunction (function : Function) : Function :=
   { function with
-    body := specializeCheckedDecrementInstructions
-      (function.params.toList ++ function.locals.toList) function.body }
+    body := specializeCheckedDecrementInstructions (droppableKinds function) function.body }
+
+private theorem specializeCheckedDecrementInstructions_nil :
+    (code : List Instruction) → specializeCheckedDecrementInstructions [] code = code
+  | [] => by rw [specializeCheckedDecrementInstructions.eq_def]
+  | instruction :: rest => by
+    rw [specializeCheckedDecrementInstructions.eq_def]
+    split
+    · rename_i h; cases h
+    · rename_i h; cases h
+      simp only [findLocalKind?]
+      rw [specializeCheckedDecrementInstructions_nil _]
+    · rename_i h; cases h
+      rw [specializeCheckedDecrementInstructions_nil rest]
+      congr 1
+      cases instruction with
+      | block label body => dsimp only; rw [specializeCheckedDecrementInstructions_nil body]
+      | loop label body => dsimp only; rw [specializeCheckedDecrementInstructions_nil body]
+      | ifElse yes no =>
+        dsimp only
+        rw [specializeCheckedDecrementInstructions_nil yes, specializeCheckedDecrementInstructions_nil no]
+      | _ => rfl
+termination_by code => sizeOf code
+
+/-- The pass is off: it changes no function. -/
+theorem specializeCheckedDecrementFunction_eq (function : Function) :
+    specializeCheckedDecrementFunction function = function := by
+  unfold specializeCheckedDecrementFunction droppableKinds
+  rw [specializeCheckedDecrementInstructions_nil]
 
 /-- Specialize checked decrement operands across a module and refresh the
 runtime frontier immediately. Resident planning must call this before it
@@ -811,8 +845,10 @@ def manifest : Json :=
 #guard (specializeCheckedDecrementFunction
     examplePreciseObjectCheckedCaller).body == examplePreciseObjectCheckedCaller.body
 
-#guard (specializeCheckedDecrementFunction
-    examplePreciseTaggedCheckedCaller).body == [
+-- With all kinds, the rewrite leaves out the decrement of a small number, also in nested code.
+#guard specializeCheckedDecrementInstructions
+    (examplePreciseTaggedCheckedCaller.params.toList ++ examplePreciseTaggedCheckedCaller.locals.toList)
+    examplePreciseTaggedCheckedCaller.body == [
   .block ⟨`nested⟩ [.loop ⟨`nestedLoop⟩ []],
   .ret]
 
@@ -828,7 +864,10 @@ def manifest : Json :=
             .ret]) &&
       (module.functions.find? (fun function =>
         function.name == examplePreciseTaggedCheckedCaller.name)).any
-          (fun function => function.body == [.ret]) &&
+          (fun function => function.body == [
+            .localGet objectParam,
+            .call (.declaration (releaseName 0)),
+            .ret]) &&
       (module.functions.find? (fun function =>
         function.name == releaseName 0)).any
           (fun function => function.body ==

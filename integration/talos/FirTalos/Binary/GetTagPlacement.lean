@@ -150,7 +150,7 @@ theorem getTagCallersClean_afterSpecialize {m : Mod}
       (ResidentRelease.specializeCheckedDecrementFunction g).body :=
     (getTag_target_operation _).mp calls
   have originalOperation := operations_specialize_sub
-    (g.params.toList ++ g.locals.toList) g.body .getTag operation
+    (ResidentRelease.droppableKinds g) g.body .getTag operation
   have originalCall := (getTag_target_operation _).mpr originalOperation
   have originalClean := clean g memG originalCall
   simpa [GetTagLocalsDisjoint, ResidentRelease.specializeCheckedDecrementFunction] using originalClean
@@ -407,7 +407,7 @@ private theorem clean_before_specialize {m : Mod}
   have preserved : .runtime .getTag ∈ targets
       (ResidentRelease.specializeCheckedDecrementFunction f).body :=
     (getTag_target_operation _).mpr (getTag_operation_survives_specialize
-      (f.params.toList ++ f.locals.toList) f.body ((getTag_target_operation _).mp calls))
+      (ResidentRelease.droppableKinds f) f.body ((getTag_target_operation _).mp calls))
   exact clean (ResidentRelease.specializeCheckedDecrementFunction f)
     (Array.mem_map.mpr ⟨f, mem, rfl⟩) preserved
 

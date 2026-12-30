@@ -1740,7 +1740,8 @@ private def modLiteralCallers : Array Function := #[
     imports := #[], exports := #[], initializers := #[], runtimeOperations := #[]
     functions := modLiteralCallers.map (ResidentCallSite.refineFunctionLocals #[modCallSiteRewrite])
   }).functions.map (fun f => f.body.any (callSiteContains (.call (.runtime (.dec 1 true none))))) ==
-    #[true, false, false, true]
+    -- `droppableKinds` is empty: every checked decrement stays.
+    #[true, true, true, true]
 
 def residentExampleModule : Except String Module := do
   let module ← ResidentAllocator.install ResidentNumeric.exampleModule

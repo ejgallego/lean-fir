@@ -23,7 +23,7 @@ theorem noFall_specialize {m : Fir.Wasm.Module} {f : Function}
     refine checkInstructions_spec (ctx := validationContext m.checkIndex m f)
       (ctx' := validationContext m.checkIndex m g)
       rfl rfl rfl (fun _ => rfl) rfl rfl ?_
-      (spec_specialize (f.params.toList ++ f.locals.toList) f.body) (fun _ _ => rfl) checkedBody
+      (spec_specialize (Fir.Wasm.Emit.ResidentRelease.droppableKinds f) f.body) (fun _ _ => rfl) checkedBody
     intro a o sig found
     change m.checkIndex.callSignature? (checked a o) = some sig at found
     rw [FirTalos.Renaming.checkIndex_signature] at found

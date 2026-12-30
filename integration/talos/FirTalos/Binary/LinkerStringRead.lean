@@ -9491,7 +9491,7 @@ private theorem releases_slots_id {n : Name} (m : Fir.Wasm.Module) :
     intro f cells
     unfold ResidentRelease.specializeCheckedDecrementFunction
     dsimp only
-    have hB := HelperStays.specialize_blocks (f.params.toList ++ f.locals.toList) f.body cells.blocks
+    have hB := HelperStays.specialize_blocks (ResidentRelease.droppableKinds f) f.body cells.blocks
     refine ⟨⟨cells.name, ?_⟩, ?_⟩
     · intro i hi
       rw [hB] at hi

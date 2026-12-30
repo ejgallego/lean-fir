@@ -240,7 +240,7 @@ theorem adapted_linked {hosts hosts' : FirTalos.Concrete.ResolvedHosts} (refined
       rw [a5, b5]
       refine body_code (refined f).names (refined f).names ?_ a3 b3 a4 b4
       rw [← (refined f).body]
-      exact spec_specialize _ _
+      exact spec_function _
   missing := by
     intro j none_
     have none_ : m.functions[j]? = none := by simpa [source] using none_

@@ -617,7 +617,7 @@ theorem validateModule_specializeCheckedDecrements {m : Mod}
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hg'
     have hValF := Fir.Wasm.validateFunction_ok_of_validateModule m f ok hf
     obtain ⟨hLocNd, hLabNd, fl, hChk, hBrNil, hRes⟩ := Fir.Wasm.validateFunction_facts hValF
-    have hSpec := spec_specialize (f.params.toList ++ f.locals.toList) f.body
+    have hSpec := spec_specialize (Fir.Wasm.Emit.ResidentRelease.droppableKinds f) f.body
     have hChk' : checkInstructions (Fir.Wasm.validationContext m'.checkIndex m'
         (specializeCheckedDecrementFunction f)) (some [])
         (specializeCheckedDecrementFunction f).body = .ok fl := by

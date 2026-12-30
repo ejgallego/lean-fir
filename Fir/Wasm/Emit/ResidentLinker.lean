@@ -1038,7 +1038,7 @@ private def expandingRewriteProbePolicy (validateEachStep : Bool) : Policy := {
   | _, _ => false
 
 /-- `f x := let y := 7; release x; let r := f y; release y; return r`. The number
-needs no release, and without it the self call is in tail position. -/
+needs no release, and without it the self call would be in tail position. -/
 private def droppedReleaseExample : Module :=
   let x : FVarId := ⟨`x⟩
   let y : FVarId := ⟨`y⟩
@@ -1056,21 +1056,17 @@ private def droppedReleaseExample : Module :=
     runtimeOperations := #[.dec 1 true none]
     memory := some ResidentRuntime.residentMemory }
 
-/-- The self call becomes a loop, and the later steps still reach the release of `x`. -/
-private def droppedReleaseLinks (steps : Array Step) (validateEachStep : Bool) : Bool :=
-  match linkModule { steps, validateEachStep } droppedReleaseExample with
+/-- The release of `y` stays while `ResidentRelease.droppableKinds` is empty. The self call is then not in tail position:
+it stays a call, and the later steps still link the releases. -/
+private def keptReleaseLinks (validateEachStep : Bool) : Bool :=
+  match linkModule { steps := #[.releases, .directSelfTailCallsAvailable], validateEachStep } droppedReleaseExample with
   | .ok linked =>
-      match linked.functions.map (·.body) |>.getD 0 [] with
-      | [Instruction.loop _ body] =>
-          linked.runtimeOperations.isEmpty &&
-            body.any (fun | .call (.declaration name) => name != `f | _ => false) &&
-            !body.any fun | .call (.declaration name) => name == `f | _ => false
-      | _ => false
+      let body := linked.functions.map (·.body) |>.getD 0 []
+      let calls (p : Name → Bool) := (body.filter fun | .call (.declaration name) => p name | _ => false).length
+      linked.runtimeOperations.isEmpty && calls (· == `f) == 1 && calls (· != `f) == 2
   | .error _ => false
 
-#guard [false, true].all fun validateEachStep =>
-  droppedReleaseLinks #[.releases, .directSelfTailCallsAvailable] validateEachStep &&
-    droppedReleaseLinks #[.releases, .directSelfTailCallsRequired] validateEachStep
+#guard keptReleaseLinks false && keptReleaseLinks true
 
 /-- The strict step still needs a self call in the program, in both modes. -/
 private def withoutSelfCall : Module :=

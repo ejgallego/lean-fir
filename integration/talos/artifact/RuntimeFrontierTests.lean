@@ -81,14 +81,9 @@ private def specialized (literal? : Option Nat) : Function :=
 #guard (refined (some 2)).params == (caller (some 2)).params
 #guard (refined (some 2)).body == (caller (some 2)).body
 
--- Remove exactly the release operand/call, keeping the borrowed comparison.
-#guard (specialized (some 2)).body == [
-  .call (.runtime (.literal (.nat 0) .tobject)), .localSet zero,
-  .call (.runtime (.literal (.nat 2) .tobject)), .localSet divisor,
-  .localGet input, .localGet divisor, .call (.declaration `Nat.mod),
-  .localSet remainder,
-  .localGet remainder, .localGet zero, .call (.declaration `Nat.decEq),
-  .localSet even, .localGet even, .ret]
+-- `ResidentRelease.droppableKinds` is empty, so the release stays even where the local is known to be `tagged`.
+-- When the pass is on again, exactly the release operand and call go, and the borrowed comparison stays.
+#guard specialized (some 2) == refined (some 2)
 
 -- Zero, a heap-sized divisor, and an unknown divisor do not justify erasure.
 -- Both fallback cases can return a heap Nat, unlike a large dividend modulo 2.
@@ -98,14 +93,13 @@ private def specialized (literal? : Option Nat) : Function :=
 #guard (2^130 + 17) % 0 > Fir.Wasm.Concrete.maxImmediatePayload
 #guard (2^130 + 2^63) % (2^64) > Fir.Wasm.Concrete.maxImmediatePayload
 
--- The module frontier must retain the generic release for fallback callers.
+-- The module frontier must retain the generic release for all these callers.
 private def frontier (literal? : Option Nat) : Fir.Wasm.Module :=
   ResidentRelease.specializeCheckedDecrements {
     imports := #[], exports := #[], initializers := #[], runtimeOperations := #[]
     functions := #[refined literal?] }
 
-#guard !(frontier (some 2)).runtimeOperations.contains (.dec 1 true none)
-#guard ([some 0, some (2^64), none] : List (Option Nat)).all fun literal? =>
+#guard ([some 2, some 0, some (2^64), none] : List (Option Nat)).all fun literal? =>
   let module := frontier literal?
   module.runtimeOperations.contains (.dec 1 true none) &&
     module.imports.any (·.operation? == some (.dec 1 true none))
