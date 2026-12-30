@@ -1,8 +1,12 @@
-import Fir.LeanIR.Runtime.Heap
+module
+
+public import Fir.LeanIR.Runtime.Heap
 
 /-!
 # Heap update and reference count laws for the reference runtime
 -/
+
+@[expose] public section
 
 namespace Fir.LeanIR.Impure
 

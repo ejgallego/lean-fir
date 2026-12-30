@@ -1,8 +1,12 @@
-import Lean.Expr
+module
+
+public import Lean.Expr
 
 /-!
 # Impure values, heap observations, runtime state and outcomes
 -/
+
+@[expose] public section
 
 namespace Fir.LeanIR.Impure
 

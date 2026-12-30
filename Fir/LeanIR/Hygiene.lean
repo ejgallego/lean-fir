@@ -1,6 +1,11 @@
-import Lean.Compiler.LCNF.PassManager
-import Lean.Util.CollectFVars
-import Std.Data.HashSet.Lemmas
+module
+
+public import Lean.Compiler.LCNF.PassManager
+public import Lean.Util.CollectFVars
+public import Std.Data.HashSet.Lemmas
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 namespace Fir.LeanIR.ImpureHygiene
 
@@ -18,7 +23,7 @@ private def exprFVarIds : Expr → Array FVarId
   | .const _ _ => #[]
   | expr => (collectFVars {} expr).fvarIds
 
-def exprScoped (scope : List FVarId) (expr : Expr) : Bool :=
+@[no_expose] def exprScoped (scope : List FVarId) (expr : Expr) : Bool :=
   (exprFVarIds expr).all scope.contains
 
 @[simp] theorem exprScoped_const (scope : List FVarId) (name : Name) (levels : List Level) :
@@ -52,7 +57,7 @@ private theorem hygieneCaseAlts_sizeOf_lt (cases : LCNF.Cases .impure) :
     sizeOf cases.alts.toList < sizeOf (LCNF.Code.cases cases) := by
   rcases cases with ⟨typeName, resultType, discr, alts⟩
   rcases alts with ⟨alts⟩
-  simp [LCNF.Cases.alts]
+  simp [CoreBodies.cases_alts_mk]
   omega
 
 private theorem hygieneFunDeclValue_sizeOf_lt
@@ -62,7 +67,7 @@ private theorem hygieneFunDeclValue_sizeOf_lt
       sizeOf (LCNF.Code.jp declaration continuation) := by
   cases declaration
   simp_wf
-  simp only [LCNF.FunDecl.value]
+  simp only [CoreBodies.funDecl_value_mk]
   omega
 
 private theorem hygieneAltCode_sizeOf_lt_cons
@@ -71,10 +76,10 @@ private theorem hygieneAltCode_sizeOf_lt_cons
     sizeOf alternative.getCode < sizeOf (alternative :: rest) := by
   cases alternative with
   | ctorAlt info code =>
-      simp [LCNF.Alt.getCode]
+      simp [CoreBodies.alt_getCode_ctorAlt]
       omega
   | default code =>
-      simp [LCNF.Alt.getCode]
+      simp [CoreBodies.alt_getCode_default]
       omega
   | alt _ _ _ impossible => nomatch impossible
 

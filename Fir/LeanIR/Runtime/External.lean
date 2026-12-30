@@ -1,8 +1,12 @@
-import Fir.LeanIR.Runtime.Model
+module
+
+public import Fir.LeanIR.Runtime.Model
 
 /-!
 # Specification and implementation interface for external calls
 -/
+
+@[expose] public section
 
 namespace Fir.LeanIR.Impure
 

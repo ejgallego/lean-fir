@@ -1,4 +1,9 @@
-import Fir.Wasm.ABI
+module
+
+public import Fir.Wasm.ABI
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 namespace Fir.Wasm
 
@@ -404,7 +409,7 @@ def addUniqueName (names : Array Name) (name : Name) : Array Name :=
 private theorem cachedCallsCaseAlts_sizeOf_lt (cases : LCNF.Cases .impure) :
     sizeOf cases.alts < sizeOf (LCNF.Code.cases cases) := by
   rcases cases with ⟨typeName, resultType, discr, alts⟩
-  simp only [LCNF.Cases.alts]
+  simp only [Fir.LeanIR.CoreBodies.cases_alts_mk]
   simp_wf
   omega
 
@@ -413,7 +418,7 @@ private theorem cachedCallsFunValue_sizeOf_lt
     sizeOf declaration.value < sizeOf (LCNF.Code.jp declaration continuation) := by
   cases declaration
   simp_wf
-  simp only [LCNF.FunDecl.value]
+  simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]
   omega
 
 mutual
@@ -664,10 +669,10 @@ private theorem erasedLetValue_size (decl : LCNF.LetDecl .impure) :
     sizeOf decl.value < sizeOf decl := by cases decl; simp +arith
 
 private theorem erasedFunValue_size (decl : LCNF.FunDecl .impure) :
-    sizeOf decl.value < sizeOf decl := by cases decl; simp +arith [LCNF.FunDecl.value]
+    sizeOf decl.value < sizeOf decl := by cases decl; simp +arith [Fir.LeanIR.CoreBodies.funDecl_value_mk]
 
 private theorem erasedCasesAlts_size (cases : LCNF.Cases .impure) :
-    sizeOf cases.alts < sizeOf cases := by cases cases; simp +arith [LCNF.Cases.alts]
+    sizeOf cases.alts < sizeOf cases := by cases cases; simp +arith [Fir.LeanIR.CoreBodies.cases_alts_mk]
 
 mutual
 
@@ -945,14 +950,14 @@ private theorem namedExternalUseRejected
 /-- Check the tracked parameter's uses in one statically named call. Every
 tracked occurrence must reach either a raw physical-erased target or a
 transitively erased-only object carrier. -/
-def namedArgsUseOnlyAtErasedParameters (program : Fir.LeanIR.ImpureProgram)
+@[no_expose] def namedArgsUseOnlyAtErasedParameters (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (name : Name) (args : Array (LCNF.Arg .impure)) : Bool :=
   namedArgsUseOnlyAtErasedParametersAux program
     (erasedParameterTraversalFuel program) [] tracked name args
 
 /-- A let-value use is admissible for an erased-only parameter exactly when
 it is forwarded through a statically named transitive erased lane. -/
-def letValueUsesOnlyAtErasedParameters (program : Fir.LeanIR.ImpureProgram)
+@[no_expose] def letValueUsesOnlyAtErasedParameters (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (value : LCNF.LetValue .impure) : Bool :=
   letValueUsesOnlyAtErasedParametersAux program
     (erasedParameterTraversalFuel program) [] tracked value
@@ -963,7 +968,7 @@ facade. A tracked parameter may be absent or forwarded through named
 transitively erased parameters, but may not participate in a value operation,
 ownership effect, closure call, branch, case, or return.
 -/
-def fvarUsesOnlyAtErasedParameters (program : Fir.LeanIR.ImpureProgram)
+@[no_expose] def fvarUsesOnlyAtErasedParameters (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (code : LCNF.Code .impure) : Bool :=
   fvarUsesOnlyAtErasedParametersAux program
     (erasedParameterTraversalFuel program) [] tracked code
@@ -986,29 +991,29 @@ theorem directExternalUseBlocksUniversalErasure
     call, letValueUsesOnlyAtErasedParametersAux,
     namedExternalUseRejected lookup external paired notSink]
 
-def fvarUsesOnlyAtErasedParametersAlt (program : Fir.LeanIR.ImpureProgram)
+@[no_expose] def fvarUsesOnlyAtErasedParametersAlt (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (alt : LCNF.Alt .impure) : Bool :=
   fvarUsesOnlyAtErasedParametersAltAux program
     (erasedParameterTraversalFuel program) [] tracked alt
 
 /-- Some tracked occurrence reaches a raw `erased` or `void` parameter through
 zero or more transitively erased-only object-carrier declaration parameters. -/
-def namedArgsForwardToErasedParameter (program : Fir.LeanIR.ImpureProgram)
+@[no_expose] def namedArgsForwardToErasedParameter (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (name : Name) (args : Array (LCNF.Arg .impure)) : Bool :=
   namedArgsForwardToErasedParameterAux program
     (erasedParameterTraversalFuel program) [] tracked name args
 
-def letValueForwardsToErasedParameter (program : Fir.LeanIR.ImpureProgram)
+@[no_expose] def letValueForwardsToErasedParameter (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (value : LCNF.LetValue .impure) : Bool :=
   letValueForwardsToErasedParameterAux program
     (erasedParameterTraversalFuel program) [] tracked value
 
-def fvarForwardedToErasedParameter (program : Fir.LeanIR.ImpureProgram)
+@[no_expose] def fvarForwardedToErasedParameter (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (code : LCNF.Code .impure) : Bool :=
   fvarForwardedToErasedParameterAux program
     (erasedParameterTraversalFuel program) [] tracked code
 
-def fvarForwardedToErasedParameterAlt (program : Fir.LeanIR.ImpureProgram)
+@[no_expose] def fvarForwardedToErasedParameterAlt (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (alt : LCNF.Alt .impure) : Bool :=
   fvarForwardedToErasedParameterAltAux program
     (erasedParameterTraversalFuel program) [] tracked alt
@@ -1048,7 +1053,7 @@ private theorem guardCode_caseAlts_sizeOf_lt (cases : LCNF.Cases .impure) :
     sizeOf cases.alts.toList < sizeOf (LCNF.Code.cases cases) := by
   rcases cases with ⟨typeName, resultType, discr, alts⟩
   rcases alts with ⟨alts⟩
-  simp [LCNF.Cases.alts]
+  simp [Fir.LeanIR.CoreBodies.cases_alts_mk]
   omega
 
 private theorem guardCode_funDeclValue_sizeOf_lt
@@ -1058,7 +1063,7 @@ private theorem guardCode_funDeclValue_sizeOf_lt
       sizeOf (LCNF.Code.jp declaration continuation) := by
   cases declaration
   simp_wf
-  simp only [LCNF.FunDecl.value]
+  simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]
   omega
 
 mutual
@@ -1147,7 +1152,7 @@ private def isCanonicalUInt8Type (type : Expr) : Bool :=
   | _ => type == LCNF.ImpureType.uint8
 
 /-- A `tobject` reset-join parameter whose live path is known to contain a heap object. -/
-def guardedObjectJoinParam (decl : LCNF.FunDecl .impure)
+@[no_expose] def guardedObjectJoinParam (decl : LCNF.FunDecl .impure)
     (targetParam : LCNF.Param .impure) : Bool :=
   isCanonicalTobjectType targetParam.type &&
     decl.params.any fun guardParam =>
@@ -1262,7 +1267,7 @@ The exact singleton result lane selected for one internal declaration when its
 body proves a strict refinement of the public LCNF annotation. Externals and
 control-flow-rich bodies retain their declared ABI kind.
 -/
-def effectiveDeclarationResultKind? (decl : LCNF.Decl .impure) :
+@[no_expose] def effectiveDeclarationResultKind? (decl : LCNF.Decl .impure) :
     Option AbiKind := do
   let declared ← match abiKind? decl.type with
     | .ok kind? => kind?
@@ -1384,7 +1389,7 @@ private theorem localKindsCaseAlts_sizeOf_lt (cases : LCNF.Cases .impure) :
     sizeOf cases.alts.toList < sizeOf (LCNF.Code.cases cases) := by
   rcases cases with ⟨typeName, resultType, discr, alts⟩
   rcases alts with ⟨alts⟩
-  simp [LCNF.Cases.alts]
+  simp [Fir.LeanIR.CoreBodies.cases_alts_mk]
   omega
 
 /-- A join body is structurally smaller than the join node containing it. -/
@@ -1395,7 +1400,7 @@ private theorem localKindsFunDeclValue_sizeOf_lt
       sizeOf (LCNF.Code.jp declaration continuation) := by
   cases declaration
   simp_wf
-  simp only [LCNF.FunDecl.value]
+  simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]
   omega
 
 /-- The code selected from one alternative is structurally smaller than the
@@ -1406,10 +1411,10 @@ private theorem localKindsAltCode_sizeOf_lt_cons
     sizeOf alternative.getCode < sizeOf (alternative :: rest) := by
   cases alternative with
   | ctorAlt info code =>
-      simp [LCNF.Alt.getCode]
+      simp [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]
       omega
   | default code =>
-      simp [LCNF.Alt.getCode]
+      simp [Fir.LeanIR.CoreBodies.alt_getCode_default]
       omega
   | alt _ _ _ impossible => nomatch impossible
 
@@ -1717,7 +1722,7 @@ def collectLocals (locals : LocalKinds) (code : LCNF.Code .impure) :
   let insertions ← collectLocalKindInsertions code
   return applyLocalKindInsertions locals insertions
 
-private def replaceLocalKind (locals : LocalKinds) (fvarId : FVarId)
+def replaceLocalKind (locals : LocalKinds) (fvarId : FVarId)
     (kind : AbiKind) : LocalKinds :=
   locals.map fun entry =>
     if sameFVar entry.fst fvarId then (entry.fst, kind) else entry

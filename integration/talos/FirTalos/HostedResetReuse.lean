@@ -48,7 +48,6 @@ open private validateOperations_ok_of_validateModule validateOperations_abiWellF
   validator_bind_ok from FirTalos.HostedReadResolver
 open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
   from Fir.Wasm.Emit.TailCall
-open private replaceLocalKind from Fir.Wasm.Lower
 open private hostedAtomic_emitted from FirTalos.HostedTrace
 open private source_inc_step' source_dec_step from FirTalos.HostedDecrement
 open private source_oset_step source_uset_step source_sset_step source_setTag_step

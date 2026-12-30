@@ -1,0 +1,127 @@
+module
+
+public import Lean.Compiler.LCNF.Basic
+public import Lean.Compiler.LCNF.Types
+import all Init.Prelude
+import all Init.Data.ToString.Name
+import all Init.Data.String.TakeDrop
+import all Init.Meta.Defs
+import all Lean.Expr
+import all Lean.Compiler.LCNF.Basic
+import all Lean.Compiler.LCNF.Types
+
+/-!
+# Facts that depend on definition bodies hidden by Lean core
+
+**For Lean developers:** this file lists what FIR needs from Lean core
+beyond its public interface. Each section names the definitions whose bodies
+are not exposed and says why FIR needs them. An upstream `@[expose]`, or an
+upstream lemma with the same statement, would let us delete the section.
+
+**For FIR developers:** this is the place for `import all` of a Lean core
+module in proofs. State the smallest rewriting lemma about the core
+definition here, then use that lemma elsewhere. Statements mention only
+Lean core, never FIR definitions. If a Lean update breaks a hidden body,
+the failure should appear in this file.
+-/
+
+public section
+
+namespace Fir.LeanIR.CoreBodies
+
+open Lean
+open Lean.Compiler
+
+/-! ## LCNF projections
+
+Hidden: `LCNF.Cases.alts`, `LCNF.FunDecl.value` and `LCNF.Alt.getCode`.
+
+These are ordinary functions because the types are mutual inductives.
+Recursive functions over `LCNF.Code` need their values on constructors to
+prove termination. -/
+
+theorem cases_alts_mk {pu : LCNF.Purity} (typeName : Name) (resultType : Expr)
+    (discr : FVarId) (alts : Array (LCNF.Alt pu)) :
+    (LCNF.Cases.mk typeName resultType discr alts).alts = alts := by rfl
+
+theorem funDecl_value_mk {pu : LCNF.Purity} (fvarId : FVarId) (binderName : Name)
+    (params : Array (LCNF.Param pu)) (type : Expr) (value : LCNF.Code pu) :
+    (LCNF.FunDecl.mk fvarId binderName params type value).value = value := by rfl
+
+theorem alt_getCode_ctorAlt {pu : LCNF.Purity} (info : LCNF.CtorInfo)
+    (code : LCNF.Code pu) (h : pu = .impure) :
+    (LCNF.Alt.ctorAlt info code h).getCode = code := by rfl
+
+theorem alt_getCode_default {pu : LCNF.Purity} (code : LCNF.Code pu) :
+    (LCNF.Alt.default code).getCode = code := by rfl
+
+/-! ## Impure types
+
+Hidden: `LCNF.ImpureType.Lean.Expr.isScalar`,
+`LCNF.ImpureType.Lean.Expr.isObj` and `Expr.constName`.
+
+The runtime model chooses the representation of a boxed value from its
+impure type. The type constants themselves are exposed, but not the
+functions that classify them. -/
+
+open LCNF.ImpureType.Lean.Expr (isScalar isObj)
+
+theorem isScalar_uint8 : isScalar LCNF.ImpureType.uint8 = true := by rfl
+theorem isScalar_uint16 : isScalar LCNF.ImpureType.uint16 = true := by rfl
+theorem isScalar_uint32 : isScalar LCNF.ImpureType.uint32 = true := by rfl
+theorem isScalar_uint64 : isScalar LCNF.ImpureType.uint64 = true := by rfl
+theorem isScalar_usize : isScalar LCNF.ImpureType.usize = true := by rfl
+theorem isScalar_float32 : isScalar LCNF.ImpureType.float32 = true := by rfl
+theorem isScalar_float : isScalar LCNF.ImpureType.float = true := by rfl
+theorem isScalar_object : isScalar LCNF.ImpureType.object = false := by rfl
+theorem isScalar_tobject : isScalar LCNF.ImpureType.tobject = false := by rfl
+theorem isScalar_tagged : isScalar LCNF.ImpureType.tagged = false := by rfl
+theorem isScalar_erased : isScalar LCNF.ImpureType.erased = false := by rfl
+theorem isScalar_void : isScalar LCNF.ImpureType.void = false := by rfl
+
+theorem isObj_object : isObj LCNF.ImpureType.object = true := by rfl
+theorem isObj_tobject : isObj LCNF.ImpureType.tobject = true := by rfl
+theorem isObj_tagged : isObj LCNF.ImpureType.tagged = true := by rfl
+theorem isObj_void : isObj LCNF.ImpureType.void = true := by rfl
+theorem isObj_erased : isObj LCNF.ImpureType.erased = false := by rfl
+
+theorem constName_const (name : Name) (levels : List Level) :
+    (Expr.const name levels).constName = name := by rfl
+
+/-! ## Comparing names
+
+Hidden: `Name.beq`.
+
+These equations let comparisons of literal names finish by computation.
+The strings use `decide` because here `==` on strings elaborates to an
+instance whose proofs use `Quot.sound`. -/
+
+theorem name_beq_anonymous : (Name.anonymous == Name.anonymous) = true := by rfl
+
+theorem name_beq_str (parent parent' : Name) (part part' : String) :
+    (Name.str parent part == Name.str parent' part') =
+      (decide (part = part') && parent == parent') := by rfl
+
+/-! ## Printing names
+
+Hidden: `Name.toString`, `Name.toStringWithToken`, `Name.toStringWithSep`,
+`Name.isInaccessibleUserName` and `String.isPrefixOf`.
+
+A name whose root starts with `#` prints without escaping. FIR uses such a
+root for encoded Wasm symbols, and proves that distinct source names get
+distinct symbols. -/
+
+theorem toString_str_str_of_hash (root part : String) (hash : root.startsWith "#" = true) :
+    (Name.str (.str .anonymous root) part).toString = root ++ "." ++ part := by
+  have isPrefix : "#".isPrefixOf root = true := hash
+  unfold Name.toString Name.toStringWithToken
+  change Name.toStringWithSep "."
+    (true && !(Name.str (.str .anonymous root) part).isInaccessibleUserName &&
+      !(Name.str (.str .anonymous root) part).hasMacroScopes &&
+      !(if Name.str (.str .anonymous root) part == `_ then true
+        else ("#".isPrefixOf root || "?".isPrefixOf root)))
+    (Name.str (.str .anonymous root) part) (fun _ => false) = _
+  simp only [isPrefix, Bool.true_or, ite_self, Bool.not_true, Bool.and_false]
+  rfl
+
+end Fir.LeanIR.CoreBodies

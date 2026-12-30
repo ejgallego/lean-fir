@@ -13,7 +13,6 @@ namespace FirTalos.HostedSteps
 open Lean Lean.Compiler Fir.LeanIR
 open Fir.Wasm FirTalos.Correctness
 open private canonicalAbiKind? from Fir.Wasm.ABI
-open private replaceLocalKind from Fir.Wasm.Lower
 open private bind_success from FirTalos.HostedEntry
 open private check_let_tail_dc' from FirTalos.HostedDirectCallContract
 

@@ -1,4 +1,8 @@
-import Fir.LeanIR.Phase
+module
+
+public import Fir.LeanIR.Phase
+public meta import Lean.Expr
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Source symbols at the Wasm boundary
@@ -8,6 +12,8 @@ Keep a familiar spelling when it round-trips. Otherwise encode the actual
 components with distinct string, number and end tags. A source name that
 already uses the escape prefix is itself escaped.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Symbol
 
@@ -72,7 +78,7 @@ private theorem encode_inj {a b : Name} (h : encode a = encode b) : a = b := by
     simp [ih tail]
 
 /-- An escaped representation with no dependency on the pretty printer. -/
-def escaped (n : Name) : String := "#fir$." ++ String.ofList (encode n)
+@[no_expose] def escaped (n : Name) : String := "#fir$." ++ String.ofList (encode n)
 
 theorem escaped_inj {a b : Name} (h : escaped a = escaped b) : a = b := by
   simp [escaped] at h
@@ -87,7 +93,7 @@ private def readOrdinary (s : String) : Name :=
     | some n => .num parent n
     | none => .str parent part
 
-def ordinary (n : Name) : Bool :=
+@[no_expose] def ordinary (n : Name) : Bool :=
   readOrdinary n.toString == n && !n.toString.startsWith "#fir$"
 
 /-- Text for an external item. The operation key retains its source name. -/
@@ -115,20 +121,13 @@ def binaryPlain (n : Name) : Bool :=
 private def escapedName (n : Name) : Name :=
   .str (Name.mkSimple "#fir$") (String.ofList (encode n))
 
-def binaryName (n : Name) : Name :=
+@[no_expose] def binaryName (n : Name) : Name :=
   if binaryPlain n then n else escapedName n
 
 private theorem escaped_print (n : Name) : (escapedName n).toString = escaped n := by
-  unfold Name.toString Name.toStringWithToken
-  have hash : "#".isPrefixOf "#fir$" = true := by
-    change ("#" ++ "fir$").startsWith "#" = true
-    simp
-  change Name.toStringWithSep "."
-    (true && !(escapedName n).isInaccessibleUserName && !(escapedName n).hasMacroScopes &&
-      !(if escapedName n == `_ then true else ("#".isPrefixOf "#fir$" || "?".isPrefixOf "#fir$")))
-    (escapedName n) (fun _ => false) = _
-  simp only [hash, Bool.true_or, ite_self, Bool.not_true, Bool.and_false]
-  rfl
+  have print := Fir.LeanIR.CoreBodies.toString_str_str_of_hash "#fir$"
+    (String.ofList (encode n)) (by simp)
+  exact print
 
 theorem binaryName_inj {a b : Name}
     (h : (binaryName a).toString = (binaryName b).toString) : a = b := by
@@ -169,7 +168,7 @@ the internal `_fir_` and `inline` call-site temporary local namespaces. -/
 def binaryLocalPlain (n : Name) : Bool :=
   ordinary n && !n.toString.startsWith "_fir_" && !n.toString.startsWith "inline"
 
-def binaryLocalName (id : FVarId) : FVarId :=
+@[no_expose] def binaryLocalName (id : FVarId) : FVarId :=
   ⟨if binaryLocalPlain id.name then id.name else escapedName id.name⟩
 
 theorem binaryLocalName_eq_self {id : FVarId} (h : binaryLocalPlain id.name = true) :

@@ -1,4 +1,8 @@
-import Lean.Compiler.ExternAttr
+module
+
+public import Lean.Compiler.ExternAttr
+
+@[expose] public section
 
 namespace Fir.LeanIR.Spec
 

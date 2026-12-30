@@ -1,11 +1,16 @@
-import Fir.LeanIR.Runtime.External
-import Fir.LeanIR.Runtime.Heap
-import Fir.LeanIR.Phase
-import Lean.Parser
+module
+
+public import Fir.LeanIR.Runtime.External
+public import Fir.LeanIR.Runtime.Heap
+public import Fir.LeanIR.Phase
+public import Lean.Parser
+public meta import Lean.Parser
 
 /-!
 # Executable LCNF operations on the reference runtime
 -/
+
+@[expose] public section
 
 namespace Fir.LeanIR.Impure
 
@@ -211,7 +216,7 @@ use Lean's `Expr.eqv`. -/
     type.eqv expected
 
 open Lean.Parser in
-private def impureTypeTerm : Parser :=
+meta def impureTypeTerm : Parser :=
   termParser 51 >> checkStackTop (fun term =>
     match term.getId.getPrefix with
     | `LCNF.ImpureType | `Compiler.LCNF.ImpureType | `Lean.Compiler.LCNF.ImpureType => true

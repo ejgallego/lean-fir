@@ -1,4 +1,8 @@
-import Fir.LeanIR.Hygiene
+module
+
+public import Fir.LeanIR.Hygiene
+
+@[expose] public section
 
 namespace Fir.LeanIR
 

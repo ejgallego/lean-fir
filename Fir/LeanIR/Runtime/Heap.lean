@@ -1,8 +1,12 @@
-import Fir.LeanIR.Runtime.Model
+module
+
+public import Fir.LeanIR.Runtime.Model
 
 /-!
 # Executable heap operations, reference counts and closure application
 -/
+
+@[expose] public section
 
 namespace Fir.LeanIR.Impure
 
