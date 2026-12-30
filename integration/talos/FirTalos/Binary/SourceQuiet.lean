@@ -1,4 +1,4 @@
-import FirTalos.Binary.ReachQuiet
+import FirTalos.Binary.ReachReportSplit
 
 /-!
 # Source outcomes with private calls
@@ -47,41 +47,7 @@ theorem kept_quiet (calls : PrivateCalls m) (w₀ : Nat) (reason : String) :
 /-- The world of a finite outcome is the one of the caller. -/
 theorem outcome_world_at (calls : PrivateRun m π src entry input) (empty : m.initOrder = []) {u : SourceBehavior}
     (behavior : SourceBehaves m π src entry input u) : KeepsWorld input.rt.world u := by
-  obtain ⟨trace, raw, run, matched⟩ := behavior
-  have all := follows_reached (m := m) (π := π) (entry := entry) (input := input)
-    (follows_self (src := src)) (kept_world_at calls input.rt.world) empty ⟨rfl, by simp [trace]⟩
-  cases run with
-  | @finite n _ ended =>
-    have here := all n
-    rw [ended] at here
-    cases raw with
-    | terminates => obtain ⟨_, _, _, _, _, _, rfl⟩ := matched; exact here.2.1
-    | definedFail => cases matched; exact here.1.1
-    | goesWrong => cases matched; trivial
-    | _ => exact here.elim
-  | @silent states tr world path settles =>
-    obtain ⟨cut, tail⟩ := settles
-    have here := all cut
-    rw [path.atTime_eq cut] at here
-    cases matched
-    exact (tail cut le_rfl).2.symm.trans here.2.1
-  | @reactive states events path emits =>
-    dsimp only at matched
-    by_cases infinite : Spec.InfinitelyPublic m events
-    · rw [Spec.publicBehavior_reacts _ infinite] at matched
-      cases matched
-      trivial
-    · obtain ⟨cut, _, _, projected⟩ :=
-        Spec.publicBehavior_silent (m := m) (R := SourceResult) (X := Empty) input.rt.world infinite
-      rw [projected] at matched
-      cases matched
-      cases cut with
-      | zero => rfl
-      | succ i =>
-        obtain ⟨n, lt⟩ := emits.2 i
-        have here := all n
-        rw [path.atTime_eq n] at here
-        exact here.2.2 _ (Array.mem_of_getElem? (emits.1 n i lt))
+  exact outcome_world_with_reports_at empty (fun at_ sent => .inr (calls at_ sent)) behavior
 
 /-- The run of `src` has no public event and no defined failure, or the strict run fails. -/
 theorem outcome_or_strict_fails_at (empty : m.initOrder = []) (reason : String)

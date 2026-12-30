@@ -65,21 +65,56 @@ theorem Served.wrapped (served : Served prims host covers) (quiet : NoPanicCore 
     simp only [restrict, sel, ↓reduceIte, same, keeps same]
   · simp only [restrict, sel, ↓reduceIte, from_.declines q h w sel]
 
-/-- A covered ordinary primitive is private. The argument applies even to
-a dispatch whose reply is a failure, and it says nothing about unused imports. -/
+/-- All ordinary reached requests are private. Public reports have their own
+source transition and need no approval from the primitive table. -/
+theorem private_or_report (priv : PrivatePrimitives mod)
+    {π : Spec.ExclusivityPolicy .bits32} {input : SourceInput} :
+    AtDispatch mod π src entry input
+      (fun q => Spec.isPanicCore q.name q.attr = true ∨ OrdinaryPrivate q) := by
+  intro time f xs fr now q at_ sent
+  obtain ⟨name, d, found, external, _, _, pub, _⟩ := sent
+  subst f
+  cases h : Spec.isPanicCore q.name q.attr with
+  | true => exact .inl rfl
+  | false => exact .inr ⟨h, pub.symm.trans (priv _ d found q.attr external h)⟩
+
+/-- Selection by a table of ordinary calls rules out a reached report. -/
 theorem privateRun_of_selected (quiet : NoPanicCore covers) (priv : PrivatePrimitives mod)
     {π : Spec.ExclusivityPolicy .bits32} {input : SourceInput}
     (selected : Selected (covers mod) mod π src entry input) :
     PrivateRun mod π src entry input := by
   intro time f xs fr now q at_ sent
-  have covered := selected at_ sent
-  obtain ⟨name, d, found, external, _, _, pub, _⟩ := sent
-  subst f
-  have ordinary := quiet covered found external
-  exact ⟨ordinary, pub.symm.trans (priv _ d found q.attr external ordinary)⟩
+  rcases private_or_report priv at_ sent with report | ordinary
+  · have covered := selected at_ sent
+    obtain ⟨name, d, found, external, _⟩ := sent
+    subst f
+    exact (Bool.false_ne_true ((quiet covered found external).symm.trans report)).elim
+  · exact ordinary
 
-/-- Every source outcome that belongs to a hosted run of the table can be compared with the binary. The run has to stay
-in the scope of the table. -/
+/-- Ordinary requests use the served table. A public fault after panicCore is
+kept separate from the outcomes with a complete binary transfer. -/
+theorem transferable_of_table_with_reports
+    (served : Served prims host covers) (quiet : NoPanicCore covers) (shut : Declines (covers mod) (host mod))
+    {entries : Array Name} {calls : CallGuard}
+    [FirTalos.ClosureShapes.Serves mod.program (.lists calls)]
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (prog : ProgramFacts mod entry) (request : entry ∈ entries) (from_ : ScopedHost (covers mod) mod prims src)
+    {input : SourceInput} {initial : TargetInit}
+    (selected : SelectedOrReports (covers mod) mod (Spec.stickyRcPolicy .bits32) src entry input)
+    (legal : LegalInput mod entry (instanceSlots h.artifact) src
+      (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input)
+    (start : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial)
+    {b : RawTargetBehavior} (runs : instanceRunsIn (.lists calls) hostedServices
+      (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) h.artifact h.exportSymbol initial b)
+    {u : SourceBehavior} (behavior : SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input u) :
+    Transferable input.rt.world b u ∨ PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u := by
+  refine transferable_selected_with_reports h prog.accepted request from_.admissible legal start
+    selected (private_or_report prog.priv) (fun reason => ?_) runs behavior
+  intro q heap s am args w wf typed live mem vals
+  rw [served.wrapped quiet prog from_ (fun ok => strict_ok.mpr ⟨ok, rfl⟩) w wf typed live mem]
+  exact served.oracleRel quiet shut prog from_ q heap s am args w wf typed live mem vals
+
+/-- The private table has no exceptional public prefix. -/
 theorem transferable_of_table
     (served : Served prims host covers) (quiet : NoPanicCore covers) (shut : Declines (covers mod) (host mod))
     {entries : Array Name} {calls : CallGuard}
@@ -96,10 +131,9 @@ theorem transferable_of_table
     Transferable input.rt.world b u := by
   have selected : Selected (covers mod) mod (Spec.stickyRcPolicy .bits32) src entry input :=
     listed.selected (accepted_start prog.accepted).2 src input
-  refine transferable_selected h prog.accepted request from_.admissible legal start selected
-    (privateRun_of_selected quiet prog.priv selected) (fun reason => ?_) runs behavior
-  intro q heap s am args w wf typed live mem vals
-  rw [served.wrapped quiet prog from_ (fun ok => strict_ok.mpr ⟨ok, rfl⟩) w wf typed live mem]
-  exact served.oracleRel quiet shut prog from_ q heap s am args w wf typed live mem vals
+  rcases transferable_of_table_with_reports served quiet shut h prog request from_
+      (fun at_ sent => .inr (selected at_ sent)) legal start runs behavior with ok | fault
+  · exact ok
+  · exact (fault.not_private (privateRun_of_selected quiet prog.priv selected)).elim
 
 end FirTalos.Linking.Joint

@@ -1,4 +1,4 @@
-import FirTalos.Binary.ReachOutcome
+import FirTalos.Binary.ReachReportFault
 import FirTalos.Binary.HostedFailure
 
 /-!
@@ -50,8 +50,14 @@ def Selected (scope : Name → Prop) (m : Spec.Module) (π : Spec.ExclusivityPol
     (src : Spec.ExternalOracle .bits32) (entry : Name) (input : SourceInput) : Prop :=
   AtDispatch m π src entry input (fun q => scope q.name)
 
+/-- Only the ordinary oracle calls have to be selected. The source machine
+implements panicCore directly, without consulting either oracle. -/
+def SelectedOrReports (scope : Name → Prop) (m : Spec.Module) (π : Spec.ExclusivityPolicy .bits32)
+    (src : Spec.ExternalOracle .bits32) (entry : Name) (input : SourceInput) : Prop :=
+  AtDispatch m π src entry input (fun q => Spec.isPanicCore q.name q.attr = true ∨ scope q.name)
+
 private theorem invoke_restrict {f : Name} {xs : Array (Spec.Value .bits32)} {st : Spec.State .bits32}
-    (active : ∀ {q}, Spec.Dispatched m f xs q → scope q.name) :
+    (active : ∀ {q}, Spec.Dispatched m f xs q → Spec.isPanicCore q.name q.attr = true ∨ scope q.name) :
     Spec.invoke m (restrict scope src) st f xs = Spec.invoke m src st f xs := by
   unfold Spec.invoke
   cases found : m.program.findDecl? f with
@@ -71,13 +77,15 @@ private theorem invoke_restrict {f : Name} {xs : Array (Spec.Value .bits32)} {st
           cases packed : d.params.mapM (fun p => Spec.need (env.lookup p.fvarId)) with
           | error => simp only [bind, Except.bind, packed]
           | ok args =>
-            have selected : scope f := active
+            have dispatched : Spec.isPanicCore f attr = true ∨ scope f := active
               (q := ⟨f, d.params, ty, args, (m.metaOf f).publicIO, attr, (m.metaOf f).resultMode⟩)
               ⟨rfl, d, found, val, rfl, typed, rfl, rfl, env, bound, packed⟩
-            simp only [Spec.external, Spec.ask, restrict, selected, ↓reduceIte]
+            rcases dispatched with report | selected
+            · simp only [Spec.external, Spec.ask, report, ↓reduceIte]
+            · simp only [Spec.external, Spec.ask, restrict, selected, ↓reduceIte]
 
 /-- Selection leaves the source transition at every time unchanged. -/
-theorem restrict_atTime (selected : Selected scope m π src entry input) (n : Nat) :
+theorem restrict_atTime_with_reports (selected : SelectedOrReports scope m π src entry input) (n : Nat) :
     Spec.atTime m π (restrict scope src) (Spec.start m entry input.args input.rt) n =
       Spec.atTime m π src (Spec.start m entry input.args input.rt) n := by
   induction n with
@@ -99,6 +107,11 @@ theorem restrict_atTime (selected : Selected scope m π src entry input) (n : Na
       unfold Spec.step
       rw [advance]
 
+theorem restrict_atTime (selected : Selected scope m π src entry input) (n : Nat) :
+    Spec.atTime m π (restrict scope src) (Spec.start m entry input.args input.rt) n =
+      Spec.atTime m π src (Spec.start m entry input.args input.rt) n :=
+  restrict_atTime_with_reports (fun at_ sent => .inr (selected at_ sent)) n
+
 end FirTalos.Linking.SourceFailure
 
 namespace FirTalos.Linking.Joint
@@ -109,8 +122,9 @@ open FirTalos.Concrete FirTalos.HostedSteps FirTalos.HostedTrace FirTalos.Correc
 open FirTalos.Binary.BinaryModel FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.CompiledDecode
 open Headroom SourceFailure
 
-/-- Use only the selected names in the hosted agreement. -/
-theorem transferable_selected {calls : CallGuard} {mod : Spec.Module} {entries : Array Name} {entry : Name}
+/-- Restrict hosted agreement to the names that actually use the oracle.
+A visible fault retains its original source prefix and the exact failing step. -/
+theorem transferable_selected_with_reports {calls : CallGuard} {mod : Spec.Module} {entries : Array Name} {entry : Name}
     [FirTalos.ClosureShapes.Serves mod.program (.lists calls)]
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -121,24 +135,29 @@ theorem transferable_selected {calls : CallGuard} {mod : Spec.Module} {entries :
       (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial)
     {scope : Name → Prop}
-    (visibleNames : Selected scope mod (Spec.stickyRcPolicy .bits32) src entry input)
-    (regular : PrivateRun mod (Spec.stickyRcPolicy .bits32) src entry input)
+    (visibleNames : SelectedOrReports scope mod (Spec.stickyRcPolicy .bits32) src entry input)
+    (regular : AtDispatch mod (Spec.stickyRcPolicy .bits32) src entry input
+      (fun q => Spec.isPanicCore q.name q.attr = true ∨ OrdinaryPrivate q))
     (served : ∀ reason, OracleRel mod (MemRel true (ClosureTables.ofModule h.artifact.symbolic))
       (restrict scope (strict reason src)) tgt)
     {b : RawTargetBehavior} (runs : instanceRunsIn (.lists calls) hostedServices
       tgt h.artifact h.exportSymbol initial b)
     {u : SourceBehavior} (behavior : SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input u) :
-    Transferable input.rt.world b u := by
+    Transferable input.rt.world b u ∨ PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u := by
   obtain ⟨world, quiet | ⟨n, tr, w, why, failed⟩⟩ :=
-    outcome_of_private_run accepted.start.2 regular behavior "a"
-  · exact quiet.imp_right .inl
+    outcome_with_reports accepted accepted.start.2 admissible legal.args legal.owned regular behavior "a"
+  · rcases quiet with closed | wrong | publicFault
+    · exact .inl (.inl closed)
+    · exact .inl (.inr (.inl wrong))
+    · exact .inr publicFault
+  left
   have follow (reason : String) : Followed mod (ClosureTables.ofModule h.artifact.symbolic)
       (restrict scope (strict reason src)) tgt False :=
     ⟨restrict_admissible (strict_admissible admissible), served reason, False.elim⟩
   obtain ⟨other, ne, failed'⟩ :=
     strict_fails_twice accepted.start.2 (r := "a") (s := "b") (by decide) failed
-  rw [← restrict_atTime (AtDispatch.strict_run visibleNames accepted.start.2 "a")] at failed
-  rw [← restrict_atTime (AtDispatch.strict_run visibleNames accepted.start.2 "b")] at failed'
+  rw [← restrict_atTime_with_reports (AtDispatch.strict_run visibleNames accepted.start.2 "a")] at failed
+  rw [← restrict_atTime_with_reports (AtDispatch.strict_run visibleNames accepted.start.2 "b")] at failed'
   exact .inr (.inr ⟨hosted_exhausts h accepted request legal start
       (follow "a") (follow "b") failed failed' ne runs, world⟩)
 

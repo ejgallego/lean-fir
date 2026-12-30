@@ -97,7 +97,9 @@ theorem outcome_or_strict_fails_with_reports_at
       (fun q => Spec.isPanicCore q.name q.attr = true ∨ OrdinaryPrivate q))
     (reason : String) {u : SourceBehavior}
     (behavior : SourceBehaves m π src entry input u) :
-    (ClosedOutcome input.rt.world u ∨ ∃ t, u = .goesWrong t) ∨
+    (ClosedOutcome input.rt.world u ∨ ∃ n tr,
+      Spec.atTime m π src (Spec.start m entry input.args input.rt) n = .inl (.goesWrong tr) ∧
+      u = .goesWrong ((Spec.publicTrace m tr).map (observed m))) ∨
       ∃ n tr w why,
         Spec.atTime m π (strict reason src) (Spec.start m entry input.args input.rt) n =
           .inl (.definedFail tr w why) := by
@@ -134,7 +136,8 @@ theorem outcome_or_strict_fails_with_reports_at
     subst u
     left
     right
-    exact ⟨(Spec.publicTrace m tr).map (observed m), rfl⟩
+    cases run with
+    | @finite n _ ended => exact ⟨n, tr, ended, rfl⟩
   | definedFail tr w why =>
     subst u
     right

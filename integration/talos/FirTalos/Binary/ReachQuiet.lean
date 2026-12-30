@@ -112,23 +112,29 @@ theorem world_of_private (w₀ : Nat) (q : Spec.Request .bits32) (privateCall : 
 def Quiet (m : Spec.Module) (w₀ : Nat) (tr : Array (Spec.Event .bits32)) (w : Nat) : Prop :=
   Spec.publicTrace m tr = #[] ∧ w = w₀
 
+/-- A successful strict private request leaves the public trace and world unchanged. -/
+theorem private_public_eq {q : Spec.Request .bits32} {d : Spec.Decl} {reason : String}
+    (privateCall : OrdinaryPrivate q)
+    (found : m.program.findDecl? q.name = some d) (ext : d.value = .extern q.attr)
+    (io : q.publicIO = (m.metaOf q.name).publicIO)
+    {rt rt' : Spec.Runtime .bits32} {v}
+    (ok : Spec.external (strict reason src) q rt = .ok (rt', v)) :
+    Spec.publicTrace m rt'.trace = Spec.publicTrace m rt.trace ∧ rt'.world = rt.world := by
+  obtain ⟨ordinary, priv⟩ := privateCall
+  obtain ⟨u, h, w, r, xs, y, reply, _, world, trace⟩ := external_ok ordinary priv ok
+  obtain ⟨_, rfl⟩ := strict_ok.mp reply
+  refine ⟨?_, world⟩
+  have hidden : Spec.isPublic m (⟨q.name, xs, y, w, none⟩ : Spec.Event .bits32) = false := by
+    simp [Spec.isPublic, found, ext, ordinary, io.symm.trans priv]
+  rw [trace, Spec.publicTrace, Array.filter_push, hidden]
+  rfl
+
 theorem quiet_of_private (reason : String) (w₀ : Nat)
     (q : Spec.Request .bits32) (privateCall : OrdinaryPrivate q) :
     PreservesAt m (Quiet m w₀) (strict reason src) q := by
   intro d found ext io rt rt' v ok same
-  obtain ⟨ordinary, priv⟩ := privateCall
-  obtain ⟨u, h, w, r, xs, y, reply, _, world, trace⟩ := external_ok ordinary priv ok
-  obtain ⟨_, rfl⟩ := strict_ok.mp reply
-  refine ⟨?_, world.trans same.2⟩
-  have hidden : Spec.isPublic m (⟨q.name, xs, y, w, none⟩ : Spec.Event .bits32) = false := by
-    simp [Spec.isPublic, found, ext, ordinary, io.symm.trans priv]
-  rw [trace, Spec.publicTrace, Array.filter_push, hidden]
-  exact same.1
-
-theorem kept_world_at (calls : PrivateRun m π src entry input) (w₀ : Nat) :
-    ReachedKept m π src entry input (InWorld w₀) := by
-  intro n st run
-  exact AtDispatch.kept calls (world_of_private w₀) run
+  obtain ⟨trace, world⟩ := private_public_eq privateCall found ext io ok
+  exact ⟨trace.trans same.1, world.trans same.2⟩
 
 theorem kept_quiet_at (reason : String)
     (calls : PrivateRun m π (strict reason src) entry input) (w₀ : Nat) :
