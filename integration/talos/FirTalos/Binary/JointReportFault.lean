@@ -45,56 +45,6 @@ theorem guarded_before {m : Wasm.Module} {tight wide : HostEnv Host}
           cases eq)
       · exact ih before i (Nat.le_of_lt_succ lt)
 
-/-- Transfer a reached fault from the compiler's guarded function body
-through the actual outer call, with the looser guard of the linked helpers. -/
-theorem binary_entry_unreachable
-    {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
-    {init : TargetInit} {tgt : TargetOracle} {exp : Nat} {raw : RawTargetBehavior}
-    {observe : ConcreteExternalEvent → Option Observed} {g : Nat}
-    {T : Table} {hosted : HostedArtifact} {tight : CallGuard} {ordinary : Nat → Prop}
-    {hosts hosts' : FirTalos.Concrete.ResolvedHosts} {R : Store Host → Store Unit → Prop}
-    {cache : CacheProjection} {fallback : Nat → Store Host → HostedOutcome}
-    {a : Store Host} {idx : Nat} {f : Wasm.Function}
-    {u : StructuredWasmState Host} {k : Nat} {locals : Locals} {rest : Program}
-    (d : Decoded art.linked art.bytes rows decoded)
-    (link : Linked T hosted.adapted.wasmModule (translated art.linked rows) (idleEnv ordinary hosts.env) R
-      (shows (observer (translated art.linked rows) (binarySlots art) init))
-      (ReadableMarked (translated art.linked rows) g) HostedExhausted)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
-    (tighter : Tighter tight .strict) (guarded : resolveHostsIn (.lists tight) hosted.symbolic = .ok hosts')
-    (views : ∀ {a b}, R a b → ObserverView (translated art.linked rows) (binarySlots art)
-      init observe cache (linkedReportFinish art.linked) g a b)
-    (front : FrontierExport (translated art.linked rows) g)
-    (entry : Related T hosted.adapted.wasmModule R (hostedCall idx a init)
-      (Observer.start exp (binaryInitialStore (translated art.linked rows) (binarySlots art) init)
-        (binaryEntryArgs init)))
-    (localFn : hosted.adapted.wasmModule.imports[idx]? = none)
-    (row : hosted.adapted.wasmModule.funcs[idx - hosted.adapted.wasmModule.imports.length]? = some f)
-    (args : init.args.size = f.numParams)
-    (idle : IdleRun hosted.adapted.wasmModule hosts'.env ordinary cache fallback (entryFrame a f init))
-    (reached : atTime (returnMachine cache fallback hosted.adapted.wasmModule hosts'.env)
-      (entryFrame a f init) k = .inr u)
-    (fault : u.control = .running locals (.unreachable :: rest))
-    (binary : binaryRuns tgt art exp init raw) :
-    Behavior.MatchesWrongPrefix Eq (binaryValidCut tgt art exp init) raw
-      (u.store.host.runtime.trace.filterMap observe) := by
-  let trap : Nat → Store Host → HostedOutcome := fun _ a => .goesWrong a.host.runtime.trace
-  have outer := time_under localFn row args (atTime_fallback (fallback' := trap) reached)
-  have idleOuter := IdleRun.outer localFn row args (idle.any_fallback (fallback' := trap))
-  have sameBefore := guarded_before (resolved_refuses tighter guarded resolved) idleOuter outer
-  have last := (sameBefore _ (Nat.le_refl _)).trans outer
-  have bad : (underCall f.results.length init u).control = .running locals (.unreachable :: rest) := by
-    unfold underCall
-    rw [fault]
-  have laws := idle_laws (ordinary := ordinary) unsafeTrapFallback_goesWrong.safe
-    (hostedArtifact_ideal_laws hosted cache resolved unsafeTrapFallback_goesWrong.safe)
-  have outcome := Linked.binary_unreachable d link laws views front unsafeTrapFallback_goesWrong entry
-    (fun i lt x at_ =>
-      supplied_of_hosted_topCall_run (store := a) (args := binaryEntryArgs init) (art := hosted)
-        guarded localFn row (by simp [binaryEntryArgs, args]) i x
-        ((sameBefore i (Nat.le_of_lt lt)).symm.trans at_)) last bad binary
-  rwa [underCall_store] at outcome
-
 open private returnMachine_step_preserves_noFailure from FirTalos.HostedGeneralSimulation
 
 /-- A reached explicit trap has no outstanding host failure. Its trace
@@ -159,5 +109,96 @@ def ReachesUnreachable (hosted : HostedArtifact) (sym : HostedExport) (tgt : Tar
     atTime (returnMachine (readInstance hosted input) (hostedServices.trap tgt)
       hosted.adapted.wasmModule env) (entryFrame initial f input) k = .inr u ∧
     u.control = .running locals (.unreachable :: rest)
+
+open FirTalos.Resident.Reuse
+open private service_unused from FirTalos.Binary.HostedInstanceRuns
+
+/-- Compare the two actual entry calls. A safe hosted outcome uses the
+whole-run argument. On an explicit trap only the prefix is replayed. -/
+theorem guarded_entry_refines
+    {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {init : TargetInit} {tgt : TargetOracle} {exp : Nat} {raw out : RawTargetBehavior}
+    {blocks : ReleasedBlockIndex} {g : Nat} {sym : HostedExport} {f : Wasm.Function}
+    {T : Table} {hosted : HostedArtifact} {tight : CallGuard} {ordinary : Nat → Prop}
+    {hosts hosts' : FirTalos.Concrete.ResolvedHosts} {R : Store Host → Store Unit → Prop}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (link : Linked T hosted.adapted.wasmModule (translated art.linked rows) (idleEnv ordinary hosts.env) R
+      (shows (observer (translated art.linked rows) (binarySlots art) init))
+      (ReadableMarked (translated art.linked rows) g) HostedExhausted)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (tighter : Tighter tight .strict) (guarded : resolveHostsIn (.lists tight) hosted.symbolic = .ok hosts')
+    (front : FrontierExport (translated art.linked rows) g)
+    (localFn : hosted.adapted.wasmModule.imports[sym.functionIndex]? = none)
+    (offset : sym.functionIndex - hosted.adapted.wasmModule.imports.length = sym.sourceIndex)
+    (row : hosted.adapted.wasmModule.funcs[sym.sourceIndex]? = some f)
+    (args : init.args.size = f.numParams) :
+    let input := binaryHostedInit art rows blocks init
+    let a := initializeInstance hosted input (hostedServices.externals tgt)
+    (∀ {x y}, R x y → ObserverView (translated art.linked rows) (binarySlots art) init
+      (hostedServices.observe tgt) (readInstance hosted input) (linkedReportFinish art.linked) g x y) →
+    Related T hosted.adapted.wasmModule R (hostedCall sym.functionIndex a init)
+      (Observer.start exp (binaryInitialStore (translated art.linked rows) (binarySlots art) init)
+        (binaryEntryArgs init)) →
+    (∀ fallback, IdleRun hosted.adapted.wasmModule hosts'.env ordinary (readInstance hosted input)
+      fallback (entryFrame a f input)) →
+    a.host.failure? = none →
+    instanceRunsIn (.lists tight) hostedServices tgt hosted sym input raw →
+    Replayable raw (ReachesUnreachable hosted sym tgt hosts'.env input) →
+    binaryRuns tgt art exp init out →
+    Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked)) (binaryValidCut tgt art exp init) out
+      (atWorld init.world raw) := by
+  intro input a views entry idle ready run can binary
+  have realRow := offset.symm ▸ row
+  have refuses := resolved_refuses tighter guarded resolved
+  rcases can with ⟨safe, noFail⟩ | hit
+  · simp only [instanceRunsIn, show (initializeInstance hosted input _).host.failure? = none from ready,
+      Option.isSome_none, Bool.false_eq_true, ↓reduceIte, rawAtIn, guarded, row] at run
+    obtain ⟨result, trace, rfl⟩ := run
+    have clean : result.isSafe := by cases result <;> trivial
+    have replay := run_without_fallback (fallback' := fun _ a => .goesWrong a.host.runtime.trace)
+      trace (service_unused (tgt := tgt) safe noFail)
+    have outer := hostedCall_runs_adapted (hosted := hosted) (a := a) (init := init) guarded localFn
+      realRow args unsafeTrapFallback_goesWrong replay clean
+    have unused : Unrefused _ _ _ _ _ := .of_run outer fun k a eq =>
+      unsafeTrapFallback_goesWrong k a (by
+        have safe := afterEntryCall_safe clean
+        rwa [eq] at safe)
+    have cuts : binaryValidCut tgt art exp init =
+        moduleValidCut (translated art.linked rows) (binarySlots art) exp init := by
+      funext tr world ev
+      apply propext
+      unfold binaryValidCut moduleValidCut
+      rw [d.parsed]
+      exact moduleRuns_eq_translated d _ exp init _
+    rw [cuts]
+    apply afterEntryCall_refines
+    exact hosted_runs_idle link resolved views front (translatedReportDescriptor_bounds d).2.le
+      unsafeTrapFallback_goesWrong (translated_emitted d) entry
+      (supplied_of_hosted_topCall_run (store := a) (args := binaryEntryArgs init) (art := hosted)
+        resolved localFn realRow (by simp [binaryEntryArgs, args]))
+      ((IdleRun.outer (init := init) localFn realRow args (idle _)).guard refuses unused)
+      (runs_guard refuses unused outer) (afterEntryCall_safe clean)
+      ((binaryRuns_eq_translated d tgt _ init out).mp binary)
+  · obtain ⟨_, f', k, u, locals, rest, row', reached, fault⟩ := hit
+    obtain rfl := Option.some.inj (row'.symm.trans row)
+    have wrong := instanceRuns_unreachable guarded row ready run reached fault
+    rw [wrong]
+    let trap : Nat → Store Host → HostedOutcome := fun _ a => .goesWrong a.host.runtime.trace
+    have outer := time_under (init := init) localFn realRow args (atTime_fallback (fallback' := trap) reached)
+    have idleOuter := IdleRun.outer (init := init) localFn realRow args (idle trap)
+    have sameBefore := guarded_before refuses idleOuter outer
+    have last := (sameBefore _ (Nat.le_refl _)).trans outer
+    have bad : (underCall f'.results.length init u).control = .running locals (.unreachable :: rest) := by
+      unfold underCall
+      rw [fault]
+    have laws := idle_laws (ordinary := ordinary) unsafeTrapFallback_goesWrong.safe
+      (hostedArtifact_ideal_laws hosted (readInstance hosted input) resolved unsafeTrapFallback_goesWrong.safe)
+    have outcome := Linked.binary_unreachable d link laws views front unsafeTrapFallback_goesWrong entry
+      (fun i lt x at_ =>
+        supplied_of_hosted_topCall_run (store := a) (args := binaryEntryArgs init) (art := hosted)
+          guarded localFn realRow (by simp [binaryEntryArgs, args]) i x
+          ((sameBefore i (Nat.le_of_lt lt)).symm.trans at_)) last bad binary
+    rw [underCall_store] at outcome
+    exact outcome
 
 end FirTalos.Linking.Joint

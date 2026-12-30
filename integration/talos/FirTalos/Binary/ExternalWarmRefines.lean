@@ -31,8 +31,9 @@ variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
   {dsc : ResidentPanicReport.Descriptor} {code : Linker.Code} {ρ : Nat → Nat}
 
 /-- **The refinement clause from one transfer.** `parts` supplies the mixed link and the legal start of the hosted
-instance. `transfer` compares the run of the binary with the safe hosted run from that start. -/
+instance. `transfer` compares each replayable hosted run with the binary from that start. -/
 theorem binaryArtifactRefines_mixed_of_transfer {calls : CallGuard}
+    (fault : TargetInit → Prop)
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
@@ -48,7 +49,7 @@ theorem binaryArtifactRefines_mixed_of_transfer {calls : CallGuard}
       init.args.size = h.exportSymbol.symbolicFunction.params.size → ∀ raw out,
       instanceRunsIn (.lists calls) hostedServices tgt h.artifact h.exportSymbol
         (binaryHostedInit art rows blocks init) raw →
-      raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
+      Replayable raw (fault (binaryHostedInit art rows blocks init)) →
       binaryRuns tgt art artifact.exportSymbol init out →
       Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked))
         (binaryValidCut tgt art artifact.exportSymbol init) out (atWorld init.world raw)) →
@@ -56,7 +57,7 @@ theorem binaryArtifactRefines_mixed_of_transfer {calls : CallGuard}
         (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input →
       RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial →
       ∀ b, instanceRunsIn (.lists calls) hostedServices tgt h.artifact h.exportSymbol initial b →
-      ∀ u, source input u → Transferable input.rt.world b u) →
+      ∀ u, source input u → TransferableWithFault input.rt.world b u (fault initial)) →
     let T := hostedModelIn (.lists calls) hostedServices
     ArtifactRefines h Eq (ResultRel mod src (T.HeapRel h.artifact))
       (T.ValidCut tgt h.artifact h.exportSymbol)
@@ -68,7 +69,7 @@ theorem binaryArtifactRefines_mixed_of_transfer {calls : CallGuard}
   intro art legal starts source transfer closed T simulation
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled).1
-  exact binaryArtifactRefines_of_transfer artifact
+  exact binaryArtifactRefines_of_transfer fault artifact
     (fun ok => binary_instance_arity compiled parts.link artifact.exported ok) transfer
     (by
       intro rows' decoded' d' input init ok start blocks blockStart initial b run
@@ -130,8 +131,11 @@ theorem binaryArtifactRefines_constants_transferable
   obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
   let places := compiled_hostedPlaces compiled linked R parts.same
   obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked parts.same parts.bare R
-  refine binaryArtifactRefines_mixed_of_transfer artifact h accepted parts ?_ closed simulation
-  intro rows decoded d input init ok start blocks ⟨_, _, state, _⟩ args raw out run safe noFail binary
+  refine binaryArtifactRefines_mixed_of_transfer (fun _ => False) artifact h accepted parts ?_
+    (fun input initial ok legal start b run u behavior => .inl (closed input initial ok legal start b run u behavior))
+    simulation
+  intro rows decoded d input init ok start blocks ⟨_, _, state, _⟩ args raw out run can binary
+  obtain ⟨safe, noFail⟩ := can.resolve_right id
   exact pinned_hostedInstance_binaryRuns_warm (tgt := tgt) (init := init) compiled d
     parts.link artifact.exported layout resolved state.heap args places
     (compiled_hosted_globals compiled d linked parts.same parts.bare parts.constants R) distinct sep

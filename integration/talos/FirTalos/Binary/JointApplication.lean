@@ -1,4 +1,4 @@
-import FirTalos.Binary.JointGuard
+import FirTalos.Binary.JointReportFault
 import FirTalos.Binary.JointPlacement
 import FirTalos.Binary.JointReleased
 import FirTalos.HostedClosureIdle
@@ -6,11 +6,12 @@ import FirTalos.HostedClosureIdle
 /-!
 # The joint contract with closure operations
 
-`jointContract_all` is the joint contract for every table `E` of helpers and every entry `K` of closure operations. It
+`jointScoped_all` is the joint contract for every table `E` of helpers and every entry `K` of closure operations. It
 has one premise that `jointContract` does not have, `AllClosures K`: `K` covers every closure operation. Operations
 outside `K` must be called with no application in progress, and this holds for all operations except the closure
 operations. `jointContract_closures` is the case where `K` covers `ClosureCall`.
 
+The same proof handles programs with and without application cells. With no cells the idle guard is empty.
 The comparison has two steps. `idle_at_call` says that the hosted run with the guard `strictIn (TablesFit program)`
 calls an ordinary import only with no application in progress (`idleRun_of_start`). `JointGuard` makes a run
 with the guard `strict` of it, and `idleEnv` refuses nothing on that run. `JointOperations` are the operations of
@@ -35,7 +36,6 @@ open Headroom
 open private initializeCacheSlots initializeCacheSlot from FirTalos.HostedCacheState
 open private rows_of_decoded from FirTalos.Binary.HostedStoreRuns
 open private reportDescriptor_translated_eq from FirTalos.Binary.HostedStoreStart
-open private service_unused from FirTalos.Binary.HostedInstanceRuns
 
 variable {prims : Primitives} {host : Spec.Module → TargetOracle}
 
@@ -91,7 +91,6 @@ noncomputable abbrev fitGuard (mod : Spec.Module) : CallGuard := .strictIn (Clos
 whatever the fallback is. -/
 theorem idleRun_of_start {K : ClosureEntry host} (every : AllClosures K)
     {art : BinaryArtifact} (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (same : h.artifact.symbolic.imports = art.source.imports)
     (checked : Spec.checkModule .bits32 mod = true) {init : TargetInit} {hosts : FirTalos.Concrete.ResolvedHosts}
     {f : Wasm.Function} (resolved : resolveHostsIn (.lists (fitGuard mod)) h.artifact.symbolic = .ok hosts)
     (row : h.artifact.adapted.wasmModule.funcs[h.exportSymbol.sourceIndex]? = some f)
@@ -120,6 +119,28 @@ variable {K : ClosureEntry host} {program : ImpureProgram} {entries : Array Name
   {k : Nat} {f : Wasm.Function} {out : RawTargetBehavior} {tight : CallGuard}
   {hosts' : FirTalos.Concrete.ResolvedHosts}
 
+/-- With no application cells the linker uses the ordinary environment.
+A guard with an empty set of guarded calls gives exactly that environment. -/
+private theorem appEnv_guard {ordinary : Nat → Prop} {env : HostEnv Host}
+    {cells : Option (Nat × Nat)} :
+    appEnv ordinary env cells = idleEnv (fun i => cells.isSome = true ∧ ordinary i) env := by
+  cases cells with
+  | none =>
+    cases env
+    simp [appEnv, idleEnv]
+    apply List.ext_getElem?
+    intro i
+    simp [List.getElem?_mapIdx]
+  | some _ => simp [appEnv]
+
+/-- Masking the idle check preserves every run already idle on ordinary calls. -/
+private theorem idle_with_cells {ordinary : Nat → Prop} {env : HostEnv Host}
+    {m : Wasm.Module} {cache : CacheProjection} {fallback : Nat → Store Host → HostedOutcome}
+    {a : StructuredWasmState Host} (cells : Option (Nat × Nat))
+    (idle : IdleRun m env ordinary cache fallback a) :
+    IdleRun m env (fun i => cells.isSome = true ∧ ordinary i) cache fallback a :=
+  fun i x at_ _ _ _ _ ctrl imp own => idle i x at_ ctrl imp own.2
+
 /-- The related start, with the state of the application. -/
 private theorem start_related
     (compiled : compileBinaryArtifact program entries = .ok art) (d : Decoded art.linked art.bytes rows decoded)
@@ -128,9 +149,9 @@ private theorem start_related
     (constants : ConstantsKept art hosted) (related : BinaryBlocks art blocks heap init.state.mem am)
     (ready : (initializeInstance hosted (binaryHostedInit art rows blocks init)
       (hostedServices.externals tgt)).host.failure? = none)
-    {Known : Nat → Nat × Nat → Prop}
+    {Known : Nat → Option (Nat × Nat) → Prop}
     (fits : ∀ g, Linker.HeapStart art.linked g → ∃ cells,
-      AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g (some cells) ∧ Known g cells) :
+      AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g cells ∧ Known g cells) :
     let n := translated art.linked rows
     let T := Linker.table before art.linked c ρ
     let initial := initializeInstance hosted (binaryHostedInit art rows blocks init) (hostedServices.externals tgt)
@@ -140,7 +161,7 @@ private theorem start_related
         (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals.length
         (art.linked.cacheGlobalKinds.size + art.linked.globals.size) initial
         (binaryInitialStore n (binarySlots art) init) ∧
-      JointAppState K art.linked T g (some cells) initial (binaryInitialStore n (binarySlots art) init) := by
+      JointAppState K art.linked T g cells initial (binaryInitialStore n (binarySlots art) init) := by
   intro n T initial
   obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare before
   have places := compiled_hostedPlaces (hosted := hosted) compiled linked before same
@@ -156,16 +177,8 @@ private theorem start_related
     (initializeInstance_remaining ..) ((initializeInstance_globals_length ready).trans length)
     (by rw [List.length_map, ← length]; exact hosted_slots_range hosted)
 
-/-- The descriptor of the panic reports lies between the base of the heap and its start. -/
-private theorem report_bounds (d : Decoded art.linked art.bytes rows decoded) :
-    let n := translated art.linked rows
-    heapBase ≤ (reportDescriptor n).start ∧ (reportDescriptor n).finish ≤ linkedReportFinish art.linked := by
-  intro n
-  have reportBounds := FirTalos.Binary.BinaryModel.translatedReportDescriptor_bounds d
-  exact ⟨reportBounds.1, reportBounds.2.le⟩
-
-/-- **A safe hosted run and the run of the binary agree**, also during an application. This is
-`pinned_hostedInstance_binaryRuns_warm` with the state of the application. -/
+/-- The guarded entry and the decoded binary agree, also during an application.
+For a reached explicit trap, agreement includes the reports before the trap. -/
 theorem application_binaryRuns {entry : Name} {sym : HostedExport} {exp : Nat} {binaryAbi : HostedAbi}
     {raw : RawTargetBehavior}
     (compiled : compileBinaryArtifact program entries = .ok art) (d : Decoded art.linked art.bytes rows decoded)
@@ -178,49 +191,30 @@ theorem application_binaryRuns {entry : Name} {sym : HostedExport} {exp : Nat} {
     (tighter : Tighter tight .strict) (guarded : resolveHostsIn (.lists tight) hosted.symbolic = .ok hosts')
     (args : init.args.size = sym.symbolicFunction.params.size)
     (operations : ∀ g, Linker.HeapStart art.linked g → ∃ cells,
-      AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g (some cells) ∧
-      JointOperations K before art hosted c ρ rows hosts tgt init (binarySlots art) g (some cells))
+      AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g cells ∧
+      JointOperations K before art hosted c ρ rows hosts tgt init (binarySlots art) g cells)
     (idle : ∀ {f}, hosted.adapted.wasmModule.funcs[sym.sourceIndex]? = some f → ∀ fallback,
       IdleRun hosted.adapted.wasmModule hosts'.env (Ordinary K art hosted)
         (readInstance hosted (binaryHostedInit art rows blocks init)) fallback
         (entryFrame (initializeInstance hosted (binaryHostedInit art rows blocks init) (hostedServices.externals tgt)) f
           (binaryHostedInit art rows blocks init)))
     (run : instanceRunsIn (.lists tight) hostedServices tgt hosted sym (binaryHostedInit art rows blocks init) raw)
-    (safe : raw.isSafe) (noFail : ∀ tr w err, raw ≠ .definedFail tr w err) (exec : binaryRuns tgt art exp init out) :
+    (can : Replayable raw (ReachesUnreachable hosted sym tgt hosts'.env (binaryHostedInit art rows blocks init)))
+    (exec : binaryRuns tgt art exp init out) :
     Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked)) (binaryValidCut tgt art exp init) out
       (atWorld init.world raw) := by
-  let n := translated art.linked rows
-  let T := Linker.table before art.linked c ρ
-  let start := linkedReportFinish art.linked
   let input := binaryHostedInit art rows blocks init
   let initial := initializeInstance hosted input (hostedServices.externals tgt)
   let slots := binarySlots art
   have requested := Binary.CompiledAbi.requested_of_resolved (compileBinary_eq_ok_iff.mpr ⟨art, compiled, rfl⟩) binary
   obtain ⟨kept, target, localFn, offset, f, row, params, _⟩ :=
     requested_instance (code := c) (ρ := ρ) compiled d requested link binary
-  unfold instanceRunsIn at run
-  dsimp only at run
   have ready : initial.host.failure? = none := by
-    cases failed : initial.host.failure? with
-    | none => rfl
-    | some failure =>
-      rw [show (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? = some failure from failed] at run
-      simp only [Option.isSome_some, ↓reduceIte] at run
-      rw [run] at safe
-      exact safe.elim
-  rw [show (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? = none from ready] at run
-  simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, rawAtIn, guarded, row] at run
-  obtain ⟨result, trace, rfl⟩ := run
-  have clean : result.isSafe := by cases result <;> trivial
-  have replay := run_without_fallback (fallback' := fun _ a => .goesWrong a.host.runtime.trace)
-    trace (service_unused (tgt := tgt) safe noFail)
-  have count : init.args.size = f.numParams := args.trans params.symm
-  have realRow := offset.symm ▸ row
+    rcases can with ⟨safe, _⟩ | hit
+    · exact instance_ready_of_safe run safe
+    · exact hit.1
   obtain ⟨g, cells, startG, known, sized, state⟩ := start_related (K := K) (before := before) (tgt := tgt) (init := init)
     compiled d linked same bare constants related ready operations
-  have rel := sized.rel
-  have fits : start ≤ UInt32.size := rel.startLe.trans (Nat.le_of_lt rel.store.lists.fits)
-  obtain ⟨first, last⟩ := report_bounds d
   have places := compiled_hostedPlaces (hosted := hosted) compiled linked before same
   have joined := Linker.linked_of_layout layout link.rows (rows_of_decoded d) known.1
     (fun i v alive r at_ => hostedStoreRel_globalGet i v alive r.1.1.rel at_)
@@ -228,32 +222,14 @@ theorem application_binaryRuns {entry : Name} {sym : HostedExport} {exp : Nat} {
       ⟨⟨⟨hostedStoreRel_globalSet i v alive r.1.1.rel at_, (List.length_set ..).trans r.1.1.size,
         (List.length_set ..).trans r.1.1.size'⟩, r.1.2⟩,
         r.2.globalSet v alive (List.getElem?_eq_some_iff.mp at_).1⟩)
-  have cuts : binaryValidCut tgt art exp init = moduleValidCut n slots exp init := by
-    funext tr world ev
-    apply propext
-    unfold binaryValidCut moduleValidCut
-    rw [d.parsed]
-    exact moduleRuns_eq_translated d _ exp init _
-  rw [cuts]
-  apply afterEntryCall_refines
+  rw [appEnv_guard] at joined
   subst target
-  have refuses := resolved_refuses tighter guarded resolved
-  have outer := hostedCall_runs_adapted (hosted := hosted) (a := initial) (init := init) guarded localFn realRow count
-    unsafeTrapFallback_goesWrong replay clean
-  have unused : Unrefused _ _ _ _ _ := .of_run outer fun k a eq =>
-    unsafeTrapFallback_goesWrong k a (by
-      have safe := afterEntryCall_safe clean
-      rwa [eq] at safe)
-  exact hosted_runs_idle joined resolved
+  exact guarded_entry_refines (blocks := blocks) d joined resolved tighter guarded
+    (FrontierExport.compiled compiled d startG) localFn offset row (args.trans params.symm)
     (fun r => hostedStoreRel_observerView r.1.1.rel fun _ => returnedCaches_readInstance
       (hosted := hosted) (slots := slots) (input := input) r.1.1.rel places (r.1.1.size ▸ hosted_slots_range hosted))
-    (FrontierExport.compiled compiled d startG) last unsafeTrapFallback_goesWrong (translated_emitted d)
     (hostedCall_related localFn kept ⟨⟨sized, initializeInstance_externals hosted input _⟩, state⟩ init)
-    (supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init) (art := hosted) resolved localFn
-      realRow (by simp [binaryEntryArgs, count]))
-    ((IdleRun.outer (init := init) localFn realRow count (idle row _)).guard refuses unused)
-    (runs_guard refuses unused outer)
-    (afterEntryCall_safe clean) ((binaryRuns_eq_translated d tgt _ init out).mp exec)
+    (fun fallback => idle_with_cells cells (idle row fallback)) ready run can exec
 
 /-- **The binary does not run out of memory if the hosted run stays in its bound**, also during an application. This is
 `compiled_pinned_binary_excludes_warm_kept` with the state of the application. -/
@@ -269,8 +245,8 @@ theorem application_excludes
     (row : hosted.adapted.wasmModule.funcs[k - hosted.adapted.wasmModule.imports.length]? = some f)
     (args : init.args.size = f.numParams)
     (operations : ∀ g, Linker.HeapStart art.linked g → ∃ cells,
-      AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g (some cells) ∧
-      JointOperations K before art hosted c ρ rows hosts tgt init (binarySlots art) g (some cells))
+      AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g cells ∧
+      JointOperations K before art hosted c ρ rows hosts tgt init (binarySlots art) g cells)
     (kept : (Linker.table before art.linked c ρ).kept k) :
     let input := binaryHostedInit art rows blocks init
     let initial := initializeInstance hosted input (hostedServices.externals tgt)
@@ -292,7 +268,7 @@ theorem application_excludes
   obtain ⟨used, flag⟩ := binaryInitialStore_reportHeader (init := init) d setter base.data base.memory related
   have room := roomStore_of_hostedStoreRel rel
     (binaryInitialStore_roomCap (init := init) d setter base.data base.memory related) used flag
-  obtain ⟨first, last⟩ := report_bounds d
+  have last := (translatedReportDescriptor_bounds d).2.le
   have header : reportHeaderBytes ≤ (reportDescriptor n).byteLength := by
     rw [(reportDescriptor_translated_eq d base.data).2.1]
     decide
@@ -302,6 +278,7 @@ theorem application_excludes
       ⟨⟨⟨roomGlobalSet i v alive r.1.1.rel at_, (List.length_set ..).trans r.1.1.size,
         (List.length_set ..).trans r.1.1.size'⟩, r.1.2⟩,
         r.2.globalSet v alive (List.getElem?_eq_some_iff.mp at_).1⟩)
+  rw [appEnv_guard] at joined
   have refuses := resolved_refuses tighter guarded resolved
   have unused := Unrefused.of_bounded bound
   refine bounded_no_exhaust_idle (hosted := hosted) (tgt := tgt) (cache := readInstance hosted input)
@@ -312,7 +289,8 @@ theorem application_excludes
     (supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init) (art := hosted) resolved localFn
       row (by simp [binaryEntryArgs, args]))
     (fun i => atTime_guard refuses unused i ▸ bound i)
-    ((IdleRun.outer (init := init) localFn row args idle).guard refuses unused) ((binaryRuns_eq_translated d tgt _ init out).mp run)
+    ((IdleRun.outer (init := init) localFn row args (idle_with_cells cells idle)).guard refuses unused)
+    ((binaryRuns_eq_translated d tgt _ init out).mp run)
   · intro a b r
     have clear : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) := roomReportOpen r.1.1.rel header last
     simp [observer, clear]
@@ -332,14 +310,68 @@ noncomputable def HelperEntry.closed (E : HelperEntry prims host) (declared : �
     HelperEntry prims E.closedHost :=
   E.move declared fun _ _ c _ => by simp only [closedHost, SourceFailure.restrictTarget, HelperEntry.scope, c, ↓reduceIte]
 
+open SourceFailure
+
+/-- Refine all legal source invocations, including a public fault when
+the guarded entry reaches the corresponding explicit trap. The placement
+premise is the usual operation proof for each decoded import. For calls
+outside the private table the selection premise requires a panic report. -/
+theorem application_refines (E : HelperEntry prims host) (K : ClosureEntry host)
+    (every : AllClosures K) {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    {src : Spec.ExternalOracle .bits32}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (priv : PrivatePrimitives mod)
+    (from_ : ScopedHost (E.scope mod) mod prims src) (shut : Declines (E.scope mod) (host mod))
+    {R : FwModule} {c : Linker.Code} {ρ : Nat → Nat} {dsc : ResidentPanicReport.Descriptor}
+    (parts : MixedParts artifact h R) (layout : Linker.Layout R artifact.artifact.linked c ρ)
+    (linked : FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked dsc c ρ)
+    {hosts hosts' : FirTalos.Concrete.ResolvedHosts}
+    (resolved : resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts)
+    (guarded : resolveHostsIn (.lists (fitGuard mod)) h.artifact.symbolic = .ok hosts') :
+    let art := artifact.artifact
+    let tables := ClosureTables.ofModule h.artifact.symbolic
+    let tgt := typedTarget mod tables (host mod)
+    let legal := LegalInput mod entry (instanceSlots h.artifact) src (MemRel true tables) HostedAbiMatches h.abi
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ init g, Linker.HeapStart art.linked g →
+      ∃ cells, AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g cells ∧
+        JointOperations K R art h.artifact c ρ rows hosts tgt init (binarySlots art) g cells) →
+    (∀ input, legal input → SelectedOrReports (E.scope mod) mod (Spec.stickyRcPolicy .bits32) src entry input) →
+    (∀ input initial b u, legal input → RelatedStart (MemRel true tables) h input initial →
+      instanceRunsIn (.lists (fitGuard mod)) hostedServices tgt h.artifact h.exportSymbol initial b →
+      source input u → PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u → HostFault b →
+      ReachesUnreachable h.artifact h.exportSymbol tgt hosts'.env initial) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryModel.ValidCut (host mod) art artifact.exportSymbol)
+      (LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches)
+      (RelatedStart (binaryHeapRel art)) source (binaryModel.Behaves (host mod)) := by
+  intro art tables tgt legal source operations selected trap
+  obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled
+  have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
+  have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
+  have oracle : OracleRel mod (MemRel true tables) src tgt := E.served.oracleRel E.quiet shut prog from_
+  have hosted := compiled_meetsContract_hosted (reuse := .lists (fitGuard mod))
+    h src tgt accepted (closuresReady_of_compile h) request from_.admissible oracle
+  refine binaryArtifactRefines_mixed_of_transfer (calls := fitGuard mod) (tgt := tgt)
+    (ReachesUnreachable h.artifact h.exportSymbol tgt hosts'.env) artifact h accepted parts ?_ ?_ hosted.1
+  · intro rows decoded d input init _ _ blocks start args raw out run can exec
+    obtain ⟨_, _, state, _⟩ := start
+    exact application_binaryRuns compiled d parts.link artifact.exported layout linked parts.same parts.bare
+      parts.constants state.heap resolved (strictIn_tighter _) guarded args (operations rows decoded d init)
+      (fun row => idleRun_of_start (art := art) every h (accepted_start accepted).1 guarded row _) run can exec
+  · intro input initial _ ok start b runs u behavior
+    rcases transferable_of_table_with_reports E.served E.quiet shut h prog request from_
+        (selected input ok) ok start runs behavior with ordinary | ⟨fault, bad⟩
+    · exact .inl ordinary
+    · obtain ⟨tr, wrong, _⟩ := fault.reports
+      exact .inr ⟨⟨tr, wrong⟩, trap input initial b u ok start runs behavior fault bad⟩
+
 /-- **The joint contract for every table.** -/
 theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
     (every : AllClosures K) : JointScoped prims host E K := by
   intro mod entries entry src artifact accepted priv from_ shut calls imports unchanged
-  by_cases bare : ∀ row ∈ artifact.artifact.source.imports, ¬ K.covers (targetOf artifact.artifact.source row)
-  · exact jointScoped_bare E K artifact accepted priv from_ shut calls imports unchanged bare
-  have used : ∃ row ∈ artifact.artifact.source.imports, K.covers (targetOf artifact.artifact.source row) := by
-    simpa only [not_forall, not_not, exists_prop] using bare
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
@@ -348,35 +380,28 @@ theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   let tables := ClosureTables.ofModule h.artifact.symbolic
   let tgt := typedTarget mod tables (host mod)
-  have oracle : OracleRel mod (MemRel true tables) src tgt := E.served.oracleRel E.quiet shut prog from_
   have operations {hosts rows decoded} (resolved : resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts)
       (d : Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded) (init : TargetInit) (g : Nat)
       (heap : Linker.HeapStart artifact.artifact.linked g) :
       ∃ cells, AppCells K artifact.artifact.linked (translated artifact.artifact.linked rows) ρ
-          artifact.artifact.source.cacheGlobalCount g (some cells) ∧
+          artifact.artifact.source.cacheGlobalCount g cells ∧
         JointOperations K R artifact.artifact h.artifact c ρ rows hosts tgt init (binarySlots artifact.artifact) g
-          (some cells) := by
-    obtain ⟨cells, there, fit, all⟩ := placed hosts resolved rows decoded d g heap
-    cases cells with
-    | none => exact absurd (there.mpr used) (by simp)
-    | some cells => exact ⟨cells, fit, all init⟩
+          cells := by
+    obtain ⟨cells, _, fit, all⟩ := placed hosts resolved rows decoded d g heap
+    exact ⟨cells, fit, all init⟩
   have checked := (accepted_start accepted).1
-  have hosted : MeetsContract (hostedModelIn (.lists (fitGuard mod)) hostedServices) h src tgt :=
-    compiled_meetsContract_hosted h src tgt accepted (closuresReady_of_compile h) request from_.admissible oracle
   obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
   obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
   obtain ⟨hosts', guarded⟩ := resolveHosts_reuse (reuse := .lists (fitGuard mod)) resolve
   refine ⟨?_, ?_, binaryModel_validCutIsReal artifact src (host mod)⟩
-  · refine binaryArtifactRefines_mixed_of_transfer (calls := fitGuard mod) (tgt := tgt) artifact h accepted parts ?_
-      (fun _ _ _ legal start _ runs _ behavior =>
-        transferable_of_table E.served E.quiet shut h prog request from_ calls.calls.listed legal start runs behavior)
-      hosted.1
-    intro rows decoded d input init legal _ blocks start args raw out run safe noFail exec
-    have state := start
-    obtain ⟨_, _, state, _⟩ := state
-    exact application_binaryRuns compiled d parts.link artifact.exported layout linked parts.same parts.bare
-      parts.constants state.heap resolved (strictIn_tighter _) guarded args (operations resolved d init)
-      (fun row => idleRun_of_start every h parts.imports checked guarded row _) run safe noFail exec
+  · have selected (input : SourceInput) :
+        Selected (E.scope mod) mod (Spec.stickyRcPolicy .bits32) src entry input :=
+      calls.calls.listed.selected (accepted_start accepted).2 src input
+    refine application_refines E K every artifact h accepted priv from_ shut parts layout linked resolved guarded
+      (fun _ _ d => operations resolved d)
+      (fun input _ => fun at_ sent => .inr (selected input at_ sent)) ?_
+    intro input _ _ _ _ _ _ _ fault _
+    exact (fault.not_private (privateRun_of_selected E.quiet priv (selected input))).elim
   · rintro input init legal start ⟨base, small⟩ trace world why
     have noFail := jointNoFailure E artifact accepted priv from_ shut calls legal start base small
     obtain ⟨related, frugal⟩ := E.served.laws (tables := tables) E.quiet shut prog from_
@@ -391,7 +416,7 @@ theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
     obtain ⟨kept, target, _⟩ := requested_instance (code := c) (ρ := ρ) compiled d request parts.link artifact.exported
     exact application_excludes compiled d parts.link.rows layout linked parts.same parts.bare parts.constants state.heap
       resolved (strictIn_tighter _) guarded localFn realRow args (operations resolved d init) kept ready
-      (idleRun_of_start every h parts.imports checked guarded row _ _) bound
+      (idleRun_of_start (art := artifact.artifact) every h checked guarded row _ _) bound
       (target.symm ▸ run)
 
 /-- **The joint contract for every table of helpers together with all closure operations.** A program may declare

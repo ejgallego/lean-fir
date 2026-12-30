@@ -166,6 +166,17 @@ private theorem pinnedHostedEntry_binaryRuns_all_warm {program : Fir.LeanIR.Impu
       resolved localFn row args bad run safe)
     (afterEntryCall_safe safe) binary
 
+/-- Initialization failure is observable as an immediate fault. -/
+theorem instance_ready_of_safe {reuse : Hosting} {raw : RawTargetBehavior}
+    (run : instanceRunsIn reuse hostedServices tgt hosted sym init raw) (safe : raw.isSafe) :
+    (initializeInstance hosted init (hostedServices.externals tgt)).host.failure? = none := by
+  cases failed : (initializeInstance hosted init (hostedServices.externals tgt)).host.failure? with
+  | none => rfl
+  | some failure =>
+    simp only [instanceRunsIn, failed, Option.isSome_some, ↓reduceIte] at run
+    rw [run] at safe
+    exact safe.elim
+
 theorem pinned_hostedInstance_binaryRuns_warm {exp : Nat} {binaryAbi : HostedAbi}
     {before : Fir.Wasm.Module}
     {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
@@ -199,20 +210,9 @@ theorem pinned_hostedInstance_binaryRuns_warm {exp : Nat} {binaryAbi : HostedAbi
   obtain ⟨keptFn, target, localFn, offset, f, row, params, _⟩ :=
     requested_instance (code := code) (ρ := ρ) compiled d requested link binary
   let input := binaryHostedInit art rows blocks init
-  unfold instanceRunsIn at run
-  dsimp only at run
-  have ready : (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? = none := by
-    cases failed : (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? with
-    | none => rfl
-    | some failure =>
-        rw [show (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? =
-          some failure from failed] at run
-        simp only [Option.isSome_some, ↓reduceIte] at run
-        rw [run] at safe
-        exact safe.elim
-  rw [show (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? = none
-    from ready] at run
-  simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, rawAtIn, resolved, row] at run
+  have ready := instance_ready_of_safe run safe
+  simp only [instanceRunsIn, ready, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+    rawAtIn, resolved, row] at run
   obtain ⟨c, trace, rfl⟩ := run
   have clean : c.isSafe := by cases c <;> trivial
   have replay := run_without_fallback (fallback' := fun _ a => .goesWrong a.host.runtime.trace)
@@ -283,9 +283,21 @@ private theorem replay_wrong {raw : RawTargetBehavior} {tr : Array Observed}
     Behavior.MatchesWrongPrefix] at sim ⊢
   all_goals first | exact sim | exact ⟨⟨_, sim.1⟩, sim.2⟩
 
-/-- **Refinement of the source from the hosted run and one transfer.** `transfer` compares a run of the decoded binary
-with the safe hosted run from the same start. How the linker made the binary matters only there. -/
+/-- A safe run without a defined failure can be replayed. A linker may also
+supply an independent argument for a specific fault at this initial state. -/
+def Replayable (raw : RawTargetBehavior) (fault : Prop) : Prop :=
+  (raw.isSafe ∧ ∀ tr w err, raw ≠ .definedFail tr w err) ∨ fault
+
+/-- Fault evidence can only extend transfer at a source fault. The binary
+still has to prove agreement for that run and its actual visible trace. -/
+def TransferableWithFault (initial : Nat) (raw : RawTargetBehavior) (u : SourceBehavior)
+    (fault : Prop) : Prop :=
+  Transferable initial raw u ∨ (∃ tr, u = .goesWrong tr) ∧ fault
+
+/-- **Refinement of the source from the hosted run and one transfer.** The
+same comparison handles every safe replay and each covered fault. -/
 theorem binaryArtifactRefines_of_transfer {calls : CallGuard}
+    (fault : TargetInit → Prop)
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (arity : ∀ {input : SourceInput}, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
@@ -300,7 +312,7 @@ theorem binaryArtifactRefines_of_transfer {calls : CallGuard}
       init.args.size = sym.symbolicFunction.params.size → ∀ raw out,
       instanceRunsIn (.lists calls) hostedServices tgt hosted sym
         (binaryHostedInit art rows blocks init) raw →
-      raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
+      Replayable raw (fault (binaryHostedInit art rows blocks init)) →
       binaryRuns tgt art artifact.exportSymbol init out →
       Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked))
         (binaryValidCut tgt art artifact.exportSymbol init) out (atWorld init.world raw)) →
@@ -309,7 +321,7 @@ theorem binaryArtifactRefines_of_transfer {calls : CallGuard}
       RelatedStart (BinaryBlocks art blocks) artifact input init →
       let initial := binaryHostedInit art rows blocks init
       ∀ b, instanceRunsIn (.lists calls) hostedServices tgt hosted sym initial b →
-        ∃ u, source input u ∧ Transferable input.rt.world b u ∧
+        ∃ u, source input u ∧ TransferableWithFault input.rt.world b u (fault initial) ∧
           Behavior.Refines Eq (ResultRel mod src (MemRel true (ClosureTables.ofModule art.source)))
             (instanceCutIn (.lists calls) hostedServices tgt hosted sym initial)
             (keepHost initial b) u) →
@@ -335,15 +347,17 @@ theorem binaryArtifactRefines_of_transfer {calls : CallGuard}
     tgt hosted sym initial
   obtain ⟨u, behavior, closed, sim⟩ := simulation rs decoded d input init ok
     ⟨world, am, state, args⟩ blocks blockStart raw run
-  rcases closed with closed | rfl | ⟨full, kept⟩ | ⟨tr, wrong, safe, noFail⟩
-  case inr.inl => exact ⟨_, behavior, binary_refines_initial_fault binary⟩
+  rcases closed with (closed | rfl | ⟨full, kept⟩ | ⟨tr, wrong, safe, noFail⟩) | ⟨⟨tr, wrong⟩, reached⟩
+  case inl.inr.inl => exact ⟨_, behavior, binary_refines_initial_fault binary⟩
   all_goals
     first
       | rw [← world] at closed; obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
       | rw [← world] at kept; obtain ⟨safe, noFail, replay⟩ := replay_exhausted full kept sim
       | rw [wrong] at sim; have replay := replay_wrong sim; rw [← wrong] at replay
+    have can : Replayable raw (fault initial) := by
+      first | exact .inl ⟨safe, noFail⟩ | exact .inr reached
     exact ⟨u, behavior, linked_refines_source rfl (transfer rs decoded d input init ok ⟨world, am, state, args⟩ blocks
-      blockStart (args.1.trans (arity ok)) raw out run safe noFail binary) replay⟩
+      blockStart (args.1.trans (arity ok)) raw out run can binary) replay⟩
 
 theorem pinned_binaryArtifactRefines_of_hosted_warm
     {before : Fir.Wasm.Module}
@@ -381,11 +395,16 @@ theorem pinned_binaryArtifactRefines_of_hosted_warm
   intro art legal starts source T gs places globals distinct sep ops simulation
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled).1
-  refine binaryArtifactRefines_of_transfer artifact
-    (fun ok => binary_instance_arity compiled link artifact.exported ok) ?_ simulation
-  intro rows decoded d input init ok start blocks ⟨_, _, state, _⟩ args raw out run safe noFail binary
-  exact pinned_hostedInstance_binaryRuns_warm (tgt := tgt) (init := init) compiled d
-    link artifact.exported layout resolved state.heap args places (globals rows decoded d) distinct sep
-    (ops rows decoded d input init ok start) run safe noFail binary
+  refine binaryArtifactRefines_of_transfer (hosted := hosted) (calls := CallGuard.strict)
+    (fun _ => False) artifact
+    (fun ok => binary_instance_arity compiled link artifact.exported ok) ?_ ?_
+  · intro rows decoded d input init ok start blocks ⟨_, _, state, _⟩ args raw out run can binary
+    obtain ⟨safe, noFail⟩ := can.resolve_right id
+    exact pinned_hostedInstance_binaryRuns_warm (tgt := tgt) (init := init) compiled d
+      link artifact.exported layout resolved state.heap args places (globals rows decoded d) distinct sep
+      (ops rows decoded d input init ok start) run safe noFail binary
+  · intro rows decoded d input init ok start blocks blockStart initial b run
+    obtain ⟨u, behavior, closed, sim⟩ := simulation rows decoded d input init ok start blocks blockStart b run
+    exact ⟨u, behavior, .inl closed, sim⟩
 
 end FirTalos.Linking
