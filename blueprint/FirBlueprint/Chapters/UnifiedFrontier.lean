@@ -1339,14 +1339,20 @@ helper coverage and the lowered runtime-operation producer classification
 `PrivatePrimitives` from `PublicImported` and `SelfContained` for every
 compiled binary artifact. `Gaps.externals` asks for a table entry only for the
 external declarations that a run can enter, so a declaration that is never
-called, such as `panicCore`, is no obstacle. The linked `panicCore` call proof
-(`PanicCoreLinked`) is landed, but `tableCorrect` does not consume it yet
-(`HelperEntry.ordinary` still excludes `panicCore`, so programs reaching a
-`panicCore` call remain outside `tableCorrect` until two remaining steps close:
-handling a report followed by a hosted fault, and composing the call into the
-operation simulation). Also open: a table entry for every external that an
-accepted program can enter (the `count-3-helpers` nodes), and the host relation
-for public I/O imports beyond self-contained binaries.
+called, such as `panicCore`, is no obstacle. For reached `panicCore` calls,
+`Joint.application_refines` now derives hosted trap replay from source
+`.unreach` or earlier exhaustion via `HostedFailure.hosted_unreach` (other
+wrong-shape faults remain excluded per
+`bugs/FIR-BUG-contract-report-before-wrong-shape.md`),
+`PanicCoreService.observing_operations` (`PanicCoreOperation`) supplies
+guarded observing-mode reporting rows for both closure modes, and
+`PanicCoreService.binary_unreachable_of_reports` (`PanicCoreReplay`) consumes
+them to establish `MatchesWrongPrefix` on the actual binary. Remaining steps
+for `tableCorrect` inclusion: proving the `ReportArgs` guard on reached calls,
+bounded-mode report accounting, and wiring into `tableCorrect`. Also open: a
+table entry for every external that an accepted program can enter (the
+`count-3-helpers` nodes), and the host relation for public I/O imports beyond
+self-contained binaries.
 :::
 
 :::theorem "open-covers-stage4-link" (parent := "frontier") (owner := "wasm32") (tags := "count-covers") (uses := "v2-encode-coverage, v2-link-coverage-partial")
