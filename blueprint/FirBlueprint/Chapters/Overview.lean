@@ -262,7 +262,7 @@ is the authoritative reference for open linking conditions rather than
 *
   * Part 3: Runtime / primitive helper families open
   * `count-3-helpers`
-  * Core runtime ops, closures (`ClosureEntry.pair`), `All.entry` (covering fixed-width + `UInt32.decEq` (100% of `word32Table`), all 16 IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth`, 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor, shiftRight}`, 6 `Int` ops including `Int.ofNat`, 6 `Array` reads, 6 `String` ops, 3 `ByteArray` ops, all 5 `String.Pos.Raw.*`, `USize.repr`), and 5/5 registered Lean `v4.37.1` signatures + `Int.ofNat` ({bpref "v2-joint-table-contract"}[], {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[] closed)
+  * Core runtime ops, closures (`ClosureEntry.pair`), `All.entry` (covering 100% of pure fixed-width ops including `UInt8.toNat`, `UInt8.toBitVec`, `UInt16.toNat`, plus `UInt32.decEq` (100% of `word32Table`), all 16 IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth`, 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor, shiftRight}`, 6 `Int` ops including `Int.ofNat`, 6 `Array` reads, 6 `String` ops, 3 `ByteArray` ops, all 5 `String.Pos.Raw.*`, `USize.repr`), and 5/5 registered Lean `v4.37.1` signatures + `Int.ofNat` ({bpref "v2-joint-table-contract"}[], {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[] closed)
   * {bpref "open-part3-helper-wide-nat-div-mod-pow"}[], {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-container-writes"}[]
 *
   * Part 3: Linking theorem bridge & hypotheses beyond helpers

@@ -296,9 +296,13 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
   let extract := posAlloc? e ``String.Pos.Raw.extract [some .object, some .tobject, some .tobject] .object
   let bitwiseAndStrings := orElse (orElse (orElse bitwise fun _ => move)
     fun _ => some' extract) fun _ => some' (usizeRepr? e)
-  let floatsAndMul := orElse (orElse (some' (p := Floats.Covers (fun _ => True) m) (float? e))
+  let smallToNat : Proof (SmallToNat.Typed m n) :=
+    ([SmallToNat.Op.uint8ToNat, .uint8ToBitVec, .uint16ToNat] : List SmallToNat.Op).findSome?
+      fun op => (row op.row).map fun ⟨h⟩ => ⟨op, h⟩
+  let floatsAndMul := orElse (orElse (orElse (some' (p := Floats.Covers (fun _ => True) m) (float? e))
     fun _ => some' (p := NatMul.Mul.Typed m) (named ``Nat.mul fun _ => objects? e 2))
-    fun _ => some' (p := UInt32DecEq.UInt32DecEqTyped m) (row UInt32DecEq.uint32DecEqRow)
+    fun _ => some' (p := UInt32DecEq.UInt32DecEqTyped m) (row UInt32DecEq.uint32DecEqRow))
+    fun _ => some' (p := SmallToNat.Typed m) smallToNat
   let owned := orElse (orElse (some' (row negSucc)) fun _ => some' (row stringByte))
     fun _ => some' (row IntOfNat.intOfNatRow)
   let initial := orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
@@ -312,7 +316,7 @@ end
 /-! ## Signature checks for the additional borrowing and owned rows -/
 
 section
-open Lean.Compiler.LCNF.ImpureType (object tobject usize uint8 uint32 uint64 float)
+open Lean.Compiler.LCNF.ImpureType (object tobject tagged usize uint8 uint16 uint32 uint64 float)
 
 private def checksSignature (n : Name) (types : List Expr) (result : Expr)
     (borrow := true) : Bool :=
@@ -340,6 +344,9 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
   checksSignature n [float, float] uint8
 #guard checksSignature ``Float.toUInt64 [float] uint64
 #guard checksSignature ``UInt32.decEq [uint32, uint32] uint8 false
+#guard checksSignature ``UInt8.toNat [uint8] tagged false
+#guard checksSignature ``UInt8.toBitVec [uint8] tobject false
+#guard checksSignature ``UInt16.toNat [uint16] tagged false
 #guard checksSignature ``Int.ofNat [tobject] tobject false
 #guard !(checksSignature ``Nat.log2 [tobject, tobject] tobject)
 #guard !(checksSignature ``Nat.mul [tobject, tobject] tobject false)
@@ -355,6 +362,12 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
 #guard !(checksSignature ``UInt32.decEq [uint32, uint32] uint8 true)
 #guard !(checksSignature ``UInt32.decEq [uint32] uint8 false)
 #guard !(checksSignature ``UInt32.decEq [uint32, uint32] uint32 false)
+#guard !(checksSignature ``UInt8.toNat [uint8] tagged true)
+#guard !(checksSignature ``UInt8.toNat [uint8] tobject false)
+#guard !(checksSignature ``UInt8.toBitVec [uint8] tagged false)
+#guard !(checksSignature ``UInt8.toBitVec [uint8] tobject true)
+#guard !(checksSignature ``UInt16.toNat [uint16] tagged true)
+#guard !(checksSignature ``UInt16.toNat [uint8] tagged false)
 #guard !(checksSignature ``Int.ofNat [tobject] tobject true)
 #guard !(checksSignature ``Int.ofNat [tobject, tobject] tobject false)
 

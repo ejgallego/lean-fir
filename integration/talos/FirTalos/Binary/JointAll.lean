@@ -12,6 +12,7 @@ import FirTalos.Binary.JointFloatEntry
 import FirTalos.Binary.JointNatMul
 import FirTalos.Binary.JointIntOfNat
 import FirTalos.Binary.JointUInt32DecEq
+import FirTalos.Binary.JointSmallToNat
 
 /-!
 # Master Unified Joint-Table Entry (`FirTalos.Linking.Joint.All.entry`)
@@ -48,6 +49,8 @@ The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
     `Float.{ofModel, ofBits, add, sub, mul, div, neg, beq, decLt, decLe, abs, sqrt, floor, round, toUInt64}`).
 19. `NatMul.entry` covers arbitrary-precision `Nat.mul`.
 20. `UInt32DecEq.uint32DecEqEntry` covers `UInt32.decEq` (closing 100% of `word32Table`).
+21. `SmallToNat.entry` covers `UInt8.toNat`, `UInt8.toBitVec`, and `UInt16.toNat`
+    (closing 100% of `LinkerFixedWidth.allPureFixedWidthDecls`).
 -/
 
 set_option autoImplicit false
@@ -75,10 +78,16 @@ private theorem list_not_contains_ne {xs : List Name} {a b : Name}
   have hT : xs.contains a = true := List.contains_iff_exists_mem_beq.mpr ⟨a, hMem, beq_self_eq_true a⟩
   rw [hT] at hNot; cases hNot
 
-/-- Any declaration name outside `allPureFixedWidthDecls` and the 17 explicit non-fixed names in
+/-- The pure fixed-width declarations owned by `Fixed.entry` (`SupportedWidth`),
+excluding `UInt8.toBitVec`, `UInt8.toNat`, and `UInt16.toNat`. -/
+private def supportedWidthDecls : Array Name :=
+  LinkerFixedWidth.allPureFixedWidthDecls.filter fun x =>
+    x != `UInt8.toBitVec && x != `UInt8.toNat && x != `UInt16.toNat
+
+/-- Any declaration name outside `supportedWidthDecls` and the 17 explicit non-fixed names in
 `NatAddSub.all` is disjoint from `NatAddSub.all.owns`. -/
 private theorem not_natAddSubAll_owns {n : Name}
-    (hNotFix : LinkerFixedWidth.allPureFixedWidthDecls.contains n = false)
+    (hNotFix : supportedWidthDecls.contains n = false)
     (hNotOther : ([``Nat.decEq, ``Nat.decLt, ``Nat.decLe, ``Int.decEq, ``Int.decLt, ``Int.decLe,
       `Array.size, `Array.usize, `Array.ugetBorrowed, `Array.uget,
       ``String.compare, ``String.decEq, ``String.decidableLT,
@@ -90,7 +99,9 @@ private theorem not_natAddSubAll_owns {n : Name}
       (((⟨_, eq, rfl⟩ | ⟨_, eq, rfl⟩) | ⟨_, eq, rfl⟩) | eq)) |
       ⟨_, eq, hStr⟩) | ⟨_, eq, hPos⟩) | (⟨_, eq, rfl⟩ | ⟨_, eq, rfl⟩)
   · cases eq
-    have hP : LinkerFixedWidth.allPureFixedWidthDecls.contains n = true := supp.1
+    have hP : supportedWidthDecls.contains n = true :=
+      Array.contains_iff_mem.mpr (Array.mem_filter.mpr ⟨Array.contains_iff_mem.mp supp.1, by
+        simp [supp.2.1, supp.2.2.1, supp.2.2.2]⟩)
     rw [hP] at hNotFix; cases hNotFix
   · cases eq
     rcases dec with ⟨k, hK⟩ | ⟨k, hK⟩ <;> cases k <;>
@@ -331,9 +342,10 @@ private theorem bitwiseAndStrings_mem {t : CallTarget} (h : bitwiseAndStrings.ow
   subst n
   exact ⟨_, rfl, by decide +kernel⟩
 
-/-- All 16 IEEE-754 `Float` primitives, arbitrary-precision `Nat.mul`, and `UInt32.decEq`. -/
+/-- All 16 IEEE-754 `Float` primitives, arbitrary-precision `Nat.mul`, `UInt32.decEq`,
+and `UInt8.toNat`, `UInt8.toBitVec`, `UInt16.toNat`. -/
 private noncomputable def floatsAndMul : HelperEntry tablePrimitives tableHostIn :=
-  (Floats.released.union NatMul.entry (by
+  ((Floats.released.union NatMul.entry (by
     rintro t ⟨n, eq, hPure⟩ rfl
     cases eq
     have hF : LinkerFloat.pureFloatDecls.contains ``Nat.mul = false := by decide +kernel
@@ -345,17 +357,28 @@ private noncomputable def floatsAndMul : HelperEntry tablePrimitives tableHostIn
       have hF : LinkerFloat.pureFloatDecls.contains ``UInt32.decEq = false := by decide +kernel
       have hT : LinkerFloat.pureFloatDecls.contains ``UInt32.decEq = true := hPure
       rw [hT] at hF; cases hF
-    · exact absurd (CallTarget.declaration.inj eq) (by decide))
+    · exact absurd (CallTarget.declaration.inj eq) (by decide))).union
+  SmallToNat.entry (by
+    rintro t ((⟨n, eq, hPure⟩ | eq) | eq) ⟨m, eq', op, hOp⟩
+    · cases eq; cases eq'; subst hOp
+      have hF : LinkerFloat.pureFloatDecls.contains op.name = false := by cases op <;> decide +kernel
+      have hT : LinkerFloat.pureFloatDecls.contains op.name = true := hPure
+      rw [hT] at hF; cases hF
+    · cases eq'; subst hOp; cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide)
+    · cases eq'; subst hOp; cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide))
 
 private def floatsAndMulNames : List Name :=
-  LinkerFloat.pureFloatDecls.toList ++ [``Nat.mul, ``UInt32.decEq]
+  LinkerFloat.pureFloatDecls.toList ++
+    [``Nat.mul, ``UInt32.decEq, ``UInt8.toNat, ``UInt8.toBitVec, ``UInt16.toNat]
 
 private theorem floatsAndMul_mem {t : CallTarget} (h : floatsAndMul.owns t) :
     ∃ n, t = .declaration n ∧ n ∈ floatsAndMulNames := by
-  rcases h with (⟨n, rfl, hPure⟩ | rfl) | rfl
+  rcases h with ((⟨n, rfl, hPure⟩ | rfl) | rfl) | ⟨n, rfl, op, rfl⟩
   · exact ⟨n, rfl, List.mem_append_left _ (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp hPure))⟩
   · exact ⟨``Nat.mul, rfl, List.mem_append_right _ (by simp)⟩
   · exact ⟨``UInt32.decEq, rfl, List.mem_append_right _ (by simp)⟩
+  · refine ⟨op.name, rfl, List.mem_append_right _ ?_⟩
+    cases op <;> simp [SmallToNat.Op.name, SmallToNat.Op.row]
 
 private theorem outside_stage6 {n : Name}
     (hMem : n ∈ [``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat] ++
