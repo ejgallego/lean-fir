@@ -16,6 +16,7 @@ import FirTalos.Binary.JointSmallToNat
 import FirTalos.Binary.JointOfBitVec
 import FirTalos.Binary.ArrayEmptyEntry
 import FirTalos.Binary.ArrayPushEntry
+import FirTalos.Binary.ByteArrayEmptyEntry
 
 /-!
 # Master Unified Joint-Table Entry (`FirTalos.Linking.Joint.All.entry`)
@@ -57,6 +58,7 @@ The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
     (closing 100% of `LinkerFixedWidth.allPureFixedWidthDecls`).
 22. `ArrayAlloc.allocEntry` covers `Array.mkEmpty` and `Array.emptyWithCapacity`.
 23. `ArrayWrite.pushEntry` covers `Array.push` with an owned array and element.
+24. `ByteArrayEmpty.entry` covers `ByteArray.emptyWithCapacity` with capacity-preserving allocation.
 -/
 
 set_option autoImplicit false
@@ -308,7 +310,8 @@ constructors borrow their capacity and accept either erased borrow bit. -/
 private def ownedNames : List Name :=
   [``Int.negSucc, ``String.getUTF8Byte, ``Int.ofNat,
    ``UInt8.ofBitVec, ``UInt32.ofBitVec, ``UInt64.ofBitVec,
-   ``Array.mkEmpty, ``Array.emptyWithCapacity, ``Array.push]
+   ``Array.mkEmpty, ``Array.emptyWithCapacity, ``Array.push,
+   ``ByteArray.emptyWithCapacity]
 
 private noncomputable def owned : HelperEntry callPrimitives callHost :=
   (IntArith.negSuccEntry.union ByteArraySizeAndReads.stringGetUTF8ByteEntry (by
@@ -317,17 +320,16 @@ private noncomputable def owned : HelperEntry callPrimitives callHost :=
   ((IntOfNat.entry.union OfBitVec.entry (by
       rintro t ⟨_, rfl, rfl⟩ ⟨_, eq, op, hOp⟩
       cases eq; cases op <;> exact absurd hOp (by decide))).union
-    (ArrayAlloc.allocEntry.union ArrayWrite.pushEntry (by
-      rintro t ⟨_, rfl, rfl | rfl⟩ ⟨_, eq, rfl⟩ <;>
+    ((ArrayAlloc.allocEntry.union ArrayWrite.pushEntry (by
+        rintro t ⟨_, rfl, rfl | rfl⟩ ⟨_, eq, rfl⟩ <;>
+          exact absurd (CallTarget.declaration.inj eq) (by decide))).union ByteArrayEmpty.entry (by
+      rintro t (⟨_, rfl, rfl | rfl⟩ | ⟨_, rfl, rfl⟩) eq <;>
         exact absurd (CallTarget.declaration.inj eq) (by decide))) (by
-    rintro t (⟨_, rfl, rfl⟩ | ⟨_, rfl, op, rfl⟩) (⟨_, eq, rfl | rfl⟩ | ⟨_, eq, rfl⟩)
-    · exact absurd (CallTarget.declaration.inj eq) (by decide)
-    · exact absurd (CallTarget.declaration.inj eq) (by decide)
-    · exact absurd (CallTarget.declaration.inj eq) (by decide)
-    · cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide)
-    · cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide)
-    · cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide))) (by
-    rintro t (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) ((⟨_, eq, rfl⟩ | ⟨_, eq, op, rfl⟩) | (⟨_, eq, rfl | rfl⟩ | ⟨_, eq, rfl⟩))
+    rintro t (⟨_, rfl, rfl⟩ | ⟨_, rfl, op, rfl⟩) ((⟨_, eq, rfl | rfl⟩ | ⟨_, eq, rfl⟩) | eq)
+    all_goals first
+      | exact absurd (CallTarget.declaration.inj eq) (by decide)
+      | (cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide)))) (by
+    rintro t (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) ((⟨_, eq, rfl⟩ | ⟨_, eq, op, rfl⟩) | ((⟨_, eq, rfl | rfl⟩ | ⟨_, eq, rfl⟩) | eq))
     all_goals first
       | exact absurd (CallTarget.declaration.inj eq) (by decide)
       | (cases op <;> exact absurd (CallTarget.declaration.inj eq) (by decide)))
@@ -335,7 +337,7 @@ private noncomputable def owned : HelperEntry callPrimitives callHost :=
 private theorem owned_owns_mem {t : CallTarget} (h : owned.owns t) :
     ∃ n, t = .declaration n ∧ n ∈ ownedNames := by
   rcases h with (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩) | (⟨_, rfl, rfl⟩ | ⟨_, rfl, op, rfl⟩) |
-      (⟨_, rfl, rfl | rfl⟩ | ⟨_, rfl, rfl⟩)
+      ((⟨_, rfl, rfl | rfl⟩ | ⟨_, rfl, rfl⟩) | rfl)
   all_goals first
     | exact ⟨_, rfl, by decide +kernel⟩
     | (cases op <;> exact ⟨_, rfl, by decide +kernel⟩)

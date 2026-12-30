@@ -316,7 +316,8 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
       fun op => (row op.row).map fun ⟨h⟩ => ⟨op, h⟩
   let owned := orElse (orElse (some' (row negSucc)) fun _ => some' (row stringByte))
     fun _ => orElse (orElse (some' (row IntOfNat.intOfNatRow)) fun _ => some' ofBitVec)
-      fun _ => orElse (some' (alloc ())) fun _ => some' (push ())
+      fun _ => orElse (orElse (some' (alloc ())) fun _ => some' (push ()))
+        fun _ => some' (row ByteArrayEmpty.byteArrayEmptyRow)
   let initial := orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
     fun _ => some' (p := IntArith.CleanIntTyped m) ([.natAbs, .neg, .add, .sub].findSome? (int? e)))
     fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes
@@ -371,6 +372,9 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
 #guard checksSignature ``Array.push [erased, object, tobject] object false
 #guard !(checksSignature ``Array.push [erased, object, tobject] object)
 #guard !(checksSignature ``Array.push [object, object, tobject] object false)
+#guard checksSignature ``ByteArray.emptyWithCapacity [tobject] object
+#guard !(checksSignature ``ByteArray.emptyWithCapacity [tobject] object false)
+#guard !(checksSignature ``ByteArray.emptyWithCapacity [tobject] tobject)
 #guard !(checksSignature ``Nat.log2 [tobject, tobject] tobject)
 #guard !(checksSignature ``Nat.mul [tobject, tobject] tobject false)
 #guard !(checksSignature ``Nat.mul [tobject] tobject)

@@ -326,7 +326,6 @@ def stringTable : Name → Option (List Content → Option Content)
   | ``String.decodeChar => fn3? fun (s : String) (i : Nat) (_ : Gone) =>
       if h : (s.toByteArray.utf8DecodeChar? i).isSome = true then some (s.decodeChar i h) else none
   | ``ByteArray.size => fn1 ByteArray.size
-  | ``ByteArray.emptyWithCapacity => fn1 ByteArray.emptyWithCapacity
   | ``ByteArray.get => fn3? fun (b : ByteArray) (i : Nat) (_ : Gone) =>
       if h : i < b.size then some (b.get i h) else none
   | ``ByteArray.uget => fn3? fun (b : ByteArray) (i : Word) (_ : Gone) =>

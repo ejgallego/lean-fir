@@ -133,4 +133,195 @@ theorem emptyBytesReply_related {tables : ClosureTables} {h : Heap .bits32}
   exact (emptyBytes_fresh tables m h.size capacity).place
     (what := "ByteArray.emptyWithCapacity") rel (byteArrayReserve_charge capacity) w
 
+/-- Capacity-preserving host oracle for `ByteArray.emptyWithCapacity`. -/
+def byteArrayEmptyHostIn (m : Spec.Module) : TargetOracle := fun f args s w =>
+  if f == ``ByteArray.emptyWithCapacity then
+    match m.program.findDecl? f with
+    | none => .refuse "undeclared primitive"
+    | some d =>
+      if allLentAt d.params args && (m.metaOf f).resultMode == .owned then
+        match contentsAt s d.params args with
+        | some [c] =>
+          match (Leaf.read c : Option Nat) with
+          | some cap =>
+            if (ImpureType.ofExpr? d.type).any (hasType (.leaf (.byteArray .empty))) then
+              emptyBytesReply cap s w
+            else .refuse "unsupported result"
+          | none => .refuse "unsupported arguments"
+        | _ => .refuse "unsupported arguments"
+      else .refuse "unsupported ownership"
+  else .refuse "unsupported byte array op"
+
+private theorem observe_of_nat_content {h : Heap .bits32} {v : Value .bits32}
+    {c : Content} {capacity : Nat}
+    (read : content h v = some c) (nat : (Leaf.read c : Option Nat) = some capacity) :
+    ∃ arg : ObservableValue .bits32,
+      Spec.observe h v = .ok arg ∧ (arg = .tagged capacity ∨ arg = .natural capacity) := by
+  cases v with
+  | erased =>
+    simp [content] at read; subst read; simp [Leaf.read] at nat
+  | scalar _ =>
+    simp [content] at read; subst read; simp [Leaf.read] at nat
+  | object r =>
+    cases r with
+    | tagged n p =>
+      simp [content] at read; subst read
+      simp [Leaf.read] at nat; subst nat
+      refine ⟨.tagged n, ?_, .inl rfl⟩
+      unfold Spec.observe
+      cases h.size <;> rfl
+    | heap l =>
+      simp only [content, Option.bind_eq_bind, Option.bind_eq_some_iff] at read
+      obtain ⟨cell, at_, ok⟩ := read
+      split at ok
+      · next liveLeaf =>
+        cases ok
+        have ⟨hLive, _⟩ := Bool.and_eq_true_iff.mp liveLeaf
+        cases hObj : cell.object with
+        | natural n =>
+          rw [hObj] at nat
+          simp [Leaf.read] at nat; subst nat
+          refine ⟨.natural n, ?_, .inr rfl⟩
+          unfold Spec.observe
+          cases hSz : h.size with
+          | zero =>
+            have := (Array.getElem?_eq_some_iff.mp at_).1; omega
+          | succ k =>
+            simp [Spec.observeAt, Spec.live, Spec.need, Spec.ensure, at_, hLive, hObj,
+              Bind.bind, Except.bind, pure, Except.pure]
+        | _ => rw [hObj] at nat; simp [Leaf.read] at nat
+      · cases ok
+
+/-- Refinement for `byteArrayEmptyHostIn` against `leafMeaning (fn1 ByteArray.emptyWithCapacity)`. -/
+theorem byteArrayEmptyHostIn_related (m : Spec.Module) {tables : ClosureTables}
+    {h h' : Heap .bits32} {s : MemoryState} {am : AddrMap}
+    {q : Request .bits32} {args : Array ConcreteValue} {w : Nat} {v : Value .bits32}
+    (name : q.name = ``ByteArray.emptyWithCapacity)
+    (wf : q.wellFormed m) (live : LiveArgs h q.args)
+    (rel : MemRel true tables h s am) (vals : TraceRel (SpecValueRel am) args q.args)
+    (ok : leafMeaning (fn1 ByteArray.emptyWithCapacity) q h w = .ok v h' w none) :
+    (∃ e, byteArrayEmptyHostIn m q.name args s w = .exhausted e ∧
+      wordModulus + heapBytes h < s.heapCursor + heapBytes h' + requestBytes h q) ∨
+    ∃ x t am', byteArrayEmptyHostIn m q.name args s w = .ok x t w none ∧ h.size ≤ h'.size ∧ am.Extends am' ∧
+      MemRel true tables h' t am' ∧ SpecValueRel am' x v ∧ s.heapCursor ≤ t.heapCursor ∧
+      t.heapCursor + heapBytes h ≤ s.heapCursor + heapBytes h' + requestBytes h q := by
+  obtain ⟨lent, mode, cs, c, read, ran, _, typed, rfl, rfl, _, _⟩ := leafMeaning_ok ok
+  cases cs with
+  | nil => simp [fn1, fn1?] at ran
+  | cons c0 rest =>
+    cases rest with
+    | cons _ _ => simp [fn1, fn1?] at ran
+    | nil =>
+      simp only [fn1, fn1?, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at ran
+      obtain ⟨cap, hCap, bOut, hEqB, hGive⟩ := ran
+      have hEmpty : ByteArray.emptyWithCapacity cap = ByteArray.empty := rfl
+      rw [hEmpty] at hEqB
+      cases hEqB; cases hGive
+      obtain ⟨_, d, found, _, params, type, _, resMode, env, bound⟩ := wf
+      obtain ⟨same, lentAt⟩ := arguments_eq rel.heap (fun _ mem => LiveArgs.value live mem) bound vals
+      have hArgsOne : ∃ v0, q.args = #[v0] ∧ content h v0 = some c0 := by
+        cases hL : q.args.toList with
+        | nil =>
+          simp only [contents, hL, List.mapM_nil, Option.pure_def, Option.some.injEq] at read
+          cases read
+        | cons v0 tl =>
+          cases tl with
+          | cons v1 tl' =>
+            cases h1 : content h v0 <;> cases h2 : content h v1 <;>
+              cases h3 : tl'.mapM (content h) <;>
+              simp [contents, hL, h1, h2, h3] at read
+          | nil =>
+            simp only [contents, hL, List.mapM_cons, List.mapM_nil, Option.pure_def,
+              Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq, List.cons.injEq] at read
+            obtain ⟨y, hy, _, hNil, hyEq, _⟩ := read
+            subst hyEq
+            exact ⟨v0, Array.toList_inj.mp (by simpa using hL), hy⟩
+      obtain ⟨v0, hArgs, hRead0⟩ := hArgsOne
+      obtain ⟨arg, hObs0, hAsked⟩ := observe_of_nat_content hRead0 hCap
+      have hSeen : q.args.mapM (Spec.observe h) = .ok #[arg] := by
+        rw [hArgs]
+        change Array.mapM (Spec.observe h) #[v0] = .ok #[arg]
+        simp [hObs0, Array.mapM, Array.mapM.map, Bind.bind, Except.bind, pure, Except.pure]
+      have hFits : hasType (.leaf (.byteArray .empty)) q.result = true := by
+        have hEq : hasType (.leaf (.byteArray .empty)) q.result =
+            (build h (Leaf.give ByteArray.empty)).2.matchesType q.result := by
+          cases q.result <;> rfl
+        rw [hEq]; exact typed
+      have hHasType : (ImpureType.ofExpr? d.type).any (hasType (.leaf (.byteArray .empty))) = true := by
+        rw [type]; exact hFits
+      have hHostEq : byteArrayEmptyHostIn m q.name args s w = emptyBytesReply cap s w := by
+        unfold byteArrayEmptyHostIn
+        rw [name]; simp only [beq_self_eq_true, ↓reduceIte]
+        rw [← name, found]; dsimp only
+        rw [← params, resMode, mode, lentAt, lent, same, read]
+        simp only [show (Spec.ResultMode.owned == Spec.ResultMode.owned) = true from rfl,
+          Bool.and_self, ↓reduceIte, hCap, hHasType]
+      rw [hHostEq]
+      rcases emptyBytesReply_related rel w name hSeen hAsked with
+        ⟨e, hEx, hShort⟩ | ⟨t, a, hOk, ext, mem', val', grow, cost⟩
+      · exact .inl ⟨e, hEx, by simpa [Leaf.give, build] using hShort⟩
+      · exact .inr ⟨.word32 a, t, am.extend h.size a, hOk,
+          by simp [Leaf.give, build, Spec.alloc], ext,
+          by simpa [Leaf.give, build] using mem',
+          by simpa [Leaf.give, build] using val', grow,
+          by simpa [Leaf.give, build] using cost⟩
+
+/-- Invert a non-refusing `byteArrayEmptyHostIn` call to extract the decoded capacity. -/
+theorem byteArrayEmptyHostIn_inv {m : Spec.Module} {f : Lean.Name}
+    {args : Array ConcreteValue} {s : MemoryState} {w : Nat} {reply : TargetReply}
+    (host : byteArrayEmptyHostIn m f args s w = reply)
+    (nonrefuse : ∀ reason, reply ≠ .refuse reason) :
+    f = ``ByteArray.emptyWithCapacity ∧
+      ∃ d c cap, m.program.findDecl? f = some d ∧
+        allLentAt d.params args = true ∧
+        (m.metaOf f).resultMode = .owned ∧
+        contentsAt s d.params args = some [c] ∧
+        (Leaf.read c : Option Nat) = some cap ∧
+        (ImpureType.ofExpr? d.type).any (hasType (.leaf (.byteArray .empty))) = true ∧
+        emptyBytesReply cap s w = reply := by
+  unfold byteArrayEmptyHostIn at host
+  by_cases hName : f = ``ByteArray.emptyWithCapacity
+  · subst hName
+    simp only [beq_self_eq_true, ↓reduceIte] at host
+    cases hFind : m.program.findDecl? ``ByteArray.emptyWithCapacity with
+    | none => rw [hFind] at host; exact (nonrefuse _ host.symm).elim
+    | some d =>
+      rw [hFind] at host; dsimp only at host
+      by_cases hCond : (allLentAt d.params args && (m.metaOf ``ByteArray.emptyWithCapacity).resultMode == .owned) = true
+      · rw [hCond] at host; simp only [↓reduceIte] at host
+        obtain ⟨hLent, hModeB⟩ := Bool.and_eq_true_iff.mp hCond
+        have hMode : (m.metaOf ``ByteArray.emptyWithCapacity).resultMode = .owned := by
+          cases hM : (m.metaOf ``ByteArray.emptyWithCapacity).resultMode with
+          | owned => rfl
+          | borrowed => rw [hM] at hModeB; cases hModeB
+        cases hCont : contentsAt s d.params args with
+        | none => rw [hCont] at host; exact (nonrefuse _ host.symm).elim
+        | some cs =>
+          rw [hCont] at host
+          cases cs with
+          | nil => exact (nonrefuse _ host.symm).elim
+          | cons c rest =>
+            cases rest with
+            | cons _ _ => exact (nonrefuse _ host.symm).elim
+            | nil =>
+              dsimp only at host
+              cases hNat : (Leaf.read c : Option Nat) with
+              | none => rw [hNat] at host; exact (nonrefuse _ host.symm).elim
+              | some cap =>
+                rw [hNat] at host; dsimp only at host
+                by_cases hRes : (ImpureType.ofExpr? d.type).any (hasType (.leaf (.byteArray .empty))) = true
+                · rw [hRes] at host; simp only [↓reduceIte] at host
+                  exact ⟨rfl, d, c, cap, rfl, hLent, hMode, hCont, hNat, hRes, host⟩
+                · have hResF : (ImpureType.ofExpr? d.type).any (hasType (.leaf (.byteArray .empty))) = false :=
+                    Bool.eq_false_iff.mpr hRes
+                  rw [hResF] at host; simp only [Bool.false_eq_true, ↓reduceIte] at host
+                  exact (nonrefuse _ host.symm).elim
+      · have hCondF : (allLentAt d.params args && (m.metaOf ``ByteArray.emptyWithCapacity).resultMode == .owned) = false :=
+          Bool.eq_false_iff.mpr hCond
+        rw [hCondF] at host; simp only [Bool.false_eq_true, ↓reduceIte] at host
+        exact (nonrefuse _ host.symm).elim
+  · have hNe : (f == ``ByteArray.emptyWithCapacity) = false := beq_false_of_ne hName
+    rw [hNe] at host; simp only [Bool.false_eq_true, ↓reduceIte] at host
+    exact (nonrefuse _ host.symm).elim
+
 end Fir.Compiler.Primitives

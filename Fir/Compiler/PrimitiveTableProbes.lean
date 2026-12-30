@@ -43,7 +43,7 @@ def outsideLeaf : Array Name := clientDeclarations ++ #[
   `Array.ugetBorrowed, `Array.uget, `Array.uset,
   `Array.replicate, `Array.pop, `Array.getInternal,
   `Array.set, `Array.set!, `Array.swap,
-  `Array.mk, `Array.toList, `ByteArray.copySlice,
+  `Array.mk, `Array.toList, `ByteArray.emptyWithCapacity, `ByteArray.copySlice,
   `ByteArray.mk, `ByteArray.push, `System.Platform.getNumBits,
   `String.Internal.pushn, `String.Internal.append, `String.Internal.length,
   `String.Internal.posOf, `String.Internal.offsetOfPos, `String.Internal.extract,

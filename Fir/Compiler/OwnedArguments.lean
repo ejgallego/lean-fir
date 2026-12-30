@@ -701,10 +701,13 @@ inductive CallRoute (n : Name) where
   | table
   | scalar
   | array (supported : isArrayAlloc n = true ∨ n = ``Array.push)
+  | byteArrayEmpty (supported : n = ``ByteArray.emptyWithCapacity)
 
 def callRoute (n : Name) (lent : Bool) : CallRoute n :=
   if lent then
-    if alloc : isArrayAlloc n then .array (.inl alloc) else .table
+    if alloc : isArrayAlloc n then .array (.inl alloc)
+    else if ba : n = ``ByteArray.emptyWithCapacity then .byteArrayEmpty ba
+    else .table
   else
     if push : consumingArrayWrite n then .array (.inr (consumingArrayWrite_iff.mp push)) else .scalar
 
@@ -712,24 +715,30 @@ theorem callRoute_alloc {n : Name} (alloc : isArrayAlloc n = true) :
     callRoute n true = .array (.inl alloc) := by
   simp [callRoute, alloc]
 
+theorem callRoute_byteArrayEmpty {n : Name} (eq : n = ``ByteArray.emptyWithCapacity) :
+    callRoute n true = .byteArrayEmpty eq := by
+  subst n
+  rfl
+
 theorem callRoute_push {n : Name} (push : n = ``Array.push) :
     callRoute n false = .array (.inr push) := by
   subst n
   rfl
 
-/-- A successful scalar row can never be an array operation. -/
+/-- A successful scalar row can never be an array or capacity-preserving byte-array operation. -/
 theorem callRoute_scalar {n : Name} {cs : List Content} {c : Content}
     (row : scalarTable n cs = some c) (lent : Bool) :
     callRoute n lent = if lent then .table else .scalar := by
-  have other : ¬ (isArrayAlloc n = true ∨ n = ``Array.push) := by
+  have other : ¬ (isArrayAlloc n = true ∨ n = ``Array.push ∨ n = ``ByteArray.emptyWithCapacity) := by
     rw [isArrayAlloc_iff]
     intro array
     have absent : leafTable n = none := by
-      rcases array with (rfl | rfl) | rfl <;> rfl
+      rcases array with (rfl | rfl) | rfl | rfl <;> rfl
     simp [scalarTable, absent] at row
   have noAlloc : ¬ isArrayAlloc n = true := fun a => other (.inl a)
-  have noPush : ¬ consumingArrayWrite n = true := fun p => other (.inr (consumingArrayWrite_iff.mp p))
-  simp [callRoute, noAlloc, noPush]
+  have noPush : ¬ consumingArrayWrite n = true := fun p => other (.inr (.inl (consumingArrayWrite_iff.mp p)))
+  have noBA : n ≠ ``ByteArray.emptyWithCapacity := fun b => other (.inr (.inr b))
+  simp [callRoute, noAlloc, noPush, noBA]
 
 /-- Every answer of the original borrowing table still selects that table. -/
 theorem callRoute_table {q : Request .bits32} {h h' : Heap .bits32} {w w' : Nat} {v : Value .bits32}
@@ -743,7 +752,9 @@ theorem callRoute_table {q : Request .bits32} {h h' : Heap .bits32} {w w' : Nat}
     have no : ¬ isArrayAlloc q.name = true := by
       intro alloc
       rcases isArrayAlloc_iff.mp alloc with e | e <;> rw [e] at read <;> cases read
-    refine ⟨?_, by simp [callRoute, no]⟩
+    have noBA : q.name ≠ ``ByteArray.emptyWithCapacity := by
+      intro e; rw [e] at read; cases read
+    refine ⟨?_, by simp [callRoute, no, noBA]⟩
     unfold arrayMeaning at ok
     split at ok
     · assumption
@@ -762,6 +773,7 @@ def callPrimitives : Primitives where
     | .table => tablePrimitives.meaning q h w
     | .scalar => ownedMeaning (scalarTable q.name) q h w
     | .array _ => arrayWriteMeaning q h w
+    | .byteArrayEmpty _ => leafMeaning (fn1 ByteArray.emptyWithCapacity) q h w
   admissible m := by
     constructor
     · intro rt caller q o wf pre v h w r reply
@@ -769,6 +781,7 @@ def callPrimitives : Primitives where
       · exact (tablePrimitives.admissible m).preserves rt caller q o wf pre v h w r reply
       · exact owned_preserves _ rt caller q pre v h w r reply
       · exact arrayWrite_preserves m rt caller q o wf pre.owned pre.closed pre.backed v h w r reply
+      · exact leaf_preserves m (fn1 ByteArray.emptyWithCapacity) rt caller q o pre.owned v h w r reply
     · intro ρ q args h k w heaps related
       have lent := allLent_congr (R := ρ.value) (fun v w rel => by
         unfold Renaming.value at rel
@@ -780,6 +793,7 @@ def callPrimitives : Primitives where
       | table => exact (tablePrimitives.admissible m).equivariant ρ q args h k w heaps related
       | scalar => exact owned_equivariant _ ρ q args h k w heaps related
       | array _ => exact arrayWrite_equivariant ρ q args h k w heaps related
+      | byteArrayEmpty _ => exact leaf_equivariant (fn1 ByteArray.emptyWithCapacity) ρ q args h k w heaps related
   pure m q ys := fun {rt rt' _ _ _ _} wf wf' call call' related => by
     have lent := allLent_congr (R := Same rt.heap rt'.heap) (fun v w rel => by cases rel <;> rfl) q.params related
     simp only [← lent]
@@ -792,6 +806,16 @@ def callPrimitives : Primitives where
         simp only [arrayAllocMeaning, alloc, ite_true] at both
         exact both
       · exact arrayWrite_pure_push push wf wf' call call' related
+    | byteArrayEmpty _ => exact leaf_pure (fn1 ByteArray.emptyWithCapacity) q ys rt.heap rt'.heap rt.world rt'.world related
+
+/-- A successful `ByteArray.emptyWithCapacity` call lends its capacity argument. -/
+theorem callPrimitives_of_byteArrayEmpty {q : Request .bits32} {h h' : Heap .bits32}
+    {w w' : Nat} {v : Value .bits32} {r : Option String}
+    (name : q.name = ``ByteArray.emptyWithCapacity)
+    (ok : leafMeaning (fn1 ByteArray.emptyWithCapacity) q h w = .ok v h' w' r) :
+    allLent q.params q.args = true ∧ callPrimitives.meaning q h w = .ok v h' w' r := by
+  obtain ⟨lent, _⟩ := leafMeaning_ok ok
+  exact ⟨lent, by simpa only [callPrimitives, lent, callRoute_byteArrayEmpty name] using ok⟩
 
 /-- The table refuses a call that consumes an object, so its answers are answers of `callPrimitives`. -/
 theorem callPrimitives_of_table {q : Request .bits32} {h h' : Heap .bits32} {w w' : Nat} {v : Value .bits32}

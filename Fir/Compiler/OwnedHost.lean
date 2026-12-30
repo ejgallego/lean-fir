@@ -1,5 +1,6 @@
 import Fir.Compiler.OwnedArguments
 import Fir.Compiler.ArrayWriteHost
+import Fir.Compiler.ByteArrayWriteHost
 
 /-!
 # The host for primitives that consume arguments
@@ -142,6 +143,7 @@ def CallRoute.host {n : Name} (route : CallRoute n) (m : Spec.Module)
   | .table => tableHostIn m n args s w
   | .scalar => ownedHost m scalarTable n args s w
   | .array _ => arrayWriteHostIn #[] m n args s w
+  | .byteArrayEmpty _ => byteArrayEmptyHostIn m n args s w
 
 def callHost (m : Spec.Module) : TargetOracle := fun f args s w =>
   (callRoute f ((m.program.findDecl? f).all fun d => allLentAt d.params args)).host m args s w
@@ -217,6 +219,14 @@ theorem callHost_alloc (m : Spec.Module) {q : Request .bits32} {args : Array Con
   rw [callHost_route m w wf live rel vals, lends, callRoute_alloc alloc]
   simp only [CallRoute.host, arrayAllocHostIn, alloc, ite_true]
 
+theorem callHost_byteArrayEmpty (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
+    (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
+    (vals : TraceRel (SpecValueRel am) args q.args) (lends : allLent q.params q.args = true)
+    (name : q.name = ``ByteArray.emptyWithCapacity) :
+    callHost m q.name args s w = byteArrayEmptyHostIn m q.name args s w := by
+  rw [callHost_route m w wf live rel vals, lends, callRoute_byteArrayEmpty name]
+  rfl
+
 private theorem ownedHost_answer (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
     (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
     (vals : TraceRel (SpecValueRel am) args q.args) {cs : List Content}
@@ -272,6 +282,9 @@ theorem callHost_related (m : Spec.Module) {q : Request .bits32} {args : Array C
       exact .inl ⟨e, exhausted, short⟩
     · cases ran.symm.trans ok
       exact .inr ⟨x, t, am', out, sz, ext, mem, val, grow, cost⟩
+  | byteArrayEmpty name =>
+    rw [route] at ok
+    exact byteArrayEmptyHostIn_related m name wf live rel vals ok
   | scalar =>
     rw [route] at ok
     change ownedMeaning (scalarTable q.name) q h w = .ok v h' w none at ok
