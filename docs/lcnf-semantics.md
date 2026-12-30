@@ -1,0 +1,115 @@
+# Semantics of Final Impure LCNF
+
+Final Impure LCNF is the program after the `saveImpure` pass: what `EmitC`
+receives. FIR defines its meaning in [Fir/LeanIR/Spec](../Fir/LeanIR/Spec.lean).
+The same definitions could serve as the target of a proof for `Lean → LCNF` and as
+the source of a proof for a backend. FIR does the second for Wasm32.
+
+This page is a guide to the Lean files, which are the definition. Lean version:
+v4.37.1.
+
+## The machine
+
+`step` is a total, deterministic function on states ([Step.lean](../Fir/LeanIR/Spec/Step.lean)).
+The table at the top of that file maps each instruction to the lines of `EmitC.lean`.
+
+| Part of the state | Contents |
+| --- | --- |
+| Control | initialize, call, apply, run code, or return |
+| Frames | the call stack: suspended `let`s, excess arguments, constants being evaluated |
+| Heap | an array of cells with object, reference count and flags |
+| Globals | the constants evaluated so far |
+| World, trace | a token for the outside world, and the external calls so far |
+
+Choices to know about:
+
+- **Word size is a parameter.** `UInt32` is boxed on 32 bits and immediate on
+  64 bits. Small `Nat` limits and `USize` follow the word size as well.
+- **Freed cells stay in the heap, marked dead.** Any use of a dangling reference
+  is therefore detected.
+- **Scalar fields are bytes.** A byte is undefined until it is written.
+- **Counts freeze on overflow**, as in `lean.h`.
+- **`isShared` asks a policy.** The policy may call an exclusive object shared,
+  never the opposite.
+- **The host is a function** from request, heap and world to a reply. The machine
+  runs `panicCore` itself: it reports the message and continues.
+- **No fuel.** A run ends, diverges silently, or reacts forever. Each start has
+  exactly one behavior (`executes_unique`).
+
+Undefined behavior has one form, `goesWrong`. It covers C's undefined behavior
+and all conditions of the machine that C does not check.
+
+## What is proved
+
+| Theorem | Programs | Statement |
+| --- | --- | --- |
+| `executes_unique` | all | exactly one behavior |
+| `checked_executes` | pass `checkOwnership` | the run never goes wrong |
+| `wide_preservation` | pass `checkTier1Wide` | counts match ownership at every step; the run can go wrong only at a `ShapeGuard` |
+
+The last two hold for every policy and every admissible host. They assume that the
+arguments of the call are well owned. They use only the three standard axioms.
+
+A `ShapeGuard` is `unreach`, a missing case, or a value whose representation
+contradicts its Lean type. LCNF no longer has the types to exclude these, so this
+is what a proof of `Lean → LCNF` would have to supply.
+
+## What is tested
+
+[SpecCorpus.lean](../Fir/Validation/SpecCorpus.lean) compiles 725 Lean programs,
+runs them with `step` at 64 bits and compares the results with native values. All
+agree. The check also exchanges the arms of two-way `cases`, and must then report
+differences. The programs are small (at most 216 steps each), and none contains
+`reset`, `reuse` or a reached `unreach`.
+
+| Check, at 64 bits | Accepted, of 725 |
+| --- | ---: |
+| `checkModule` | 725 |
+| `checkOwnership` | 448 |
+| `checkTier1Wide` | 643 |
+
+The 82 rejections of `checkTier1Wide` are 47 programs with an initialization
+order, 30 with unsupported call arguments, and 5 that free an object of unknown
+size. **Of 13 real applications, it accepted none** in the sweep of 2026-12-30. The
+main reason is code between the test and the reuse of an object.
+
+## Known limits
+
+1. **An erased function that is applied.** `lean_apply` returns it unchanged; the
+   machine goes wrong. A Lean program can do this
+   ([card](../bugs/FIR-BUG-impure-none-erased-value-applied.md)).
+2. **Initialization is defined but not proved.** The two safety checks reject a
+   program that has an initialization order.
+3. **Declaration classes come from outside.** The compiler driver does not compute
+   from Lean's environment which constants are eager. `SpecLcnf.moduleOf` does,
+   for the corpus. A constant wrongly treated as lazy hides a panic at startup.
+4. **`isShared` is visible.** A program that returns the flag gives different
+   results under different policies. No theorem says that the code Lean generates
+   for reuse does not depend on the policy. The corpus shows no difference.
+5. **`unreach` and a missing case arm** go wrong. In C they abort, or take the last
+   arm. Only an unsound proof leads there.
+6. **Not modeled:** threads and tasks, calls from the host back into Lean,
+   exhaustion of memory or stack, and the wrapper around `main`.
+
+## Questions for the Lean developers
+
+1. Could one definition of this language serve both proofs, and who would own it?
+2. Which component guarantees that representations match Lean's types? This is the
+   missing premise of `wide_preservation`.
+3. Is `dec` with `n = 1` an invariant? `CoalesceRC` can add up decrements, and
+   `emitDec` asserts `n == 1`.
+4. Can Lean's own proof hold for every exclusivity policy? Then it needs no
+   assumption about overflow or about objects shared between threads.
+5. `ExpandResetReuse` drops a store of an unchanged scalar field without comparing
+   the types. Where is it guaranteed that they agree?
+
+## Showing it in 30 minutes
+
+| Minutes | File | Show | Skip |
+| --- | --- | --- | --- |
+| 5 | `Arch.lean` | `WordSize`, `boxIsTagged`, `ImpureType` | small integers |
+| 7 | `Spec/Model.lean` | `Value`, `HeapObject`, `HeapCell`, `Frame`, `Control`, `State` | signature helpers |
+| 8 | `Spec/Step.lean` | the table, `runCode`, `applyClosure`, `step` | `Constructor.read`, `finishInit` |
+| 4 | `Spec/Execution.lean` | `Runs`, `Executes`, `executes_unique` | proofs |
+| 4 | `Spec/HeapWF.lean` | the glossary, `Ownership`, `Admissible` | `Renaming` |
+| 2 | this page | limits and questions | |

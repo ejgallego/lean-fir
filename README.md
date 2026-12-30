@@ -14,7 +14,8 @@
 
 FIR is a research workspace for executable semantics and compiler-correctness
 proofs for Lean's `Lean.Compiler.LCNF` pipeline. It contains a phase-indexed
-program model, a small-step interpreter for final impure LCNF, the interfaces
+program model, a [small-step semantics of Final Impure LCNF](docs/lcnf-semantics.md)
+for 32-bit and 64-bit targets, the interfaces
 needed to state same-phase and lowering theorems, and two executable
 LCNF-to-WebAssembly paths: FIR's symbolic backend and Lean's direct C emitter
 followed by an optimized LLVM WebAssembly backend.
@@ -134,10 +135,13 @@ re-exported.
 
 - `Fir/LeanIR/Phase.lean`: phase-indexed base, mono, and impure programs plus
   checked-program wrappers.
-- `Fir/LeanIR/Runtime.lean`: abstract runtime values, heap, ownership
-  operations, external requests, traces, and observations.
-- `Fir/LeanIR/Interpreter.lean`: executable machine, its graph-induced `Step`
-  relation and fuel runner for final impure LCNF.
+- `Fir/LeanIR/Spec.lean` and `Fir/LeanIR/Spec/`: **the semantics of Final
+  Impure LCNF**, on which the compiler theorems are based. Start with the
+  reading order in `Spec.lean`, or with [the guide](docs/lcnf-semantics.md).
+- `Fir/LeanIR/Arch.lean`: word size, scalar types and the finite `ImpureType`.
+- `Fir/LeanIR/Runtime.lean` and `Fir/LeanIR/Interpreter.lean`: the earlier
+  machine (64-bit only, runs with fuel). `make validate` and older proofs still
+  use it.
 - `Fir/LeanIR/Pipeline.lean`: versioned pass-order guards and the reverse
   proof campaign.
 - `Fir/LeanIR/Checkpoint.lean`: opt-in capture of actual declaration groups

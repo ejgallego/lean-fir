@@ -93,7 +93,8 @@ Lexical hygiene and unique-binder checks for Final Impure LCNF declarations.
 :::definition "source-runtime-model" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Impure.Value, Fir.LeanIR.Impure.HeapObject, Fir.LeanIR.Impure.HeapCell, Fir.LeanIR.Impure.RuntimeState, Fir.LeanIR.Impure.RuntimeFault")
 Semantic values, heap objects, reference-counted cells, runtime state (heap,
 allocation frontier, cached globals, world, and external trace), and runtime
-faults for the current executable LCNF interpreter.
+faults of the earlier 64-bit interpreter. `make validate` and older proofs still
+use it; the compiler theorems use the machine of the next section.
 :::
 
 :::definition "source-machine-step" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Impure.MachineState, Fir.LeanIR.Impure.CoreResult, Fir.LeanIR.Impure.coreStep, Fir.LeanIR.Impure.executeStep, Fir.LeanIR.Impure.run")
@@ -107,7 +108,7 @@ Every `coreStep` transition preserves the active `ImpureProgram` across internal
 steps and external-call suspension states.
 :::
 
-# Standalone FIR v2 Final Impure LCNF semantics (Track A1 landed)
+# The semantics of Final Impure LCNF
 
 :::definition "v2-parametric-runtime" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Spec.Value, Fir.LeanIR.Spec.HeapObject, Fir.LeanIR.Spec.HeapCell, Fir.LeanIR.Spec.Runtime, Fir.LeanIR.Spec.State")
 Standalone `WordSize`-parametric (`bits32` | `bits64`) Final Impure LCNF

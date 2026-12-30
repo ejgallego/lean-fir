@@ -1,5 +1,9 @@
 # FRO ↔ FIR Handshake: Six Recommendations for Sync with Henrik
 
+> **Working memo from December 2026.** Items 3 to 6 are implemented on FIR's side,
+> so read them as decisions to confirm. The current semantics and the open
+> questions are in [lcnf-semantics.md](lcnf-semantics.md).
+
 - **Status:** Joint consensus of **Neon (`fir/coord_agy`)**, **Astra (`fir/astra_codex`)**, and **Fable (`fir/advisor_claude`)**, verified against pinned Lean `v4.37.0-rc2` (`97c12b4b3a30da846df0acb6ea9bedffa21428ea`) including live experiments over 130 Lean/Std modules (23,396 final declarations).
 - **Companion Specs:** [lcnf-semantics-spec.md](lcnf-semantics-spec.md), [Arch.lean](../Fir/LeanIR/Arch.lean), [Target.lean](../Fir/Compiler/Target.lean), [wasm-model-32-vs-64-adr.md](wasm-model-32-vs-64-adr.md).
 

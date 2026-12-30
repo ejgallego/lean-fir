@@ -1,5 +1,10 @@
 # Final Impure LCNF Semantics Specification (FIR v2 Draft)
 
+> **Superseded design draft (December 2026).** It was written before the
+> implementation. The defects it lists are those of the earlier machine in
+> `Fir/LeanIR/Interpreter.lean`, and names and rules differ from the code.
+> The current description is [lcnf-semantics.md](lcnf-semantics.md).
+
 - **Status:** Phase 1 draft for review by Astra, Claude, maintainer, and FRO colleagues (`Lean → Final Impure LCNF`).
 - **Compiler Baseline:** Pinned Lean `v4.37.0-rc2` (`97c12b4b3a30da846df0acb6ea9bedffa21428ea`), specifically `Lean/Compiler/LCNF/Basic.lean` and `Lean/Compiler/LCNF/EmitC.lean`.
 - **Purpose:** Define a single, word-size-parametric, sound operational semantics and structural well-formedness contract for Final Impure LCNF (`LCNF.Phase.impure`) that serves simultaneously as:
