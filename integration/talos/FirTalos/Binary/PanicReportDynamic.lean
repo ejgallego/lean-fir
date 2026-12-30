@@ -1,12 +1,9 @@
-import FirTalos.Binary.PanicReportProof
-import FirTalos.Binary.LinkerStringPosRaw
 import FirTalos.Binary.PanicReportCopy
 
 set_option autoImplicit false
 
 namespace FirTalos.Binary.PanicReportDynamic
 
-open Lean (FVarId)
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open Fir.Wasm.Emit Fir.Wasm.Emit.ResidentPanicReport
 open Fir.Compiler.Contract
@@ -14,8 +11,8 @@ open FirTalos.Concrete
 open FirTalos.Binary.BinaryModel FirTalos.Binary.PanicReportProof
 open FirTalos.Binary.LinkerStringPosRaw
 
-open private messageParam usedLocal remainingLocal lengthLocal recordLocal indexLocal copyLoop
-  appendLocals appendRecord requireField u32 from Fir.Wasm.Emit.ResidentPanicReport
+open private u32 from Fir.Wasm.Emit.ResidentPanicReport
+open private byteArray_toList_eq_data_toList from FirTalos.Binary.PanicReportProof
 
 /-- Exact decoded effect of calling the resident dynamic panic report appender. -/
 def PanicAppendNext (desc : Descriptor) (msgs : Array Observed) (overflow : Bool)
@@ -26,31 +23,6 @@ def PanicAppendNext (desc : Descriptor) (msgs : Array Observed) (overflow : Bool
     readPanicReports mem' desc = .ok (msgs.push (.report msg), false)
   else
     readPanicReports mem' desc = .ok (msgs, true)
-
-private theorem byteArray_toList_loop_eq (bs : ByteArray) (i : Nat) (r : List UInt8) :
-    ByteArray.toList.loop bs i r = r.reverse ++ bs.data.toList.drop i := by
-  induction h : bs.size - i using Nat.strong_induction_on generalizing i r with
-  | _ d ih =>
-    rw [ByteArray.toList.loop.eq_def]
-    by_cases hi : i < bs.size
-    · rw [ite_eq_left hi]
-      rw [ih (bs.size - (i + 1)) (by omega) (i + 1) (bs.get! i :: r) rfl]
-      have hiData : i < bs.data.size := hi
-      have hDrop : bs.data.toList.drop i = bs.data[i] :: bs.data.toList.drop (i + 1) := by
-        rw [List.drop_eq_getElem_cons (by simpa using hiData)]
-        simp
-      have hGet : bs.get! i = bs.data[i] := by
-        change bs.data[i]! = bs.data[i]
-        exact getElem!_pos bs.data i hiData
-      rw [hDrop, hGet, List.reverse_cons, List.append_assoc, List.singleton_append]
-    · rw [ite_eq_right hi]
-      have hGeData : bs.data.toList.length ≤ i := by
-        rw [Array.length_toList]; exact Nat.le_of_not_lt hi
-      rw [List.drop_eq_nil_of_le hGeData, List.append_nil]
-
-private theorem byteArray_toList_eq_data_toList (bs : ByteArray) :
-    bs.toList = bs.data.toList := by
-  simpa [ByteArray.toList] using byteArray_toList_loop_eq bs 0 []
 
 private theorem message_bytes_length (msg : String) :
     msg.toUTF8.toList.length = msg.utf8ByteSize := by
@@ -114,7 +86,7 @@ private theorem wp_append_after_fallthrough {host : Type} {module : Wasm.Module}
     | cons instruction rest ih =>
       simp only [List.cons_append, Wasm.exec]
       cases hOne : Wasm.execOne fuel module initialStore initialLocals instruction env <;>
-        simp [hOne, ih]
+        simp [ih]
   unfold Wasm.wp at hCode hSuffix ⊢
   obtain ⟨nCode, hCode⟩ := hCode
   obtain ⟨nSuffix, hSuffix⟩ := hSuffix
@@ -127,59 +99,6 @@ private theorem wp_append_after_fallthrough {host : Type} {module : Wasm.Module}
 private def requireFieldProgram (offset : Nat) (expected : UInt32) : Wasm.Program :=
   [.localGet 0, .load32 (u32 offset), .const expected, .ne,
    .iff 0 0 [.unreachable] []]
-
-private def appendRecordPrefixSource (desc : Descriptor) : List Fir.Wasm.Instruction :=
-  let header := Fir.Wasm.Instruction.i32Const .uint32 (u32 desc.start)
-  let setOverflow := [header, .i32Const .uint32 1,
-    .i32Store .uint32 (u32 overflowOffset), .ret]
-  let overflowWhen (condition : List Fir.Wasm.Instruction) :=
-    condition ++ [.ifElse setOverflow []]
-  [header, .i32Load .uint32 (u32 overflowOffset), .ifElse [.ret] [],
-   header, .i32Load .uint32 (u32 usedOffset), .localSet usedLocal,
-   .i32Const .uint32 (u32 desc.capacity), .localGet usedLocal, .i32Sub,
-   .localSet remainingLocal] ++
-  overflowWhen [.localGet remainingLocal,
-    .i32Const .uint32 (u32 recordHeaderBytes), .i32LtU] ++
-  overflowWhen [.localGet remainingLocal,
-    .i32Const .uint32 (u32 recordHeaderBytes), .i32Sub,
-    .localGet lengthLocal, .i32LtU] ++
-  [.localGet usedLocal,
-   .i32Const .uint32 (u32 (desc.start + reportHeaderBytes)), .i32Add,
-   .localSet recordLocal]
-
-private def appendFunctionPrefixSource (desc : Descriptor) : List Fir.Wasm.Instruction :=
-  requireField headerKindOffset ObjectKind.string.code ++
-  requireField headerAux0Offset stringUtf8Marker ++
-  [.localGet messageParam, .i32Load .uint32 (u32 headerAux1Offset), .localSet lengthLocal] ++
-  appendRecordPrefixSource desc
-
-private def appendFunctionCopySource : List Fir.Wasm.Instruction :=
-  [.i32Const .uint32 0, .localSet indexLocal,
-   .loop copyLoop [
-     .localGet indexLocal,
-     .localGet lengthLocal,
-     .i32LtU,
-     .ifElse [
-       .localGet recordLocal,
-       .localGet indexLocal,
-       .i32Add,
-       .localGet messageParam,
-       .localGet indexLocal,
-       .i32Add,
-       .i32Load8U .uint32 (u32 headerBytes),
-       .i32Store8 .uint32 (u32 recordHeaderBytes),
-       .localGet indexLocal,
-       .i32Const .uint32 1,
-       .i32Add,
-       .localSet indexLocal,
-       .br copyLoop] []]]
-
-private def appendFunctionSuffixSource (desc : Descriptor) : List Fir.Wasm.Instruction :=
-  [.localGet recordLocal, .localGet lengthLocal, .i32Store .uint32 0,
-   .i32Const .uint32 (u32 desc.start), .localGet usedLocal,
-   .i32Const .uint32 (u32 recordHeaderBytes), .i32Add,
-   .localGet lengthLocal, .i32Add,
-   .i32Store .uint32 (u32 usedOffset), .ret]
 
 private def appendRecordPrefixProgram (desc : Descriptor) : Wasm.Program :=
   let header : Wasm.Instruction := .const (u32 desc.start)
@@ -194,12 +113,6 @@ private def appendRecordPrefixProgram (desc : Descriptor) : Wasm.Program :=
   overflowWhen [.localGet 2, .const (u32 recordHeaderBytes), .sub,
     .localGet 4, .ltU] ++
   [.localGet 1, .const (u32 (desc.start + reportHeaderBytes)), .add, .localSet 3]
-
-private def appendFunctionPrefixProgram (desc : Descriptor) : Wasm.Program :=
-  requireFieldProgram headerKindOffset ObjectKind.string.code ++
-  requireFieldProgram headerAux0Offset stringUtf8Marker ++
-  [.localGet 0, .load32 (u32 headerAux1Offset), .localSet 4] ++
-  appendRecordPrefixProgram desc
 
 private def appendFunctionCopyProgram : Wasm.Program :=
   [.const 0, .localSet 5] ++ FirTalos.Binary.PanicReportCopy.appendCopyLoopProgram
@@ -243,7 +156,7 @@ private theorem wp_appendFunctionHeader {host : Type} {module : Wasm.Module}
     refine FirTalos.ResidentArrayReads.wp_field
       (locals := appendFunctionInitialLocals w) (vs := []) (i := 5) (w := hdr.aux1)
       hStr.headerAt local_ ?_ ?_
-    · simpa [Header.words, hStr.len] using (show hdr.words[5]? = some hdr.aux1 from rfl)
+    · simp [Header.words, hStr.len]
     · have hSet :
           ({appendFunctionInitialLocals w with values := [.i32 hdr.aux1]} : Wasm.Locals).set?
             4 (.i32 hdr.aux1) =
@@ -260,63 +173,18 @@ private theorem wp_appendFunctionHeader {host : Type} {module : Wasm.Module}
 /-- Exact wasm body for `appendFunction`, with `loop 0` corresponding to the
 emitter's `copyLoop` label. -/
 def appendFunctionProgram (desc : Descriptor) : Wasm.Program :=
-  appendFunctionPrefixProgram desc ++ appendFunctionCopyProgram ++
+  appendFunctionHeaderProgram ++ appendRecordPrefixProgram desc ++ appendFunctionCopyProgram ++
     appendFunctionSuffixProgram desc
 
-private theorem appendFunction_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
+theorem appendFunction_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     {desc : Descriptor}
     (adapted : FirTalos.function sm (appendFunction desc) = .ok tf) :
     tf.body = appendFunctionProgram desc ++ FirTalos.functionTerminal sm (appendFunction desc) := by
-  have hLocs : (appendFunction desc).params.toList ++ (appendFunction desc).locals.toList =
-      [(messageParam, .object), (usedLocal, .uint32), (remainingLocal, .uint32),
-        (recordLocal, .uint32), (lengthLocal, .uint32), (indexLocal, .uint32)] := rfl
-  have l0 : FirTalos.findFVar? ((appendFunction desc).params.toList ++
-      (appendFunction desc).locals.toList) messageParam = some 0 := by rw [hLocs]; decide
-  have l1 : FirTalos.findFVar? ((appendFunction desc).params.toList ++
-      (appendFunction desc).locals.toList) usedLocal = some 1 := by rw [hLocs]; decide
-  have l2 : FirTalos.findFVar? ((appendFunction desc).params.toList ++
-      (appendFunction desc).locals.toList) remainingLocal = some 2 := by rw [hLocs]; decide
-  have l3 : FirTalos.findFVar? ((appendFunction desc).params.toList ++
-      (appendFunction desc).locals.toList) recordLocal = some 3 := by rw [hLocs]; decide
-  have l4 : FirTalos.findFVar? ((appendFunction desc).params.toList ++
-      (appendFunction desc).locals.toList) lengthLocal = some 4 := by rw [hLocs]; decide
-  have l5 : FirTalos.findFVar? ((appendFunction desc).params.toList ++
-      (appendFunction desc).locals.toList) indexLocal = some 5 := by rw [hLocs]; decide
-  have hBody : (appendFunction desc).body =
-      appendFunctionPrefixSource desc ++ appendFunctionCopySource ++
-        appendFunctionSuffixSource desc := by
-    simp [appendFunction, appendRecord, appendLocals, requireField,
-      appendFunctionPrefixSource, appendFunctionCopySource,
-      appendFunctionSuffixSource, appendRecordPrefixSource,
-      appendRecord.header, appendRecord.overflowWhen]
-  have hPrefix : FirTalos.instructions sm (appendFunction desc) []
-      (appendFunctionPrefixSource desc) = .ok (appendFunctionPrefixProgram desc) := by
-    simp [appendFunctionPrefixSource, appendFunctionPrefixProgram,
-      appendRecordPrefixSource, appendRecordPrefixProgram,
-      requireField, requireFieldProgram, u32, FirTalos.instructions,
-      FirTalos.instruction, l0, l1, l2, l3, l4, l5,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hCopy : FirTalos.instructions sm (appendFunction desc) []
-      appendFunctionCopySource = .ok appendFunctionCopyProgram := by
-    simp [appendFunctionCopySource, appendFunctionCopyProgram,
-      FirTalos.Binary.PanicReportCopy.appendCopyLoopProgram,
-      u32, FirTalos.instructions, FirTalos.instruction, FirTalos.findLabel?,
-      l0, l1, l2, l3, l4, l5, Bind.bind, Except.bind, pure, Except.pure]
-  have hSuffix : FirTalos.instructions sm (appendFunction desc) []
-      (appendFunctionSuffixSource desc) = .ok (appendFunctionSuffixProgram desc) := by
-    simp [appendFunctionSuffixSource, appendFunctionSuffixProgram, u32,
-      FirTalos.instructions, FirTalos.instruction, l0, l1, l2, l3, l4, l5,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hAdapt : FirTalos.instructions sm (appendFunction desc) []
-      (appendFunction desc).body = .ok (appendFunctionProgram desc) := by
-    rw [hBody]
-    exact FirTalos.Correctness.instructions_append_of_success
-      (FirTalos.Correctness.instructions_append_of_success hPrefix hCopy) hSuffix
-  exact ResidentPrimitives.adaptedFunction_body_of_exact adapted hAdapt
+  exact adapted_body_of_map [] adapted (by simp) rfl
 
 /-- The actual dynamic panic appender terminates for every valid live String
 argument and updates the report decoder according to whether the new record
-fits. The copy loop is the emitted byte loop, not a pure model of it. -/
+fits. The proof runs the emitted byte loop. -/
 theorem appendFunction_runs {host : Type} {env : Wasm.HostEnv host} {module : Wasm.Module}
     {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat} {desc : Descriptor}
     {st : Wasm.Store host} {tail : List Wasm.Value} {w : Word32} {msg : String}
@@ -350,7 +218,7 @@ theorem appendFunction_runs {host : Type} {env : Wasm.HostEnv host} {module : Wa
   rw [appendFunction_adapted adapted]
   simp only [Wasm.Function.numParams, hParams, Wasm.Function.toLocals, hLocals,
     List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
-    List.drop_succ_cons, List.drop_zero, List.nil_append]
+    List.nil_append]
   have hBody : Wasm.wp module
       (appendFunctionProgram desc ++ FirTalos.functionTerminal sm (appendFunction desc))
       (FirTalos.Correctness.FunctionBodyPost tf
@@ -406,7 +274,7 @@ theorem appendFunction_runs {host : Type} {env : Wasm.HostEnv host} {module : Wa
           UInt32.ofNat (desc.start + overflowOffset) :=
         (UInt32.ofNat_add desc.start overflowOffset).symm
       unfold appendRecordPrefixProgram
-      simp only [u32, wasmPageBytes, List.append_assoc, List.cons_append, List.nil_append,
+      simp only [u32, List.append_assoc, List.cons_append, List.nil_append,
         Wasm.wp_const_cons, Wasm.wp_load32_cons, hBound4, ite_false, hAdd4]
       apply Wasm.wp_iff_cons rfl
       cases overflow with
@@ -466,7 +334,7 @@ theorem appendFunction_runs {host : Type} {env : Wasm.HostEnv host} {module : Wa
           have := hv.headerRoom
           unfold Descriptor.finish reportHeaderBytes wasmPageBytes at *
           omega
-        simp only [u32, Wasm.wp_const_cons, Wasm.wp_load32_cons,
+        simp only [Wasm.wp_const_cons, Wasm.wp_load32_cons,
           hBound0, ite_false, hAdd0,
           Wasm.wp_localSet_cons, Wasm.Locals.set?, appendFunctionLengthLocals,
           Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
@@ -533,8 +401,8 @@ theorem appendFunction_runs {host : Type} {env : Wasm.HostEnv host} {module : Wa
                 desc.capacity - used - recordHeaderBytes < msg.utf8ByteSize := by
             rw [UInt32.lt_iff_toNat_lt, hRem4Nat, hLenNat]
           simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_nil,
-            List.length_cons, Nat.zero_add, Nat.sub_zero, Nat.not_lt_zero,
-            Nat.zero_lt_succ, Nat.succ_lt_succ_iff, Wasm.wp_const_cons,
+            List.length_cons, Nat.zero_add, Nat.not_lt_zero,
+            Nat.succ_lt_succ_iff, Wasm.wp_const_cons,
             Wasm.wp_sub_cons, Wasm.wp_ltU_cons]
           apply Wasm.wp_iff_cons rfl
           by_cases hLtMsg : desc.capacity - used - recordHeaderBytes < msg.utf8ByteSize
@@ -607,7 +475,7 @@ theorem appendFunction_runs {host : Type} {env : Wasm.HostEnv host} {module : Wa
             let recAddr := UInt32.ofNat (desc.start + reportHeaderBytes + used)
             let recordW := UInt32.ofNat (desc.start + reportHeaderBytes) + usedW
             have hUsedW : usedW = UInt32.ofNat used := by
-              simpa [used] using (UInt32.ofNat_toNat usedW).symm
+              simp [used]
             have hRecEq : recordW = recAddr := by
               change UInt32.ofNat (desc.start + reportHeaderBytes) + usedW =
                 UInt32.ofNat (desc.start + reportHeaderBytes + used)
@@ -669,7 +537,7 @@ theorem appendFunction_runs {host : Type} {env : Wasm.HostEnv host} {module : Wa
                 change mFinal.bytes a.toNat = st.mem.bytes a.toNat
                 exact hFrameNat a.toNat hOut
               · have hFit : used + recordHeaderBytes + msg.utf8ByteSize ≤ desc.capacity := hRoom
-                simpa only [PanicAppendNext, Bool.false_eq_true, ite_false, if_pos hFit] using hFinalRead'
+                simpa only [PanicAppendNext, Bool.false_eq_true, ite_false, ite_eq_left hFit] using hFinalRead'
             let remW := UInt32.ofNat desc.capacity - usedW
             let usedRemLocals : Wasm.Locals :=
               { params := [.i32 (UInt32.ofNat w.value)]
@@ -732,7 +600,7 @@ theorem appendFunction_runs {host : Type} {env : Wasm.HostEnv host} {module : Wa
                       (UInt32.ofNat recordHeaderBytes + usedW)) =
                     { st with mem := mFinal } := by
                 cases st
-                simp [ResidentMemoryRel.write32Store, mFinal, mLen, usedOffset,
+                simp [ResidentMemoryRel.write32Store, mFinal, mLen,
                   hStoreValueEq]
               have hSecond : Wasm.wp module
                   ([.const (u32 desc.start), .localGet 1,
@@ -784,7 +652,7 @@ theorem appendFunction_runs {host : Type} {env : Wasm.HostEnv host} {module : Wa
                   (by simpa [mLen, mCopy] using hStartBound)
                 rw [hFinalStoreEq, Wasm.wp_ret_cons]
                 simp only [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams,
-                  hParams, Wasm.Function.results, hResults, List.take_zero,
+                  hParams, hResults, List.take_zero,
                   List.nil_append, List.drop_succ_cons, List.drop_zero]
                 exact ⟨trivial, hPost.2⟩
               have hFirstStoreEq :

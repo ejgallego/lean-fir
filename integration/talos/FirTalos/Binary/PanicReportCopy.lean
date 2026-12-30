@@ -17,8 +17,6 @@ namespace FirTalos.Binary.PanicReportCopy
 open Lean Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit Fir.Wasm.Emit.ResidentPanicReport
 open FirTalos.Binary.LinkerStringPosRaw
 
-open private u32 messageParam usedLocal remainingLocal lengthLocal recordLocal indexLocal
-  copyLoop appendLocals appendRecord requireField from Fir.Wasm.Emit.ResidentPanicReport
 open private byteArray_toList_eq_data_toList from FirTalos.Binary.PanicReportProof
 
 private theorem toNat_add_of_lt (a : UInt32) (n : Nat)
@@ -46,26 +44,6 @@ def appendCopyLoopProgram : Wasm.Program := [
       .add,
       .localSet 5,
       .br 1] []]]
-
-/-- The symbolic body of the loop, before the adapter resolves locals. -/
-private def appendCopyLoop : List Fir.Wasm.Instruction := [
-  .localGet indexLocal,
-  .localGet lengthLocal,
-  .i32LtU,
-  .ifElse [
-    .localGet recordLocal,
-    .localGet indexLocal,
-    .i32Add,
-    .localGet messageParam,
-    .localGet indexLocal,
-    .i32Add,
-    .i32Load8U .uint32 (u32 headerBytes),
-    .i32Store8 .uint32 (u32 recordHeaderBytes),
-    .localGet indexLocal,
-    .i32Const .uint32 1,
-    .i32Add,
-    .localSet indexLocal,
-    .br copyLoop] []]
 
 private theorem copyMemBytes_eq_writeBytes (mem : Wasm.Mem) {dst : UInt32}
     (f : Nat → UInt8) (bytes : List UInt8)
@@ -366,25 +344,5 @@ theorem appendFunction_copyLoop_wp {host : Type} {env : Wasm.HostEnv host}
     · dsimp [μ]
       rw [hIndexNat, UInt32.toNat_ofNat_of_lt' (by omega)]
       omega
-
-/-- The adapter output for the loop in `appendFunction` is the program proved below. -/
-theorem appendFunction_adapted_loop {sm : Fir.Wasm.Module} {tf : Wasm.Function}
-    {desc : Descriptor}
-    (adapted : FirTalos.function sm (appendFunction desc) = .ok tf) :
-    ∃ pre post, tf.body = pre ++ appendCopyLoopProgram ++ post := by
-  have hBody := FirTalos.Binary.LinkerStringPosRaw.adapted_body_of_map [] adapted (by simp) rfl
-  simp only [appendFunction, appendRecord] at hBody
-  simp [u32, messageParam, usedLocal, remainingLocal, lengthLocal, recordLocal, indexLocal,
-    copyLoop, appendLocals, requireField] at hBody
-  have hLoopMem : Wasm.Instruction.loop 0 0 [
-      .localGet 5, .localGet 4, .ltU,
-      .iff 0 0 [.localGet 3, .localGet 5, .add, .localGet 0, .localGet 5, .add,
-        .load8U (UInt32.ofNat headerBytes), .store8 (UInt32.ofNat recordHeaderBytes),
-        .localGet 5, .const 1, .add, .localSet 5, .br 1] []] ∈ tf.body := by
-    rw [hBody]
-    simp
-  rcases List.mem_iff_append.mp hLoopMem with ⟨pre, post, hSplit⟩
-  refine ⟨pre, post, ?_⟩
-  simpa [appendCopyLoopProgram] using hSplit
 
 end FirTalos.Binary.PanicReportCopy
