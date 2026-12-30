@@ -19,20 +19,13 @@ open private specObjectRel_of_retains release_not_scalar specObjectRel_of_word32
 /-- The `incrementReference` step in the concrete `.lists` panic reporter
 retains the reported string at its original source location. The final clause
 also packages the binary string precondition for every StoreView of the
-intermediate state. No separation premise is needed: the default result and
-the message may alias. -/
+intermediate state. The default result and the message may alias. -/
 theorem hostedServices_panicReport_lists_increment_message
-    {mod : Spec.Module} {tables : ClosureTables} {_tgt : TargetOracle}
-    {guard : FirTalos.Concrete.CallGuard} {decl : Spec.Decl} {attr : ExternAttrData}
-    {req : ConcreteExternalRequest} {runtime : ConcreteRuntimeState} {am : AddrMap}
+    {tables : ClosureTables} {guard : FirTalos.Concrete.CallGuard}
+    {runtime : ConcreteRuntimeState} {am : AddrMap}
     {sourceHeap retainedHeap nextHeap : Spec.Heap .bits32}
     {v msg : Spec.Value .bits32} {defaultArg : ConcreteValue} {ptr : Word32}
     {message : String}
-    (_found : mod.program.findDecl? req.name = some decl)
-    (_external : decl.value = .extern attr)
-    (_panic : Spec.isPanicCore req.name attr = true)
-    (_requestPanic : req.isPanicCore = true)
-    (args : req.args = #[.word32 Word32.zero, defaultArg.toLaneValue, .word32 ptr])
     (read : readStringPayload runtime.heap ptr = .ok (stringUtf8Bytes message))
     (heap : MemRel (Hosting.lists guard) tables sourceHeap runtime.heap am)
     (defaultRel : SpecValueRel am defaultArg v)
@@ -40,16 +33,13 @@ theorem hostedServices_panicReport_lists_increment_message
     (retain : Spec.retains sourceHeap v = .ok retainedHeap)
     (release : Spec.release retainedHeap msg = .ok nextHeap) :
     ∃ (defaultWord : Word32) (mid : MemoryState) (loc : Spec.Location)
-      (cell : Spec.HeapCell .bits32),
+      (hdr : Header),
       defaultArg = .word32 defaultWord ∧
       SpecObjectRel am defaultWord v ∧
       incrementReference runtime.heap defaultWord 1 true = .ok mid ∧
-      mid.heapCursor = runtime.heap.heapCursor ∧
-      mid.released = runtime.heap.released ∧
       MemRel (Hosting.lists guard) tables retainedHeap mid am ∧
-      msg = .object (.heap loc) ∧ am loc = some ptr ∧
-      retainedHeap[loc]? = some cell ∧ cell.live = true ∧
-      cell.object = .string message ∧
+      msg = .object (.heap loc) ∧ SpecObjectRel am ptr (.object (.heap loc)) ∧
+      ptr.classify = .heap ∧ mid.readLiveHeader ptr = .ok hdr ∧ hdr.kind = .string ∧
       ∀ {start g : Nat} {a : Wasm.Store Host} {b : Wasm.Store Unit},
         a.host.runtime.heap = mid → StoreView start g a b → heapBase ≤ start →
         StringAt b.mem ptr message ∧ start ≤ ptr.value := by
@@ -93,7 +83,7 @@ theorem hostedServices_panicReport_lists_increment_message
       cellRet.object = cellSrc.object := objectKept.symm
       _ = .string sourceString := sourceStringCell
       _ = .string message := congrArg HeapObject.string sourceStringEq
-  obtain ⟨mid, increment, cursor, heapMid, freeMid⟩ :=
+  obtain ⟨mid, increment, _, heapMid, freeMid⟩ :=
     heap.heap.inc_value_with
       (I := fun h s => Free runtime.heap.released h s am)
       Free.stable heap.2 defaultObj retain
@@ -105,8 +95,12 @@ theorem hostedServices_panicReport_lists_increment_message
   have memMid : MemRel (Hosting.lists guard) tables retainedHeap mid am := by
     change MemRel true tables retainedHeap mid am
     exact ⟨heapMid, freeMidActual⟩
-  refine ⟨defaultWord, mid, loc, cellRet, defaultWordEq, defaultObj, increment,
-    cursor, releasedEq, memMid, msgEq, mapped, cellRetAt, cellRetLive, cellRetString, ?_⟩
+  obtain ⟨hdrMid, readHdrMid, _, _, obj⟩ := heapMid.at_live cellRetAt cellRetLive mapped
+  have kind : hdrMid.kind = .string := by
+    simp only [ObjectRel, cellRetString] at obj
+    exact obj.1
+  refine ⟨defaultWord, mid, loc, hdrMid, defaultWordEq, defaultObj, increment,
+    memMid, msgEq, .heap loc ptr mapped ptrHeap, ptrHeap, readHdrMid, kind, ?_⟩
   intro start g a b hostHeap view startBase
   obtain ⟨targetMem, residentMem, mirrors⟩ := view.memory
   have mirrorsMid : Mirrors start mid targetMem := by
@@ -115,8 +109,6 @@ theorem hostedServices_panicReport_lists_increment_message
   have strAt : StringAt b.mem ptr message :=
     stringAt_of_heapRel startBase residentMem mirrorsMid freeMidActual heapMid
       cellRetAt cellRetLive cellRetString mapped
-  obtain ⟨hdrMid, readHdrMid, _, _, _⟩ :=
-    heapMid.at_live cellRetAt cellRetLive mapped
   exact ⟨strAt, mirrorsMid.above readHdrMid⟩
 
 end FirTalos.Binary.PanicReportMessage

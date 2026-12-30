@@ -16,7 +16,7 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.HostedSteps FirTalos.Linking
 open FirTalos.Binary.LinkerStringPosRaw FirTalos.Binary.PanicReportMessage
 
-open private readStringPayload_header_kind releaseOnce_string_eq
+open private releaseOnce_string_eq
   from FirTalos.HostedExternalServiceBridge
 
 /-- Inputs of the list-based reporter law, before the host makes the call. -/
@@ -72,20 +72,14 @@ theorem Input.run (p : Input mod tables guard req rt) (tgt : TargetOracle) :
       hostedServices.observe tgt p.event = some (.report p.message) ∧
       p.am.Extends am' ∧ MemRel (Hosting.lists guard) tables p.nextHeap
         {finalMem with released := blocks} am' := by
-  obtain ⟨defaultWord, mid, loc, cell, arg, defRel, inc, _, _, kept, msgEq, mapped, at_, live, str, view⟩ :=
-    hostedServices_panicReport_lists_increment_message (_tgt := tgt)
-      p.found p.external p.panic p.isPanic p.args p.read p.heap p.defaultRel p.messageRel
-      p.retain p.release
+  obtain ⟨defaultWord, mid, loc, hdr, arg, defRel, inc, kept, msgEq, heapMsg, classify,
+    read, kind, view⟩ := hostedServices_panicReport_lists_increment_message
+      p.read p.heap p.defaultRel p.messageRel p.retain p.release
   obtain ⟨⟨mem, am', call, extends_, after, _⟩, observed⟩ :=
     (hostedServices_panicCoreReporterLaw mod tables tgt (.lists guard)).reportCall
       p.decl p.attr req rt p.am p.sourceHeap p.retainedHeap p.nextHeap p.value p.msg
       p.defaultArg p.ptr p.message p.found p.external p.panic p.isPanic p.args p.read
       p.heap p.defaultRel p.messageRel p.retain p.release
-  obtain ⟨classify, _⟩ := readStringPayload_header_kind p.read
-  obtain ⟨hdr, read, _, _, obj⟩ := kept.heap.at_live at_ live mapped
-  have kind : hdr.kind = .string := by
-    simp only [ObjectRel, str] at obj
-    exact obj.1
   have invoke : (hostedServices.externals tgt).invoke req rt =
       .ok ({rt with heap := mem, trace := rt.trace.push p.event}, p.defaultArg.toLaneValue) := by
     unfold ConcreteExternalImpl.invoke
@@ -101,8 +95,7 @@ theorem Input.run (p : Input mod tables guard req rt) (tgt : TargetOracle) :
       have same : {finalMem with released := blocks} = mem := by simpa [done] using call
       subst mem
       refine ⟨defaultWord, mid, finalMem, blocks, am', hdr, loc, arg, defRel, inc, kept,
-        .heap loc p.ptr mapped classify, ?_, view, classify, read,
-        kind, ?_, invoke, observed, extends_, after⟩
+        heapMsg, ?_, view, classify, read, kind, ?_, invoke, observed, extends_, after⟩
       · rw [← msgEq]
         exact p.release
       intro descriptors
