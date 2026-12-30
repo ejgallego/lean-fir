@@ -50,20 +50,27 @@ theorem arrayWriteOutOfLineMutOwn_to_outOfLine {n : Name}
   · exact .inr (.inr (.inr (.inl rfl)))
   · exact .inr (.inr (.inr (.inr (.inr rfl))))
 
-/-- The primary Array helper belongs to the helper family selected for every owned write. -/
-theorem ArrayWriteOutOfLineMutOwn.helpers {n : Name} (h : ArrayWriteOutOfLineMutOwn n) :
+/-- Every out-of-line Array declaration has its primary helper in the helper family. -/
+theorem ArrayWriteOutOfLineDecl.helpers {n : Name} (h : ArrayWriteOutOfLineDecl n) :
     arrayWriteHelper n ∈ arrayWriteOwnHelpers n := by
-  rcases h with rfl | rfl | rfl | rfl <;> simp [arrayWriteHelper, arrayWriteOwnHelpers]
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;>
+    simp [arrayWriteHelper, arrayWriteOwnHelpers]
 
-/-- A call to an out-of-line Array write becomes one call to its resident helper. -/
-def arrayWriteOutOfLineMutMake : Make := fun _ t p fs =>
-  ∃ n, t = .declaration n ∧ ArrayWriteOutOfLineMutOwn n ∧
+/-- The primary Array helper belongs to the helper family selected for each mutating write. -/
+theorem ArrayWriteOutOfLineMutOwn.helpers {n : Name} (h : ArrayWriteOutOfLineMutOwn n) :
+    arrayWriteHelper n ∈ arrayWriteOwnHelpers n :=
+  ArrayWriteOutOfLineDecl.helpers (arrayWriteOutOfLineMutOwn_to_outOfLine h)
+
+/-- A call to an owned out-of-line Array write becomes one call to its resident helper. -/
+def arrayWriteOutOfLineMake (owns : Name → Prop) : Make := fun _ t p fs =>
+  ∃ n, t = .declaration n ∧ owns n ∧
     p = [.call (.declaration (arrayWriteHelper n).name)] ∧ fs = [arrayWriteHelper n]
 
-/-- The trusted available step installs the out-of-line write helpers and preserves their calls. -/
-def arrayWriteOutOfLineMutInstalled :
-    HelperInstalled (fun t => ∃ n, t = .declaration n ∧ ArrayWriteOutOfLineMutOwn n)
-      arrayWriteOutOfLineMutMake :=
+/-- The trusted available step installs every owned out-of-line Array helper and preserves calls. -/
+def arrayWriteOutOfLineInstalled (owns : Name → Prop)
+    (clean : ∀ {n}, owns n → ArrayWriteOutOfLineDecl n) :
+    HelperInstalled (fun t => ∃ n, t = .declaration n ∧ owns n)
+      (arrayWriteOutOfLineMake owns) :=
   HelperInstalled.of_steps ArrayStepsReady ArrayStepsReady
     arrayStepsReady_invariant
     (fun source => (arrayStepsReady_invariant source).run)
@@ -71,32 +78,43 @@ def arrayWriteOutOfLineMutInstalled :
       arrayStepsReady_start ok hInst hFront⟩)
     (by
       rintro source _ ⟨n, rfl, hOwn⟩ s hNC hPlain ss m out hReady ok
-      have hDecl := arrayWriteOutOfLineMutOwn_to_outOfLine hOwn
+      have hDecl := clean hOwn
       by_cases hArr : s = .arraysTrustedAvailable
       · subst hArr
         rcases arraysTrustedAvailable_outOfLine_installs hDecl ok with hSame | ⟨hCall, hHas⟩
         · refine ⟨_, .inl rfl, fun i f at_ cf => ?_⟩
           obtain ⟨g, atg, sl⟩ := hSame i f at_
           exact ⟨g, atg, (sl cf).2⟩
-        · have hInv := arrayWriteOwnHelpers_invariants (.inl hDecl) (arrayWriteHelper n)
-            hOwn.helpers
+        · have hHelperMem := ArrayWriteOutOfLineDecl.helpers hDecl
+          have hInv := arrayWriteOwnHelpers_invariants (.inl hDecl) (arrayWriteHelper n)
+            hHelperMem
           have hHasCore := array_step_requires_core_names ok
           have hCalls : Calls (fun name => ∃ g ∈ out.functions, g.name = name)
               (arrayWriteHelper n).body := by
-            rcases hOwn with rfl | rfl | rfl | rfl
+            rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl
+            · refine emptyWithCapacityFn_callees.imp (fun name hn => ?_) _
+              rcases hn with rfl | rfl
+              · exact hHasCore.2.1
+              · obtain ⟨g, hg, hs⟩ := hHas allocateEmptyFn (by simp [arrayWriteOwnHelpers])
+                exact ⟨g, hg, hs.name⟩
+            · refine mkEmptyFn_callees.imp (fun name hn => ?_) _
+              rcases hn with rfl | rfl
+              · exact hHasCore.2.1
+              · obtain ⟨g, hg, hs⟩ := hHas allocateEmptyFn (by simp [arrayWriteOwnHelpers])
+                exact ⟨g, hg, hs.name⟩
             · refine pushTrustedFn_callees.imp (fun name hn => ?_) _
               rcases hn with rfl | rfl | rfl | rfl
               · exact hHasCore.2.1
               · exact hHasCore.1
               · exact hHasCore.2.2.1
               · exact hHasCore.2.2.2.1
-            · refine popTrustedFn_callees.imp (fun name hn => ?_) _
+            · refine usetTrustedFn_callees.imp (fun name hn => ?_) _
               rcases hn with rfl | rfl | rfl | rfl
               · exact hHasCore.2.1
               · exact hHasCore.1
               · exact hHasCore.2.2.2.1
               · exact hHasCore.2.2.2.2
-            · refine usetTrustedFn_callees.imp (fun name hn => ?_) _
+            · refine popTrustedFn_callees.imp (fun name hn => ?_) _
               rcases hn with rfl | rfl | rfl | rfl
               · exact hHasCore.2.1
               · exact hHasCore.1
@@ -110,10 +128,10 @@ def arrayWriteOutOfLineMutInstalled :
               · exact hHasCore.1
               · exact hHasCore.2.2.2.1
           have hRoot : Rooted out.functions (arrayWriteHelper n) :=
-            ⟨hHas (arrayWriteHelper n) hOwn.helpers, hInv.settled, hCalls,
+            ⟨hHas (arrayWriteHelper n) hHelperMem, hInv.settled, hCalls,
               hInv.helper, hInv.real⟩
           have hNameEq : (arrayWriteHelper n).name = ResidentArray.externalName n := by
-            rcases hOwn with rfl | rfl | rfl | rfl <;> rfl
+            rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
           refine ⟨[.call (.declaration (arrayWriteHelper n).name)],
             .inr ⟨[arrayWriteHelper n], ⟨n, rfl, hOwn, rfl, rfl⟩,
               by simpa using hRoot, by simp [Calls, CallsOne]⟩,
@@ -130,6 +148,17 @@ def arrayWriteOutOfLineMutInstalled :
     (by
       rintro _ _ _ _ _ _ ⟨n, _, _, _, rfl⟩ _ hHead
       exact hHead (arrayWriteHelper n) rfl)
+
+/-- The current mutating Array ownership specializes the shared call transformation. -/
+def arrayWriteOutOfLineMutMake : Make :=
+  arrayWriteOutOfLineMake ArrayWriteOutOfLineMutOwn
+
+/-- The current mutating Array ownership specializes the shared installation proof. -/
+def arrayWriteOutOfLineMutInstalled :
+    HelperInstalled (fun t => ∃ n, t = .declaration n ∧ ArrayWriteOutOfLineMutOwn n)
+      arrayWriteOutOfLineMutMake := by
+  simpa [arrayWriteOutOfLineMutMake] using
+    arrayWriteOutOfLineInstalled ArrayWriteOutOfLineMutOwn arrayWriteOutOfLineMutOwn_to_outOfLine
 
 section StoreViewInPlace
 
