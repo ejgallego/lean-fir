@@ -201,8 +201,8 @@ theorem elementOf_some {xs : Array (Value .bits32)} {i : Nat} {v} (e : elementOf
   rw [Option.filter_eq_some_iff] at e
   exact e
 
-theorem readIndex_of {h : Heap .bits32} {v : Value .bits32} {n : Nat}
-    (e : (content h v).bind position = some n) : readIndex h v = some n := by
+theorem indexOf_of {h : Heap .bits32} {v : Value .bits32} {n : Nat}
+    (e : (content h v).bind position = some n) : indexOf h v = some n := by
   obtain ⟨c, read, pos⟩ := Option.bind_eq_some_iff.mp e
   cases v with
   | erased => cases read; cases pos
@@ -217,8 +217,9 @@ theorem readIndex_of {h : Heap .bits32} {v : Value .bits32} {n : Nat}
       obtain ⟨d, cell, read⟩ := Option.bind_eq_some_iff.mp read
       split at read
       · cases read
-        simp only [readIndex, cell, Option.bind_eq_bind, Option.bind_some]
-        cases o : d.object <;> rw [o] at pos <;> first | exact pos | cases pos
+        simp only [indexOf, cell]
+        obtain ⟨object, _, _, _, _⟩ := d
+        cases object <;> first | exact pos | cases pos
       · cases read
 
 /-! ## Meaning -/
@@ -452,7 +453,7 @@ theorem find_spot {h : Heap .bits32} {op : ReadOp} {ps : List Spec.Param} {vs : 
     (e : find (sourceReader h) op (ps.zip vs) = some (.item loan v r)) :
     ∃ (i : Nat) (l : Location) (c : HeapCell .bits32) (xs : Array (Value .bits32)) (idx : Value .bits32) (n : Nat),
       vs[i]? = some (.object (.heap l)) ∧ (ps[i]?.map (·.borrow)) = some true ∧ h[l]? = some c ∧
-      c.live = true ∧ c.object = .array xs ∧ vs[i+1]? = some idx ∧ readIndex h idx = some n ∧
+      c.live = true ∧ c.object = .array xs ∧ vs[i+1]? = some idx ∧ indexOf h idx = some n ∧
       ((op = .get loan ∧ i = 1 ∧ xs[n]? = some v ∧ r = none) ∨
         (op = .bang loan ∧ i = 2 ∧ ((xs[n]? = some v ∧ r = none) ∨
           (xs.size ≤ n ∧ vs[1]? = some v ∧ (ps[1]?.map (·.borrow)) = some true ∧ r = some boundsMessage)))) := by
@@ -475,7 +476,7 @@ theorem find_spot {h : Heap .bits32} {op : ReadOp} {ps : List Spec.Param} {vs : 
         obtain ⟨l, c, rfl, cell, live, obj⟩ := arrayAt_some found
         obtain ⟨p1, v1⟩ := at_ zs 1 rfl
         exact ⟨1, l, c, ys, _, k, v1, by rw [p1]; exact congrArg some lent, cell, live, obj, (at_ zs 2 rfl).2,
-          readIndex_of pos, .inl ⟨rfl, rfl, (elementOf_some elem).1, rfl⟩⟩
+          indexOf_of pos, .inl ⟨rfl, rfl, (elementOf_some elem).1, rfl⟩⟩
       · cases e
     · cases e
   · split at e
@@ -488,7 +489,7 @@ theorem find_spot {h : Heap .bits32} {op : ReadOp} {ps : List Spec.Param} {vs : 
         obtain ⟨p2, v2⟩ := at_ zs 2 rfl
         obtain ⟨p1, v1⟩ := at_ zs 1 rfl
         refine ⟨2, l, c, ys, _, k, v2, by rw [p2]; exact congrArg some lent.1.2, cell, live, obj, (at_ zs 3 rfl).2,
-          readIndex_of pos, .inr ?_⟩
+          indexOf_of pos, .inr ?_⟩
         split at e
         · obtain ⟨u, elem, same⟩ := Option.map_eq_some_iff.mp e
           cases same

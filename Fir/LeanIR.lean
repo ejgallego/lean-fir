@@ -1,5 +1,6 @@
 import Fir.LeanIR.Arch
 import Fir.LeanIR.Phase
+import Fir.LeanIR.Spec
 import Fir.LeanIR.Runtime
 import Fir.LeanIR.Interpreter
 import Fir.LeanIR.SourceFuel

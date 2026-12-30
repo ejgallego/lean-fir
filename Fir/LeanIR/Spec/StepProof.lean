@@ -1,3 +1,4 @@
+import Fir.LeanIR.Spec.Check
 import Fir.LeanIR.Spec.External
 
 /-! One-step preservation. The machine carries no liveness or open-slot

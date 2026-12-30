@@ -1,9 +1,19 @@
 import Fir.Compiler.Target
 import Fir.LeanIR.Spec.PanicCore
 
-/-! The source machine at saveImpure. Locations index an append-only arena.
-A dead cell never names a new allocation. Open slots and loans belong to the
-proof of well-formedness, never to the execution state. -/
+/-!
+# Machine state of Final Impure LCNF
+
+Values, heap, host interface and control state. Everything is parameterized by
+the word size `a` of the target.
+
+A location is an index into an append-only array of cells. Freeing a cell marks
+it dead and never reuses its location, so a dangling reference is always detected.
+
+Ownership is a matter of the proofs (`HeapWF`), not of the machine. The one trace
+of it in the state is the `ResultMode` of a returned value, which no transition
+reads.
+-/
 namespace Fir.LeanIR.Spec
 
 open Lean Lean.Compiler
@@ -14,6 +24,7 @@ abbrev Param := LCNF.Param .impure
 abbrev Code := LCNF.Code .impure
 abbrev Arg := LCNF.Arg .impure
 
+/-- Unboxed values. A float is its bit pattern, so NaN payloads are exact. -/
 inductive ScalarValue (a : WordSize) where
   | uint8 (v : UInt8)
   | uint16 (v : UInt16)
@@ -51,11 +62,14 @@ def ScalarValue.ofBits (n : Nat) : ScalarType → ScalarValue a
   | .float32 => .float32 n.toUInt32
   | .float => .float n.toUInt64
 
+/-- What a `lean_object*` can be: an immediate number, or the address of a cell. -/
 inductive ObjectRef (a : WordSize) where
   | tagged (payload : Nat) (bound : payload ≤ a.maxTaggedPayload)
   | heap (loc : Location)
   deriving DecidableEq, Repr
 
+/-- The value of a variable. `erased` stands for a type, a proof or another
+irrelevant term, which C represents by `lean_box(0)`. -/
 inductive Value (a : WordSize) where
   | object (ref : ObjectRef a)
   | scalar (v : ScalarValue a)
@@ -72,6 +86,9 @@ structure ConstructorLayout where
   scalarBytes : Nat
   deriving Repr, BEq
 
+/-- A constructor object. Its word and scalar fields are written after the
+allocation: `none` is a word or byte that is not initialized yet. Scalar fields
+share one little-endian byte area, as in C. -/
 structure Constructor (a : WordSize) where
   tag : Nat
   objectFields : Array (Value a)
@@ -85,15 +102,18 @@ def Constructor.layout (c : Constructor a) : ConstructorLayout :=
 inductive HeapObject (a : WordSize) where
   | ctor (obj : Constructor a)
   | closure (fn : Name) (arity : Nat) (fixed : Array (Value a))
+  /-- A scalar that does not fit an immediate value. -/
   | boxed (v : ScalarValue a)
   | string (s : String)
   | natural (n : Nat)
   | integer (i : Int)
   | byteArray (b : ByteArray)
   | array (values : Array (Value a))
+  /-- An object of the host. The machine only passes it on. -/
   | opaque (name : Name)
   deriving BEq
 
+/-- The values that an object owns. -/
 def HeapObject.fields : HeapObject a → Array (Value a)
   | .ctor c => c.objectFields
   | .closure _ _ xs | .array xs => xs
@@ -102,65 +122,108 @@ def HeapObject.fields : HeapObject a → Array (Value a)
 structure HeapCell (a : WordSize) where
   object : HeapObject a
   rc : Nat := 1
+  /-- Reachable from a constant of the module. Such a cell is never freed. -/
   persistent : Bool := false
+  /-- The count has overflowed. The cell is never freed or exclusive again. -/
   frozen : Bool := false
+  /-- False once the cell is freed. -/
   live : Bool := true
   deriving BEq
 
 abbrev Heap (a : WordSize) := Array (HeapCell a)
 
+/-- The only reference to the cell is the one at hand (`lean_is_exclusive`). -/
 def HeapCell.exclusive (c : HeapCell a) : Bool :=
   c.live && !c.persistent && !c.frozen && c.rc == 1
 
-/-- A policy may decline reuse. It cannot license mutation by a shared owner. -/
+/-- How `isShared` answers. A policy can call an exclusive cell shared, and the
+program then copies where it could have updated in place. It cannot do the
+opposite. The safety theorems hold for every policy; the compiler uses
+`stickyRcPolicy`. No other operation consults the policy. -/
 structure ExclusivityPolicy (a : WordSize) where
   choose : HeapCell a → Bool
   sound : ∀ c, choose c = true → c.exclusive = true
 
+/-- The exact answer, as in Lean's runtime. -/
 def stickyRcPolicy (a : WordSize) : ExclusivityPolicy a :=
   ⟨HeapCell.exclusive, fun _ h => h⟩
 
 def alwaysShared (a : WordSize) : ExclusivityPolicy a :=
   ⟨fun _ => false, by simp⟩
 
+/-- The largest count before a cell freezes: `INT_MAX` in `lean.h`. -/
 def maxExactRC : Nat := 2^31 - 1
 
-/-- Single-threaded saturation. A frozen count is not a global root. -/
+/-- `lean_inc_n` on an object of one thread. The machine has no other threads. -/
 def HeapCell.retain (c : HeapCell a) (n : Nat) : HeapCell a :=
   if !c.live || c.frozen || c.persistent then c
   else if c.rc + n > maxExactRC then { c with frozen := true, rc := maxExactRC + 1 }
   else { c with rc := c.rc + n }
 
+/-- Whether the receiver of a result owns it. -/
 inductive ResultMode where
   | owned
   | borrowed
   deriving Inhabited, BEq, DecidableEq, Repr
 
-/-- ExplicitRC.lean 558–564 rewrites exactly these array reads. -/
+/-- The array reads that `ExplicitRC.lean` (558–566) replaces by borrowed versions. -/
 def resultModeFor (f : Name) : ResultMode :=
   if f == `Array.getInternalBorrowed || f == `Array.get!InternalBorrowed ||
      f == `Array.ugetBorrowed then .borrowed else .owned
 
+/-- What the compiler knows about a declaration beyond its code. -/
 structure DeclMeta where
   resultMode : ResultMode := .owned
   initClass : DeclInitClass := .regular
   boxedABI : Bool := false
   /-- For an IO-initialized global, the name of the function producing IO.Result. -/
   initializer? : Option Name := none
-  /-- Eager module constants use the same persistent storage as lazy closed terms,
-  but must be evaluated in initOrder before they can be read. -/
+  /-- A constant that Lean evaluates at initialization. It must be in `initOrder`.
+  In Lean these are the constants that are neither closed terms (`_closed_N`) nor
+  simple ground data (`emitDeclInit`). -/
   eager : Bool := false
   /-- Only explicitly listed private primitives may be hidden at comparison. -/
   publicIO : Bool := true
   deriving Inhabited
 
-/-- Supplied by capture. Initialization order includes imports before local declarations. -/
+/-- A captured program. `Module.WF` relates its parts. -/
 structure Module where
   program : ImpureProgram
   metaOf : Name → DeclMeta
+  /-- The constants and effects to run before the entry, imports first. -/
   initOrder : List Name := []
 
-/-- Deep, immutable observations. Opaque values and closures reveal only their tag. -/
+/-- The declaration can be the target of a closure. An import cannot: Lean
+always captures its `_boxed` declaration, which has a body. The runtime stores the
+arity of a closure in 16 bits. -/
+def boxedABI (d : Decl) : Bool :=
+  !d.params.isEmpty && (match d.value with | .code _ => true | .extern _ => false) &&
+  d.params.size < 65536 &&
+  d.params.all (fun p => !p.borrow && (ImpureType.ofExpr? p.type).any (·.isObjectField)) &&
+  (ImpureType.ofExpr? d.type).any (·.isObjectField)
+
+/-- Capture the calling convention from the signature, never the spelling of a name. -/
+def Module.ofProgram (p : ImpureProgram) (metadata : Name → DeclMeta := fun _ => {})
+    (order : List Name := []) : Module :=
+  { program := p, initOrder := order
+    metaOf := fun f => { metadata f with boxedABI := (p.findDecl? f).any boxedABI,
+                                         resultMode := resultModeFor f } }
+
+/-- The limits of Lean's object header. A constructor without fields is no object:
+its tag is the immediate value. -/
+def layoutFits (a : WordSize) (lim : ObjectLayoutLimits) (i : LCNF.CtorInfo) : Bool :=
+  if i.isRef then
+    i.cidx ≤ lim.maxHeapCtorTag && i.size ≤ lim.maxObjectFields &&
+      i.usize * a.wordBytes + i.ssize ≤ lim.maxScalarAreaBytes
+  else i.cidx ≤ a.maxTaggedPayload
+
+/-- An initializer takes no argument, or only the erased world token. -/
+def initSignature (d : Decl) : Bool :=
+  d.params.size ≤ 1 && d.params.all fun p => (ImpureType.ofExpr? p.type).any fun t =>
+    t == .void || t == .erased
+
+/-- A value with the contents of all objects it reaches, and without locations or
+reference counts. A closure shows only the name of its function. -/
 inductive ObservableValue (a : WordSize) where
   | tagged (p : Nat)
   | scalar (s : ScalarValue a)
@@ -175,19 +238,25 @@ inductive ObservableValue (a : WordSize) where
   | integer (i : Int)
   | byteArray (b : ByteArray)
 
+/-- One external call: the arguments before it, and the result and the state of
+the world after it. -/
 structure Event (a : WordSize) where
   name : Name
   args : Array (ObservableValue a)
   result : ObservableValue a
   worldAfter : Nat
+  /-- The message, if an array read out of bounds has reported a panic. -/
   report? : Option String := none
 
 structure Runtime (a : WordSize) where
   heap : Heap a := #[]
+  /-- The constants evaluated so far. -/
   globals : List (Name × Value a) := []
+  /-- A token for the state of the outside world, which only the host interprets. -/
   world : Nat := 0
   trace : Array (Event a) := #[]
 
+/-- A call of an external function, with its declaration. -/
 structure Request (a : WordSize) where
   name : Name
   params : Array Param
@@ -197,163 +266,60 @@ structure Request (a : WordSize) where
   attr : ExternAttrData
   resultMode : ResultMode := .owned
 
-/-- The Lean type of an argument, as far as a representation can contradict
-it. The parameter types already fix scalars and erased arguments. -/
-inductive ArgType where
-  | any
-  | nat
-  /-- A number below a bound whose proof is erased, or part of the type. -/
-  | below (bound : Nat)
-  | int
-  | string
-  | bytes
-  | array
-
-/-- The number that an index argument stands for. -/
-def indexOf (h : Heap a) : Value a → Option Nat
-  | .object (.tagged n _) => some n
-  | .scalar (.usize i) => some i.toNat
-  | .object (.heap l) => match h[l]? with
-    | some { object := .natural n, .. } => some n
-    | _ => none
-  | _ => none
-
-/-- Liveness is no matter of types. The ownership invariant provides it. -/
-def ArgType.admits (h : Heap a) (v : Value a) : ArgType → Bool
-  | .any => true
-  | .nat => kind fun | none | some (.natural _) => true | _ => false
-  | .below bound => match indexOf h v with
-    | some n => n < bound
-    | none => false
-  | .int => kind fun | none | some (.integer _) => true | _ => false
-  | .string => kind fun | some (.string _) => true | _ => false
-  | .bytes => kind fun | some (.byteArray _) => true | _ => false
-  | .array => kind fun | some (.array _) => true | _ => false
-where
-  /-- `none` is an immediate object. -/
-  kind (ok : Option (HeapObject a) → Bool) : Bool :=
-    match v with
-    | .object (.tagged ..) => ok none
-    | .object (.heap l) => match h[l]? with
-      | some c => ok (some c.object)
-      | none => false
-    | _ => false
-
-/-- The arguments of Lean's private primitives. A name without an entry has no
-condition. An operation on scalars needs none, since the parameter types fix
-them. A new primitive that takes an object needs an entry. -/
-def argTypes (a : WordSize) : Name → Option (List ArgType)
-  | ``Nat.add | ``Nat.sub | ``Nat.mul | ``Nat.div | ``Nat.mod | ``Nat.pow | ``Nat.land | ``Nat.lor
-  | ``Nat.shiftLeft | ``Nat.shiftRight | ``Nat.decEq | ``Nat.decLt | ``Nat.decLe => some [.nat,.nat]
-  | ``Nat.log2 | ``Int.ofNat | ``Int.negSucc
-  | ``UInt8.ofNat | ``UInt16.ofNat | ``UInt32.ofNat | ``UInt64.ofNat | ``USize.ofNat
-  | ``ByteArray.emptyWithCapacity => some [.nat]
-  | ``Int.natAbs | ``Int.neg => some [.int]
-  | ``Int.add | ``Int.sub | ``Int.mul | ``Int.decEq | ``Int.decLt | ``Int.decLe => some [.int,.int]
-  | ``UInt8.ofBitVec => some [.below (2^8)]
-  | ``UInt32.ofBitVec => some [.below (2^32)]
-  | ``UInt64.ofBitVec => some [.below (2^64)]
-  | ``UInt8.ofNatLT => some [.below (2^8),.any]
-  | ``UInt32.ofNatLT => some [.below (2^32),.any]
-  | ``UInt64.ofNatLT => some [.below (2^64),.any]
-  | ``USize.ofNatLT => some [.below (2^a.bits),.any]
-  | ``String.decEq | ``String.decidableLT | ``String.compare => some [.string,.string]
-  | ``String.length | ``String.utf8ByteSize => some [.string]
-  | ``String.Pos.Raw.get | ``String.Pos.Raw.next | ``String.Pos.Raw.prev
-  | ``String.Pos.Raw.isValid => some [.string,.nat]
-  | ``String.Pos.Raw.extract => some [.string,.nat,.nat]
-  | ``ByteArray.size => some [.bytes]
-  | ``ByteArray.get => some [.bytes,.nat,.any]
-  | ``ByteArray.uget => some [.bytes,.any,.any]
-  | ``String.getUTF8Byte | ``String.decodeChar => some [.string,.nat,.any]
-  | `Array.size | `Array.usize => some [.any,.array]
-  | `Array.mkEmpty | `Array.emptyWithCapacity => some [.any,.nat]
-  | `Array.push => some [.any,.array,.any]
-  | `Array.getInternal | `Array.getInternalBorrowed => some [.any,.array,.nat,.any]
-  | `Array.uget | `Array.ugetBorrowed => some [.any,.array,.any,.any]
-  | `Array.get!Internal | `Array.get!InternalBorrowed => some [.any,.any,.array,.nat]
-  | _ => none
-
-/-- The number of elements that an index of the value may name. -/
-def lengthOf (h : Heap a) : Value a → Option Nat
-  | .object (.heap l) => match h[l]? with
-    | some { object := .array xs, .. } => some xs.size
-    | some { object := .byteArray b, .. } => some b.size
-    | some { object := .string s, .. } => some s.utf8ByteSize
-    | _ => none
-  | _ => none
-
-/-- Reads whose last argument is a proof that the index is in range. Lean
-erases the proof, so the values alone must satisfy it. -/
-def provedIndex (f : Name) : Bool :=
-  f == `Array.getInternal || f == `Array.getInternalBorrowed ||
-    f == `Array.uget || f == `Array.ugetBorrowed ||
-    f == ``ByteArray.get || f == ``ByteArray.uget || f == ``String.getUTF8Byte
-
-/-- An array read has the erased element type in front. -/
-def inRange (h : Heap a) : List (Value a) → Bool
-  | [_,xs,i,_] | [xs,i,_] => match lengthOf h xs, indexOf h i with
-    | some n, some k => k < n
-    | _, _ => false
-  | _ => false
-
-/-- A primitive without a condition on its arguments. -/
-def unconditioned (a : WordSize) (f : Name) (publicIO : Bool) : Bool :=
-  publicIO || ((argTypes a f).isNone && !provedIndex f)
-
-/-- The arguments have the types that Lean gives to the primitive. A public
-request has no condition: its host is arbitrary. -/
-def Request.typed (q : Request a) (h : Heap a) : Bool :=
-  q.publicIO ||
-    ((match argTypes a q.name with
-      | none => true
-      | some ts => ts.length == q.args.size && (ts.zip q.args.toList).all fun (t,v) => t.admits h v) &&
-    (!provedIndex q.name || inRange h q.args.toList))
-
-theorem Request.typed_of_unconditioned {q : Request a} (free : unconditioned a q.name q.publicIO = true)
-    (h : Heap a) : q.typed h = true := by
-  unfold unconditioned at free
-  unfold Request.typed
-  cases pub : q.publicIO <;> cases ts : argTypes a q.name <;> simp_all
-
 inductive Reply (a : WordSize) where
-  /-- A leaf can report a recoverable bounds panic and still return a value. -/
+  /-- `report?` is the message of a bounds panic, after which Lean continues. -/
   | ok (value : Value a) (heap : Heap a) (world : Nat) (report? : Option String := none)
+  /-- The host does not perform the call. -/
   | refuse (reason : String)
   /-- Fatal abort only. Lean's panicCore reports and returns its default. -/
   | panic (message : String)
 
-/-- Deterministic leaf interface. Admissibility is a separate semantic obligation in HeapWF. -/
+/-- The host: a function from request, heap and world to a reply. A call is one
+step, so the host cannot call back into the program. `Admissible` in `HeapWF`
+states what the theorems assume about it. -/
 abbrev ExternalOracle (a : WordSize) := Request a → Heap a → Nat → Reply a
 
 abbrev Env (a : WordSize) := List (FVarId × Value a)
 
+/-- A join point with the environment of its definition. A jump runs in that
+environment, not in the one of the jump. -/
 structure Join (a : WordSize) where
   decl : LCNF.FunDecl .impure
   env : Env a
   joins : List (FVarId × Join a)
 
+/-- The variables and join points in scope of a function body. -/
 structure Scope (a : WordSize) where
   env : Env a := []
   joins : List (FVarId × Join a) := []
-  /-- Present on entry to a declaration. Lexical jumps keep this obligation. -/
+  /-- The result type of the function. `none` only in states built by hand. -/
   result : Option ImpureType := none
 
+/-- What to do with a returned value. -/
 inductive Frame (a : WordSize) where
+  /-- Bind it to the variable of a suspended `let`, and continue there. -/
   | bind (scope : Scope a) (var : FVarId) (ty : ImpureType) (tail : Code)
+  /-- Apply it to the arguments beyond the arity of the first call. -/
   | apply (extra : Array (Value a))
+  /-- Make it persistent. No transition creates this frame; constants use `cache`. -/
   | ground
+  /-- Make it persistent and store it as the value of a constant. -/
   | cache (name : Name)
+  /-- It ends the initializer of `name`. Continue with `rest`, then the entry. -/
   | init (name : Name) (kind : DeclInitClass) (rest : List Name)
       (entry : Name) (args : Array (Value a))
 
+/-- The current action. A call and a return are actions of their own, so the
+machine needs no recursion. -/
 inductive Control (a : WordSize) where
   | initialize (rest : List Name) (entry : Name) (args : Array (Value a))
   | call (fn : Name) (args : Array (Value a))
   | apply (fn : Value a) (args : Array (Value a))
   | code (scope : Scope a) (body : Code)
+  /-- No transition reads `mode`. It is there for the ownership invariant. -/
   | ret (value : Value a) (mode : ResultMode := .owned)
 
+/-- The machine state. `frames` is the call stack, innermost first. -/
 structure State (a : WordSize) where
   control : Control a
   frames : List (Frame a) := []

@@ -1,32 +1,45 @@
-import Fir.LeanIR.Spec.Check
+import Fir.LeanIR.Spec.PrimitiveTypes
 
-/-! One total transition of the final impure machine. Calls and returns are
-separate controls, so there is no recursion budget on a program. Heap walks
-use the arena size as a bound on the height of an acyclic ownership graph.
+/-!
+# The transition function
 
-| Final impure form | FIR transition | Lean v4.37.0-rc2 EmitC.lean |
+`step` maps each state to the next one, or to the outcome of the run. It is total
+and deterministic. Calls and returns are transitions of their own, so there is no
+fuel. Walks over the heap have a depth bound, which is never reached in a heap
+without cycles.
+
+A run goes wrong when `advance` returns `Fault.invalid`. That covers C's undefined
+behavior and every condition of this machine that C does not check; see `Guard`.
+In two such cases, `unreach` and a `cases` without a matching arm, the C code is
+defined: it aborts, or takes the last arm. Only an unsound proof leads there.
+
+The references are to `EmitC.lean` in Lean v4.37.1.
+
+| Final Impure LCNF | Transition | Lines |
 | --- | --- | --- |
-| ctor, lit | tag or allocate at target width | 578–590, 697ff |
-| oproj, uproj, sproj | field, word or initialized little-endian bytes | 613–623 |
-| box, unbox | target-specific representation and type | 685–692 |
-| fap | saturated call, persistent nullary data, logical extern args | 625–663 |
-| pap, fvar | capture owned arguments, apply and resume excess | 665–684 |
-| isShared | query the chosen exclusivity policy | 693–695 |
-| inc, dec | skip proven persistent operands, sticky RC otherwise | 791–796, 817–835 |
-| del, setTag, oset, uset, sset | exclusive mutation or shallow free | 797–811, 837–855 |
-| cases, unreach | missing arm or unreachable code gives source UB | 857–892, 905 |
-| jp, jmp, return | lexical closure, parameter transfer, return frame | 784, 893–914 |
-| module initialization | ordered effects, IO results, eager or lazy data | 988–1007, 1040–1056 |
+| `ctor`, `lit` | immediate value, or a new cell | 575–588, 697–711 |
+| `oproj`, `uproj`, `sproj` | object field, word field, scalar bytes | 613–623 |
+| `box`, `unbox` | immediate value or cell, by type and word size | 685–691 |
+| `fap` | saturated call; without arguments, the value of a constant | 625–663 |
+| `pap`, `fvar` | new closure; application, with excess arguments kept | 665–683 |
+| `isShared` | the answer of the exclusivity policy | 693–695 |
+| `inc`, `dec` | counts that freeze at the maximum; no effect if `persistent` | 791–796, 817–835 |
+| `del`, `setTag`, `oset`, `uset`, `sset` | free or update an exclusive cell | 797–811, 837–855 |
+| `cases`, `unreach` | the arm of the tag | 857–891, 905–906 |
+| `jp`, `jmp`, `return` | join point with its environment; return to the frame | 784, 893–916 |
+| initialization | constants and effects in order, before the entry | 988–1007, 1014–1058 |
 
-Guards marked cUB protect against invalid C memory operations. Guards
-marked fir are FIR restrictions, including representation, ownership and
-source coverage checks that C need not perform. Both reject the transition.
-Raw reset/reuse have already been expanded at this boundary. -/
+`ExpandResetReuse` removes `reset` and `reuse` before this phase, so both are
+invalid here. Lean emits simple ground constants as static data. The machine
+evaluates such a constant at its first use, with the same value.
+-/
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 
 variable {a : WordSize}
 
+/-- `invalid` is undefined behavior: the run goes wrong and no theorem applies.
+`failure` is a defined end, such as a refused external call. -/
 inductive Fault where
   | invalid
   | failure (why : Fir.Compiler.DefinedFailure)
@@ -34,8 +47,12 @@ inductive Fault where
 
 abbrev Exec := Except Fault
 
+/-- Why a condition is there. The label is documentation: `ensure` ignores it, and
+both kinds are undefined behavior. -/
 inductive Guard where
+  /-- The C code would access memory that it must not access. -/
   | cUB
+  /-- FIR requires more than the C code does, at least in some of the cases. -/
   | fir
 
 def ensure (_ : Guard) (condition : Bool) : Exec Unit :=
@@ -64,6 +81,9 @@ def retains (h : Heap a) (v : Value a) (n : Nat := 1) (check : Bool := true) :
   | .erased | .object (.tagged ..) => ensure .cUB check; return h
   | .object (.heap l) => return h.setIfInBounds l ((← live h l).retain n)
 
+/-- Drop one share, and the shares of the fields when it was the last. The first
+argument bounds the depth. In a heap without cycles, `h.size` is enough
+(`Maintained.release_progress`). -/
 def releaseAt : Nat → Heap a → Value a → Exec (Heap a)
   | _, _, .scalar _ => .error .invalid
   | _, h, .erased | _, h, .object (.tagged ..) => .ok h
@@ -84,6 +104,7 @@ def release (h : Heap a) (v : Value a) (check : Bool := true)
   else if !check then ensure .cUB v.loc?.isSome
   releaseAt h.size h v
 
+/-- `lean_mark_persistent`: mark everything that the value reaches. -/
 def persistAt : Nat → Heap a → Value a → Exec (Heap a)
   | _, h, .erased | _, h, .scalar _ | _, h, .object (.tagged ..) => .ok h
   | 0, _, .object (.heap _) => .error .invalid
@@ -93,6 +114,7 @@ def persistAt : Nat → Heap a → Value a → Exec (Heap a)
     let h := h.setIfInBounds l { c with persistent := true, rc := 0, frozen := false }
     c.object.fields.foldlM (persistAt depth) h
 
+/-- Read a value with all its contents. -/
 def observeAt : Nat → Heap a → Value a → Exec (ObservableValue a)
   | _, _, .erased => .ok .erased
   | _, _, .scalar s => .ok (.scalar s)
@@ -112,11 +134,12 @@ def observeAt : Nat → Heap a → Value a → Exec (ObservableValue a)
 
 def observe (h : Heap a) (v : Value a) := observeAt h.size h v
 
+/-- The value has a representation of the type. -/
 def Value.matchesType (v : Value a) (t : ImpureType) : Bool :=
   match v with
   | .object (.heap _) => t == .object || t == .tobject
   | .object (.tagged ..) => t == .tagged || t == .tobject
-  | .erased => t.isObjectField && t != .object || t == .void
+  | .erased => (t.isObjectField && t != .object) || t == .void
   | .scalar s => t == .scalar s.type
 
 def Scope.get (s : Scope a) (x : FVarId) := need (s.env.lookup x)
@@ -124,8 +147,9 @@ def Scope.arg (s : Scope a) : Arg → Exec (Value a)
   | .erased => .ok .erased
   | .fvar x => s.get x
 
-/-- Representation obligations left by Check.fits. Erased and void slots
-cannot take ownership of a reference, even though EmitC omits the argument. -/
+/-- Bind a value to a variable of the type. `Check.fits` lets a `tobject` flow into
+an `object`, so the representation is checked here. An erased or void variable
+holds no reference: C omits a void argument, and nobody would release it. -/
 def checkedValue (v : Value a) (t : ImpureType) : Exec (Value a) := do
   if t == .erased || t == .void then
     ensure .fir (v.loc?.isNone && v.matchesType .tobject)
@@ -154,7 +178,7 @@ def modifyCtor (h : Heap a) (v : Value a) (f : Constructor a → Exec (Construct
   return h.setIfInBounds l { c with object := .ctor (← f obj) }
 
 def Constructor.usizeIndex (c : Constructor a) (i : Nat) : Exec Nat := do
-  ensure .fir (c.objectFields.size ≤ i && i < c.objectFields.size + c.usizeFields.size)
+  ensure .cUB (c.objectFields.size ≤ i && i < c.objectFields.size + c.usizeFields.size)
   return i - c.objectFields.size
 
 def Constructor.width (c : Constructor a) (slot off : Nat) (ty : ScalarType) : Exec Nat := do
@@ -211,6 +235,7 @@ def discriminator (h : Heap a) : Value a → Exec Nat
   | .scalar (.uint32 n) => .ok n.toNat
   | _ => .error .invalid
 
+/-- The state in which an exported function is called. -/
 def start (m : Module) (entry : Name) (args : Array (Value a)) (rt : Runtime a := {}) :
     State a := { control := .initialize m.initOrder entry args, rt }
 
@@ -290,8 +315,8 @@ def runCode (m : Module) (policy : ExclusivityPolicy a)
     let alt ← need (cs.alts.find? fun
       | .ctorAlt i _ => i.cidx == n
       | .default _ => true)
-    -- Lean's type of the value fixes its representation: a constructor with
-    -- fields is a cell, one without fields is immediate.
+    -- A constructor with fields is a cell, and one without fields is immediate.
+    -- In C, reading a field of an immediate value would be a wild read.
     if let .ctorAlt info _ := alt then
       ensure .fir (discr.loc?.isSome == info.isRef)
     return next alt.getCode h
@@ -331,8 +356,12 @@ def runCode (m : Module) (policy : ExclusivityPolicy a)
     ensure .fir (n ≤ ObjectLayoutLimits.leanC.maxHeapCtorTag)
     return next k (← modifyCtor h (← s.get x) fun c => .ok { c with tag := n })
 
-/-- Transfer the captured shares when consuming the last closure reference.
-A shared closure keeps its own shares, so the callee needs fresh ones. -/
+/-- Apply a closure and consume it. The last reference hands its captured shares to
+the callee. A shared closure keeps them, so the callee gets new ones.
+
+Known difference: Lean can apply an erased function, and `lean_apply` then returns
+it unchanged. Here such a run goes wrong
+(`bugs/FIR-BUG-impure-none-erased-value-applied.md`). -/
 def applyClosure (m : Module) (st : State a) (v : Value a) (args : Array (Value a)) :
     Exec (State a) := do
   let loc ← need v.loc?
@@ -493,7 +522,6 @@ def advance (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle
     | .bind s x t k => return .inr (← continueLet parent s x t k v)
     | .apply xs => return .inr { parent with control := .apply v xs }
     | .ground =>
-      -- `invoke` no longer pushes this frame. Ground data use `.cache`.
       let heap ← persistAt st.rt.heap.size st.rt.heap v
       return .inr { parent with rt.heap := heap }
     | .cache f => return .inr { parent with rt := ← cache st.rt f v }

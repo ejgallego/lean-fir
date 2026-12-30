@@ -1,31 +1,19 @@
 import Fir.LeanIR.Spec.Model
 
-/-! Structural contract at saveImpure. Heap shape, ownership, constructor
-refinements of a tobj branch and initialization safety are dynamic obligations. -/
+/-!
+# Structural check of a captured program
+
+A type system for the finite `ImpureType`: every variable is in scope, calls are
+saturated, layouts fit the object header, and scalar types agree. `Module.WF`
+collects what the theorems need, and `checkModule` decides it.
+
+The check does not make a run safe. Impure types do not say which constructor or
+which kind of object a value is, and they do not track ownership. The second is
+the task of `checkOwnership`.
+-/
 namespace Fir.LeanIR.Spec
 
 open Lean Lean.Compiler
-
-/-- The declaration can be the target of a closure. An import cannot: Lean
-always captures its `_boxed` declaration, which has a body. -/
-def boxedABI (d : Decl) : Bool :=
-  !d.params.isEmpty && (match d.value with | .code _ => true | .extern _ => false) &&
-  d.params.size < 65536 &&
-  d.params.all (fun p => !p.borrow && (ImpureType.ofExpr? p.type).any (·.isObjectField)) &&
-  (ImpureType.ofExpr? d.type).any (·.isObjectField)
-
-/-- Capture the calling convention from the signature, never the spelling of a name. -/
-def Module.ofProgram (p : ImpureProgram) (metadata : Name → DeclMeta := fun _ => {})
-    (order : List Name := []) : Module :=
-  { program := p, initOrder := order
-    metaOf := fun f => { metadata f with boxedABI := (p.findDecl? f).any boxedABI,
-                                         resultMode := resultModeFor f } }
-
-def layoutFits (a : WordSize) (lim : ObjectLayoutLimits) (i : LCNF.CtorInfo) : Bool :=
-  if i.isRef then
-    i.cidx ≤ lim.maxHeapCtorTag && i.size ≤ lim.maxObjectFields &&
-      i.usize * a.wordBytes + i.ssize ≤ lim.maxScalarAreaBytes
-  else i.cidx ≤ a.maxTaggedPayload
 
 namespace Check
 
@@ -39,8 +27,11 @@ structure Context where
   /-- Each lexical join independently records whether jumps need a reset witness. -/
   joins : List (FVarId × (Array Param × Bool)) := []
   persistent : List FVarId := []
+  /-- A flag, and the object that `isShared` tested to compute it. -/
   tested : List (FVarId × FVarId) := []
+  /-- A variable, and its tag in the current branch. -/
   known : List (FVarId × Nat) := []
+  /-- The flag and the object of an expanded reset, inside its join point. -/
   tokens : List (FVarId × FVarId) := []
 
 def requireThat (b : Bool) (reason : String) : Result :=
@@ -197,6 +188,9 @@ def code (g : Context) : Code → Result
   | .jp d k => do
     requireThat ((← classify d.type) == g.result) "join result"
     let body ← g.addParams d.params
+    -- `ExpandResetReuse` passes an object and its `isShared` flag to a join point.
+    -- The object is a heap reference there only when the flag is 0. If the body
+    -- needs this, check it again with the relation, which each jump must supply.
     let reset ← match code body d.value with
       | .ok () => pure false
       | .error first => do
@@ -345,10 +339,6 @@ theorem checkTypedImpureProgram_sound {arch limits p}
   refine ⟨(by unfold Program.NamesUnique; exact of_decide_eq_true hn), hh, fun d mem => ?_⟩
   exact Check.declaration_sound (Array.all_eq_true_iff_forall_mem.mp hd d mem)
 
-def initSignature (d : Decl) : Bool :=
-  d.params.size ≤ 1 && d.params.all fun p => (ImpureType.ofExpr? p.type).any fun t =>
-    t == .void || t == .erased
-
 def DeclMeta.scheduled (md : DeclMeta) : Bool :=
   match md.initClass with
   | .closedLazy => md.eager
@@ -379,8 +369,8 @@ def Module.validDecl (m : Module) (d : Decl) : Bool := Id.run do
     return initSignature d && (if forGlobal then md.initClass == .initEffect && !scheduled
                                else scheduled)
 
-/-- A2 uses this stronger premise for execution. The program-only audit
-has no access to the initialization schedule or declaration metadata. -/
+/-- The structural premise of the execution theorems: the program is typed, and
+its metadata and initialization order are consistent with it. -/
 structure Module.WF (m : Module) (a : WordSize) : Prop where
   typed : TypedImpureProgram a m.program
   metadata : ∀ d ∈ m.program.decls, m.validDecl d = true

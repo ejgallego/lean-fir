@@ -1,8 +1,22 @@
 import Fir.LeanIR.Spec.Step
 
-/-! Logical ownership at a machine cut. The liveness derivation supplies a
-multiset of roots, not all syntactic bindings. The ghost witness is exposed
-separately so a preservation proof can transport it through a sequence. -/
+/-!
+# Ownership invariant and host assumptions
+
+Terms used here and in the proofs:
+
+- *share*: one unit of a reference count. Its holder must consume it once.
+- *owned root*: a live variable, or a saved argument, that holds a share.
+- *borrowed root*, or *loan*: a live variable that refers to an object without a
+  share. Something else must keep the object alive.
+- *open slot*: a field whose share the program has already moved out, while the
+  object still exists. `ExpandResetReuse` creates this state.
+- *cut*: a machine state together with its roots and open slots.
+
+`Ownership` says that every reference count is the number of its owned roots and
+closed fields. Roots and open slots are not part of the state: the proofs supply
+them. `ExternalOracle.Admissible` is the assumption about the host.
+-/
 namespace Fir.LeanIR.Spec
 open Lean
 
@@ -81,6 +95,7 @@ An open slot of the second kind takes no share away. It only says that the objec
 def Openable (obj : Constructor a) (j : Nat) : Prop :=
   j < obj.objectFields.size ∨ ObjectLayoutLimits.leanC.maxObjectFields ≤ j
 
+/-- The invariant between two steps. -/
 structure Ownership (m : Module) (rt : Runtime a) (roots : Roots) (o : OpenSlots) : Prop where
   rootsLive : ∀ l ∈ roots.owned ++ roots.borrowed, LiveAt rt.heap l
   loans : ∀ l ∈ roots.borrowed, ∃ c, rt.heap[l]? = some c ∧
@@ -117,7 +132,7 @@ def Closed (o : OpenSlots) (l : Location) : Prop := ∀ j, o l j = false
 def OpenSlots.close (o : OpenSlots) (l : Location) (j : Nat) : OpenSlots :=
   fun i k => if i == l && k == j then false else o i k
 
-/-- A2 supplies live bindings, including suspended lexical environments
+/-- The live bindings of a cut, including suspended lexical environments
 and free variables of live joins. Argument vectors are counted separately. -/
 structure LiveContext (a : WordSize) where
   roots : Roots
@@ -188,18 +203,9 @@ inductive Protected (h : Heap a) (o : OpenSlots) (caller : Roots) (q : Request a
   | field {l c i v k} : Protected h o caller q l → h[l]? = some c → c.live →
       c.object.fields[i]? = some v → o l i = false → pointsTo v k → Protected h o caller q k
 
-def readIndex (h : Heap a) : Value a → Option Nat
-  | .object (.tagged i _) => some i
-  | .scalar (.usize i) => some i.toNat
-  | .object (.heap l) => do
-    let c ← h[l]?
-    let .natural n := c.object | none
-    some n
-  | _ => none
-
 /-- The loan must be backed by the selected cell of the borrowed array
 or, for the reporting read, by its particular borrowed default. FIR uses
-exact counts here. Lean 4.37.0-rc2's lean.h:1144–1145 increments the
+exact counts here. `lean.h` (1144–1145, Lean v4.37.1) increments the
 default before returning the panic result as borrowed. Under the native
 ownership annotations this leaks one share for a nonpersistent default. -/
 def Request.readLoan (q : Request a) (h : Heap a) (v : Value a) (report : Option String) : Prop :=
@@ -207,7 +213,7 @@ def Request.readLoan (q : Request a) (h : Heap a) (v : Value a) (report : Option
   let i := if bang then 2 else 1
   ∃ l c xs idx n, q.args[i]? = some (.object (.heap l)) ∧
     (q.params[i]?.map (·.borrow)) = some true ∧ h[l]? = some c ∧ c.live ∧ c.object = .array xs ∧
-    q.args[i+1]? = some idx ∧ readIndex h idx = some n ∧
+    q.args[i+1]? = some idx ∧ indexOf h idx = some n ∧
     ((xs[n]? = some v ∧ report = none) ∨
       (bang ∧ xs.size ≤ n ∧ q.args[1]? = some v ∧
        (q.params[1]?.map (·.borrow)) = some true ∧ report.isSome))
@@ -222,7 +228,7 @@ def Request.boundsPanic (q : Request a) (h : Heap a) : Bool := Id.run do
   let some (.object (.heap l)) := q.args[i]? | return false
   let some c := h[l]? | return false
   let .array xs := c.object | return false
-  let some n := q.args[i+1]?.bind (readIndex h) | return false
+  let some n := q.args[i+1]?.bind (indexOf h) | return false
   return xs.size ≤ n
 
 /-- Explicit framing, including the shape of every retained, borrowed or
@@ -245,7 +251,8 @@ structure LeafPost (m : Module) (rt : Runtime a) (caller : Roots) (q : Request a
     ∃ d, h[l]? = some d ∧ d.live ∧ d.object = c.object ∧
       (c.persistent → d.persistent) ∧ (c.frozen → d.frozen ∨ d.persistent)
 
-/-- Partial injective relation extended only with new allocations. -/
+/-- A renaming of locations. `Renaming.heap` makes it a bijection between two
+heaps, dead cells included. -/
 structure Renaming where
   pairs : Location → Location → Prop
   unique : ∀ {x y z}, pairs x y → pairs x z → y = z
@@ -289,7 +296,9 @@ def Request.wellFormed (m : Module) (q : Request a) : Prop :=
     (m.metaOf q.name).resultMode = q.resultMode ∧
     ∃ env, bindParams [] q.params q.args = .ok env
 
-/-- What a host promises, in the states in which the machine can call it. -/
+/-- What the theorems assume about a host. `preserves` concerns only replies, so a
+host may refuse any call: a refusal is a defined end of the run. `equivariant`
+says that a host cannot depend on the numbering of locations. -/
 structure ExternalOracle.Admissible (m : Module) (oracle : ExternalOracle a) : Prop where
   preserves : ∀ rt caller (q : Request a) o, q.wellFormed m →
     CallState m rt caller q o →

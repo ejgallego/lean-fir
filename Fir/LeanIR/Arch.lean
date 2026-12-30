@@ -5,7 +5,7 @@ import Lean.Compiler.LCNF.Basic
 
 Shared target-independent definitions parameterized by `WordSize` (`bits32` for
 Pure Wasm32 and `bits64` for future `arm64` / `x86_64` backends and 64-bit C
-differential checks). Bounds match Lean `v4.37.0-rc2` (`lean.h`).
+differential checks). Bounds match Lean v4.37.1 (`lean.h`).
 -/
 
 namespace Fir.LeanIR
@@ -43,12 +43,12 @@ def maxTaggedPayload : WordSize → Nat
   | .bits32 => 2 ^ 31 - 1
   | .bits64 => 2 ^ 63 - 1
 
-/-- Inclusive lower bound of immediate tagged signed `Int` (`lean.h:1923-1968`). -/
+/-- Inclusive lower bound of immediate tagged signed `Int` (`lean.h:1923-1975`). -/
 def smallIntMin : WordSize → Int
   | .bits32 => -(2 ^ 30 : Int)
   | .bits64 => -(2 ^ 31 : Int)
 
-/-- Inclusive upper bound of immediate tagged signed `Int` (`lean.h:1923-1968`). -/
+/-- Inclusive upper bound of immediate tagged signed `Int` (`lean.h:1923-1975`). -/
 def smallIntMax : WordSize → Int
   | .bits32 => (2 ^ 30 : Int) - 1
   | .bits64 => (2 ^ 31 : Int) - 1
@@ -58,7 +58,7 @@ def isSmallInt (arch : WordSize) (value : Int) : Bool :=
   decide (arch.smallIntMin ≤ value ∧ value ≤ arch.smallIntMax)
 
 /-- Canonical tagged payload for a small signed `Int` (`-1` maps to `2^31 - 1`
-on `bits32` and `2^32 - 1` on `bits64`, matching `lean.h:1923-1968`). -/
+on `bits32` and `2^32 - 1` on `bits64`, matching `lean.h:1923-1975`). -/
 def encodeSmallIntPayload (arch : WordSize) (value : Int) : Nat :=
   match arch with
   | .bits32 => Int.toNat (value % (2 ^ 31 : Int))
@@ -108,7 +108,7 @@ theorem decodeSmallIntPayload_encodeSmallIntPayload (arch : WordSize) (value : I
 end WordSize
 
 /-- Reference-counting overflow policy for a runtime profile.
-Lean's C runtime (`lean.h:151-160, 658-676`) transitions saturated counts into
+Lean's C runtime (`lean.h:151-160, 658-732`) transitions saturated counts into
 a sticky frozen state (never freed, never exclusive again) rather than trapping. -/
 inductive RcOverflowPolicy where
   | stickyFreeze (threshold : Nat)
@@ -116,7 +116,7 @@ inductive RcOverflowPolicy where
   deriving DecidableEq, BEq, Hashable, Repr, Inhabited
 
 /-- Object-header and runtime layout limits, kept separate from `WordSize` so
-FRO's word-size-parametric semantics is not coupled to C-header or Wasm limits. -/
+the word-size-parametric semantics is not coupled to C-header or Wasm limits. -/
 structure ObjectLayoutLimits where
   maxHeapCtorTag : Nat
   maxObjectFields : Nat
@@ -126,7 +126,7 @@ structure ObjectLayoutLimits where
 
 namespace ObjectLayoutLimits
 
-/-- Standard Lean `v4.37.0-rc2` C runtime object-header profile
+/-- Standard Lean `v4.37.1` C runtime object-header profile
 (`lean.h:118, 133-134, 151-160, 659-669, 864-865, 893`):
 - heap constructor tag `0..243`
 - object field count `≤ 255` (`m_other : uint8_t`)
@@ -257,7 +257,7 @@ def ofCtor (info : LCNF.CtorInfo) : ImpureType :=
 
 end ImpureType
 
-/-- Declaration initialization class in Lean `v4.37.0-rc2`
+/-- Declaration initialization class in Lean `v4.37.1`
 (`EmitC.lean:988-1007, 1040-1056`). Zero arguments alone does not imply lazy
 caching; all six init classes govern module-init execution and persistence. -/
 inductive DeclInitClass where
