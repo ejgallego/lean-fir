@@ -452,10 +452,6 @@ private theorem hostedAtomic_emitted {inst : Wasm.Instruction}
     (accepted : hostedAtomic inst = true) : IsEmittedAtomicInstruction inst := by
   cases inst <;> simp [hostedAtomic] at accepted <;> trivial
 
-private theorem emitted_ne_call {inst : Wasm.Instruction}
-    (emitted : IsEmittedAtomicInstruction inst) (id : Nat) : inst ≠ .call id := by
-  cases inst <;> simp [IsEmittedAtomicInstruction] at emitted ⊢
-
 private theorem execOne_hostedAtomic_preserves_host
     {mod : Wasm.Module} {env : Wasm.HostEnv Host}
     {before after : Wasm.Store Host} {locals nextLocals : Wasm.Locals}

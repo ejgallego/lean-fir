@@ -337,37 +337,4 @@ theorem translatedScalar
   exact translated_scalar_chain rfl supported member isChain lowered adapted chain
     literalFacts returnLocalCompiled returnCompatible functionResult compiled
 
-/-- The same production facts discharge the symbolic validator before the
-physical translation result is consumed. -/
-theorem translatedScalar_checked
-    {program : ImpureProgram} {decl : LCNF.Decl .impure}
-    {fn : Fir.Wasm.Function} {symbolic : Fir.Wasm.Module}
-    {sourceModule : Fir.Wasm.Module} {f : Wasm.Function}
-    {lets : List (LCNF.LetDecl .impure)}
-    {returnId : FVarId} {actual result : AbiKind} {count : Nat}
-    (supported : WasmSupported program) (member : decl ∈ program.decls)
-    (isChain : decl.value = .code (scalarLiteralLetChainCode lets returnId))
-    (lowered : lowerDeclWithClosureCandidates program #[] none decl = .ok (some fn))
-    (returnLocalCompiled : getLocal
-      (Context.mk program (fn.params.toList ++ fn.locals.toList) [] #[] none) returnId =
-        .ok (.localGet returnId, actual))
-    (returnCompatible : actual.leanCompatible result = true)
-    (functionResult : fn.results = #[result])
-    (literalFacts : ∀ sourceDecl, sourceDecl ∈ lets →
-      ∃ literal kind valueInstructions,
-        sourceDecl.value = .lit literal ∧ letValueKind sourceDecl = .ok kind ∧
-        kind.isScalar = true ∧
-        compileLetValue
-          (Context.mk program (fn.params.toList ++ fn.locals.toList) [] #[] none)
-          sourceDecl = .ok valueInstructions)
-    (chain : ScalarBody (scalarLiteralLetChainCode lets returnId) count)
-    (adapted : FirTalos.function sourceModule fn = .ok f) :
-    validateFunction symbolic fn = .ok () ∧
-      PhysicalScalar (f.params ++ f.locals) f.results f.body := by
-  refine ⟨?_, translatedScalar supported member isChain lowered returnLocalCompiled
-    returnCompatible functionResult literalFacts chain adapted⟩
-  exact Fir.Compiler.Coverage.validateFunction_loweredScalarLiteralLetChain_fromTables
-    supported member isChain lowered returnLocalCompiled returnCompatible functionResult
-    literalFacts
-
 end FirTalos.HostedSteps

@@ -64,36 +64,6 @@ private theorem tagSetterFunction_flat {ordinal : Nat} {operation : RuntimeOp}
       simp only [ResidentMutation.tagSetterFunction] at made
       split at made <;> simp [Bind.bind, Except.bind] at made
 
-private theorem setters_bindings_flat (module : Module) (operation : RuntimeOp)
-    (ordinal : Nat) :
-    Post (fun binding => Flat (bindingFunction binding).name)
-      (do
-        let name := ResidentMutation.setterName ordinal
-        if module.imports.any (·.declaration? == some name) ||
-            module.functions.any (·.name == name) || module.exports.contains name then
-          throw (ResidentMutation.LinkError.reservedDeclaration name)
-        return Binding.mk operation name
-          (← ResidentMutation.setterFunction ordinal operation)) := by
-  unfold ResidentMutation.setterName
-  post
-  rename_i made
-  simpa [bindingFunction] using setterFunction_flat made
-
-private theorem tagSetters_bindings_flat (module : Module) (operation : RuntimeOp)
-    (ordinal : Nat) :
-    Post (fun binding => Flat (bindingFunction binding).name)
-      (do
-        let name := ResidentMutation.tagSetterName ordinal
-        if module.imports.any (·.declaration? == some name) ||
-            module.functions.any (·.name == name) || module.exports.contains name then
-          throw (ResidentMutation.LinkError.reservedDeclaration name)
-        return Binding.mk operation name
-          (← ResidentMutation.tagSetterFunction ordinal operation)) := by
-  unfold ResidentMutation.tagSetterName
-  post
-  rename_i made
-  simpa [bindingFunction] using tagSetterFunction_flat made
-
 private theorem internalizeBindings_grows (bindings : Array Binding) (module : Module)
     (fresh : ∀ binding ∈ bindings, Flat (bindingFunction binding).name) :
     Post (fun out => Growth module.functions out.functions)

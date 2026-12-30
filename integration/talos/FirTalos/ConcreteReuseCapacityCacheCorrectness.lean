@@ -1250,35 +1250,6 @@ theorem LazyCacheGeneratedEnvironment.ofSupportedPipeline_of_resultKinds
     resultKinds }
 
 /--
-Specialize the pipeline theorem to the exact context shape constructed and
-threaded by production lowering. Cache-name alignment is then definitional,
-not a caller-provided equality.
--/
-theorem LazyCacheGeneratedEnvironment.ofCanonicalSupportedPipeline_of_resultKinds
-    {program : Fir.LeanIR.ImpureProgram}
-    {source : Fir.Wasm.Module}
-    {target : FirTalos.AdaptedModule}
-    (localKinds : Fir.Wasm.LocalKinds)
-    (joins : Fir.Wasm.JoinPoints)
-    (lowered : Fir.Wasm.lowerSupported program = .ok source)
-    (adapted : FirTalos.adapt source = .ok target)
-    (resultKinds :
-      LazyCacheResultKindsAligned {
-        program
-        localKinds
-        joins
-        cachedDeclarations :=
-          Fir.Wasm.cachedDeclarationNames program } source) :
-    LazyCacheGeneratedEnvironment {
-      program
-      localKinds
-      joins
-      cachedDeclarations :=
-        Fir.Wasm.cachedDeclarationNames program } source := by
-  apply LazyCacheGeneratedEnvironment.ofSupportedPipeline_of_resultKinds
-    lowered adapted rfl resultKinds
-
-/--
 Select the exact emitted initializer slot and its physical value kind from
 one compiler cache lookup. The lookup index remains the production
 `findIdx?`; no proof-side cache enumeration is introduced.
@@ -3724,17 +3695,6 @@ theorem ClosureAllocationsAbiAligned.ofApplication
       captureKinds captures) :
     ClosureAllocationAbiCompatible program function arity captureKinds :=
   aligned related.descriptor
-
-/-- ABI alignment depends only on the active allocation-descriptor map. -/
-theorem ClosureAllocationsAbiAligned.ofDescriptorsEq
-    {program : Fir.LeanIR.ImpureProgram}
-    {before after : RefinementWitness}
-    (aligned : ClosureAllocationsAbiAligned program before)
-    (descriptorsEq : after.descriptors = before.descriptors) :
-    ClosureAllocationsAbiAligned program after := by
-  intro address function arity captureKinds found
-  rw [descriptorsEq] at found
-  exact aligned found
 
 /-- Any operation that only preserves or removes closure allocation
 descriptors preserves the program-indexed closure ABI invariant. -/
@@ -11883,38 +11843,6 @@ def ConcreteGeneratedInternalDeclaration.toSupportedFunction
   targetBodyEq := row.targetBodyEq
   bodyAdapted := row.bodyAdapted
   singleResult := row.singleResult }
-
-/-- Uniform static closure-candidate metadata for every supported function
-in one compiled module.
-
-Unlike the generated-row-only view above, this interface also covers the
-exported root.  Its argument is the static whole-pipeline function package;
-the result still contains only numeric adaptation and concrete matcher
-execution data, never source or target behavioral correctness. -/
-def SupportedFunctionSaturatedClosureCandidateAdapterResolvers
-    (program : Fir.LeanIR.ImpureProgram)
-    (sourceModule : Fir.Wasm.Module)
-    (target : AdaptedModule)
-    (hosts : ResolvedHosts) : Prop :=
-  ∀ {context : Fir.Wasm.Context}
-      {sourceCode : LCNF.Code .impure}
-      {sourceFunction : Fir.Wasm.Function},
-    ConcreteSupportedFunction program context sourceCode sourceModule
-        sourceFunction target hosts →
-      SaturatedClosureCandidateAdapterResolver context sourceModule
-        sourceFunction [] target hosts
-
-/-- The uniform resolver environment is a theorem of the supported pipeline,
-not an additional public compiler-correctness premise. -/
-theorem supportedFunctionSaturatedClosureCandidateAdapterResolvers_ofPipeline
-    {program : Fir.LeanIR.ImpureProgram}
-    {sourceModule : Fir.Wasm.Module}
-    {target : AdaptedModule}
-    {hosts : ResolvedHosts} :
-    SupportedFunctionSaturatedClosureCandidateAdapterResolvers program
-      sourceModule target hosts := by
-  intro context sourceCode sourceFunction spec
-  exact spec.saturatedClosureCandidateAdapterResolver
 
 /-- The validator's count-based parameter check gives the proof-facing
 `Nodup` fact for the source parameter names. -/

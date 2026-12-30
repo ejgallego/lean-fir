@@ -1217,59 +1217,6 @@ theorem unbox_runs {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
 
 /-! ## 9. `SharesHeap` / `MemoryView` Footprint Lemma for Heap Unbox -/
 
-private theorem sees_uint64 {P : Nat → Prop} {a : Nat} (inside : ∀ i, i < 8 → P (a + i)) :
-    Sees P (·.readUInt64 a) := by
-  intro m m' v shares read
-  simp only [LinearMemory.readUInt64, bind, Except.bind] at read ⊢
-  have hLo : Sees P (·.readUInt32 a) := sees_word fun i lt => inside i (by omega)
-  have hHi : Sees P (·.readUInt32 (a + 4)) := sees_word fun i lt => by
-    rw [Nat.add_assoc]; exact inside (4 + i) (by omega)
-  cases r0 : m.readUInt32 a with
-  | error e => simp [r0] at read
-  | ok lo =>
-      rw [r0] at read
-      have r0' : m'.readUInt32 a = .ok lo := hLo shares r0
-      rw [r0']
-      simp only at read ⊢
-      cases r1 : m.readUInt32 (a + 4) with
-      | error e => simp [r1] at read
-      | ok hi =>
-          rw [r1] at read
-          have r1' : m'.readUInt32 (a + 4) = .ok hi := hHi shares r1
-          rw [r1']
-          exact read
-
-/-- Heap-box unboxing depends ONLY on the 40 bytes `[a.value, a.value + 40)`
-(32-byte header + 8-byte payload), matching `SharesHeap` for `LinkerMemoryView`. -/
-theorem sharesHeap_readBoxedScalar_heap
-    {P : Nat → Prop} {s s' : MemoryState} {a : Word32}
-    {kind : BoxedScalarKind} {scalar : BoxedScalar}
-    (shares : SharesHeap P s s')
-    (heapOnly : kind.allowsTaggedRepresentation = false)
-    (inside : ∀ i, i < headerBytes + boxedPayloadBytes → P (a.value + i))
-    (read : readBoxedScalar s kind a = .ok scalar)
-    (sameKind : scalar.kind = kind) :
-    readBoxedScalar s' kind a = .ok scalar := by
-  obtain ⟨hdr, facts⟩ := heapBoxFacts_of_readBoxedScalar heapOnly read sameKind
-  have hHdr' := shares.header (fun i hi => inside i (by unfold headerBytes boxedPayloadBytes at *; omega))
-    facts.readHdr
-  have hPay' : s'.memory.readUInt64 (a.value + headerBytes) = .ok scalar.payload :=
-    sees_uint64 (a := a.value + headerBytes)
-      (fun i hi => by rw [Nat.add_assoc]; exact inside (headerBytes + i) (by unfold headerBytes boxedPayloadBytes at *; omega))
-      shares.bytes facts.readPayload
-  unfold readBoxedScalar
-  simp only [facts.isHeap, liftMemory, hHdr', Bind.bind, Except.bind, facts.kindEq,
-    show (ObjectKind.boxed == ObjectKind.boxed) = true from rfl, ↓reduceIte]
-  unfold readHeapBoxedScalar
-  have hCode : BoxedScalarKind.ofCode? hdr.aux0 = some kind := by
-    rw [facts.aux0Eq]; cases kind <;> rfl
-  have hAllocNat : hdr.allocationBytes.toNat = align8 (headerBytes + boxedPayloadBytes) := by
-    rw [facts.allocEq]; rfl
-  simp only [hCode, facts.aux1Eq, facts.aux2Eq, facts.aux3Eq, beq_self_eq_true, Bool.and_self,
-    ↓reduceIte, hAllocNat, liftMemory, hPay', facts.canonical, pure, Except.pure,
-    Bind.bind, Except.bind, Except.ok.injEq]
-  rw [← sameKind, BoxedScalar.ofPayload_kind_payload]
-
 /-! ## 10. Formal Counterexample Witnesses for Host-vs-Resident Mismatches -/
 
 /-- **Mismatch Witness 1a (`uint8` out-of-range immediate):**

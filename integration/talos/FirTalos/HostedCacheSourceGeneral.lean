@@ -86,26 +86,6 @@ theorem GeneralLazyCall.hit
       Spec.need, Spec.ensure, Bind.bind, Except.bind, pure, Except.pure]
   exact resume_let returned typed
 
-/-- A cold call enters the initializer body and exposes the real cache frame.
-Its body and eventual return are left to the general initializer induction. -/
-theorem GeneralLazyCall.missStart
-    (call : GeneralLazyCall mod name d decl resultTy)
-    (code : decl.value = .code body)
-    (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) n =
-        .inr ⟨.code sc (.let d tail), frames, rt⟩)
-    (empty : rt.globals.lookup name = none) :
-    Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) (n + 2) =
-        .inr ⟨.code {env := [], result := some resultTy} body,
-          .cache name :: .bind sc d.fvarId resultTy tail :: frames, rt⟩ := by
-  have suspended := call.suspend reached
-  have notIo : (DeclInitClass.closedLazy == DeclInitClass.ioInit) = false := by decide
-  rw [Spec.atTime, suspended]
-  simp [Spec.step, Spec.advance, Spec.invoke, call.found, call.nullary,
-    call.result, call.lazy, call.eager, notIo, empty, code, Spec.bindParams,
-    Spec.need, Spec.ensure, Bind.bind, Except.bind, pure, Except.pure]
-
 /-- Turn a successful `persistAt` into the exact cache result, including the
 new lookup at the head of globals and unchanged trace/world. -/
 theorem cache_of_persist

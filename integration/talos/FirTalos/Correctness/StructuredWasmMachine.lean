@@ -285,15 +285,6 @@ inductive StructuredWasmStep (module : Wasm.Module) (env : Wasm.HostEnv α) :
         ⟨store, .returning values, []⟩
         ⟨store, .halted values, []⟩
 
-/-- The structured target system observes the concrete store at every
-administrative and computational configuration. -/
-def structuredWasmSystem (module : Wasm.Module) (env : Wasm.HostEnv α) :
-    ObservableTransitionSystem where
-  State := StructuredWasmState α
-  Observation := Wasm.Store α
-  step := StructuredWasmStep module env
-  observe := StructuredWasmState.store
-
 /-- Canonical top-level function entry before any frame is pushed. -/
 def StructuredWasmState.functionEntry
     (function : Wasm.Function) (initial : Wasm.Store α)

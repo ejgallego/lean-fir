@@ -58,13 +58,4 @@ theorem Image.lookup (img : Image m n p)
     have new : post.funcs.length ≤ i := after.length ▸ past
     simp [List.getElem?_eq_none old, List.getElem?_eq_none new]
 
-/-- Obtain the original body at the end of the finite chain of evaluators.
-This includes every old function, not just those exported at the boundary. -/
-theorem evaluator_reachable {entries : Array Name} (hi : i < m.functions.size) :
-    ∃ j, (plan m entries).lookup pre j = pre.funcs[i]? ∧
-      (plan m entries).row j = .original i := by
-  rcases (plan_path m entries hi).original_index with direct | ⟨j,_,copied⟩
-  · exact ⟨i, by rw [Plan.lookup, direct], direct⟩
-  · exact ⟨j, by rw [Plan.lookup, copied], copied⟩
-
 end FirTalos.ExportRoutingRefinement

@@ -810,36 +810,6 @@ theorem cut_is_real_with_terminal {σ E R : Type}
   · exact real
   · exact False.elim (noWrong tr wrong)
 
-/-- A strict cut describes an actual target exhaustion unless an unsupported
-instruction made the executable target go wrong earlier. This result works
-for every host state and every `HostEnv`. -/
-theorem cut_is_real_or_wrong {σ E R : Type}
-    (isAtomic : Wasm.Instruction → Bool)
-    (trace : Wasm.Store σ → Array E)
-    (terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness)
-    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
-    (silent : StructuredWasmState σ → Behavior E R ExhaustionWitness)
-    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {start : StructuredWasmState σ}
-    (complete : Complete isAtomic trace terminal classifyTrap mod env)
-    {stepIdx : Nat} (cut : ValidCut classifyTrap mod env start stepIdx) :
-    Runs (fun n st => targetStep isAtomic trace terminal classifyTrap mod env n st)
-      silent start (classifyTrap stepIdx cut.trapStore) ∨
-      ∃ tr, atTime (fun n st => targetStep isAtomic trace terminal classifyTrap mod env n st)
-        start stepIdx = .inl (.goesWrong tr) := by
-  let listTerminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness :=
-    fun store values =>
-      match values with
-      | [.i32 w] => terminal store w
-      | _ => .goesWrong (trace store)
-  have generic : CompleteWithTerminal isAtomic trace listTerminal classifyTrap mod env := by
-    intro n s t h
-    rcases complete n h with reached | ⟨tr, wrong⟩
-    · exact .inl (by simpa [targetStep, listTerminal] using reached)
-    · exact .inr ⟨tr, by simpa [targetStep, listTerminal] using wrong⟩
-  have result := cut_is_real_or_wrong_with_terminal isAtomic trace listTerminal classifyTrap
-    silent generic cut
-  simpa [targetStep, listTerminal] using result
-
 /-- When the machine has not gone wrong before a strict cut, that cut is an
 actual target run ending in `.exhausted`. -/
 theorem cut_is_real {σ E R : Type}

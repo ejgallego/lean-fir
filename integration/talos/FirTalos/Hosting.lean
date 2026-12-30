@@ -364,14 +364,6 @@ theorem wrap_returns {guard : CallGuard} {values : List Wasm.Value} {out : Wasm.
   · cases ran
 
 open Classical in
-/-- With the strict guard, a call that returns was justified. -/
-theorem justified_of_returns {values : List Wasm.Value} {out : Wasm.Store Host}
-    (ran : ((lists .strict).wrap op f).invoke store args = .Return values out) :
-    Justified op store args ∧ f.invoke store args = .Return values out := by
-  obtain ⟨ok, ran⟩ := wrap_returns ran
-  exact ⟨of_decide_eq_true ok, ran⟩
-
-open Classical in
 /-- With the guard `strictIn fits`, a call that returns was justified in this sense. -/
 theorem justifiedIn_of_returns {fits : ClosureTables → Prop} {values : List Wasm.Value} {out : Wasm.Store Host}
     (ran : ((lists (.strictIn fits)).wrap op f).invoke store args = .Return values out) :

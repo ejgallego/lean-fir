@@ -73,19 +73,6 @@ def conversionProgram (fallback : Wasm.Program) : Wasm.Program := [
   .and,
   .iff 0 0 (immediateProgram 0) fallback]
 
-/-- The public emitter bodies expose the direct-return immediate arm and keep
-the checked fallback opaque. -/
-theorem conversionFunction_shape (kind : NatConversionKind) :
-    ∃ fallback,
-      (conversionFunction kind).body = [
-        .localGet (conversionFunction kind).params[0]!.1,
-        .i32Const .uint32 1,
-        .i32And,
-        .ifElse
-          (immediateSource (conversionFunction kind).params[0]!.1)
-          fallback] := by
-  cases kind <;> refine ⟨_, rfl⟩
-
 /-- Exact public shape, including the validation and generic low-limb accessor
 calls used by the non-immediate arm. -/
 theorem conversionFunction_shape_exact (kind : NatConversionKind) :
@@ -96,10 +83,6 @@ theorem conversionFunction_shape_exact (kind : NatConversionKind) :
       .ifElse
         (immediateSource (conversionFunction kind).params[0]!.1)
         (checkedSource (conversionFunction kind).params[0]!.1)] := by
-  cases kind <;> rfl
-
-theorem conversionFunction_locals_size (kind : NatConversionKind) :
-    (conversionFunction kind).locals.size = 0 := by
   cases kind <;> rfl
 
 /-- The adapter preserves the direct tagged decode exactly. -/
@@ -488,126 +471,9 @@ theorem terminatesWith_conversionFunctionChecked_of_adapted
         (conversionFunction kind))
       (tail := []) calls notImmediate valueLocal returned)
 
-/-- The exact physical result also satisfies W6's source-level USize value
-relation. -/
-theorem immediateResult_related (witness : RefinementWitness)
-    (payload : UInt32) :
-    ValueRel witness .usize (.word32 (Word32.ofUInt32 payload))
-      (.usize payload.toUInt64) :=
-  .usize (by simp [Word32.ofUInt32])
-
-/-- Heap-classified words select the checked arm in the exact Wasm low-bit
-test used by the generated helpers. -/
-theorem checkedWord_selected (word : Word32)
-    (heap : word.classify = .heap) :
-    1 &&& UInt32.ofNat word.value = 0 := by
-  have even := word.lowBit_zero_of_classify_heap heap
-  apply UInt32.toNat_inj.mp
-  simp [even, UInt32.toNat_ofNat_of_lt'
-    (by simpa [wordModulus] using word.isLt)]
-
-/-- Any related non-immediate `tobject`—an ordinary heap natural or a
-promoted tagged natural—satisfies the checked-branch machine test. -/
-theorem ObjectReferenceRel.checkedWord_selected
-    {witness : RefinementWitness} {word : Word32}
-    {reference : Fir.LeanIR.Impure.ObjectRef}
-    (valid : witness.WellFormed)
-    (related : ObjectReferenceRel witness word reference)
-    (notOdd : word.value % 2 ≠ 1) :
-    1 &&& UInt32.ofNat word.value = 0 :=
-  ResidentUSize.checkedWord_selected word
-    (related.classify_eq_heap_of_lowBit_ne_one valid notOdd)
-
-/-- The checked modulo result is the exact W6 USize relation. -/
-theorem checkedResult_related (witness : RefinementWitness) (natural : Nat) :
-    ValueRel witness .usize (.word32 (Word32.ofUInt32 (UInt32.ofNat natural)))
-      (.usize (UInt32.ofNat natural).toUInt64) :=
-  .usize (by simp [Word32.ofUInt32])
-
 end ResidentUSize
 
 namespace ResidentBigNumeric
-
-/-- Once validation of the same natural word is available, an ordinary
-heap-natural relation constructs the complete USize conversion witness.  This
-consumer bridge deliberately lives above both the layout/accessor layer and
-`ResidentUSize.CheckedNaturalCalls`, keeping the lower BigNumeric module free
-of a reverse dependency on Nat and USize. -/
-theorem NaturalObjectRel.checkedNaturalCalls_of_validate
-    {host : Type} {sourceModule : Fir.Wasm.Module}
-    {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {lowTarget : Wasm.Function}
-    {validateIndex lowIndex : Nat}
-    {heap : MemoryState} {store : Wasm.Store host}
-    {address : Word32} {value : Nat} {header : Header}
-    (related : NaturalObjectRel heap address value header)
-    (large : maxTaggedPayload < value)
-    (memoryRelated : ResidentMemoryRel heap store.mem)
-    (lowAdapted : FirTalos.function sourceModule (sourceFunction .low) =
-      .ok lowTarget)
-    (lowNotImport : module.imports[lowIndex]? = none)
-    (lowFound : module.funcs[lowIndex - module.imports.length]? =
-      some lowTarget)
-    (validateCall : ∀ tail,
-      Wasm.TerminatesWith env module validateIndex store
-        (.i32 (UInt32.ofNat address.value) :: tail)
-        (fun final values => final = store ∧ values = tail)) :
-    ∃ low : UInt32,
-      ResidentUSize.CheckedNaturalCalls env module validateIndex lowIndex
-        store (UInt32.ofNat address.value) value low := by
-  obtain ⟨low, high, payloadInBounds, lowRead, _highRead, modulo⟩ :=
-    NaturalObjectRel.firstWords related large
-  have addressHeap :=
-    (MemoryState.PrefixExtension.readLiveHeader_facts heap address header
-      related.headerRead).1
-  have lowEq : low = UInt32.ofNat value := by
-    have modEq :
-        ((UInt64.ofNat high.toNat <<< 32) ||| UInt64.ofNat low.toNat).toNat %
-          2 ^ 32 = (UInt64.ofNat value).toNat % 2 ^ 32 :=
-      congrArg (fun x : UInt64 => x.toNat % 2 ^ 32) modulo
-    have lowLt : low.toNat < 2 ^ 32 := low.toNat_lt
-    have highLt : high.toNat < 2 ^ 32 := high.toNat_lt
-    have shiftEq :
-        (UInt64.ofNat high.toNat <<< 32).toNat = high.toNat * 2 ^ 32 := by
-      have high64 : (UInt64.ofNat high.toNat).toNat = high.toNat := by
-        rw [UInt64.toNat_ofNat_of_lt' (by simp [UInt64.size]; omega)]
-      rw [UInt64.toNat_shiftLeft, high64]
-      have shift32 : (32 : UInt64).toNat % 64 = 32 := by decide
-      rw [shift32, Nat.shiftLeft_eq]
-      exact Nat.mod_eq_of_lt (by omega)
-    have low64 : (UInt64.ofNat low.toNat).toNat = low.toNat := by
-      rw [UInt64.toNat_ofNat_of_lt' (by simp [UInt64.size]; omega)]
-    have orEq :
-        ((UInt64.ofNat high.toNat <<< 32) ||| UInt64.ofNat low.toNat).toNat =
-          high.toNat * 2 ^ 32 + low.toNat := by
-      rw [UInt64.toNat_or, shiftEq, low64]
-      have hOr := Nat.shiftLeft_add_eq_or_of_lt (a := high.toNat) (b := low.toNat)
-        (i := 32) lowLt
-      rw [Nat.shiftLeft_eq] at hOr
-      exact hOr.symm
-    have shiftMod :
-        ((UInt64.ofNat high.toNat <<< 32) ||| UInt64.ofNat low.toNat).toNat %
-          2 ^ 32 = low.toNat := by
-      rw [orEq]
-      omega
-    have rhsMod : (UInt64.ofNat value).toNat % 2 ^ 32 = value % 2 ^ 32 := by
-      have h64 : (UInt64.ofNat value).toNat = value % 2 ^ 64 := by
-        simp [UInt64.toNat_ofNat']
-      rw [h64]
-      exact Nat.mod_mod_of_dvd value (by decide : 2 ^ 32 ∣ 2 ^ 64)
-    apply UInt32.toNat_inj.mp
-    rw [← shiftMod, modEq, rhsMod]
-    simp [UInt32.toNat_ofNat']
-  refine ⟨low, {
-    validate := validateCall
-    low := ?_
-    modulo := lowEq }⟩
-  intro tail
-  apply terminatesWith_naturalLimbZero_of_concreteRead lowAdapted
-    lowNotImport lowFound memoryRelated addressHeap
-  · simp [byteOffset]
-    omega
-  · simpa [byteOffset] using lowRead
 
 end ResidentBigNumeric
 
@@ -675,10 +541,6 @@ theorem toNatFunction_shape :
           Fir.Wasm.Emit.ResidentUSize.toNatFunction.params[0]!.1)
         (checkedSource
           Fir.Wasm.Emit.ResidentUSize.toNatFunction.params[0]!.1)] := by
-  rfl
-
-theorem toNatFunction_locals_size :
-    Fir.Wasm.Emit.ResidentUSize.toNatFunction.locals.size = 0 := by
   rfl
 
 /-- The adapter preserves the complete direct arm instruction for
@@ -912,23 +774,6 @@ theorem wp_toNatProgramChecked
   apply Wasm.wp_iff_cons (c := (0 : UInt32)) (vs := tail) rfl
   simp only [if_neg (by simp : ¬ ((0 : UInt32) ≠ 0))]
   exact wp_checkedProgram valueLocal makeNaturalRun returned
-
-/-- `0x7fffffff` is the largest value admitted by the direct tagged arm. -/
-theorem maxImmediateBoundary_selected :
-    (0x7fffffff : UInt32).toNat < 2147483648 := by
-  decide
-
-theorem maxImmediateBoundary_word :
-    UInt32.ofNat
-      (Word32.encodeImmediate (0x7fffffff : UInt32).toNat (by
-        unfold maxImmediatePayload
-        decide)).value = 0xffffffff := by
-  decide
-
-/-- `0x80000000` is the first value delegated to the constructor. -/
-theorem firstWideBoundary_not_selected :
-    ¬(0x80000000 : UInt32).toNat < 2147483648 := by
-  decide
 
 /-- The direct arm of the actual adapted public helper is a fuel-free defined
 call with unchanged world and exact caller tail. -/

@@ -2066,22 +2066,6 @@ theorem adapted_entry_stateOk {H : Type} {source : Fir.Wasm.Module}
   obtain ⟨hOut, hBodyOk, hRetEq⟩ := adapted_funcsOk adapted f hMem
   exact .running (by simpa [hEmpty] using hBodyOk) (.nil hRetEq)
 
-/-- Every state reachable by `StructuredWasmStep` from an entry of an adapted
-module satisfies `Linking.Supplied`. -/
-theorem supplied_of_adapted_reaches {H : Type} {source : Fir.Wasm.Module}
-    {spell : Name → String} {target : AdaptedModule} {env : Wasm.HostEnv H}
-    {f : Wasm.Function} {store : Wasm.Store H} {locals : Wasm.Locals}
-    {s : StructuredWasmState H}
-    (adapted : FirTalos.adapt source spell = .ok target)
-    (hImportRes : ImportResultsExact target.wasmModule env)
-    (hMem : f ∈ target.wasmModule.funcs)
-    (hEmpty : locals.values = [])
-    (hReach : FiniteReaches (StructuredWasmStep target.wasmModule env)
-      ⟨store, .running locals f.body, []⟩ s) :
-    Supplied target.wasmModule s :=
-  ((adapted_entry_stateOk adapted hMem hEmpty).reaches
-    (adapted_funcsOk adapted) hImportRes hReach).supplied
-
 /-- Every state reached at any time `i` by `targetStepWithTerminal` from an entry
 of an adapted module satisfies `Linking.Supplied`. -/
 theorem supplied_of_adapted_run {H E R : Type} {source : Fir.Wasm.Module}

@@ -19,14 +19,6 @@ private def retainCaptureProgram (idx : Nat) (off : UInt32) : Wasm.Program :=
   [.localGet 0, .load32 off, .const 0, .eq,
     .iff 0 0 [] [.localGet 0, .load32 off, .call idx]]
 
-private def retainProgram (idx : Nat) : List AbiKind → Nat → Wasm.Program
-  | [], _ => []
-  | kind :: kinds, j =>
-      (if kind.isObjectField then
-        retainCaptureProgram idx
-          (UInt32.ofNat (Fir.Wasm.Concrete.headerBytes + Fir.Wasm.Concrete.captureSlotBytes * j))
-       else []) ++ retainProgram idx kinds (j + 1)
-
 private def retainSource (kinds : List AbiKind) (j : Nat) : List Fir.Wasm.Instruction :=
   match kinds with
   | [] => []

@@ -47,27 +47,6 @@ def guardLabel (s : CacheSite mod tables seed ctx source fn labels stack outer f
     sc d tail rt before name slot kind) : StructuredWasmFrame :=
   .label 0 s.ls.values (.globalGet (2 * slot + 1) :: .localSet s.dest :: (s.last ++ outer))
 
-theorem enterMiss (s : CacheSite mod tables seed ctx source fn labels stack outer frames
-    sc d tail rt before name slot kind)
-    (call : GeneralLazyCall mod name d decl ty) (code : decl.value = .code body)
-    (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) n =
-        .inr ⟨.code sc (.let d tail),saved,rt⟩)
-    (startAt : atTime (returnMachine cache trap wm env) start time = .inr before)
-    (miss : rt.globals.lookup name = none)
-    (flag : before.store.globals.globals[2 * slot]? = some (.i32 0)) :
-    Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) (n + 2) =
-        .inr ⟨.code {env := [],result := some ty} body,
-          .cache name :: .bind sc d.fvarId ty tail :: saved,rt⟩ ∧
-    atTime (returnMachine cache trap wm env) start (time + 2) =
-      .inr ⟨before.store,.running s.ls (.call s.evalId :: s.continuation),s.guardLabel :: frames⟩ :=
-  ⟨call.missStart code sourceAt miss,
-   cacheMiss_enterEvaluator (isAtomic := hostedAtomic)
-    (fun b => b.host.runtime.trace) (readReturn cache) (classifyHeapTrap (viewEvents id) trap)
-    wm env (fun _ => rfl) (slot := slot) (rest := .localSet s.dest :: (s.last ++ outer))
-    (cacheSetId := s.setId) (evaluatorId := s.evalId) flag (s.atGuard startAt) rfl⟩
-
 /-- Finish publication from the post-evaluation store. Both physical
 cells must still exist. Their old contents are immaterial. -/
 theorem publishResult (s : CacheSite mod tables seed ctx source fn labels stack outer frames

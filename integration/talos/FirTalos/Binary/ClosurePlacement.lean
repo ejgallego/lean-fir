@@ -49,15 +49,6 @@ theorem closureOps_falls {source out : Fir.Wasm.Module} {c : Code} {ρ : Nat →
   · rw [closureProj_calls made]; simp [Falls, FirTalos.Linker.flows, FirTalos.Linker.flowsOne]
   · rw [closureMatch_calls made]; simp [Falls, FirTalos.Linker.flows, FirTalos.Linker.flowsOne]
 
-theorem Resolved.closureProjs {source out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
-    (resolved : Resolved (ClosureMaker source) ClosureOps out c ρ) :
-    Resolved ClosureProjs IsClosureProj out c ρ := by
-  refine resolved.pick (fun _ => Or.inl) ?_
-  rintro op p f hProj (made | ⟨_, _, _, rfl, _⟩)
-  · exact made
-  · simp [IsClosureProj, ResidentRuntime.supportsClosureProjection,
-      ResidentRuntime.closureProjectionName?, ResidentRuntime.closureProjectionCoordinate?] at hProj
-
 theorem Resolved.closureMatches {source out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
     (resolved : Resolved (ClosureMaker source) ClosureOps out c ρ) :
     Resolved (ClosureMatches source.closureDispatch) IsClosureMatch out c ρ := by
@@ -65,30 +56,6 @@ theorem Resolved.closureMatches {source out : Fir.Wasm.Module} {c : Code} {ρ : 
   rintro op p f hMatch (⟨_, _, _, _, _, _, _, _, rfl, _⟩ | made)
   · simp [IsClosureMatch, ResidentRuntime.isClosureMatch] at hMatch
   · exact made
-
-/-- Placement for `.closureProj` and `.closureMatches` under `AllocReady source`. -/
-theorem link_closure_ops {config : ResidentPanicReport.Config} {source out : Fir.Wasm.Module}
-    {d : ResidentPanicReport.Descriptor} {policy : ResidentLinker.Policy}
-    (plain : policy.validateEachStep = false) (order : AllocatorOrder policy)
-    (ok : ResidentPanicReport.link config policy source = .ok (out, d)) :
-    ∃ p s, ResidentPanicReport.installFunctions config source = .ok (p, d) ∧
-      Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s ∧
-      ∃ (c : Code) (ρ : Nat → Nat), (∀ f ∈ s.functions, Free f.name →
-        c (.declaration f.name) = [.call (.declaration f.name)] ∧
-        ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)) ∧
-        Resolved ClosureProjs IsClosureProj out c ρ ∧
-        Resolved (ClosureMatches source.closureDispatch) IsClosureMatch out c ρ ∧
-        ∀ op, ClosureOps op → Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
-  have noCache : Caches (ClosureMaker source) ClosureOps :=
-    .none closureOps_not_cacheSet
-  have start := fun p s install front =>
-    allocReady_start (config := config) (source := source) (policy := policy)
-      (p := p) (s := s) (d := d) order.before install front
-  obtain ⟨p, s, install, front, c, ρ, shape, resolved⟩ :=
-    link_code_under (allocReady_invariant source) noCache closureOps_free (policy := policy)
-      plain (fun s _ _ => closureOps_knownUnder source s) start ok
-  exact ⟨p, s, install, front, c, ρ, shape,
-    resolved.closureProjs, resolved.closureMatches, fun _ => closureOps_falls resolved⟩
 
 private theorem closure_disjoint_nonAlloc {op : RuntimeOp}
     (a : ClosureOps op) (b : NonAllocatingOps op) : False := by

@@ -256,19 +256,4 @@ theorem compiled_prepared_external_call_hit_at
       exact ⟨index, resultEq, indexAt⟩
   · cases callCode
 
-/-- Backwards-compatible form at the ordinary prepared source module. -/
-theorem compiled_prepared_external_call_hit
-    {p : Fir.LeanIR.ImpureProgram} {entries : Array Name}
-    {art : Fir.Compiler.Contract.BinaryArtifact} {code : FirTalos.Linker.Code}
-    {ρ : Nat → Nat} {srcImp : Fir.Wasm.Import} {name : Name} {l j : Nat}
-    {q : Wasm.Program} {targetName : Name}
-    (compiled : Fir.Compiler.Contract.compileBinaryArtifact p entries = .ok art)
-    (found : art.source.imports[l]? = some srcImp)
-    (key : srcImp.key = .external name)
-    (hit : (FirTalos.Linker.table (BinaryNames.prepare art.source)
-      art.linked code ρ).code j l q)
-    (single : code (.declaration name) = [.call (.declaration targetName)]) :
-    ∃ i, q = [.call i] ∧ FirTalos.callIndex? art.linked (.declaration targetName) = some i := by
-  exact compiled_prepared_external_call_hit_at compiled rfl found key hit single
-
 end FirTalos.Linking

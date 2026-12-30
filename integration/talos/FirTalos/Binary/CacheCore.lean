@@ -347,47 +347,4 @@ theorem core_cache_operationAt {program : ImpureProgram} {entries : Array Name} 
   exact hostedStoreRel_floating (fun _ is => by cases is; exact inside) (fun _ is => by cases is; exact front)
     (fun _ is i _ lt => by cases is; exact slots i lt)
 
-/-- **The operations of every compiled binary whose runtime imports are core or cache operations**, for the hosted module
-of the source itself. There is one code, one placing of the globals and one frontier (`CoreCachePlaced`), and for the store
-relation of their table every operation of the table holds. The constants of the source are not assumed to be absent.
-
-What remains assumed: the hosted module is the source (`same`), which only holds without routed constants, since the
-hosted module routes its exports (use `core_cache_operationAt` otherwise); the
-functions that call `getTag` keep the scratch locals apart (`clean`), which is derived today for a source without constants;
-and the hosted module has at most the slots of the source as globals (`small`). The start of the relation is not part of
-this theorem. -/
-theorem compiled_core_cache_operations {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
-    {rows : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
-    (d : Decoded art.linked art.bytes rows decoded) :
-    ∃ p s dR, ∃ (c : Linker.Code) (ρ : Nat → Nat) (g : Nat), CoreCachePlaced entries art p s dR c ρ g ∧
-      ∀ {hosted : HostedArtifact} {hosts : FirTalos.Concrete.ResolvedHosts} {count world0 : Nat}
-        {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop} {V : Type} {view : Store Unit → V}
-        {full : Store Unit → Prop} {j l : Nat} {imp : Wasm.ImportDecl} {q : Wasm.Program},
-        hosted.symbolic = art.source → resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts →
-        (∀ i ∈ art.source.imports, ∃ op, i.key = .runtime op ∧ ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)) →
-        Linker.GetTagCallersClean (prepare art.source) → count ≤ art.source.cacheGlobalCount →
-        Reading (TableRel art rows (prepare art.source) hosted c ρ g world0 lowInv) HostedExhausted
-          (linkedReportFinish art.linked) g →
-        Writing (TableRel art rows (prepare art.source) hosted c ρ g world0 lowInv) HostedExhausted
-          (linkedReportFinish art.linked) g →
-        Allocating (translated art.linked rows) (TableRel art rows (prepare art.source) hosted c ρ g world0 lowInv) view full
-          HostedExhausted (linkedReportFinish art.linked) g →
-        (Linker.table (prepare art.source) art.linked c ρ).code j l q → hosted.adapted.wasmModule.imports[l]? = some imp →
-        Operation hosted.adapted.wasmModule (translated art.linked rows) hosts.env
-          (Sized (TableRel art rows (prepare art.source) hosted c ρ g world0 lowInv) count
-            (art.linked.cacheGlobalKinds.size + art.linked.globals.size))
-          view full HostedExhausted ((Linker.table (prepare art.source) art.linked c ρ).shape j) l q := by
-  obtain ⟨p, s, dR, c, ρ, g, placed⟩ := compiled_core_caches (entries := entries) success
-  refine ⟨p, s, dR, c, ρ, g, placed, ?_⟩
-  intro hosted hosts count world0 lowInv V view full j l imp q same resolved ops clean small reading writing allocating hit imported
-  obtain ⟨low, hLow, _, sep⟩ := Renaming.compiled_separate success
-  cases Except.ok.inj (hLow.symm.trans (Fir.Compiler.Contract.compileBinaryArtifact_source success))
-  exact core_cache_operationAt success d placed.non placed.alloc placed.caches placed.marker placed.floor placed.heap resolved
-    (by rw [same]) (by rw [same]) (by rw [same]) (same ▸ sep) clean
-    (fun l srcImp found => by
-      rw [same] at found
-      obtain ⟨op, key, one⟩ := ops srcImp (Array.mem_of_getElem? found)
-      exact ⟨op, key, one, compiled_prepared_runtime_import_index success found key⟩)
-    small reading writing allocating hit imported
-
 end FirTalos.Linking

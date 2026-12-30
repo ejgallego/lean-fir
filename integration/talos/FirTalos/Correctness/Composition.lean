@@ -94,64 +94,6 @@ theorem wp_effect_localGets
   · exact step
   · exact continued
 
-/-- Complete generated external-call `let`: load the ABI arguments, execute
-the semantic external host, bind its singleton result, and resume with the
-original operand tail. -/
-theorem wp_external_let
-    {module : Wasm.Module} {env : Wasm.HostEnv Fir.Wasm.RuntimeHost}
-    {spec : Wasm.HostSpec Fir.Wasm.RuntimeHost} {id : Nat}
-    {imp : Wasm.ImportDecl} {rest : Wasm.Program}
-    {Q : Wasm.Assertion Fir.Wasm.RuntimeHost}
-    {initial : Wasm.Store Fir.Wasm.RuntimeHost}
-    {locals updated : Wasm.Locals} {resultIndex : Nat}
-    {indices : List Nat} {physicalArgs : List Wasm.Value}
-    (operation : ExternalOperation) (resultKind : Fir.Wasm.AbiKind)
-    (semanticArgs : Array Fir.LeanIR.Impure.Value)
-    (response : Fir.LeanIR.Impure.ExternalResponse)
-    (after : Fir.Wasm.HandleTable) (physicalResult : Wasm.Value)
-    (tail : List Wasm.Value)
-    (hGets : List.Forall₂ (fun index value => locals.get index = some value)
-      indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : env.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some
-      (hostContract (.external operation)))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (resultSignature : operation.signature.results = #[resultKind])
-    (decoded : decodeArgs initial.host.handles operation.signature.params
-      physicalArgs = .ok semanticArgs)
-    (called : initial.host.externals.call (operation.request semanticArgs)
-      initial.host.runtime = .ok response)
-    (encoded : encodeValue initial.host.handles resultKind response.value =
-      .ok (after, physicalResult))
-    (hSet : locals.set? resultIndex physicalResult = some updated)
-    (continued :
-      Wasm.wp module rest Q
-        { initial with host := {
-            initial.host with
-            runtime := applyExternalResponse (operation.request semanticArgs)
-              initial.host.runtime response
-            handles := after
-            fault? := none
-            targetFailure? := none } }
-        { updated with values := tail } env) :
-    Wasm.wp module
-      (indices.map Wasm.Instruction.localGet ++
-        .call id :: .localSet resultIndex :: rest)
-      Q initial { locals with values := tail } env := by
-  apply wp_localGets tail hGets
-  apply wp_external_call operation resultKind physicalArgs semanticArgs response
-    after physicalResult tail hImp hSat hi hContract hParams hResults
-  · rfl
-  · exact resultSignature
-  · exact decoded
-  · exact called
-  · exact encoded
-  · apply wp_localSet_of_set hSet
-    exact continued
-
 /-- A populated lazy-cache flag skips the miss body and loads the cached
 physical value without changing either host or Wasm state. -/
 theorem wp_lazy_cache_hit
@@ -208,73 +150,6 @@ theorem wp_lazy_cache_miss
     cases continuation with
     | Break level nextStore nextLocals => cases level <;> rfl
     | _ => rfl
-
-/--
-Complete generated constructor `let` sequence: load every field local, call
-the semantic constructor host with the reversed physical stack prefix, and
-bind the returned handle to the destination local before continuing.
--/
-theorem wp_constructor_let
-    {module : Wasm.Module} {env : Wasm.HostEnv Fir.Wasm.RuntimeHost}
-    {spec : Wasm.HostSpec Fir.Wasm.RuntimeHost} {id : Nat}
-    {imp : Wasm.ImportDecl} {rest : Wasm.Program}
-    {Q : Wasm.Assertion Fir.Wasm.RuntimeHost}
-    {initial : Wasm.Store Fir.Wasm.RuntimeHost}
-    {locals updated : Wasm.Locals}
-    {indices : List Nat} {physicalArgs : List Wasm.Value}
-    {resultIndex : Nat}
-    (info : Lean.Compiler.LCNF.CtorInfo)
-    (fieldKinds : Array Fir.Wasm.AbiKind)
-    (resultKind : Fir.Wasm.AbiKind)
-    (semanticArgs : Array Fir.LeanIR.Impure.Value)
-    (sourceRuntime : Fir.LeanIR.Impure.RuntimeState)
-    (sourceValue : Fir.LeanIR.Impure.Value)
-    (after : Fir.Wasm.HandleTable) (handle : Fir.Wasm.Handle)
-    (tail : List Wasm.Value)
-    (hGets :
-      List.Forall₂ (fun index value => locals.get index = some value)
-        indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : env.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract :
-      spec.contracts[id]? =
-        some (hostContract (.allocCtor info fieldKinds resultKind)))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (decoded :
-      decodeArgs initial.host.handles fieldKinds physicalArgs = .ok semanticArgs)
-    (allocated :
-      Fir.LeanIR.Impure.allocCtor initial.host.runtime info semanticArgs =
-        .ok (sourceRuntime, sourceValue))
-    (usesHandle : resultKind.usesHandle = true)
-    (encoded :
-      initial.host.handles.encode resultKind sourceValue = .ok (after, handle))
-    (hSet : locals.set? resultIndex (.i32 handle) = some updated)
-    (continued :
-      Wasm.wp module rest Q
-        { initial with host := {
-            initial.host with
-            runtime := sourceRuntime
-            handles := after
-            fault? := none
-            targetFailure? := none } }
-        { updated with values := tail } env) :
-    Wasm.wp module
-      (indices.map Wasm.Instruction.localGet ++
-        .call id :: .localSet resultIndex :: rest)
-      Q initial { locals with values := tail } env := by
-  apply wp_localGets tail hGets
-  apply wp_constructor_call info fieldKinds resultKind physicalArgs
-    semanticArgs sourceRuntime sourceValue after handle tail
-    hImp hSat hi hContract hParams hResults
-  · rfl
-  · exact decoded
-  · exact allocated
-  · exact usesHandle
-  · exact encoded
-  · apply wp_localSet_of_set hSet
-    exact continued
 
 /--
 Complete generated object-projection `let` sequence: load the object handle,
@@ -542,63 +417,6 @@ theorem wp_reset_let
         [.i32 objectHandle] sourceObject sourceRuntime sourceToken decoded
         resetResult encoded
     · simpa [hResults] using wp_localSet_of_set hSet continued
-
-/-- Complete generated reuse `let`: load the token and replacement fields,
-call the semantic runtime, and bind the resulting object handle. -/
-theorem wp_reuse_let
-    {module : Wasm.Module} {env : Wasm.HostEnv Fir.Wasm.RuntimeHost}
-    {spec : Wasm.HostSpec Fir.Wasm.RuntimeHost} {id : Nat}
-    {imp : Wasm.ImportDecl} {rest : Wasm.Program}
-    {Q : Wasm.Assertion Fir.Wasm.RuntimeHost}
-    {initial : Wasm.Store Fir.Wasm.RuntimeHost}
-    {locals updated : Wasm.Locals} {resultIndex : Nat}
-    {indices : List Nat} {physicalArgs : List Wasm.Value}
-    (info : Lean.Compiler.LCNF.CtorInfo) (updateHeader : Bool)
-    (fieldKinds : Array Fir.Wasm.AbiKind) (resultKind : Fir.Wasm.AbiKind)
-    (semanticArgs : Array Fir.LeanIR.Impure.Value)
-    (sourceToken : Fir.LeanIR.Impure.Value)
-    (sourceRuntime : Fir.LeanIR.Impure.RuntimeState)
-    (sourceValue : Fir.LeanIR.Impure.Value) (after : Fir.Wasm.HandleTable)
-    (resultHandle : Fir.Wasm.Handle) (tail : List Wasm.Value)
-    (hGets : List.Forall₂ (fun index value => locals.get index = some value)
-      indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : env.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some
-      (hostContract (.reuse info updateHeader fieldKinds resultKind)))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (decoded : decodeArgs initial.host.handles (#[.reuseToken] ++ fieldKinds)
-      physicalArgs = .ok semanticArgs)
-    (tokenHead : semanticArgs[0]? = some sourceToken)
-    (reused : Fir.LeanIR.Impure.reuse initial.host.runtime sourceToken info
-      updateHeader (semanticArgs.extract 1 semanticArgs.size) =
-        .ok (sourceRuntime, sourceValue))
-    (usesHandle : resultKind.usesHandle = true)
-    (encoded : initial.host.handles.encode resultKind sourceValue =
-      .ok (after, resultHandle))
-    (hSet : locals.set? resultIndex (.i32 resultHandle) = some updated)
-    (continued :
-      Wasm.wp module rest Q
-        { initial with host := {
-            initial.host with
-            runtime := sourceRuntime
-            handles := after
-            fault? := none
-            targetFailure? := none } }
-        { updated with values := tail } env) :
-    Wasm.wp module
-      (indices.map Wasm.Instruction.localGet ++
-        .call id :: .localSet resultIndex :: rest)
-      Q initial { locals with values := tail } env := by
-  apply wp_localGets tail hGets
-  apply wp_host_call_on_stack_of_return hImp hSat hi hContract hParams
-  · rfl
-  · exact hostStep_reuse_of_decode_encode initial info updateHeader fieldKinds
-      resultKind physicalArgs semanticArgs sourceToken sourceRuntime sourceValue
-      decoded tokenHead reused usesHandle encoded
-  · simpa [hResults] using wp_localSet_of_set hSet continued
 
 /-- Complete generated unboxing `let`. -/
 theorem wp_unbox_let
@@ -871,18 +689,6 @@ def CodeAdapted (context : Fir.Wasm.Context)
     instructions sourceModule sourceFunction labels symbolic = .ok target
 
 /--
-The selected default case, or the generated unreachable fallback when no
-default exists, survives both executable compilation stages.
--/
-def CaseFallbackAdapted (context : Fir.Wasm.Context)
-    (sourceModule : Fir.Wasm.Module) (sourceFunction : Fir.Wasm.Function)
-    (labels : LabelContext) (alts : List (Lean.Compiler.LCNF.Alt .impure))
-    (target : Wasm.Program) : Prop :=
-  ∃ symbolic,
-    Fir.Wasm.compileCaseFallback context alts = .ok symbolic ∧
-    instructions sourceModule sourceFunction labels symbolic = .ok target
-
-/--
 One compiled constructor-test chain, parameterized by its already selected
 symbolic fallback, survives adaptation to Talos instructions.
 -/
@@ -904,42 +710,6 @@ def CasesAdapted (context : Fir.Wasm.Context)
     Fir.Wasm.compileCaseFallback context cases.alts.toList = .ok fallback ∧
     CaseChainAdapted context sourceModule sourceFunction labels cases.discr
       cases.alts.toList fallback target
-
-/-- With no source default, the compiler and adapter retain `unreachable`. -/
-theorem caseFallbackAdapted_none
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext}
-    {alts : List (Lean.Compiler.LCNF.Alt .impure)}
-    (found : alts.find? Fir.Wasm.isDefaultAlt = none) :
-    CaseFallbackAdapted context sourceModule sourceFunction labels alts
-      [.unreachable] := by
-  refine ⟨[.unreachable], ?_, ?_⟩
-  · change Fir.Wasm.compileCaseFallbackWithM (Fir.Wasm.compileCode context) alts =
-      .ok [.unreachable]
-    unfold Fir.Wasm.compileCaseFallbackWithM
-    rw [found]
-    rfl
-  · simp [instructions, instruction]
-    rfl
-
-/-- A selected source default is compiled and adapted exactly once. -/
-theorem caseFallbackAdapted_default
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext}
-    {alts : List (Lean.Compiler.LCNF.Alt .impure)}
-    {code : Lean.Compiler.LCNF.Code .impure} {target : Wasm.Program}
-    (found : alts.find? Fir.Wasm.isDefaultAlt = some (.default code))
-    (adapted : CodeAdapted context sourceModule sourceFunction labels code target) :
-    CaseFallbackAdapted context sourceModule sourceFunction labels alts target := by
-  rcases adapted with ⟨symbolic, compiled, targetCompiled⟩
-  refine ⟨symbolic, ?_, targetCompiled⟩
-  change Fir.Wasm.compileCaseFallbackWithM (Fir.Wasm.compileCode context) alts =
-    .ok symbolic
-  unfold Fir.Wasm.compileCaseFallbackWithM
-  rw [found]
-  exact compiled
 
 /-- The empty test chain is exactly its previously selected fallback. -/
 theorem caseChainAdapted_nil
@@ -1056,29 +826,6 @@ theorem caseChainAdapted_scalarUInt8_constructor
   · simp [instructions, instruction, discrFound,
       thenTargetCompiled, elseTargetCompiled]
     rfl
-
-/--
-A separately adapted fallback can seed complete case construction. The caller
-only supplies how the selected fallback target continues through the test
-chain, making default selection independent of constructor order.
--/
-theorem casesAdapted_of_fallback
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {cases : Lean.Compiler.LCNF.Cases .impure}
-    {fallbackTarget target : Wasm.Program}
-    (fallbackAdapted :
-      CaseFallbackAdapted context sourceModule sourceFunction labels
-        cases.alts.toList fallbackTarget)
-    (chainAdapted :
-      ∀ {fallback},
-        instructions sourceModule sourceFunction labels fallback =
-            .ok fallbackTarget →
-          CaseChainAdapted context sourceModule sourceFunction labels cases.discr
-            cases.alts.toList fallback target) :
-    CasesAdapted context sourceModule sourceFunction labels cases target := by
-  rcases fallbackAdapted with ⟨fallback, fallbackCompiled, targetCompiled⟩
-  exact ⟨fallback, fallbackCompiled, chainAdapted targetCompiled⟩
 
 /-- A complete adapted case relation is a `CodeAdapted` source `.cases`. -/
 theorem codeAdapted_cases

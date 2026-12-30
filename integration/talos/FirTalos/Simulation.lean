@@ -69,101 +69,6 @@ def tracePathOfTargetPath {σ Event Result : Type}
       classifyTrap mod env traceExtends stableWorld) start :=
   ⟨states, path.start, path.follows⟩
 
-/-- Path outcome relation indexed by the observable trace and world carried by
-the concrete target store. It classifies a stable trace as silent divergence
-and an unbounded trace as the corresponding reactive stream. -/
-def observedPathOutcome {σ Event Result : Type}
-    (isAtomic : Wasm.Instruction → Bool)
-    (trace : Wasm.Store σ → Array Event)
-    (world : Wasm.Store σ → Nat)
-    (terminal : Wasm.Store σ → UInt32 → Behavior Event Result ExhaustionWitness)
-    (classifyTrap : Nat → Wasm.Store σ → Behavior Event Result ExhaustionWitness)
-    (mod : Wasm.Module) (env : Wasm.HostEnv σ)
-    (traceExtends : ∀ {n before after},
-      GenericTargetMachine.targetStep isAtomic trace terminal classifyTrap mod env n before =
-        .inr after →
-      TracePrefixRel Eq (trace before.store) (trace after.store))
-    (stableWorld : ∀ {n before after},
-      GenericTargetMachine.targetStep isAtomic trace terminal classifyTrap mod env n before =
-        .inr after →
-      (trace before.store).size = (trace after.store).size →
-      world before.store = world after.store) :
-    ∀ {start states},
-      GenericTargetMachine.Path
-        (fun n state => GenericTargetMachine.targetStep
-          isAtomic trace terminal classifyTrap mod env n state)
-        start states →
-      Behavior Event Result ExhaustionWitness → Prop := by
-  intro start states path behavior
-  exact behavior = (tracePathOfTargetPath isAtomic trace world terminal classifyTrap
-    mod env traceExtends stableWorld path).behavior
-
-/-- Every infinite target path is an actual generic target run with its
-observable trace behavior. The outcome is derived from the path, not assumed
-as a separate whole-run correspondence. -/
-theorem targetPath_runsWithObservedOutcome {σ Event Result : Type}
-    (isAtomic : Wasm.Instruction → Bool)
-    (trace : Wasm.Store σ → Array Event)
-    (world : Wasm.Store σ → Nat)
-    (terminal : Wasm.Store σ → UInt32 → Behavior Event Result ExhaustionWitness)
-    (classifyTrap : Nat → Wasm.Store σ → Behavior Event Result ExhaustionWitness)
-    (mod : Wasm.Module) (env : Wasm.HostEnv σ)
-    (traceExtends : ∀ {n before after},
-      GenericTargetMachine.targetStep isAtomic trace terminal classifyTrap mod env n before =
-        .inr after →
-      TracePrefixRel Eq (trace before.store) (trace after.store))
-    (stableWorld : ∀ {n before after},
-      GenericTargetMachine.targetStep isAtomic trace terminal classifyTrap mod env n before =
-        .inr after →
-      (trace before.store).size = (trace after.store).size →
-      world before.store = world after.store)
-    {start : StructuredWasmState σ} {states : Nat → StructuredWasmState σ}
-    (path : GenericTargetMachine.Path
-      (fun n state => GenericTargetMachine.targetStep
-        isAtomic trace terminal classifyTrap mod env n state)
-      start states) :
-    GenericTargetMachine.RunsWithOutcome
-      (fun n state => GenericTargetMachine.targetStep
-        isAtomic trace terminal classifyTrap mod env n state)
-      (observedPathOutcome isAtomic trace world terminal classifyTrap mod env
-        traceExtends stableWorld)
-      start
-      ((tracePathOfTargetPath isAtomic trace world terminal classifyTrap mod env
-        traceExtends stableWorld path).behavior) := by
-  exact GenericTargetMachine.RunsWithOutcome.infinite path rfl
-
-/-- Every finite `.inl` target behavior is also represented as a generic
-maximal run, including terminal return, refusal, exhaustion, and wrongness. -/
-theorem finiteTargetResult_runsWithObservedOutcome {σ Event Result : Type}
-    (isAtomic : Wasm.Instruction → Bool)
-    (trace : Wasm.Store σ → Array Event)
-    (world : Wasm.Store σ → Nat)
-    (terminal : Wasm.Store σ → UInt32 → Behavior Event Result ExhaustionWitness)
-    (classifyTrap : Nat → Wasm.Store σ → Behavior Event Result ExhaustionWitness)
-    (mod : Wasm.Module) (env : Wasm.HostEnv σ)
-    (traceExtends : ∀ {n before after},
-      GenericTargetMachine.targetStep isAtomic trace terminal classifyTrap mod env n before =
-        .inr after →
-      TracePrefixRel Eq (trace before.store) (trace after.store))
-    (stableWorld : ∀ {n before after},
-      GenericTargetMachine.targetStep isAtomic trace terminal classifyTrap mod env n before =
-        .inr after →
-      (trace before.store).size = (trace after.store).size →
-      world before.store = world after.store)
-    {start : StructuredWasmState σ} {n : Nat}
-    {behavior : Behavior Event Result ExhaustionWitness}
-    (finite : GenericTargetMachine.atTime
-      (fun i state => GenericTargetMachine.targetStep
-        isAtomic trace terminal classifyTrap mod env i state)
-      start n = .inl behavior) :
-    GenericTargetMachine.RunsWithOutcome
-      (fun n state => GenericTargetMachine.targetStep
-        isAtomic trace terminal classifyTrap mod env n state)
-      (observedPathOutcome isAtomic trace world terminal classifyTrap mod env
-        traceExtends stableWorld)
-      start behavior :=
-  GenericTargetMachine.RunsWithOutcome.finite finite
-
 @[simp] theorem tracePathOfTargetPath_atTime {σ Event Result : Type}
     (isAtomic : Wasm.Instruction → Bool)
     (trace : Wasm.Store σ → Array Event)
@@ -253,25 +158,6 @@ def tracePathOfTargetPathWithTerminal {σ Event Result : Type}
     TracePath (structuredTargetTraceMachineWithTerminal isAtomic trace world
       terminal classifyTrap mod env traceStepLaw) start :=
   ⟨states, path.start, path.follows⟩
-
-/-- At a `ValidCut`, the list-valued executable stepper computes the behavior
-from the recorded direct trap at that exact indexed state. This step equality
-does not let a caller declare a terminal outcome independently. -/
-theorem validCut_computes_targetStepWithTerminal {σ Event Result : Type}
-    (isAtomic : Wasm.Instruction → Bool)
-    (trace : Wasm.Store σ → Array Event)
-    (terminal : Wasm.Store σ → List Wasm.Value →
-      Behavior Event Result ExhaustionWitness)
-    (classifyTrap : Nat → Wasm.Store σ →
-      Behavior Event Result ExhaustionWitness)
-    {mod : Wasm.Module} {env : Wasm.HostEnv σ}
-    {start : StructuredWasmState σ} {stepIdx : Nat}
-    (cut : GenericTargetMachine.ValidCut classifyTrap mod env start stepIdx) :
-    GenericTargetMachine.targetStepWithTerminal isAtomic trace terminal
-      classifyTrap mod env stepIdx cut.state =
-        .inl (classifyTrap stepIdx cut.trapStore) := by
-  simp [GenericTargetMachine.targetStepWithTerminal, cut.control,
-    cut.imported, cut.failed]
 
 /-- A strict imported-call cut produces its classified `.exhausted` behavior
 in the actual list-valued stepper, once completeness and absence of earlier
@@ -413,31 +299,6 @@ theorem targetPath_runsWithTraceOutcomeWithTerminal {σ Event Result : Type}
       rw [behaviorEq]
       exact ⟨emits, unbounded⟩
   exact GenericTargetMachine.RunsWithOutcome.infinite path outcome
-
-/-- Every finite result of the actual list-valued structured stepper is a
-`TraceRuns` result too. The source terminal callback, classifier, and wrong
-cases are preserved exactly as computed by the stepper. -/
-theorem finiteTargetResult_runsWithTraceOutcomeWithTerminal {σ Event Result : Type}
-    (isAtomic : Wasm.Instruction → Bool)
-    (trace : Wasm.Store σ → Array Event)
-    (world : Wasm.Store σ → Nat)
-    (terminal : Wasm.Store σ → List Wasm.Value →
-      Behavior Event Result ExhaustionWitness)
-    (classifyTrap : Nat → Wasm.Store σ →
-      Behavior Event Result ExhaustionWitness)
-    (mod : Wasm.Module) (env : Wasm.HostEnv σ)
-    {start : StructuredWasmState σ} {n : Nat}
-    {behavior : Behavior Event Result ExhaustionWitness}
-    (finite : GenericTargetMachine.atTime
-      (fun i state => GenericTargetMachine.targetStepWithTerminal
-        isAtomic trace terminal classifyTrap mod env i state)
-      start n = .inl behavior) :
-    GenericTargetMachine.TraceRuns
-      (fun n state => GenericTargetMachine.targetStepWithTerminal
-        isAtomic trace terminal classifyTrap mod env n state)
-      (fun state => trace state.store) (fun state => world state.store)
-      start behavior :=
-  GenericTargetMachine.TraceRuns.finite finite
 
 /-- Consume public source-to-target finite-segment witnesses on the real
 list-valued structured machine. The flattened target chain is an actual

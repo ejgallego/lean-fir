@@ -1185,179 +1185,6 @@ theorem reuseTargetStep_sound
     StructuredWasmStep mod env st next :=
   FirTalos.GenericTargetMachine.targetStep_sound isReuseAtomic_emitted hStep
 
-private theorem execOne_reuseAtomic_preserves_host
-    {mod : Wasm.Module} {env : Wasm.HostEnv ReuseHostState}
-    {st nextStore : Wasm.Store ReuseHostState} {locals nextLocals : Wasm.Locals}
-    {inst : Wasm.Instruction}
-    (hAt : isReuseAtomic inst = true)
-    (hExec : Wasm.execOne 1 mod st locals inst env = .Fallthrough nextStore nextLocals) :
-    nextStore.host = st.host := by
-  unfold isReuseAtomic at hAt
-  split at hAt
-  · rename_i idx
-    unfold Wasm.execOne at hExec
-    cases h : locals.get idx <;> rw [h] at hExec <;> cases hExec; rfl
-  · rename_i idx
-    unfold Wasm.execOne at hExec
-    cases hv : locals.values with
-    | nil => rw [hv] at hExec; cases hExec
-    | cons v vs =>
-        rw [hv] at hExec; dsimp only at hExec
-        cases hs : locals.set? idx v <;> rw [hs] at hExec <;> cases hExec; rfl
-  · unfold Wasm.execOne at hExec; cases hExec; rfl
-  · unfold Wasm.execOne at hExec
-    cases hv : locals.values with
-    | nil => rw [hv] at hExec; cases hExec
-    | cons v1 rest1 =>
-        rw [hv] at hExec
-        cases v1 <;> try cases hExec
-        cases rest1 with
-        | nil => cases hExec
-        | cons v2 rest2 =>
-            cases v2 <;> cases hExec; rfl
-  · unfold Wasm.execOne at hExec; cases hExec
-  · cases hAt
-
-/-- Every non-terminal step of `reuseTargetStep` on `reuseExpectedWasm` and
-`reuseHostEnv` preserves both `trace` and `world` (pure runtime imports only). -/
-theorem reuseTargetStep_preserves_trace_world
-    {stepIdx : Nat} {st next : StructuredWasmState ReuseHostState}
-    (hStep : reuseTargetStep reuseExpectedWasm reuseHostEnv stepIdx st = .inr next) :
-    next.store.host.trace = st.store.host.trace ∧ next.store.host.world = st.store.host.world := by
-  refine FirTalos.GenericTargetMachine.targetStep_store_rel
-    (P := fun s₁ s₂ => s₂.host.trace = s₁.host.trace ∧ s₂.host.world = s₁.host.world)
-    (fun _ => ⟨rfl, rfl⟩) ?_ ?_ hStep
-  · intro id imp locals nextStore nextLocals hImp hExec
-    unfold Wasm.execOne at hExec
-    cases hRun : Wasm.run 0 reuseExpectedWasm id st.store locals.values reuseHostEnv <;>
-      rw [hRun] at hExec <;> try cases hExec
-    have hLt : id < 10 := by
-      have := (List.getElem?_eq_some_iff.mp hImp).1
-      simpa [reuseExpectedWasm] using this
-    have hCases : id = 0 ∨ id = 1 ∨ id = 2 ∨ id = 3 ∨ id = 4 ∨
-        id = 5 ∨ id = 6 ∨ id = 7 ∨ id = 8 ∨ id = 9 := by omega
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · unfold Wasm.run at hRun
-      rw [reuseExpectedWasm_imp0, reuseHostEnv_func0] at hRun
-      dsimp only [reuseHostFunc0, List.length] at hRun
-      cases hA : (locals.values.take 1).reverse with
-      | nil => rw [hA] at hRun; cases hRun
-      | cons a as =>
-          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-          dsimp only at hRun
-          cases hOp : readObjectField st.store.host.mem _ 0 <;> rw [hOp] at hRun <;> cases hRun
-          exact ⟨rfl, rfl⟩
-    · unfold Wasm.run at hRun
-      rw [reuseExpectedWasm_imp1, reuseHostEnv_func1] at hRun
-      dsimp only [reuseHostFunc1, List.length] at hRun
-      cases hA : (locals.values.take 1).reverse with
-      | nil => rw [hA] at hRun; cases hRun
-      | cons a as =>
-          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-          dsimp only at hRun
-          cases hOp : readUSizeSlot st.store.host.mem _ 1 <;> rw [hOp] at hRun <;> cases hRun
-          exact ⟨rfl, rfl⟩
-    · unfold Wasm.run at hRun
-      rw [reuseExpectedWasm_imp2, reuseHostEnv_func2] at hRun
-      dsimp only [reuseHostFunc2, List.length] at hRun
-      cases hA : (locals.values.take 1).reverse with
-      | nil => rw [hA] at hRun; cases hRun
-      | cons a as =>
-          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-          dsimp only at hRun
-          cases hOp : readScalarUInt32Field st.store.host.mem _ 2 0 <;> rw [hOp] at hRun <;> cases hRun
-          exact ⟨rfl, rfl⟩
-    · unfold Wasm.run at hRun
-      rw [reuseExpectedWasm_imp3, reuseHostEnv_func3] at hRun
-      dsimp only [reuseHostFunc3, List.length] at hRun
-      cases hA : (locals.values.take 1).reverse with
-      | nil => rw [hA] at hRun; cases hRun
-      | cons a as =>
-          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-          dsimp only at hRun
-          cases hOp : readIsShared st.store.host.mem _ <;> rw [hOp] at hRun <;> cases hRun
-          exact ⟨rfl, rfl⟩
-    · unfold Wasm.run at hRun
-      rw [reuseExpectedWasm_imp4, reuseHostEnv_func4] at hRun
-      dsimp only [reuseHostFunc4, List.length] at hRun
-      cases hA : (locals.values.take 1).reverse with
-      | nil => rw [hA] at hRun; cases hRun
-      | cons a as =>
-          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-          dsimp only at hRun
-          cases hOp : incrementReference st.store.host.mem _ 1 true <;> rw [hOp] at hRun <;> cases hRun
-          exact ⟨rfl, rfl⟩
-    · unfold Wasm.run at hRun
-      rw [reuseExpectedWasm_imp5, reuseHostEnv_func5] at hRun
-      dsimp only [reuseHostFunc5, List.length] at hRun
-      cases hA : (locals.values.take 1).reverse with
-      | nil => rw [hA] at hRun; cases hRun
-      | cons a as =>
-          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-          dsimp only at hRun
-          cases hOp : decrementReferenceOnce st.store.host.mem _ true <;> rw [hOp] at hRun <;> cases hRun
-          exact ⟨rfl, rfl⟩
-    · unfold Wasm.run at hRun
-      rw [reuseExpectedWasm_imp6, reuseHostEnv_func6] at hRun
-      dsimp only [reuseHostFunc6, List.length] at hRun
-      cases hA : (locals.values.take 1).reverse with
-      | nil => rw [hA] at hRun; cases hRun
-      | cons a as =>
-          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-          dsimp only at hRun
-          cases hOp : allocateConstructor st.store.host.mem reuseCtorInfo _ with
-          | ok res => rw [hOp] at hRun; cases hRun; exact ⟨rfl, rfl⟩
-          | error err =>
-              rw [hOp] at hRun
-              cases err with
-              | target tf => cases tf <;> cases hRun
-              | _ => cases hRun
-    · unfold Wasm.run at hRun
-      rw [reuseExpectedWasm_imp7, reuseHostEnv_func7] at hRun
-      dsimp only [reuseHostFunc7, List.length] at hRun
-      cases hA : (locals.values.take 2).reverse with
-      | nil => rw [hA] at hRun; cases hRun
-      | cons a as =>
-          rw [hA] at hRun; cases a <;> try cases hRun
-          cases as with
-          | nil => cases hRun
-          | cons b bs =>
-              cases b <;> cases bs <;> try cases hRun
-              dsimp only at hRun
-              cases hOp : writeUSizeSlot st.store.host.mem _ 1 _ <;> rw [hOp] at hRun <;> cases hRun
-              exact ⟨rfl, rfl⟩
-    · unfold Wasm.run at hRun
-      rw [reuseExpectedWasm_imp8, reuseHostEnv_func8] at hRun
-      dsimp only [reuseHostFunc8, List.length] at hRun
-      cases hA : (locals.values.take 2).reverse with
-      | nil => rw [hA] at hRun; cases hRun
-      | cons a as =>
-          rw [hA] at hRun; cases a <;> try cases hRun
-          cases as with
-          | nil => cases hRun
-          | cons b bs =>
-              cases b <;> cases bs <;> try cases hRun
-              dsimp only at hRun
-              cases hOp : writeScalarUInt32Field st.store.host.mem _ 2 0 _ <;> rw [hOp] at hRun <;> cases hRun
-              exact ⟨rfl, rfl⟩
-    · unfold Wasm.run at hRun
-      rw [reuseExpectedWasm_imp9, reuseHostEnv_func9] at hRun
-      dsimp only [reuseHostFunc9, List.length] at hRun
-      cases hA : (locals.values.take 2).reverse with
-      | nil => rw [hA] at hRun; cases hRun
-      | cons a as =>
-          rw [hA] at hRun; cases a <;> try cases hRun
-          cases as with
-          | nil => cases hRun
-          | cons b bs =>
-              cases b <;> cases bs <;> try cases hRun
-              dsimp only at hRun
-              cases hOp : writeScalarUInt32Field st.store.host.mem _ 2 4 _ <;> rw [hOp] at hRun <;> cases hRun
-              exact ⟨rfl, rfl⟩
-  · intro inst locals nextStore nextLocals hAt hExec
-    have hHost := execOne_reuseAtomic_preserves_host hAt hExec
-    exact ⟨by rw [hHost], by rw [hHost]⟩
-
 /-- Shared executable step family for this control and host environment. -/
 def reuseTargetMachineStep (n : Nat) (st : StructuredWasmState ReuseHostState) :=
   reuseTargetStep reuseExpectedWasm reuseHostEnv n st
@@ -1699,9 +1526,6 @@ def ReuseFitsHeadroom (input : ReuseSourceInput) (init : ReuseTargetInit) : Prop
 /-! ## Section 5: Source and Target Operational Simulation -/
 
 section Simulation
-
-private theorem reuseProgram_find_entry :
-    reuseProgram.findDecl? reuseEntryName = some reuseProgram.decls[0]! := rfl
 
 private theorem array_mapM_singleton {α β ε : Type} (f : α → Except ε β) (a : α) (b : β)
     (h : f a = .ok b) : (#[a]).mapM f = .ok #[b] := by
@@ -2228,36 +2052,6 @@ private theorem reuseStep_call6_alloc_ok (n : Nat)
     simp [reuseHostFunc6, hOp]
   rw [hEx]
 
-private theorem reuseStep_call6_alloc_exhausted (n : Nat)
-    (st : Wasm.Store ReuseHostState) (locals : Wasm.Locals)
-    (rest : Wasm.Program) (frames : List StructuredWasmFrame)
-    (fieldW : Word32) (requestedEnd : Nat) (vs : List Wasm.Value)
-    (hVals : locals.values = .i32 (UInt32.ofNat fieldW.value) :: vs)
-    (hOp : allocateConstructor st.host.mem reuseCtorInfo #[fieldW] =
-      .error (.target (.addressSpaceExhausted requestedEnd)))
-    (hEx : wordModulus - st.host.mem.heapCursor <
-      (ConstructorLayout.ofInfo reuseCtorInfo).allocationBytes) :
-    reuseTargetStep reuseExpectedWasm reuseHostEnv n
-      ⟨st, .running locals (.call 6 :: rest), frames⟩ =
-    .inl (.exhausted st.host.trace st.host.world
-      { kind := .heapMemory
-        operation := "allocateConstructor"
-        stepIndex := n
-        requested := (ConstructorLayout.ofInfo reuseCtorInfo).allocationBytes
-        available := wordModulus - st.host.mem.heapCursor
-        exceeded := hEx }) := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
-  rw [reuseExpectedWasm_imp6]
-  have hExec : Wasm.execOne 1 reuseExpectedWasm st locals (.call 6) reuseHostEnv =
-      .Trap { st with host := { st.host with
-          lastTrap? := some (.heapExhausted reuseCtorInfo #[fieldW] requestedEnd) } }
-        "heap exhausted" := by
-    unfold Wasm.execOne Wasm.run
-    rw [reuseExpectedWasm_imp6, reuseHostEnv_func6, hVals]
-    simp [reuseHostFunc6, hOp]
-  rw [hExec]
-  simp [classifyReuseTrap, hEx, hOp]
-
 private theorem reuseStep_call7_uset (n : Nat)
     (st : Wasm.Store ReuseHostState) (locals : Wasm.Locals)
     (rest : Wasm.Program) (frames : List StructuredWasmFrame)
@@ -2346,8 +2140,6 @@ private def entryOuterArm1AfterDec : Spec.Code :=
   match entryOuterArm1AfterInc with | .dec _ _ _ _ _ k => k | _ => .unreach default
 private def entryJp9Decl : LCNF.FunDecl .impure :=
   match reuseJp11Body with | .jp d _ => d | _ => default
-private def entryJp11Cases : Spec.Code :=
-  match reuseJp11Body with | .jp _ k => k | _ => .unreach default
 private def entrySharedAfterCtor : Spec.Code :=
   match reuseSharedRebuildArm with | .let _ k => k | _ => .unreach default
 private def entrySharedAfterUset : Spec.Code :=

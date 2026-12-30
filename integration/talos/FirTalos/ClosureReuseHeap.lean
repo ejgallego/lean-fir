@@ -720,13 +720,6 @@ theorem closureMatchesReuse_match {heap : MemoryState} {blocks : ReleasedBlockIn
   simp only [closureMatchesReuse, clearFailure, Word32.ofUInt32_ofNat_value, read, begun, idle]
   rfl
 
-/-- A match while projections are pending traps. The emitted helper has one application record. -/
-theorem closureMatchesReuse_active (busy : store.host.closureRemaining ≠ 0)
-    (read : closureMatches store.host.runtime.heap store.host.closureDispatch store.host.closureDescriptors a fn arity fixed = .ok 1) :
-    ∃ out msg, closureMatchesReuse fn arity fixed store [objectArg a] = .Trap out msg := by
-  simp only [closureMatchesReuse, clearFailure, Word32.ofUInt32_ofNat_value, read, busy, ne_eq, not_false_eq_true, ↓reduceIte]
-  exact ⟨_, _, rfl⟩
-
 /-- A projection without a pending one traps, although the snapshot is still there. -/
 theorem closureProjReuse_idle (idle : store.host.closureRemaining = 0) :
     ∃ out msg, closureProjReuse fn arity fixed i kind store [objectArg a] = .Trap out msg := by
@@ -839,55 +832,6 @@ theorem takeable_of_wf {mod : Spec.Module} {rt : Spec.Runtime .bits32} {roots} {
     (wf : Spec.HeapWF mod rt roots) (live : Spec.live rt.heap l = .ok c) (shape : c.object = .closure f arity xs)
     (lt : xs.size < arity) (transfer : Transferred rt.heap l c xs h') : Takeable rt.heap l c arity xs :=
   ⟨lt, (captures_of_wf wf live shape).1, h', transfer⟩
-
-/-- A dead object stays dead when another one is retained, and it cannot be retained itself. -/
-private theorem retains_dead {h h' : Spec.Heap .bits32} {i : Spec.Location} {v : Spec.Value .bits32}
-    (dead : ∀ child, Spec.live h i ≠ .ok child) (step : Spec.retains h v = .ok h') :
-    v.loc? ≠ some i ∧ ∀ child, Spec.live h' i ≠ .ok child := by
-  unfold Spec.retains at step
-  obtain ⟨_, _, step⟩ := Spec.bind_ok step
-  cases v with
-  | scalar => cases step
-  | erased =>
-    obtain ⟨_, _, step⟩ := Spec.bind_ok step
-    cases step
-    exact ⟨by simp [Spec.Value.loc?], dead⟩
-  | object ref =>
-    cases ref with
-    | tagged =>
-      obtain ⟨_, _, step⟩ := Spec.bind_ok step
-      cases step
-      exact ⟨by simp [Spec.Value.loc?], dead⟩
-    | heap l =>
-      obtain ⟨c, live, step⟩ := Spec.bind_ok step
-      cases step
-      have ne : i ≠ l := by intro same; subst same; exact dead c live
-      refine ⟨by simpa [Spec.Value.loc?] using Ne.symm ne, fun child alive => dead child ?_⟩
-      rw [spec_live_iff] at alive ⊢
-      rwa [array_getElem?_setIfInBounds_other h _ ne] at alive
-
-/-- The source cannot take the captures of a shared closure if one of them is dead. So no match on such a closure is
-justified by that heap, and the retain of a dead object cannot make a justified match trap. -/
-theorem not_takeable_of_dead {h : Spec.Heap .bits32} {l i : Spec.Location} {c : Spec.HeapCell .bits32} {arity : Nat}
-    {xs : Array (Spec.Value .bits32)} {v : Spec.Value .bits32} (shared : c.exclusive = false) (mem : v ∈ xs.toList)
-    (loc : v.loc? = some i) (dead : ∀ child, Spec.live h i ≠ .ok child) : ¬ Takeable h l c arity xs := by
-  rintro ⟨_, _, h', transfer⟩
-  unfold Transferred at transfer
-  simp only [shared, Bool.false_eq_true, ↓reduceIte] at transfer
-  obtain ⟨mid, kept, _⟩ := transfer
-  generalize xs.toList = vs at mem kept
-  induction vs generalizing h with
-  | nil => cases mem
-  | cons w ws ih =>
-    rw [List.foldlM_cons] at kept
-    cases step : Spec.retains h w with
-    | error => simp [step, bind, Except.bind] at kept
-    | ok next =>
-      simp only [step, bind, Except.bind] at kept
-      obtain ⟨other, still⟩ := retains_dead dead step
-      rcases List.mem_cons.mp mem with rfl | rest
-      · exact other loc
-      · exact ih still rest kept
 
 /-- A justified match returns, for every candidate. -/
 theorem justified_match_returns {fn : Lean.Name} {arity fixed : Nat} {store : Wasm.Store Host} {args : List Wasm.Value}

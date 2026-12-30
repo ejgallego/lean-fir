@@ -309,8 +309,6 @@ theorem first_sane (f : Function) : Sane (firstState f) := by
 def lastState (rewrites : Array Rewrite) (f : Function) : RefinementState :=
   refineFunctionLocals.loop rewrites (f.locals.size * (rewrites.size + 1)) (firstState f)
 
-theorem last_function (f : Function) : refineFunctionLocals rewrites f = RefinementState.function (lastState rewrites f) := rfl
-
 theorem last_rounds (f : Function) : Rounds rewrites (firstState f) (lastState rewrites f) := loop_rounds _ _
 
 end FirTalos.DecrementPass

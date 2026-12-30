@@ -2942,21 +2942,6 @@ def AllEmptyLabels : List StructuredWasmFrame → Prop
   | .label 0 [] _ :: rest => AllEmptyLabels rest
   | _ :: _ => False
 
-theorem AllEmptyLabels.toAllLabels {fs : List StructuredWasmFrame}
-    (h : AllEmptyLabels fs) : AllLabels fs := by
-  induction fs with
-  | nil => trivial
-  | cons f fs ih =>
-      cases f with
-      | label n vs prog =>
-          cases n with
-          | zero =>
-              cases vs with
-              | nil => exact ih h
-              | cons _ _ => exact False.elim h
-          | succ _ => exact False.elim h
-      | _ => exact False.elim h
-
 /-- Execute ANY normalized multi-arm `.cases cs` (`scalarUInt8` or `objectTag`)
 under arbitrary `ctx` (`joins`, `cachedDeclarations`, `closureCandidates?`) and
 arbitrary `checkLabels`, preserving `curFlow.branches` inclusion! -/
@@ -4154,17 +4139,5 @@ theorem spec_atTime_trace_prefix {mod : Spec.Module} {policy : Spec.ExclusivityP
                 simp only [hPrivE, Bool.false_eq_true, ↓reduceIte] at hSamePub
                 have hStepW := (Spec.step_private_world hAtM hPush hPrivE).symm
                 exact hStepW.trans (hW hSamePub)
-
-theorem traceRel_map_eq {α β : Type} {f : α → β} {xs : Array α} {ys : Array β} :
-    TraceRel (fun a b => f a = b) xs ys ↔ xs.map f = ys := by
-  constructor
-  · rintro ⟨hSz, hAt⟩
-    apply Array.ext
-    · simpa using hSz
-    · intro i hi1 hi2
-      rw [Array.getElem_map]
-      exact hAt i (by simpa using hi1) hi2
-  · intro hEq; subst hEq
-    refine ⟨by simp, fun i hi _ => by simp⟩
 
 end FirTalos.HostedSteps

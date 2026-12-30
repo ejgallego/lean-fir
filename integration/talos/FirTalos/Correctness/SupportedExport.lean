@@ -135,32 +135,4 @@ theorem SupportedExport.terminatesWithRelated_of_return
     related
   simpa [Wasm.Function.toLocals] using correct
 
-/-- Partial correctness is an immediate corollary of the supported export theorem. -/
-theorem SupportedExport.partiallyMeetsRelated_of_return
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {code : LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {target : AdaptedModule} {hosts : ResolvedHosts} {exportName : String}
-    (spec : SupportedExport program context code sourceModule sourceFunction
-      target hosts exportName)
-    {initialSourceRuntime resultSourceRuntime : RuntimeState}
-    {sourceValue : Value} {kind : AbiKind}
-    {initial : Wasm.Store RuntimeHost}
-    (related :
-      compareObservations (ReturnedObservation resultSourceRuntime sourceValue)
-          (.returned sourceValue resultSourceRuntime) =
-        .related (ReturnedObservation resultSourceRuntime sourceValue)
-          (.returned sourceValue resultSourceRuntime))
-    (correct :
-      CodeWP context sourceModule sourceFunction [] target.wasmModule hosts.env
-        initialSourceRuntime [] code spec.targetFunction.body initial
-        (spec.targetFunction.toLocals []) []
-        (ReturnPost resultSourceRuntime sourceValue kind [])) :
-    ExportPartiallyMeets hosts.env target.wasmModule exportName initial []
-      (RelatedPost #[kind]
-        (ReturnedObservation resultSourceRuntime sourceValue)) :=
-  (spec.terminatesWithRelated_of_return related correct).toPartiallyMeets
-
 end FirTalos.Correctness

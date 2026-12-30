@@ -138,20 +138,6 @@ inductive DirectCallAlt (program : ImpureProgram) (selfName : Name) :
 
 end
 
-/-- Every `BalancedRCBody` is immediately a `DirectCallBody`. -/
-theorem BalancedRCBody.toDirectCallBody {program : ImpureProgram} {selfName : Name}
-    {body : Spec.Code} {count : Nat} (chain : BalancedRCBody body count) :
-    DirectCallBody program selfName body := by
-  induction chain with
-  | done x => exact .done x
-  | literal v s _ ih => exact .literal v s ih
-  | enumCtor v t b k _ ih => exact .enumCtor v t b k ih
-  | refCtor v r _ ih => exact .refCtor v r ih
-  | read k _ ih => exact .read k ih
-  | inc _ ih => exact .inc ih
-  | dec _ ih => exact .dec ih
-  | persistent s _ ih => exact .persistent s ih
-
 /-- A multi-function module where every internal `.code` declaration is a
 regular value-returning `DirectCallBody`. External declarations are allowed
 in the module table (never called by `DirectCallBody`). -/
@@ -1253,32 +1239,6 @@ structure InternalFuncEntry (mod : Spec.Module) (art : HostedArtifact)
   resultsLen : fWasm.results.length = 1
   validated : ∃ flow, checkInstructions (fnCheckContext art.symbolic fnSym) (some []) fnSym.body = .ok flow
 
-private theorem foldl_rewrite_unchanged (fns : Array Fir.Wasm.Function)
-    (hUnch : ∀ fn ∈ fns, (Fir.Wasm.Emit.TailCall.rewriteFunction fn).1 = fn) :
-    (fns.foldl (init := (#[], 0)) fun (acc, cnt) fn =>
-      let (fn', r) := Fir.Wasm.Emit.TailCall.rewriteFunction fn
-      (acc.push fn', cnt + r)).1 = fns := by
-  rw [← Array.foldl_toList]
-  have go : ∀ (xs : List Fir.Wasm.Function) (acc : Array Fir.Wasm.Function) (cnt : Nat),
-      (∀ fn ∈ xs, (Fir.Wasm.Emit.TailCall.rewriteFunction fn).1 = fn) →
-      (xs.foldl (fun (p : Array Fir.Wasm.Function × Nat) fn =>
-        let (fn', r) := Fir.Wasm.Emit.TailCall.rewriteFunction fn
-        (p.1.push fn', p.2 + r)) (acc, cnt)).1 = acc ++ xs.toArray := by
-    intro xs
-    induction xs with
-    | nil => intro acc cnt _; simp
-    | cons x rest ih =>
-        intro acc cnt hU
-        rw [List.foldl_cons]
-        have hx := hU x (by simp)
-        dsimp only
-        rw [hx]
-        rw [ih (acc.push x) (cnt + (Fir.Wasm.Emit.TailCall.rewriteFunction x).2)
-          (fun f hf => hU f (List.mem_cons_of_mem _ hf))]
-        simp
-  have hRes := go fns.toList #[] 0 (fun f hf => hUnch f (Array.mem_toList_iff.mp hf))
-  simpa using hRes
-
 private theorem filterMapM_loop_exists_some {α β ε : Type} {f : α → Except ε (Option β)}
     {xs : List α} {acc ys : List β} {a : α}
     (hOk : List.filterMapM.loop f xs acc = .ok ys) (hMem : a ∈ xs) :
@@ -2006,50 +1966,6 @@ theorem checkInstructions_append (ctx : CheckContext) (s : Option OperandStack)
               | ok fb =>
                   simp [List.append_assoc]
 
-/-- Any straight-line instruction list producing `[k]` followed by `.localSet y`
-leaves an empty operand stack `some []` before the continuation `rest`. -/
-theorem checkInstructions_let_rest {ctx : CheckContext} {y : FVarId}
-    {valCode restCode : List Instruction} {flow : Flow}
-    (hVal : ∀ (s : OperandStack) (f : Flow),
-      checkInstructions ctx (some s) valCode = .ok f →
-      ∃ k, f.fallthrough = some (s ++ [k]))
-    (hOk : checkInstructions ctx (some []) (valCode ++ [.localSet y] ++ restCode) = .ok flow) :
-    ∃ flow', checkInstructions ctx (some []) restCode = .ok flow' := by
-  rw [checkInstructions_append] at hOk
-  obtain ⟨fPre, hFPre, hOk⟩ := bind_success hOk
-  obtain ⟨fRest, hFRest, _⟩ := bind_success hOk
-  rw [checkInstructions_append] at hFPre
-  obtain ⟨fVal, hFVal, hFPre⟩ := bind_success hFPre
-  obtain ⟨fSet, hFSet, hPreEq⟩ := bind_success hFPre
-  simp only [pure, Except.pure, Except.ok.injEq] at hPreEq
-  obtain ⟨k, hFall⟩ := hVal [] fVal hFVal
-  rw [hFall] at hFSet
-  obtain ⟨f1, f2, h1, h2, rfl⟩ := checkInstructions_cons_ok hFSet
-  rw [symbolicValidatorLocalSet] at h1
-  cases hLk : ctx.localKind? y with
-  | none => simp [hLk] at h1
-  | some ky =>
-      simp only [hLk, List.nil_append] at h1
-      cases hPop : popKinds ctx.function.name [k] [ky] with
-      | error _ => simp [hPop, Option.mapM, Bind.bind, Except.bind] at h1
-      | ok rem =>
-          have hRemEmpty : rem = [] := by
-            unfold popKinds at hPop
-            simp only [List.length_singleton, Nat.lt_irrefl, ↓reduceIte, Nat.sub_self,
-              List.take_zero] at hPop
-            split at hPop
-            · simp only [pure, Except.pure, Except.ok.injEq] at hPop; exact hPop.symm
-            · simp [throw, throwThe, MonadExceptOf.throw] at hPop
-          subst rem
-          simp only [hPop, Option.mapM, Bind.bind, Except.bind, pure, Except.pure,
-            Functor.map, Except.map, Except.ok.injEq] at h1
-          subst f1
-          simp only [checkInstructions, pure, Except.pure, Except.ok.injEq] at h2
-          subst f2
-          have hPreFall : fPre.fallthrough = some [] := by rw [← hPreEq]
-          rw [hPreFall] at hFRest
-          exact ⟨fRest, hFRest⟩
-
 theorem checkInstructions_declArgs_push {ctx : CheckContext} {xs : List Instruction}
     (hArgs : ∀ i ∈ xs, DeclArgInst i) :
     ∀ (s : OperandStack) (f : Flow),
@@ -2080,39 +1996,6 @@ theorem checkInstructions_declArgs_push {ctx : CheckContext} {xs : List Instruct
       rw [hFallK] at hFis
       obtain ⟨ks, hLen, hFallRest⟩ := hTail (s ++ [k]) fis hFis
       exact ⟨k :: ks, by simp [hLen], by simpa [List.append_assoc] using hFallRest⟩
-
-theorem checkInstructions_call_single_result {ctx : CheckContext} {target : CallTarget}
-    {s : OperandStack} {f : Flow} {sig : Signature}
-    (hSig : ctx.callSignature? target = some sig) (hRes : sig.results.size = 1)
-    (hOk : checkInstructions ctx (some s) [.call target] = .ok f) :
-    ∃ k, f.fallthrough = some (s.take (s.length - sig.params.size) ++ [k]) := by
-  obtain ⟨f1, f2, hF1, hF2, rfl⟩ := checkInstructions_cons_ok hOk
-  simp only [checkInstructions, pure, Except.pure, Except.ok.injEq] at hF2
-  subst f2
-  rw [symbolicValidatorCall, hSig] at hF1
-  cases hPop : popKinds ctx.function.name s sig.params.toList with
-  | error _ => simp [hPop, Option.mapM, Bind.bind, Except.bind] at hF1
-  | ok rem =>
-      have hRemEq : rem = s.take (s.length - sig.params.size) := by
-        unfold popKinds at hPop
-        by_cases hLt : s.length < sig.params.size
-        · simp [hLt, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hPop
-        · simp only [Array.length_toList, hLt, ↓reduceIte] at hPop
-          split at hPop
-          · simp only [pure, Except.pure, Except.ok.injEq] at hPop; exact hPop.symm
-          · simp [throw, throwThe, MonadExceptOf.throw] at hPop
-      simp only [hPop, Option.mapM, Bind.bind, Except.bind, pure, Except.pure,
-        Functor.map, Except.map, Except.ok.injEq] at hF1
-      subst f1
-      have hResList : ∃ k, sig.results.toList = [k] := by
-        cases hL : sig.results.toList with
-        | nil => have := congrArg List.length hL; simp [hRes] at this
-        | cons k ks =>
-            cases ks with
-            | nil => exact ⟨k, rfl⟩
-            | cons _ _ => have := congrArg List.length hL; simp [hRes] at this
-      obtain ⟨k, hK⟩ := hResList
-      exact ⟨k, by simp [hRemEq, hK]⟩
 
 theorem checkInstructions_unary_void_rest {ctx : CheckContext} {x : FVarId} {op : RuntimeOp}
     {rest : List Instruction} {flow : Flow}

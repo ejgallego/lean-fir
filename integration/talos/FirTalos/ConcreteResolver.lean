@@ -127,17 +127,6 @@ The result kind remains an explicit part of the generated runtime identity. -/
       some (boxFn kind resultKind) := by
   cases kind <;> rfl
 
-/-- The concrete resolver implements exactly the four packed-integer scalar
-setter kinds used by the W6 scalar-mutation refinement theorem. This public
-boundary keeps the resolver's classification function private. -/
-theorem hostFn?_scalarSet_of_packedInteger
-    {slotIndex byteOffset : Nat} {kind : AbiKind}
-    (supported :
-      kind = .uint8 ∨ kind = .uint16 ∨ kind = .uint32 ∨ kind = .uint64) :
-    hostFn? (.scalarSet slotIndex byteOffset kind) =
-      some (scalarSetFn slotIndex byteOffset kind) := by
-  rcases supported with rfl | rfl | rfl | rfl <;> rfl
-
 /-- Every integer or floating packed scalar kind resolves to the same
 bit-preserving, width-indexed projection host. -/
 theorem hostFn?_scalarProj_of_packedScalar

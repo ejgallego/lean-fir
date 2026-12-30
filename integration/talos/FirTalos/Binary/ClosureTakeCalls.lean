@@ -29,10 +29,6 @@ private theorem callsRuntime_of_mem {xs : List Instruction} {op : RuntimeOp}
       · exact .inl call
       · exact .inr (ih mem)
 
-private theorem retainCapture_calls_increment (i : Nat) :
-    CallsRuntime (.inc 1 true) (retainClosureCapture i) := by
-  simp [retainClosureCapture, equalsConst, offset, CallsRuntime, CallsRuntimeOne]
-
 private theorem retainCaptures_calls_increment {desc : Array AbiKind}
     (has : ∃ k ∈ desc, k.isObjectField = true) :
     CallsRuntime (.inc 1 true) (retainClosureCaptures desc) := by

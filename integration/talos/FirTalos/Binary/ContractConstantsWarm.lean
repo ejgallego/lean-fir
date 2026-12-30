@@ -59,19 +59,4 @@ theorem binaryMeetsContract_constants
     (fun _ resolved _ _ d init => (warm.operations compiled d placed resolved clean ops tgt init).1)
     (fun _ resolved _ _ d init => (warm.operations compiled d placed resolved clean ops tgt init).2)
 
-/-- The contract for regular entries. -/
-theorem binaryMeetsContract_regular_constants
-    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
-    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (request : entry ∈ entries)
-    (ops : ∀ i ∈ artifact.artifact.source.imports, ∃ op, i.key = .runtime op ∧
-      ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op))
-    (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      ResidentRelease.specializeCheckedDecrementFunction f = f)
-    (_regular : (mod.metaOf entry).initClass = .regular)
-    (imports : ∀ R sym, RoutedLink artifact.artifact entries entry h.artifact sym R →
-      WarmImports artifact.artifact h.artifact R) :
-    MeetsContract binaryModel artifact src tgt :=
-  binaryMeetsContract_constants artifact h accepted request ops unchanged imports
-
 end FirTalos.Linking

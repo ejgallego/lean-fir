@@ -27,15 +27,4 @@ theorem matches_small {addresses : AddrMap} {c : ConcreteValue} {v : Spec.Value 
     omega
   · exact ⟨_, rfl, .inl rfl⟩
 
-/-- A bind at type `tagged` stores a small word. -/
-theorem checked_small {addresses : AddrMap} {c : ConcreteValue} {u v : Spec.Value .bits32}
-    (checked : checkedValue u .tagged = .ok v) (rel : SpecValueRel addresses c v) :
-    Shape.small.Fits (physicalOfLane c.toLaneValue) := by
-  refine matches_small rel ?_
-  unfold checkedValue at checked
-  rw [ite_eq_right (by decide)] at checked
-  cases t : u.matchesType .tagged with
-  | true => rw [t] at checked; cases checked; exact t
-  | false => rw [t] at checked; cases checked
-
 end FirTalos.DecrementPass

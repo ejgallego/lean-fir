@@ -48,13 +48,6 @@ def protocolInstanceFromIn (reuse : FirTalos.Concrete.Hosting) (p : Plan) (m : F
 
 @[inherit_doc protocolInstanceFromIn] abbrev protocolInstanceFrom := protocolInstanceFromIn .frontier
 
-/-- This is definitionally the protocol on an independently adapted input,
-when such an artifact is supplied. -/
-theorem from_adapted (p : Plan) (before : HostedArtifact) (i : Nat)
-    (services : HostServices) (oracle : TargetOracle) (init : TargetInit) (raw : RawTargetBehavior) :
-    protocolInstanceFrom p before.symbolic before.adapted.wasmModule i services oracle init raw ↔
-      protocolInstanceRuns p before i services oracle init raw := Iff.rfl
-
 theorem Image.restoreInput (img : Image m after.symbolic p)
     (valid : validateModule m = .ok ())
     (start : after.adapted.wasmModule.initialStore (α := Host) =

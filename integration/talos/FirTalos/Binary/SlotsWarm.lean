@@ -53,55 +53,7 @@ theorem compiled_hostedPlaces (success : compileBinaryArtifact program entries =
 
 /-! ## The warm start of every compiled binary -/
 
-/-- **The warm start of every compiled binary.** `compiled_hostedStoreRel_warm` for the linking table, with no premise on
-the slots: `linked` is what `compiled_floor` gives, and `same` says that the hosted module has the constants of the
-source. -/
-theorem compiled_hostedStoreRel_warm_placed {hosted : HostedArtifact}
-    {rows : List Wasm.Function} {decoded : Wasm.Module}
-    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
-    {init input : TargetInit} {externals : ConcreteExternalImpl}
-    {observe : ConcreteExternalEvent → Option Observed} {before : Fir.Wasm.Module}
-    (success : compileBinaryArtifact program entries = .ok art)
-    (d : Decoded art.linked art.bytes rows decoded)
-    (linked : FloorLinked (prepare art.source) art.linked dsc code ρ)
-    (same : hosted.symbolic.initializers = art.source.initializers)
-    (related : BinaryBlocks art blocks h init.state.mem addrMap)
-    (hHeap : input.state.mem =
-      sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
-        (binaryInitialStore (translated art.linked rows) [] init).mem.pages)
-    (hWorld : input.world = init.world) (hCaches : input.state.caches = init.state.caches)
-    (ready : (initializeInstance hosted input externals).host.failure? = none) :
-    let T := Linker.table before art.linked code ρ
-    let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
-    (∀ i v, T.live i → gs[i]? = some v →
-      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v) →
-    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
-    (∀ k, Linker.HeapStart art.linked k → ∀ i, T.live i → i < gs.length → T.global i ≠ k) →
-    ∃ k, Linker.HeapStart art.linked k ∧
-      HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
-        init.world (closureDispatch hosted.symbolic) (closureDescriptors hosted.symbolic)
-        (ReportImage (translated art.linked rows) observe)
-        (initializeInstance hosted input externals)
-        (binaryInitialStore (translated art.linked rows) (binarySlots art) init) :=
-  fun globals distinct sep => compiled_hostedStoreRel_warm success d related hHeap hWorld hCaches ready
-    (compiled_hostedPlaces success linked before same) globals distinct sep
-
 /-! ## The caches that come back -/
-
-/-- **The caches that a compiled binary returns are caches of the hosted instance.** The stores are related by the store
-relation of the linking table, and the hosted store has as many globals as its module, which no instruction changes.
-Nothing is asked of the caches of the caller. -/
-theorem compiled_returnedCaches_hosted {hosted : HostedArtifact} {before : Fir.Wasm.Module} {n : Wasm.Module}
-    {start g world0 : Nat} {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop} {input : TargetInit} {a : Store Host} {b : Store Unit}
-    (success : compileBinaryArtifact program entries = .ok art)
-    (linked : FloorLinked (prepare art.source) art.linked dsc code ρ)
-    (same : hosted.symbolic.initializers = art.source.initializers)
-    (rel : HostedStoreRel n (Linker.table before art.linked code ρ) start g world0 dispatch descriptors lowInv a b)
-    (size : a.globals.globals.length = (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals.length) :
-    ∀ c ∈ returnedCaches (binarySlots art) b, c ∈ readInstance hosted input a :=
-  returnedCaches_readInstance rel (compiled_hostedPlaces success linked before same)
-    (size ▸ hosted_slots_range hosted)
 
 /-! ## The warm instance of every compiled binary -/
 

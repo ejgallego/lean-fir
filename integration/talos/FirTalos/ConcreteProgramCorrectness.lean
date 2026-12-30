@@ -104,63 +104,6 @@ theorem CodeWP.exactReturn_unique
   injection valuesEq with physicalEq
   exact ⟨storeEq, physicalEq⟩
 
-/-- Concrete-host return rule for an arbitrary generated function and caller
-operand remainder. The compiler-selected local contains the exact related
-physical result, and Talos's body postcondition restores the caller tail. -/
-theorem codeWP_return_to_exactBodyPost
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext}
-    {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host}
-    {sourceRuntime : RuntimeState}
-    {sourceEnv : Env}
-    {targetFunction : Wasm.Function}
-    {targetStore : Wasm.Store Host}
-    {targetLocals : Wasm.Locals}
-    {witness : RefinementWitness}
-    {parameters callerTail : List Wasm.Value}
-    {result : Lean.FVarId}
-    {sourceValue : Value}
-    {kind : AbiKind}
-    {resultIndex : Nat}
-    {physical : Wasm.Value}
-    (localCompiled :
-      Fir.Wasm.getLocal context result = .ok (.localGet result, kind))
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) result = some resultIndex)
-    (kindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd = some kind)
-    (sourceLookup : lookup sourceEnv result = some sourceValue)
-    (stateRelated :
-      StateRelated sourceFunction sourceRuntime sourceEnv targetStore
-        targetLocals witness)
-    (targetLookup : targetLocals.get resultIndex = some physical)
-    (parameterCount : parameters.length = targetFunction.numParams)
-    (resultCount : targetFunction.results.length = 1) :
-    CodeWP context sourceModule sourceFunction labels module hostEnv sourceRuntime
-      sourceEnv (.return result) [.localGet resultIndex, .ret]
-      targetStore targetLocals witness []
-      (ConcreteFunctionBodyPost targetFunction
-        (parameters ++ callerTail)
-        (ExactReturnPost targetStore physical callerTail)) := by
-  obtain ⟨actual, actualLookup, _⟩ :=
-    stateRelated.resolve sourceLookup resultFound kindAt
-  rw [targetLookup] at actualLookup
-  injection actualLookup with physicalEq
-  subst actual
-  refine ⟨codeAdapted_return localCompiled resultFound, stateRelated, ?_⟩
-  rw [Wasm.wp_localGet_cons]
-  have targetLookupWithStack :
-      ({ targetLocals with values := [] } : Wasm.Locals).get resultIndex =
-        some physical := by
-    simpa [Wasm.Locals.get] using targetLookup
-  simp only [targetLookupWithStack]
-  rw [Wasm.wp_ret_cons]
-  simp [ConcreteFunctionBodyPost, ExactReturnPost, resultCount,
-    ← parameterCount]
-
 /-- Generic concrete recursive rule for a direct, non-calling `let`. Every
 operation-specific W6 rule only needs to construct `LetStepSimulates`; this
 theorem supplies compiler/adaptor composition with an arbitrary continuation

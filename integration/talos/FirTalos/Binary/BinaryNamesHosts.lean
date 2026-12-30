@@ -578,42 +578,6 @@ theorem resolveHosts_ren {m : Mod} (S : Separate m ρ) (known : ∀ op ∈ m.run
     obtain ⟨h', at_', follows⟩ := each k h here
     exact ⟨h'.function, by rw [at_']; rfl, follows⟩
 
-/-- The first states of the two hosts. -/
-theorem initialHost_ren {m : Mod} (A : Apart m ρ) (ok : validateModule m = .ok ()) (e : ConcreteExternalImpl) :
-    FirTalos.Concrete.initialHost (renMod m ρ) e = renHost ρ (FirTalos.Concrete.initialHost m e) := by
-  have slots : cacheDeclarations (renMod m ρ) = (cacheDeclarations m).map fun s => (ρ s.1, s.2) := by
-    unfold cacheDeclarations
-    have is : (renMod m ρ).initializers.toList = m.initializers.toList.map ρ := by
-      rw [renMod_eq]; dsimp only; rw [Array.toList_map]
-    rw [is]
-    have known := initializers_known ok
-    generalize m.initializers.toList = l at known
-    induction l with
-    | nil => rfl
-    | cons n l ih =>
-      obtain ⟨s, sig⟩ := known n (by simp)
-      obtain ⟨k, found⟩ := resolved_of_signature sig
-      have sig' : (renMod m ρ).callSignature? (.declaration (ρ n)) = some s := by
-        rw [← sig]; exact signature_ren A found
-      rw [List.map_cons, List.filterMap_cons, List.filterMap_cons, ih fun n h => known n (List.mem_cons_of_mem _ h)]
-      simp only [sig, sig', Option.bind_eq_bind, Option.bind_some]
-      cases s.results[0]? <;> rfl
-  have globals : ConcreteGlobals.declare ((cacheDeclarations m).map fun s => (ρ s.1, s.2)) =
-      renSlots ρ (ConcreteGlobals.declare (cacheDeclarations m)) := by
-    unfold ConcreteGlobals.declare renSlots
-    rw [List.map_map, List.map_map]; rfl
-  unfold FirTalos.Concrete.initialHost
-  rw [slots, globals]
-  rfl
-
-theorem initialHost_named {m : Mod} {e : ConcreteExternalImpl}
-    (blind : ∀ q rt g, e.call q { rt with globals := g } = e.call q rt) (w : Wasm.Module) :
-    Named m (FirTalos.Concrete.initialStore m w e) := by
-  refine ⟨rfl, ?_, fun a h => (nomatch h), blind⟩
-  change ConcreteGlobals.staticLayout (ConcreteGlobals.declare (cacheDeclarations m)) = _
-  unfold ConcreteGlobals.staticLayout ConcreteGlobals.declare
-  rw [List.map_map]; exact List.map_id _
-
 end
 
 end FirTalos.Renaming

@@ -52,26 +52,6 @@ theorem cacheGuard_adapted
       simp only [e, u, Except.ok.injEq] at ok
       exact ⟨i,j,rfl,rfl,ok.symm⟩
 
-theorem cachedExport_adapted {f : Wasm.Function}
-    (body : fn.body = Fir.Wasm.Emit.CachedExport.loadBody name slot kind evaluator)
-    (adapted : FirTalos.function source fn = .ok f) :
-    ∃ evalId setId, callIndex? source (.declaration evaluator) = some evalId ∧
-      callIndex? source (.runtime (.cacheSet name kind)) = some setId ∧
-      f.body = cacheGuardProgram slot evalId setId ++ .ret :: functionTerminal source fn := by
-  have shape : fn.body = cacheGuard name evaluator slot kind ++ [.ret] := body
-  unfold FirTalos.function at adapted
-  cases eq : instructions source fn [] fn.body with
-  | error => simp [eq, bind, Except.bind] at adapted
-  | ok code =>
-    simp [eq, bind, Except.bind, pure, Except.pure] at adapted
-    subst f
-    rw [shape] at eq
-    obtain ⟨_,last,guard,ret,rfl⟩ := split_program eq
-    obtain ⟨i,j,ei,ej,rfl⟩ := cacheGuard_adapted guard
-    simp [instructions, instruction, bind, Except.bind, pure, Except.pure] at ret
-    subst last
-    exact ⟨i,j,ei,ej,rfl⟩
-
 theorem cachedLet_adapted
     (value : d.value = .fap name #[])
     (found : ctx.program.findDecl? name = some decl)

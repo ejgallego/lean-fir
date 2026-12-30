@@ -34,9 +34,6 @@ namespace CacheView
 variable {slots : List Name} {am am' : AddrMap} {gs : List (Name × Spec.Value .bits32)}
   {cs : List (Name × ConcreteValue)} {name : Name} {v : Spec.Value .bits32}
 
-theorem exactView (h : CachesRel am gs cs) : CacheView slots am gs cs :=
-  ⟨gs,List.Subset.refl _,fun _ _ => rfl,h⟩
-
 theorem mono (h : CacheView slots am gs cs) (ext : am.Extends am') :
     CacheView slots am' gs cs := by
   obtain ⟨visible,sub,lookup,rel⟩ := h

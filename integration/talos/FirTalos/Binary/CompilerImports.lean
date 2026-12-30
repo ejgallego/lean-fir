@@ -338,22 +338,6 @@ def decodedImportNames (parseName : String → Lean.Name) (bytes : ByteArray) : 
   | .error _ => []
   | .ok module => module.imports.map fun import_ => parseName import_.name
 
-theorem checkPostconditions_noImports
-    (policy : ResidentLinker.Policy) (module : Fir.Wasm.Module)
-    (zero : policy.requireZeroImports = true)
-    (success : checkPostconditions policy module = .ok ()) :
-    module.imports = #[] := by
-  by_cases importsEmpty : module.imports = #[]
-  · exact importsEmpty
-  · cases valid : Fir.Wasm.validateModule module with
-    | error error => simp [checkPostconditions, valid, Bind.bind, Except.bind] at success
-    | ok _ =>
-      by_cases resident : policy.requireResidentMemory &&
-          module.memory != some Fir.Wasm.Emit.ResidentRuntime.residentMemory
-      · simp [checkPostconditions, valid, resident, Bind.bind, Except.bind] at success
-      · simp [checkPostconditions, valid, resident, zero, importsEmpty,
-          Bind.bind, Except.bind] at success
-
 theorem decodedImports_eq_sourceImports_of_roundTrip
     (source : Fir.Wasm.Module) (adapted : FirTalos.AdaptedModule)
     (valid : Fir.Wasm.validateModule source = .ok ())
@@ -737,34 +721,5 @@ theorem binaryBackend_selfContained
   apply selfContained_of_empty_decodedImportNames T parseName modelImports
   intro program entries bytes success
   exact compileBinary_success_decodedImportNames_empty parseName program entries bytes success
-
-theorem selfContained_of_binaryDecoderClosed
-    {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
-    (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
-    (parseName : String → Lean.Name)
-    (modelImports : ∀ art : Fir.Compiler.Contract.BinaryArtifact,
-      T.imports art = decodedImportNames parseName art.bytes)
-    (compiledClosed : ∀ program entries bytes,
-      Fir.Compiler.Contract.compileBinary program entries = .ok bytes →
-        ∃ decoded, decodeWasmModule bytes = .ok decoded ∧ decoded.imports = []) :
-    Fir.Compiler.Contract.SelfContained T := by
-  apply selfContained_of_empty_decodedImportNames T parseName modelImports
-  intro program entries bytes success
-  obtain ⟨decoded, ok, closed⟩ := compiledClosed program entries bytes success
-  simp [decodedImportNames, ok, closed]
-
-theorem binaryBackend_selfContained_of_roundTrip
-    {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
-    (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
-    (parseName : String → Lean.Name)
-    (modelImports : ∀ art : Fir.Compiler.Contract.BinaryArtifact,
-      T.imports art = decodedImportNames parseName art.bytes)
-    (roundTrip : ∀ source, source.imports = #[] →
-      ∀ bytes, Fir.Wasm.Emit.encode source = .ok bytes → closedModuleAdapterRoundTrip source) :
-    Fir.Compiler.Contract.SelfContained T := by
-  apply selfContained_of_binaryDecoderClosed T parseName modelImports
-  intro program entries bytes success
-  exact compileBinary_success_decodes_closed_of_roundTrip program entries bytes success
-    (fun source closed encoded => roundTrip source closed bytes encoded)
 
 end FirTalos.Binary.CompilerImports

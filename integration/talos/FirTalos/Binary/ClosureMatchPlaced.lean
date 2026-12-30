@@ -301,25 +301,11 @@ theorem closureMatch_knownUnder (source : Fir.Wasm.Module) (s : ResidentLinker.S
     obtain ⟨_, _, _, rfl⟩ := isClosureMatch_iff.mp hOp
     cases s <;> first | rfl | exact absurd rfl own
 
-theorem closureMatch_free {dispatch : Array Name} :
-    ∀ op p f, IsClosureMatch op → ClosureMatches dispatch op p f → Free f.name := by
-  rintro op p f _ ⟨_, _, _, _, hFn, _⟩
-  exact (closureMatchFunction_facts hFn).2.1
-
 theorem closureMatch_calls {dispatch : Array Name} {op : RuntimeOp} {p : List Instruction}
     {f : Function} (made : ClosureMatches dispatch op p f) :
     p = [.call (.declaration f.name)] := by
   obtain ⟨_, _, _, _, _, call⟩ := made
   exact call
-
-theorem closureMatch_falls {dispatch : Array Name} {out : Fir.Wasm.Module}
-    {c : Code} {ρ : Nat → Nat}
-    (resolved : Resolved (ClosureMatches dispatch) IsClosureMatch out c ρ)
-    {op : RuntimeOp} (hOp : IsClosureMatch op) :
-    Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
-  rcases resolved op hOp with same | ⟨_, made, _⟩
-  · rw [same]; simp [Falls, FirTalos.Linker.flows, FirTalos.Linker.flowsOne]
-  · rw [closureMatch_calls made]; simp [Falls, FirTalos.Linker.flows, FirTalos.Linker.flowsOne]
 
 theorem closureMatch_not_cacheSet :
     ∀ op, IsClosureMatch op → ResidentCache.isCacheSet op = false := by

@@ -30,16 +30,4 @@ theorem validated_runtime_import_mem {source : Fir.Wasm.Module}
   subst op
   exact Array.getElem_mem _
 
-theorem no_closureApply_import {source : Fir.Wasm.Module} {imp : Fir.Wasm.Import}
-    (valid : validateModule source = .ok ()) (mem : imp ∈ source.imports)
-    (args results : Array AbiKind) : imp.key ≠ .runtime (.closureApply args results) := by
-  intro key
-  have op := validated_runtime_import_mem valid mem key
-  obtain ⟨_, ops, _⟩ := (Renaming.imports_iff source).mp (Renaming.valid_shape valid).2.1
-  have one := validateOperations_of_subset (xs := [.closureApply args results]) (i := 0)
-    ops (by simpa using op)
-  cases h : (RuntimeOp.closureApply args results).abiWellFormed <;>
-    simp [validateOperations, h, RuntimeOp.isClosure, Bind.bind, Except.bind, throw,
-      throwThe, MonadExceptOf.throw] at one
-
 end FirTalos.Linking

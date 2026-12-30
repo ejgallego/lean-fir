@@ -210,10 +210,6 @@ theorem resets_of_words (f : Function) (params : f.params.size = 1) (ten : f.loc
       · exact rest
   exact all _ fun j mem => by rw [← ten]; exact List.mem_range.mp mem
 
-theorem resets_of_uint32 (f : Function) (params : f.params.size = 1) (ten : f.locals.size = 10)
-    (kinds : ∀ (j : Nat) (fvar : FVarId) (kind : AbiKind), f.locals[j]? = some (fvar, kind) → kind = AbiKind.uint32) : Resets (wasmLocalInits f) :=
-  resets_of_words f params ten fun j fvar kind look => by cases kinds j fvar kind look; rfl
-
 /-- The function has the variables of the marker at their places. Their kinds do not matter. -/
 abbrev Vars (g : Function) : Prop :=
   ∀ x, FirTalos.findFVar? (g.params.toList ++ g.locals.toList) x = FirTalos.findFVar? names x

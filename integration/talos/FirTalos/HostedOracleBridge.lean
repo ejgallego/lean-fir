@@ -370,10 +370,6 @@ def collisionExternalRunMatches (world : Nat) : Bool :=
 #guard collisionExternalRunMatches 0
 #guard collisionExternalRunMatches 1
 
-theorem collisionExternalSource_is_public :
-    ((Fir.LeanIR.Spec.Module.ofProgram externalProgram).metaOf `external).publicIO = true := by
-  rfl
-
 /-- One observer works for every successful call of this oracle, including
 the two previously indistinguishable executions above. -/
 theorem worldEchoOracle_observer (services : HostServices) :
@@ -385,9 +381,5 @@ theorem worldEchoOracle_observer (services : HostServices) :
   · cases reply
     rfl
   · contradiction
-
-theorem echoConcreteEvent_records_world (mem : MemoryState) (w0 w : Nat) :
-    echoObservation (echoConcreteEvent mem w0 w).worldAfter = observed echoSpecModule (echoSpecEvent w) :=
-  echoObservation_is_source_observation w
 
 end FirTalos.HostedSteps

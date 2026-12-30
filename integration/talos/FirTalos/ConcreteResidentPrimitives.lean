@@ -114,46 +114,6 @@ theorem scale4Word_eq_mul4 (index : UInt32) :
   rw [four]
   simp only [scale4Word, UInt32.add_mul, UInt32.one_mul]
 
-/-- Reusable execution rule for the resident multiply-by-four sequence. -/
-theorem wp_scale4Program
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {Q : Wasm.Assertion host} {store : Wasm.Store host}
-    {initial afterFirst afterSecond : Wasm.Locals}
-    {sourceIndex destinationIndex : Nat} {index : UInt32}
-    {tail : List Wasm.Value} {rest : Wasm.Program}
-    (sourceLocal : initial.get sourceIndex = some (.i32 index))
-    (firstSet :
-      ({ initial with values := .i32 (index + index) :: tail }).set?
-          destinationIndex (.i32 (index + index)) = some afterFirst)
-    (secondSet :
-      ({ afterFirst with values := .i32 (scale4Word index) :: tail }).set?
-          destinationIndex (.i32 (scale4Word index)) = some afterSecond)
-    (continued :
-      Wasm.wp module rest Q store { afterSecond with values := tail } env) :
-    Wasm.wp module (scale4Program sourceIndex destinationIndex ++ rest)
-      Q store { initial with values := tail } env := by
-  have firstUpdate := FirTalos.Correctness.localUpdate_of_set? firstSet
-  have sourceAt (values : List Wasm.Value) :
-      ({ initial with values } : Wasm.Locals).get sourceIndex =
-        some (.i32 index) := by
-    simpa using sourceLocal
-  have firstAt (values : List Wasm.Value) :
-      ({ afterFirst with values } : Wasm.Locals).get destinationIndex =
-        some (.i32 (index + index)) := by
-    simpa using firstUpdate.1
-  unfold scale4Program
-  simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons,
-    sourceAt, Wasm.wp_add_cons, Wasm.wp_localSet_cons, firstSet, firstAt]
-  change
-    match ({ afterFirst with values :=
-        (.i32 (scale4Word index) :: tail) }).set? destinationIndex
-          (.i32 (scale4Word index)) with
-    | some updated =>
-        Wasm.wp module rest Q store { updated with values := tail } env
-    | none => Q (.Invalid "localSet index out of bounds")
-  rw [secondSet]
-  exact continued
-
 /-- Reusable execution rule for the resident multiply-by-eight sequence.
 
 The statement exposes only the source local and Talos's three checked local
@@ -247,15 +207,6 @@ def typedObjectWordRoundTripSource : List Fir.Wasm.Instruction := [
   .i64ExtendI32U .uint64,
   .i32WrapI64 .tobject]
 
-/-- Exact scalar result of W7's direct two-immediate Nat decision branch. -/
-def immediateNaturalDecisionResult
-    (kind : Fir.Wasm.Emit.ResidentBigNumeric.DecisionKind)
-    (left right : UInt64) : UInt32 :=
-  match kind with
-  | .eq => if left.toNat = right.toNat then 1 else 0
-  | .lt => if left.toNat < right.toNat then 1 else 0
-  | .le => if left.toNat ≤ right.toNat then 1 else 0
-
 /-- Talos spelling of the immediate branch shared by `Nat.decEq`, `Nat.decLt`,
 and `Nat.decLe`. -/
 def immediateNaturalDecision
@@ -293,34 +244,6 @@ theorem wp_definedCallResultSet
   rcases completed with ⟨rfl, rfl⟩
   exact FirTalos.Correctness.wp_localSet_of_set
     (locals := locals) (updated := updated) targetSet continued
-
-/-- The adapter maps the emitter's shared immediate-payload decoder to the
-same Talos program used by the execution lemmas below. -/
-theorem instructions_immediateNaturalPayload
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {value : Lean.FVarId} {index : Nat}
-    (found : FirTalos.findFVar?
-      (sourceFunction.params.toList ++ sourceFunction.locals.toList) value =
-        some index) :
-    FirTalos.instructions sourceModule sourceFunction labels
-      (Fir.Wasm.Emit.ResidentBigNumeric.immediateNaturalPayload value) =
-        .ok (immediateNaturalPayload index) := by
-  simp [Fir.Wasm.Emit.ResidentBigNumeric.immediateNaturalPayload,
-    immediateNaturalPayload, FirTalos.instructions, FirTalos.instruction,
-    found, Bind.bind, Except.bind, pure, Except.pure]
-
-/-- The adapter preserves the exact two-instruction typed object-word round
-trip.  This is a shape theorem only: the caller remains responsible for
-showing that the input word represents the claimed Lean object. -/
-theorem instructions_typedObjectWordRoundTripSource
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} :
-    FirTalos.instructions sourceModule sourceFunction labels
-      typedObjectWordRoundTripSource =
-        .ok unsignedI32RoundTrip := by
-  simp [typedObjectWordRoundTripSource, unsignedI32RoundTrip,
-    FirTalos.instructions, FirTalos.instruction, Bind.bind, Except.bind,
-    pure, Except.pure]
 
 /-- Unsigned extension followed by wrapping preserves every physical i32
 word, the complete store (and therefore memory), and the caller operand tail.
@@ -505,49 +428,6 @@ theorem wp_immediateNaturalRemainder
   rw [pair.wasmRemainder]
   exact continuation
 
-/-- All three direct decision instructions implement their Nat relation on a
-canonical immediate pair.  The store and caller operand tail are unchanged. -/
-theorem wp_immediateNaturalDecision
-    {module : Wasm.Module} {env : Wasm.HostEnv α}
-    {Q : Wasm.Assertion α} {store : Wasm.Store α} {locals : Wasm.Locals}
-    {kind : Fir.Wasm.Emit.ResidentBigNumeric.DecisionKind}
-    {leftIndex rightIndex : Nat} {leftWord rightWord : Word32}
-    {leftReference rightReference : Fir.LeanIR.Impure.ObjectRef}
-    {leftPayload rightPayload : UInt64} {tail : List Wasm.Value}
-    {rest : Wasm.Program}
-    (pair : ImmediateNaturalPairRel leftWord rightWord leftReference
-      rightReference leftPayload rightPayload)
-    (leftLocal : locals.get leftIndex =
-      some (.i32 (UInt32.ofNat leftWord.value)))
-    (rightLocal : locals.get rightIndex =
-      some (.i32 (UInt32.ofNat rightWord.value)))
-    (continuation : Wasm.wp module rest Q store
-      { locals with values :=
-          (.i32 (immediateNaturalDecisionResult kind leftPayload rightPayload) ::
-            tail) } env) :
-    Wasm.wp module
-      (immediateNaturalDecision kind leftIndex rightIndex ++ rest) Q store
-      { locals with values := tail } env := by
-  have leftLocal' : ({ locals with values := tail } : Wasm.Locals).get
-      leftIndex = some (.i32 (UInt32.ofNat leftWord.value)) := by
-    simpa using leftLocal
-  have rightLocal' : ({ locals with values :=
-      (.i32 (UInt32.ofNat leftWord.value) :: tail) } : Wasm.Locals).get
-      rightIndex = some (.i32 (UInt32.ofNat rightWord.value)) := by
-    simpa using rightLocal
-  cases kind <;>
-    simp only [immediateNaturalDecision, List.cons_append, List.nil_append,
-      Wasm.wp_localGet_cons, leftLocal', rightLocal']
-  · rw [Wasm.wp_eq_cons]
-    simpa [immediateNaturalDecisionResult, pair.wasmWords_eq_iff] using
-      continuation
-  · rw [Wasm.wp_ltU_cons]
-    simpa [immediateNaturalDecisionResult, pair.wasmWords_lt_iff] using
-      continuation
-  · rw [Wasm.wp_leU_cons]
-    simpa [immediateNaturalDecisionResult, pair.wasmWords_le_iff] using
-      continuation
-
 /-- Once the pair test is known true, the generated `if` selects exactly the
 immediate body and restores the caller's operand tail at the control boundary.
 The proof is independent of the operation performed by that body. -/
@@ -584,68 +464,6 @@ theorem wp_immediateNaturalPairDispatch
   apply wp_immediateNaturalPairTest pair leftLocal rightLocal
   apply Wasm.wp_iff_cons rfl
   convert immediateCorrect using 1
-  · simp
-  · funext continuation
-    cases continuation <;> rfl
-
-/-- Once the physical pair test is known false, the common dispatcher selects
-the fallback and restores the caller's operand tail at the control boundary.
-The proof is operation-independent and complements
-`wp_immediateNaturalPairDispatch`; semantic clients need only establish the
-exact zero result of their representation's low-bit test. -/
-theorem wp_immediateNaturalPairDispatch_fallback
-    {module : Wasm.Module} {env : Wasm.HostEnv α}
-    {Q : Wasm.Assertion α} {store : Wasm.Store α} {locals : Wasm.Locals}
-    {leftIndex rightIndex : Nat} {leftWord rightWord : Word32}
-    {tail : List Wasm.Value} {immediate fallback rest : Wasm.Program}
-    (leftLocal : locals.get leftIndex =
-      some (.i32 (UInt32.ofNat leftWord.value)))
-    (rightLocal : locals.get rightIndex =
-      some (.i32 (UInt32.ofNat rightWord.value)))
-    (pairTestZero :
-      (UInt32.ofNat leftWord.value &&& 1) &&&
-          (UInt32.ofNat rightWord.value &&& 1) = 0)
-    (fallbackCorrect : Wasm.wp module fallback
-      (fun continuation => match continuation with
-        | .Fallthrough nextStore nextLocals =>
-            Wasm.wp module rest Q nextStore
-              { nextLocals with values := tail } env
-        | .Break 0 nextStore nextLocals =>
-            Wasm.wp module rest Q nextStore
-              { nextLocals with values := tail } env
-        | .Break (level + 1) nextStore nextLocals =>
-            Q (.Break level nextStore nextLocals)
-        | other => Q other)
-      store { locals with values := tail } env) :
-    Wasm.wp module
-      (immediateNaturalPairDispatch leftIndex rightIndex immediate fallback ++
-        rest) Q store { locals with values := tail } env := by
-  have leftLocal' : ({ locals with values := tail } : Wasm.Locals).get
-      leftIndex = some (.i32 (UInt32.ofNat leftWord.value)) := by
-    simpa using leftLocal
-  have rightLocal' : ({ locals with values :=
-      (Wasm.Value.i32 (1 &&& UInt32.ofNat leftWord.value) :: tail) } :
-      Wasm.Locals).get rightIndex =
-        some (.i32 (UInt32.ofNat rightWord.value)) := by
-    simpa using rightLocal
-  unfold immediateNaturalPairDispatch
-  rw [List.append_assoc]
-  simp only [immediateNaturalPairTest, List.cons_append, List.nil_append,
-    Wasm.wp_localGet_cons, leftLocal', Wasm.wp_const_cons, Wasm.wp_and_cons,
-    rightLocal']
-  have selected :
-      (1 &&& UInt32.ofNat rightWord.value) &&&
-          (1 &&& UInt32.ofNat leftWord.value) = 0 := by
-    have reordered :
-        (1 &&& UInt32.ofNat rightWord.value) &&&
-            (1 &&& UInt32.ofNat leftWord.value) =
-          (UInt32.ofNat leftWord.value &&& 1) &&&
-            (UInt32.ofNat rightWord.value &&& 1) := by
-      ac_rfl
-    rw [reordered, pairTestZero]
-  rw [selected]
-  apply Wasm.wp_iff_cons (c := (0 : UInt32)) (vs := tail) rfl
-  convert fallbackCorrect using 1
   · simp
   · funext continuation
     cases continuation <;> rfl

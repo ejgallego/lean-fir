@@ -640,10 +640,6 @@ theorem UnsafeTrapFallback.safe {fallback : Nat → Wasm.Store Host → HostedOu
     (h : UnsafeTrapFallback fallback) : SafeTrapFallback fallback :=
   fun n s _ hEq hSafe => False.elim (h n s (hEq ▸ hSafe))
 
-theorem safeTrapFallback_goesWrong :
-    SafeTrapFallback (fun _ s => .goesWrong s.host.runtime.trace) :=
-  unsafeTrapFallback_goesWrong.safe
-
 theorem readReturn_safe_terminates (cache : CacheProjection)
     {store : Wasm.Store Host} {vs : List Wasm.Value}
     (safe : (readReturn cache store vs).isSafe) :

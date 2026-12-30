@@ -107,65 +107,6 @@ theorem valueRel_reuseToken_some_mapped
       cases heapRelated with
       | mapped found => exact found
 
-theorem valueRel_taggedObject_related
-    {witness : RefinementWitness} {kind : AbiKind}
-    {word : Word32} {payload : UInt64}
-    (related :
-      ValueRel witness kind (.word32 word)
-        (.object (.tagged payload))) :
-    TaggedReferenceRel witness word payload := by
-  cases related with
-  | tagged taggedRelated => exact taggedRelated
-  | tobject objectRelated =>
-      cases objectRelated with
-      | tagged taggedRelated => exact taggedRelated
-
-/-- Nonempty constructor allocation instantiates the generic header-capacity
-transport boundary from its existing fresh-prefix theorem. -/
-theorem HeaderCapacityTransport.allocateConstructor_nonempty
-    (state result : MemoryState) (witness : RefinementWitness)
-    (info : LCNF.CtorInfo) (fields : Array Word32) (address : Word32)
-    (valid : state.FrontierInvariant)
-    (arity : fields.size = info.size)
-    (nonempty : ¬ ((info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0))
-    (tagFits : info.cidx < UInt32.size)
-    (objectFieldsFit : info.size < UInt32.size)
-    (usizeFieldsFit : info.usize < UInt32.size)
-    (scalarBytesFit : info.ssize < UInt32.size)
-    (allocated :
-      allocateConstructor state info fields = .ok (result, address)) :
-    HeaderCapacityTransport state result witness :=
-  .ofPrefixExtension witness
-    (allocateConstructor_nonempty_prefixExtension state result info fields
-      address valid arity nonempty tagFits objectFieldsFit usizeFieldsFit
-      scalarBytesFit allocated)
-
-/-- Empty-token reuse of a nonempty constructor is the same fresh allocation,
-so it preserves every previously tracked retained extent. -/
-theorem HeaderCapacityTransport.reuseObject_none_nonempty
-    (state result : MemoryState) (witness : RefinementWitness)
-    (info : LCNF.CtorInfo) (updateHeader : Bool)
-    (fields : Array Word32) (address : Word32)
-    (valid : state.FrontierInvariant)
-    (arity : fields.size = info.size)
-    (nonempty : ¬ ((info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0))
-    (tagFits : info.cidx < UInt32.size)
-    (objectFieldsFit : info.size < UInt32.size)
-    (usizeFieldsFit : info.usize < UInt32.size)
-    (scalarBytesFit : info.ssize < UInt32.size)
-    (reused :
-      reuseObject state Word32.zero info updateHeader fields =
-        .ok (result, address)) :
-    HeaderCapacityTransport state result witness := by
-  have allocated :
-      allocateConstructor state info fields = .ok (result, address) := by
-    unfold reuseObject at reused
-    rw [if_pos (by decide)] at reused
-    exact reused
-  exact .allocateConstructor_nonempty state result witness info fields address
-    valid arity nonempty tagFits objectFieldsFit usizeFieldsFit scalarBytesFit
-    allocated
-
 /-- Boxing either encodes an immediate tagged payload or allocates a fresh
 heap box. Both branches preserve all old mapped extents. -/
 theorem HeaderCapacityTransport.boxScalar
@@ -545,51 +486,6 @@ theorem findReuseCapacityEvidence?_insert_other
       findReuseCapacityEvidence? facts query := by
   simp [insertReuseCapacityFact, findReuseCapacityEvidence?, different,
     findReuseCapacityEvidence?_erase_other facts inserted query different]
-
-/-- The constructor head of the static validator passes its exact newly
-inserted fact to the continuation. -/
-theorem reuseCapacitySafeCode_constructor_head
-    {facts : ReuseCapacityFacts} {decl : LCNF.LetDecl .impure}
-    {continuation : LCNF.Code .impure} {info : LCNF.CtorInfo}
-    {args : Array (LCNF.Arg .impure)}
-    (valueEq : decl.value = .ctor info args)
-    (safe : reuseCapacitySafeCode facts (.let decl continuation) = true) :
-    reuseCapacitySafeCode
-      (insertReuseCapacityFact facts decl.fvarId
-        (constructorReuseCapacityEvidence info))
-      continuation = true := by
-  apply reuseCapacitySafeCode_let_head facts _ decl continuation ?_ safe
-  simp [reuseCapacityLetFacts?, valueEq]
-
-/-- When reset's source is tracked, the validator transfers that same fact to
-the result binding and checks the continuation under it. -/
-theorem reuseCapacitySafeCode_reset_tracked_head
-    {facts : ReuseCapacityFacts} {decl : LCNF.LetDecl .impure}
-    {continuation : LCNF.Code .impure} {count : Nat}
-    {objectId : FVarId} {evidence : ReuseCapacityEvidence}
-    (valueEq : decl.value = .reset count objectId)
-    (tracked :
-      findReuseCapacityEvidence? facts objectId = some evidence)
-    (safe : reuseCapacitySafeCode facts (.let decl continuation) = true) :
-    reuseCapacitySafeCode
-      (insertReuseCapacityFact facts decl.fvarId evidence) continuation =
-        true := by
-  apply reuseCapacitySafeCode_let_head facts _ decl continuation ?_ safe
-  simp [reuseCapacityLetFacts?, valueEq, tracked]
-
-/-- When reset's source is untracked, the validator erases any shadowed
-destination fact before checking the continuation. -/
-theorem reuseCapacitySafeCode_reset_untracked_head
-    {facts : ReuseCapacityFacts} {decl : LCNF.LetDecl .impure}
-    {continuation : LCNF.Code .impure} {count : Nat}
-    {objectId : FVarId}
-    (valueEq : decl.value = .reset count objectId)
-    (untracked : findReuseCapacityEvidence? facts objectId = none)
-    (safe : reuseCapacitySafeCode facts (.let decl continuation) = true) :
-    reuseCapacitySafeCode
-      (eraseReuseCapacityFact facts decl.fvarId) continuation = true := by
-  apply reuseCapacitySafeCode_let_head facts _ decl continuation ?_ safe
-  simp [reuseCapacityLetFacts?, valueEq, untracked]
 
 /-- Dynamic interpretation of every fact carried by the static analysis.
 Each tracked source binding is resolved at the compiler-assigned local and
@@ -2301,22 +2197,6 @@ theorem ReuseTokenOrdinaryRel.bindReuse
   exact ordinary.bindObject (reuse_ordinaryPersistenceTransport operation)
     (reuse_result_is_object operation)
 
-/-- The empty validator fact map adds no obligation to W6's ordinary state
-relation. This is the initial bridge for a validated function body. -/
-theorem StateRelated.withEmptyReuseCapacity
-    {sourceFunction : Fir.Wasm.Function}
-    {sourceRuntime : RuntimeState} {sourceEnv : Env}
-    {targetStore : Wasm.Store Host} {targetLocals : Wasm.Locals}
-    {witness : RefinementWitness}
-    (related :
-      StateRelated sourceFunction sourceRuntime sourceEnv targetStore
-        targetLocals witness) :
-    ReuseCapacityStateRelated [] sourceFunction sourceRuntime sourceEnv
-      targetStore targetLocals witness := by
-  refine ⟨related, ?_⟩
-  intro fvarId evidence found
-  simp [findReuseCapacityEvidence?] at found
-
 theorem ReuseCapacityStateRelated.stateRelated
     {facts : ReuseCapacityFacts} {sourceFunction : Fir.Wasm.Function}
     {sourceRuntime : RuntimeState} {sourceEnv : Env}
@@ -2639,50 +2519,6 @@ theorem ReuseCapacityStateRelated.ofConstructorLetStep
   related.ofWord32LetStepBind step resultFound kindAt targetSet
     witnessTransport capacityTransport valueRelated
 
-/-- Direct reset-result specialization. Static reset transfers the source
-fact unchanged to the reuse-token destination. -/
-theorem ReuseCapacityStateRelated.ofResetLetStep
-    {facts : ReuseCapacityFacts}
-    {context : Fir.Wasm.Context}
-    {sourceFunction : Fir.Wasm.Function} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host}
-    {decl : LCNF.LetDecl .impure} {targetValue : Wasm.Program}
-    {sourceRuntime nextRuntime : RuntimeState} {sourceEnv : Env}
-    {sourceToken : Value} {targetStore nextStore : Wasm.Store Host}
-    {targetLocals nextLocals : Wasm.Locals} {resultIndex : Nat}
-    {beforeWitness afterWitness : RefinementWitness}
-    {word : Word32} {evidence : ReuseCapacityEvidence}
-    (related :
-      ReuseCapacityStateRelated facts sourceFunction sourceRuntime sourceEnv
-        targetStore targetLocals beforeWitness)
-    (step :
-      LetStepSimulates context sourceFunction module hostEnv decl targetValue
-        sourceRuntime nextRuntime sourceEnv sourceToken targetStore nextStore
-        targetLocals nextLocals resultIndex beforeWitness afterWitness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId =
-        some resultIndex)
-    (kindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some .reuseToken)
-    (targetSet :
-      targetLocals.set? resultIndex (.i32 (UInt32.ofNat word.value)) =
-        some nextLocals)
-    (witnessTransport : WitnessTransport beforeWitness afterWitness)
-    (capacityTransport :
-      HeaderCapacityTransport targetStore.host.runtime.heap
-        nextStore.host.runtime.heap beforeWitness)
-    (valueRelated :
-      ReuseCapacityValueRel nextStore.host.runtime.heap afterWitness evidence
-        .reuseToken (.word32 word) sourceToken) :
-    ReuseCapacityStateRelated
-      (insertReuseCapacityFact facts decl.fvarId evidence)
-      sourceFunction nextRuntime
-      (Fir.LeanIR.Impure.bind sourceEnv decl.fvarId sourceToken) nextStore
-      nextLocals afterWitness :=
-  related.ofWord32LetStepBind step resultFound kindAt targetSet
-    witnessTransport capacityTransport valueRelated
-
 /-- Direct reuse-result specialization. Static reuse records the replacement
 layout selected by `ReuseCapacityEvidence.afterReuse`. -/
 theorem ReuseCapacityStateRelated.ofReuseLetStep
@@ -2767,43 +2603,6 @@ theorem ReuseCapacityStateRelated.ofHeapPreservingLetStepErase
     witnessTransport
   rw [heapEq]
   exact .refl _ beforeWitness
-
-/-- Ordinary allocating result operations erase the destination fact while
-transporting all older facts through their fresh-prefix heap extension. This
-covers boxing, literals, and closure allocation. -/
-theorem ReuseCapacityStateRelated.ofPrefixExtendingLetStepErase
-    {facts : ReuseCapacityFacts}
-    {context : Fir.Wasm.Context}
-    {sourceFunction : Fir.Wasm.Function} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host}
-    {decl : LCNF.LetDecl .impure} {targetValue : Wasm.Program}
-    {sourceRuntime nextRuntime : RuntimeState} {sourceEnv : Env}
-    {sourceValue : Value} {targetStore nextStore : Wasm.Store Host}
-    {targetLocals nextLocals : Wasm.Locals} {resultIndex : Nat}
-    {beforeWitness afterWitness : RefinementWitness}
-    {physical : Wasm.Value}
-    (related :
-      ReuseCapacityStateRelated facts sourceFunction sourceRuntime sourceEnv
-        targetStore targetLocals beforeWitness)
-    (step :
-      LetStepSimulates context sourceFunction module hostEnv decl targetValue
-        sourceRuntime nextRuntime sourceEnv sourceValue targetStore nextStore
-        targetLocals nextLocals resultIndex beforeWitness afterWitness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId =
-        some resultIndex)
-    (targetSet :
-      targetLocals.set? resultIndex physical = some nextLocals)
-    (witnessTransport : WitnessTransport beforeWitness afterWitness)
-    (heapExtension :
-      targetStore.host.runtime.heap.PrefixExtension
-        nextStore.host.runtime.heap) :
-    ReuseCapacityStateRelated (eraseReuseCapacityFact facts decl.fvarId)
-      sourceFunction nextRuntime
-      (Fir.LeanIR.Impure.bind sourceEnv decl.fvarId sourceValue) nextStore
-      nextLocals afterWitness :=
-  related.ofLetStepEraseOfSet step resultFound targetSet witnessTransport
-    (.ofPrefixExtension beforeWitness heapExtension)
 
 /-- A successful concrete transition lifts the ordinary final state relation
 to the strengthened capacity invariant whenever it transports witnesses and
@@ -2935,41 +2734,6 @@ theorem ReuseCapacityStateRelated.ofReplaceHeapEffectStep
   apply related.ofEffectStep step (WitnessTransport.refl witness)
   simpa [FirTalos.Concrete.replaceHeap, clearFailure] using capacityTransport
 
-/-- Existential form matching the public `_with_capacity` effect theorems.
-It packages both the unchanged W6 simulation certificate and the strengthened
-state at its continuation node. -/
-theorem ReuseCapacityStateRelated.ofReplaceHeapEffectResult
-    {facts : ReuseCapacityFacts}
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host}
-    {sourceRuntime nextRuntime : RuntimeState} {sourceEnv : Env}
-    {code continuation : LCNF.Code .impure}
-    {target targetRest : Wasm.Program}
-    {initial : Wasm.Store Host} {targetLocals : Wasm.Locals}
-    {witness : RefinementWitness}
-    (related :
-      ReuseCapacityStateRelated facts sourceFunction sourceRuntime sourceEnv
-        initial targetLocals witness)
-    (result :
-      ∃ heap,
-        EffectStepSimulates context sourceModule sourceFunction labels module
-          hostEnv sourceRuntime nextRuntime sourceEnv code continuation target
-          targetRest initial (FirTalos.Concrete.replaceHeap initial heap)
-          targetLocals witness witness ∧
-        HeaderCapacityTransport initial.host.runtime.heap heap witness) :
-    ∃ heap,
-      EffectStepSimulates context sourceModule sourceFunction labels module
-        hostEnv sourceRuntime nextRuntime sourceEnv code continuation target
-        targetRest initial (FirTalos.Concrete.replaceHeap initial heap)
-        targetLocals witness witness ∧
-      ReuseCapacityStateRelated facts sourceFunction nextRuntime sourceEnv
-        (FirTalos.Concrete.replaceHeap initial heap) targetLocals witness := by
-  obtain ⟨heap, step, capacity⟩ := result
-  exact ⟨heap, step, related.ofReplaceHeapEffectStep step capacity⟩
-
 theorem ReuseCapacityStateRelated.resolveFittingToken
     {facts : ReuseCapacityFacts} {sourceFunction : Fir.Wasm.Function}
     {sourceRuntime : RuntimeState} {sourceEnv : Env}
@@ -3016,61 +2780,6 @@ theorem ReuseCapacityValueRel.retainedObject_of_constructor
       headerRead).2.1
   exact .retainedObject valueRelated rawHeaderRead objectRelated.headerOwned
     allocationBytes
-
-/-- The static analysis records an empty-layout constructor as definitely
-empty, and the concrete tagged result realizes that fact for any admitted
-constructor result kind. -/
-theorem allocCtorEmptyStep_of_capacityEvidence
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {info : LCNF.CtorInfo}
-    {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {physicalArgs : List Wasm.Value} {fields : List Word32}
-    {semanticFields : Array Value} {heap : MemoryState} {word : Word32}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (argsLength : physicalArgs.length = fieldKinds.size)
-    (decoded : decodeConstructorWords 0 physicalArgs = .ok fields)
-    (arity : fields.toArray.size = info.size)
-    (semanticArity : semanticFields.size = info.size)
-    (empty : (info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0)
-    (tagFits : info.cidx < UInt32.size)
-    (resultRefines : (constructorKind info).refines resultKind = true)
-    (allocated : allocateConstructor initial.host.runtime.heap info fields.toArray =
-      .ok (heap, word)) :
-    ∃ nextWitness,
-      witness.Extends nextWitness ∧
-      ClosureAllocationsPersistent witness nextWitness ∧
-      allocCtorStep info fieldKinds resultKind initial physicalArgs =
-        .Return [.i32 (UInt32.ofNat word.value)] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime nextWitness
-        runtime ∧
-      ValueRel nextWitness resultKind (.word32 word)
-        (.object (.tagged (UInt64.ofNat info.cidx))) ∧
-      PhysicalValueRel nextWitness resultKind
-        (.i32 (UInt32.ofNat word.value))
-        (.object (.tagged (UInt64.ofNat info.cidx))) ∧
-      ReuseCapacityValueRel heap nextWitness
-        (constructorReuseCapacityEvidence info) resultKind (.word32 word)
-        (.object (.tagged (UInt64.ofNat info.cidx))) ∧
-      HeaderCapacityTransport initial.host.runtime.heap heap witness ∧
-      allocCtor runtime info semanticFields =
-        .ok (runtime, .object (.tagged (UInt64.ofNat info.cidx))) := by
-  obtain ⟨nextWitness, extension, closureAllocationsPersistent,
-      concreteStep, nextRuntimeRelated, valueRelated, physicalRelated,
-      semanticStep, capacityTransport⟩ :=
-    allocCtorEmptyStep_of_refines_with_capacity runtimeRelated argsLength decoded
-      arity semanticArity empty tagFits resultRefines allocated
-  have capacityValue :
-      ReuseCapacityValueRel heap nextWitness .emptyToken resultKind
-        (.word32 word) (.object (.tagged (UInt64.ofNat info.cidx))) := by
-    exact .emptyObject valueRelated
-  have evidenceEq :
-      constructorReuseCapacityEvidence info = .emptyToken := by
-    simp [constructorReuseCapacityEvidence, constructorAllocatesHeap,
-      empty.1.1, empty.1.2, empty.2]
-  exact ⟨nextWitness, extension, closureAllocationsPersistent, concreteStep,
-    nextRuntimeRelated, valueRelated, physicalRelated,
-    by simpa [evidenceEq] using capacityValue, capacityTransport, semanticStep⟩
 
 /-- Shared fresh-allocation boundary for nonempty constructor and zero-token
 reuse. It records the exact new header bound independently of the generated
@@ -3363,160 +3072,6 @@ theorem reuseStep_none_nonempty_of_capacityEvidence
     nextRuntimeRelated, physicalRelated,
     by simpa [ReuseCapacityEvidence.afterReuse] using capacityValue,
     capacityTransport, semanticStep, rfl⟩
-
-/-- A unique reset changes an ordinary object lane into a reuse-token lane at
-the same address. Header-capacity transport carries the retained lower bound
-through prefix clearing and child ownership updates. -/
-theorem ReuseCapacityValueRel.retainedToken_of_reset
-    {before after : MemoryState}
-    {beforeWitness afterWitness : RefinementWitness}
-    {available : Nat} {kind : AbiKind}
-    {address : Word32} {location : Location}
-    (objectRelated :
-      ReuseCapacityValueRel before beforeWitness
-        (.retainedAtLeast available) kind (.word32 address)
-        (.object (.heap location)))
-    (capacityTransport :
-      HeaderCapacityTransport before after beforeWitness)
-    (tokenRelated :
-      ValueRel afterWitness .reuseToken (.word32 address)
-        (.reuseToken (some location))) :
-    ReuseCapacityValueRel after afterWitness (.retainedAtLeast available)
-      .reuseToken (.word32 address) (.reuseToken (some location)) := by
-  cases objectRelated with
-  | retainedObject valueRelated headerRead headerOwned minimum =>
-      obtain ⟨nextHeader, nextHeaderRead, sameExtent, nextHeaderOwned⟩ :=
-        capacityTransport address location _
-          (valueRel_heapObject_mapped valueRelated)
-          headerRead headerOwned
-      exact .retainedToken tokenRelated nextHeaderRead nextHeaderOwned
-        (by simpa [sameExtent] using minimum)
-
-/-- Definitely-empty reset evidence identifies the tagged reset branch. The
-operation is a concrete heap no-op and produces the exact empty-token fact
-inserted for its result binding. -/
-theorem resetStep_tagged_of_capacityEvidence
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {payload : UInt64} {word : Word32}
-    {kind : AbiKind} {count : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (descriptorsEq :
-      witness.closureDescriptors = initial.host.closureDescriptors)
-    (capacityRelated :
-      ReuseCapacityValueRel initial.host.runtime.heap witness .emptyToken kind
-        (.word32 word) (.object (.tagged payload))) :
-    resetStep count initial [.i32 (UInt32.ofNat word.value)] =
-        .Return [.i32 (UInt32.ofNat Word32.zero.value)]
-          (replaceHeap initial initial.host.runtime.heap) ∧
-      ConcreteRuntimeRel
-        (replaceHeap initial initial.host.runtime.heap).host.runtime witness
-          runtime ∧
-      ReuseCapacityValueRel initial.host.runtime.heap witness .emptyToken
-        .reuseToken (.word32 Word32.zero) (.reuseToken none) ∧
-      HeaderCapacityTransport initial.host.runtime.heap
-        initial.host.runtime.heap witness ∧
-      reset runtime count (.object (.tagged payload)) =
-        .ok (runtime, .reuseToken none) := by
-  have tagged :=
-    valueRel_taggedObject_related capacityRelated.valueRelated
-  obtain ⟨concreteReset, nextRelated, _⟩ :=
-    resetStep_tagged_of_refines runtimeRelated descriptorsEq tagged count
-  exact ⟨concreteReset, nextRelated, .emptyToken, .refl _ _, rfl⟩
-
-/-- A nonunique retained object returns the empty token while keeping the
-same static lower bound. The strengthened host theorem supplies the
-mapped-header transport needed to preserve all other tracked facts. -/
-theorem resetStep_nonunique_of_capacityEvidence
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {address : Word32} {cell : HeapCell} {count available : Nat}
-    {kind : AbiKind}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (descriptorsEq :
-      witness.closureDescriptors = initial.host.closureDescriptors)
-    (capacityRelated :
-      ReuseCapacityValueRel initial.host.runtime.heap witness
-        (.retainedAtLeast available) kind (.word32 address)
-        (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true) (notUnique : cell.rc ≠ 1)
-    (updated : reset runtime count (.object (.heap location)) =
-      .ok (nextRuntime, .reuseToken none)) :
-    ∃ heap,
-      resetStep count initial [.i32 (UInt32.ofNat address.value)] =
-          .Return [.i32 (UInt32.ofNat Word32.zero.value)]
-            (replaceHeap initial heap) ∧
-        ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-          nextRuntime ∧
-        ReuseCapacityValueRel heap witness (.retainedAtLeast available)
-          .reuseToken (.word32 Word32.zero) (.reuseToken none) ∧
-        HeaderCapacityTransport initial.host.runtime.heap heap witness ∧
-        reset runtime count (.object (.heap location)) =
-          .ok (nextRuntime, .reuseToken none) := by
-  have mapped :=
-    valueRel_heapObject_mapped capacityRelated.valueRelated
-  obtain ⟨heap, concreteReset, nextRelated, _, capacityTransport⟩ :=
-    resetStep_nonunique_of_refines_with_capacity runtimeRelated descriptorsEq
-      mapped found live notUnique updated
-  exact ⟨heap, concreteReset, nextRelated, .retainedEmptyToken,
-    capacityTransport, updated⟩
-
-/-- The unique-reset host theorem now closes the validator's retained-capacity
-invariant directly: the concrete reset transports every mapped header, and
-the returned nonempty token inherits the input object's exact lower bound. -/
-theorem resetStep_unique_of_capacityEvidence
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {address : Word32} {cell : HeapCell} {object : ConstructorObject}
-    {count available : Nat} {kind : AbiKind}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (descriptorsEq :
-      witness.closureDescriptors = initial.host.closureDescriptors)
-    (capacityRelated :
-      ReuseCapacityValueRel initial.host.runtime.heap witness
-        (.retainedAtLeast available) kind (.word32 address)
-        (.object (.heap location)))
-    (mapped : witness.locations.lookup? location = some address)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true) (ordinary : cell.persistent = false)
-    (unique : cell.rc = 1) (constructor : cell.object = .ctor object)
-    (countFits : count ≤ object.objectFields.size)
-    (updated : reset runtime count (.object (.heap location)) =
-      .ok (nextRuntime, .reuseToken (some location))) :
-    ∃ heap info fieldKinds,
-      let nextWitness :=
-        witness.rebindConstructor address info
-          (resetProtocolFieldKinds fieldKinds count)
-      resetStep count initial [.i32 (UInt32.ofNat address.value)] =
-          .Return [.i32 (UInt32.ofNat address.value)]
-            (replaceHeap initial heap) ∧
-        WitnessTransport witness nextWitness ∧
-        ClosureAllocationsPersistent witness nextWitness ∧
-        ConcreteRuntimeRel (replaceHeap initial heap).host.runtime nextWitness
-          nextRuntime ∧
-        ReuseCapacityValueRel heap nextWitness (.retainedAtLeast available)
-          .reuseToken (.word32 address) (.reuseToken (some location)) ∧
-        HeaderCapacityTransport initial.host.runtime.heap heap witness ∧
-        ResetReuseProtocolRel initial.host.runtime.heap heap witness runtime
-          nextRuntime location address cell object count := by
-  obtain ⟨heap, info, fieldKinds, concreteReset, transport, nextRelated,
-      tokenRelated, protocol, capacityTransport⟩ :=
-    resetStep_unique_of_refines runtimeRelated descriptorsEq mapped found live
-      ordinary unique constructor countFits updated
-  let nextWitness :=
-    witness.rebindConstructor address info
-      (resetProtocolFieldKinds fieldKinds count)
-  have nextCapacity :
-      ReuseCapacityValueRel heap nextWitness (.retainedAtLeast available)
-        .reuseToken (.word32 address) (.reuseToken (some location)) :=
-    capacityRelated.retainedToken_of_reset capacityTransport tokenRelated
-  exact ⟨heap, info, fieldKinds, concreteReset, transport,
-    ClosureAllocationsPersistent.rebindConstructor witness address info
-      (resetProtocolFieldKinds fieldKinds count),
-    nextRelated, nextCapacity, capacityTransport, protocol⟩
 
 /-- At reuse-token kind, definitely-empty evidence fixes both the semantic
 token and its physical word. -/

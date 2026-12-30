@@ -123,9 +123,6 @@ def hostedModelIn (reuse : FirTalos.Concrete.Hosting) (services : HostServices) 
 
 @[inherit_doc hostedModelIn] abbrev hostedModel := hostedModelIn .frontier
 
-private theorem entry_no_failure (art : HostedArtifact) (init : TargetInit)
-    (ext : ConcreteExternalImpl) : (entryStore art init ext).host.failure? = none := rfl
-
 theorem hostedModel.behaves_empty (services : HostServices) (oracle : TargetOracle)
     (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     {hosts : FirTalos.Concrete.ResolvedHosts}

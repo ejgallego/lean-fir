@@ -2532,33 +2532,6 @@ private def balancedRCProgram : ImpureProgram :=
 private def balancedRCModule : Spec.Module :=
   Spec.Module.ofProgram balancedRCProgram
 
-private theorem allocRcReturnObj_body :
-    BalancedRCBody
-      (.let (letDecl obj1 LCNF.ImpureType.object (.ctor pairInfo #[.fvar p0]))
-        (.inc obj1 1 true false
-          (.inc obj1 1 false false
-            (.dec obj1 1 true false none
-              (.dec obj1 1 false false none
-                (.return obj1)))))) 5 :=
-  .refCtor rfl rfl (.inc (.inc (.dec (.dec (.done obj1)))))
-
-private theorem allocRcReturnScalar_body :
-    BalancedRCBody
-      (.let (letDecl obj1 LCNF.ImpureType.object (.ctor pairInfo #[.fvar p0]))
-        (.inc obj1 1 false false
-          (.dec obj1 1 true false none
-            (.dec obj1 1 false false none
-              (.let (letDecl lit1 LCNF.ImpureType.uint32 (.lit (.uint32 7)))
-                (.return lit1)))))) 5 :=
-  .refCtor rfl rfl (.inc (.dec (.dec (.literal rfl (by rintro ⟨_, h⟩; cases h) (.done lit1)))))
-
-private theorem balancedRCProgram_in_fragment : BalancedRCProgram balancedRCProgram := by
-  intro d mem
-  simp only [balancedRCProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl
-  · exact .inl ⟨_, 5, rfl, allocRcReturnObj_body⟩
-  · exact .inl ⟨_, 5, rfl, allocRcReturnScalar_body⟩
-
 #guard (Spec.checkOwnership .bits32 balancedRCModule `allocRcReturnObj).isOk
 #guard (Spec.checkTier1Ownership .bits32 balancedRCModule `allocRcReturnObj).isOk
 #guard (Spec.checkOwnership .bits32 balancedRCModule `allocRcReturnScalar).isOk
@@ -2618,31 +2591,5 @@ private theorem allocRcReturnScalar_checkWith (tier1 : Bool) :
   rw [Spec.checkWith, balancedRCModule_wf]
   apply ok_of_isOk
   cases tier1 <;> decide +kernel
-
-/-- Compiled object-returning balanced-RC + heap-allocating entry meets the
-full hosted contract for every admissible oracle and host service. -/
-theorem allocRcReturnObj_meetsContract
-    (art : CompiledArtifact FirTalos.hostedBackend balancedRCModule.program
-      #[`allocRcReturnObj, `allocRcReturnScalar] `allocRcReturnObj)
-    (oracle : Spec.ExternalOracle .bits32)
-    (admissible : Spec.ExternalOracle.Admissible balancedRCModule oracle)
-    (services : HostServices) (tgt : TargetOracle) :
-    MeetsContract (hostedModel services) art oracle tgt :=
-  BalancedRCProgram.meetsContract balancedRCProgram_in_fragment allocRcReturnObj_body art
-    (Accepted.of_tier1 (allocRcReturnObj_checkWith true) (by cbv)) (allocRcReturnObj_checkWith false)
-    admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
-
-/-- Compiled scalar-returning balanced-RC + heap-allocating entry meets the
-full hosted contract for every admissible oracle and host service. -/
-theorem allocRcReturnScalar_meetsContract
-    (art : CompiledArtifact FirTalos.hostedBackend balancedRCModule.program
-      #[`allocRcReturnObj, `allocRcReturnScalar] `allocRcReturnScalar)
-    (oracle : Spec.ExternalOracle .bits32)
-    (admissible : Spec.ExternalOracle.Admissible balancedRCModule oracle)
-    (services : HostServices) (tgt : TargetOracle) :
-    MeetsContract (hostedModel services) art oracle tgt :=
-  BalancedRCProgram.meetsContract balancedRCProgram_in_fragment allocRcReturnScalar_body art
-    (Accepted.of_tier1 (allocRcReturnScalar_checkWith true) (by cbv)) (allocRcReturnScalar_checkWith false)
-    admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 end FirTalos.BalancedRCWitness

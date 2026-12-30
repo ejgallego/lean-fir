@@ -159,10 +159,6 @@ theorem prune_ends {m n : Fir.Wasm.Module} {exports : Array Name}
   exact ⟨live, _, pruned, fun i le => (each i).1 le, fun i lt alive => (each i).2.1 lt alive, pruned.globals,
     ⟨live, by rw [← Array.toList_inj, pruned.initializers]⟩, fun i name lt => (each i).2.2.2.2 lt name⟩
 
-theorem prune_places {m n : Fir.Wasm.Module} {exports : Array Name} (_ : Full m) (_ : Full n)
-    (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ Places m n ρ :=
-  prune_ends ok
-
 /-- `last_moves`, and where the globals are. -/
 theorem last_places {x out : Fir.Wasm.Module}
     (last : x = out ∨ ∃ exports, ResidentDeadCode.pruneToExports x exports false = .ok out) :

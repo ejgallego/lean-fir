@@ -163,26 +163,4 @@ theorem ConcreteFiniteTraceCorrect.toObservedFinitePrefixCorrect
   obtain ⟨simulation, initial⟩ := correct
   exact ⟨simulation.toGeneric.toObserved, initial⟩
 
-/-- Precompose the W6 backend theorem with an arbitrary observable compiler
-pass or phase boundary.  The result relates the earlier program directly to
-the concrete Wasm machine; its state and observation relations retain the
-intermediate final-LCNF witness only existentially.
-
-The conclusion is intentionally the unranked finite-prefix package.  Recovering
-a divergence-sensitive ranked result requires a separate progress-composition
-law for the upstream pass rather than an unsound reuse of W6's final-LCNF
-control rank. -/
-theorem ConcreteFiniteTraceCorrect.precomposeFinitePrefix
-    {earlier : ObservableTransitionSystem.{uState, uObservation}}
-    {externals : ExternalImpl} {target : ConcreteResumableMachine}
-    {earlierInitial : earlier.State} {sourceInitial : MachineState}
-    {targetInitial : target.State}
-    (passCorrect : ObservedFinitePrefixCorrect earlier
-      (sourceExecutionSystem externals) earlierInitial sourceInitial)
-    (wasmCorrect : ConcreteFiniteTraceCorrect externals target sourceInitial
-      targetInitial) :
-    ObservedFinitePrefixCorrect earlier target.system earlierInitial
-      targetInitial :=
-  passCorrect.comp wasmCorrect.toObservedFinitePrefixCorrect
-
 end FirTalos.Concrete

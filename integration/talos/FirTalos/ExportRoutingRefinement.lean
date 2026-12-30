@@ -33,30 +33,6 @@ open FirTalos.GenericTargetMachine FirTalos.HostedTrace
 variable {m n : Fir.Wasm.Module} {pre post : Wasm.Module} {entries : Array Name}
   {before after : HostedArtifact} {i slot : Nat} {name : Name}
 
-/-- Lookup succeeds on both sides at the same unified and source indices
-with identical physical signatures. A guard can have a different body. -/
-theorem route_lookup_found (routed : route before.symbolic entries = .ok after.symbolic)
-    (exported : name ∈ before.symbolic.exports)
-    (found : before.symbolic.functions.findIdx? (·.name == name) = some i) :
-    ∃ old new abi, hostedLookupExport before name = some (old,abi) ∧
-      hostedLookupExport after name = some (new,abi) ∧
-      new.functionIndex = old.functionIndex ∧ new.sourceIndex = i ∧ old.sourceIndex = i := by
-  have img := (route_image (adapt_source_valid before.adaptedFromSource) routed).1
-  have h := (selected found).1
-  have h' := Nat.lt_of_lt_of_le h img.stable.size
-  have eq := beq_iff_eq.mp (selected found).2.1
-  have old := hostedLookupExport_of_adapted_function before.adaptedFromSource
-    exported found (Array.getElem?_eq_some_getElem! _ _ h) eq
-  have member : name ∈ after.symbolic.exports := by rw [img.data]; exact exported
-  have new := hostedLookupExport_of_adapted_function after.adaptedFromSource
-    member (img.stable.index found) (Array.getElem?_eq_some_getElem! _ _ h')
-    ((img.stable.names _ h).trans eq)
-  have same : symbolicFunctionAbi after.symbolic.functions[i]! =
-      symbolicFunctionAbi before.symbolic.functions[i]! := by
-    simp only [symbolicFunctionAbi, img.stable.params _ h, img.stable.results _ h]
-  rw [same,img.stable.imports] at new
-  exact ⟨_,_,_,old,new,rfl,rfl,rfl⟩
-
 open private hostedLookupExport_source_fields adapted_export_lookup_source
   hostedCompile_lower_and_route from FirTalos.HostedBackend
 
@@ -196,17 +172,5 @@ theorem route_cached (routed : route m entries = .ok n)
       hasGuard name slot kind m.functions[i]!.body = false) :
     ∃ s, Installed m n entries post i s ∧ s.name = name ∧ s.slot = slot :=
   (route_dispatch routed start finish).installed start routed request init found fresh
-
-/-- If no selected name is a slot then there is no cache protocol to
-interpret, even if the input has other lazy initializers. -/
-theorem route_without_slots
-    (routed : route before.symbolic entries = .ok after.symbolic)
-    (free : ∀ x ∈ entries, x ∉ before.symbolic.initializers)
-    (services : HostServices) (oracle : TargetOracle) (symbol : HostedExport)
-    (init : TargetInit) (raw : RawTargetBehavior) :
-    instanceRuns services oracle after symbol init raw ↔
-      instanceRuns services oracle before symbol init raw := by
-  rw [route_instanceRuns_iff routed, plan_empty free]
-  exact protocolInstanceRuns_empty before services oracle symbol init raw
 
 end FirTalos.ExportRoutingRefinement

@@ -67,16 +67,6 @@ theorem tailModule_findIdx (m : Fir.Wasm.Module) (name : Name) :
   funext function
   simp [(rewriteFunction_preservesHeader function).1]
 
-private theorem findIdx_name_of_mem {m : Fir.Wasm.Module} {name : Name}
-    (member : RouteNamesHaveRows m [name]) :
-    ∃ i, m.functions.findIdx? (·.name == name) = some i := by
-  obtain ⟨function, functionMem, functionName⟩ := member name (by simp)
-  cases found : m.functions.findIdx? (·.name == name) with
-  | none =>
-      have missing := Array.findIdx?_eq_none_iff.mp found function functionMem
-      simp [functionName] at missing
-  | some i => exact ⟨i, rfl⟩
-
 private theorem routeOne_success {module : Fir.Wasm.Module} {name : Name}
     {slot i : Nat} {kind : AbiKind}
     (init : module.initializers.findIdx? (· == name) = some slot)
@@ -92,25 +82,6 @@ private theorem routeOne_success {module : Fir.Wasm.Module} {name : Name}
       split at failed
       · split at failed <;> simp_all [Except.toOption, pure, Except.pure]
       · simp_all [Except.toOption, pure, Except.pure]
-
-private theorem replace_findIdx_name {n : Fir.Wasm.Module} {i j : Nat}
-    {s : Slot} {name : Name}
-    (found : n.functions.findIdx? (·.name == name) = some j) :
-    (replace n i s).functions.findIdx? (·.name == name) = some j := by
-  obtain ⟨bound, yes, before⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
-  have extended := replace_extends n i s
-  have newBound : j < (replace n i s).functions.size := by
-    simp [replace_size]
-    omega
-  apply Array.findIdx?_eq_some_iff_getElem.mpr
-  refine ⟨newBound, ?_, ?_⟩
-  · rw [← atBang newBound, extended.names j bound, atBang bound]
-    exact yes
-  · intro k hk
-    have oldBound : k < n.functions.size := Nat.lt_trans hk bound
-    have newKBound : k < (replace n i s).functions.size := Nat.lt_trans hk newBound
-    rw [← atBang newKBound, extended.names k oldBound, atBang oldBound]
-    exact before k hk
 
 private def cacheGuard (function : Fir.Wasm.Function) (name : Name)
     (slot : Nat) (kind : AbiKind) (evalName : Name) : Fir.Wasm.Function :=

@@ -47,19 +47,6 @@ private theorem ObjRel.fields_pairs {ρ : Renaming} {o p : Obj}
   | byteArray b => exact .nil
   | opaque_ n => exact .nil
 
-private theorem Pairs.foldlM_related {α β γ δ : Type}
-    {R : α → β → Prop} {S : γ → δ → Prop} {xs : List α} {ys : List β}
-    {f : γ → α → Spec.Exec γ} {g : δ → β → Spec.Exec δ}
-    (paired : Pairs R xs ys)
-    (step : ∀ x y a b, R x y → S a b → Both S (f a x) (g b y))
-    {a : γ} {b : δ} (initial : S a b) :
-    Both S (xs.foldlM f a) (ys.foldlM g b) := by
-  induction paired generalizing a b with
-  | nil => exact .ok initial
-  | @cons x y xs ys head tail ih =>
-      simp only [List.foldlM_cons]
-      exact Both.bind (step x y a b head initial) fun _ _ next => ih next
-
 private theorem Pairs.foldlM_success {α β γ δ : Type}
     {R : α → β → Prop} {S : γ → δ → Prop} {xs : List α} {ys : List β}
     {f : γ → α → Spec.Exec γ} {g : δ → β → Spec.Exec δ}

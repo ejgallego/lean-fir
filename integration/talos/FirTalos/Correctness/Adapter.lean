@@ -197,14 +197,6 @@ theorem instruction_localGet
     instruction sourceModule source labels (.localGet fvarId) = .ok (.localGet index) := by
   simp only [instruction, found, pure, Except.pure]
 
-/-- A proved object-refined local read retains the same physical Talos local. -/
-theorem instruction_localGetObject
-    {sourceModule : Fir.Wasm.Module} {source : Fir.Wasm.Function}
-    {labels : LabelContext} {fvarId : FVarId} {index : Nat}
-    (found : findFVar? (source.params.toList ++ source.locals.toList) fvarId = some index) :
-    instruction sourceModule source labels (.localGetObject fvarId) = .ok (.localGet index) := by
-  simp only [instruction, found, pure, Except.pure]
-
 /-- A resolved source local assignment becomes the same positional Talos assignment. -/
 theorem instruction_localSet
     {sourceModule : Fir.Wasm.Module} {source : Fir.Wasm.Function}

@@ -154,18 +154,6 @@ theorem deleteReuse_cursor
   rename_i released
   exact (deleteIn_cursor released).symm.le
 
-theorem hostCursorGrow_closureMatchesFn (function : Lean.Name) (arity fixed : Nat) :
-    ∀ {store after args values}, (closureMatchesFn function arity fixed).invoke store args =
-      .Return values after → store.host.runtime.heap.heapCursor ≤ after.host.runtime.heap.heapCursor := by
-  intro store after args values ran
-  unfold closureMatchesFn closureMatchesStep at ran
-  dsimp only at ran
-  repeat' split at ran
-  all_goals cases ran
-  · rfl
-  · rename_i taken
-    exact (takeClosureApplication_cursor taken).symm.le
-
 /-! ## The two operations of a closure application with reuse -/
 
 theorem beginApplicationIn_cursor {state state' : MemoryState} {blocks blocks' : ReleasedBlockIndex}

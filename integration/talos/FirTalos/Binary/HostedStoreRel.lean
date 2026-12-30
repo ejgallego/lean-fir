@@ -416,40 +416,6 @@ theorem hostedStoreRel_initial {n : Wasm.Module} {T : Table}
     noFailure := hNoFail
   }
 
-/-- Closed 0-hypothesis non-vacuity witness showing `HostedStoreRel` is inhabited
-at the standard resident layout (`start = 66568`, `g = 0`, 2 zeroed pages). -/
-theorem hostedStoreRel_nonempty :
-    ∃ a b,
-      HostedStoreRel ({ funcs := [] } : Wasm.Module)
-        { code := fun _ _ _ => False
-          shape := fun _ => ⟨0, 0⟩
-          kept := fun _ => False
-          func := id
-          global := fun i => i + 1 }
-        66568 0 0 #[] #[] (fun _ _ => True) a b := by
-  let a : Store Host :=
-    { globals := { globals := [] }
-      mem := { pages := 0, bytes := fun _ => 0 }
-      host :=
-        { runtime :=
-            { heap :=
-                { memory := Array.replicate (2 * wasmPageBytes) 0
-                  heapCursor := 66568
-                  released := [] }
-              world := 0 }
-          closureDispatch := #[]
-          closureDescriptors := #[]
-          failure? := none } }
-  let b : Store Unit :=
-    { globals := { globals := [.i32 (UInt32.ofNat 66568)] }
-      mem := { pages := 2, bytes := fun _ => 0 }
-      memoryCaps := [2]
-      host := () }
-  refine ⟨a, b, hostedStoreRel_initial (aPages := 2) (bPages := 2)
-    (by decide) (by decide) (by decide) (by decide) (Nat.le_refl 2) (by decide)
-    (by simp [b, Wasm.Store.memoryCap])
-    rfl rfl rfl (by simp [a]) (by simp [a]) (fun _ _ _ h => by simp [a] at h) rfl trivial rfl rfl rfl⟩
-
 /-- The identity map works when the source has one global and the target
 has that global followed by the frontier. The pair remains related after
 a source write, even though the total image of `id` includes the frontier. -/

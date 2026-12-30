@@ -148,19 +148,6 @@ inductive ResetReuseAlts : List (LCNF.Alt .impure) → Nat → Prop where
 
 end
 
-/-- Every `BalancedRCBody` embeds directly into `ResetReuseBody`. -/
-theorem BalancedRCBody.toResetReuse {body : Spec.Code} {count : Nat}
-    (chain : BalancedRCBody body count) : ∃ b, ResetReuseBody body b := by
-  induction chain with
-  | done x => exact ⟨0, .done x⟩
-  | literal v s _ ih => obtain ⟨b, h⟩ := ih; exact ⟨b, .literal v s h⟩
-  | enumCtor v t bd k _ ih => obtain ⟨b, h⟩ := ih; exact ⟨b, .enumCtor v t bd k h⟩
-  | refCtor v r _ ih => obtain ⟨b, h⟩ := ih; exact ⟨_, .refCtor v r h⟩
-  | read kind _ ih => obtain ⟨b, h⟩ := ih; exact ⟨b, .read kind h⟩
-  | inc _ ih => obtain ⟨b, h⟩ := ih; exact ⟨b, .inc h⟩
-  | dec _ ih => obtain ⟨b, h⟩ := ih; exact ⟨b, .dec h⟩
-  | persistent skip _ ih => obtain ⟨b, h⟩ := ih; exact ⟨b, .persistent skip h⟩
-
 /-- A module whose code declarations are `ResetReuseBody` bodies. External
 declarations are unrestricted because `resolveHosts_ok_of_validated` handles
 both value-returning and `void` externals unconditionally. -/

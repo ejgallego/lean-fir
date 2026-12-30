@@ -461,21 +461,6 @@ theorem validatedResolverShapes_unconditional
       have paramsSize := externalTypes_signature_params_size types signatureEq
       simp [ExternalImportResolverMetadata, keyEq, typesEq, paramsSize]
 
-theorem validatedResolverShapes
-    (source : Fir.Wasm.Module)
-    (validated : Fir.Wasm.validateModule source = .ok ())
-    (runtimeHosts : ∀ operation ∈ source.runtimeOperations.toList,
-      ConcreteRuntimeImportResolves operation)
-    (_externalOneResult : ∀ sourceImport ∈ source.imports.toList,
-      ExternalImportResolverShape sourceImport) :
-    (∀ sourceImport ∈ source.imports.toList,
-      RuntimeImportResolverShape sourceImport) ∧
-    (∀ sourceImport ∈ source.imports.toList,
-      ExternalImportResolverShape sourceImport) ∧
-    (∀ sourceImport ∈ source.imports.toList,
-      ExternalImportResolverMetadata sourceImport) :=
-  validatedResolverShapes_unconditional source validated runtimeHosts
-
 private theorem resolveImports_ok_of_resolverShapes
     {index : Nat} {imports : List Fir.Wasm.Import}
     (runtimeShape : ∀ sourceImport ∈ imports,

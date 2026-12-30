@@ -409,22 +409,10 @@ theorem closureProj_known (s : ResidentLinker.Step) : Known ClosureProjs IsClosu
     obtain ⟨_, _, _, _, _, rfl, _⟩ := isClosureProj_iff.mp hOp
     cases s <;> first | rfl | exact absurd rfl own
 
-theorem closureProj_free : ∀ op p f, IsClosureProj op → ClosureProjs op p f → Free f.name := by
-  rintro op p f _ ⟨_, _, _, _, _, _, _, _, _, hFn, _⟩
-  exact (closureProjectionFunction_facts hFn).2.1
-
 theorem closureProj_calls {op : RuntimeOp} {p : List Instruction} {f : Function}
     (made : ClosureProjs op p f) : p = [.call (.declaration f.name)] := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, call⟩ := made
   exact call
-
-theorem closureProj_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
-    (resolved : Resolved ClosureProjs IsClosureProj out c ρ)
-    {op : RuntimeOp} (hOp : IsClosureProj op) :
-    Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
-  rcases resolved op hOp with same | ⟨_, made, _⟩
-  · rw [same]; simp [Falls, FirTalos.Linker.flows, FirTalos.Linker.flowsOne]
-  · rw [closureProj_calls made]; simp [Falls, FirTalos.Linker.flows, FirTalos.Linker.flowsOne]
 
 theorem closureProj_not_cacheSet : ∀ op, IsClosureProj op → ResidentCache.isCacheSet op = false := by
   intro op hOp

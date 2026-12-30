@@ -1286,9 +1286,6 @@ private theorem sliceExpectedWasm_imp_ge6 {id : Nat} (h : 6 ≤ id) :
     sliceExpectedWasm.imports[id]? = none :=
   List.getElem?_eq_none (by rw [sliceExpectedWasm_imports_len]; exact h)
 
-private theorem sliceExpectedWasm_fn0 :
-    sliceExpectedWasm.funcs[0]? = some sliceExpectedWasm.funcs[0]! := rfl
-
 private theorem sliceExpectedWasm_fn1 :
     sliceExpectedWasm.funcs[1]? = some sliceExpectedWasm.funcs[1]! := rfl
 
@@ -1742,19 +1739,6 @@ def sliceTargetStart (init : SliceTargetInit) : StructuredWasmState SliceHostSta
     (sliceInitialStore init.mem init.world)
     [.i32 (UInt32.ofNat init.argWord.value), .i32 (UInt32.ofNat init.mode.toNat)]
 
-/-- Indexed finite prefix of deterministic Talos execution on an arbitrary
-compiled module, supplied by the generic target machine. -/
-def targetAtTimeFor (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
-    (st : StructuredWasmState SliceHostState) :=
-  FirTalos.GenericTargetMachine.atTime
-    (sliceTargetMachineStep mod tgtOracle) st
-
-/-- Infinite paths on arbitrary modules use the generic Talos path relation. -/
-abbrev TargetPathFor (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
-    (st : StructuredWasmState SliceHostState)
-    (states : Nat → StructuredWasmState SliceHostState) : Prop :=
-  FirTalos.GenericTargetMachine.Path (sliceTargetMachineStep mod tgtOracle) st states
-
 /-- Maximal-run behavioral semantics on an arbitrary compiled module `mod`. -/
 abbrev TargetRunsFor (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
     (st : StructuredWasmState SliceHostState) : SliceTargetBehavior → Prop :=
@@ -1958,16 +1942,6 @@ def SliceOracleRel (srcOracle : Spec.ExternalOracle .bits32) (tgtOracle : SliceT
 
 section Simulation
 
-private theorem sliceProgram_find_entry :
-    sliceProgram.findDecl? sliceEntryName = some sliceProgram.decls[0]! := rfl
-private theorem sliceProgram_find_wrap :
-    sliceProgram.findDecl? sliceWrapBoxName = some sliceProgram.decls[1]! := rfl
-private theorem sliceProgram_find_unwrap :
-    sliceProgram.findDecl? sliceUnwrapBoxName = some sliceProgram.decls[2]! := rfl
-private theorem sliceProgram_find_spin :
-    sliceProgram.findDecl? sliceSpinSilentName = some sliceProgram.decls[3]! := rfl
-private theorem sliceProgram_find_pulseLoop :
-    sliceProgram.findDecl? slicePulseLoopName = some sliceProgram.decls[4]! := rfl
 private theorem sliceProgram_find_pulse :
     sliceProgram.findDecl? slicePulseName = some sliceProgram.decls[5]! := rfl
 
@@ -2654,40 +2628,6 @@ private theorem targetStep_call_alloc_ok (tgtOracle : SliceTargetOracle) (n : Na
       List.append, List.nil_append, List.cons_append]
     rw [word32OfUInt32_ofNat, hAlloc]; rfl
   rw [hEx]
-
-private theorem targetStep_call_alloc_exhausted (tgtOracle : SliceTargetOracle) (n : Nat)
-    (st : Wasm.Store SliceHostState) (locals : Wasm.Locals) (rest : Wasm.Program)
-    (frames : List StructuredWasmFrame) (w : Word32) (vs : List Wasm.Value)
-    (requestedEnd : Nat)
-    (hVals : locals.values = .i32 (UInt32.ofNat w.value) :: vs)
-    (hAlloc : allocateConstructor st.host.mem sliceWrapCtorInfo #[w] =
-      .error (.target (.addressSpaceExhausted requestedEnd)))
-    (hEx : wordModulus - st.host.mem.heapCursor <
-      (ConstructorLayout.ofInfo sliceWrapCtorInfo).allocationBytes) :
-    sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
-      ⟨st, .running locals (.call 2 :: rest), frames⟩ =
-    .inl (.exhausted st.host.trace st.host.world
-      { kind := .heapMemory
-        operation := "allocateConstructor"
-        stepIndex := n
-        requested := (ConstructorLayout.ofInfo sliceWrapCtorInfo).allocationBytes
-        available := wordModulus - st.host.mem.heapCursor
-        exceeded := hEx }) := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
-  rw [sliceExpectedWasm_imp2]
-  have hExec : Wasm.execOne 1 sliceExpectedWasm st locals (.call 2) (sliceHostEnv tgtOracle) =
-      .Trap { st with host := { st.host with
-          lastTrap? := some (.heapExhausted sliceWrapCtorInfo #[w] requestedEnd) } } "heap exhausted" := by
-    unfold Wasm.execOne Wasm.run
-    rw [sliceExpectedWasm_imp2, sliceHostEnv_func2, hVals]
-    dsimp only [sliceHostFunc2, List.length, List.take, List.drop, List.reverse, List.reverseAux,
-      List.append, List.nil_append, List.cons_append]
-    rw [word32OfUInt32_ofNat, hAlloc]
-  rw [hExec]
-  unfold classifyTrap
-  dsimp only
-  rw [dite_eq_left hEx, hAlloc]
-  simp
 
 private theorem targetStep_call_getTag (tgtOracle : SliceTargetOracle) (n : Nat)
     (st : Wasm.Store SliceHostState) (locals : Wasm.Locals) (rest : Wasm.Program)
@@ -3476,17 +3416,6 @@ private noncomputable def pulseIter
           match pulseNext hOracle snap with
           | .inl fail => .inl (k, snap, fail)
           | .inr next => .inr next
-
-/-- Source frame pushed on each `pulseLoop` call. -/
-private def sourcePulseCallFrame (p : Nat) (bound : p ≤ WordSize.bits32.maxTaggedPayload) :
-    Spec.Frame .bits32 :=
-  match slicePulseLoopCode with
-  | .let _ (.let d2 k2) =>
-      .bind
-        { env := [(uFVar 2, .object (.tagged p bound)), (uFVar 1, .object (.tagged p bound))]
-          joins := [], result := some .tobject }
-        d2.fvarId .tobject k2
-  | _ => .ground
 
 /-- Source execution of ONE `pulseLoop` iteration from `.call slicePulseLoopName #[v]`:
 either terminates in 3 steps with `.definedFail` or advances in 5 steps to the

@@ -263,21 +263,6 @@ theorem concreteRuntimeImportResolves_iff_hostedEmitted
   ⟨hostedEmitted_of_concreteRuntimeImportResolves,
     concreteRuntimeImportResolves_of_hostedEmitted wellFormed⟩
 
-/-- Explicit boundary witnesses showing that `.scalarProj _ _ .usize`,
-`.scalarSet _ _ .usize`, and `.closureApply` have no concrete host. -/
-theorem not_concreteRuntimeImportResolves_scalarProj_usize (width offset : Nat) :
-    ¬ ConcreteRuntimeImportResolves (.scalarProj width offset .usize) :=
-  fun h => hostedEmitted_of_concreteRuntimeImportResolves h rfl
-
-theorem not_concreteRuntimeImportResolves_scalarSet_usize (width offset : Nat) :
-    ¬ ConcreteRuntimeImportResolves (.scalarSet width offset .usize) :=
-  fun h => hostedEmitted_of_concreteRuntimeImportResolves h rfl
-
-theorem not_concreteRuntimeImportResolves_closureApply
-    (args results : Array AbiKind) :
-    ¬ ConcreteRuntimeImportResolves (.closureApply args results) :=
-  fun h => hostedEmitted_of_concreteRuntimeImportResolves h
-
 /-- Any validated symbolic module whose declared runtime operations satisfy
 `HostedEmittedRuntimeOp` resolves unconditionally. -/
 theorem resolveHosts_of_validated_emitted
@@ -2994,20 +2979,6 @@ theorem resolveHosts_of_lowerProgram
     ∃ hosts, FirTalos.Concrete.resolveHosts source = .ok hosts :=
   resolveHosts_of_validated_emitted source validated
     (lower_runtimeOperations_hosted typed lowered)
-
-/-- Every validated symbolic module produced by `lowerWithTailCalls` on a typed
-`bits32` program resolves unconditionally. -/
-theorem resolveHosts_of_lowerWithTailCalls
-    {program : ImpureProgram} {lowered : Fir.Wasm.Module}
-    (typed : Spec.TypedImpureProgram .bits32 program)
-    (compiled : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
-    (validated : Fir.Wasm.validateModule lowered = .ok ()) :
-    ∃ hosts, FirTalos.Concrete.resolveHosts lowered = .ok hosts := by
-  obtain ⟨source, hLower, _, _, _, hOps, _⟩ :=
-    Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables compiled
-  exact resolveHosts_of_validated_emitted lowered validated (by
-    rw [hOps]
-    exact lower_runtimeOperations_hosted typed hLower)
 
 /-- Every hosted artifact produced by `FirTalos.hostedBackend.compile` on a
 typed `bits32` program resolves unconditionally (both validation and runtime

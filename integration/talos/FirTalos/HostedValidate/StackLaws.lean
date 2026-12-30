@@ -646,14 +646,6 @@ private theorem list_filterMapM_mem_target {α β ε : Type} {f : α → Except 
           · rw [hOpt] at hFx; cases hFx; exact List.mem_cons_self ..
           · exact List.mem_cons_of_mem _ (ih hBs hTail)
 
-private theorem lower_noMemory {prog : ImpureProgram} {raw : Fir.Wasm.Module}
-    (hLower : Fir.Wasm.lower prog = .ok raw) : raw.memory = none := by
-  unfold Fir.Wasm.lower at hLower
-  obtain ⟨declared, externals, hDecl, hExt, hFresh, hOps, hModule⟩ :=
-    Fir.Wasm.lowerWithClosureTargetFilter_ok_iff.mp hLower
-  cases hModule
-  rfl
-
 private theorem array_mapM_ok_iff {α β ε : Type} {f : α → Except ε β}
     {xs : Array α} {ys : Array β} :
     xs.mapM f = .ok ys ↔ xs.toList.mapM f = .ok ys.toList := by

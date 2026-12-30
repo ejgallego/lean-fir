@@ -433,36 +433,6 @@ theorem read64_write64_self
     Nat.reduceMod, BitVec.extractLsb'_append_extractLsb'_eq_extractLsb',
     BitVec.extractLsb'_eq_self, Nat.reduceAdd]
 
-/-- Restoring the lane observed before a temporary 64-bit overwrite recovers
-the original memory byte for byte. -/
-theorem write64_restore
-    (memory : Wasm.Mem) (address : UInt32) (value : UInt64) :
-    (memory.write64 address value).write64 address
-        (memory.read64 address) = memory := by
-  calc
-    _ = memory.write64 address (memory.read64 address) := by
-      cases memory
-      simp only [Wasm.Mem.write64, Wasm.Mem.mk.injEq, true_and]
-      funext other
-      simp (config := { contextual := true }) only [ite_false]
-    _ = memory := write64_read64_self memory address
-
-/-- Restoring the original 64-bit lane after a temporary 32-bit overwrite
-recovers the complete memory byte for byte.  Object-valued resident helpers
-use this mixed-width form: the raw object word occupies the low half of the
-scratch lane, while the saved value protects all eight bytes. -/
-theorem write64_restore_after_write32
-    (memory : Wasm.Mem) (address value : UInt32) :
-    (memory.write32 address value).write64 address
-        (memory.read64 address) = memory := by
-  calc
-    _ = memory.write64 address (memory.read64 address) := by
-      cases memory
-      simp only [Wasm.Mem.write32, Wasm.Mem.write64, Wasm.Mem.mk.injEq, true_and]
-      funext other
-      simp (config := { contextual := true }) only [ite_false]
-    _ = memory := write64_read64_self memory address
-
 theorem initial :
     ResidentMemoryRel MemoryState.initial (Wasm.Mem.empty 1) := by
   constructor

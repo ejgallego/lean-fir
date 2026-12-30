@@ -110,24 +110,6 @@ structure CacheSite (mod : Spec.Module) (tables : ClosureTables) (seed : AddrMap
   charge : WithinCharge before.store.host.runtime.heap rt.heap
   image : LocalImage am sc (fun _ => True) fn ls
 
-theorem CodeImage.cacheSite
-    (current : CodeImage mod tables seed ctx source fn labels stack outer frames view rel
-      ⟨.code sc (.let d tail),saved,rt⟩ before)
-    (call : GeneralLazyCall mod name d decl ty) (same : ctx.program = mod.program)
-    (result : effectiveDeclarationResultKind? decl = some kind)
-    (index : ctx.cachedDeclarations.findIdx? (· == name) = some slot) :
-    Nonempty (CacheSite mod tables seed ctx source fn labels stack outer frames sc d tail rt
-      before name slot kind) := by
-  obtain ⟨_,_,fs,_,_,_,_,ls,m,control,compiled,emitted,running,values,ext,
-    heap,charge,⟨image⟩⟩ := current
-  cases control
-  obtain ⟨evalId,setId,dest,rest,last,evaluatorAt,setAt,found,cont,final,rfl⟩ :=
-    cachedLet_adapted call.value (same.symm ▸ call.found)
-      (by rw [call.nullary]; rfl) result index compiled emitted
-  exact ⟨⟨evalId,setId,dest,rest,last,ls,m,evaluatorAt,setAt,found,cont,final,
-    by simpa only [List.append_assoc,List.cons_append] using running,
-    fs,values,ext,heap,charge,image⟩⟩
-
 theorem CacheSite.atGuard (s : CacheSite mod tables seed ctx source fn labels stack outer frames
     sc d tail rt before name slot kind)
     (reached : atTime (returnMachine cache trap wm env) start time = .inr before) :
@@ -135,34 +117,5 @@ theorem CacheSite.atGuard (s : CacheSite mod tables seed ctx source fn labels st
       .inr ⟨before.store,.running s.ls
         (cacheGuardProgram slot s.evalId s.setId ++ .localSet s.dest :: (s.last ++ outer)),frames⟩ := by
   rw [reached,← s.control,← s.savedEq]
-
-/-- A hit returns any already published related value, including a heap
-address. It cannot enter the evaluator or write to the instance. -/
-theorem CodeImage.advanceCacheGeneralHit
-    (current : CodeImage mod tables seed ctx source fn labels stack outer frames view rel
-      ⟨.code sc (.let d tail),saved,rt⟩ before)
-    (startAt : atTime (returnMachine cache trap wm env) start time = .inr before)
-    (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) n =
-        .inr ⟨.code sc (.let d tail),saved,rt⟩)
-    (call : GeneralLazyCall mod name d decl ty) (same : ctx.program = mod.program)
-    (result : effectiveDeclarationResultKind? decl = some kind)
-    (index : ctx.cachedDeclarations.findIdx? (· == name) = some slot)
-    (hit : rt.globals.lookup name = some v) (typed : Spec.checkedValue v ty = .ok v)
-    (val : SpecValueRel seed c v)
-    (warm : PublishedSlot before.store name slot kind c) :
-    let next : Spec.State .bits32 := ⟨.code (Spec.boundScope sc d.fvarId v) tail,saved,rt⟩
-    Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) (n + 3) = .inr next ∧
-    ∃ after, atTime (returnMachine cache trap wm env) start (time + 5) = .inr after ∧
-      after.store = before.store ∧
-      CodeImage mod tables seed ctx source fn labels stack outer frames view rel next after := by
-  obtain ⟨s⟩ := current.cacheSite call same result index
-  have load := warm.load (cache := cache) (trap := trap) (wm := wm) (env := env)
-    s.evaluatorAt s.setAt (s.atGuard startAt)
-  refine ⟨call.hit sourceAt hit typed,?_⟩
-  exact CodeImage.resumeEffect (saved := saved) (outer := outer)
-    s.image s.values s.ext s.found s.cont s.final (.refl _) (val.mono s.ext)
-    s.heap s.charge current.trace current.world load
 
 end FirTalos.HostedSteps

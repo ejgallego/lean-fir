@@ -211,20 +211,6 @@ private theorem flat_localGet (fn : Fir.Wasm.Function) (id : FVarId) :
   · intro equal
     cases equal
 
-private theorem flat_localGetObject (fn : Fir.Wasm.Function) (id : FVarId) :
-    Flat fn [.localGetObject id] := by
-  apply singletonFlat
-  · rfl
-  · intro equal
-    cases equal
-
-private theorem flat_br (fn : Fir.Wasm.Function) (id : FVarId) :
-    Flat fn [.br id] := by
-  apply singletonFlat
-  · rfl
-  · intro equal
-    cases equal
-
 private theorem flat_localSet (fn : Fir.Wasm.Function) (id : FVarId) :
     Flat fn [.localSet id] := by
   apply singletonFlat
@@ -248,13 +234,6 @@ private theorem flat_i64Const (fn : Fir.Wasm.Function) (kind : AbiKind) (value :
 
 private theorem flat_globalGet (fn : Fir.Wasm.Function) (index : Nat) (kind : AbiKind) :
     Flat fn [.globalGet index kind] := by
-  apply singletonFlat
-  · rfl
-  · intro equal
-    cases equal
-
-private theorem flat_globalSet (fn : Fir.Wasm.Function) (index : Nat) (kind : AbiKind) :
-    Flat fn [.globalSet index kind] := by
   apply singletonFlat
   · rfl
   · intro equal
@@ -574,17 +553,6 @@ private theorem safe_of_flat' (fn : Fir.Wasm.Function) {code : List Fir.Wasm.Ins
     (flat : Flat fn code) : Safe fn code :=
   ⟨safe_of_flat fn flat, noTopSelfCall_of_flat fn flat⟩
 
-private theorem flat_cons (fn : Fir.Wasm.Function) {instruction : Fir.Wasm.Instruction}
-    {rest : List Fir.Wasm.Instruction}
-    (instructionNested : instructionContainsDirectSelfTailCall fn instruction = false)
-    (instructionNotSelf : instruction ≠ .call (.declaration fn.name))
-    (restFlat : Flat fn rest) : Flat fn (instruction :: rest) := by
-  intro item member
-  rcases List.mem_cons.mp member with same | member
-  · subst item
-    exact ⟨instructionNested, instructionNotSelf⟩
-  · exact restFlat item member
-
 private theorem flat_declCall_other (fn : Fir.Wasm.Function) (name : Lean.Name)
     (nameNe : name ≠ fn.name) : Flat fn [.call (.declaration name)] := by
   apply singletonFlat
@@ -648,34 +616,6 @@ private theorem sameName_eq_of_members
         · subst rightHead
           exact False.elim (headNe left leftTail sameName.symm)
         · exact ih tailUnique leftTail rightTail sameName
-
-private theorem findDecl_eq_of_mem_name
-    (program : Fir.LeanIR.ImpureProgram)
-    (unique : program.NamesUnique) (decl : LCNF.Decl .impure)
-    (member : decl ∈ program.decls) :
-    program.findDecl? decl.name = some decl := by
-  unfold Fir.LeanIR.Program.findDecl?
-  by_cases notFound : program.decls.find? (fun candidate => candidate.name == decl.name) = none
-  · have noCandidate := (Array.find?_eq_none).mp notFound
-    have impossible := noCandidate decl member
-    simp at impossible
-  · cases lookup : program.decls.find? (fun candidate => candidate.name == decl.name) with
-    | none => exact (notFound lookup).elim
-    | some found =>
-        have foundMember : found ∈ program.decls := Array.mem_of_find?_eq_some lookup
-        have foundNameBeq : found.name == decl.name :=
-          Array.find?_some
-            (p := fun (candidate : LCNF.Decl .impure) => candidate.name == decl.name) lookup
-        have foundName : found.name = decl.name := beq_iff_eq.mp foundNameBeq
-        have uniqueList : program.decls.toList.Pairwise
-            (fun left right => left.name ≠ right.name) := by
-          simpa [Fir.LeanIR.Program.NamesUnique] using unique
-        have foundListMember : found ∈ program.decls.toList := by simpa using foundMember
-        have declListMember : decl ∈ program.decls.toList := by simpa using member
-        have equal : found = decl :=
-          sameName_eq_of_members uniqueList foundListMember declListMember foundName
-        subst found
-        rfl
 
 private theorem target_params_empty_of_name
     (program : Fir.LeanIR.ImpureProgram) (unique : program.NamesUnique)

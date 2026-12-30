@@ -74,16 +74,4 @@ theorem link_counts_caches_marked {config : ResidentPanicReport.Config} {policy 
     · cases eq
     · exact made
 
-/-- `link_shape` with the code for increments, decrements and cache operations. All three speak of the same code. -/
-theorem link_counts_caches {config : ResidentPanicReport.Config} {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
-    {d : ResidentPanicReport.Descriptor} (planned : policy.validateEachStep = false) (ok : ResidentPanicReport.link config policy m = .ok (out, d)) :
-    ∃ p s, ResidentPanicReport.installFunctions config m = .ok (p, d) ∧
-      Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s ∧
-      ∃ (c : Code) (ρ : Nat → Nat), (∀ f ∈ s.functions, Free f.name →
-        c (.declaration f.name) = [.call (.declaration f.name)] ∧
-        ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, FirTalos.Linker.Placed c ρ f g)) ∧
-        Resolved Increments IsIncrement out c ρ ∧ Resolved Decrements IsDecrement out c ρ ∧ Resolved CacheSets IsCacheSet out c ρ := by
-  obtain ⟨p, s, first, front, c, ρ, shape, one, two, three, _⟩ := link_counts_caches_marked planned ok
-  exact ⟨p, s, first, front, c, ρ, shape, one, two, three⟩
-
 end FirTalos.Binary.HelperStays

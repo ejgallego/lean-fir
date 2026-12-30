@@ -40,21 +40,4 @@ theorem WarmImports.compiled
     congrArg (·.closureDispatch) data, congrArg (·.closureDescriptors) data, tables, agree,
     Nat.le_of_eq (warm_globals_length link.same link.bare)⟩
 
-/-- All runtime imports of the compiled binary, on the same routed table
-for both the reporting instance and the bounded instance. -/
-theorem compiled_warm_operations
-    (compiled : compileBinaryArtifact program entries = .ok art)
-    (h : FirTalos.hostedBackend.compile program entries = .ok hosted)
-    (link : RoutedLink art entries entry hosted sym before)
-    (placed : CoreCachePlaced entries art p s dsc c ρ g₀)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
-    (clean : Linker.GetTagCallersClean before)
-    (ops : ∀ i ∈ art.source.imports, ∃ op, i.key = .runtime op ∧
-      ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op))
-    {rows : List Wasm.Function} {decoded : Wasm.Module} (d : Decoded art.linked art.bytes rows decoded)
-    (tgt : TargetOracle) (init : TargetInit) :
-    InstanceOperationsAt before art hosted c ρ rows hosts tgt init ∧
-      RoomOperationsWarmAt before art hosted c ρ rows hosts init :=
-  (WarmImports.compiled compiled h link).operations compiled d placed resolved clean ops tgt init
-
 end FirTalos.Linking

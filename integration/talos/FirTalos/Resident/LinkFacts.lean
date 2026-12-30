@@ -208,27 +208,6 @@ def callMap (fs : Array Function) : Std.HashMap Name Function :=
 def callGraph (fs : Array Function) : Graph :=
   fs.toList.foldl (fun acc f => (f.name, functionCalls f []) :: acc) []
 
-theorem mapLookup (fs : Array Function) (a : Name) :
-    ((callMap fs)[a]?).map (fun f => functionCalls f []) = (callGraph fs).lookup a := by
-  have folded (xs : List Function) (m : Std.HashMap Name Function) (g : Graph)
-      (h : ∀ a, (m[a]?).map (fun f => functionCalls f []) = g.lookup a) :
-      ∀ a, ((xs.foldl (fun (t : Std.HashMap Name Function) f => t.insert f.name f) m)[a]?).map
-          (fun f => functionCalls f []) =
-        (xs.foldl (fun (t : Graph) f => (f.name, functionCalls f []) :: t) g).lookup a := by
-    induction xs generalizing m g with
-    | nil => exact h
-    | cons f xs ih =>
-      simp only [List.foldl_cons]
-      apply ih
-      intro k
-      simp only [Std.HashMap.getElem?_insert, List.lookup_cons]
-      by_cases eq : f.name = k
-      · simp [eq]
-      · have no : (k == f.name) = false := beq_eq_false_iff_ne.mpr (Ne.symm eq)
-        simp [eq, no, h]
-  simp only [callMap, callGraph, ← Array.foldl_toList]
-  exact folded _ _ _ (by simp) _
-
 theorem pruneGraph (m : Fir.Wasm.Module) (exports : Array Name) (seen : List Name)
     (imports : m.imports = #[]) (inits : m.initializers = #[])
     (published : ∀ n ∈ exports, m.exports.contains n = true)

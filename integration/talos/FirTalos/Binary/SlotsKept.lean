@@ -117,13 +117,6 @@ theorem binarySlots_kept {program : Fir.LeanIR.ImpureProgram} {entries : Array N
   rw [Bool.eq_iff_iff, Function.comp_apply, Array.contains_iff_mem, ← Array.mem_toList_iff, eq, List.mem_filter]
   exact ⟨fun alive => ⟨List.mem_map_of_mem mem, alive⟩, fun h => h.2⟩
 
-/-- **The slots of every compiled binary are globals of the decoded module.** -/
-theorem compiled_slots_range {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
-    {rows : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
-    (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rows decoded) :
-    2 * (binarySlots art).length ≤ decoded.globals.length :=
-  binarySlots_range d (binarySlots_kept success)
-
 /-- **Where the slots of the source are in a compiled binary**, for the code and the places of `compiled_floor`. Constant
 number `i` of the source has the globals `2 * i` and `2 * i + 1` there. It is a slot of the binary exactly when the place of
 either global is a global of the binary, which is what `live` of the linking table says. Then it is slot `j` of

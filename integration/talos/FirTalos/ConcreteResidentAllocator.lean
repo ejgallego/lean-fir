@@ -1332,20 +1332,6 @@ theorem adaptedAllocateFunction_eq
     Fir.Wasm.Emit.ResidentAllocator.allocateFunction, FirTalos.abiKind,
     Fir.Wasm.AbiKind.valueType, FirTalos.valueType] using adapted.symm
 
-/-- Successful adaptation installs the proved allocator body followed only
-by the adapter's standard physical terminal suffix. -/
-theorem adaptedAllocateFunction_body
-    {sourceModule : Fir.Wasm.Module} {frontierIndex : Nat}
-    {targetFunction : Wasm.Function}
-    (adapted : FirTalos.function sourceModule
-      (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex) =
-        .ok targetFunction) :
-    targetFunction.body = allocateProgram sourceModule frontierIndex ++
-      FirTalos.functionTerminal sourceModule
-        (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex) := by
-  rw [adaptedAllocateFunction_eq adapted]
-  rfl
-
 /-- A successful checked W6 allocation yields the exact total-correctness
 theorem for the actual adapted resident allocator call.  This is the reusable
 call boundary for every resident object constructor: clients no longer carry

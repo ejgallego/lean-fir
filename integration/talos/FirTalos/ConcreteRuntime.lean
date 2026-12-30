@@ -207,11 +207,6 @@ def WitnessAgrees (schema : ConstructorSchema)
       witness.descriptors.lookup? address =
         some (.constructor entry.info entry.fieldKinds)
 
-theorem empty_witnessAgrees (witness : RefinementWitness) :
-    WitnessAgrees empty witness := by
-  intro location entry found
-  simp [empty] at found
-
 /-- Monotone witness growth preserves agreement for an unchanged schema.
 Every schema entry was already mapped, so witness extension transports both
 its location identity and its descriptor. -/
@@ -1274,41 +1269,6 @@ theorem ConcreteRuntimeRel.allocateString
       rw [auxiliary.2.2]
       exact related.trace.witnessExtension extension }
 
-/-- Empty constructor allocation preserves semantic runtime state and leaves
-the concrete heap unchanged. -/
-theorem ConcreteRuntimeRel.allocateConstructorEmpty
-    {concrete : ConcreteRuntimeState} {witness : RefinementWitness}
-    {runtime : RuntimeState} {result : MemoryState}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fields : Array Word32}
-    {semanticFields : Array Value} {word : Word32}
-    (related : ConcreteRuntimeRel concrete witness runtime)
-    (arity : fields.size = info.size)
-    (semanticArity : semanticFields.size = info.size)
-    (empty : (info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0)
-    (tagFits : info.cidx < UInt32.size)
-    (allocated : allocateConstructor concrete.heap info fields =
-      .ok (result, word)) :
-    ∃ nextWitness,
-      witness.Extends nextWitness ∧
-      ClosureAllocationsPersistent witness nextWitness ∧
-      ConcreteRuntimeRel { concrete with heap := result } nextWitness runtime ∧
-      ValueRel nextWitness .tagged (.word32 word)
-        (.object (.tagged (UInt64.ofNat info.cidx))) ∧
-      allocCtor runtime info semanticFields =
-        .ok (runtime, .object (.tagged (UInt64.ofNat info.cidx))) := by
-  obtain ⟨nextWitness, extension, closureAllocationsPersistent, heapRelated,
-      valueRelated, semanticStep⟩ :=
-    allocateConstructor_empty_liveHeapRel_extends concrete.heap result witness
-      runtime info fields semanticFields word related.heap arity semanticArity
-      empty tagFits allocated
-  refine ⟨nextWitness, extension, closureAllocationsPersistent, ?_,
-    valueRelated, semanticStep⟩
-  exact {
-    heap := heapRelated
-    globals := related.globals.witnessExtension extension
-    world := related.world
-    trace := related.trace.witnessExtension extension }
-
 /-- Capacity-preserving form of empty constructor allocation. Every previously
 mapped semantic allocation keeps its retained extent. -/
 theorem ConcreteRuntimeRel.allocateConstructorEmpty_with_capacity
@@ -1635,10 +1595,6 @@ def getTagFn : Wasm.HostFn Host := {
 def getTagContract : Wasm.HostContract Host :=
   fun initial args result => result = getTagStep initial args
 
-theorem getTagFn_satisfies_contract (initial args) :
-    getTagContract initial args (getTagFn.invoke initial args) := by
-  rfl
-
 /-- Executable concrete sharing observation. The returned UInt8 is represented
 directly in an i32 lane, matching Lean 4.33's final-impure ABI. -/
 def isSharedStep (store : Wasm.Store Host) (args : List Wasm.Value) :
@@ -1659,10 +1615,6 @@ def isSharedFn : Wasm.HostFn Host := {
 
 def isSharedContract : Wasm.HostContract Host :=
   fun initial args result => result = isSharedStep initial args
-
-theorem isSharedFn_satisfies_contract (initial args) :
-    isSharedContract initial args (isSharedFn.invoke initial args) := by
-  rfl
 
 /-- Executable concrete implementation of an object-field projection import.
 The field index and result ABI are frozen in the import; the runtime reads one
@@ -1686,11 +1638,6 @@ def objectProjFn (index : Nat) : Wasm.HostFn Host := {
 def objectProjContract (index : Nat) : Wasm.HostContract Host :=
   fun initial args result => result = objectProjStep index initial args
 
-theorem objectProjFn_satisfies_contract (index initial args) :
-    objectProjContract index initial args
-      ((objectProjFn index).invoke initial args) := by
-  rfl
-
 def usizeProjStep (index : Nat) (store : Wasm.Store Host)
     (args : List Wasm.Value) : Wasm.HostResult Host :=
   let store := clearFailure store
@@ -1709,11 +1656,6 @@ def usizeProjFn (index : Nat) : Wasm.HostFn Host := {
 
 def usizeProjContract (index : Nat) : Wasm.HostContract Host :=
   fun initial args result => result = usizeProjStep index initial args
-
-theorem usizeProjFn_satisfies_contract (index initial args) :
-    usizeProjContract index initial args
-      ((usizeProjFn index).invoke initial args) := by
-  rfl
 
 def scalarProjStep (width offset : Nat) (kind : AbiKind)
     (store : Wasm.Store Host) (args : List Wasm.Value) : Wasm.HostResult Host :=
@@ -1763,11 +1705,6 @@ def scalarProjContract (width offset : Nat) (kind : AbiKind) :
   fun initial args result =>
     result = scalarProjStep width offset kind initial args
 
-theorem scalarProjFn_satisfies_contract (width offset kind initial args) :
-    scalarProjContract width offset kind initial args
-      ((scalarProjFn width offset kind).invoke initial args) := by
-  rfl
-
 def replaceHeap (store : Wasm.Store Host) (heap : MemoryState) :
     Wasm.Store Host :=
   let store := clearFailure store
@@ -1793,11 +1730,6 @@ def naturalLiteralFn (value : Nat) : Wasm.HostFn Host := {
 def naturalLiteralContract (value : Nat) : Wasm.HostContract Host :=
   fun initial args result => result = naturalLiteralStep value initial args
 
-theorem naturalLiteralFn_satisfies_contract (value initial args) :
-    naturalLiteralContract value initial args
-      ((naturalLiteralFn value).invoke initial args) := by
-  rfl
-
 /-- Executable concrete string-literal import. The host allocates the frozen
 UTF-8 object layout and returns its exact wasm32 address. -/
 def stringLiteralStep (value : String) (store : Wasm.Store Host)
@@ -1818,11 +1750,6 @@ def stringLiteralFn (value : String) : Wasm.HostFn Host := {
 
 def stringLiteralContract (value : String) : Wasm.HostContract Host :=
   fun initial args result => result = stringLiteralStep value initial args
-
-theorem stringLiteralFn_satisfies_contract (value initial args) :
-    stringLiteralContract value initial args
-      ((stringLiteralFn value).invoke initial args) := by
-  rfl
 
 /-- Decode the i32-only physical fields accepted by constructor allocation.
 The index is carried solely to produce a precise structured lane failure. -/
@@ -1862,11 +1789,6 @@ def allocCtorContract (info : Lean.Compiler.LCNF.CtorInfo)
     Wasm.HostContract Host :=
   fun initial args result =>
     result = allocCtorStep info fieldKinds resultKind initial args
-
-theorem allocCtorFn_satisfies_contract (info fieldKinds resultKind initial args) :
-    allocCtorContract info fieldKinds resultKind initial args
-      ((allocCtorFn info fieldKinds resultKind).invoke initial args) := by
-  rfl
 
 def replaceRuntime (store : Wasm.Store Host) (runtime : ConcreteRuntimeState) :
     Wasm.Store Host :=
@@ -1909,11 +1831,6 @@ def cacheSetContract (declaration : Lean.Name) (kind : AbiKind) :
     Wasm.HostContract Host :=
   fun initial args result => result = cacheSetStep declaration kind initial args
 
-theorem cacheSetFn_satisfies_contract (declaration kind initial args) :
-    cacheSetContract declaration kind initial args
-      ((cacheSetFn declaration kind).invoke initial args) := by
-  rfl
-
 /-- Executable concrete reference-count increment. Tagged and promoted-tag
 words retain their checked no-op behavior inside `incrementReference`; an
 ordinary heap object updates only its checked common header. -/
@@ -1937,11 +1854,6 @@ def incrementFn (amount : Nat) (check : Bool) : Wasm.HostFn Host := {
 def incrementContract (amount : Nat) (check : Bool) :
     Wasm.HostContract Host :=
   fun initial args result => result = incrementStep amount check initial args
-
-theorem incrementFn_satisfies_contract (amount check initial args) :
-    incrementContract amount check initial args
-      ((incrementFn amount check).invoke initial args) := by
-  rfl
 
 /-- Executable concrete recursive reference-count decrement. The optional
 object-field count is part of the import identity but concrete ownership is
@@ -1970,12 +1882,6 @@ def decrementContract (amount : Nat) (check : Bool)
   fun initial args result =>
     result = decrementStep amount check objectFields? initial args
 
-theorem decrementFn_satisfies_contract
-    (amount check objectFields? initial args) :
-    decrementContract amount check objectFields? initial args
-      ((decrementFn amount check objectFields?).invoke initial args) := by
-  rfl
-
 /-- Executable concrete explicit deletion. Physical word zero is the shared
 failed-reset erased sentinel and is an operation-specific no-op; ordinary heap
 addresses receive the canonical freed header without releasing children. -/
@@ -1997,10 +1903,6 @@ def deleteFn : Wasm.HostFn Host := {
 
 def deleteContract : Wasm.HostContract Host :=
   fun initial args result => result = deleteStep initial args
-
-theorem deleteFn_satisfies_contract (initial args) :
-    deleteContract initial args (deleteFn.invoke initial args) := by
-  rfl
 
 /-- Executable concrete reset. Tagged values and fallback heap objects return
 the empty token; a unique ordinary constructor returns its address after
@@ -2025,10 +1927,6 @@ def resetFn (count : Nat) : Wasm.HostFn Host := {
 
 def resetContract (count : Nat) : Wasm.HostContract Host :=
   fun initial args result => result = resetStep count initial args
-
-theorem resetFn_satisfies_contract (count initial args) :
-    resetContract count initial args ((resetFn count).invoke initial args) := by
-  rfl
 
 /-- Decode the token followed by the wasm32 constructor fields consumed by
 concrete reuse. Field diagnostics retain their position in the complete host
@@ -2072,12 +1970,6 @@ def reuseContract (info : Lean.Compiler.LCNF.CtorInfo) (updateHeader : Bool)
   fun initial args result =>
     result = reuseStep info updateHeader fieldKinds resultKind initial args
 
-theorem reuseFn_satisfies_contract
-    (info updateHeader fieldKinds resultKind initial args) :
-    reuseContract info updateHeader fieldKinds resultKind initial args
-      ((reuseFn info updateHeader fieldKinds resultKind).invoke initial args) := by
-  rfl
-
 /-- Executable concrete constructor-tag mutation. The checked runtime rewrites
 only the constructor header and rejects nonconstructor or out-of-range tags
 through the structured concrete failure channel. -/
@@ -2099,10 +1991,6 @@ def setTagFn (tag : Nat) : Wasm.HostFn Host := {
 
 def setTagContract (tag : Nat) : Wasm.HostContract Host :=
   fun initial args result => result = setTagStep tag initial args
-
-theorem setTagFn_satisfies_contract (tag initial args) :
-    setTagContract tag initial args ((setTagFn tag).invoke initial args) := by
-  rfl
 
 /-- Executable concrete object-slot mutation. Supported object fields are
 wasm32 lanes; the checked writer validates the constructor, slot bounds, and
@@ -2130,11 +2018,6 @@ def objectSetContract (index : Nat) (fieldKind : AbiKind) :
   fun initial args result =>
     result = objectSetStep index fieldKind initial args
 
-theorem objectSetFn_satisfies_contract (index fieldKind initial args) :
-    objectSetContract index fieldKind initial args
-      ((objectSetFn index fieldKind).invoke initial args) := by
-  rfl
-
 /-- Executable concrete `USize`-slot mutation. The Lean64 field remains an
 exact i64 lane while the constructor address remains a wasm32 word. -/
 def usizeSetStep (index : Nat) (store : Wasm.Store Host)
@@ -2157,10 +2040,6 @@ def usizeSetFn (index : Nat) : Wasm.HostFn Host := {
 
 def usizeSetContract (index : Nat) : Wasm.HostContract Host :=
   fun initial args result => result = usizeSetStep index initial args
-
-theorem usizeSetFn_satisfies_contract (index initial args) :
-    usizeSetContract index initial args ((usizeSetFn index).invoke initial args) := by
-  rfl
 
 /-- Executable concrete packed-integer mutation dispatcher. The ABI kind fixes
 both the physical field lane and the checked writer width; float kinds remain
@@ -2222,11 +2101,6 @@ def scalarSetContract (slotIndex byteOffset : Nat) (kind : AbiKind) :
   fun initial args result =>
     result = scalarSetStep slotIndex byteOffset kind initial args
 
-theorem scalarSetFn_satisfies_contract (slotIndex byteOffset kind initial args) :
-    scalarSetContract slotIndex byteOffset kind initial args
-      ((scalarSetFn slotIndex byteOffset kind).invoke initial args) := by
-  rfl
-
 def decodePhysicalLanes : Nat → List AbiKind → List Wasm.Value →
     Except HostFailure (List LaneValue)
   | _, [], [] => .ok []
@@ -2268,13 +2142,6 @@ def partialApplyContract (function : Lean.Name) (arity fixed : Nat)
     Wasm.HostContract Host :=
   fun initial args result => result =
     partialApplyStep function arity fixed fieldKinds resultKind initial args
-
-theorem partialApplyFn_satisfies_contract
-    (function arity fixed fieldKinds resultKind initial args) :
-    partialApplyContract function arity fixed fieldKinds resultKind initial args
-      ((partialApplyFn function arity fixed fieldKinds resultKind).invoke
-        initial args) := by
-  rfl
 
 /-- Bit-preserving conversion from W6's concrete lane vocabulary to Talos's
 operand-stack values. -/
@@ -2328,12 +2195,6 @@ def externalContract (operation : ExternalOperation) (resultKind : AbiKind) :
   fun initial args result =>
     result = externalStep operation resultKind initial args
 
-theorem externalFn_satisfies_contract
-    (operation resultKind initial args) :
-    externalContract operation resultKind initial args
-      ((externalFn operation resultKind).invoke initial args) := by
-  rfl
-
 /-- Execute one resolved zero-result (`void`) foreign import over concrete
 runtime state. The external request uses `AbiKind.erased` as its logical
 result lane and returns zero physical Wasm values. -/
@@ -2363,12 +2224,6 @@ def externalVoidContract (operation : ExternalOperation) :
     Wasm.HostContract Host :=
   fun initial args result =>
     result = externalVoidStep operation initial args
-
-theorem externalVoidFn_satisfies_contract
-    (operation initial args) :
-    externalVoidContract operation initial args
-      ((externalVoidFn operation).invoke initial args) := by
-  rfl
 
 theorem physicalOfLane_related
     {witness : RefinementWitness} {kind : AbiKind} {lane : LaneValue}
@@ -2757,11 +2612,6 @@ def boxContract (kind : BoxedScalarKind) (resultKind : AbiKind) :
     Wasm.HostContract Host :=
   fun initial args result => result = boxStep kind resultKind initial args
 
-theorem boxFn_satisfies_contract (kind resultKind initial args) :
-    boxContract kind resultKind initial args
-      ((boxFn kind resultKind).invoke initial args) := by
-  rfl
-
 /-- A successful concrete box host step returns the exact object word together
 with the grown runtime witness and canonical FIR allocation step. -/
 theorem boxStep_of_refines
@@ -2825,10 +2675,6 @@ def unboxFn (kind : BoxedScalarKind) : Wasm.HostFn Host := {
 def unboxContract (kind : BoxedScalarKind) : Wasm.HostContract Host :=
   fun initial args result => result = unboxStep kind initial args
 
-theorem unboxFn_satisfies_contract (kind initial args) :
-    unboxContract kind initial args ((unboxFn kind).invoke initial args) := by
-  rfl
-
 /-- A successful checked unbox call returns the exact Talos lane related to
 the FIR scalar, for either a typed live heap box or a tagged representation. -/
 theorem unboxStep_of_refines
@@ -2877,63 +2723,6 @@ theorem unboxStep_of_refines
           Word32.ofUInt32_ofNat_value, concreteRead], rfl, ?_⟩
       exact physicalOfLane_related valueRelated
 
-/-- A stale mapped object faults at the common live-header gate before the
-typed unbox decoder inspects boxed metadata or produces a result lane. -/
-theorem unboxStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {cell : HeapCell} (kind : BoxedScalarKind)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (valueRelated :
-      ValueRel witness .tobject (.word32 word) (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    unboxStep kind initial [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject word)))) ∧
-      unbox runtime kind.semanticType (.object (.heap location)) =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject word)) (.deadObject location) := by
-  cases valueRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.readBoxedScalar_deadObject heapRelated found
-              dead kind
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          simp [unboxStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            concrete, ConcreteError.toTrap]
-
-/-- A related live non-box object rejected by FIR at typed unboxing produces
-the exact source-classified concrete trap. Supported `BoxedScalarKind` values
-exclude the unknown-type semantic fault, while tagged operands and live boxes
-are eliminated by the source failure premise. -/
-theorem unboxStep_expectedScalar_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {value : Value}
-    (kind : BoxedScalarKind)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (valueRelated :
-      ValueRel witness .tobject (.word32 word) value)
-    (unboxFailed :
-      unbox runtime kind.semanticType value = .error .expectedScalar) :
-    unboxStep kind initial [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedScalar : ConcreteError).toTrap)) ∧
-      unbox runtime kind.semanticType value = .error .expectedScalar ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedScalar) .expectedScalar := by
-  have concrete :=
-    runtimeRelated.heap.readBoxedScalar_expectedScalar_refines kind
-      valueRelated unboxFailed
-  refine ⟨?_, unboxFailed, .source .expectedScalar⟩
-  simp [unboxStep, clearFailure, Word32.ofUInt32_ofNat_value, concrete,
-    ConcreteError.toTrap]
-
 /-- Concrete trampoline metadata test and application boundary. A mismatch is
 a pure read. A match consumes one closure reference, transfers its captures,
 and records the snapshot used by the selected candidate's projection prefix. -/
@@ -2972,12 +2761,6 @@ def closureMatchesContract (function : Lean.Name) (arity fixed : Nat) :
   fun initial args result =>
     result = closureMatchesStep function arity fixed initial args
 
-theorem closureMatchesFn_satisfies_contract
-    (function arity fixed initial args) :
-    closureMatchesContract function arity fixed initial args
-      ((closureMatchesFn function arity fixed).invoke initial args) := by
-  rfl
-
 /-- Concrete typed capture projection used by the generated trampoline. The
 lane comes from the successful match snapshot, so exclusive application may
 project after the closure header has already been released. -/
@@ -3012,13 +2795,6 @@ def closureProjContract (function : Lean.Name) (arity fixed index : Nat)
   fun initial args result =>
     result = closureProjStep function arity fixed index resultKind initial args
 
-theorem closureProjFn_satisfies_contract
-    (function arity fixed index resultKind initial args) :
-    closureProjContract function arity fixed index resultKind initial args
-      ((closureProjFn function arity fixed index resultKind).invoke
-        initial args) := by
-  rfl
-
 /-- A successful concrete sharing observation returns the exact direct UInt8
 lane related to FIR's semantic result, for ordinary, immediate, and promoted
 object representations. -/
@@ -3047,39 +2823,6 @@ theorem isSharedStep_of_refines
   subst actual
   exact ⟨by simp [isSharedStep, clearFailure,
       Word32.ofUInt32_ofNat_value, read], valueRelated⟩
-
-/-- A stale mapped object preserves its exact source fault across all three
-layers: FIR names the semantic location, W6 names its concrete wasm32 address,
-and the Talos host traps with the corresponding address-indexed source
-failure.  The final conjunct records the witness-indexed translation between
-the two fault payloads. -/
-theorem isSharedStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {location : Location}
-    {cell : HeapCell}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord)
-        (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    isSharedStep initial [.i32 (UInt32.ofNat objectWord.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      isShared runtime (.object (.heap location)) =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases objectRelated with
-  | tobject objectRelated =>
-      cases objectRelated with
-      | heap heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.readIsShared_deadObject heapRelated found dead
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          simp [isSharedStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            concrete, ConcreteError.toTrap]
 
 /--
 A successful semantic constructor decode at a related object address recovers
@@ -3299,95 +3042,6 @@ theorem ConcreteRuntimeRel.readUSizeSlot_refines
           cases taggedRelated <;>
             simp [getUSizeSlot, getConstructor, Bind.bind, Except.bind] at projected
 
-theorem ConcreteRuntimeRel.readObjectField_outOfBounds_refines
-    {concrete : ConcreteRuntimeState} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {sourceObject : Value}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    {index : Nat}
-    (related : ConcreteRuntimeRel concrete witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord) sourceObject)
-    (descriptor : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (projected : getObjectField runtime sourceObject index =
-      .error (.objectFieldOutOfBounds index info.size)) :
-    readObjectField concrete.heap objectWord index =
-      .error (.source (.objectFieldOutOfBounds index info.size)) := by
-  cases objectRelated with
-  | tobject objectRelated =>
-      cases objectRelated with
-      | heap mapped =>
-          cases mapped with
-          | mapped found =>
-              exact related.heap.readObjectField_outOfBounds_refines found
-                descriptor projected
-      | tagged taggedRelated =>
-          cases taggedRelated
-          <;> change Except.error RuntimeFault.expectedConstructor =
-              Except.error (.objectFieldOutOfBounds index info.size) at projected
-          <;> have faultEq := Except.error.inj projected
-          <;> cases faultEq
-
-theorem ConcreteRuntimeRel.readUSizeField_outOfBounds_refines
-    {concrete : ConcreteRuntimeState} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {sourceObject : Value}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    {index : Nat}
-    (related : ConcreteRuntimeRel concrete witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord) sourceObject)
-    (descriptor : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (projected : getUSizeField runtime sourceObject index =
-      .error (.usizeFieldOutOfBounds index info.usize)) :
-    readUSizeField concrete.heap objectWord index =
-      .error (.source (.usizeFieldOutOfBounds index info.usize)) := by
-  cases objectRelated with
-  | tobject objectRelated =>
-      cases objectRelated with
-      | heap mapped =>
-          cases mapped with
-          | mapped found =>
-              exact related.heap.readUSizeField_outOfBounds_refines found
-                descriptor projected
-      | tagged taggedRelated =>
-          cases taggedRelated
-          <;> change Except.error RuntimeFault.expectedConstructor =
-              Except.error (.usizeFieldOutOfBounds index info.usize) at projected
-          <;> have faultEq := Except.error.inj projected
-          <;> cases faultEq
-
-theorem ConcreteRuntimeRel.readUSizeSlot_outOfBounds_refines
-    {concrete : ConcreteRuntimeState} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {sourceObject : Value}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    {slot : Nat}
-    (related : ConcreteRuntimeRel concrete witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord) sourceObject)
-    (descriptor : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (projected : getUSizeSlot runtime sourceObject slot =
-      .error (.usizeFieldOutOfBounds slot (info.size + info.usize))) :
-    readUSizeSlot concrete.heap objectWord slot =
-      .error (.source (.usizeFieldOutOfBounds slot
-        (info.size + info.usize))) := by
-  cases objectRelated with
-  | tobject objectRelated =>
-      cases objectRelated with
-      | heap mapped =>
-          cases mapped with
-          | mapped found =>
-              exact related.heap.readUSizeSlot_outOfBounds_refines found
-                descriptor projected
-      | tagged taggedRelated =>
-          cases taggedRelated
-          <;> change Except.error RuntimeFault.expectedConstructor =
-              Except.error (.usizeFieldOutOfBounds slot
-                (info.size + info.usize)) at projected
-          <;> have faultEq := Except.error.inj projected
-          <;> cases faultEq
-
 theorem objectProjStep_of_refines
     {initial : Wasm.Store Host} {witness : RefinementWitness}
     {runtime : RuntimeState} {objectWord : Word32} {sourceObject value : Value}
@@ -3435,276 +3089,6 @@ theorem usizeProjStep_of_refines
       objectRelated descriptor projected
   refine ⟨read, ?_, valueRelated⟩
   simp [usizeProjStep, clearFailure, read]
-
-/-- An object-field bounds fault crosses the concrete Talos host without
-losing its FIR fault payload or its source classification. -/
-theorem objectProjStep_outOfBounds_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {sourceObject : Value}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    {index : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord) sourceObject)
-    (descriptor : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (projected : getObjectField runtime sourceObject index =
-      .error (.objectFieldOutOfBounds index info.size)) :
-    objectProjStep index initial [.i32 (UInt32.ofNat objectWord.value)] =
-      trap (clearFailure initial) (.runtime (.source (.runtime
-        (.objectFieldOutOfBounds index info.size)))) := by
-  have read :=
-    FirTalos.Concrete.ConcreteRuntimeRel.readObjectField_outOfBounds_refines
-      runtimeRelated objectRelated descriptor projected
-  simp [objectProjStep, clearFailure, read, ConcreteError.toTrap]
-
-/-- A `USize`-field bounds fault crosses the concrete Talos host without
-losing its FIR fault payload or its source classification. -/
-theorem usizeProjStep_outOfBounds_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {sourceObject : Value}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    {index : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord) sourceObject)
-    (descriptor : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (projected : getUSizeSlot runtime sourceObject index =
-      .error (.usizeFieldOutOfBounds index (info.size + info.usize))) :
-    usizeProjStep index initial [.i32 (UInt32.ofNat objectWord.value)] =
-      trap (clearFailure initial) (.runtime (.source (.runtime
-        (.usizeFieldOutOfBounds index (info.size + info.usize))))) := by
-  have read :=
-    FirTalos.Concrete.ConcreteRuntimeRel.readUSizeSlot_outOfBounds_refines
-      runtimeRelated objectRelated descriptor projected
-  simp [usizeProjStep, clearFailure, read, ConcreteError.toTrap]
-
-/-- A stale object-field projection preserves the exact mapped dead-object
-fault before any bounds or payload access. -/
-theorem objectProjStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {location : Location}
-    {cell : HeapCell} (index : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord)
-        (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    objectProjStep index initial [.i32 (UInt32.ofNat objectWord.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      getObjectField runtime (.object (.heap location)) index =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases objectRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.readObjectField_deadObject heapRelated found dead index
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          simp [objectProjStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            concrete, ConcreteError.toTrap]
-
-/-- The same stale-reference theorem for a `USize` projection. -/
-theorem usizeProjStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {location : Location}
-    {cell : HeapCell} (index : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord)
-        (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    usizeProjStep index initial [.i32 (UInt32.ofNat objectWord.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      getUSizeSlot runtime (.object (.heap location)) index =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases objectRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.readUSizeSlot_deadObject heapRelated found dead index
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          simp [usizeProjStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            concrete, ConcreteError.toTrap]
-
-/-- Every supported packed-scalar projection rejects a stale mapped object at
-the common live-header gate, before scalar-coordinate validation. -/
-theorem scalarProjStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {location : Location}
-    {cell : HeapCell} (width offset : Nat) (kind : AbiKind)
-    (supported : kind = .uint8 ∨ kind = .uint16 ∨
-      kind = .uint32 ∨ kind = .uint64 ∨
-      kind = .float32 ∨ kind = .float)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord)
-        (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    scalarProjStep width offset kind initial
-        [.i32 (UInt32.ofNat objectWord.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      getScalarField runtime (.object (.heap location)) width offset =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases objectRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          obtain ⟨read8, read16, read32, read64, semantic⟩ :=
-            runtimeRelated.heap.readScalarFields_deadObject heapRelated found dead
-              width offset
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          rcases supported with rfl | rfl | rfl | rfl | rfl | rfl <;>
-            simp [scalarProjStep, clearFailure, Word32.ofUInt32_ofNat_value,
-              read8, read16, read32, read64, ConcreteError.toTrap]
-
-/-- A representation-polymorphic operand rejected by the semantic
-constructor gateway is rejected by object projection with the same structured
-source fault before index or payload decoding. -/
-theorem objectProjStep_expectedConstructor_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {sourceObject : Value}
-    (index : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord) sourceObject)
-    (constructorFailed :
-      getConstructor runtime sourceObject = .error .expectedConstructor) :
-    objectProjStep index initial [.i32 (UInt32.ofNat objectWord.value)] =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
-      getObjectField runtime sourceObject index =
-        .error .expectedConstructor ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedConstructor) .expectedConstructor := by
-  have headerFailed :=
-    runtimeRelated.heap.readConstructorHeader_expectedConstructor_refines
-      objectRelated constructorFailed
-  have readFailed :
-      readObjectField initial.host.runtime.heap objectWord index =
-        .error (.source .expectedConstructor) := by
-    unfold readObjectField
-    rw [headerFailed]
-    rfl
-  refine ⟨?_, ?_, .source .expectedConstructor⟩
-  · simp [objectProjStep, clearFailure, Word32.ofUInt32_ofNat_value,
-      readFailed, ConcreteError.toTrap]
-  · unfold getObjectField
-    rw [constructorFailed]
-    rfl
-
-/-- Absolute-slot `USize` projection crosses the same constructor gateway,
-so a kind mismatch precedes slot arithmetic and retains the exact source
-fault. -/
-theorem usizeProjStep_expectedConstructor_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {sourceObject : Value}
-    (index : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord) sourceObject)
-    (constructorFailed :
-      getConstructor runtime sourceObject = .error .expectedConstructor) :
-    usizeProjStep index initial [.i32 (UInt32.ofNat objectWord.value)] =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
-      getUSizeSlot runtime sourceObject index =
-        .error .expectedConstructor ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedConstructor) .expectedConstructor := by
-  have headerFailed :=
-    runtimeRelated.heap.readConstructorHeader_expectedConstructor_refines
-      objectRelated constructorFailed
-  have readFailed :
-      readUSizeSlot initial.host.runtime.heap objectWord index =
-        .error (.source .expectedConstructor) := by
-    unfold readUSizeSlot
-    rw [headerFailed]
-    rfl
-  refine ⟨?_, ?_, .source .expectedConstructor⟩
-  · simp [usizeProjStep, clearFailure, Word32.ofUInt32_ofNat_value,
-      readFailed, ConcreteError.toTrap]
-  · unfold getUSizeSlot
-    rw [constructorFailed]
-    rfl
-
-/-- Every supported packed-integer reader rejects a nonconstructor at the
-shared header gate, before width-specific payload decoding. -/
-theorem scalarProjStep_expectedConstructor_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {sourceObject : Value}
-    (width offset : Nat) (kind : AbiKind)
-    (supported : kind = .uint8 ∨ kind = .uint16 ∨
-      kind = .uint32 ∨ kind = .uint64)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord) sourceObject)
-    (constructorFailed :
-      getConstructor runtime sourceObject = .error .expectedConstructor) :
-    scalarProjStep width offset kind initial
-        [.i32 (UInt32.ofNat objectWord.value)] =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
-      getScalarField runtime sourceObject width offset =
-        .error .expectedConstructor ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedConstructor) .expectedConstructor := by
-  have headerFailed :=
-    runtimeRelated.heap.readConstructorHeader_expectedConstructor_refines
-      objectRelated constructorFailed
-  have read8 :
-      readScalarUInt8Field initial.host.runtime.heap objectWord width offset =
-        .error (.source .expectedConstructor) := by
-    unfold readScalarUInt8Field
-    rw [headerFailed]
-    rfl
-  have read16 :
-      readScalarUInt16Field initial.host.runtime.heap objectWord width offset =
-        .error (.source .expectedConstructor) := by
-    unfold readScalarUInt16Field
-    rw [headerFailed]
-    rfl
-  have read32 :
-      readScalarUInt32Field initial.host.runtime.heap objectWord width offset =
-        .error (.source .expectedConstructor) := by
-    unfold readScalarUInt32Field
-    rw [headerFailed]
-    rfl
-  have read64 :
-      readScalarUInt64Field initial.host.runtime.heap objectWord width offset =
-        .error (.source .expectedConstructor) := by
-    unfold readScalarUInt64Field
-    rw [headerFailed]
-    rfl
-  refine ⟨?_, ?_, .source .expectedConstructor⟩
-  · rcases supported with rfl | rfl | rfl | rfl | rfl | rfl <;>
-      simp [scalarProjStep, clearFailure, Word32.ofUInt32_ofNat_value,
-        read8, read16, read32, read64, ConcreteError.toTrap]
-  · unfold getScalarField
-    rw [constructorFailed]
-    rfl
 
 /--
 The source scalar constructor agrees with the ABI lane selected by lowering.
@@ -4024,94 +3408,6 @@ theorem objectConstructorResult_of_refines
     simp [constructorKind, nonempty, AbiKind.refines] at resultRefines
   · exact related
   · exact related.object_to_tobject
-
-/-- Executable/refinement boundary for an empty constructor. The returned word
-is an immediate tagged value. -/
-theorem allocCtorEmptyStep_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {info : Lean.Compiler.LCNF.CtorInfo}
-    {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {physicalArgs : List Wasm.Value} {fields : List Word32}
-    {semanticFields : Array Value} {heap : MemoryState} {word : Word32}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (argsLength : physicalArgs.length = fieldKinds.size)
-    (decoded : decodeConstructorWords 0 physicalArgs = .ok fields)
-    (arity : fields.toArray.size = info.size)
-    (semanticArity : semanticFields.size = info.size)
-    (empty : (info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0)
-    (tagFits : info.cidx < UInt32.size)
-    (resultRefines : (constructorKind info).refines resultKind = true)
-    (allocated : allocateConstructor initial.host.runtime.heap info fields.toArray =
-      .ok (heap, word)) :
-    ∃ nextWitness,
-      witness.Extends nextWitness ∧
-      ClosureAllocationsPersistent witness nextWitness ∧
-      allocCtorStep info fieldKinds resultKind initial physicalArgs =
-        .Return [.i32 (UInt32.ofNat word.value)] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime nextWitness runtime ∧
-      PhysicalValueRel nextWitness resultKind
-        (.i32 (UInt32.ofNat word.value))
-        (.object (.tagged (UInt64.ofNat info.cidx))) ∧
-      allocCtor runtime info semanticFields =
-        .ok (runtime, .object (.tagged (UInt64.ofNat info.cidx))) := by
-  obtain ⟨nextWitness, extension, closureAllocationsPersistent,
-      nextRuntimeRelated, exactRelated,
-      semanticStep⟩ :=
-    FirTalos.Concrete.ConcreteRuntimeRel.allocateConstructorEmpty runtimeRelated
-      arity semanticArity empty tagFits allocated
-  have valueRelated := taggedConstructorResult_of_refines empty resultRefines
-    exactRelated
-  refine ⟨nextWitness, extension, closureAllocationsPersistent, ?_, ?_,
-    .word32 valueRelated,
-    semanticStep⟩
-  · simp [allocCtorStep, argsLength, decoded, allocated, replaceHeap, clearFailure]
-  · simpa [replaceHeap, clearFailure] using nextRuntimeRelated
-
-/-- Empty constructor execution additionally exports mapped-header capacity
-transport for the syntax-directed reuse-capacity invariant. -/
-theorem allocCtorEmptyStep_of_refines_with_capacity
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {info : Lean.Compiler.LCNF.CtorInfo}
-    {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {physicalArgs : List Wasm.Value} {fields : List Word32}
-    {semanticFields : Array Value} {heap : MemoryState} {word : Word32}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (argsLength : physicalArgs.length = fieldKinds.size)
-    (decoded : decodeConstructorWords 0 physicalArgs = .ok fields)
-    (arity : fields.toArray.size = info.size)
-    (semanticArity : semanticFields.size = info.size)
-    (empty : (info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0)
-    (tagFits : info.cidx < UInt32.size)
-    (resultRefines : (constructorKind info).refines resultKind = true)
-    (allocated : allocateConstructor initial.host.runtime.heap info fields.toArray =
-      .ok (heap, word)) :
-    ∃ nextWitness,
-      witness.Extends nextWitness ∧
-      ClosureAllocationsPersistent witness nextWitness ∧
-      allocCtorStep info fieldKinds resultKind initial physicalArgs =
-        .Return [.i32 (UInt32.ofNat word.value)] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime nextWitness runtime ∧
-      ValueRel nextWitness resultKind (.word32 word)
-        (.object (.tagged (UInt64.ofNat info.cidx))) ∧
-      PhysicalValueRel nextWitness resultKind
-        (.i32 (UInt32.ofNat word.value))
-        (.object (.tagged (UInt64.ofNat info.cidx))) ∧
-      allocCtor runtime info semanticFields =
-        .ok (runtime, .object (.tagged (UInt64.ofNat info.cidx))) ∧
-      MappedHeaderCapacityTransport initial.host.runtime.heap heap witness := by
-  obtain ⟨nextWitness, extension, closureAllocationsPersistent,
-      nextRuntimeRelated, exactRelated,
-      semanticStep, capacityTransport⟩ :=
-    FirTalos.Concrete.ConcreteRuntimeRel.allocateConstructorEmpty_with_capacity
-      runtimeRelated arity semanticArity empty tagFits allocated
-  have valueRelated := taggedConstructorResult_of_refines empty resultRefines
-    exactRelated
-  refine ⟨nextWitness, extension, closureAllocationsPersistent, ?_, ?_,
-    valueRelated, .word32 valueRelated, semanticStep, capacityTransport⟩
-  · simp [allocCtorStep, argsLength, decoded, allocated, replaceHeap, clearFailure]
-  · simpa [replaceHeap, clearFailure] using nextRuntimeRelated
 
 /-- Executable/refinement boundary for a nonempty constructor allocation. -/
 theorem allocCtorNonemptyStep_of_refines
@@ -4551,69 +3847,6 @@ theorem closureMatchesStep_zero_store
         | ok application =>
             simp [resultZero, taken] at operation
             exact (resultZero (by simp [operation.1])).elim
-
-/-- Executable typed capture projection returns the exact Talos lane related
-to the selected semantic application snapshot and preserves the runtime
-state. -/
-theorem closureProjStep_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {application : ClosureApplication} {address : Word32}
-    {function : Lean.Name} {arity fixed index : Nat}
-    {captures : Array Value} {captureKinds : Array AbiKind}
-    {kind : AbiKind} {value : Value}
-    (applicationFound : initial.host.closureApplication? = some application)
-    (applicationRelated : ClosureApplicationRel witness application address
-      function arity captureKinds captures)
-    (fixedSize : captures.size = fixed)
-    (kindAt : captureKinds[index]? = some kind)
-    (valueAt : captures[index]? = some value) :
-    ∃ lane,
-      closureProjStep function arity fixed index kind initial
-          [.i32 (UInt32.ofNat address.value)] =
-        .Return [physicalOfLane lane] (clearFailure initial) ∧
-      PhysicalValueRel witness kind (physicalOfLane lane) value := by
-  obtain ⟨lane, projected, valueRelated⟩ :=
-    applicationRelated.project index kind value kindAt valueAt
-  rw [fixedSize] at projected
-  refine ⟨lane, ?_, physicalOfLane_related valueRelated⟩
-  · unfold closureProjStep
-    simp only [clearFailure]
-    rw [applicationFound]
-    simp only
-    rw [Word32.ofUInt32_ofNat_value, projected]
-
-/-- Generated closure projection may request the callee parameter's wider ABI
-kind while the immutable closure descriptor retains the captured argument's
-more precise kind. This is exactly the compiler's `AbiKind.refines` boundary;
-the physical Wasm lane is unchanged. -/
-theorem closureProjStep_of_capture_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {application : ClosureApplication} {address : Word32}
-    {function : Lean.Name} {arity fixed index : Nat}
-    {captures : Array Value} {captureKinds : Array AbiKind}
-    {actualKind expectedKind : AbiKind} {value : Value}
-    (applicationFound : initial.host.closureApplication? = some application)
-    (applicationRelated : ClosureApplicationRel witness application address
-      function arity captureKinds captures)
-    (fixedSize : captures.size = fixed)
-    (kindAt : captureKinds[index]? = some actualKind)
-    (kindRefines : actualKind.refines expectedKind = true)
-    (valueAt : captures[index]? = some value) :
-    ∃ lane,
-      closureProjStep function arity fixed index expectedKind initial
-          [.i32 (UInt32.ofNat address.value)] =
-        .Return [physicalOfLane lane] (clearFailure initial) ∧
-      PhysicalValueRel witness expectedKind (physicalOfLane lane) value := by
-  obtain ⟨lane, projected, valueRelated⟩ :=
-    applicationRelated.project_of_refines index actualKind expectedKind value
-      kindAt kindRefines valueAt
-  rw [fixedSize] at projected
-  refine ⟨lane, ?_, (physicalOfLane_related valueRelated).ofRefines kindRefines⟩
-  · unfold closureProjStep
-    simp only [clearFailure]
-    rw [applicationFound]
-    simp only
-    rw [Word32.ofUInt32_ofNat_value, projected]
 
 /-- A successful semantic heap-cell replacement changes only the heap field. -/
 theorem setCell_heapOnly
@@ -5073,28 +4306,6 @@ theorem ConcreteRuntimeRel.replaceHeap_of_heapOnly
     world := by simpa [replaceHeap, clearFailure] using related.world
     trace := by simpa [replaceHeap, clearFailure] using related.trace }
 
-/-- Replace concrete memory after a heap-only source update while transporting
-all auxiliary value relations through an arbitrary witness transition. -/
-theorem ConcreteRuntimeRel.replaceHeap_of_transport
-    {initial : Wasm.Store Host} {heap : MemoryState}
-    {beforeWitness afterWitness : RefinementWitness}
-    {before after : RuntimeState}
-    (related : ConcreteRuntimeRel initial.host.runtime beforeWitness before)
-    (transport : WitnessTransport beforeWitness afterWitness)
-    (heapRelated : LiveHeapRel heap afterWitness after)
-    (heapOnly : ∃ semanticHeap, after = { before with heap := semanticHeap }) :
-    ConcreteRuntimeRel (replaceHeap initial heap).host.runtime afterWitness after := by
-  rcases heapOnly with ⟨semanticHeap, rfl⟩
-  exact {
-    heap := by simpa [replaceHeap, clearFailure] using heapRelated
-    globals := by
-      simpa [replaceHeap, clearFailure] using
-        ConcreteGlobalsRel.witnessTransport transport related.globals
-    world := by simpa [replaceHeap, clearFailure] using related.world
-    trace := by
-      simpa [replaceHeap, clearFailure] using
-        ConcreteTraceRel.witnessTransport transport related.trace }
-
 /-- Lift a recursively changed heap while reusing the explicitly framed
 semantic runtime components. -/
 theorem ConcreteRuntimeRel.replaceHeap_of_runtimeAux
@@ -5310,88 +4521,6 @@ theorem incrementStep_of_refines_with_capacity
               Word32.ofUInt32_ofNat_value, concreteOperation, replaceHeap]
           · simpa [replaceHeap, clearFailure] using runtimeRelated
 
-theorem incrementStep_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {sourceObject : Value}
-    {word : Word32} {amount : Nat} {check : Bool}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 word) sourceObject)
-    (updated : incValue runtime sourceObject amount check = .ok nextRuntime)
-    (fits : ∀ (location : Location) (cell : HeapCell),
-      sourceObject = .object (.heap location) →
-      findCell? runtime.heap location = some cell →
-      cell.rc + amount ≤ stickyRefCountThreshold) :
-    ∃ heap,
-      incrementStep amount check initial
-          [.i32 (UInt32.ofNat word.value)] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    incrementStep_of_refines_with_capacity runtimeRelated objectRelated updated fits
-  exact ⟨heap, concrete, finalRelated⟩
-
-/-- A stale mapped increment reaches the Talos boundary as the exact
-source-address dead-object fault before count arithmetic or a header write. -/
-theorem incrementStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {cell : HeapCell} {amount : Nat} {check : Bool}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .tobject (.word32 word)
-      (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    incrementStep amount check initial [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject word)))) ∧
-      incValue runtime (.object (.heap location)) amount check =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject word)) (.deadObject location) := by
-  cases objectRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.incrementReference_deadObject heapRelated found
-              dead amount check
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          simp [incrementStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            concrete, ConcreteError.toTrap]
-
-/-- An unchecked increment of either physical tagged representation preserves
-the source `expectedHeapReference` fault through the concrete Talos host. -/
-theorem incrementStep_tagged_unchecked_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {payload : UInt64}
-    {amount : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .tobject (.word32 word)
-      (.object (.tagged payload))) :
-    incrementStep amount false initial
-        [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.runtime .expectedHeapReference))) ∧
-      incValue runtime (.object (.tagged payload)) amount false =
-        .error .expectedHeapReference ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedHeapReference) .expectedHeapReference := by
-  cases objectRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | tagged taggedRelated =>
-          have concrete :=
-            runtimeRelated.heap.incrementReference_tagged taggedRelated amount
-              false
-          refine ⟨?_, rfl, .source .expectedHeapReference⟩
-          simp [incrementStep, clearFailure,
-            Word32.ofUInt32_ofNat_value, concrete, ConcreteError.toTrap]
-
 /-- Repeating a checked decrement on an immediate or promoted tag remains a
 concrete no-op. -/
 theorem decrementReference_tagged_checked
@@ -5418,61 +4547,6 @@ theorem decValue_tagged_checked
       simp only [decValue, List.replicate_succ, List.foldlM_cons,
         Bind.bind, Except.bind, decValueOnce]
       exact ih
-
-/-- Every positive unchecked decrement of either tagged representation stops
-at its first one-step ownership check. -/
-theorem decrementReference_tagged_unchecked
-    {state : MemoryState} {witness : RefinementWitness}
-    {runtime : RuntimeState} {payload : UInt64} {word : Word32}
-    (related : LiveHeapRel state witness runtime)
-    (tagged : TaggedReferenceRel witness word payload)
-    (amount : Nat) (descriptors : ClosureDescriptorTable := #[]) :
-    decrementReference state word (amount + 1) false descriptors =
-      .error (.source .expectedHeapReference) := by
-  simp only [decrementReference, List.replicate_succ, List.foldlM_cons,
-    Bind.bind, Except.bind]
-  rw [related.decrementReferenceOnce_tagged tagged false descriptors]
-  rfl
-
-/-- FIR selects the same first-step fault for every positive unchecked tagged
-decrement. -/
-theorem decValue_tagged_unchecked
-    (runtime : RuntimeState) (payload : UInt64) (amount : Nat) :
-    decValue runtime (.object (.tagged payload)) (amount + 1) false =
-      .error .expectedHeapReference := by
-  simp only [decValue, List.replicate_succ, List.foldlM_cons, Bind.bind,
-    Except.bind, decValueOnce]
-  rfl
-
-/-- A positive unchecked tagged decrement crosses the Talos boundary as the
-exact source-classified `expectedHeapReference` trap. -/
-theorem decrementStep_tagged_unchecked_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {payload : UInt64}
-    {amount : Nat} {objectFields? : Option Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .tobject (.word32 word)
-      (.object (.tagged payload))) :
-    decrementStep (amount + 1) false objectFields? initial
-        [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.runtime .expectedHeapReference))) ∧
-      decValue runtime (.object (.tagged payload)) (amount + 1) false =
-        .error .expectedHeapReference ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedHeapReference) .expectedHeapReference := by
-  cases objectRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | tagged taggedRelated =>
-          have concrete :=
-            decrementReference_tagged_unchecked runtimeRelated.heap taggedRelated
-              amount initial.host.closureDescriptors
-          refine ⟨?_, decValue_tagged_unchecked runtime payload amount,
-            .source .expectedHeapReference⟩
-          simp [decrementStep, clearFailure,
-            Word32.ofUInt32_ofNat_value, concrete, ConcreteError.toTrap]
 
 /-- Successful concrete decrement refines the exact semantic operation.
 Ordinary objects may recursively release ownership trees for either check bit;
@@ -5546,196 +4620,6 @@ theorem decrementStep_of_refines_with_capacity
               · simp [decrementStep, clearFailure,
                   Word32.ofUInt32_ofNat_value, concreteOperation, replaceHeap]
               · simpa [replaceHeap, clearFailure] using runtimeRelated
-
-theorem decrementStep_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {sourceObject : Value}
-    {word : Word32} {amount : Nat} {check : Bool}
-    {objectFields? : Option Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .tobject (.word32 word) sourceObject)
-    (descriptorsEq :
-      initial.host.closureDescriptors = witness.closureDescriptors)
-    (updated : decValue runtime sourceObject amount check = .ok nextRuntime) :
-    ∃ heap,
-      decrementStep amount check objectFields? initial
-          [.i32 (UInt32.ofNat word.value)] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    decrementStep_of_refines_with_capacity runtimeRelated objectRelated
-      descriptorsEq updated
-  exact ⟨heap, concrete, finalRelated⟩
-
-/-- A positive stale decrement stops at its first released-header read and
-preserves the exact source-address fault through the Talos host. -/
-theorem decrementStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {cell : HeapCell} {amount : Nat} {check : Bool}
-    {objectFields? : Option Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .tobject (.word32 word)
-      (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    decrementStep (amount + 1) check objectFields? initial
-        [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject word)))) ∧
-      decValue runtime (.object (.heap location)) (amount + 1) check =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject word)) (.deadObject location) := by
-  cases objectRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.decrementReference_deadObject heapRelated found
-              dead amount check initial.host.closureDescriptors
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          simp [decrementStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            concrete, ConcreteError.toTrap]
-
-/-- A positive decrement of a mapped live, ordinary, zero-count object
-reaches the exact related underflow fault before ownership metadata or
-recursive children are inspected. -/
-theorem decrementStep_underflow_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {cell : HeapCell} {amount : Nat} {check : Bool}
-    {objectFields? : Option Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .tobject (.word32 word)
-      (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true) (ordinary : cell.persistent = false)
-    (zero : cell.rc = 0) :
-    decrementStep (amount + 1) check objectFields? initial
-        [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime
-            (.source
-              (.address (.referenceCountUnderflow word)))) ∧
-      decValue runtime (.object (.heap location)) (amount + 1) check =
-        .error (.referenceCountUnderflow location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.referenceCountUnderflow word))
-        (.referenceCountUnderflow location) := by
-  cases objectRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.decrementReference_underflow heapRelated found
-              live ordinary zero amount check initial.host.closureDescriptors
-          refine ⟨?_, semantic,
-            .sourceAddress (.referenceCountUnderflow heapRelated)⟩
-          simp [decrementStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            concrete, ConcreteError.toTrap]
-
-/-- Every admitted mapped-heap decrement fault, including one reached through
-recursive constructor or closure release, crosses the Talos host as its exact
-source-classified concrete error. Semantic release-fuel exhaustion remains
-excluded because the concrete runtime classifies it as a target-safety fault. -/
-theorem decrementStep_fault_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {amount : Nat} {check : Bool} {objectFields? : Option Nat}
-    {fault : RuntimeFault}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .tobject (.word32 word)
-      (.object (.heap location)))
-    (descriptorsEq :
-      initial.host.closureDescriptors = witness.closureDescriptors)
-    (notFuel :
-      fault ≠ .malformed "reference-count release fuel exhausted")
-    (semanticFailure :
-      decValue runtime (.object (.heap location)) amount check =
-        .error fault) :
-    ∃ failure,
-      decrementStep amount check objectFields? initial
-          [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial) (.runtime failure.toTrap) ∧
-      ConcreteErrorSourceRel witness failure fault := by
-  cases objectRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          cases heapRelated with
-          | mapped mapped =>
-              obtain ⟨failure, concrete, failureRelated⟩ :=
-                runtimeRelated.heap.decrementReference_fault_refines mapped
-                  check notFuel semanticFailure
-              refine ⟨failure, ?_, failureRelated⟩
-              simp [decrementStep, clearFailure,
-                Word32.ofUInt32_ofNat_value, descriptorsEq, concrete,
-                ConcreteError.toTrap]
-
-/-- A generated mapped-heap decrement cannot cross the Talos host boundary
-with the target-only recursive-release fuel trap. -/
-theorem decrementStep_ne_releaseFuelExhausted_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {amount : Nat} {check : Bool} {objectFields? : Option Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .tobject (.word32 word)
-      (.object (.heap location)))
-    (descriptorsEq :
-      initial.host.closureDescriptors = witness.closureDescriptors) :
-    decrementStep amount check objectFields? initial
-        [.i32 (UInt32.ofNat word.value)] ≠
-      trap (clearFailure initial)
-        (.runtime
-          ((.target .releaseFuelExhausted : ConcreteError).toTrap)) := by
-  cases objectRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          cases heapRelated with
-          | mapped mapped =>
-              have concreteSafe :=
-                runtimeRelated.heap.decrementReference_ne_releaseFuelExhausted
-                  (amount := amount) mapped check
-              intro targetStep
-              cases concreteOperation :
-                  decrementReference initial.host.runtime.heap word amount check
-                    initial.host.closureDescriptors with
-              | ok heap =>
-                  simp [decrementStep, clearFailure,
-                    Word32.ofUInt32_ofNat_value, concreteOperation, trap]
-                    at targetStep
-              | error failure =>
-                  have failureNotTarget :
-                      failure ≠
-                        (.target .releaseFuelExhausted : ConcreteError) := by
-                    intro failureEq
-                    subst failure
-                    rw [descriptorsEq] at concreteOperation
-                    exact concreteSafe concreteOperation
-                  have storedFailureEq := congrArg
-                    (fun result =>
-                      match result with
-                      | .Trap store _ => store.host.failure?
-                      | .Return _ _ => none
-                      | .Throw _ _ _ => none)
-                    targetStep
-                  have trapEq :
-                      failure.toTrap =
-                        (.target .releaseFuelExhausted : ConcreteError).toTrap := by
-                    simpa [decrementStep, clearFailure,
-                      Word32.ofUInt32_ofNat_value, concreteOperation, trap]
-                      using storedFailureEq
-                  exact failureNotTarget
-                    (ConcreteError.toTrap_injective trapEq)
 
 /-- Successful semantic deletion is heap-only for both the ordinary-object
 transition and the erased failed-reset no-op. -/
@@ -5825,287 +4709,6 @@ theorem deleteStep_of_refines_with_capacity
   | uint32 encoded => simp [deleteValue] at updated
   | usize encoded => simp [deleteValue] at updated
 
-theorem deleteStep_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {kind : AbiKind}
-    {sourceObject : Value} {word : Word32}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (valueRelated : ValueRel witness kind (.word32 word) sourceObject)
-    (updated : deleteValue runtime sourceObject = .ok nextRuntime) :
-    ∃ heap,
-      deleteStep initial [.i32 (UInt32.ofNat word.value)] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    deleteStep_of_refines_with_capacity runtimeRelated valueRelated updated
-  exact ⟨heap, concrete, finalRelated⟩
-
-/-- Repeating explicit deletion on a stale mapped ordinary object preserves
-the exact address/location dead-object fault and has no post-state. -/
-theorem deleteStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {cell : HeapCell}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 word)
-      (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    deleteStep initial [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject word)))) ∧
-      deleteValue runtime (.object (.heap location)) =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject word)) (.deadObject location) := by
-  cases objectRelated with
-  | object heapRelated =>
-      obtain ⟨concrete, semantic⟩ :=
-        runtimeRelated.heap.deleteObject_deadObject heapRelated found dead
-      refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-      simp [deleteStep, clearFailure, Word32.ofUInt32_ofNat_value,
-        concrete, ConcreteError.toTrap]
-
-/-- Reset of a stale mapped object faults at the common live-header gate and
-preserves the exact address/location relation. -/
-theorem resetStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {cell : HeapCell} (count : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (valueRelated :
-      ValueRel witness .tobject (.word32 word) (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    resetStep count initial [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject word)))) ∧
-      reset runtime count (.object (.heap location)) =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject word)) (.deadObject location) := by
-  cases valueRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.resetObject_deadObject heapRelated found dead
-              count initial.host.closureDescriptors
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          simp [resetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            concrete, ConcreteError.toTrap]
-
-/-- A related live, ordinary, uniquely owned nonconstructor reaches reset's
-constructor-kind gate before bounds or child release and produces the exact
-source-classified trap. -/
-theorem resetStep_expectedConstructor_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {cell : HeapCell} (count : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (valueRelated :
-      ValueRel witness .tobject (.word32 word) (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true) (ordinary : cell.persistent = false)
-    (unique : cell.rc = 1)
-    (notConstructor : ∀ object, cell.object ≠ .ctor object) :
-    resetStep count initial [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
-      reset runtime count (.object (.heap location)) =
-        .error .expectedConstructor ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedConstructor) .expectedConstructor := by
-  cases valueRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.resetObject_expectedConstructor_refines
-              heapRelated found live ordinary unique notConstructor count
-              initial.host.closureDescriptors
-          refine ⟨?_, semantic, .source .expectedConstructor⟩
-          simp [resetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            concrete, ConcreteError.toTrap]
-
-/-- A related live, ordinary, uniquely owned constructor with an oversized
-reset prefix preserves the exact object-field-bounds fault before mutation or
-child release. -/
-theorem resetStep_outOfBounds_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {cell : HeapCell} {object : ConstructorObject} (count : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (valueRelated :
-      ValueRel witness .tobject (.word32 word) (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true) (ordinary : cell.persistent = false)
-    (unique : cell.rc = 1) (constructor : cell.object = .ctor object)
-    (outOfBounds : object.objectFields.size < count) :
-    resetStep count initial [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime
-            ((.source
-              (.objectFieldOutOfBounds count object.objectFields.size) :
-                ConcreteError).toTrap)) ∧
-      reset runtime count (.object (.heap location)) =
-        .error (.objectFieldOutOfBounds count object.objectFields.size) ∧
-      ConcreteErrorSourceRel witness
-        (.source (.objectFieldOutOfBounds count object.objectFields.size))
-        (.objectFieldOutOfBounds count object.objectFields.size) := by
-  cases valueRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.resetObject_outOfBounds_refines heapRelated
-              found live ordinary unique constructor count outOfBounds
-              initial.host.closureDescriptors
-          refine ⟨?_, semantic,
-            .source (.objectFieldOutOfBounds count object.objectFields.size)⟩
-          simp [resetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            concrete, ConcreteError.toTrap]
-
-/-- A unique constructor reset preserves any recursively reached mapped-child
-fault through the concrete host boundary. Erased children are exact no-ops;
-release-fuel exhaustion remains target-classified. -/
-theorem resetStep_unique_fault_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {cell : HeapCell} {object : ConstructorObject} {count : Nat}
-    {fault : RuntimeFault}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (valueRelated :
-      ValueRel witness .tobject (.word32 word) (.object (.heap location)))
-    (descriptorsEq :
-      initial.host.closureDescriptors = witness.closureDescriptors)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true) (ordinary : cell.persistent = false)
-    (unique : cell.rc = 1) (constructor : cell.object = .ctor object)
-    (countFits : count ≤ object.objectFields.size)
-    (notFuel :
-      fault ≠ .malformed "reference-count release fuel exhausted")
-    (semanticFailure :
-      reset runtime count (.object (.heap location)) = .error fault) :
-    ∃ failure,
-      resetStep count initial [.i32 (UInt32.ofNat word.value)] =
-          trap (clearFailure initial) (.runtime failure.toTrap) ∧
-        ConcreteErrorSourceRel witness failure fault := by
-  cases valueRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          cases heapRelated with
-          | mapped mapped =>
-              obtain ⟨failure, concrete, failureRelated⟩ :=
-                runtimeRelated.heap.resetObject_unique_fault_refines mapped
-                  found live ordinary unique constructor countFits notFuel
-                  semanticFailure
-              refine ⟨failure, ?_, failureRelated⟩
-              simp [resetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-                descriptorsEq, concrete, ConcreteError.toTrap]
-
-/-- A nonunique reset preserves the exact fault produced by its delegated
-public checked decrement. -/
-theorem resetStep_nonunique_fault_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {cell : HeapCell} {count : Nat} {fault : RuntimeFault}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (valueRelated :
-      ValueRel witness .tobject (.word32 word) (.object (.heap location)))
-    (descriptorsEq :
-      initial.host.closureDescriptors = witness.closureDescriptors)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true) (notUnique : cell.rc ≠ 1)
-    (notFuel :
-      fault ≠ .malformed "reference-count release fuel exhausted")
-    (semanticFailure :
-      reset runtime count (.object (.heap location)) = .error fault) :
-    ∃ failure,
-      resetStep count initial [.i32 (UInt32.ofNat word.value)] =
-          trap (clearFailure initial) (.runtime failure.toTrap) ∧
-        ConcreteErrorSourceRel witness failure fault := by
-  cases valueRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          cases heapRelated with
-          | mapped mapped =>
-              obtain ⟨failure, concrete, failureRelated⟩ :=
-                runtimeRelated.heap.resetObject_nonunique_fault_refines mapped
-                  found live notUnique notFuel semanticFailure
-              refine ⟨failure, ?_, failureRelated⟩
-              simp [resetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-                descriptorsEq, concrete, ConcreteError.toTrap]
-
-/-- A generated reset of a mapped heap object cannot cross the Talos host
-boundary with the target-only recursive-release fuel trap. This statement
-covers dead, fallback, constructor-kind, bounds, and in-bounds unique-prefix
-branches uniformly. -/
-theorem resetStep_ne_releaseFuelExhausted_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {location : Location}
-    {count : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (valueRelated :
-      ValueRel witness .tobject (.word32 word) (.object (.heap location)))
-    (descriptorsEq :
-      initial.host.closureDescriptors = witness.closureDescriptors) :
-    resetStep count initial [.i32 (UInt32.ofNat word.value)] ≠
-      trap (clearFailure initial)
-        (.runtime
-          ((.target .releaseFuelExhausted : ConcreteError).toTrap)) := by
-  cases valueRelated with
-  | tobject referenceRelated =>
-      cases referenceRelated with
-      | heap heapRelated =>
-          cases heapRelated with
-          | mapped mapped =>
-              have concreteSafe :=
-                runtimeRelated.heap.resetObject_ne_releaseFuelExhausted
-                  mapped count
-              intro targetStep
-              cases concreteOperation :
-                  resetObject initial.host.runtime.heap count word
-                    initial.host.closureDescriptors with
-              | ok result =>
-                  simp [resetStep, clearFailure,
-                    Word32.ofUInt32_ofNat_value, concreteOperation, trap]
-                    at targetStep
-              | error failure =>
-                  have failureNotTarget :
-                      failure ≠
-                        (.target .releaseFuelExhausted : ConcreteError) := by
-                    intro failureEq
-                    subst failure
-                    rw [descriptorsEq] at concreteOperation
-                    exact concreteSafe concreteOperation
-                  have storedFailureEq := congrArg
-                    (fun result =>
-                      match result with
-                      | .Trap store _ => store.host.failure?
-                      | .Return _ _ => none
-                      | .Throw _ _ _ => none)
-                    targetStep
-                  have trapEq :
-                      failure.toTrap =
-                        (.target .releaseFuelExhausted : ConcreteError).toTrap := by
-                    simpa [resetStep, clearFailure,
-                      Word32.ofUInt32_ofNat_value, concreteOperation, trap]
-                      using storedFailureEq
-                  exact failureNotTarget
-                    (ConcreteError.toTrap_injective trapEq)
-
 /-- Tagged reset is an exact heap no-op and returns the empty reuse token. -/
 theorem resetStep_tagged_of_refines
     {initial : Wasm.Store Host} {witness : RefinementWitness}
@@ -6189,65 +4792,6 @@ theorem resetStep_fallback_of_refines_with_capacity
       ← descriptorsEq, concreteReset, replaceHeap]
   · exact FirTalos.Concrete.ConcreteRuntimeRel.replaceHeap_of_runtimeAux
       runtimeRelated heapRelated (decLocation_runtimeAux semanticDec)
-
-/-- A nonunique mapped heap object follows reset's decrement-and-empty-token
-path in both runtimes while preserving the physical extent of every mapped
-header. -/
-theorem resetStep_nonunique_of_refines_with_capacity
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {address : Word32} {cell : HeapCell} {count : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (descriptorsEq :
-      witness.closureDescriptors = initial.host.closureDescriptors)
-    (mapped : witness.locations.lookup? location = some address)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true) (notUnique : cell.rc ≠ 1)
-    (updated : reset runtime count (.object (.heap location)) =
-      .ok (nextRuntime, .reuseToken none)) :
-    ∃ heap,
-      resetStep count initial [.i32 (UInt32.ofNat address.value)] =
-          .Return [.i32 (UInt32.ofNat Word32.zero.value)]
-            (replaceHeap initial heap) ∧
-        ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-          nextRuntime ∧
-        ValueRel witness .reuseToken (.word32 Word32.zero)
-          (.reuseToken none) ∧
-        MappedHeaderCapacityTransport initial.host.runtime.heap heap
-          witness := by
-  obtain ⟨heap, operation, nextRelated, tokenRelated, capacity, _cursor⟩ :=
-    resetStep_fallback_of_refines_with_capacity runtimeRelated descriptorsEq
-      mapped found live (.inr notUnique) updated
-  exact ⟨heap, operation, nextRelated, tokenRelated, capacity⟩
-
-/-- Compatibility surface for clients that need only runtime and value
-refinement from the nonunique reset branch. -/
-theorem resetStep_nonunique_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {address : Word32} {cell : HeapCell} {count : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (descriptorsEq :
-      witness.closureDescriptors = initial.host.closureDescriptors)
-    (mapped : witness.locations.lookup? location = some address)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true) (notUnique : cell.rc ≠ 1)
-    (updated : reset runtime count (.object (.heap location)) =
-      .ok (nextRuntime, .reuseToken none)) :
-    ∃ heap,
-      resetStep count initial [.i32 (UInt32.ofNat address.value)] =
-          .Return [.i32 (UInt32.ofNat Word32.zero.value)]
-            (replaceHeap initial heap) ∧
-        ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-          nextRuntime ∧
-        ValueRel witness .reuseToken (.word32 Word32.zero)
-          (.reuseToken none) := by
-  obtain ⟨heap, concreteReset, finalRelated, tokenRelated, _⟩ :=
-    resetStep_nonunique_of_refines_with_capacity runtimeRelated descriptorsEq
-      mapped found live notUnique updated
-  exact ⟨heap, concreteReset, finalRelated, tokenRelated⟩
 
 /-- A unique ordinary constructor reset returns a nonempty token, rebinds the
 active descriptor to the reset protocol, and transports every auxiliary
@@ -6564,131 +5108,6 @@ theorem resetStep_of_refines
                     rw [if_neg fallback, objectEq] at impossible
                     contradiction
 
-/-- A stale nonempty reuse token preserves the exact address/location
-dead-object fault after host argument decoding and the aligned arity gate. -/
-theorem reuseStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {location : Location} {address : Word32}
-    {cell : HeapCell} {info : Lean.Compiler.LCNF.CtorInfo}
-    {updateHeader : Bool} {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {physicalArgs : List Wasm.Value} {fields : List Word32}
-    {semanticFields : Array Value}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (argsLength : physicalArgs.length = fieldKinds.size + 1)
-    (decoded : decodeReuseWords physicalArgs = .ok (address, fields))
-    (tokenRelated :
-      ValueRel witness .reuseToken (.word32 address)
-        (.reuseToken (some location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false)
-    (arity : fields.toArray.size = info.size)
-    (semanticArity : semanticFields.size = info.size) :
-    reuseStep info updateHeader fieldKinds resultKind initial physicalArgs =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject address)))) ∧
-      reuse runtime (.reuseToken (some location)) info updateHeader
-          semanticFields =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject address)) (.deadObject location) := by
-  cases tokenRelated with
-  | reuseSome heapRelated =>
-      obtain ⟨concrete, semantic⟩ :=
-        runtimeRelated.heap.reuseObject_deadObject heapRelated found dead info
-          updateHeader fields.toArray semanticFields arity semanticArity
-      refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-      simp [reuseStep, argsLength, decoded, concrete, clearFailure,
-        ConcreteError.toTrap]
-
-/-- A live nonconstructor behind a nonempty reuse token produces the exact
-source-classified fault before retained-capacity checks or any heap write. -/
-theorem reuseStep_expectedConstructor_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {location : Location} {address : Word32}
-    {cell : HeapCell} {info : Lean.Compiler.LCNF.CtorInfo}
-    {updateHeader : Bool} {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {physicalArgs : List Wasm.Value} {fields : List Word32}
-    {semanticFields : Array Value}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (argsLength : physicalArgs.length = fieldKinds.size + 1)
-    (decoded : decodeReuseWords physicalArgs = .ok (address, fields))
-    (tokenRelated :
-      ValueRel witness .reuseToken (.word32 address)
-        (.reuseToken (some location)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (notConstructor : ∀ object, cell.object ≠ .ctor object)
-    (arity : fields.toArray.size = info.size)
-    (semanticArity : semanticFields.size = info.size) :
-    reuseStep info updateHeader fieldKinds resultKind initial physicalArgs =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
-      reuse runtime (.reuseToken (some location)) info updateHeader
-          semanticFields =
-        .error .expectedConstructor ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedConstructor) .expectedConstructor := by
-  cases tokenRelated with
-  | reuseSome heapRelated =>
-      obtain ⟨concrete, semantic⟩ :=
-        runtimeRelated.heap.reuseObject_expectedConstructor_refines
-          heapRelated found live notConstructor info updateHeader fields.toArray
-          semanticFields arity semanticArity
-      refine ⟨?_, semantic, .source .expectedConstructor⟩
-      simp [reuseStep, argsLength, decoded, concrete, clearFailure,
-        ConcreteError.toTrap]
-
-/-- Empty-token reuse of an empty constructor follows the immediate tagged
-allocation path. The returned word is widened only as permitted by the
-compiler-selected constructor result kind. -/
-theorem reuseStep_none_empty_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {info : Lean.Compiler.LCNF.CtorInfo}
-    {updateHeader : Bool} {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {physicalArgs : List Wasm.Value} {fields : List Word32}
-    {semanticFields : Array Value} {heap : MemoryState} {word : Word32}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (argsLength : physicalArgs.length = fieldKinds.size + 1)
-    (decoded : decodeReuseWords physicalArgs = .ok (Word32.zero, fields))
-    (arity : fields.toArray.size = info.size)
-    (semanticArity : semanticFields.size = info.size)
-    (empty : (info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0)
-    (tagFits : info.cidx < UInt32.size)
-    (resultRefines : (constructorKind info).refines resultKind = true)
-    (reused : reuseObject initial.host.runtime.heap Word32.zero info
-      updateHeader fields.toArray = .ok (heap, word)) :
-    ∃ nextWitness,
-      witness.Extends nextWitness ∧
-      ClosureAllocationsPersistent witness nextWitness ∧
-      reuseStep info updateHeader fieldKinds resultKind initial physicalArgs =
-        .Return [.i32 (UInt32.ofNat word.value)] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime nextWitness
-        runtime ∧
-      PhysicalValueRel nextWitness resultKind
-        (.i32 (UInt32.ofNat word.value))
-        (.object (.tagged (UInt64.ofNat info.cidx))) ∧
-      reuse runtime (.reuseToken none) info updateHeader semanticFields =
-        .ok (runtime, .object (.tagged (UInt64.ofNat info.cidx))) := by
-  have allocated : allocateConstructor initial.host.runtime.heap info
-      fields.toArray = .ok (heap, word) := by
-    unfold reuseObject at reused
-    rw [if_pos (by decide)] at reused
-    exact reused
-  obtain ⟨nextWitness, extension, closureAllocationsPersistent,
-      nextRuntimeRelated, exactRelated, semanticAllocation⟩ :=
-    FirTalos.Concrete.ConcreteRuntimeRel.allocateConstructorEmpty runtimeRelated
-      arity semanticArity empty tagFits allocated
-  have valueRelated := taggedConstructorResult_of_refines empty resultRefines
-    exactRelated
-  refine ⟨nextWitness, extension, closureAllocationsPersistent, ?_, ?_,
-    .word32 valueRelated, ?_⟩
-  · simp [reuseStep, argsLength, decoded, reused, replaceHeap, clearFailure]
-  · simpa [replaceHeap, clearFailure] using nextRuntimeRelated
-  · simpa [reuse] using semanticAllocation
-
 /-- Empty-token reuse of an empty constructor additionally preserves every
 previously mapped allocation's retained capacity. -/
 theorem reuseStep_none_empty_of_refines_with_capacity
@@ -6902,250 +5321,6 @@ theorem reuseStep_some_of_refines
     cursor, capacityTransport, semanticReuse⟩
   simp [reuseStep, argsLength, decoded, concreteReuse, replaceHeap, clearFailure]
 
-/-- Constructor-tag mutation crosses the common checked-header gate before
-encoding the replacement tag or writing the header. A related heap object
-rejected by FIR as a nonconstructor therefore produces the exact same source
-fault at the Talos boundary. -/
-theorem setTagStep_expectedConstructor_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {location : Location}
-    (tag : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .object (.word32 objectWord)
-        (.object (.heap location)))
-    (constructorFailed :
-      getConstructor runtime (.object (.heap location)) =
-        .error .expectedConstructor) :
-    setTagStep tag initial [.i32 (UInt32.ofNat objectWord.value)] =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
-      setTag runtime (.object (.heap location)) tag =
-        .error .expectedConstructor ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedConstructor) .expectedConstructor := by
-  have headerFailed :=
-    runtimeRelated.heap.readConstructorHeader_expectedConstructor_refines
-      objectRelated.object_to_tobject constructorFailed
-  have writeFailed :
-      writeTag initial.host.runtime.heap objectWord tag =
-        .error (.source .expectedConstructor) := by
-    unfold writeTag
-    rw [headerFailed]
-    rfl
-  refine ⟨?_, ?_, .source .expectedConstructor⟩
-  · simp [setTagStep, clearFailure, Word32.ofUInt32_ofNat_value,
-      writeFailed, ConcreteError.toTrap]
-  · unfold setTag modifyConstructor
-    rw [constructorFailed]
-    rfl
-
-/-- Object-slot mutation rejects a nonconstructor at the common header gate,
-before bounds, padding, old-field decoding, or the payload write. -/
-theorem objectSetStep_expectedConstructor_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord fieldWord : Word32}
-    {location : Location} {fieldKind : AbiKind} {field : Value}
-    (index : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .object (.word32 objectWord)
-        (.object (.heap location)))
-    (constructorFailed :
-      getConstructor runtime (.object (.heap location)) =
-        .error .expectedConstructor) :
-    objectSetStep index fieldKind initial
-        [.i32 (UInt32.ofNat objectWord.value),
-          .i32 (UInt32.ofNat fieldWord.value)] =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
-      setObjectField runtime (.object (.heap location)) index field =
-        .error .expectedConstructor ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedConstructor) .expectedConstructor := by
-  have headerFailed :=
-    runtimeRelated.heap.readConstructorHeader_expectedConstructor_refines
-      objectRelated.object_to_tobject constructorFailed
-  have readFailed :
-      readObjectField initial.host.runtime.heap objectWord index =
-        .error (.source .expectedConstructor) := by
-    unfold readObjectField
-    rw [headerFailed]
-    rfl
-  have writeFailed :
-      writeObjectField initial.host.runtime.heap objectWord index fieldWord =
-        .error (.source .expectedConstructor) := by
-    unfold writeObjectField
-    rw [readFailed]
-    rfl
-  refine ⟨?_, ?_, .source .expectedConstructor⟩
-  · simp [objectSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-      writeFailed, ConcreteError.toTrap]
-  · unfold setObjectField modifyConstructor
-    rw [constructorFailed]
-    rfl
-
-/-- Absolute-slot `USize` mutation reaches the same constructor gate before
-slot arithmetic or a memory write. -/
-theorem usizeSetStep_expectedConstructor_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {fieldWord : UInt32}
-    {field : UInt64} {location : Location}
-    (index : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .object (.word32 objectWord)
-        (.object (.heap location)))
-    (constructorFailed :
-      getConstructor runtime (.object (.heap location)) =
-        .error .expectedConstructor) :
-    usizeSetStep index initial
-        [.i32 (UInt32.ofNat objectWord.value), .i32 fieldWord] =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
-      setUSizeSlot runtime (.object (.heap location)) index (.usize field) =
-        .error .expectedConstructor ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedConstructor) .expectedConstructor := by
-  have headerFailed :=
-    runtimeRelated.heap.readConstructorHeader_expectedConstructor_refines
-      objectRelated.object_to_tobject constructorFailed
-  have writeFailed :
-      writeUSizeSlot initial.host.runtime.heap objectWord index fieldWord =
-        .error (.source .expectedConstructor) := by
-    unfold writeUSizeSlot
-    rw [headerFailed]
-    rfl
-  refine ⟨?_, ?_, .source .expectedConstructor⟩
-  · simp [usizeSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-      writeFailed, ConcreteError.toTrap]
-  · unfold setUSizeSlot
-    unfold modifyConstructor
-    rw [constructorFailed]
-    rfl
-
-/-- One kind-indexed theorem covers the four supported packed-integer
-mutations. Each concrete writer and FIR's semantic mutation fail at the common
-constructor gate before coordinate validation or a payload write. -/
-theorem scalarSetStep_expectedConstructor_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32}
-    {location : Location} {slotIndex byteOffset : Nat}
-    {physicalField : Wasm.Value} {field : ScalarValue}
-    {fieldKind : AbiKind}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated :
-      ValueRel witness .object (.word32 objectWord)
-        (.object (.heap location)))
-    (fieldRelated :
-      PhysicalValueRel witness fieldKind physicalField (.scalar field))
-    (constructorFailed :
-      getConstructor runtime (.object (.heap location)) =
-        .error .expectedConstructor) :
-    scalarSetStep slotIndex byteOffset fieldKind initial
-        [.i32 (UInt32.ofNat objectWord.value), physicalField] =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
-      setScalarField runtime (.object (.heap location)) slotIndex byteOffset
-          (.scalar field) = .error .expectedConstructor ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedConstructor) .expectedConstructor := by
-  have headerFailed :=
-    runtimeRelated.heap.readConstructorHeader_expectedConstructor_refines
-      objectRelated.object_to_tobject constructorFailed
-  have semanticFailure :
-      setScalarField runtime (.object (.heap location)) slotIndex byteOffset
-          (.scalar field) = .error .expectedConstructor := by
-    unfold setScalarField
-    unfold modifyConstructor
-    rw [constructorFailed]
-    rfl
-  cases fieldRelated with
-  | word32 fieldRelated =>
-      cases fieldRelated with
-      | uint8 encoded =>
-          rename_i fieldWord fieldValue
-          have writeFailed :
-              writeScalarUInt8Field initial.host.runtime.heap objectWord
-                  slotIndex byteOffset (UInt8.ofNat fieldWord.value) =
-                .error (.source .expectedConstructor) := by
-            unfold writeScalarUInt8Field
-            rw [headerFailed]
-            rfl
-          refine ⟨?_, semanticFailure, .source .expectedConstructor⟩
-          simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            writeFailed, ConcreteError.toTrap]
-      | uint16 encoded =>
-          rename_i fieldWord fieldValue
-          have writeFailed :
-              writeScalarUInt16Field initial.host.runtime.heap objectWord
-                  slotIndex byteOffset (UInt16.ofNat fieldWord.value) =
-                .error (.source .expectedConstructor) := by
-            unfold writeScalarUInt16Field
-            rw [headerFailed]
-            rfl
-          refine ⟨?_, semanticFailure, .source .expectedConstructor⟩
-          simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            writeFailed, ConcreteError.toTrap]
-      | uint32 encoded =>
-          rename_i fieldWord fieldValue
-          have writeFailed :
-              writeScalarUInt32Field initial.host.runtime.heap objectWord
-                  slotIndex byteOffset (UInt32.ofNat fieldWord.value) =
-                .error (.source .expectedConstructor) := by
-            unfold writeScalarUInt32Field
-            rw [headerFailed]
-            rfl
-          refine ⟨?_, semanticFailure, .source .expectedConstructor⟩
-          simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            writeFailed, ConcreteError.toTrap]
-  | word64 fieldRelated =>
-      cases fieldRelated with
-      | uint64 =>
-          rename_i fieldValue
-          have writeFailed :
-              writeScalarUInt64Field initial.host.runtime.heap objectWord
-                  slotIndex byteOffset fieldValue =
-                .error (.source .expectedConstructor) := by
-            unfold writeScalarUInt64Field
-            rw [headerFailed]
-            rfl
-          refine ⟨?_, semanticFailure, .source .expectedConstructor⟩
-          simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            writeFailed, ConcreteError.toTrap]
-  | float32Bits fieldRelated =>
-      cases fieldRelated with
-      | float32Bits =>
-          rename_i bits
-          have writeFailed :
-              writeScalarUInt32Field initial.host.runtime.heap objectWord
-                  slotIndex byteOffset bits =
-                .error (.source .expectedConstructor) := by
-            unfold writeScalarUInt32Field
-            rw [headerFailed]
-            rfl
-          refine ⟨?_, semanticFailure, .source .expectedConstructor⟩
-          simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            writeFailed, ConcreteError.toTrap]
-  | float64Bits fieldRelated =>
-      cases fieldRelated with
-      | float64Bits =>
-          rename_i bits
-          have writeFailed :
-              writeScalarUInt64Field initial.host.runtime.heap objectWord
-                  slotIndex byteOffset bits =
-                .error (.source .expectedConstructor) := by
-            unfold writeScalarUInt64Field
-            rw [headerFailed]
-            rfl
-          refine ⟨?_, semanticFailure, .source .expectedConstructor⟩
-          simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            writeFailed, ConcreteError.toTrap]
-
 /-- Every successful semantic constructor modification is heap-only. This is
 shared by tag, object, USize, and packed-scalar mutation composition. -/
 theorem modifyConstructor_heapOnly
@@ -7256,57 +5431,6 @@ theorem setTagStep_of_refines_with_capacity
             apply modifyConstructor_heapOnly
             simpa [setTag] using updated
 
-theorem setTagStep_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {cell : HeapCell} {semantic : ConstructorObject}
-    {word : Word32} {tag : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 word)
-      (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (updated : setTag runtime (.object (.heap location)) tag = .ok nextRuntime)
-    (tagFits : tag < UInt32.size) :
-    ∃ heap,
-      setTagStep tag initial [.i32 (UInt32.ofNat word.value)] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    setTagStep_of_refines_with_capacity runtimeRelated objectRelated found live
-      objectEq updated tagFits
-  exact ⟨heap, concrete, finalRelated⟩
-
-/-- Stale tag mutation preserves the exact mapped dead-object fault and has no
-successor heap. -/
-theorem setTagStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32}
-    {location : Location} {cell : HeapCell} (tag : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    setTagStep tag initial [.i32 (UInt32.ofNat objectWord.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      setTag runtime (.object (.heap location)) tag =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases objectRelated with
-  | object heapRelated =>
-      obtain ⟨concrete, semantic⟩ :=
-        runtimeRelated.heap.writeTag_deadObject heapRelated found dead tag
-      refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-      simp [setTagStep, clearFailure, Word32.ofUInt32_ofNat_value,
-        concrete, ConcreteError.toTrap]
-
 /-- Successful concrete object-slot mutation refines the matching semantic
 constructor update and preserves all nonheap runtime components. -/
 theorem objectSetStep_of_refines_with_capacity
@@ -7359,39 +5483,6 @@ theorem objectSetStep_of_refines_with_capacity
             apply modifyConstructor_heapOnly
             simpa [setObjectField] using updated
 
-theorem objectSetStep_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {cell : HeapCell} {semantic : ConstructorObject}
-    {objectWord fieldWord : Word32} {fieldKind : AbiKind} {field : Value}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    {index : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness fieldKind (.word32 fieldWord) field)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (indexValid : index < semantic.objectFields.size)
-    (kindAt : fieldKinds[index]? = some fieldKind)
-    (updated : setObjectField runtime (.object (.heap location)) index field =
-      .ok nextRuntime) :
-    ∃ heap,
-      objectSetStep index fieldKind initial
-          [.i32 (UInt32.ofNat objectWord.value),
-            .i32 (UInt32.ofNat fieldWord.value)] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    objectSetStep_of_refines_with_capacity runtimeRelated objectRelated
-      fieldRelated found live objectEq descriptorFound indexValid kindAt updated
-  exact ⟨heap, concrete, finalRelated⟩
-
 /-- Successful concrete `USize` mutation refines the matching semantic
 constructor update and preserves all nonheap runtime components. -/
 theorem usizeSetStep_of_refines_with_capacity
@@ -7437,375 +5528,6 @@ theorem usizeSetStep_of_refines_with_capacity
               finalHeapRelated
             apply modifyConstructor_heapOnly
             simpa [setUSizeSlot] using updated
-
-theorem usizeSetStep_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {cell : HeapCell} {semantic : ConstructorObject}
-    {objectWord : Word32} {fieldWord : UInt32} {field : UInt64} {index : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (encoded : fieldWord.toNat = field.toNat)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (slotStart : semantic.objectFields.size ≤ index)
-    (slotEnd : index < semantic.objectFields.size + semantic.usizeFields.size)
-    (updated : setUSizeSlot runtime (.object (.heap location)) index
-      (.usize field) = .ok nextRuntime) :
-    ∃ heap,
-      usizeSetStep index initial
-          [.i32 (UInt32.ofNat objectWord.value), .i32 fieldWord] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    usizeSetStep_of_refines_with_capacity runtimeRelated objectRelated encoded
-      found live objectEq slotStart slotEnd updated
-  exact ⟨heap, concrete, finalRelated⟩
-
-/-- An out-of-bounds object-slot mutation reaches the Talos boundary as the
-exact source-classified FIR bounds fault and leaves both runtimes unchanged. -/
-theorem objectSetStep_outOfBounds_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {location : Location} {cell : HeapCell}
-    {semantic : ConstructorObject} {objectWord fieldWord : Word32}
-    {fieldKind : AbiKind} {field : Value}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    {index : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (outOfBounds : semantic.objectFields.size ≤ index) :
-    objectSetStep index fieldKind initial
-        [.i32 (UInt32.ofNat objectWord.value),
-          .i32 (UInt32.ofNat fieldWord.value)] =
-        trap (clearFailure initial) (.runtime (.source (.runtime
-          (.objectFieldOutOfBounds index semantic.objectFields.size)))) ∧
-      setObjectField runtime (.object (.heap location)) index field =
-        .error (.objectFieldOutOfBounds index semantic.objectFields.size) := by
-  cases objectRelated with
-  | object heapRelated =>
-      cases heapRelated with
-      | mapped mapped =>
-          obtain ⟨concreteFailure, semanticFailure⟩ :=
-            runtimeRelated.heap.writeObjectField_outOfBounds_refines mapped
-              found live objectEq descriptorFound field fieldWord outOfBounds
-          constructor
-          · simp [objectSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-              concreteFailure, ConcreteError.toTrap]
-          · exact semanticFailure
-
-/-- An out-of-bounds `USize` mutation reaches the Talos boundary as the exact
-source-classified FIR bounds fault and leaves both runtimes unchanged. -/
-theorem usizeSetStep_outOfBounds_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {location : Location} {cell : HeapCell}
-    {semantic : ConstructorObject} {objectWord : Word32}
-    {fieldWord : UInt32} {field : UInt64} {index : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (outOfBounds : index < semantic.objectFields.size ∨
-      semantic.objectFields.size + semantic.usizeFields.size ≤ index) :
-    usizeSetStep index initial
-        [.i32 (UInt32.ofNat objectWord.value), .i32 fieldWord] =
-        trap (clearFailure initial) (.runtime (.source (.runtime
-          (.usizeFieldOutOfBounds index
-            (semantic.objectFields.size + semantic.usizeFields.size))))) ∧
-      setUSizeSlot runtime (.object (.heap location)) index (.usize field) =
-        .error (.usizeFieldOutOfBounds index
-          (semantic.objectFields.size + semantic.usizeFields.size)) := by
-  cases objectRelated with
-  | object heapRelated =>
-      cases heapRelated with
-      | mapped mapped =>
-          obtain ⟨concreteFailure, semanticFailure⟩ :=
-            runtimeRelated.heap.writeUSizeSlot_outOfBounds_refines mapped found
-              live objectEq fieldWord field outOfBounds
-          constructor
-          · simp [usizeSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-              concreteFailure, ConcreteError.toTrap]
-          · exact semanticFailure
-
-/-- A stale object-slot mutation traps before reading the old slot or writing
-the replacement word. -/
-theorem objectSetStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord fieldWord : Word32}
-    {location : Location} {cell : HeapCell} {fieldKind : AbiKind}
-    {field : Value} (index : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    objectSetStep index fieldKind initial
-        [.i32 (UInt32.ofNat objectWord.value),
-          .i32 (UInt32.ofNat fieldWord.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      setObjectField runtime (.object (.heap location)) index field =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases objectRelated with
-  | object heapRelated =>
-      obtain ⟨concrete, semantic⟩ :=
-        runtimeRelated.heap.writeObjectField_deadObject (fieldWord := fieldWord)
-          heapRelated found dead index field
-      refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-      simp [objectSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-        concrete, ConcreteError.toTrap]
-
-/-- A stale `USize` mutation has the identical no-post-state boundary. -/
-theorem usizeSetStep_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32}
-    {location : Location} {cell : HeapCell} {fieldWord : UInt32} {field : UInt64}
-    (index : Nat)
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    usizeSetStep index initial
-        [.i32 (UInt32.ofNat objectWord.value), .i32 fieldWord] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      setUSizeSlot runtime (.object (.heap location)) index (.usize field) =
-        .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases objectRelated with
-  | object heapRelated =>
-      obtain ⟨concrete, semantic⟩ :=
-        runtimeRelated.heap.writeUSizeSlot_deadObject heapRelated found dead
-          index fieldWord field
-      refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-      simp [usizeSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-        concrete, ConcreteError.toTrap]
-
-/-- A stale UInt64 scalar mutation preserves the exact source-address fault
-through the Talos host and has no concrete or semantic post-state. -/
-theorem scalarSetStep_uint64_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {field : UInt64}
-    {location : Location} {cell : HeapCell} {slotIndex byteOffset : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .uint64 (.word64 field)
-      (.scalar (.uint64 field)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    scalarSetStep slotIndex byteOffset .uint64 initial
-        [.i32 (UInt32.ofNat objectWord.value), .i64 field] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      setScalarField runtime (.object (.heap location)) slotIndex byteOffset
-          (.scalar (.uint64 field)) = .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases fieldRelated
-  cases objectRelated with
-  | object heapRelated =>
-      obtain ⟨concrete, semantic⟩ :=
-        runtimeRelated.heap.writeScalarUInt64Field_deadObject heapRelated found
-          dead slotIndex byteOffset field
-      refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-      simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-        concrete, ConcreteError.toTrap]
-
-/-- The UInt32 scalar host has the same stale-reference boundary. -/
-theorem scalarSetStep_uint32_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord fieldWord : Word32} {field : UInt32}
-    {location : Location} {cell : HeapCell} {slotIndex byteOffset : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .uint32 (.word32 fieldWord)
-      (.scalar (.uint32 field)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    scalarSetStep slotIndex byteOffset .uint32 initial
-        [.i32 (UInt32.ofNat objectWord.value),
-          .i32 (UInt32.ofNat fieldWord.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      setScalarField runtime (.object (.heap location)) slotIndex byteOffset
-          (.scalar (.uint32 field)) = .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases fieldRelated with
-  | uint32 encoded =>
-      cases objectRelated with
-      | object heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.writeScalarUInt32Field_deadObject heapRelated
-              found dead slotIndex byteOffset field
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            encoded, concrete, ConcreteError.toTrap]
-
-/-- The Float32 scalar host preserves stale-reference precedence and its exact
-source-address fault before inspecting the packed coordinate. -/
-theorem scalarSetStep_float32_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {bits : UInt32}
-    {location : Location} {cell : HeapCell} {slotIndex byteOffset : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .float32 (.float32Bits bits)
-      (.scalar (.float32Bits bits)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    scalarSetStep slotIndex byteOffset .float32 initial
-        [.i32 (UInt32.ofNat objectWord.value), .f32 bits] =
-      trap (clearFailure initial)
-        (.runtime (.source (.address (.deadObject objectWord)))) ∧
-    setScalarField runtime (.object (.heap location)) slotIndex byteOffset
-        (.scalar (.float32Bits bits)) = .error (.deadObject location) ∧
-    ConcreteErrorSourceRel witness
-      (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases fieldRelated
-  cases objectRelated with
-  | object heapRelated =>
-      obtain ⟨concrete, _⟩ :=
-        runtimeRelated.heap.writeScalarUInt32Field_deadObject heapRelated found
-          dead slotIndex byteOffset bits
-      have semantic :
-          setScalarField runtime (.object (.heap location)) slotIndex byteOffset
-              (.scalar (.float32Bits bits)) = .error (.deadObject location) := by
-        simp [setScalarField, modifyConstructor, getConstructor, getLiveCell,
-          found, dead]
-        rfl
-      refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-      simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-        concrete, ConcreteError.toTrap]
-
-/-- The Float scalar host has the same stale-reference boundary in its exact
-64-bit lane. -/
-theorem scalarSetStep_float64_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {bits : UInt64}
-    {location : Location} {cell : HeapCell} {slotIndex byteOffset : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .float (.float64Bits bits)
-      (.scalar (.float64Bits bits)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    scalarSetStep slotIndex byteOffset .float initial
-        [.i32 (UInt32.ofNat objectWord.value), .f64 bits] =
-      trap (clearFailure initial)
-        (.runtime (.source (.address (.deadObject objectWord)))) ∧
-    setScalarField runtime (.object (.heap location)) slotIndex byteOffset
-        (.scalar (.float64Bits bits)) = .error (.deadObject location) ∧
-    ConcreteErrorSourceRel witness
-      (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases fieldRelated
-  cases objectRelated with
-  | object heapRelated =>
-      obtain ⟨concrete, _⟩ :=
-        runtimeRelated.heap.writeScalarUInt64Field_deadObject heapRelated found
-          dead slotIndex byteOffset bits
-      have semantic :
-          setScalarField runtime (.object (.heap location)) slotIndex byteOffset
-              (.scalar (.float64Bits bits)) = .error (.deadObject location) := by
-        simp [setScalarField, modifyConstructor, getConstructor, getLiveCell,
-          found, dead]
-        rfl
-      refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-      simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-        concrete, ConcreteError.toTrap]
-
-/-- The UInt16 scalar host has the same stale-reference boundary. -/
-theorem scalarSetStep_uint16_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord fieldWord : Word32} {field : UInt16}
-    {location : Location} {cell : HeapCell} {slotIndex byteOffset : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .uint16 (.word32 fieldWord)
-      (.scalar (.uint16 field)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    scalarSetStep slotIndex byteOffset .uint16 initial
-        [.i32 (UInt32.ofNat objectWord.value),
-          .i32 (UInt32.ofNat fieldWord.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      setScalarField runtime (.object (.heap location)) slotIndex byteOffset
-          (.scalar (.uint16 field)) = .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases fieldRelated with
-  | uint16 encoded =>
-      cases objectRelated with
-      | object heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.writeScalarUInt16Field_deadObject heapRelated
-              found dead slotIndex byteOffset field
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            encoded, concrete, ConcreteError.toTrap]
-
-/-- The UInt8 scalar host has the same stale-reference boundary. -/
-theorem scalarSetStep_uint8_deadObject_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord fieldWord : Word32} {field : UInt8}
-    {location : Location} {cell : HeapCell} {slotIndex byteOffset : Nat}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .uint8 (.word32 fieldWord)
-      (.scalar (.uint8 field)))
-    (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) :
-    scalarSetStep slotIndex byteOffset .uint8 initial
-        [.i32 (UInt32.ofNat objectWord.value),
-          .i32 (UInt32.ofNat fieldWord.value)] =
-        trap (clearFailure initial)
-          (.runtime (.source (.address (.deadObject objectWord)))) ∧
-      setScalarField runtime (.object (.heap location)) slotIndex byteOffset
-          (.scalar (.uint8 field)) = .error (.deadObject location) ∧
-      ConcreteErrorSourceRel witness
-        (.sourceAddress (.deadObject objectWord)) (.deadObject location) := by
-  cases fieldRelated with
-  | uint8 encoded =>
-      cases objectRelated with
-      | object heapRelated =>
-          obtain ⟨concrete, semantic⟩ :=
-            runtimeRelated.heap.writeScalarUInt8Field_deadObject heapRelated
-              found dead slotIndex byteOffset field
-          refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
-          simp [scalarSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-            encoded, concrete, ConcreteError.toTrap]
 
 theorem scalarSetStep_uint64_of_refines_with_capacity
     {initial : Wasm.Store Host} {witness : RefinementWitness}
@@ -7860,43 +5582,6 @@ theorem scalarSetStep_uint64_of_refines_with_capacity
               finalHeapRelated
             apply modifyConstructor_heapOnly
             simpa [setScalarField] using updated
-
-theorem scalarSetStep_uint64_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {cell : HeapCell} {semantic : ConstructorObject}
-    {objectWord : Word32} {field : UInt64} {slotIndex byteOffset : Nat}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .uint64 (.word64 field)
-      (.scalar (.uint64 field)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (retainedDisjoint : ∀ old ∈ semantic.scalarFields,
-      old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-      old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-        byteOffset + 8 ≤ old.offset)
-    (slotIndexEq : slotIndex = info.size + info.usize)
-    (fieldFits : byteOffset + 8 ≤ info.ssize)
-    (updated : setScalarField runtime (.object (.heap location)) slotIndex
-      byteOffset (.scalar (.uint64 field)) = .ok nextRuntime) :
-    ∃ heap,
-      scalarSetStep slotIndex byteOffset .uint64 initial
-          [.i32 (UInt32.ofNat objectWord.value), .i64 field] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    scalarSetStep_uint64_of_refines_with_capacity runtimeRelated objectRelated
-      fieldRelated found live objectEq descriptorFound retainedDisjoint
-      slotIndexEq fieldFits updated
-  exact ⟨heap, concrete, finalRelated⟩
 
 theorem scalarSetStep_uint32_of_refines_with_capacity
     {initial : Wasm.Store Host} {witness : RefinementWitness}
@@ -7956,45 +5641,6 @@ theorem scalarSetStep_uint32_of_refines_with_capacity
                 apply modifyConstructor_heapOnly
                 simpa [setScalarField] using updated
 
-theorem scalarSetStep_uint32_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {cell : HeapCell} {semantic : ConstructorObject}
-    {objectWord fieldWord : Word32} {field : UInt32}
-    {slotIndex byteOffset : Nat} {info : Lean.Compiler.LCNF.CtorInfo}
-    {fieldKinds : Array AbiKind}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .uint32 (.word32 fieldWord)
-      (.scalar (.uint32 field)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (retainedDisjoint : ∀ old ∈ semantic.scalarFields,
-      old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-      old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-        byteOffset + 4 ≤ old.offset)
-    (slotIndexEq : slotIndex = info.size + info.usize)
-    (fieldFits : byteOffset + 4 ≤ info.ssize)
-    (updated : setScalarField runtime (.object (.heap location)) slotIndex
-      byteOffset (.scalar (.uint32 field)) = .ok nextRuntime) :
-    ∃ heap,
-      scalarSetStep slotIndex byteOffset .uint32 initial
-          [.i32 (UInt32.ofNat objectWord.value),
-            .i32 (UInt32.ofNat fieldWord.value)] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    scalarSetStep_uint32_of_refines_with_capacity runtimeRelated objectRelated
-      fieldRelated found live objectEq descriptorFound retainedDisjoint
-      slotIndexEq fieldFits updated
-  exact ⟨heap, concrete, finalRelated⟩
-
 /-- A successful `Float32` host mutation writes and relates the exact raw
 32-bit payload; no host-language floating-point conversion is involved. -/
 theorem scalarSetStep_float32_of_refines_with_capacity
@@ -8052,43 +5698,6 @@ theorem scalarSetStep_float32_of_refines_with_capacity
             apply modifyConstructor_heapOnly
             simpa [setScalarField] using updated
 
-theorem scalarSetStep_float32_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {cell : HeapCell} {semantic : ConstructorObject}
-    {objectWord : Word32} {bits : UInt32}
-    {slotIndex byteOffset : Nat} {info : Lean.Compiler.LCNF.CtorInfo}
-    {fieldKinds : Array AbiKind}
-    (runtimeRelated : ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .float32 (.float32Bits bits)
-      (.scalar (.float32Bits bits)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (retainedDisjoint : ∀ old ∈ semantic.scalarFields,
-      old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-      old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-        byteOffset + 4 ≤ old.offset)
-    (slotIndexEq : slotIndex = info.size + info.usize)
-    (fieldFits : byteOffset + 4 ≤ info.ssize)
-    (updated : setScalarField runtime (.object (.heap location)) slotIndex
-      byteOffset (.scalar (.float32Bits bits)) = .ok nextRuntime) :
-    ∃ heap,
-      scalarSetStep slotIndex byteOffset .float32 initial
-          [.i32 (UInt32.ofNat objectWord.value), .f32 bits] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    scalarSetStep_float32_of_refines_with_capacity runtimeRelated objectRelated
-      fieldRelated found live objectEq descriptorFound retainedDisjoint
-      slotIndexEq fieldFits updated
-  exact ⟨heap, concrete, finalRelated⟩
-
 /-- A successful `Float` host mutation writes and relates the exact raw 64-bit
 payload. -/
 theorem scalarSetStep_float64_of_refines_with_capacity
@@ -8145,43 +5754,6 @@ theorem scalarSetStep_float64_of_refines_with_capacity
               finalHeapRelated
             apply modifyConstructor_heapOnly
             simpa [setScalarField] using updated
-
-theorem scalarSetStep_float64_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {cell : HeapCell} {semantic : ConstructorObject}
-    {objectWord : Word32} {bits : UInt64}
-    {slotIndex byteOffset : Nat} {info : Lean.Compiler.LCNF.CtorInfo}
-    {fieldKinds : Array AbiKind}
-    (runtimeRelated : ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .float (.float64Bits bits)
-      (.scalar (.float64Bits bits)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (retainedDisjoint : ∀ old ∈ semantic.scalarFields,
-      old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-      old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-        byteOffset + 8 ≤ old.offset)
-    (slotIndexEq : slotIndex = info.size + info.usize)
-    (fieldFits : byteOffset + 8 ≤ info.ssize)
-    (updated : setScalarField runtime (.object (.heap location)) slotIndex
-      byteOffset (.scalar (.float64Bits bits)) = .ok nextRuntime) :
-    ∃ heap,
-      scalarSetStep slotIndex byteOffset .float initial
-          [.i32 (UInt32.ofNat objectWord.value), .f64 bits] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    scalarSetStep_float64_of_refines_with_capacity runtimeRelated objectRelated
-      fieldRelated found live objectEq descriptorFound retainedDisjoint
-      slotIndexEq fieldFits updated
-  exact ⟨heap, concrete, finalRelated⟩
 
 theorem scalarSetStep_uint16_of_refines_with_capacity
     {initial : Wasm.Store Host} {witness : RefinementWitness}
@@ -8241,45 +5813,6 @@ theorem scalarSetStep_uint16_of_refines_with_capacity
                 apply modifyConstructor_heapOnly
                 simpa [setScalarField] using updated
 
-theorem scalarSetStep_uint16_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {cell : HeapCell} {semantic : ConstructorObject}
-    {objectWord fieldWord : Word32} {field : UInt16}
-    {slotIndex byteOffset : Nat} {info : Lean.Compiler.LCNF.CtorInfo}
-    {fieldKinds : Array AbiKind}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .uint16 (.word32 fieldWord)
-      (.scalar (.uint16 field)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (retainedDisjoint : ∀ old ∈ semantic.scalarFields,
-      old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-      old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-        byteOffset + 2 ≤ old.offset)
-    (slotIndexEq : slotIndex = info.size + info.usize)
-    (fieldFits : byteOffset + 2 ≤ info.ssize)
-    (updated : setScalarField runtime (.object (.heap location)) slotIndex
-      byteOffset (.scalar (.uint16 field)) = .ok nextRuntime) :
-    ∃ heap,
-      scalarSetStep slotIndex byteOffset .uint16 initial
-          [.i32 (UInt32.ofNat objectWord.value),
-            .i32 (UInt32.ofNat fieldWord.value)] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    scalarSetStep_uint16_of_refines_with_capacity runtimeRelated objectRelated
-      fieldRelated found live objectEq descriptorFound retainedDisjoint
-      slotIndexEq fieldFits updated
-  exact ⟨heap, concrete, finalRelated⟩
-
 theorem scalarSetStep_uint8_of_refines_with_capacity
     {initial : Wasm.Store Host} {witness : RefinementWitness}
     {runtime nextRuntime : RuntimeState} {location : Location}
@@ -8337,45 +5870,6 @@ theorem scalarSetStep_uint8_of_refines_with_capacity
                   finalHeapRelated
                 apply modifyConstructor_heapOnly
                 simpa [setScalarField] using updated
-
-theorem scalarSetStep_uint8_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime nextRuntime : RuntimeState} {location : Location}
-    {cell : HeapCell} {semantic : ConstructorObject}
-    {objectWord fieldWord : Word32} {field : UInt8}
-    {slotIndex byteOffset : Nat} {info : Lean.Compiler.LCNF.CtorInfo}
-    {fieldKinds : Array AbiKind}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (fieldRelated : ValueRel witness .uint8 (.word32 fieldWord)
-      (.scalar (.uint8 field)))
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (retainedDisjoint : ∀ old ∈ semantic.scalarFields,
-      old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-      old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-        byteOffset + 1 ≤ old.offset)
-    (slotIndexEq : slotIndex = info.size + info.usize)
-    (fieldFits : byteOffset + 1 ≤ info.ssize)
-    (updated : setScalarField runtime (.object (.heap location)) slotIndex
-      byteOffset (.scalar (.uint8 field)) = .ok nextRuntime) :
-    ∃ heap,
-      scalarSetStep slotIndex byteOffset .uint8 initial
-          [.i32 (UInt32.ofNat objectWord.value),
-            .i32 (UInt32.ofNat fieldWord.value)] =
-        .Return [] (replaceHeap initial heap) ∧
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
-        nextRuntime := by
-  obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    scalarSetStep_uint8_of_refines_with_capacity runtimeRelated objectRelated
-      fieldRelated found live objectEq descriptorFound retainedDisjoint
-      slotIndexEq fieldFits updated
-  exact ⟨heap, concrete, finalRelated⟩
 
 /-- The complete concrete state relation used by W6.6 composition: host-owned
 memory/effects refine FIR runtime state, the failure channel is clear, and
@@ -8458,27 +5952,6 @@ theorem StateRelated.bindWord32
   exact ⟨related.1, related.2.1,
     EnvLocalsRelated.bind related.2.2 resultFound kindAt
       (localUpdate_of_set? targetSet) (.refl witness) (.word32 valueRelated)⟩
-
-theorem StateRelated.bindWord64
-    {sourceFunction : Fir.Wasm.Function} {sourceRuntime : RuntimeState}
-    {sourceEnv : Env} {targetStore : Wasm.Store Host}
-    {targetLocals updated : Wasm.Locals} {witness : RefinementWitness}
-    {result : Lean.FVarId} {resultIndex : Nat} {kind : AbiKind}
-    {word : UInt64} {semantic : Value}
-    (related : StateRelated sourceFunction sourceRuntime sourceEnv targetStore
-      targetLocals witness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) result = some resultIndex)
-    (kindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd = some kind)
-    (valueRelated : ValueRel witness kind (.word64 word) semantic)
-    (targetSet : targetLocals.set? resultIndex (.i64 word) = some updated) :
-    StateRelated sourceFunction sourceRuntime (bind sourceEnv result semantic)
-      (FirTalos.Concrete.clearFailure targetStore) updated witness := by
-  rw [related.clearFailure]
-  exact ⟨related.1, related.2.1,
-    EnvLocalsRelated.bind related.2.2 resultFound kindAt
-      (localUpdate_of_set? targetSet) (.refl witness) (.word64 valueRelated)⟩
 
 theorem StateRelated.bindPhysical
     {sourceFunction : Fir.Wasm.Function} {sourceRuntime : RuntimeState}
@@ -8779,30 +6252,6 @@ theorem concreteTerminatesWith_of_wp_body_at
       rw [execution] at bodyPost
       exact bodyPost.elim
 
-/-- A concrete semantic lowering proof for a callee body supplies the exact
-fuel-free theorem consumed by `wp_directCall_let`. -/
-theorem CodeWP.toConcreteTerminatesWith
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host}
-    {sourceRuntime : RuntimeState} {sourceEnv : Env}
-    {code : Lean.Compiler.LCNF.Code .impure} {function : Wasm.Function}
-    {functionIndex : Nat} {initial : Wasm.Store Host}
-    {args : List Wasm.Value} {witness : RefinementWitness}
-    {Post : Wasm.Store Host → List Wasm.Value → Prop}
-    (notImport : module.imports[functionIndex]? = none)
-    (found :
-      module.funcs[functionIndex - module.imports.length]? = some function)
-    (correct :
-      CodeWP context sourceModule sourceFunction labels module hostEnv
-        sourceRuntime sourceEnv code function.body initial
-        (function.toLocals (args.take function.numParams).reverse) witness []
-        (ConcreteFunctionBodyPost function args Post)) :
-    Wasm.TerminatesWith hostEnv module functionIndex initial args Post := by
-  apply concreteTerminatesWith_of_wp_body_at notImport found
-  simpa [Wasm.Function.toLocals] using correct.2.2
-
 /-- Install a verified compiler core as a physical function body with a
 validation-only suffix. The core postcondition must rule out fallthrough, so
 the suffix is unreachable on every verified execution. -/
@@ -9099,30 +6548,6 @@ theorem getTagStep_of_refines
   unfold getTagStep
   simp only [clearFailure]
   rw [Word32.ofUInt32_ofNat_value, read]
-
-/-- A representation-polymorphic case discriminator rejected by FIR as a
-nonconstructor produces the exact source-classified concrete trap before any
-generated alternative comparison. -/
-theorem getTagStep_expectedConstructor_of_refines
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {word : Word32} {value : Value}
-    (runtimeRelated :
-      ConcreteRuntimeRel initial.host.runtime witness runtime)
-    (valueRelated :
-      ValueRel witness .tobject (.word32 word) value)
-    (tagFailed : getTag runtime value = .error .expectedConstructor) :
-    getTagStep initial [.i32 (UInt32.ofNat word.value)] =
-        trap (clearFailure initial)
-          (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
-      getTag runtime value = .error .expectedConstructor ∧
-      ConcreteErrorSourceRel witness
-        (.source .expectedConstructor) .expectedConstructor := by
-  have readFailed :=
-    runtimeRelated.heap.readTag_expectedConstructor_refines valueRelated
-      tagFailed
-  refine ⟨?_, tagFailed, .source .expectedConstructor⟩
-  simp [getTagStep, clearFailure, Word32.ofUInt32_ofNat_value, readFailed,
-    ConcreteError.toTrap]
 
 /-- Stale tag observation preserves the exact witness-indexed source fault at
 the Talos host boundary. -/
@@ -9593,55 +7018,6 @@ theorem effectStepSimulates_inc_with_capacity
   | float32Bits valueRelated => cases valueRelated
   | float64Bits valueRelated => cases valueRelated
 
-theorem effectStepSimulates_inc
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl} {sourceEnv : Env}
-    {objectId : Lean.FVarId} {amount : Nat} {check : Bool}
-    {objectKind : AbiKind}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {initial : Wasm.Store Host} {locals : Wasm.Locals}
-    {objectIndex : Nat} {sourceObject : Value}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {targetRest : Wasm.Program} {witness : RefinementWitness}
-    (objectLookup : lookupValue sourceEnv objectId = .ok sourceObject)
-    (updated : incValue sourceRuntime sourceObject amount check = .ok nextRuntime)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (objectCompiled : Fir.Wasm.getLocal context objectId =
-      .ok (.localGet objectId, objectKind))
-    (objectFound : findFVar? (functionBindings sourceFunction) objectId =
-      some objectIndex)
-    (kindAt : (functionBindings sourceFunction)[objectIndex]?.map Prod.snd =
-      some objectKind)
-    (objectRefines : objectKind.refines .tobject = true)
-    (callFound : callIndex? sourceModule (.runtime (.inc amount check)) = some id)
-    (continuationAdapted : CodeAdapted context sourceModule sourceFunction labels
-      continuation targetRest)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some (incrementContract amount check))
-    (hParams : imp.params.length = 1)
-    (hResults : imp.results.length = 0)
-    (fits : ∀ (location : Location) (cell : HeapCell),
-      sourceObject = .object (.heap location) →
-      findCell? sourceRuntime.heap location = some cell →
-      cell.rc + amount ≤ stickyRefCountThreshold) :
-    ∃ heap,
-      EffectStepSimulates context sourceModule sourceFunction labels module
-        hostEnv sourceRuntime nextRuntime sourceEnv
-        (.inc objectId amount check false continuation) continuation
-        ([.localGet objectIndex, .call id] ++ targetRest) targetRest initial
-        (replaceHeap initial heap) locals witness witness := by
-  obtain ⟨heap, step, _, _⟩ :=
-    effectStepSimulates_inc_with_capacity objectLookup updated initialRelated
-      objectCompiled objectFound kindAt objectRefines callFound
-      continuationAdapted hImp hSat hi hContract hParams hResults fits
-  exact ⟨heap, step⟩
-
 /-- Persistent increments are source and concrete control-flow no-ops. -/
 theorem effectStepSimulates_inc_persistent
     {context : Fir.Wasm.Context}
@@ -9756,56 +7132,6 @@ theorem effectStepSimulates_dec_with_capacity
   | float32Bits valueRelated => cases valueRelated
   | float64Bits valueRelated => cases valueRelated
 
-theorem effectStepSimulates_dec
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl} {sourceEnv : Env}
-    {objectId : Lean.FVarId} {amount : Nat} {check : Bool}
-    {objectFields? : Option Nat}
-    {objectKind : AbiKind}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {initial : Wasm.Store Host} {locals : Wasm.Locals}
-    {objectIndex : Nat} {sourceObject : Value}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {targetRest : Wasm.Program} {witness : RefinementWitness}
-    (objectLookup : lookupValue sourceEnv objectId = .ok sourceObject)
-    (updated : decValue sourceRuntime sourceObject amount check = .ok nextRuntime)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (objectCompiled : Fir.Wasm.getLocal context objectId =
-      .ok (.localGet objectId, objectKind))
-    (objectFound : findFVar? (functionBindings sourceFunction) objectId =
-      some objectIndex)
-    (kindAt : (functionBindings sourceFunction)[objectIndex]?.map Prod.snd =
-      some objectKind)
-    (objectRefines : objectKind.refines .tobject = true)
-    (descriptorsEq :
-      initial.host.closureDescriptors = witness.closureDescriptors)
-    (callFound : callIndex? sourceModule
-      (.runtime (.dec amount check objectFields?)) = some id)
-    (continuationAdapted : CodeAdapted context sourceModule sourceFunction labels
-      continuation targetRest)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some
-      (decrementContract amount check objectFields?))
-    (hParams : imp.params.length = 1)
-    (hResults : imp.results.length = 0) :
-    ∃ heap,
-      EffectStepSimulates context sourceModule sourceFunction labels module
-        hostEnv sourceRuntime nextRuntime sourceEnv
-        (.dec objectId amount check false objectFields? continuation) continuation
-        ([.localGet objectIndex, .call id] ++ targetRest) targetRest initial
-        (replaceHeap initial heap) locals witness witness := by
-  obtain ⟨heap, step, _, _⟩ :=
-    effectStepSimulates_dec_with_capacity objectLookup updated initialRelated
-      objectCompiled objectFound kindAt objectRefines descriptorsEq callFound
-      continuationAdapted hImp hSat hi hContract hParams hResults
-  exact ⟨heap, step⟩
-
 /-- Persistent decrements are source and concrete control-flow no-ops. -/
 theorem effectStepSimulates_dec_persistent
     {context : Fir.Wasm.Context}
@@ -9914,48 +7240,6 @@ theorem effectStepSimulates_delete_with_capacity
       cases valueRelated
       simp [deleteValue] at updated
 
-theorem effectStepSimulates_delete
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl} {sourceEnv : Env}
-    {objectId : Lean.FVarId} {objectKind : AbiKind}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {initial : Wasm.Store Host} {locals : Wasm.Locals}
-    {objectIndex : Nat} {sourceObject : Value}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {targetRest : Wasm.Program} {witness : RefinementWitness}
-    (objectLookup : lookupValue sourceEnv objectId = .ok sourceObject)
-    (updated : deleteValue sourceRuntime sourceObject = .ok nextRuntime)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (objectCompiled : Fir.Wasm.getLocal context objectId =
-      .ok (.localGet objectId, objectKind))
-    (objectFound : findFVar? (functionBindings sourceFunction) objectId =
-      some objectIndex)
-    (kindAt : (functionBindings sourceFunction)[objectIndex]?.map Prod.snd =
-      some objectKind)
-    (callFound : callIndex? sourceModule (.runtime .delete) = some id)
-    (continuationAdapted : CodeAdapted context sourceModule sourceFunction labels
-      continuation targetRest)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some deleteContract)
-    (hParams : imp.params.length = 1)
-    (hResults : imp.results.length = 0) :
-    ∃ heap,
-      EffectStepSimulates context sourceModule sourceFunction labels module
-        hostEnv sourceRuntime nextRuntime sourceEnv (.del objectId continuation)
-        continuation ([.localGet objectIndex, .call id] ++ targetRest)
-        targetRest initial (replaceHeap initial heap) locals witness witness := by
-  obtain ⟨heap, step, _, _⟩ :=
-    effectStepSimulates_delete_with_capacity objectLookup updated initialRelated
-      objectCompiled objectFound kindAt callFound continuationAdapted hImp hSat hi
-      hContract hParams hResults
-  exact ⟨heap, step⟩
-
 /-- Constructor-tag mutation composed through the source evaluator, real
 compiler and adapter, concrete header writer, and exact unary host-call prefix.
 The explicit live-constructor facts are precisely the semantic and concrete
@@ -10042,56 +7326,6 @@ theorem effectStepSimulates_setTag_with_capacity
   | word64 valueRelated => cases valueRelated
   | float32Bits valueRelated => cases valueRelated
   | float64Bits valueRelated => cases valueRelated
-
-theorem effectStepSimulates_setTag
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl} {sourceEnv : Env}
-    {objectId : Lean.FVarId} {tag : Nat}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {initial : Wasm.Store Host} {locals : Wasm.Locals}
-    {objectIndex : Nat} {location : Location} {cell : HeapCell}
-    {semantic : ConstructorObject}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {targetRest : Wasm.Program} {witness : RefinementWitness}
-    (objectLookup : lookupValue sourceEnv objectId =
-      .ok (.object (.heap location)))
-    (updated : setTag sourceRuntime (.object (.heap location)) tag =
-      .ok nextRuntime)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (objectCompiled : Fir.Wasm.getLocal context objectId =
-      .ok (.localGet objectId, .object))
-    (objectFound : findFVar? (functionBindings sourceFunction) objectId =
-      some objectIndex)
-    (kindAt : (functionBindings sourceFunction)[objectIndex]?.map Prod.snd =
-      some .object)
-    (callFound : callIndex? sourceModule (.runtime (.setTag tag)) = some id)
-    (continuationAdapted : CodeAdapted context sourceModule sourceFunction labels
-      continuation targetRest)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some (setTagContract tag))
-    (hParams : imp.params.length = 1)
-    (hResults : imp.results.length = 0)
-    (found : findCell? sourceRuntime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (tagFits : tag < UInt32.size) :
-    ∃ heap,
-      EffectStepSimulates context sourceModule sourceFunction labels module
-        hostEnv sourceRuntime nextRuntime sourceEnv
-        (.setTag objectId tag continuation) continuation
-        ([.localGet objectIndex, .call id] ++ targetRest) targetRest initial
-        (replaceHeap initial heap) locals witness witness := by
-  obtain ⟨heap, step, _, _⟩ :=
-    effectStepSimulates_setTag_with_capacity objectLookup updated initialRelated
-      objectCompiled objectFound kindAt callFound continuationAdapted hImp hSat hi
-      hContract hParams hResults found live objectEq tagFits
-  exact ⟨heap, step⟩
 
 /-- FVar object-field mutation composed through exact compiler-assigned i32
 locals, the real compiler and adapter, the checked concrete slot writer, and
@@ -10207,75 +7441,6 @@ theorem effectStepSimulates_objectSet_with_capacity
   | float64Bits fieldRelated =>
       cases fieldRelated <;> simp [AbiKind.isObjectField] at fieldObjectKind
 
-theorem effectStepSimulates_objectSet
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl} {sourceEnv : Env}
-    {objectId fieldId : Lean.FVarId} {index : Nat}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {initial : Wasm.Store Host} {locals : Wasm.Locals}
-    {objectIndex fieldIndex : Nat} {location : Location} {cell : HeapCell}
-    {objectWord : Word32}
-    {semantic : ConstructorObject} {field : Value} {fieldKind : AbiKind}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {targetRest : Wasm.Program} {witness : RefinementWitness}
-    (objectLookup : lookupValue sourceEnv objectId =
-      .ok (.object (.heap location)))
-    (fieldLookup : lookupValue sourceEnv fieldId = .ok field)
-    (updated : setObjectField sourceRuntime (.object (.heap location)) index
-      field = .ok nextRuntime)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (hObject : locals.get objectIndex =
-      some (.i32 (UInt32.ofNat objectWord.value)))
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (objectCompiled : Fir.Wasm.getLocal context objectId =
-      .ok (.localGet objectId, .object))
-    (fieldCompiled : Fir.Wasm.compileArg context (.fvar fieldId) =
-      .ok ([.localGet fieldId], fieldKind))
-    (objectFound : findFVar? (functionBindings sourceFunction) objectId =
-      some objectIndex)
-    (fieldFound : findFVar? (functionBindings sourceFunction) fieldId =
-      some fieldIndex)
-    (fieldLocalKindAt :
-      (functionBindings sourceFunction)[fieldIndex]?.map Prod.snd = some fieldKind)
-    (fieldObjectKind : fieldKind.isObjectField = true)
-    (callFound : callIndex? sourceModule
-      (.runtime (.objectSet index fieldKind)) = some id)
-    (continuationAdapted : CodeAdapted context sourceModule sourceFunction labels
-      continuation targetRest)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some
-      (objectSetContract index fieldKind))
-    (hParams : imp.params.length = 2)
-    (hResults : imp.results.length = 0)
-    (found : findCell? sourceRuntime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (indexValid : index < semantic.objectFields.size)
-    (fieldDescriptorKindAt : fieldKinds[index]? = some fieldKind) :
-    ∃ heap,
-      EffectStepSimulates context sourceModule sourceFunction labels module
-        hostEnv sourceRuntime nextRuntime sourceEnv
-        (.oset objectId index (.fvar fieldId) continuation) continuation
-        ([.localGet objectIndex, .localGet fieldIndex, .call id] ++ targetRest)
-        targetRest initial (replaceHeap initial heap) locals witness witness := by
-  obtain ⟨heap, step, _, _⟩ :=
-    effectStepSimulates_objectSet_with_capacity objectLookup fieldLookup updated
-      initialRelated hObject objectRelated objectCompiled fieldCompiled
-      objectFound fieldFound fieldLocalKindAt fieldObjectKind callFound
-      continuationAdapted hImp hSat hi hContract hParams hResults found live
-      objectEq descriptorFound indexValid fieldDescriptorKindAt
-  exact ⟨heap, step⟩
-
 /-- Erased object-field mutation composed through the compiler's canonical
 wasm32 zero, the real adapter, the checked concrete slot writer, and the
 generated local/constant host-call prefix. This closes the non-FVar branch of
@@ -10363,65 +7528,6 @@ theorem effectStepSimulates_objectSet_erased_with_capacity
   · exact hParams
   · exact hResults
   · simpa [Word32.zero] using operation
-
-theorem effectStepSimulates_objectSet_erased
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl} {sourceEnv : Env}
-    {objectId : Lean.FVarId} {index : Nat}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {initial : Wasm.Store Host} {locals : Wasm.Locals}
-    {objectIndex : Nat} {location : Location} {cell : HeapCell}
-    {objectWord : Word32} {semantic : ConstructorObject}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {targetRest : Wasm.Program} {witness : RefinementWitness}
-    (objectLookup : lookupValue sourceEnv objectId =
-      .ok (.object (.heap location)))
-    (updated : setObjectField sourceRuntime (.object (.heap location)) index
-      .erased = .ok nextRuntime)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (hObject : locals.get objectIndex =
-      some (.i32 (UInt32.ofNat objectWord.value)))
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (objectCompiled : Fir.Wasm.getLocal context objectId =
-      .ok (.localGet objectId, .object))
-    (objectFound : findFVar? (functionBindings sourceFunction) objectId =
-      some objectIndex)
-    (callFound : callIndex? sourceModule
-      (.runtime (.objectSet index .erased)) = some id)
-    (continuationAdapted : CodeAdapted context sourceModule sourceFunction labels
-      continuation targetRest)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some
-      (objectSetContract index .erased))
-    (hParams : imp.params.length = 2)
-    (hResults : imp.results.length = 0)
-    (found : findCell? sourceRuntime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (indexValid : index < semantic.objectFields.size)
-    (fieldDescriptorKindAt : fieldKinds[index]? = some .erased) :
-    ∃ heap,
-      EffectStepSimulates context sourceModule sourceFunction labels module
-        hostEnv sourceRuntime nextRuntime sourceEnv
-        (.oset objectId index .erased continuation) continuation
-        ([.localGet objectIndex, .const 0, .call id] ++ targetRest)
-        targetRest initial (replaceHeap initial heap) locals witness witness := by
-  obtain ⟨heap, step, _, _⟩ :=
-    effectStepSimulates_objectSet_erased_with_capacity objectLookup updated
-      initialRelated hObject objectRelated objectCompiled objectFound callFound
-      continuationAdapted hImp hSat hi hContract hParams hResults found live
-      objectEq descriptorFound indexValid fieldDescriptorKindAt
-  exact ⟨heap, step⟩
 
 /-- `USize`-field mutation composed through exact compiler-assigned i32/i64
 locals, the real compiler and adapter, checked concrete slot writer, and the
@@ -10540,65 +7646,6 @@ theorem effectStepSimulates_usizeSet_with_capacity
   | word64 objectRelated => cases objectRelated
   | float32Bits objectRelated => cases objectRelated
   | float64Bits objectRelated => cases objectRelated
-
-theorem effectStepSimulates_usizeSet
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl} {sourceEnv : Env}
-    {objectId fieldId : Lean.FVarId} {index : Nat}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {initial : Wasm.Store Host} {locals : Wasm.Locals}
-    {objectIndex fieldIndex : Nat} {location : Location} {cell : HeapCell}
-    {semantic : ConstructorObject} {field : UInt64}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {targetRest : Wasm.Program} {witness : RefinementWitness}
-    (objectLookup : lookupValue sourceEnv objectId =
-      .ok (.object (.heap location)))
-    (fieldLookup : lookupValue sourceEnv fieldId = .ok (.usize field))
-    (updated : setUSizeSlot sourceRuntime (.object (.heap location)) index
-      (.usize field) = .ok nextRuntime)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (objectCompiled : Fir.Wasm.getLocal context objectId =
-      .ok (.localGet objectId, .object))
-    (fieldCompiled : Fir.Wasm.getLocal context fieldId =
-      .ok (.localGet fieldId, .usize))
-    (objectFound : findFVar? (functionBindings sourceFunction) objectId =
-      some objectIndex)
-    (fieldFound : findFVar? (functionBindings sourceFunction) fieldId =
-      some fieldIndex)
-    (objectKindAt :
-      (functionBindings sourceFunction)[objectIndex]?.map Prod.snd = some .object)
-    (fieldKindAt :
-      (functionBindings sourceFunction)[fieldIndex]?.map Prod.snd = some .usize)
-    (callFound : callIndex? sourceModule (.runtime (.usizeSet index)) = some id)
-    (continuationAdapted : CodeAdapted context sourceModule sourceFunction labels
-      continuation targetRest)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some (usizeSetContract index))
-    (hParams : imp.params.length = 2)
-    (hResults : imp.results.length = 0)
-    (found : findCell? sourceRuntime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (slotStart : semantic.objectFields.size ≤ index)
-    (slotEnd : index < semantic.objectFields.size + semantic.usizeFields.size) :
-    ∃ heap,
-      EffectStepSimulates context sourceModule sourceFunction labels module
-        hostEnv sourceRuntime nextRuntime sourceEnv
-        (.uset objectId index fieldId continuation) continuation
-        ([.localGet objectIndex, .localGet fieldIndex, .call id] ++ targetRest)
-        targetRest initial (replaceHeap initial heap) locals witness witness := by
-  obtain ⟨heap, step, _, _⟩ :=
-    effectStepSimulates_usizeSet_with_capacity objectLookup fieldLookup updated
-      initialRelated objectCompiled fieldCompiled objectFound fieldFound
-      objectKindAt fieldKindAt callFound continuationAdapted hImp hSat hi
-      hContract hParams hResults found live objectEq slotStart slotEnd
-  exact ⟨heap, step⟩
 
 /-- Packed-integer field mutation composed through exact compiler-assigned
 locals, the real compiler and adapter, the width-indexed concrete writer, and
@@ -10871,109 +7918,6 @@ theorem effectStepSimulates_scalarSet_with_capacity
           · exact hResults
           · exact operation
 
-theorem effectStepSimulates_scalarSet
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl} {sourceEnv : Env}
-    {objectId fieldId : Lean.FVarId} {slotIndex byteOffset : Nat}
-    {type : Lean.Expr} {continuation : Lean.Compiler.LCNF.Code .impure}
-    {initial : Wasm.Store Host} {locals : Wasm.Locals}
-    {objectIndex fieldIndex : Nat} {objectWord : Word32}
-    {location : Location} {cell : HeapCell} {semantic : ConstructorObject}
-    {field : ScalarValue} {fieldKind : AbiKind}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fieldKinds : Array AbiKind}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {targetRest : Wasm.Program} {witness : RefinementWitness}
-    (objectLookup : lookupValue sourceEnv objectId =
-      .ok (.object (.heap location)))
-    (fieldLookup : lookupValue sourceEnv fieldId = .ok (.scalar field))
-    (updated : setScalarField sourceRuntime (.object (.heap location)) slotIndex
-      byteOffset (.scalar field) = .ok nextRuntime)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (hObject : locals.get objectIndex =
-      some (.i32 (UInt32.ofNat objectWord.value)))
-    (objectRelated : ValueRel witness .object (.word32 objectWord)
-      (.object (.heap location)))
-    (objectCompiled : Fir.Wasm.getLocal context objectId =
-      .ok (.localGet objectId, .object))
-    (fieldCompiled : Fir.Wasm.getLocal context fieldId =
-      .ok (.localGet fieldId, fieldKind))
-    (objectFound : findFVar? (functionBindings sourceFunction) objectId =
-      some objectIndex)
-    (fieldFound : findFVar? (functionBindings sourceFunction) fieldId =
-      some fieldIndex)
-    (fieldKindAt :
-      (functionBindings sourceFunction)[fieldIndex]?.map Prod.snd = some fieldKind)
-    (callFound : callIndex? sourceModule
-      (.runtime (.scalarSet slotIndex byteOffset fieldKind)) = some id)
-    (continuationAdapted : CodeAdapted context sourceModule sourceFunction labels
-      continuation targetRest)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some
-      (scalarSetContract slotIndex byteOffset fieldKind))
-    (hParams : imp.params.length = 2)
-    (hResults : imp.results.length = 0)
-    (found : findCell? sourceRuntime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .ctor semantic)
-    (descriptorFound : witness.descriptors.lookup? objectWord =
-      some (.constructor info fieldKinds))
-    (historySafe : match fieldKind with
-      | .uint8 => ∀ old ∈ semantic.scalarFields,
-          old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-          old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-            byteOffset + 1 ≤ old.offset
-      | .uint16 => ∀ old ∈ semantic.scalarFields,
-          old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-          old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-            byteOffset + 2 ≤ old.offset
-      | .uint32 => ∀ old ∈ semantic.scalarFields,
-          old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-          old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-            byteOffset + 4 ≤ old.offset
-      | .uint64 => ∀ old ∈ semantic.scalarFields,
-          old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-          old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-            byteOffset + 8 ≤ old.offset
-      | .float32 => ∀ old ∈ semantic.scalarFields,
-          old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-          old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-            byteOffset + 4 ≤ old.offset
-      | .float => ∀ old ∈ semantic.scalarFields,
-          old.width ≠ slotIndex ∨ old.offset ≠ byteOffset →
-          old.offset + scalarValueByteSize old.value ≤ byteOffset ∨
-            byteOffset + 8 ≤ old.offset
-      | _ => semantic.scalarFields.filter (fun old =>
-          old.width != slotIndex || old.offset != byteOffset) = [])
-    (slotIndexEq : slotIndex = info.size + info.usize)
-    (fieldFits : match fieldKind with
-      | .uint8 => byteOffset + 1 ≤ info.ssize
-      | .uint16 => byteOffset + 2 ≤ info.ssize
-      | .uint32 => byteOffset + 4 ≤ info.ssize
-      | .uint64 => byteOffset + 8 ≤ info.ssize
-      | .float32 => byteOffset + 4 ≤ info.ssize
-      | .float => byteOffset + 8 ≤ info.ssize
-      | _ => False) :
-    ∃ heap,
-      EffectStepSimulates context sourceModule sourceFunction labels module
-        hostEnv sourceRuntime nextRuntime sourceEnv
-        (.sset objectId slotIndex byteOffset fieldId type continuation)
-        continuation
-        ([.localGet objectIndex, .localGet fieldIndex, .call id] ++ targetRest)
-        targetRest initial (replaceHeap initial heap) locals witness witness := by
-  obtain ⟨heap, step, _, _⟩ :=
-    effectStepSimulates_scalarSet_with_capacity objectLookup fieldLookup updated
-      initialRelated hObject objectRelated objectCompiled fieldCompiled
-      objectFound fieldFound fieldKindAt callFound continuationAdapted hImp hSat
-      hi hContract hParams hResults found live objectEq descriptorFound
-      historySafe slotIndexEq fieldFits
-  exact ⟨heap, step⟩
-
 /-- Concrete-host WP for generated reset and its reuse-token destination
 local. The result word is zero on tagged/fallback paths and the original heap
 address on the unique constructor path. -/
@@ -11015,49 +7959,6 @@ theorem wp_reset_let
   · exact operation
   · simpa [hParams, hResults] using
       FirTalos.Concrete.wp_localSet_of_set (host := Host) targetSet continued
-
-/-- Concrete-host WP for the exact arbitrary-arity reuse sequence emitted by
-the lowerer: token and fields are loaded in source order, followed by the host
-call and result-local write. -/
-theorem wp_reuse_let
-    {module : Wasm.Module} {env : Wasm.HostEnv Host}
-    {spec : Wasm.HostSpec Host} {id : Nat} {imp : Wasm.ImportDecl}
-    {rest : Wasm.Program} {Q : Wasm.Assertion Host}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {indices : List Nat} {physicalArgs : List Wasm.Value}
-    {resultIndex : Nat} {info : Lean.Compiler.LCNF.CtorInfo}
-    {updateHeader : Bool} {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {word : Word32}
-    (tail : List Wasm.Value)
-    (hGets : List.Forall₂
-      (fun index value => locals.get index = some value) indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : env.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (reuseContract info updateHeader fieldKinds resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (operation : reuseStep info updateHeader fieldKinds resultKind initial
-      physicalArgs =
-        .Return [.i32 (UInt32.ofNat word.value)] nextStore)
-    (hSet : locals.set? resultIndex (.i32 (UInt32.ofNat word.value)) =
-      some updated)
-    (continued :
-      Wasm.wp module rest Q nextStore { updated with values := tail } env) :
-    Wasm.wp module
-      (indices.map Wasm.Instruction.localGet ++
-        .call id :: .localSet resultIndex :: rest)
-      Q initial { locals with values := tail } env := by
-  apply wp_localGets tail hGets
-  apply wp_exact_host_call_of_return
-    (step := reuseStep info updateHeader fieldKinds resultKind)
-    (physicalArgs := physicalArgs)
-    (results := [.i32 (UInt32.ofNat word.value)]) hImp hSat hi hContract
-  · simp [hParams]
-  · exact operation
-  · simpa [hParams, hResults] using
-      FirTalos.Concrete.wp_localSet_of_set (host := Host) hSet continued
 
 /--
 Concrete-host WP for the complete reuse operand prefix emitted by production
@@ -11448,46 +8349,6 @@ theorem wp_stringLiteral_let
   · simpa [hParams, hResults] using
       FirTalos.Concrete.wp_localSet_of_set (host := Host) hSet continued
 
-/-- Concrete-host WP for the exact arbitrary-arity constructor sequence
-emitted by the lowerer. -/
-theorem wp_allocCtor_let
-    {module : Wasm.Module} {env : Wasm.HostEnv Host}
-    {spec : Wasm.HostSpec Host} {id : Nat} {imp : Wasm.ImportDecl}
-    {rest : Wasm.Program} {Q : Wasm.Assertion Host}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {indices : List Nat} {physicalArgs : List Wasm.Value}
-    {resultIndex : Nat} {info : Lean.Compiler.LCNF.CtorInfo}
-    {fieldKinds : Array AbiKind} {resultKind : AbiKind} {word : Word32}
-    (tail : List Wasm.Value)
-    (hGets : List.Forall₂
-      (fun index value => locals.get index = some value) indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : env.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (allocCtorContract info fieldKinds resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (operation : allocCtorStep info fieldKinds resultKind initial physicalArgs =
-      .Return [.i32 (UInt32.ofNat word.value)] nextStore)
-    (hSet : locals.set? resultIndex (.i32 (UInt32.ofNat word.value)) =
-      some updated)
-    (continued :
-      Wasm.wp module rest Q nextStore { updated with values := tail } env) :
-    Wasm.wp module
-      (indices.map Wasm.Instruction.localGet ++
-        .call id :: .localSet resultIndex :: rest)
-      Q initial { locals with values := tail } env := by
-  apply wp_localGets tail hGets
-  apply wp_exact_host_call_of_return
-    (step := allocCtorStep info fieldKinds resultKind)
-    (physicalArgs := physicalArgs)
-    (results := [.i32 (UInt32.ofNat word.value)]) hImp hSat hi hContract
-  · simp [hParams]
-  · exact operation
-  · simpa [hParams, hResults] using
-      FirTalos.Concrete.wp_localSet_of_set (host := Host) hSet continued
-
 /-- Concrete-host WP for the full mixed local/erased constructor prefix. -/
 theorem wp_allocCtor_ready_let
     {module : Wasm.Module} {env : Wasm.HostEnv Host}
@@ -11524,46 +8385,6 @@ theorem wp_allocCtor_ready_let
   · exact operation
   · simpa [hParams, hResults] using
       FirTalos.Concrete.wp_localSet_of_set (host := Host) hSet continued
-
-/-- Concrete-host WP for the exact generated external-call sequence: load
-every physical argument, invoke the resolved concrete foreign function, bind
-its singleton result, and restore the caller's operand tail. -/
-theorem wp_external_let
-    {module : Wasm.Module} {env : Wasm.HostEnv Host}
-    {spec : Wasm.HostSpec Host} {id : Nat} {imp : Wasm.ImportDecl}
-    {rest : Wasm.Program} {Q : Wasm.Assertion Host}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {indices : List Nat} {physicalArgs : List Wasm.Value}
-    {resultIndex : Nat} {physicalResult : Wasm.Value}
-    (operation : ExternalOperation) (resultKind : AbiKind)
-    (tail : List Wasm.Value)
-    (hGets : List.Forall₂
-      (fun index value => locals.get index = some value) indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : env.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (externalContract operation resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (operationStep : externalStep operation resultKind initial physicalArgs =
-      .Return [physicalResult] nextStore)
-    (targetSet : locals.set? resultIndex physicalResult = some updated)
-    (continued :
-      Wasm.wp module rest Q nextStore { updated with values := tail } env) :
-    Wasm.wp module
-      (indices.map Wasm.Instruction.localGet ++
-        .call id :: .localSet resultIndex :: rest)
-      Q initial { locals with values := tail } env := by
-  apply wp_localGets tail hGets
-  apply wp_exact_host_call_of_return
-    (step := externalStep operation resultKind)
-    (physicalArgs := physicalArgs) (results := [physicalResult])
-    hImp hSat hi hContract
-  · simp [hParams]
-  · exact operationStep
-  · simpa [hParams, hResults] using
-      FirTalos.Concrete.wp_localSet_of_set (host := Host) targetSet continued
 
 /--
 Concrete-host WP for the complete mixed local/erased argument prefix produced
@@ -11603,93 +8424,6 @@ theorem wp_external_ready_let
   · exact operationStep
   · simpa [hParams, hResults] using
       FirTalos.Concrete.wp_localSet_of_set (host := Host) targetSet continued
-
-/-- Compose one pair of related concrete/source foreign responses through the
-generated external-call prefix and destination-local write. The source call,
-concrete call, and response relation remain explicit contractual premises. -/
-theorem externalLetStepSimulates_of_call
-    {context : Fir.Wasm.Context} {sourceFunction : Fir.Wasm.Function}
-    {module : Wasm.Module} {hostEnv : Wasm.HostEnv Host}
-    {spec : Wasm.HostSpec Host} {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {sourceRuntime : RuntimeState} {sourceEnv : Env}
-    {initial : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {resultIndex : Nat} {indices : List Nat}
-    {witness afterWitness : RefinementWitness}
-    (operation : ExternalOperation) (resultKind : AbiKind)
-    (physicalArgs : List Wasm.Value) (concreteArgs : List LaneValue)
-    (semanticArgs : Array Value)
-    (semanticImplementation : ExternalImpl)
-    (concreteResponse : ConcreteExternalResponse)
-    (semanticResponse : ExternalResponse)
-    (sourceStep : SourceExternalLetResult context semanticImplementation
-      sourceRuntime sourceEnv decl continuation
-      (semanticExternalRuntimeAfter (operation.request semanticArgs)
-        sourceRuntime semanticResponse)
-      semanticResponse.value)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some resultKind)
-    (hGets : List.Forall₂
-      (fun index value => locals.get index = some value) indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (externalContract operation resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (decoded : decodePhysicalLanes 0 operation.signature.params.toList
-      physicalArgs = .ok concreteArgs)
-    (requestRelated : ConcreteExternalRequestRel witness
-      (concreteExternalRequest operation resultKind concreteArgs.toArray)
-      (operation.request semanticArgs))
-    (concreteCalled : initial.host.externals.call
-      (concreteExternalRequest operation resultKind concreteArgs.toArray)
-      initial.host.runtime = .ok concreteResponse)
-    (semanticCalled : semanticImplementation.call
-      (operation.request semanticArgs) sourceRuntime = .ok semanticResponse)
-    (responseRelated : ConcreteExternalResponseRel witness afterWitness
-      (operation.request semanticArgs) sourceRuntime resultKind
-      concreteResponse semanticResponse)
-    (targetSet : locals.set? resultIndex
-      (physicalOfLane concreteResponse.value) = some updated) :
-    ExternalLetStepSimulates context sourceFunction module hostEnv
-      semanticImplementation decl continuation
-      (indices.map Wasm.Instruction.localGet ++ [.call id])
-      sourceRuntime
-      (semanticExternalRuntimeAfter (operation.request semanticArgs)
-        sourceRuntime semanticResponse)
-      sourceEnv semanticResponse.value initial
-      (replaceRuntime initial
-        (initial.host.runtime.applyExternalResponse
-          (concreteExternalRequest operation resultKind concreteArgs.toArray)
-          concreteResponse))
-      locals updated resultIndex witness afterWitness := by
-  obtain ⟨operationStep, _, nextRuntimeRelated, valueRelated⟩ :=
-    externalStep_of_refines operation resultKind initial physicalArgs
-      concreteArgs semanticArgs witness sourceRuntime semanticImplementation
-      afterWitness concreteResponse semanticResponse decoded initialRelated.1
-      requestRelated concreteCalled semanticCalled responseRelated
-  have failureClear :
-      (replaceRuntime initial
-        (initial.host.runtime.applyExternalResponse
-          (concreteExternalRequest operation resultKind concreteArgs.toArray)
-          concreteResponse)).host.failure? = none := by
-    simp [replaceRuntime, clearFailure]
-  have nextState := initialRelated.bindAfter
-    responseRelated.witnessExtension nextRuntimeRelated failureClear
-    resultFound resultKindAt valueRelated targetSet
-  refine ⟨sourceStep, initialRelated, nextState, ?_⟩
-  intro rest Q tail continued
-  simpa [List.append_assoc] using
-    (wp_external_let operation resultKind tail hGets hImp hSat hi hContract
-      hParams hResults operationStep targetSet continued)
 
 /-- Concrete-host WP for the value-preserving cache update call. -/
 theorem wp_cacheSet_call
@@ -11960,47 +8694,6 @@ theorem lazyLetStepSimulates_miss
   apply wp_lazy_cache_miss (rest := .localSet resultIndex :: rest) hFlag
   convert missStep rest Q tail continued using 1
 
-/-- Concrete-host WP for the arbitrary-arity partial-application allocation
-and destination-local write emitted by the lowerer. -/
-theorem wp_partialApply_let
-    {module : Wasm.Module} {env : Wasm.HostEnv Host}
-    {spec : Wasm.HostSpec Host} {id : Nat} {imp : Wasm.ImportDecl}
-    {rest : Wasm.Program} {Q : Wasm.Assertion Host}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {indices : List Nat} {physicalArgs : List Wasm.Value}
-    {resultIndex : Nat} {function : Lean.Name} {arity fixed : Nat}
-    {fieldKinds : Array AbiKind} {resultKind : AbiKind} {word : Word32}
-    {tail : List Wasm.Value}
-    (hGets : List.Forall₂
-      (fun index value => locals.get index = some value) indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : env.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (partialApplyContract function arity fixed fieldKinds resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (operation : partialApplyStep function arity fixed fieldKinds resultKind
-      initial physicalArgs =
-        .Return [.i32 (UInt32.ofNat word.value)] nextStore)
-    (hSet : locals.set? resultIndex (.i32 (UInt32.ofNat word.value)) =
-      some updated)
-    (continued : Wasm.wp module rest Q nextStore
-      { updated with values := tail } env) :
-    Wasm.wp module
-      (indices.map Wasm.Instruction.localGet ++
-        .call id :: .localSet resultIndex :: rest)
-      Q initial { locals with values := tail } env := by
-  apply wp_localGets tail hGets
-  apply wp_exact_host_call_of_return
-    (step := partialApplyStep function arity fixed fieldKinds resultKind)
-    (physicalArgs := physicalArgs)
-    (results := [.i32 (UInt32.ofNat word.value)]) hImp hSat hi hContract
-  · simp [hParams]
-  · exact operation
-  · simpa [hParams, hResults] using
-      FirTalos.Concrete.wp_localSet_of_set (host := Host) hSet continued
-
 /-- Exact generated closure-matcher prefix. The returned i32 discriminator is
 left on the operand stack for the following generated `if`. -/
 theorem wp_closureMatches
@@ -12222,79 +8915,6 @@ theorem letStepSimulates_reset
     exact wp_reset_let tail hObject hImp hSat hi hContract hParams hResults
       operation targetSet continued
 
-/-- Branch-independent reuse instance of the concrete direct-`let` boundary.
-Fresh allocation uses witness extension while in-place reuse uses the exact
-reset-protocol descriptor transition; both are exposed here as transport. -/
-theorem letStepSimulates_reuse
-    {context : Fir.Wasm.Context} {sourceFunction : Fir.Wasm.Function}
-    {module : Wasm.Module} {hostEnv : Wasm.HostEnv Host}
-    {spec : Wasm.HostSpec Host} {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure} {sourceEnv : Env}
-    {tokenId : Lean.FVarId} {info : Lean.Compiler.LCNF.CtorInfo}
-    {updateHeader : Bool} {args : Array (Lean.Compiler.LCNF.Arg .impure)}
-    {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {indices : List Nat} {physicalArgs : List Wasm.Value}
-    {resultIndex : Nat} {word : Word32}
-    {sourceToken sourceValue : Value} {semanticFields : Array Value}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {witness nextWitness : RefinementWitness}
-    (valueEq : decl.value = .reuse tokenId info updateHeader args)
-    (tokenLookup : lookup sourceEnv tokenId = some sourceToken)
-    (argumentsEvaluated : evalArgs sourceEnv args = .ok semanticFields)
-    (semanticStep : reuse sourceRuntime sourceToken info updateHeader
-      semanticFields = .ok (nextRuntime, sourceValue))
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (transport : WitnessTransport witness nextWitness)
-    (nextRelated : ConcreteRuntimeRel nextStore.host.runtime nextWitness
-      nextRuntime)
-    (failureClear : nextStore.host.failure? = none)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some resultKind)
-    (hGets : List.Forall₂
-      (fun index physical => locals.get index = some physical)
-      indices physicalArgs)
-    (valueRelated : PhysicalValueRel nextWitness resultKind
-      (.i32 (UInt32.ofNat word.value)) sourceValue)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (reuseContract info updateHeader fieldKinds resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (operation : reuseStep info updateHeader fieldKinds resultKind initial
-      physicalArgs =
-        .Return [.i32 (UInt32.ofNat word.value)] nextStore)
-    (targetSet : locals.set? resultIndex
-      (.i32 (UInt32.ofNat word.value)) = some updated) :
-    LetStepSimulates context sourceFunction module hostEnv decl
-      (indices.map Wasm.Instruction.localGet ++ [.call id])
-      sourceRuntime nextRuntime sourceEnv sourceValue initial nextStore locals
-      updated resultIndex witness nextWitness := by
-  have nextState := initialRelated.bindAfterTransport transport nextRelated
-    failureClear resultFound resultKindAt valueRelated targetSet
-  refine ⟨?_, initialRelated, nextState, ?_⟩
-  · unfold FirTalos.Correctness.SourceLetResult
-    simp [evalLetValue, valueEq]
-    have tokenLookupValue : lookupValue sourceEnv tokenId = .ok sourceToken := by
-      simp [lookupValue, tokenLookup]
-    rw [tokenLookupValue, argumentsEvaluated]
-    change ((fun result : RuntimeState × Value =>
-      (result.1, LetAction.value result.2)) <$>
-        reuse sourceRuntime sourceToken info updateHeader semanticFields) =
-      .ok (nextRuntime, .value sourceValue)
-    rw [semanticStep]
-    rfl
-  · intro rest Q tail continued
-    simpa [List.append_assoc] using
-      wp_reuse_let tail hGets hImp hSat hi hContract hParams hResults
-        operation targetSet continued
-
 /--
 Branch-independent reuse simulation for the complete production operand
 prefix: the token is a local read and constructor fields may be local reads or
@@ -12452,268 +9072,6 @@ theorem letStepSimulates_box
     exact wp_box_let tail hScalar hImp hSat hi hContract hParams hResults
       operation targetSet continued
 
-/-- W6.6 composition for generated reset through source evaluation, compiler
-output, Talos adaptation, one of the three concrete reset branches,
-reuse-token local write, and an arbitrary verified continuation. -/
-theorem codeWP_reset_let
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure} {sourceEnv : Env}
-    {objectId : Lean.FVarId} {count : Nat}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {objectIndex resultIndex : Nat} {objectWord token : Word32}
-    {sourceObject sourceToken : Value}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {witness nextWitness : RefinementWitness}
-    {targetRest : Wasm.Program} {tail : List Wasm.Value}
-    {Q : Wasm.Assertion Host}
-    (valueEq : decl.value = .reset count objectId)
-    (valueCompiled : Fir.Wasm.compileLetValue context decl =
-      .ok [.localGet objectId, .call (.runtime (.reset count))])
-    (objectFound :
-      findFVar? (functionBindings sourceFunction) objectId = some objectIndex)
-    (callFound : callIndex? sourceModule (.runtime (.reset count)) = some id)
-    (sourceLookup : lookup sourceEnv objectId = some sourceObject)
-    (updatedSource : reset sourceRuntime count sourceObject =
-      .ok (nextRuntime, sourceToken))
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (transport : WitnessTransport witness nextWitness)
-    (nextRelated : ConcreteRuntimeRel nextStore.host.runtime nextWitness
-      nextRuntime)
-    (failureClear : nextStore.host.failure? = none)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some .reuseToken)
-    (hObject : locals.get objectIndex =
-      some (.i32 (UInt32.ofNat objectWord.value)))
-    (tokenRelated : ValueRel nextWitness .reuseToken (.word32 token) sourceToken)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some (resetContract count))
-    (hParams : imp.params.length = 1)
-    (hResults : imp.results.length = 1)
-    (operation : resetStep count initial
-      [.i32 (UInt32.ofNat objectWord.value)] =
-        .Return [.i32 (UInt32.ofNat token.value)] nextStore)
-    (targetSet : locals.set? resultIndex
-      (.i32 (UInt32.ofNat token.value)) = some updated)
-    (continued : CodeWP context sourceModule sourceFunction labels module hostEnv
-      nextRuntime (bind sourceEnv decl.fvarId sourceToken) continuation
-      targetRest nextStore updated nextWitness tail Q) :
-    CodeWP context sourceModule sourceFunction labels module hostEnv
-      sourceRuntime sourceEnv (.let decl continuation)
-      (.localGet objectIndex :: .call id :: .localSet resultIndex :: targetRest)
-      initial locals witness tail Q := by
-  have valueAdapted :
-      instructions sourceModule sourceFunction labels
-          [.localGet objectId, .call (.runtime (.reset count))] =
-        .ok [.localGet objectIndex, .call id] := by
-    have objectFound' :
-        findFVar? (sourceFunction.params.toList ++ sourceFunction.locals.toList)
-          objectId = some objectIndex := by
-      simpa [functionBindings] using objectFound
-    simp [instructions, instruction, objectFound', callFound]
-    rfl
-  have step := letStepSimulates_reset (context := context) valueEq sourceLookup
-    updatedSource initialRelated transport nextRelated failureClear resultFound
-    resultKindAt hObject tokenRelated hImp hSat hi hContract hParams hResults
-    operation targetSet
-  rcases step with ⟨_, stepInitial, _, stepWP⟩
-  rcases continued with ⟨continuationAdapted, _, continuedWP⟩
-  refine ⟨codeAdapted_let valueCompiled valueAdapted resultFound
-      continuationAdapted, stepInitial, ?_⟩
-  exact stepWP targetRest Q tail continuedWP
-
-/-- W6.6 composition for generated reuse through source evaluation, compiler
-output, Talos adaptation, fresh or in-place concrete reuse, result-local
-write, and an arbitrary verified continuation. -/
-theorem codeWP_reuse_let
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure} {sourceEnv : Env}
-    {tokenId : Lean.FVarId} {info : Lean.Compiler.LCNF.CtorInfo}
-    {updateHeader : Bool} {args : Array (Lean.Compiler.LCNF.Arg .impure)}
-    {fvarIds : List Lean.FVarId} {indices : List Nat}
-    {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {physicalArgs : List Wasm.Value} {semanticFields : Array Value}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {resultIndex : Nat} {word : Word32}
-    {sourceToken sourceValue : Value}
-    {sourceRuntime nextRuntime : RuntimeState}
-    {witness nextWitness : RefinementWitness}
-    {targetRest : Wasm.Program} {tail : List Wasm.Value}
-    {Q : Wasm.Assertion Host}
-    (valueEq : decl.value = .reuse tokenId info updateHeader args)
-    (valueCompiled : Fir.Wasm.compileLetValue context decl =
-      .ok ((tokenId :: fvarIds).map Fir.Wasm.Instruction.localGet ++
-        [.call (.runtime (.reuse info updateHeader fieldKinds resultKind))]))
-    (argumentsFound : List.Forall₂
-      (fun fvarId index =>
-        findFVar? (functionBindings sourceFunction) fvarId = some index)
-      (tokenId :: fvarIds) indices)
-    (callFound : callIndex? sourceModule
-      (.runtime (.reuse info updateHeader fieldKinds resultKind)) = some id)
-    (tokenLookup : lookup sourceEnv tokenId = some sourceToken)
-    (argumentsEvaluated : evalArgs sourceEnv args = .ok semanticFields)
-    (semanticStep : reuse sourceRuntime sourceToken info updateHeader
-      semanticFields = .ok (nextRuntime, sourceValue))
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (transport : WitnessTransport witness nextWitness)
-    (nextRelated : ConcreteRuntimeRel nextStore.host.runtime nextWitness
-      nextRuntime)
-    (failureClear : nextStore.host.failure? = none)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some resultKind)
-    (hGets : List.Forall₂
-      (fun index physical => locals.get index = some physical)
-      indices physicalArgs)
-    (valueRelated : PhysicalValueRel nextWitness resultKind
-      (.i32 (UInt32.ofNat word.value)) sourceValue)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (reuseContract info updateHeader fieldKinds resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (operation : reuseStep info updateHeader fieldKinds resultKind initial
-      physicalArgs =
-        .Return [.i32 (UInt32.ofNat word.value)] nextStore)
-    (targetSet : locals.set? resultIndex
-      (.i32 (UInt32.ofNat word.value)) = some updated)
-    (continued : CodeWP context sourceModule sourceFunction labels module hostEnv
-      nextRuntime (bind sourceEnv decl.fvarId sourceValue) continuation
-      targetRest nextStore updated nextWitness tail Q) :
-    CodeWP context sourceModule sourceFunction labels module hostEnv
-      sourceRuntime sourceEnv (.let decl continuation)
-      (indices.map Wasm.Instruction.localGet ++
-        .call id :: .localSet resultIndex :: targetRest)
-      initial locals witness tail Q := by
-  have argumentsAdapted := FirTalos.Correctness.instructions_localGets
-    (sourceModule := sourceModule) (sourceFunction := sourceFunction)
-    (labels := labels) (found := by
-      simpa [functionBindings] using argumentsFound)
-  have valueAdapted :
-      instructions sourceModule sourceFunction labels
-          ((tokenId :: fvarIds).map Fir.Wasm.Instruction.localGet ++
-            [.call (.runtime
-              (.reuse info updateHeader fieldKinds resultKind))]) =
-        .ok (indices.map Wasm.Instruction.localGet ++ [.call id]) := by
-    rw [FirTalos.Correctness.instructions_append, argumentsAdapted]
-    simp [instructions, instruction, callFound]
-  have step := letStepSimulates_reuse (context := context) valueEq tokenLookup
-    argumentsEvaluated semanticStep initialRelated transport nextRelated
-    failureClear resultFound resultKindAt hGets valueRelated hImp hSat hi
-    hContract hParams hResults operation targetSet
-  rcases step with ⟨_, stepInitial, _, stepWP⟩
-  rcases continued with ⟨continuationAdapted, _, continuedWP⟩
-  have adapted := codeAdapted_let valueCompiled valueAdapted resultFound
-    continuationAdapted
-  refine ⟨?_, stepInitial, ?_⟩
-  · simpa only [List.append_assoc, List.singleton_append] using adapted
-  · simpa only [List.append_assoc, List.singleton_append] using
-      stepWP targetRest Q tail continuedWP
-
-/-- W6.6 composition for generated integer boxing through source evaluation,
-compiler output, Talos adaptation, concrete allocation, destination-local
-write, and an arbitrary verified continuation. -/
-theorem codeWP_box_let
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure} {sourceEnv : Env}
-    {scalarId : Lean.FVarId} {kind : BoxedScalarKind} {resultKind : AbiKind}
-    {initial : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {scalarIndex resultIndex : Nat} {scalar : BoxedScalar}
-    {heap : MemoryState} {word : Word32}
-    {sourceRuntime : RuntimeState} {witness : RefinementWitness}
-    {targetRest : Wasm.Program} {tail : List Wasm.Value}
-    {Q : Wasm.Assertion Host}
-    (kindEq : scalar.kind = kind)
-    (resultKindEq :
-      resultKind = Fir.Wasm.boxResultKind kind.semanticType .tobject)
-    (valueEq : decl.value = .box kind.semanticType scalarId)
-    (valueCompiled : Fir.Wasm.compileLetValue context decl =
-      .ok [.localGet scalarId,
-        .call (.runtime (.box kind.abiKind resultKind))])
-    (scalarFound :
-      findFVar? (functionBindings sourceFunction) scalarId = some scalarIndex)
-    (callFound : callIndex? sourceModule
-      (.runtime (.box kind.abiKind resultKind)) = some id)
-    (sourceLookup : lookup sourceEnv scalarId = some scalar.semanticValue)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some resultKind)
-    (hScalar : locals.get scalarIndex = some (physicalOfLane scalar.lane))
-    (boxed : boxScalar initial.host.runtime.heap scalar = .ok (heap, word))
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some (boxContract kind resultKind))
-    (hParams : imp.params.length = 1)
-    (hResults : imp.results.length = 1)
-    (targetSet : locals.set? resultIndex
-      (.i32 (UInt32.ofNat word.value)) = some updated)
-    (continued : ∀ nextRuntime sourceValue nextWitness,
-      witness.Extends nextWitness →
-      ConcreteRuntimeRel (replaceHeap initial heap).host.runtime nextWitness
-        nextRuntime →
-      PhysicalValueRel nextWitness resultKind
-        (.i32 (UInt32.ofNat word.value)) sourceValue →
-      CodeWP context sourceModule sourceFunction labels module hostEnv
-        nextRuntime (bind sourceEnv decl.fvarId sourceValue) continuation
-        targetRest (replaceHeap initial heap) updated nextWitness tail Q) :
-    CodeWP context sourceModule sourceFunction labels module hostEnv
-      sourceRuntime sourceEnv (.let decl continuation)
-      (.localGet scalarIndex :: .call id :: .localSet resultIndex :: targetRest)
-      initial locals witness tail Q := by
-  have valueAdapted :
-      instructions sourceModule sourceFunction labels
-          [.localGet scalarId,
-            .call (.runtime (.box kind.abiKind resultKind))] =
-        .ok [.localGet scalarIndex, .call id] := by
-    have scalarFound' :
-        findFVar? (sourceFunction.params.toList ++ sourceFunction.locals.toList)
-          scalarId = some scalarIndex := by
-      simpa [functionBindings] using scalarFound
-    simp [instructions, instruction, scalarFound', callFound]
-    rfl
-  obtain ⟨nextRuntime, sourceValue, nextWitness, extension,
-      _closureAllocationsPersistent, nextRuntimeRelated, valueRelated, step⟩ :=
-    letStepSimulates_box (context := context) kindEq resultKindEq valueEq
-      sourceLookup initialRelated resultFound resultKindAt hScalar boxed hImp hSat hi
-      hContract hParams hResults targetSet
-  have nextCode := continued nextRuntime sourceValue nextWitness extension
-    nextRuntimeRelated valueRelated
-  rcases step with ⟨_, stepInitial, _, stepWP⟩
-  rcases nextCode with ⟨continuationAdapted, _, continuedWP⟩
-  refine ⟨codeAdapted_let valueCompiled valueAdapted resultFound
-      continuationAdapted, stepInitial, ?_⟩
-  exact stepWP targetRest Q tail continuedWP
-
 /-- Typed-unboxing instance of the concrete direct-`let` boundary. The
 representation premise records why the generated result kind is valid for a
 type-erased heap box while remaining automatic for tagged objects. -/
@@ -12776,82 +9134,6 @@ theorem letStepSimulates_unbox
     exact wp_unbox_let tail hObject hImp hSat hi hContract hParams hResults
       initialRelated.1 objectRelated unboxed concreteRead targetSet continued
 
-/-- W6.6 composition for generated unboxing through source evaluation,
-compiler output, Talos adaptation, the concrete typed host, and continuation. -/
-theorem codeWP_unbox_let
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure} {sourceEnv : Env}
-    {objectId : Lean.FVarId} {kind : BoxedScalarKind}
-    {initial : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {objectIndex resultIndex : Nat} {word : Word32}
-    {sourceObject : Value} {scalar : BoxedScalar}
-    {sourceRuntime : RuntimeState} {witness : RefinementWitness}
-    {targetRest : Wasm.Program} {tail : List Wasm.Value}
-    {Q : Wasm.Assertion Host}
-    (valueEq : decl.value = .unbox objectId)
-    (resultTypeEq : decl.type = kind.semanticType)
-    (valueCompiled : Fir.Wasm.compileLetValue context decl =
-      .ok [.localGet objectId, .call (.runtime (.unbox kind.abiKind))])
-    (objectFound :
-      findFVar? (functionBindings sourceFunction) objectId = some objectIndex)
-    (callFound : callIndex? sourceModule (.runtime (.unbox kind.abiKind)) =
-      some id)
-    (sourceLookup : lookup sourceEnv objectId = some sourceObject)
-    (unboxed : unbox sourceRuntime kind.semanticType sourceObject =
-      .ok scalar.semanticValue)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some kind.abiKind)
-    (hObject :
-      locals.get objectIndex = some (.i32 (UInt32.ofNat word.value)))
-    (objectRelated : UnboxObjectRel witness word kind sourceObject)
-    (concreteRead : readBoxedScalar initial.host.runtime.heap kind word =
-      .ok scalar)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some (unboxContract kind))
-    (hParams : imp.params.length = 1)
-    (hResults : imp.results.length = 1)
-    (targetSet : locals.set? resultIndex (physicalOfLane scalar.lane) =
-      some updated)
-    (continued :
-      CodeWP context sourceModule sourceFunction labels module hostEnv
-        sourceRuntime (bind sourceEnv decl.fvarId scalar.semanticValue)
-        continuation targetRest (clearFailure initial) updated witness tail Q) :
-    CodeWP context sourceModule sourceFunction labels module hostEnv
-      sourceRuntime sourceEnv (.let decl continuation)
-      (.localGet objectIndex :: .call id :: .localSet resultIndex :: targetRest)
-      initial locals witness tail Q := by
-  have valueAdapted :
-      instructions sourceModule sourceFunction labels
-          [.localGet objectId, .call (.runtime (.unbox kind.abiKind))] =
-        .ok [.localGet objectIndex, .call id] := by
-    have objectFound' :
-        findFVar? (sourceFunction.params.toList ++ sourceFunction.locals.toList)
-          objectId = some objectIndex := by
-      simpa [functionBindings] using objectFound
-    simp [instructions, instruction, objectFound', callFound]
-    rfl
-  have step := letStepSimulates_unbox (context := context)
-    valueEq resultTypeEq sourceLookup unboxed initialRelated resultFound
-    resultKindAt hObject objectRelated concreteRead hImp hSat hi hContract
-    hParams hResults targetSet
-  rcases step with ⟨_, stepInitial, _, stepWP⟩
-  rcases continued with ⟨continuationAdapted, _, continuedWP⟩
-  refine ⟨codeAdapted_let valueCompiled valueAdapted resultFound
-      continuationAdapted, stepInitial, ?_⟩
-  exact stepWP targetRest Q tail continuedWP
-
 /-- Concrete `isShared` instance of the direct-`let` boundary. It connects
 the source read-only step to the concrete object representation, direct UInt8
 result lane, destination local, and arbitrary Talos continuation. -/
@@ -12911,79 +9193,6 @@ theorem letStepSimulates_isShared
   · intro rest Q tail continued
     exact wp_isShared_let tail hObject hImp hSat hi hContract hParams hResults
       initialRelated.1 objectRelated evaluated targetSet continued
-
-/-- W6.6 composition for the generated `isShared` code emitted by the FIR
-lowerer and Talos adapter, followed by any already-composed continuation. -/
-theorem codeWP_isShared_let
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure} {sourceEnv : Env}
-    {objectId : Lean.FVarId}
-    {initial : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {objectIndex resultIndex : Nat} {objectWord : Word32}
-    {sourceObject : Value} {shared : UInt8}
-    {sourceRuntime : RuntimeState} {witness : RefinementWitness}
-    {targetRest : Wasm.Program} {tail : List Wasm.Value}
-    {Q : Wasm.Assertion Host}
-    (valueEq : decl.value = .isShared objectId)
-    (valueCompiled : Fir.Wasm.compileLetValue context decl =
-      .ok [.localGet objectId, .call (.runtime .isShared)])
-    (objectFound :
-      findFVar? (functionBindings sourceFunction) objectId = some objectIndex)
-    (callFound : callIndex? sourceModule (.runtime .isShared) = some id)
-    (sourceLookup : lookup sourceEnv objectId = some sourceObject)
-    (evaluated : isShared sourceRuntime sourceObject =
-      .ok (.scalar (.uint8 shared)))
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some .uint8)
-    (hObject :
-      locals.get objectIndex = some (.i32 (UInt32.ofNat objectWord.value)))
-    (objectRelated :
-      ValueRel witness .tobject (.word32 objectWord) sourceObject)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? = some isSharedContract)
-    (hParams : imp.params.length = 1)
-    (hResults : imp.results.length = 1)
-    (targetSet : locals.set? resultIndex
-      (.i32 (UInt32.ofNat shared.toNat)) = some updated)
-    (continued :
-      CodeWP context sourceModule sourceFunction labels module hostEnv
-        sourceRuntime
-        (bind sourceEnv decl.fvarId (.scalar (.uint8 shared))) continuation
-        targetRest (clearFailure initial) updated witness tail Q) :
-    CodeWP context sourceModule sourceFunction labels module hostEnv
-      sourceRuntime sourceEnv (.let decl continuation)
-      (.localGet objectIndex :: .call id :: .localSet resultIndex :: targetRest)
-      initial locals witness tail Q := by
-  have valueAdapted :
-      instructions sourceModule sourceFunction labels
-          [.localGet objectId, .call (.runtime .isShared)] =
-        .ok [.localGet objectIndex, .call id] := by
-    have objectFound' :
-        findFVar? (sourceFunction.params.toList ++ sourceFunction.locals.toList)
-          objectId = some objectIndex := by
-      simpa [functionBindings] using objectFound
-    simp [instructions, instruction, objectFound', callFound]
-    rfl
-  have step := letStepSimulates_isShared (context := context)
-    valueEq sourceLookup evaluated initialRelated resultFound resultKindAt
-    hObject objectRelated hImp hSat hi hContract hParams hResults targetSet
-  rcases step with ⟨_, stepInitial, _, stepWP⟩
-  rcases continued with ⟨continuationAdapted, _, continuedWP⟩
-  refine ⟨codeAdapted_let valueCompiled valueAdapted resultFound
-      continuationAdapted, stepInitial, ?_⟩
-  exact stepWP targetRest Q tail continuedWP
 
 /-- Object-projection instance of the concrete direct-`let` boundary. It
 proves the source interpreter step, the result-local refinement, and a Talos
@@ -13424,75 +9633,6 @@ theorem codeWP_scalarProjection_let
       continuationAdapted, stepInitial, ?_⟩
   exact stepWP targetRest Q tail continuedWP
 
-/-- Constructor-allocation instance of the concrete direct-`let` boundary.
-The operation-specific refinement supplies the grown runtime witness; this
-rule composes it with source evaluation, generated locals, and Talos WP. -/
-theorem letStepSimulates_constructor
-    {context : Fir.Wasm.Context} {sourceFunction : Fir.Wasm.Function}
-    {module : Wasm.Module} {hostEnv : Wasm.HostEnv Host}
-    {spec : Wasm.HostSpec Host} {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {info : Lean.Compiler.LCNF.CtorInfo}
-    {args : Array (Lean.Compiler.LCNF.Arg .impure)} {sourceEnv : Env}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {indices : List Nat} {physicalArgs : List Wasm.Value}
-    {semanticArgs : Array Value} {sourceRuntime nextRuntime : RuntimeState}
-    {sourceValue : Value} {resultIndex : Nat} {word : Word32}
-    {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {witness nextWitness : RefinementWitness}
-    (valueEq : decl.value = .ctor info args)
-    (evaluated : evalArgs sourceEnv args = .ok semanticArgs)
-    (semanticStep :
-      allocCtor sourceRuntime info semanticArgs =
-        .ok (nextRuntime, sourceValue))
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some resultKind)
-    (hGets : List.Forall₂
-      (fun index physical => locals.get index = some physical)
-      indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (allocCtorContract info fieldKinds resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (operation : allocCtorStep info fieldKinds resultKind initial physicalArgs =
-      .Return [.i32 (UInt32.ofNat word.value)] nextStore)
-    (extension : witness.Extends nextWitness)
-    (nextRuntimeRelated :
-      ConcreteRuntimeRel nextStore.host.runtime nextWitness nextRuntime)
-    (failureClear : nextStore.host.failure? = none)
-    (valueRelated : PhysicalValueRel nextWitness resultKind
-      (.i32 (UInt32.ofNat word.value)) sourceValue)
-    (targetSet : locals.set? resultIndex
-      (.i32 (UInt32.ofNat word.value)) = some updated) :
-    LetStepSimulates context sourceFunction module hostEnv decl
-      (indices.map Wasm.Instruction.localGet ++ [.call id])
-      sourceRuntime nextRuntime sourceEnv sourceValue initial nextStore
-      locals updated resultIndex witness nextWitness := by
-  refine ⟨?_, initialRelated,
-    initialRelated.bindAfter extension nextRuntimeRelated failureClear
-      resultFound resultKindAt valueRelated targetSet,
-    ?_⟩
-  · unfold FirTalos.Correctness.SourceLetResult
-    simp [evalLetValue, valueEq, evaluated]
-    change ((fun result : RuntimeState × Value =>
-      (result.1, LetAction.value result.2)) <$>
-        allocCtor sourceRuntime info semanticArgs) =
-      .ok (nextRuntime, .value sourceValue)
-    rw [semanticStep]
-    rfl
-  · intro rest Q tail continued
-    simpa [List.append_assoc] using
-      wp_allocCtor_let tail hGets hImp hSat hi hContract hParams hResults
-        operation targetSet continued
-
 /--
 Constructor-allocation simulation for the complete mixed local/erased
 argument prefix emitted by `compileArgs`.
@@ -13639,271 +9779,6 @@ theorem codeWP_constructorArgs_let
     evaluated semanticStep initialRelated resultFound resultKindAt ready hImp
     hSat hi hContract hParams hResults operation extension nextRuntimeRelated
     failureClear valueRelated targetSet
-  rcases step with ⟨_, stepInitial, _, stepWP⟩
-  rcases continued with ⟨continuationAdapted, _, continuedWP⟩
-  have adapted := codeAdapted_let valueCompiled valueAdapted resultFound
-    continuationAdapted
-  refine ⟨?_, stepInitial, ?_⟩
-  · simpa only [List.append_assoc, List.singleton_append] using adapted
-  · simpa only [List.append_assoc, List.singleton_append] using
-      stepWP targetRest Q tail continuedWP
-
-/-- Recursive source/compiler/Talos rule for a concrete constructor `let`. -/
-theorem codeWP_constructor_let
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {info : Lean.Compiler.LCNF.CtorInfo}
-    {args : Array (Lean.Compiler.LCNF.Arg .impure)} {sourceEnv : Env}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {fvarIds : List Lean.FVarId} {indices : List Nat}
-    {physicalArgs : List Wasm.Value} {semanticArgs : Array Value}
-    {sourceRuntime nextRuntime : RuntimeState} {sourceValue : Value}
-    {resultIndex : Nat}
-    {word : Word32} {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {witness nextWitness : RefinementWitness}
-    {targetRest : Wasm.Program} {tail : List Wasm.Value}
-    {Q : Wasm.Assertion Host}
-    (valueEq : decl.value = .ctor info args)
-    (valueCompiled : Fir.Wasm.compileLetValue context decl =
-      .ok (fvarIds.map Fir.Wasm.Instruction.localGet ++
-        [.call (.runtime (.allocCtor info fieldKinds resultKind))]))
-    (argumentsFound : List.Forall₂
-      (fun fvarId index =>
-        findFVar? (functionBindings sourceFunction) fvarId = some index)
-      fvarIds indices)
-    (callFound : callIndex? sourceModule
-      (.runtime (.allocCtor info fieldKinds resultKind)) = some id)
-    (evaluated : evalArgs sourceEnv args = .ok semanticArgs)
-    (semanticStep : allocCtor sourceRuntime info semanticArgs =
-      .ok (nextRuntime, sourceValue))
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some resultKind)
-    (hGets : List.Forall₂
-      (fun index physical => locals.get index = some physical)
-      indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (allocCtorContract info fieldKinds resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (operation : allocCtorStep info fieldKinds resultKind initial physicalArgs =
-      .Return [.i32 (UInt32.ofNat word.value)] nextStore)
-    (extension : witness.Extends nextWitness)
-    (nextRuntimeRelated :
-      ConcreteRuntimeRel nextStore.host.runtime nextWitness nextRuntime)
-    (failureClear : nextStore.host.failure? = none)
-    (valueRelated : PhysicalValueRel nextWitness resultKind
-      (.i32 (UInt32.ofNat word.value)) sourceValue)
-    (targetSet : locals.set? resultIndex
-      (.i32 (UInt32.ofNat word.value)) = some updated)
-    (continued : CodeWP context sourceModule sourceFunction labels module hostEnv
-      nextRuntime (bind sourceEnv decl.fvarId sourceValue) continuation
-      targetRest nextStore updated nextWitness tail Q) :
-    CodeWP context sourceModule sourceFunction labels module hostEnv
-      sourceRuntime sourceEnv (.let decl continuation)
-      (indices.map Wasm.Instruction.localGet ++
-        .call id :: .localSet resultIndex :: targetRest)
-      initial locals witness tail Q := by
-  have argumentsAdapted := FirTalos.Correctness.instructions_localGets
-    (sourceModule := sourceModule) (sourceFunction := sourceFunction)
-    (labels := labels) (found := by
-      simpa [functionBindings] using argumentsFound)
-  have valueAdapted :
-      instructions sourceModule sourceFunction labels
-          (fvarIds.map Fir.Wasm.Instruction.localGet ++
-            [.call (.runtime (.allocCtor info fieldKinds resultKind))]) =
-        .ok (indices.map Wasm.Instruction.localGet ++ [.call id]) := by
-    rw [FirTalos.Correctness.instructions_append, argumentsAdapted]
-    simp [instructions, instruction, callFound]
-  have step := letStepSimulates_constructor (context := context) valueEq
-    evaluated semanticStep initialRelated resultFound resultKindAt hGets hImp
-    hSat hi hContract hParams hResults operation extension nextRuntimeRelated
-    failureClear valueRelated targetSet
-  rcases step with ⟨_, stepInitial, _, stepWP⟩
-  rcases continued with ⟨continuationAdapted, _, continuedWP⟩
-  have adapted := codeAdapted_let valueCompiled valueAdapted resultFound
-    continuationAdapted
-  refine ⟨?_, stepInitial, ?_⟩
-  · simpa only [List.append_assoc, List.singleton_append] using adapted
-  · simpa only [List.append_assoc, List.singleton_append] using
-      stepWP targetRest Q tail continuedWP
-
-/-- Partial-application instance of the concrete direct-`let` boundary.  The
-source interpreter and concrete runtime allocate the same closure at the next
-semantic/physical heap locations, respectively; the operation refinement
-supplies the grown witness relating those locations. -/
-theorem letStepSimulates_partialApply
-    {context : Fir.Wasm.Context} {sourceFunction : Fir.Wasm.Function}
-    {module : Wasm.Module} {hostEnv : Wasm.HostEnv Host}
-    {spec : Wasm.HostSpec Host} {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {function : Lean.Name} {target : Lean.Compiler.LCNF.Decl .impure}
-    {args : Array (Lean.Compiler.LCNF.Arg .impure)} {sourceEnv : Env}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {indices : List Nat} {physicalArgs : List Wasm.Value}
-    {semanticArgs : Array Value} {sourceRuntime : RuntimeState}
-    {resultIndex : Nat} {word : Word32}
-    {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {witness nextWitness : RefinementWitness}
-    (valueEq : decl.value = .pap function args)
-    (evaluated : evalArgs sourceEnv args = .ok semanticArgs)
-    (targetFound : context.program.findDecl? function = some target)
-    (semanticLt : semanticArgs.size < target.params.size)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some resultKind)
-    (hGets : List.Forall₂
-      (fun index physical => locals.get index = some physical)
-      indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (partialApplyContract function target.params.size args.size
-        fieldKinds resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (operation : partialApplyStep function target.params.size args.size
-      fieldKinds resultKind initial physicalArgs =
-        .Return [.i32 (UInt32.ofNat word.value)] nextStore)
-    (extension : witness.Extends nextWitness)
-    (nextRuntimeRelated :
-      ConcreteRuntimeRel nextStore.host.runtime nextWitness
-        (semanticClosureResult sourceRuntime function target.params.size
-          semanticArgs))
-    (failureClear : nextStore.host.failure? = none)
-    (valueRelated : PhysicalValueRel nextWitness resultKind
-      (.i32 (UInt32.ofNat word.value))
-      (.object (.heap sourceRuntime.nextLocation)))
-    (targetSet : locals.set? resultIndex
-      (.i32 (UInt32.ofNat word.value)) = some updated) :
-    LetStepSimulates context sourceFunction module hostEnv decl
-      (indices.map Wasm.Instruction.localGet ++ [.call id])
-      sourceRuntime
-      (semanticClosureResult sourceRuntime function target.params.size
-        semanticArgs)
-      sourceEnv (.object (.heap sourceRuntime.nextLocation)) initial nextStore
-      locals updated resultIndex witness nextWitness := by
-  refine ⟨?_, initialRelated,
-    initialRelated.bindAfter extension nextRuntimeRelated failureClear
-      resultFound resultKindAt valueRelated targetSet,
-    ?_⟩
-  · unfold FirTalos.Correctness.SourceLetResult
-    simp [evalLetValue, valueEq, evaluated, targetFound,
-      alloc_closure_eq]
-    change (if target.params.size ≤ semanticArgs.size then _ else _) = _
-    rw [if_neg (Nat.not_le.mpr semanticLt)]
-    rfl
-  · intro rest Q tail continued
-    simpa [List.append_assoc] using
-      wp_partialApply_let (tail := tail) hGets hImp hSat hi hContract hParams
-        hResults operation targetSet continued
-
-/-- Recursive source/compiler/Talos rule for closure allocation by partial
-application.  `argumentsAdapted` keeps this rule independent of which
-supported LCNF argument forms produced the physical capture lanes. -/
-theorem codeWP_partialApply_let
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host} {spec : Wasm.HostSpec Host}
-    {id : Nat} {imp : Wasm.ImportDecl}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {function : Lean.Name} {target : Lean.Compiler.LCNF.Decl .impure}
-    {args : Array (Lean.Compiler.LCNF.Arg .impure)} {sourceEnv : Env}
-    {initial nextStore : Wasm.Store Host} {locals updated : Wasm.Locals}
-    {argumentCode : List Fir.Wasm.Instruction} {indices : List Nat}
-    {physicalArgs : List Wasm.Value} {semanticArgs : Array Value}
-    {sourceRuntime : RuntimeState} {resultIndex : Nat} {word : Word32}
-    {fieldKinds : Array AbiKind} {resultKind : AbiKind}
-    {witness nextWitness : RefinementWitness}
-    {targetRest : Wasm.Program} {tail : List Wasm.Value}
-    {Q : Wasm.Assertion Host}
-    (valueEq : decl.value = .pap function args)
-    (valueCompiled : Fir.Wasm.compileLetValue context decl =
-      .ok (argumentCode ++ [
-        .call (.runtime (.partialApply function target.params.size args.size
-          fieldKinds resultKind))]))
-    (argumentsAdapted :
-      instructions sourceModule sourceFunction labels argumentCode =
-        .ok (indices.map Wasm.Instruction.localGet))
-    (callFound : callIndex? sourceModule
-      (.runtime (.partialApply function target.params.size args.size
-        fieldKinds resultKind)) = some id)
-    (evaluated : evalArgs sourceEnv args = .ok semanticArgs)
-    (targetFound : context.program.findDecl? function = some target)
-    (semanticLt : semanticArgs.size < target.params.size)
-    (initialRelated : StateRelated sourceFunction sourceRuntime sourceEnv
-      initial locals witness)
-    (resultFound :
-      findFVar? (functionBindings sourceFunction) decl.fvarId = some resultIndex)
-    (resultKindAt :
-      (functionBindings sourceFunction)[resultIndex]?.map Prod.snd =
-        some resultKind)
-    (hGets : List.Forall₂
-      (fun index physical => locals.get index = some physical)
-      indices physicalArgs)
-    (hImp : module.imports[id]? = some imp)
-    (hSat : hostEnv.Satisfies module spec)
-    (hi : id < module.imports.length)
-    (hContract : spec.contracts[id]? =
-      some (partialApplyContract function target.params.size args.size
-        fieldKinds resultKind))
-    (hParams : imp.params.length = physicalArgs.length)
-    (hResults : imp.results.length = 1)
-    (operation : partialApplyStep function target.params.size args.size
-      fieldKinds resultKind initial physicalArgs =
-        .Return [.i32 (UInt32.ofNat word.value)] nextStore)
-    (extension : witness.Extends nextWitness)
-    (nextRuntimeRelated :
-      ConcreteRuntimeRel nextStore.host.runtime nextWitness
-        (semanticClosureResult sourceRuntime function target.params.size
-          semanticArgs))
-    (failureClear : nextStore.host.failure? = none)
-    (valueRelated : PhysicalValueRel nextWitness resultKind
-      (.i32 (UInt32.ofNat word.value))
-      (.object (.heap sourceRuntime.nextLocation)))
-    (targetSet : locals.set? resultIndex
-      (.i32 (UInt32.ofNat word.value)) = some updated)
-    (continued : CodeWP context sourceModule sourceFunction labels module hostEnv
-      (semanticClosureResult sourceRuntime function target.params.size
-        semanticArgs)
-      (bind sourceEnv decl.fvarId (.object (.heap sourceRuntime.nextLocation)))
-      continuation targetRest nextStore updated nextWitness tail Q) :
-    CodeWP context sourceModule sourceFunction labels module hostEnv
-      sourceRuntime sourceEnv (.let decl continuation)
-      (indices.map Wasm.Instruction.localGet ++
-        .call id :: .localSet resultIndex :: targetRest)
-      initial locals witness tail Q := by
-  have valueAdapted :
-      instructions sourceModule sourceFunction labels
-          (argumentCode ++ [
-            .call (.runtime (.partialApply function target.params.size args.size
-              fieldKinds resultKind))]) =
-        .ok (indices.map Wasm.Instruction.localGet ++ [.call id]) := by
-    rw [FirTalos.Correctness.instructions_append, argumentsAdapted]
-    simp [instructions, instruction, callFound]
-  have step := letStepSimulates_partialApply (context := context) valueEq
-    evaluated targetFound semanticLt initialRelated resultFound resultKindAt
-    hGets hImp hSat hi hContract hParams hResults operation extension
-    nextRuntimeRelated failureClear valueRelated targetSet
   rcases step with ⟨_, stepInitial, _, stepWP⟩
   rcases continued with ⟨continuationAdapted, _, continuedWP⟩
   have adapted := codeAdapted_let valueCompiled valueAdapted resultFound

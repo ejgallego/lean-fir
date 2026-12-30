@@ -871,24 +871,4 @@ theorem mark_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {se
     rw [localsEq, show f.locals.toList.map _ = (f.locals.toList.map (·.2)).map _ from (List.map_map ..).symm, l]; rfl
   exact generated_runs notImport found params results locals_ body marks
 
-/-- Marking a constant's value: when the source marks `v` and everything
-reachable from it, the emitted function returns nothing and leaves a memory
-that represents the marked heap, with every object at its old address. -/
-theorem persist_implements {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {self : Nat}
-    {tables : ClosureTables} {s : MemoryState} {m : AddrMap} {h h' : Fir.LeanIR.Spec.Heap .bits32}
-    {v : Fir.LeanIR.Spec.Value .bits32} {a : Word32} {tail : List Wasm.Value}
-    (emitted : markPersistentFunction tables.descriptors = .ok f)
-    (adapted : FirTalos.function sm f = .ok tf)
-    (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self)
-    (notImport : module.imports[self]? = none)
-    (found : module.funcs[self - module.imports.length]? = some tf)
-    (rel : HeapRel tables h s m) (canonical : CanonicalHeaders h s m) (val : SpecObjectRel m a v)
-    (memory : ResidentMemoryRel s st.mem) (step : Fir.LeanIR.Spec.persistAt h.size h v = .ok h') :
-    ∃ t, HeapRel tables h' t m ∧ CanonicalHeaders h' t m ∧ t.heapCursor = s.heapCursor ∧
-      Wasm.TerminatesWith env module self st (.i32 (UInt32.ofNat a.value) :: tail)
-        (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ Held st t mem) := by
-  obtain ⟨t, _, marks, cursor, next, canonical'⟩ := rel.persist_marks canonical val step
-  exact ⟨t, next, canonical', cursor,
-    mark_runs emitted adapted call notImport found marks st.mem tail ⟨memory, .refl _⟩⟩
-
 end FirTalos.ResidentMark

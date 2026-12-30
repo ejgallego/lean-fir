@@ -144,13 +144,6 @@ theorem mark_loop_kinds {tf : Wasm.Function} {h : Function} (emitted : markPersi
     rw [whole]
     rfl
 
-theorem mark_loop {tf : Wasm.Function} (emitted : markPersistentFunction shapes = .ok f)
-    (tail : containsDirectSelfTailCall f f.body = true)
-    (adapted : FirTalos.function sm (TailCall.rewriteFunction f).1 = .ok tf)
-    (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self) :
-    ∃ dead extra, tf.body = .loop 0 0 (markLoop self (wasmLocalInits f) shapes.toList dead ++ extra) ::
-      FirTalos.functionTerminal sm (TailCall.rewriteFunction f).1 :=
-  mark_loop_kinds emitted rfl rfl rfl rfl tail adapted call
 end
 
 /-! ## Both forms -/
@@ -158,36 +151,6 @@ end
 section
 variable {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host} {st : Wasm.Store host}
 
-/-- **The marker of a binary marks.** `mark_runs` for the function that the linker's last pass makes of the marker. -/
-theorem marker_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {self : Nat} {tables : ClosureTables}
-    {s t : MemoryState} {a : Word32}
-    (emitted : markPersistentFunction tables.descriptors = .ok f)
-    (adapted : FirTalos.function sm (TailCall.rewriteFunction f).1 = .ok tf)
-    (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self)
-    (notImport : module.imports[self]? = none)
-    (found : module.funcs[self - module.imports.length]? = some tf)
-    (marks : Marks tables s a t) : Visits module env self st s a t := by
-  cases tail : containsDirectSelfTailCall f f.body with
-  | false =>
-    rw [rewritten_same tail] at adapted
-    exact mark_runs emitted adapted call notImport found marks
-  | true =>
-    obtain ⟨dead, extra, body⟩ := mark_loop emitted tail adapted call
-    obtain ⟨extraSource, eq⟩ := rewritten_body tail
-    rw [eq] at adapted
-    obtain ⟨_, _, _, vars, p, r, l⟩ := emitted_shape emitted
-    obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
-    have params : tf.params.length = 1 := by rw [paramsEq]; simpa using p
-    have results : tf.results.length = 0 := by rw [resultsEq]; simpa using r
-    have locals_ : tf.locals.map Wasm.ValueType.zero = List.replicate 10 (.i32 0) := by
-      rw [localsEq, show f.locals.toList.map _ = (f.locals.toList.map (·.2)).map _ from (List.map_map ..).symm, l]; rfl
-    have ten : f.locals.size = 10 := by simpa using congrArg List.length l
-    have reset : Resets (wasmLocalInits f) := resets_of_uint32 f p ten fun j fvar kind look => by
-      have mem : kind ∈ f.locals.toList.map (·.2) :=
-        List.mem_map.mpr ⟨(fvar, kind), Array.mem_toList_iff.mpr (Array.mem_of_getElem? look), rfl⟩
-      rw [l] at mem
-      exact List.eq_of_mem_replicate mem
-    exact loop_runs reset notImport found params results locals_ body marks
 end
 
 end FirTalos.MarkerLoop

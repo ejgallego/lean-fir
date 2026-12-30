@@ -82,16 +82,6 @@ theorem resetReuse_free :
     ∀ op p f, IsResetReuse op → ResetReuseMaker op p f → Free f.name :=
   fun _ _ _ _ h => h.elim
 
-/-- Every helper produced by `ResetReuseMaker` is a `CoreHelper` (vacuously). -/
-theorem resetReuse_core {op : RuntimeOp} {p : List Instruction} {f : Function}
-    (h : ResetReuseMaker op p f) : CoreHelper f :=
-  h.elim
-
-/-- Every helper produced by `ResetReuseMaker` touches no globals (vacuously). -/
-theorem resetReuse_still {op : RuntimeOp} {p : List Instruction} {f : Function}
-    (h : ResetReuseMaker op p f) : Still f.body :=
-  h.elim
-
 /-- `Renaming.renOp` leaves `.reset` and `.reuse` unchanged. -/
 theorem resetReuse_operation_fixed (ren : Name → Name) {op : RuntimeOp}
     (hOp : IsResetReuse op) :
@@ -314,92 +304,5 @@ theorem resetReuse_compiled_code_impossible
   rw [resetReuse_operation_fixed (reference art.source) hOp] at target
   exact resetReuse_code_impossible d.closed resolved hOp target hit
 
-private theorem rr_targets_append (p q : List Fir.Wasm.Instruction) :
-    targets (p ++ q) = targets p ++ targets q := by
-  induction p with
-  | nil => simp [targets]
-  | cons i is ih => simp [targets, ih, List.append_assoc]
-
-mutual
-private theorem rr_targets_regl (ρ : Nat → Nat) (p : List Fir.Wasm.Instruction) :
-    targets (regl ρ p) = targets p := by
-  cases p with
-  | nil => simp [regl, targets]
-  | cons i is =>
-    simp only [regl, targets, rr_targetsOne_reglOne ρ i, rr_targets_regl ρ is]
-termination_by sizeOf p
-
-private theorem rr_targetsOne_reglOne (ρ : Nat → Nat) (i : Fir.Wasm.Instruction) :
-    targetsOne (reglOne ρ i) = targetsOne i := by
-  cases i
-  case block l b => simp only [reglOne, targetsOne, rr_targets_regl ρ b]
-  case loop l b => simp only [reglOne, targetsOne, rr_targets_regl ρ b]
-  case ifElse a b => simp only [reglOne, targetsOne, rr_targets_regl ρ a, rr_targets_regl ρ b]
-  all_goals simp [reglOne, targetsOne]
-termination_by sizeOf i
-end
-
-mutual
-private theorem rr_mem_targets_subst_of_keep {c : FirTalos.Linker.Code} {t : CallTarget}
-    (hKeep : c t = [.call t]) (p : List Fir.Wasm.Instruction) :
-    t ∈ targets p → t ∈ targets (subst c p) := by
-  intro h
-  cases p with
-  | nil => simp [targets] at h
-  | cons i is =>
-    rw [targets, List.mem_append] at h
-    rw [subst, rr_targets_append, List.mem_append]
-    rcases h with h1 | h2
-    · exact .inl (rr_mem_targets_substOne_of_keep hKeep i h1)
-    · exact .inr (rr_mem_targets_subst_of_keep hKeep is h2)
-termination_by sizeOf p
-
-private theorem rr_mem_targets_substOne_of_keep {c : FirTalos.Linker.Code} {t : CallTarget}
-    (hKeep : c t = [.call t]) (i : Fir.Wasm.Instruction) :
-    t ∈ targetsOne i → t ∈ targets (substOne c i) := by
-  intro h
-  cases i
-  case call u =>
-    rw [targetsOne, List.mem_singleton] at h
-    subst h
-    rw [substOne, hKeep]
-    simp [targets, targetsOne]
-  case block l b =>
-    rw [targetsOne] at h
-    simpa [substOne, targets, targetsOne] using rr_mem_targets_subst_of_keep hKeep b h
-  case loop l b =>
-    rw [targetsOne] at h
-    simpa [substOne, targets, targetsOne] using rr_mem_targets_subst_of_keep hKeep b h
-  case ifElse a b =>
-    rw [targetsOne, List.mem_append] at h
-    simp only [substOne, targets, targetsOne, List.append_nil, List.mem_append]
-    rcases h with ha | hb
-    · exact .inl (rr_mem_targets_subst_of_keep hKeep a ha)
-    · exact .inr (rr_mem_targets_subst_of_keep hKeep b hb)
-  all_goals simp [targetsOne] at h
-termination_by sizeOf i
-end
-
-/-- No surviving placed function `g ∈ out.functions` in a closed, adaptable
-linked module (`out.imports = #[]`, `Rows out w`) can originate from a source
-function `f` whose body calls `.reset` or `.reuse`. -/
-theorem resetReuse_absent_from_closed_placed
-    {out : Fir.Wasm.Module} {w : Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat}
-    {f g : Fir.Wasm.Function} {op : RuntimeOp}
-    (r : Rows out w) (closed : out.imports = #[])
-    (resolved : Resolved ResetReuseMaker IsResetReuse out c ρ)
-    (hOp : IsResetReuse op)
-    (memG : g ∈ out.functions) (placed : Placed c ρ f g)
-    (callsOp : CallTarget.runtime op ∈ targets f.body) : False := by
-  obtain ⟨idx, hAt⟩ := Array.getElem?_of_mem memG
-  obtain ⟨_, _, hFn⟩ := r.row idx g hAt
-  unfold FirTalos.function at hFn
-  obtain ⟨prog, hProg, _⟩ := FirTalos.Linker.bind_ok hFn
-  have hKeep : c (.runtime op) = [.call (.runtime op)] := resetReuse_code_eq resolved hOp
-  have hInG : CallTarget.runtime op ∈ targets g.body := by
-    rw [placed.body, rr_targets_regl]
-    exact rr_mem_targets_subst_of_keep hKeep f.body callsOp
-  obtain ⟨k, hFound⟩ := targets_found g.body [] prog hProg (.runtime op) hInG
-  simp [FirTalos.callIndex?, FirTalos.findImportTarget?, closed] at hFound
 
 end FirTalos.Linking

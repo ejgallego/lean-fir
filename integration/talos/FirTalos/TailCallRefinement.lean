@@ -1217,7 +1217,6 @@ private theorem firstDuplicateIndexed?_singleton {α : Type} [BEq α] [Hashable 
   simp [firstDuplicateIndexed?]
 
 private theorem valueType_beq_i32 : (Fir.Wasm.ValueType.i32 == Fir.Wasm.ValueType.i32) = true := rfl
-private theorem abiKind_beq_uint32 : (Fir.Wasm.AbiKind.uint32 == Fir.Wasm.AbiKind.uint32) = true := rfl
 
 private theorem exampleFunction_checked :
     checkInstructions

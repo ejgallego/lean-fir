@@ -58,11 +58,6 @@ theorem reference_external {m : Mod} (ok : validateModule m = .ok ()) :
 theorem reference_defined {m : Mod} {n : Name} (h : n ∈ defined m) :
     BinaryNames.reference m n = binaryName n := ite_eq_left h
 
-theorem apart_prepare {m : Mod} (ok : validateModule m = .ok ())
-    (ok' : validateModule (BinaryNames.prepare m) = .ok ()) : Apart m (BinaryNames.reference m) := by
-  rw [prepare_eq] at ok'
-  exact apart_of_valid (reference_external ok) ok'
-
 /-- A defined function keeps its place in the table of functions. -/
 theorem position_ren {m : Mod} (A : Apart m ρ) {n : Name} (h : n ∈ defined m) :
     (renMod m ρ).functions.findIdx? (·.name == ρ n) = m.functions.findIdx? (·.name == n) := by

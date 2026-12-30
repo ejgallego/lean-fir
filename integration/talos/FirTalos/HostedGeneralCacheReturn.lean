@@ -403,21 +403,6 @@ private theorem external_shift_trace
           simp only [hVal, hSz, hPub, Bool.false_eq_true, ↓reduceIte,
             hArgsObs, hValObs, Array.push_eq_append, ev]
 
-private theorem loading_false_of_noInit (m : Spec.Module) (f : Name)
-    (frames : List (Spec.Frame .bits32)) :
-    (∀ fr ∈ frames, ∀ n k ns e xs, fr ≠ .init n k ns e xs) →
-    (match frames with
-      | .init n kind _ _ _ :: _ =>
-        if kind == .ioInit then (m.metaOf n).initializer? == some f else n == f
-      | _ => false) = false := by
-  intro hNoInit
-  cases frames with
-  | nil => rfl
-  | cons fr _ =>
-      cases fr with
-      | init n k ns e xs => exact False.elim (hNoInit _ List.mem_cons_self n k ns e xs rfl)
-      | _ => rfl
-
 private inductive AdvanceFrameShape (ctrl : Spec.Control .bits32)
     (rt rt' : Spec.Runtime .bits32) (inner inner' : List (Spec.Frame .bits32)) : Prop where
   | same :

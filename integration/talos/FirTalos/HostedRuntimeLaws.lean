@@ -13,24 +13,6 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Compiler Fir.Compiler.Simulation
 open FirTalos.Concrete FirTalos.GenericTargetMachine FirTalos.HostedTrace
   FirTalos.Correctness
 
-theorem clearFailure_observes (store : Wasm.Store Host) :
-    StoreObservationLaw store (clearFailure store) := by
-  exact StoreObservationLaw.of_same rfl rfl
-
-theorem replaceHeap_observes (store : Wasm.Store Host) (heap : MemoryState) :
-    StoreObservationLaw store (replaceHeap store heap) := by
-  exact StoreObservationLaw.of_same rfl rfl
-
-theorem replaceRuntime_observes
-    (store : Wasm.Store Host) (runtime : ConcreteRuntimeState)
-    (traceEq : runtime.trace = store.host.runtime.trace)
-    (worldEq : runtime.world = store.host.runtime.world) :
-    StoreObservationLaw store (replaceRuntime store runtime) := by
-  refine StoreObservationLaw.of_same (before := store)
-    (after := replaceRuntime store runtime) ?_ ?_
-  · simpa [replaceRuntime, clearFailure] using traceEq
-  · simpa [replaceRuntime, clearFailure] using worldEq
-
 theorem writeGlobal_observes
     {state after : ConcreteRuntimeState} {name : Lean.Name} {kind : AbiKind}
     {lane : LaneValue} {descriptors : ClosureDescriptorTable}
@@ -602,10 +584,6 @@ theorem runtimeHostReturnLaws : RuntimeHostReturnLaws := by
       rw [functionEq]
       intro before args values after returned
       exact getTagFn_return_law returned
-
-theorem setHeap_observes (store : Wasm.Store Host) (heap : MemoryState) (blocks : ReleasedBlockIndex) :
-    StoreObservationLaw store (setHeap store heap blocks) :=
-  StoreObservationLaw.of_same rfl rfl
 
 /-- The reusing hosts change the heap and the released blocks only. -/
 theorem reuseStep_return_law {operation : RuntimeOp} {invoke : Wasm.Store Host → List Wasm.Value → Wasm.HostResult Host}

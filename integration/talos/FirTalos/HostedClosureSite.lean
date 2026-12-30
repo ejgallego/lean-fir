@@ -31,86 +31,6 @@ variable {source : Fir.Wasm.Module} {ctx : Fir.Wasm.Context} {fn : Fir.Wasm.Func
   {E : Type} {view : Array ConcreteExternalEvent → Array E} {event : E → Observed → Prop}
   {table : ClosureTables} {code : List Fir.Wasm.Instruction} {program : Wasm.Program}
 
-private theorem source_dispatch
-    (rhs : d.value = .fvar x raw)
-    (suspend : Spec.step mod policy oracle ⟨.code sc (.let d tail),saved,rt⟩ = .inr pending)
-    (applyStep : Spec.step mod policy oracle pending = .inr next) :
-    ∃ ty loc args, ImpureType.ofExpr? d.type = some ty ∧
-      sc.get x = .ok (.object (.heap loc)) ∧ raw.mapM sc.arg = .ok args ∧
-      pending = ⟨.apply (.object (.heap loc)) args,.bind sc d.fvarId ty tail :: saved,rt⟩ := by
-  have unstep {s t} (step : Spec.step mod policy oracle s = .inr t) :
-      Spec.advance mod policy oracle s = .ok (.inr t) := by
-    unfold Spec.step at step
-    split at step <;> cases step; assumption
-  have run := unstep suspend
-  simp only [Spec.advance,Spec.runCode] at run
-  obtain ⟨_,eval,run⟩ := Spec.bind_ok run
-  cases run
-  unfold Spec.evalLet at eval
-  obtain ⟨ty,type,eval⟩ := Spec.bind_ok eval
-  dsimp only at eval
-  rw [rhs] at eval
-  dsimp only at eval
-  obtain ⟨v,read,eval⟩ := Spec.bind_ok eval
-  obtain ⟨args,mapped,eval⟩ := Spec.bind_ok eval
-  cases eval
-  have app := unstep applyStep
-  simp only [Spec.advance] at app
-  obtain ⟨_,applyRun,_⟩ := Spec.bind_ok app
-  unfold Spec.applyClosure at applyRun
-  obtain ⟨loc,ptr,_⟩ := Spec.bind_ok applyRun
-  have addr := Spec.need_ok ptr
-  have eq : v = .object (.heap loc) := by
-    cases v with
-    | object r => cases r <;> simp [Spec.Value.loc?] at addr; simp [addr]
-    | _ => contradiction
-  subst v
-  exact ⟨ty,loc,args,Spec.need_ok type,read,mapped,rfl⟩
-
-private theorem target_dispatch
-    (rhs : d.value = .fvar x raw) (nonempty : raw.isEmpty = false)
-    (compiled : compileCode ctx (.let d tail) = .ok code)
-    (emitted : instructions source fn labels code = .ok program) :
-    ∃ kind argCode kinds candidates chain dest rest last,
-      letValueKind d = .ok kind ∧ compileArgs ctx raw = .ok (argCode,kinds) ∧
-      compileClosureDispatch ctx d.fvarId x kind argCode kinds =
-        compileClosureCandidateChainFrom (compileClosureFallback ctx d.fvarId x kind argCode kinds)
-          candidates ++ [.localGet d.fvarId] ∧
-      instructions source fn labels (compileClosureCandidateChainFrom
-        (compileClosureFallback ctx d.fvarId x kind argCode kinds) candidates) = .ok chain ∧
-      findFVar? (fn.params.toList ++ fn.locals.toList) d.fvarId = some dest ∧
-      compileCode ctx tail = .ok rest ∧ instructions source fn labels rest = .ok last ∧
-      program = chain ++ .localGet dest :: .localSet dest :: last := by
-  obtain ⟨head,rest,first,cont,rfl⟩ := compileCode_let_inv compiled
-  unfold compileLetValue at first
-  rw [rhs] at first
-  cases result : letValueKind d with
-  | error => simp [result,bind,Except.bind] at first
-  | ok kind =>
-    cases localRead : getLocal ctx x with
-    | error => simp [result,localRead,bind,Except.bind] at first
-    | ok pair =>
-      cases built : compileArgs ctx raw with
-      | error => simp [result,localRead,built,bind,Except.bind] at first
-      | ok args =>
-        obtain ⟨argCode,kinds⟩ := args
-        simp [result,localRead,built,nonempty,bind,Except.bind,pure,Except.pure] at first
-        have form : ∃ candidates, compileClosureDispatch ctx d.fvarId x kind argCode kinds =
-            compileClosureCandidateChainFrom (compileClosureFallback ctx d.fvarId x kind argCode kinds)
-              candidates ++ [.localGet d.fvarId] := ⟨_,rfl⟩
-        obtain ⟨casesList,eq⟩ := form
-        rw [← first,eq] at emitted
-        obtain ⟨_,last,init,final,rfl⟩ := split_program emitted
-        rw [List.append_assoc] at init
-        obtain ⟨chain,assign,adapted,set,rfl⟩ := split_program init
-        cases slot : findFVar? (fn.params.toList ++ fn.locals.toList) d.fvarId with
-        | none => simp [instructions,instruction,slot,bind,Except.bind,throw] at set
-        | some dest =>
-          simp [instructions,instruction,slot,bind,Except.bind,pure,Except.pure] at set
-          subst assign
-          exact ⟨kind,argCode,kinds,casesList,chain,dest,rest,last,rfl,rfl,eq,adapted,
-            rfl,cont,final,by simp⟩
-
 /-- All indices are recovered from the caller. The prefix is a source
 suspension. No target instruction has been spent at this boundary. -/
 structure ClosureSite (table : ClosureTables) (seed : AddrMap)
@@ -162,44 +82,7 @@ structure ClosureSite (table : ClosureTables) (seed : AddrMap)
   located : findFVar? (fn.params.toList ++ fn.locals.toList) x = some index
   physical : ls.get index = some (.i32 (UInt32.ofNat ptr.value))
 
-theorem CodeImage.closureSite
-    (current : CodeImage mod table seed ctx source fn labels stack outer frames view event
-      ⟨.code sc (.let d tail),saved,rt⟩ before)
-    (rhs : d.value = .fvar x raw) (nonempty : raw.isEmpty = false)
-    (suspend : Spec.step mod policy oracle ⟨.code sc (.let d tail),saved,rt⟩ = .inr pending)
-    (applyStep : Spec.step mod policy oracle pending = .inr next) :
-    Nonempty (ClosureSite table seed ctx source fn labels stack outer frames
-      sc d tail x raw rt saved pending before) := by
-  obtain ⟨ty,loc,args,typed,read,mapped,suspended⟩ := source_dispatch rhs suspend applyStep
-  obtain ⟨_,_,_,_,ls,am,eq,compiled,emitted,control,values,ext,heap,budget,⟨image⟩⟩ :=
-    current.code
-  cases eq
-  obtain ⟨kind,ac,aks,candidates,chain,dest,rest,last,result,acomp,dispatch,run,slot,
-    cont,adapted,rfl⟩ := target_dispatch rhs nonempty compiled emitted
-  obtain ⟨c,localValue,val⟩ := image.reads trivial read
-  obtain ⟨i,found,physical⟩ := image.physical localValue
-  cases val with
-  | heap _ ptr addr heapPtr =>
-    exact ⟨⟨ty,loc,args,ac,aks,kind,candidates,chain,rest,last,i,dest,ls,am,ptr,image,typed,
-      read,mapped,suspended,result,acomp,dispatch,run,slot,cont,adapted,
-      by simpa only [List.append_assoc,List.cons_append] using control,values,current.saved,
-      ext,heap,budget,.heap _ _ addr heapPtr,found,physical⟩⟩
-
 variable (site : ClosureSite table seed ctx source fn labels stack outer frames
   sc d tail x raw rt saved pending before)
-
-theorem ClosureSite.wordMap :
-    HostedOperands.Word32LocalMap site.image.locals
-      (fn.params.toList ++ fn.locals.toList) site.ls :=
-  fun {_ _} v => site.image.physical v
-
-theorem ClosureSite.atChain {cache : CacheProjection}
-    {trap : Nat → Wasm.Store Host → HostedOutcome} {wm : Wasm.Module} {env : Wasm.HostEnv Host}
-    {start : StructuredWasmState Host} {time : Nat}
-    (reached : atTime (returnMachine cache trap wm env) start time = .inr before) :
-    atTime (returnMachine cache trap wm env) start time =
-      .inr ⟨before.store,.running site.ls
-        (site.chain ++ .localGet site.dest :: .localSet site.dest :: (site.last ++ outer)),frames⟩ := by
-  rw [reached,← site.control,← site.framesEq]
 
 end FirTalos.HostedSteps

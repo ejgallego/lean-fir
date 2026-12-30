@@ -676,11 +676,6 @@ theorem exportsUnique_of_noMemory_inj {m : Fir.Wasm.Module} {spell : Name → St
                 exact hNotMem ((hInj hbMap) ▸ hb)
   exact hSub m.exports.toList hNodup
 
-theorem exportsUnique_of_spelling_noMemory {m : Fir.Wasm.Module}
-    (checked : Fir.Wasm.validateModule m = .ok ()) (hNoMem : m.memory = none) :
-    ExportsUnique m Fir.Wasm.Symbol.spelling :=
-  exportsUnique_of_noMemory_inj checked hNoMem (fun _ _ h => Fir.Wasm.Symbol.spelling_inj h)
-
 /-! ### Non-`checkFuncStraight` sections of `Wasm.Module.validate` -/
 
 private theorem checkInterface_of_valid {m : Fir.Wasm.Module} {spell : Name → String}
@@ -895,26 +890,6 @@ private theorem findFVar?_getElem? :
             · exact False.elim (hNe hB)
           simp only [hFalse, Bool.false_eq_true, ↓reduceIte, List.getElem?_cons_succ]
           exact findFVar?_getElem? rest x n hn
-
-private theorem findLocalKind?_of_nodup_eq_findFVar? {xs : List (FVarId × Fir.Wasm.AbiKind)}
-    {x : FVarId} {k : Fir.Wasm.AbiKind} (hLoc : findLocalKind? xs x = some k) :
-    ∃ idx, findFVar? xs x = some idx ∧ (xs.map (abiKind ∘ Prod.snd))[idx]? = some (abiKind k) := by
-  induction xs with
-  | nil => simp [findLocalKind?] at hLoc
-  | cons hd rest ih =>
-      rcases hd with ⟨c, ck⟩
-      simp only [findLocalKind?, findFVar?] at hLoc ⊢
-      split at hLoc
-      · next hEq =>
-          cases hLoc
-          exact ⟨0, by simp [hEq], rfl⟩
-      · next hNe =>
-          have hFalse : (c.name == x.name) = false := by
-            cases hB : (c.name == x.name)
-            · rfl
-            · exact False.elim (hNe hB)
-          obtain ⟨idx, hIdx, hAt⟩ := ih hLoc
-          exact ⟨idx + 1, by simp [hFalse, hIdx], by simpa using hAt⟩
 
 private theorem callIndex?_funcSig? {m : Fir.Wasm.Module} {spell : Name → String}
     {rows : List Wasm.Function}

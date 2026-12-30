@@ -166,35 +166,6 @@ theorem SimAdvance.of_silent {σ E R : Type}
   obtain ⟨mid, hMid, hStore⟩ := hInter j (Nat.le_of_lt hj)
   exact ⟨mid, hMid, Or.inl hStore⟩
 
-theorem SimAdvance.of_single_silent {σ E R : Type}
-    {step : Nat → StructuredWasmState σ →
-      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
-    {k : Nat} {s mid s' : StructuredWasmState σ}
-    (hStep : ∀ n, step n s = .inr mid) (hSilent : SilentSteps step k mid s') :
-    SimAdvance step s s' := by
-  refine ⟨1 + k, by omega, fun s0 t hAt => ?_⟩
-  have h1 : atTime step s0 (t + 1) = .inr mid := by simp only [atTime_succ, hAt, hStep t]
-  obtain ⟨hEnd, hInter⟩ := hSilent.atTime_eq h1
-  refine ⟨by simpa [Nat.add_assoc] using hEnd, fun j hj => ?_⟩
-  cases j with
-  | zero => exact ⟨s, by simpa using hAt, Or.inl rfl⟩
-  | succ j' =>
-    obtain ⟨m', hm', hmStore⟩ := hInter j' (by omega)
-    exact ⟨m', by simpa [Nat.add_assoc, Nat.add_comm 1 j'] using hm',
-      Or.inr (hmStore.trans hSilent.store_eq.symm)⟩
-
-theorem SimAdvance.of_silent_single {σ E R : Type}
-    {step : Nat → StructuredWasmState σ →
-      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
-    {k : Nat} {s mid s' : StructuredWasmState σ}
-    (hSilent : SilentSteps step k s mid) (hStep : ∀ n, step n mid = .inr s') :
-    SimAdvance step s s' := by
-  refine ⟨k + 1, by omega, fun s0 t hAt => ?_⟩
-  obtain ⟨hMid, hInter⟩ := hSilent.atTime_eq hAt
-  refine ⟨by rw [← Nat.add_assoc]; simp only [atTime_succ, hMid, hStep (t + k)], fun j hj => ?_⟩
-  obtain ⟨m', hm', hmStore⟩ := hInter j (Nat.le_of_lt_succ hj)
-  exact ⟨m', hm', Or.inl hmStore⟩
-
 /-! ### Basic `Wasm.Locals` get/set helpers -/
 
 theorem locals_set_get_eq {loc loc' : Wasm.Locals} {slot : Nat} {v : Wasm.Value}

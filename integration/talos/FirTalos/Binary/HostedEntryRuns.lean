@@ -187,25 +187,6 @@ private theorem hostedCall_runs_of_fits (localFn : m.imports[k]? = none)
         obtain ⟨j, found⟩ := more idx
         exact ⟨j+1, by rw [tr]; exact found⟩
 
-/-- Move a safe hosted execution from the function body to the call
-instruction. A nonempty result signature keeps the single returned lane
-that the hosted machine accepts. -/
-theorem hostedCall_runs (localFn : m.imports[k]? = none)
-    (row : m.funcs[k - m.imports.length]? = some f) (args : init.args.size = f.numParams)
-    (kept : 0 < f.results.length) (bad : UnsafeTrapFallback fallback)
-    (run : TraceRuns (returnMachine cache fallback m env) hostedTrace hostedWorld (entryFrame a f init) c)
-    (safe : c.isSafe) :
-    TraceRuns (returnMachine cache fallback m env) hostedTrace hostedWorld
-      (hostedCall k a init) (afterEntryCall c) := by
-  refine hostedCall_runs_of_fits localFn row args ?_ bad run safe
-  intro _ _ vs _ ok
-  cases vs with
-  | nil => exact Nat.zero_le _
-  | cons v tail =>
-    cases tail with
-    | nil => exact kept
-    | cons => exact False.elim ok
-
 /-- A resolved function of an adapted module returns its declared number
 of lanes, including the case where there are none. -/
 theorem hostedCall_runs_adapted {reuse : FirTalos.Concrete.Hosting}

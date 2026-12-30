@@ -500,20 +500,6 @@ theorem returnMachine_atTime_preserves_externals {reuse : FirTalos.Concrete.Host
           rw [hPrev] at hAt
           exact (returnMachine_step_preserves_externals adapted resolved hAt).trans (ih hPrev)
 
-/-- Replacing the concrete runtime leaves Wasm globals (and hence `readInstance`) unchanged. -/
-theorem readInstance_replaceRuntime (art : HostedArtifact) (init : TargetInit)
-    (store : Wasm.Store Host) (rt : ConcreteRuntimeState) :
-    readInstance art init (replaceRuntime store rt) = readInstance art init store := by
-  have go : ∀ (decls : List (Name × AbiKind)) (idx : Nat),
-      readDeclaredCachesFrom decls (replaceRuntime store rt) idx =
-        readDeclaredCachesFrom decls store idx := by
-    intro decls; induction decls with
-    | nil => intro _; rfl
-    | cons d rest ih =>
-        intro idx; rcases d with ⟨name, kind⟩
-        simp only [readDeclaredCachesFrom, ih (idx + 1)]; rfl
-  unfold readInstance readDeclaredCaches; dsimp only; rw [go]
-
 /-- `Ownership` + `LeafPost` preserve every live persistent cell verbatim
 (all 5 `HeapCell` fields: `object`, `rc`, `persistent`, `frozen`, `live`). -/
 theorem persistentPreserved_of_leafPost
@@ -546,54 +532,6 @@ theorem persistentPreserved_of_leafPost
     cases hObjD; cases hCFrozRc.1; cases hCFrozRc.2; cases hDFrozRc.1; cases hDFrozRc.2
     cases hLive; cases hLiveD; cases hPers; cases hPersD'; rfl
   rw [hEq] at hAtD; exact hAtD
-
-private theorem impureType_beq_iff (a b : ImpureType) : (a == b) = true ↔ a = b := by
-  cases a with
-  | scalar s1 =>
-      cases b with
-      | scalar s2 => cases s1 <;> cases s2 <;> decide
-      | _ => cases s1 <;> decide
-  | _ =>
-      cases b with
-      | scalar s2 => cases s2 <;> decide
-      | _ => decide
-
-/-- Automatic `Spec.checkedValue` discharge whenever `calleeTy.refines letTy = true`
-and `letTy` is neither `.erased` nor `.void`. -/
-theorem checkedValue_of_refines {v : Spec.Value .bits32} {calleeTy letTy : ImpureType}
-    (hMatch : v.matchesType calleeTy = true)
-    (hRef : calleeTy.refines letTy = true)
-    (hNotEr : letTy ≠ .erased) (hNotVoid : letTy ≠ .void) :
-    Spec.checkedValue v letTy = .ok v := by
-  have hCond : (letTy == .erased || letTy == .void) = false := by
-    cases letTy <;> first | exact False.elim (hNotEr rfl) | exact False.elim (hNotVoid rfl) | rfl
-  have hLetMatch : v.matchesType letTy = true := by
-    cases v with
-    | erased =>
-        cases calleeTy <;> cases letTy <;>
-          simp_all [Spec.Value.matchesType, ImpureType.refines, impureType_beq_iff,
-            ImpureType.isObjectField, bne, Bool.eq_false_iff]
-    | scalar sv =>
-        cases calleeTy with
-        | scalar t1 =>
-            cases letTy with
-            | scalar t2 =>
-                have hT1 : sv.type = t1 := by
-                  cases sv <;> cases t1 <;> first | rfl | cases hMatch
-                have hT2 : t1 = t2 := by
-                  cases t1 <;> cases t2 <;> first | rfl | cases hRef
-                subst hT1; subst hT2; exact hMatch
-            | _ => cases t1 <;> cases hRef
-        | _ => cases sv <;> cases hMatch
-    | object ref =>
-        cases ref with
-        | heap _ =>
-            cases calleeTy <;> cases letTy <;>
-              simp_all [Spec.Value.matchesType, ImpureType.refines, impureType_beq_iff]
-        | tagged _ _ =>
-            cases calleeTy <;> cases letTy <;>
-              simp_all [Spec.Value.matchesType, ImpureType.refines, impureType_beq_iff]
-  simp [Spec.checkedValue, hCond, hLetMatch, Spec.ensure, Bind.bind, Except.bind, pure, Except.pure]
 
 private theorem hiddenWorld_push_visible
     {obs : ConcreteExternalEvent → Option Observed} {initWorld newWorld : Nat}

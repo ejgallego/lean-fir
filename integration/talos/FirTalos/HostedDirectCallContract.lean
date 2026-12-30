@@ -541,14 +541,6 @@ private theorem letValueKind_of_matchesType {d : LCNF.LetDecl .impure} {k : AbiK
   subst hLVK
   exact valueMatchesKind_of_matchesType hK' hMatch
 
-private theorem letValueKind_of_compileLetValue {ctx : Fir.Wasm.Context}
-    {d : LCNF.LetDecl .impure} {code : List Instruction}
-    (hComp : compileLetValue ctx d = .ok code) :
-    ∃ k, Fir.Wasm.letValueKind d = .ok k := by
-  unfold compileLetValue at hComp
-  obtain ⟨k, hK, _⟩ := bind_success hComp
-  exact ⟨k, hK⟩
-
 private theorem evalLet_bound_matchesType
     {mod : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
     {oracle : Spec.ExternalOracle .bits32}
@@ -3642,29 +3634,6 @@ private def helperCallProgram : ImpureProgram :=
 private def helperCallModule : Spec.Module :=
   Spec.Module.ofProgram helperCallProgram
 
-private theorem helperCallProgram_in_fragment : DirectCallProgram helperCallModule := by
-  intro d mem
-  simp only [helperCallModule, Spec.Module.ofProgram, helperCallProgram,
-    List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl
-  · left
-    refine ⟨rfl, ⟨.object, rfl, by decide, by decide⟩, _, rfl, ?_⟩
-    exact .refCtor rfl rfl (.inc (.dec (.done r0)))
-  · left
-    refine ⟨rfl, ⟨.object, rfl, by decide, by decide⟩, _, rfl, ?_⟩
-    exact .directCall rfl rfl rfl rfl
-      (fun t h => by cases Option.some.inj h; exact ⟨by decide, by decide⟩)
-      (fun i p a hp _ hEr => by
-        cases i with
-        | zero =>
-            have hp' : some (param p0 LCNF.ImpureType.tobject) = some p := by simpa [helperCallModule,
-              Spec.Module.ofProgram, helperCallProgram, helperWrapDecl, decl] using hp
-            cases Option.some.inj hp'; cases hEr
-        | succ _ =>
-            simp [helperCallModule, Spec.Module.ofProgram, helperCallProgram, helperWrapDecl, decl] at hp)
-      (.inl (by decide))
-      (.refCtor rfl rfl (.done r2))
-
 #guard (Spec.checkOwnership .bits32 helperCallModule `callerWrap).isOk
 #guard (Spec.checkTier1Ownership .bits32 helperCallModule `callerWrap).isOk
 #guard Fir.Wasm.supportedProgram helperCallProgram
@@ -3700,65 +3669,6 @@ private def countdownProgram : ImpureProgram :=
 private def countdownModule : Spec.Module :=
   Spec.Module.ofProgram countdownProgram
 
-private theorem countdownProgram_in_fragment : DirectCallProgram countdownModule := by
-  intro d mem
-  rw [show countdownModule.program.decls = #[countdownDecl] from rfl, Array.mem_def] at mem
-  have hd : d = countdownDecl := List.mem_singleton.mp mem
-  subst hd
-  left
-  refine ⟨rfl, ⟨.object, rfl, by decide, by decide⟩, _, rfl, ?_⟩
-  apply DirectCallBody.cases
-  intro alt hAlt
-  simp only [LCNF.Cases.alts, List.mem_cons, List.not_mem_nil, or_false] at hAlt
-  rcases hAlt with rfl | rfl | rfl
-  · exact .ctor
-      (.literal rfl (fun ⟨_, h⟩ => by cases h)
-        (.directCall rfl rfl rfl rfl
-          (fun t h => by cases Option.some.inj h; exact ⟨by decide, by decide⟩)
-          (fun i p a hp _ hEr => by
-            cases i with
-            | zero =>
-                have hp' : some (param p0 LCNF.ImpureType.uint8) = some p := by
-                  simpa [countdownModule, Spec.Module.ofProgram, countdownProgram,
-                    countdownDecl, decl] using hp
-                cases Option.some.inj hp'; cases hEr
-            | succ i' =>
-                cases i' with
-                | zero =>
-                    have hp' : some (param p1 LCNF.ImpureType.object) = some p := by
-                      simpa [countdownModule, Spec.Module.ofProgram, countdownProgram,
-                        countdownDecl, decl] using hp
-                    cases Option.some.inj hp'; cases hEr
-                | succ _ =>
-                    simp [countdownModule, Spec.Module.ofProgram, countdownProgram,
-                      countdownDecl, decl] at hp)
-          (.inr .letBind)
-          (.refCtor rfl rfl (.done r2))))
-  · exact .ctor
-      (.literal rfl (fun ⟨_, h⟩ => by cases h)
-        (.directCall rfl rfl rfl rfl
-          (fun t h => by cases Option.some.inj h; exact ⟨by decide, by decide⟩)
-          (fun i p a hp _ hEr => by
-            cases i with
-            | zero =>
-                have hp' : some (param p0 LCNF.ImpureType.uint8) = some p := by
-                  simpa [countdownModule, Spec.Module.ofProgram, countdownProgram,
-                    countdownDecl, decl] using hp
-                cases Option.some.inj hp'; cases hEr
-            | succ i' =>
-                cases i' with
-                | zero =>
-                    have hp' : some (param p1 LCNF.ImpureType.object) = some p := by
-                      simpa [countdownModule, Spec.Module.ofProgram, countdownProgram,
-                        countdownDecl, decl] using hp
-                    cases Option.some.inj hp'; cases hEr
-                | succ _ =>
-                    simp [countdownModule, Spec.Module.ofProgram, countdownProgram,
-                      countdownDecl, decl] at hp)
-          (.inr .letBind)
-          (.refCtor rfl rfl (.done r5))))
-  · exact .default (.done p1)
-
 #guard (Spec.checkOwnership .bits32 countdownModule `countdownWrap).isOk
 #guard (Spec.checkTier1Ownership .bits32 countdownModule `countdownWrap).isOk
 #guard Fir.Wasm.supportedProgram countdownProgram
@@ -3782,40 +3692,6 @@ private def mutualDivProgram : ImpureProgram :=
 
 private def mutualDivModule : Spec.Module :=
   Spec.Module.ofProgram mutualDivProgram
-
-private theorem mutualDivProgram_in_fragment : DirectCallProgram mutualDivModule := by
-  intro d mem
-  simp only [mutualDivModule, Spec.Module.ofProgram, mutualDivProgram,
-    List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl
-  · left
-    refine ⟨rfl, ⟨.scalar .uint32, rfl, by decide, by decide⟩, _, rfl, ?_⟩
-    exact .directCall rfl rfl rfl rfl
-      (fun t h => by cases Option.some.inj h; exact ⟨by decide, by decide⟩)
-      (fun i p a hp _ hEr => by
-        cases i with
-        | zero =>
-            have hp' : some (param p0 LCNF.ImpureType.uint32) = some p := by
-              simpa [mutualDivModule, Spec.Module.ofProgram, mutualDivProgram, pongDecl, decl] using hp
-            cases Option.some.inj hp'; cases hEr
-        | succ _ =>
-            simp [mutualDivModule, Spec.Module.ofProgram, mutualDivProgram, pongDecl, decl] at hp)
-      (.inl (by decide))
-      (.done r0)
-  · left
-    refine ⟨rfl, ⟨.scalar .uint32, rfl, by decide, by decide⟩, _, rfl, ?_⟩
-    exact .directCall rfl rfl rfl rfl
-      (fun t h => by cases Option.some.inj h; exact ⟨by decide, by decide⟩)
-      (fun i p a hp _ hEr => by
-        cases i with
-        | zero =>
-            have hp' : some (param p0 LCNF.ImpureType.uint32) = some p := by
-              simpa [mutualDivModule, Spec.Module.ofProgram, mutualDivProgram, pingDecl, decl] using hp
-            cases Option.some.inj hp'; cases hEr
-        | succ _ =>
-            simp [mutualDivModule, Spec.Module.ofProgram, mutualDivProgram, pingDecl, decl] at hp)
-      (.inl (by decide))
-      (.done r0)
 
 #guard (Spec.checkOwnership .bits32 mutualDivModule `ping).isOk
 #guard (Spec.checkTier1Ownership .bits32 mutualDivModule `ping).isOk
@@ -4051,19 +3927,6 @@ private theorem callerWrap_checkWith (tier1 : Bool) :
   apply ok_of_isOk
   cases tier1 <;> decide +kernel
 
-/-- Concrete two-function helper-call witness (`callerWrap` → `helperWrap`)
-proved directly as a 1-line instance of `DirectCallProgram.meetsContract`. -/
-theorem callerWrap_meetsContract
-    (art : CompiledArtifact FirTalos.hostedBackend helperCallModule.program
-      #[`callerWrap, `helperWrap] `callerWrap)
-    (oracle : Spec.ExternalOracle .bits32)
-    (admissible : Spec.ExternalOracle.Admissible helperCallModule oracle)
-    (services : HostServices) (tgt : TargetOracle) :
-    MeetsContract (hostedModel services) art oracle tgt :=
-  DirectCallProgram.meetsContract helperCallProgram_in_fragment art
-    (Accepted.of_tier1 (callerWrap_checkWith true) (by cbv)) (callerWrap_checkWith false)
-    admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
-
 private theorem countdownModule_wf : Spec.checkModule .bits32 countdownModule = true := by
   have hyg : ImpureHygiene.declHygienic countdownDecl = true := by
     simp [ImpureHygiene.declHygienic, countdownDecl, decl, param, letDecl, tag1Info, tag2Info,
@@ -4097,20 +3960,6 @@ private theorem countdownWrap_checkWith (tier1 : Bool) :
   rw [Spec.checkWith, countdownModule_wf]
   apply ok_of_isOk
   cases tier1 <;> decide +kernel
-
-/-- Concrete strict-ownership recursive countdown & heap-accumulator witness
-(`countdownWrap`: `scalarUInt8` `.cases`, non-tail recursive `fap`, heap `ctor`
-wrapping on frame return) proved as a 1-line instance of `DirectCallProgram.meetsContract`. -/
-theorem countdownWrap_meetsContract
-    (art : CompiledArtifact FirTalos.hostedBackend countdownModule.program
-      #[`countdownWrap] `countdownWrap)
-    (oracle : Spec.ExternalOracle .bits32)
-    (admissible : Spec.ExternalOracle.Admissible countdownModule oracle)
-    (services : HostServices) (tgt : TargetOracle) :
-    MeetsContract (hostedModel services) art oracle tgt :=
-  DirectCallProgram.meetsContract countdownProgram_in_fragment art
-    (Accepted.of_tier1 (countdownWrap_checkWith true) (by cbv)) (countdownWrap_checkWith false)
-    admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 private theorem mutualDivModule_wf : Spec.checkModule .bits32 mutualDivModule = true := by
   have hyg1 : ImpureHygiene.declHygienic pingDecl = true := by
@@ -4152,19 +4001,6 @@ private theorem ping_checkWith (tier1 : Bool) :
   apply ok_of_isOk
   cases tier1 <;> decide +kernel
 
-/-- Concrete diverging mutual-recursion witness (`ping` ↔ `pong`) proved as a
-1-line instance of `DirectCallProgram.meetsContract`. -/
-theorem ping_meetsContract
-    (art : CompiledArtifact FirTalos.hostedBackend mutualDivModule.program
-      #[`ping, `pong] `ping)
-    (oracle : Spec.ExternalOracle .bits32)
-    (admissible : Spec.ExternalOracle.Admissible mutualDivModule oracle)
-    (services : HostServices) (tgt : TargetOracle) :
-    MeetsContract (hostedModel services) art oracle tgt :=
-  DirectCallProgram.meetsContract mutualDivProgram_in_fragment art
-    (Accepted.of_tier1 (ping_checkWith true) (by cbv)) (ping_checkWith false)
-    admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
-
 private theorem copyChainModule_wf : Spec.checkModule .bits32 copyChainModule = true := by
   have hyg : ImpureHygiene.declHygienic copyChainDecl = true := by
     simp [ImpureHygiene.declHygienic, copyChainDecl, decl, param, letDecl, zeroInfo, succInfo,
@@ -4196,49 +4032,5 @@ private theorem copyChain_accepted : Accepted copyChainModule `copyChain := by
   rw [Spec.checkWith, copyChainModule_wf]
   apply ok_of_isOk
   decide +kernel
-
-/-- Concrete arbitrary-depth recursive linked-chain copy witness (`copyChain`:
-`objectTag` `.cases` via `getTag`, `oproj`, `inc`/`dec`, non-tail self-recursion,
-and heap allocation) proved as an instance of `DirectCallProgram.behavior`. -/
-theorem copyChain_behavior
-    (art : CompiledArtifact FirTalos.hostedBackend copyChainModule.program
-      #[`copyChain] `copyChain)
-    (oracle : Spec.ExternalOracle .bits32)
-    (admissible : Spec.ExternalOracle.Admissible copyChainModule oracle)
-    (services : HostServices) (tgt : TargetOracle)
-    {input : SourceInput} {init : TargetInit}
-    (legal : LegalInput copyChainModule `copyChain (instanceSlots art.artifact) oracle
-      (HeapRel (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
-    (safe : NoLocalFault copyChainModule `copyChain oracle input)
-    (start : RelatedStart (HeapRel (ClosureTables.ofModule art.artifact.symbolic)) art input init) :
-    (∃ (finalN : Nat) (finalRt : Spec.Runtime .bits32) (v : Spec.Value .bits32)
-        (c : ConcreteValue) (am : AddrMap) (finalStore : Wasm.Store Host),
-      Spec.atTime copyChainModule (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start copyChainModule `copyChain input.args input.rt) finalN = .inr ⟨.ret v, [], finalRt⟩ ∧
-      finalRt.trace = #[] ∧ finalRt.world = input.rt.world ∧ finalRt.globals = input.rt.globals ∧
-      (∀ (l : Spec.Location) (cell : Spec.HeapCell .bits32),
-        input.rt.heap[l]? = some cell → cell.live = true → cell.persistent = true →
-        finalRt.heap[l]? = some cell) ∧
-      StateRel (HeapRel (ClosureTables.ofModule art.artifact.symbolic)) am input.rt init.state input.base init.hostAddrs ∧
-      ∃ am', am.Extends am' ∧
-        HeapRel (ClosureTables.ofModule art.artifact.symbolic) finalRt.heap finalStore.host.runtime.heap am' ∧
-        SpecValueRel am' c v ∧
-        ∀ out, (hostedModel services).Behaves tgt art.artifact art.exportSymbol init out ↔
-          out = .terminates #[] input.rt.world
-            ⟨⟨⟨finalStore.host.runtime.heap, init.state.caches⟩, c⟩, init.hostAddrs⟩) ∨
-    (∃ witness,
-      (WithinCharge init.state.mem input.rt.heap → ∀ o₂, ¬ SmallRun copyChainModule o₂ `copyChain input) ∧
-      (hostedModel services).ValidCut tgt art.artifact art.exportSymbol init
-        #[] input.rt.world witness ∧
-      ∀ out, (hostedModel services).Behaves tgt art.artifact art.exportSymbol init out ↔
-        out = .exhausted #[] input.rt.world witness) ∨
-    (SourceBehaves copyChainModule (Spec.stickyRcPolicy .bits32) oracle `copyChain input
-        (.silentDiverges #[] input.rt.world) ∧
-      ∀ out, (hostedModel services).Behaves tgt art.artifact art.exportSymbol init out ↔
-        out = .silentDiverges #[] input.rt.world) := by
-  obtain ⟨hosts, resolved⟩ := copyChainProgram_in_fragment.resolved_hosts art copyChain_accepted
-  have empty := copyChainProgram_in_fragment.empty_initializers art
-  exact DirectCallProgram.behavior copyChainProgram_in_fragment art copyChain_accepted
-    admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ resolved empty rfl services tgt legal safe start
 
 end FirTalos.DirectCallWitness

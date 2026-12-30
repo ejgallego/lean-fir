@@ -98,22 +98,4 @@ theorem Dispatch.instanceRuns (d : Dispatch p before.adapted.wasmModule after.ad
       protocolInstanceRuns p before symbol.sourceIndex services oracle init raw := by
   simp only [HostedSteps.instanceRuns, HostedSteps.instanceRunsIn, protocolInstanceRuns, img.initialize, img.read, d.rawAt img]
 
-theorem protocolRawAt_empty (art : HostedArtifact)
-    (services : HostServices) (oracle : TargetOracle) (symbol : HostedExport)
-    (init : TargetInit) (store : Wasm.Store Host) (read : CacheProjection) (raw : RawTargetBehavior) :
-    protocolRawAt (.empty art.symbolic) art symbol.sourceIndex services oracle init store read raw ↔
-      rawAt services oracle art symbol init store read raw := by
-  simp only [protocolRawAt, protocolRawFrom, protocolRawFromIn, rawAt, rawAtIn, Plan.lookup_empty, protocolStep_empty, returnMachine]
-  cases FirTalos.Concrete.resolveHostsIn .frontier art.symbolic <;>
-    cases art.adapted.wasmModule.funcs[symbol.sourceIndex]? <;> rfl
-
-theorem protocolInstanceRuns_empty (art : HostedArtifact)
-    (services : HostServices) (oracle : TargetOracle) (symbol : HostedExport)
-    (init : TargetInit) (raw : RawTargetBehavior) :
-    protocolInstanceRuns (.empty art.symbolic) art symbol.sourceIndex services oracle init raw ↔
-      instanceRuns services oracle art symbol init raw := by
-  have same := Image.initialize (before := art) (after := art) (.empty art.symbolic)
-    init (services.externals oracle)
-  simp only [protocolInstanceRuns, instanceRuns, instanceRunsIn, ← same, protocolRawAt_empty]
-
 end FirTalos.ExportRoutingRefinement

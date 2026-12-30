@@ -477,9 +477,6 @@ private theorem page_ge_four_of_readLiveHeader
   unfold headerBytes at hBnd
   omega
 
-private theorem replaceHeap_clearFailure (a : Store Host) (t : MemoryState) :
-    replaceHeap (clearFailure a) t = replaceHeap a t := rfl
-
 /-! ## 3. Op 1 — `.setTag tag` (`setTag_runs` & `operation_setTag`) -/
 
 private def setTagProgram (tag : Nat) : Wasm.Program :=

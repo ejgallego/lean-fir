@@ -421,11 +421,6 @@ theorem opt_bind (x : Except SymbolicError α) (f : α → Except SymbolicError 
     (x >>= f).toOption = x.toOption.bind fun a => (f a).toOption := by cases x <;> rfl
 theorem opt_map (x : Except SymbolicError α) (f : α → β) : (f <$> x).toOption = x.toOption.map f := by
   cases x <;> rfl
-theorem opt_throw (e : SymbolicError) : (throw e : Except SymbolicError α).toOption = none := rfl
-theorem opt_error (e : SymbolicError) : (Except.error e : Except SymbolicError α).toOption = none := rfl
-theorem opt_pure (a : α) : (pure a : Except SymbolicError α).toOption = some a := rfl
-theorem opt_ite (p : Prop) [Decidable p] (x y : Except SymbolicError α) :
-    (if p then x else y).toOption = if p then x.toOption else y.toOption := by split <;> rfl
 theorem opt_mapM (x : Option α) (f g : α → Except SymbolicError β) (h : ∀ a, (f a).toOption = (g a).toOption) :
     (x.mapM f).toOption = (x.mapM g).toOption := by
   cases x with

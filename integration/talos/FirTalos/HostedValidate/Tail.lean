@@ -283,15 +283,4 @@ theorem strictFlow_of_tailCall {raw : Fir.Wasm.Module} {r : Fir.Wasm.Emit.TailCa
     simp only [hF, Bool.not_false, ↓reduceIte]
     exact strictFlow_congr hMem hGlob (fun t sig h => (hCall t).symm.trans h) rfl rfl (fun _ h => h) hFlow
 
-/-- Self-tail-call elimination preserves `StrictBody` for every function whose
-body cannot fall through implicitly. -/
-theorem strictBody_of_tailCall {raw : Fir.Wasm.Module} {r : Fir.Wasm.Emit.TailCall.Result}
-    (hVal : Fir.Wasm.validateModule raw = .ok ())
-    (hTC : Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls raw true = .ok r)
-    (hStrict : ∀ fn ∈ raw.functions.toList, StrictFlow raw fn [] [] fn.body [])
-    (hNoFall : ∀ fn ∈ raw.functions.toList, functionBodyFallsThrough fn = false) :
-    ∀ fn' ∈ r.module.functions.toList, StrictBody r.module fn' := by
-  intro fn' hFn'
-  exact ⟨[], strictFlow_of_tailCall hVal hTC hStrict hNoFall fn' hFn'⟩
-
 end FirTalos.HostedValidate

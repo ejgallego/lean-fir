@@ -107,24 +107,6 @@ private theorem lowerWithClosureTargetFilter_imports_no_code_decl'
             cases hFind2
             rw [hCode] at hVal'; cases hVal'
 
-/-- A function of the module with the name of a declaration is a lowered
-declaration of that name. -/
-theorem lowerWithClosureTargetFilter_function_of_name
-    {program : ImpureProgram} {closureTargets? : Option (Array Name)} {source : Fir.Wasm.Module}
-    (hLower : Fir.Wasm.lowerWithClosureTargetFilter program closureTargets? = .ok source)
-    {fn : Fir.Wasm.Function} (hFn : fn ∈ source.functions)
-    {d : Spec.Decl} (hMem : d ∈ program.decls) (hName : fn.name = d.name) :
-    ∃ d' ∈ program.decls, d'.name = d.name ∧
-      lowerDeclWithClosureCandidates program (cachedDeclarationNames program)
-        (closureTargets?.map fun names =>
-          program.decls.filter fun target => names.contains target.name) d' = .ok (some fn) := by
-  obtain ⟨declared, _, rows, _, fresh, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp hLower
-  rcases Array.mem_append.mp hFn with hFn | hFn
-  · obtain ⟨d', hd', row⟩ := Fir.Compiler.Coverage.filterMapM_source_of_mem rows hFn
-    exact ⟨d', hd', (Fir.Compiler.Coverage.lowerDecl_success_name row).1.symm.trans hName, row⟩
-  · have := Array.find?_eq_none.mp (applyFunctions_fresh fresh fn hFn) d hMem
-    simp [hName] at this
-
 private theorem lowerDeclWithClosureCandidates_name_eq
     {program : ImpureProgram} {caches : Array Name}
     {closureCands : Option (Array Spec.Decl)} {d : Spec.Decl} {fn : Fir.Wasm.Function}
@@ -751,79 +733,6 @@ theorem voidLet_fap_impossible
   rw [Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type .void hVoid] at hLVK
   simp [Fir.Wasm.impureTypeToAbiKind?, throw, throwThe, MonadExceptOf.throw,
     Bind.bind, Except.bind] at hLVK
-
-/-- **Disjunct 5a** (operand lookup fails: `∀ v, st.sc.arg a ≠ .ok v`) is
-unconditionally discharged as `.sourceFault` at `st.n + 1`! -/
-theorem argFault_fap_sourceFault
-    {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
-    {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
-    {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
-    {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
-    {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
-    {budgetGuard : Prop}
-    {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
-    (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
-    {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
-    {i : Nat} {a : Spec.Arg}
-    (hBody : st.body = .let d tail)
-    (hVal : d.value = .fap callee args)
-    (hArgAt : args[i]? = some a)
-    (hNoOk : ∀ v, st.sc.arg a ≠ .ok v) :
-    Nonempty (GeneralStepOutcome st) := by
-  have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
-  have hArgErr : ∃ e, st.sc.arg a = .error e := by
-    cases hA : st.sc.arg a with
-    | ok v => exact False.elim (hNoOk v hA)
-    | error e => exact ⟨e, rfl⟩
-  have hMapErr : ∀ vs, args.mapM st.sc.arg ≠ .ok vs := by
-    intro vs hMap
-    rw [Array.mapM_eq_mapM_toList] at hMap
-    cases hL : args.toList.mapM st.sc.arg with
-    | error _ => simp [hL] at hMap
-    | ok zs =>
-        have hMem : a ∈ args.toList := Array.mem_toList_iff.mpr (Array.mem_of_getElem? hArgAt)
-        have go : ∀ (xs : List Spec.Arg) (ys : List (Spec.Value .bits32)),
-            xs.mapM st.sc.arg = .ok ys → ∀ x ∈ xs, ∃ v, st.sc.arg x = .ok v := by
-          intro xs; induction xs with
-          | nil => intro _ _ _ h; cases h
-          | cons hd tl ih =>
-              intro ys hM x hx
-              rw [List.mapM_cons] at hM
-              obtain ⟨v, hv, hM⟩ := bind_success hM
-              obtain ⟨vs', hVs', _⟩ := bind_success hM
-              rcases List.mem_cons.mp hx with rfl | hTl
-              · exact ⟨v, hv⟩
-              · exact ih vs' hVs' x hTl
-        obtain ⟨v, hv⟩ := go args.toList zs hL a hMem
-        exact hNoOk v hv
-  have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-      ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
-      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry input.args input.rt) (st.n + 1) = .inl (.goesWrong st.rt.trace) := by
-    apply progress_of_runCode_or_fault hSrcAt
-    simp only [Spec.runCode]; unfold Spec.evalLet; rw [hVal]
-    exact noFail_bind (noFail_need _) fun _ =>
-      noFail_bind (noFail_arrayMapM (noFail_scopeArg st.sc) args) fun _ =>
-        noFail_pure _
-  rcases hProg with ⟨next, hStep⟩ | hFault
-  · exfalso
-    have hRun : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
-        ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc (.let d tail) = .ok next := by
-      unfold Spec.step Spec.advance at hStep; dsimp only at hStep
-      cases hR : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
-          ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc (.let d tail) with
-      | error e => rw [hR] at hStep; cases e <;> simp [Bind.bind, Except.bind] at hStep
-      | ok m =>
-          rw [hR] at hStep
-          simp only [Bind.bind, Except.bind, pure, Except.pure, Sum.inr.injEq] at hStep
-          subst m; rfl
-    simp only [Spec.runCode, Spec.evalLet, hVal] at hRun
-    obtain ⟨_, _, hRun⟩ := bind_success hRun
-    obtain ⟨rvs, hRvs, _⟩ := bind_success hRun
-    exact hMapErr rvs hRvs
-  · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl .here⟩
 
 /-! ## 3. Polymorphic `.erased`-Returning Call Frame (Push + Return Lemmas) -/
 

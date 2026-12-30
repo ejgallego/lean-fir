@@ -812,15 +812,6 @@ theorem HostedSteps.closuresResolve_of_compile
   obtain ⟨_, _, _, fits⟩ := hostedCompile_stages compiled
   exact fits
 
-/-- A successful adapter run cannot identify two distinct exported source
-names through the same Wasm string. This is established by Talos validation,
-not assumed as an injectivity law for `Name.toString`. -/
-theorem adapted_export_string_names_nodup
-    {source : Fir.Wasm.Module} {target : AdaptedModule}
-    (adapted : FirTalos.adapt source Fir.Wasm.Symbol.spelling = .ok target) :
-    (target.wasmModule.exports.map (·.name)).Nodup :=
-  Correctness.valid_exportNames_nodup (Correctness.adapt_target_valid adapted)
-
 /-- An adapted source export resolves to its exact unified function index by
 the actual Talos lookup. -/
 theorem adapted_lookup_export_index

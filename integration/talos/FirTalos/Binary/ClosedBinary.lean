@@ -11,11 +11,6 @@ namespace FirTalos.Binary.BinaryRoundTrip.ClosedBinary
 
 open Lean Fir.Wasm Fir.Wasm.Emit
 
-/-- Normalize the chunks used by the byte emitter. -/
-theorem appendBytes (a b : Array UInt8) :
-    Array.append a b = (a.toList ++ b.toList).toArray :=
-  Array.toList_inj.mp Array.toList_append
-
 /-- Pointwise checked code rows assemble to the output of the encoder. -/
 theorem checkedRows {α β ε : Type} {fs : List α} {bs : List β} {encode : α → Except ε β}
     (rows : List.Forall₂ (fun f b => encode f = .ok b) fs bs) : fs.mapM encode = .ok bs := by

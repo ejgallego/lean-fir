@@ -128,14 +128,6 @@ theorem scale8Word_ofNat (limbCount : Nat) :
   simp [target]
   omega
 
-/-- A BigNumeric payload contains whole eight-byte semantic slots, so its
-common-header extent is already allocator-aligned. -/
-theorem objectAllocationBytes_eq (limbCount : Nat) :
-    align8 (headerBytes + naturalLimbBytes * limbCount) =
-      headerBytes + naturalLimbBytes * limbCount := by
-  apply align8_eq_of_mod_eq_zero
-  simp [headerBytes, target]
-
 /-- Talos spelling of the plain validation guard used by the numeric readers. -/
 def trapUnlessTrueProgram (condition : Wasm.Program) : Wasm.Program :=
   ResidentAllocator.trapWhenTrueProgram (condition ++ [.const 0, .eq])
@@ -249,19 +241,6 @@ theorem writeHeaderStore_eq_words
     headerAux2Offset, headerAux3Offset, headerBytes]
   ac_rfl
 
-/-- W6's canonical nonpersistent allocation header has exactly the words
-installed by the resident BigNumeric writer once the allocation-size word is
-identified. -/
-theorem forAllocation_words
-    (kind : ObjectKind) (allocationBytes : Nat)
-    (marker sign count : UInt32)
-    (allocationWord : UInt32.ofNat allocationBytes =
-      UInt32.ofNat headerBytes + scale8Word count) :
-    (Header.forAllocation kind allocationBytes false marker count sign 0).words =
-      headerWords kind.code marker sign count := by
-  simp [Header.words, Header.forAllocation, Header.flags, headerWords,
-    allocationWord, liveFlag]
-
 /-- The compact eight-store writer refines any successful W6 header write
 whose canonical words match the BigNumeric header. -/
 theorem writeHeaderStore_refines
@@ -280,29 +259,6 @@ theorem writeHeaderStore_refines
   rw [writeHeaderStore_eq_words, ResidentMemoryRel.writeUInt32sStore_eq,
     ← words]
   exact refined
-
-/-- Canonical nonpersistent allocation-header specialization used by Nat and
-Int object constructors. -/
-theorem writeAllocationHeaderStore_refines
-    {heap : MemoryState} {store : Wasm.Store host} {frontierIndex : Nat}
-    (related : ResidentAllocatorRel heap store frontierIndex)
-    {address : Word32} {result : LinearMemory} {kind : ObjectKind}
-    {allocationBytes : Nat} {marker sign count : UInt32}
-    (allocationWord : UInt32.ofNat allocationBytes =
-      UInt32.ofNat headerBytes + scale8Word count)
-    (addressBase : heapBase ≤ address.value)
-    (inBounds : address.value + headerBytes ≤ heap.memory.size)
-    (written : (Header.forAllocation kind allocationBytes false marker count
-      sign 0).write heap.memory address = .ok result) :
-    ResidentAllocatorRel { heap with memory := result }
-      (writeHeaderStore store (UInt32.ofNat address.value)
-        kind.code marker sign count) frontierIndex := by
-  apply writeHeaderStore_refines related
-  · exact forAllocation_words kind allocationBytes marker sign count
-      allocationWord
-  · exact addressBase
-  · exact inBounds
-  · exact written
 
 /-- Exact scalar execution of the BigNumeric object allocator after its raw
 allocator call has returned. -/
@@ -428,123 +384,6 @@ theorem wp_allocateObjectProgram
                     · simp [allocatedObjectLocals, Wasm.Locals.get]
                     · simpa [writeHeaderStore] using returned
 
-/-- A successful W6 object allocation is realized by the complete emitted
-BigNumeric allocation body using the actual adapted `fir_heap_alloc` callee.
-The result relates the fully header-initialized W6 state to the exact physical
-store returned by the Wasm helper. -/
-theorem wp_allocateObjectProgram_of_allocateObject
-    {host : Type} {sourceModule : Fir.Wasm.Module} {module : Wasm.Module}
-    {env : Wasm.HostEnv host} {targetAllocator : Wasm.Function}
-    {allocatorIndex oomIndex frontierIndex : Nat}
-    {before after : MemoryState} {store : Wasm.Store host}
-    {kind : ObjectKind} {marker sign : UInt32} {limbCount : Nat}
-    {address : Word32}
-    (allocatorAdapted : FirTalos.function sourceModule
-      (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex) =
-        .ok targetAllocator)
-    (allocatorNotImport : module.imports[allocatorIndex]? = none)
-    (allocatorFound :
-      module.funcs[allocatorIndex - module.imports.length]? =
-        some targetAllocator)
-    (memory32 : module.memIs64 = false)
-    (valid : before.FrontierInvariant)
-    (related : ResidentAllocatorRel before store frontierIndex)
-    (countFits : limbCount < 536870908)
-    (allocated : before.allocateObject kind
-      (naturalLimbBytes * limbCount) false marker
-      (UInt32.ofNat limbCount) sign 0 = .ok (after, address))
-    (strictEnd : after.heapCursor < wordModulus)
-    (withinCap : (after.heapCursor - 1) / wasmPageBytes + 1 ≤
-      store.memoryCap module 0) :
-    ∃ finalStore,
-      ResidentAllocatorRel after finalStore frontierIndex ∧
-      Wasm.wp module (allocateObjectProgram allocatorIndex oomIndex)
-        (fun completion => completion = .Return finalStore
-          [.i32 (UInt32.ofNat address.value)]) store
-        (allocateObjectEntry kind.code marker sign
-          (UInt32.ofNat limbCount)) env := by
-  obtain ⟨middle, rawAllocation, headerWritten, cursorEq, _⟩ :=
-    MemoryState.allocateObject_header before after kind
-      (naturalLimbBytes * limbCount) false marker
-      (UInt32.ofNat limbCount) sign 0 address allocated
-  have requestedAligned :
-      align8 (headerBytes + naturalLimbBytes * limbCount) %
-          target.heapAlignment = 0 := by
-    change align8 (headerBytes + naturalLimbBytes * limbCount) % 8 = 0
-    exact align8_mod (headerBytes + naturalLimbBytes * limbCount)
-  have middleStrict : middle.heapCursor < wordModulus := by
-    rw [← cursorEq]
-    exact strictEnd
-  have middleWithinCap :
-      (middle.heapCursor - 1) / wasmPageBytes + 1 ≤
-        store.memoryCap module 0 := by
-    rw [← cursorEq]
-    exact withinCap
-  obtain ⟨allocatedStore, middleRelated, allocatorRun⟩ :=
-    ResidentAllocator.terminatesWith_allocateFunction_of_allocate
-      allocatorAdapted allocatorNotImport allocatorFound memory32 valid related
-      requestedAligned rawAllocation middleStrict middleWithinCap
-  have countFits32 : limbCount < UInt32.size := by
-    unfold UInt32.size
-    omega
-  have countFitsWord : UInt32.ofNat limbCount < 536870908 := by
-    rw [UInt32.lt_iff_toNat_lt,
-      UInt32.toNat_ofNat_of_lt' countFits32]
-    exact countFits
-  have allocationWord :
-      UInt32.ofNat
-          (align8 (headerBytes + naturalLimbBytes * limbCount)) =
-        UInt32.ofNat headerBytes + scale8Word (UInt32.ofNat limbCount) := by
-    rw [objectAllocationBytes_eq, scale8Word_ofNat,
-      ← UInt32.ofNat_add]
-  have allocatorRun' : Wasm.TerminatesWith env module allocatorIndex store
-      [.i32 (UInt32.ofNat headerBytes +
-        scale8Word (UInt32.ofNat limbCount))]
-      (fun final values =>
-        final = allocatedStore ∧
-          values = [.i32 (UInt32.ofNat address.value)]) := by
-    simpa only [allocationWord] using allocatorRun
-  have rawPost := MemoryState.allocate_spec before middle
-    (align8 (headerBytes + naturalLimbBytes * limbCount)) address
-    rawAllocation
-  have headerInBounds :
-      address.value + headerBytes ≤ middle.memory.size := by
-    have endInBounds := rawPost.endInBounds
-    rw [align8_align8] at endInBounds
-    have minimum := align8_ge
-      (headerBytes + naturalLimbBytes * limbCount)
-    omega
-  have addressBase : heapBase ≤ address.value := by
-    rw [rawPost.addressValue]
-    exact Nat.le_trans related.frontierBase (align8_ge before.heapCursor)
-  have addressFits : address.value < UInt32.size := by
-    simpa [wordModulus, UInt32.size] using address.isLt
-  have physicalHeaderInBounds :
-      (UInt32.ofNat address.value).toNat + headerBytes ≤
-        allocatedStore.mem.pages * wasmPageBytes := by
-    rw [UInt32.toNat_ofNat_of_lt' addressFits,
-      ← middleRelated.toResidentMemoryRel.size_eq]
-    exact headerInBounds
-  let finalStore := writeHeaderStore allocatedStore
-    (UInt32.ofNat address.value) kind.code marker sign
-      (UInt32.ofNat limbCount)
-  have finalRelatedRaw := writeAllocationHeaderStore_refines middleRelated
-    allocationWord addressBase headerInBounds headerWritten
-  have listEq : after.released = middle.released :=
-    (Keeps.allocateObject _ allocated).trans (Keeps.allocate _ rawAllocation).symm
-  have stateEq : ({ middle with memory := after.memory } : MemoryState) =
-      after := by
-    cases middle
-    cases after
-    simp_all
-  have finalRelated : ResidentAllocatorRel after finalStore frontierIndex := by
-    rw [← stateEq]
-    simpa [finalStore] using finalRelatedRaw
-  refine ⟨finalStore, finalRelated, ?_⟩
-  apply wp_allocateObjectProgram countFitsWord allocatorRun'
-    physicalHeaderInBounds
-  rfl
-
 /-- The full symbolic object allocator adapts exactly to the target program. -/
 theorem instructions_allocateFunction
     {sourceModule : Fir.Wasm.Module} {allocatorIndex : Nat}
@@ -627,96 +466,6 @@ theorem adaptedAllocateObjectFunction_eq
     simpa [allocateObjectTargetFunction,
       Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction, FirTalos.abiKind,
       Fir.Wasm.AbiKind.valueType, FirTalos.valueType] using adapted.symm
-
-/-- Call-level total correctness for the actual adapted BigNumeric allocator.
-The caller's operand tail is preserved exactly, and the returned physical
-address is related to the fully initialized W6 object state. -/
-theorem terminatesWith_allocateObjectFunction_of_allocateObject
-    {host : Type} {sourceModule : Fir.Wasm.Module} {module : Wasm.Module}
-    {env : Wasm.HostEnv host}
-    {targetFunction targetAllocator : Wasm.Function}
-    {functionIndex allocatorIndex frontierIndex : Nat}
-    {before after : MemoryState} {store : Wasm.Store host}
-    {kind : ObjectKind} {marker sign : UInt32} {limbCount : Nat}
-    {address : Word32} {tail : List Wasm.Value}
-    (allocatorCallFound : FirTalos.callIndex? sourceModule
-      (.declaration Fir.Wasm.Emit.ResidentAllocator.allocateName) =
-        some allocatorIndex)
-    (objectAdapted : FirTalos.function sourceModule
-      Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction =
-        .ok targetFunction)
-    (objectNotImport : module.imports[functionIndex]? = none)
-    (objectFound :
-      module.funcs[functionIndex - module.imports.length]? =
-        some targetFunction)
-    (allocatorAdapted : FirTalos.function sourceModule
-      (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex) =
-        .ok targetAllocator)
-    (allocatorNotImport : module.imports[allocatorIndex]? = none)
-    (allocatorFound :
-      module.funcs[allocatorIndex - module.imports.length]? =
-        some targetAllocator)
-    (memory32 : module.memIs64 = false)
-    (valid : before.FrontierInvariant)
-    (related : ResidentAllocatorRel before store frontierIndex)
-    (countFits : limbCount < 536870908)
-    (allocated : before.allocateObject kind
-      (naturalLimbBytes * limbCount) false marker
-      (UInt32.ofNat limbCount) sign 0 = .ok (after, address))
-    (strictEnd : after.heapCursor < wordModulus)
-    (withinCap : (after.heapCursor - 1) / wasmPageBytes + 1 ≤
-      store.memoryCap module 0) :
-    ∃ finalStore,
-      ResidentAllocatorRel after finalStore frontierIndex ∧
-      Wasm.TerminatesWith env module functionIndex store
-        ([.i32 (UInt32.ofNat limbCount), .i32 sign, .i32 marker,
-          .i32 kind.code] ++ tail)
-        (fun final values =>
-          final = finalStore ∧
-            values = .i32 (UInt32.ofNat address.value) :: tail) := by
-  obtain ⟨oomIndex, _, targetShape⟩ :=
-    adaptedAllocateObjectFunction_eq allocatorCallFound objectAdapted
-  obtain ⟨finalStore, finalRelated, coreWP⟩ :=
-    wp_allocateObjectProgram_of_allocateObject (oomIndex := oomIndex) allocatorAdapted
-      allocatorNotImport allocatorFound memory32 valid related countFits
-      allocated strictEnd withinCap
-  refine ⟨finalStore, finalRelated, ?_⟩
-  rw [targetShape] at objectFound
-  let suffix := FirTalos.functionTerminal sourceModule
-    Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction
-  let targetFunction' := allocateObjectTargetFunction allocatorIndex oomIndex suffix
-  let args : List Wasm.Value :=
-    [.i32 (UInt32.ofNat limbCount), .i32 sign, .i32 marker, .i32 kind.code] ++
-      tail
-  refine FirTalos.Correctness.terminatesWith_of_wp_body_at
-    (function := targetFunction') (args := args)
-    (Post := fun final values =>
-      final = finalStore ∧
-        values = .i32 (UInt32.ofNat address.value) :: tail)
-    objectNotImport
-    (by simpa [targetFunction', suffix] using objectFound) ?_
-  have coreWP' : Wasm.wp module (allocateObjectProgram allocatorIndex oomIndex)
-      (fun completion => completion = .Return finalStore
-        [.i32 (UInt32.ofNat address.value)]) store
-      (targetFunction'.toLocals
-        (args.take targetFunction'.numParams).reverse) env := by
-    simpa [targetFunction', allocateObjectTargetFunction,
-      allocateObjectEntry, args, Wasm.Function.toLocals,
-      Wasm.Function.numParams, Wasm.ValueType.zero] using coreWP
-  have physicalWP : Wasm.wp module targetFunction'.body
-      (fun completion => completion = .Return finalStore
-        [.i32 (UInt32.ofNat address.value)]) store
-      (targetFunction'.toLocals
-        (args.take targetFunction'.numParams).reverse) env := by
-    change Wasm.wp module (allocateObjectProgram allocatorIndex oomIndex ++ suffix)
-      _ _ _ _
-    exact FirTalos.Correctness.Wasm.wp_append_of_no_fallthrough
-      (by intros; simp) coreWP'
-  apply Wasm.wp.conseq _ physicalWP
-  intro completion completed
-  subst completion
-  simp [FirTalos.Correctness.FunctionBodyPost, targetFunction',
-    allocateObjectTargetFunction, args, Wasm.Function.numParams]
 
 end ResidentBigNumericAllocator
 

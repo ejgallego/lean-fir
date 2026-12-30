@@ -284,31 +284,6 @@ theorem DeclarationBodyWP.toCachedDeclarationBodyWP
   exact ⟨by simpa using parameterCount.symm, resultCount, targetBody, bodyEq,
     bodyWP⟩
 
-/-- Existing exact cached-body proofs enter the general nullary declaration
-boundary without re-proving the generated body. -/
-theorem CachedDeclarationBodyWP.toDeclarationBodyWP
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host}
-    {sourceRuntime : RuntimeState}
-    {sourceCode : LCNF.Code .impure}
-    {targetFunction : Wasm.Function}
-    {initial afterCall : Wasm.Store Host}
-    {initialWitness : RefinementWitness}
-    {physical : Wasm.Value}
-    (body :
-      CachedDeclarationBodyWP context sourceModule sourceFunction module
-        hostEnv sourceRuntime sourceCode targetFunction initial afterCall
-        initialWitness physical) :
-    DeclarationBodyWP context sourceModule sourceFunction module hostEnv
-      sourceRuntime [] sourceCode targetFunction initial afterCall
-      initialWitness [] physical := by
-  obtain ⟨parameterCount, resultCount, targetBody, bodyEq, bodyWP⟩ := body
-  exact ⟨by simpa using parameterCount.symm, resultCount, targetBody, bodyEq,
-    bodyWP⟩
-
 /-- The exact body retained by a successful nullary declaration is directly
 consumable by the existing lazy-cache miss/publication proof. -/
 theorem SuccessfulDeclaration.cachedBody
@@ -336,51 +311,5 @@ theorem SuccessfulDeclaration.cachedBody
       sourceRuntime sourceCode targetFunction initial afterCall initialWitness
       physical :=
   correct.body.toCachedDeclarationBodyWP
-
-/-- Package any existing nullary cached-body proof, exact source result, and
-final refinement facts as the public successful declaration theorem. -/
-theorem SuccessfulDeclaration.ofCachedBody
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv Host}
-    {sourceExternals : ExternalImpl}
-    {sourceRuntime resultRuntime : RuntimeState}
-    {sourceCode : LCNF.Code .impure}
-    {targetFunction : Wasm.Function}
-    {functionIndex : Nat}
-    {initial afterCall : Wasm.Store Host}
-    {initialWitness resultWitness : RefinementWitness}
-    {resultKind : AbiKind}
-    {resultValue : Value}
-    {physical : Wasm.Value}
-    (sourceResult :
-      SourceCodeResult context sourceExternals sourceRuntime [] sourceCode
-        resultRuntime resultValue)
-    (notImport : module.imports[functionIndex]? = none)
-    (functionFound :
-      module.funcs[functionIndex - module.imports.length]? =
-        some targetFunction)
-    (body :
-      CachedDeclarationBodyWP context sourceModule sourceFunction module
-        hostEnv sourceRuntime sourceCode targetFunction initial afterCall
-        initialWitness physical)
-    (runtimeRelated :
-      ConcreteRuntimeRel afterCall.host.runtime resultWitness resultRuntime)
-    (failureClear : afterCall.host.failure? = none)
-    (valueRelated :
-      PhysicalValueRel resultWitness resultKind physical resultValue) :
-    SuccessfulDeclaration context sourceModule sourceFunction module hostEnv
-      sourceExternals sourceRuntime resultRuntime [] sourceCode targetFunction
-      functionIndex initial afterCall initialWitness resultWitness []
-      resultKind resultValue physical := {
-  sourceResult
-  notImport
-  functionFound
-  body := body.toDeclarationBodyWP
-  runtimeRelated
-  failureClear
-  valueRelated }
 
 end FirTalos.Concrete

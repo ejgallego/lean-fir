@@ -290,13 +290,4 @@ private theorem strictFlow_empty_of_lower {mod : Spec.Module} {raw : Fir.Wasm.Mo
               hIns hUpd hUpdM hInsJpM hHygSplit.2.1 (by intro _ _ _ h; cases h)
               hSpecBody hCompBody (hFnBody ▸ hChk) (hFnBody ▸ hApps)
 
-/-- Every function emitted by `Fir.Wasm.lower` on a `Spec.checkModule`-checked
-module satisfies `StrictBody`. -/
-theorem strictBody_of_lower {mod : Spec.Module} {raw : Fir.Wasm.Module}
-    (checked : Spec.checkModule .bits32 mod = true)
-    (hLower : Fir.Wasm.lower mod.program = .ok raw)
-    (hVal : Fir.Wasm.validateModule raw = .ok ()) :
-    ∀ fn ∈ raw.functions.toList, StrictBody raw fn :=
-  fun fn hFn => ⟨[], strictFlow_empty_of_lower checked hLower hVal fn hFn⟩
-
 end FirTalos.HostedValidate

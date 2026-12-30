@@ -22,10 +22,4 @@ theorem resolvedHosts_satisfy_adapted
       adapt_preserves_import_count adapted
     _ = resolved.operations.length := alignment.symm
 
-/-- The concrete host contract is exact, not merely an over-approximation. -/
-theorem hostContract_iff (operation : HostOperation) (initial args result) :
-    hostContract operation initial args result ↔
-      result = hostStep operation initial args := by
-  rfl
-
 end FirTalos.Correctness

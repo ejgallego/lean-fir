@@ -89,17 +89,6 @@ theorem binding
   · exact typedActual.ofRefines refines
   · exact typedExpected
 
-/-- A non-refining ABI edge exposes the exact semantic fact retained for that
-use; the predicate cannot hide carrier-only specialization. -/
-theorem semanticBinding_of_not_refines
-    {env : Env} {fvarId : Lean.FVarId} {actual expected : AbiKind}
-    (useSite : SemanticBindingAtUseSite env fvarId actual expected)
-    (notRefines : actual.refines expected ≠ true) :
-    SemanticBindingAtAbi env fvarId expected := by
-  rcases useSite with refines | typedExpected
-  · exact False.elim (notRefines refines)
-  · exact typedExpected
-
 end SemanticBindingAtUseSite
 
 /-- Source-semantic typing of one current argument row at the ABI required by
@@ -790,21 +779,6 @@ theorem SemanticEnvAtLocalKinds.publishResult
       (bind env fvarId value) :=
   typedEnv.bind_insertLocal typedValue
 
-/-- The call/cache publication law: every exact physical result relation
-erases to the same semantic result fact and therefore preserves the compiler
-local environment when the result is bound.  Direct calls, saturated closure
-calls, and both lazy-cache paths already produce this relation at their
-effective result ABI. -/
-theorem SemanticEnvAtLocalKinds.publishPhysicalResult
-    {locals : Fir.Wasm.LocalKinds} {env : Env}
-    {fvarId : Lean.FVarId} {kind : AbiKind} {value : Value}
-    {witness : RefinementWitness} {physical : Wasm.Value}
-    (typedEnv : SemanticEnvAtLocalKinds locals env)
-    (related : PhysicalValueRel witness kind physical value) :
-    SemanticEnvAtLocalKinds (Fir.Wasm.insertLocal locals fvarId kind)
-      (bind env fvarId value) :=
-  typedEnv.publishResult related.semanticValueAtAbi
-
 /-- Publish an exact producer result and simultaneously expose it at a weaker
 public use-site ABI.  The environment deliberately records the effective
 producer kind; the second conjunct is the semantic fact used by a caller whose
@@ -1035,23 +1009,6 @@ theorem declarationParameterKinds?_size_of_some
   | none => simp [classified] at known
   | some kinds =>
       have kindsEq : kinds.toArray = parameterKinds := by
-        simpa [classified] using known
-      rw [← kindsEq]
-      simpa using optionListMapM_length classified
-
-/-- Successful residual argument classification preserves source arity. -/
-theorem supportedArgumentKinds_size_of_some
-    {locals : Fir.Wasm.LocalKinds}
-    {args : Array (Lean.Compiler.LCNF.Arg .impure)}
-    {argumentKinds : Array AbiKind}
-    (known : args.mapM (Fir.Wasm.supportedArgKind? locals) =
-      some argumentKinds) :
-    argumentKinds.size = args.size := by
-  rw [Array.mapM_eq_mapM_toList] at known
-  cases classified : args.toList.mapM (Fir.Wasm.supportedArgKind? locals) with
-  | none => simp [classified] at known
-  | some kinds =>
-      have kindsEq : kinds.toArray = argumentKinds := by
         simpa [classified] using known
       rw [← kindsEq]
       simpa using optionListMapM_length classified
@@ -2623,40 +2580,6 @@ theorem DirectInternalCallCompilerAdmission.toSite_of_step_ofProvenance
     Nonempty (DirectInternalCallSite context decl sourceEnv) := by
   exact admission.toSite_of_step_ofNonRefining
     (typedProvenance.nonRefiningArgumentsAt covered) agrees localsAligned focus
-    sourceStep
-
-/-- Compatibility corollary for the common directional case.
-
-The live concrete state semantically types the residual compiler local row;
-directional argument refinement then constructs the exact parameter typing
-required by `toSite_of_step`.  Thus ordinary refining call edges introduce no
-new source premise. -/
-theorem DirectInternalCallCompilerAdmission.toSite_of_step_ofKindsRefine
-    {context : Fir.Wasm.Context} {locals : Fir.Wasm.LocalKinds}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {sourceRuntime : RuntimeState} {sourceEnv : Env}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {targetStore : Wasm.Store Host} {targetLocals : Wasm.Locals}
-    {targetCode : Wasm.Program} {witness : RefinementWitness}
-    {source sourceAfter : MachineState} {target : StructuredWasmState Host}
-    (admission : DirectInternalCallCompilerAdmission context locals decl)
-    (argumentsRefine :
-      Fir.Wasm.kindsRefine admission.rawArgumentKinds
-        admission.parameterKinds = true)
-    (localsAligned : LocalLayoutAligned context sourceFunction)
-    (focus : ConcreteStructuredCodeFocus context sourceModule sourceFunction
-      labels sourceRuntime sourceEnv (.let decl continuation) targetStore
-      targetLocals targetCode witness source target)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    Nonempty (DirectInternalCallSite context decl sourceEnv) := by
-  have useSites : SemanticArgumentUseSites locals sourceEnv
-      admission.args.toList admission.rawArgumentKinds.toList
-        admission.parameterKinds.toList :=
-    SemanticArgumentUseSites.ofKindsRefine admission.argumentsClassified
-      argumentsRefine
-  exact admission.toSite_of_step_ofUseSites useSites admission.localsAgree
-    localsAligned focus
     sourceStep
 
 /-- Current residual validation, exact producer provenance, and the successful

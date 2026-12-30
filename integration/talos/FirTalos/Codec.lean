@@ -168,9 +168,4 @@ theorem decodeArgs_object_handle_ne_reserved
         .error (.invalidHandle reservedHandle) := rfl
   simp [decodeArgs, decodeValueList, reservedDecode, Bind.bind, Except.bind] at decoded
 
-/-- Proof-side relation for a successful single-value encode. -/
-def EncodesValue (before after : HandleTable) (kind : AbiKind) (semantic : Value)
-    (physical : Wasm.Value) : Prop :=
-  encodeValue before kind semantic = .ok (after, physical)
-
 end FirTalos

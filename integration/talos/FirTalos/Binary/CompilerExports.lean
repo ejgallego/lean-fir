@@ -231,71 +231,6 @@ private theorem readExportVector_encoded_success (items actual : List ExportItem
         simpa [body] using vectorParsed
       exact readExportItems_encoded_success items [] [] actual rowsParsed
 
-private theorem readSections_preserves_exports_no_section (fields : List (UInt8 × Bytes))
-    (fuel : Nat) (previous : UInt8) (sections final : Sections)
-    (noExport : ∀ payload, (7, payload) ∉ fields)
-    (parsed : readSections fuel previous sections (frameSections fields).toList = .ok final) :
-    Sections.exports final = Sections.exports sections := by
-  induction fields generalizing fuel previous sections final with
-  | nil =>
-      simp only [frameSections, Array.toList_empty] at parsed
-      unfold readSections at parsed
-      cases parsed
-      rfl
-  | cons field rest ih =>
-      rcases field with ⟨id, payload⟩
-      cases fuel with
-      | zero =>
-          simp [readSections, frameSections, encodeSection] at parsed
-      | succ fuel =>
-          have framed :
-              (frameSections ((id, payload) :: rest)).toList =
-                (encodeSection id payload).toList ++ (frameSections rest).toList := by
-            simp [frameSections, Array.toList_append]
-          have frameInput :
-              (encodeSection id payload).toList ++ (frameSections rest).toList =
-                id :: ((encodeU32 payload.size).toList ++ payload.toList ++
-                  (frameSections rest).toList) := by
-            rw [encodeSection_toList]
-            simp only [List.cons_append]
-          have fuelPlus : fuel + 1 = Nat.succ fuel := by omega
-          have notExport : id ≠ 7 := by
-            intro equal
-            subst id
-            exact noExport payload (by simp)
-          have payloadBound : payload.size < 2 ^ 32 := by
-            apply framedPayloadBound id payload (frameSections rest).toList
-            have parsed' := parsed
-            rw [framed, fuelPlus, frameInput] at parsed'
-            rw [readSections_cons_eq] at parsed'
-            cases first : decodeSection
-                (id :: ((encodeU32 payload.size).toList ++
-                  (payload.toList ++ (frameSections rest).toList))) with
-            | error error => simp [first, Bind.bind, Except.bind] at parsed'
-            | ok result =>
-                refine ⟨result, ?_⟩
-                simpa [encodeSection_toList, List.cons_append, List.append_assoc] using first
-          have frame := decodeSection_production id payload (frameSections rest).toList payloadBound
-          rw [frameInput] at frame
-          rw [framed, fuelPlus, frameInput] at parsed
-          rw [readSections_cons_eq] at parsed
-          simp only [frame, Bind.bind, Except.bind] at parsed
-          split at parsed
-          · simp at parsed
-          · cases sectionResult : parseSection sections id payload.toList with
-            | error error => simp [sectionResult] at parsed
-            | ok next =>
-                have tailParsed :
-                    readSections fuel (max previous id) next (frameSections rest).toList = .ok final := by
-                  simpa [sectionResult, Bind.bind, Except.bind] using parsed
-                have tailNoExport : ∀ nextPayload, (7, nextPayload) ∉ rest :=
-                  fun nextPayload member => noExport nextPayload
-                    (List.mem_cons_of_mem _ member)
-                have tailExports := ih fuel (max previous id) next final tailNoExport tailParsed
-                have stepExports := parseSection_preserves_exports sections next id
-                  payload.toList sectionResult notExport
-                exact tailExports.trans stepExports
-
 private theorem readSections_exports_of_framed (fields : List (UInt8 × Bytes))
     (fuel : Nat) (previous : UInt8) (sections final : Sections)
     (expected : List (UInt8 × String × Nat))
@@ -703,12 +638,6 @@ def CompileBinaryLinkedOutput (program : Fir.LeanIR.ImpureProgram)
         Fir.Wasm.Emit.ResidentLinker.allocatorExports).push
           Fir.Wasm.Emit.ResidentPanicReport.resetName ∧
     Fir.Wasm.Emit.encode linked = .ok bytes
-
-/-- A bound-carrying witness for the exact successful linked output. -/
-def BoundedCompileBinaryLinkedOutput (program : Fir.LeanIR.ImpureProgram)
-    (entries : Array Lean.Name) (bytes : ByteArray) : Prop :=
-  ∃ linked, CompileBinaryLinkedOutput program entries bytes linked ∧
-    ModuleByteBounds linked
 
 theorem compileBinary_success_has_linked_output
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)

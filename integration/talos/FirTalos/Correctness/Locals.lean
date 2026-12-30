@@ -179,19 +179,6 @@ def EnvLocalsRelated (bindings : List (Lean.FVarId × AbiKind))
       target.get index = some physical ∧
       DecodesValue handles kind physical value
 
-/-- Growing the handle table preserves every already-related source local. -/
-theorem EnvLocalsRelated.of_handleTableExtends
-    {bindings : List (Lean.FVarId × AbiKind)} {source : Env}
-    {before after : HandleTable} {target : Wasm.Locals}
-    (related : EnvLocalsRelated bindings source before target)
-    (extension : HandleTableExtends before after) :
-    EnvLocalsRelated bindings source after target := by
-  intro fvar value sourceLookup
-  rcases related sourceLookup with
-    ⟨index, kind, physical, found, kindAt, targetLookup, decoded⟩
-  exact ⟨index, kind, physical, found, kindAt, targetLookup,
-    decodesValue_of_handleTableExtends extension decoded⟩
-
 /--
 Binding one source result and writing its generated destination slot preserves
 the source-environment/target-local relation. Existing handle-backed locals

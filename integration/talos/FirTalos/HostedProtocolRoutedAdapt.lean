@@ -181,8 +181,6 @@ private theorem memory_eq {m1 m2 : Wasm.Module} (h : ModuleSameSig m1 m2) : m1.m
   rw [h.patch]
 private theorem extraMemories_eq {m1 m2 : Wasm.Module} (h : ModuleSameSig m1 m2) :
     m1.extraMemories = m2.extraMemories := by rw [h.patch]
-private theorem importedMemories_eq {m1 m2 : Wasm.Module} (h : ModuleSameSig m1 m2) :
-    m1.importedMemories = m2.importedMemories := by rw [h.patch]
 private theorem tables_eq {m1 m2 : Wasm.Module} (h : ModuleSameSig m1 m2) : m1.tables = m2.tables := by
   rw [h.patch]
 private theorem importedTables_eq {m1 m2 : Wasm.Module} (h : ModuleSameSig m1 m2) :
@@ -1299,25 +1297,6 @@ private theorem findFVar?_lt {α : Type} {xs : List (FVarId × α)} {f : FVarId}
       · simp only [Option.map_eq_some_iff] at h
         obtain ⟨j, hj, rfl⟩ := h
         have := ih hj; simp; omega
-
-private theorem findFVar?_getElem_snd {α : Type} {xs : List (FVarId × α)} {f : FVarId}
-    {idx : Nat}
-    (hIdx : findFVar? xs f = some idx) :
-    ∃ (hlt : idx < xs.length), xs[idx].1.name = f.name ∧
-      (xs.map Prod.snd)[idx]? = some xs[idx].2 := by
-  have hlt := findFVar?_lt hIdx
-  induction xs generalizing idx with
-  | nil => simp [findFVar?] at hIdx
-  | cons hd tl ih =>
-      simp only [findFVar?] at hIdx
-      split at hIdx
-      · rename_i hEq
-        cases hIdx
-        exact ⟨by simp, beq_iff_eq.mp hEq, by simp⟩
-      · simp only [Option.map_eq_some_iff] at hIdx
-        obtain ⟨j, hj, rfl⟩ := hIdx
-        obtain ⟨hjl, hNm, hSnd⟩ := ih hj (by simp at hlt; omega)
-        exact ⟨by simp; omega, hNm, by simpa using hSnd⟩
 
 private theorem findFVar?_eq_findLocalKind? {xs : LocalKinds} {f : FVarId} {idx : Nat}
     (hIdx : findFVar? xs f = some idx) :

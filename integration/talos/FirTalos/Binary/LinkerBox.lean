@@ -1717,22 +1717,6 @@ theorem boxFloat_runs
 
 /-! ## 4. `StoreView` preservation across heap box reuse and bump -/
 
-theorem ZeroTail.of_hosted {start g : Nat} {a : Store Host} {b : Store Unit}
-    (sv : StoreView start g a b)
-    (hHosted : ∀ x, a.host.runtime.heap.memory.size ≤ x → b.mem.bytes x = 0) :
-    ZeroTail b := by
-  obtain ⟨t, hRel, hMir⟩ := sv.memory
-  intro x hx
-  apply hHosted x
-  exact Nat.le_trans hMir.size (by rw [hRel.size_eq]; exact hx)
-
-theorem ZeroTail.to_hosted {start g : Nat} {a : Store Host} {b : Store Unit}
-    (sv : StoreView start g a b)
-    (hSF : a.host.runtime.heap.FrontierInvariant)
-    (zt : ZeroTail b) :
-    ∀ x, a.host.runtime.heap.memory.size ≤ x → b.mem.bytes x = 0 :=
-  (zeroTail_iff_above_host_size sv hSF).mp zt
-
 /-- Lift `ResidentMemoryRel.writeUInt32` to a list of consecutive 32-bit writes. -/
 private theorem residentMemoryRel_writeUInt32s
     {heap : MemoryState} {memory : Wasm.Mem}

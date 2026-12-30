@@ -34,24 +34,6 @@ variable {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host} {st : Wa
 def bang (checked owned : Bool) (declaration : Name) (report? : Option Name) : Function :=
   getBangFunction (if checked then InputValidation.checked else InputValidation.trusted) declaration owned report?
 
-theorem bang_borrowed :
-    Fir.Wasm.Emit.ResidentArray.getBangBorrowedFunction = bang true false `Array.get!InternalBorrowed none := rfl
-
-theorem bang_owned :
-    Fir.Wasm.Emit.ResidentArray.getBangOwnedFunction = bang true true `Array.get!Internal none := rfl
-
-/-- The reads among the functions installed with a report call. -/
-theorem bang_reporting (report? : Option Name) :
-    (Fir.Wasm.Emit.ResidentArray.boundsFunctions report?)[0]? =
-        some (bang true false `Array.get!InternalBorrowed report?) ∧
-      (Fir.Wasm.Emit.ResidentArray.boundsFunctions report?)[1]? =
-        some (bang true true `Array.get!Internal report?) ∧
-      (Fir.Wasm.Emit.ResidentArray.boundsFunctions report?)[3]? =
-        some (bang false false `Array.get!InternalBorrowed report?) ∧
-      (Fir.Wasm.Emit.ResidentArray.boundsFunctions report?)[4]? =
-        some (bang false true `Array.get!Internal report?) :=
-  ⟨rfl, rfl, rfl, rfl⟩
-
 /-! ## The two calls -/
 
 /-- What an owned read does with its result: `inc` takes a share of `e`. A

@@ -277,40 +277,6 @@ structure ConcreteStructuredSourceInvariantLaws
       Fir.LeanIR.Impure.executeStep externals source = .next sourceAfter →
         Invariant sourceAfter
 
-/-- Canonical hereditary semantic invariant: every finite source successor is
-ready for any validated compiler focus at that state.  Proving this at an
-export root is the final-LCNF type-safety obligation; it is not a supplied
-source/target execution certificate. -/
-def ConcreteStructuredReachablySourceReady
-    (program : Fir.LeanIR.ImpureProgram)
-    (sourceModule : Fir.Wasm.Module)
-    (targetModule : AdaptedModule)
-    (hosts : ResolvedHosts)
-    (externals : Fir.LeanIR.Impure.ExternalImpl)
-    (source : Fir.LeanIR.Impure.MachineState) : Prop :=
-  ∀ {count sourceAfter},
-    Fir.LeanIR.Impure.ExecSteps externals count source sourceAfter →
-      ConcreteStructuredSourceReadyAt program sourceModule targetModule hosts
-        externals sourceAfter
-
-/-- Hereditary source readiness is preserved by path composition. -/
-theorem concreteStructuredReachablySourceReadyLaws
-    {program : Fir.LeanIR.ImpureProgram}
-    {sourceModule : Fir.Wasm.Module}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {externals : Fir.LeanIR.Impure.ExternalImpl} :
-    ConcreteStructuredSourceInvariantLaws program sourceModule targetModule
-      hosts externals
-      (ConcreteStructuredReachablySourceReady program sourceModule targetModule
-        hosts externals) where
-  ready := by
-    intro source hereditary
-    exact hereditary (.refl source)
-  preserved := by
-    intro source sourceAfter hereditary sourceStep count final tail
-    exact hereditary (.step sourceStep tail)
-
 /-- Compatibility form of source readiness that quantifies over all source
 states.  New compiler theorems should prefer a preserved invariant and an
 initial proof instead of this module-global law. -/
@@ -1341,52 +1307,6 @@ theorem ConcreteStructuredCompilerCurrentStepCoverage.toFiniteTraceCorrect
       (concreteStructuredWasmMachine targetModule.wasmModule hosts.env)
       sourceInitial targetInitial :=
   coverage.admission.toFiniteTraceCorrect coverage.addressSpaceSafety initial
-
-/-- Combined current-step coverage plus the ordinary concrete export-entry
-frame imply finite-prefix correctness at the actual source and structured-Wasm
-entries.
-
-Unlike `ConcreteStructuredCompilerCurrentStepCoverage.toFiniteTraceCorrect`,
-this export-facing bridge does not ask its caller to construct the simulation's
-initial relation. `ConcreteSupportedExport.validatedCodeGlobalRoot` derives it
-from production lowering/adaptation and the concrete cache/ABI frame. The
-remaining `coverage` premise contains no target path or future execution
-evidence, but it does include the explicit wasm32 address-space safety law
-described on `ConcreteStructuredCompilerCurrentStepCoverage`. -/
-theorem ConcreteSupportedExport.finiteTraceCorrect_of_currentStepCoverage
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {sourceCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {exportName : String}
-    (spec : ConcreteSupportedExport program context sourceCode sourceModule
-      sourceFunction targetModule hosts exportName)
-    {externals : Fir.LeanIR.Impure.ExternalImpl}
-    (coverage : ConcreteStructuredCompilerCurrentStepCoverage program
-      sourceModule targetModule hosts externals)
-    (contextCaches :
-      context.cachedDeclarations = Fir.Wasm.cachedDeclarationNames program)
-    {facts : Fir.Wasm.ReuseCapacityFacts}
-    {remainingBytes : Nat}
-    {sourceRuntime : Fir.LeanIR.Impure.RuntimeState}
-    {sourceEnv : Fir.LeanIR.Impure.Env}
-    {initial : Wasm.Store Host}
-    {initialWitness : Fir.Wasm.Concrete.RefinementWitness}
-    {parameters : List Wasm.Value}
-    (invariant : ConcreteReuseCapacityCacheAbiFrame context sourceModule
-      sourceFunction externals facts remainingBytes sourceRuntime sourceEnv
-      initial (spec.targetFunction.toLocals parameters.reverse)
-      initialWitness) :
-    ConcreteFiniteTraceCorrect externals
-      (concreteStructuredWasmMachine targetModule.wasmModule hosts.env)
-      (sourceCodeState context sourceRuntime sourceEnv sourceCode)
-      (concreteStructuredFunctionEntry spec.targetFunction initial
-        parameters) :=
-  coverage.toFiniteTraceCorrect
-    (spec.validatedCodeGlobalRoot contextCaches invariant)
 
 /-- Export-facing finite-prefix correctness with compiler admission and
 finite-memory safety stated as visibly independent hypotheses.

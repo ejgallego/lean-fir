@@ -139,21 +139,4 @@ theorem ConcreteFiniteTraceCorrect.precomposeStutteringPass
     initial).comp
     wasmCorrect.toObservedFinitePrefixCorrect
 
-/-- The identity pass is a closed regression for the complete adapter and
-backward-composition surface. -/
-theorem ConcreteFiniteTraceCorrect.precomposeEqualityPass
-    {externals : ExternalImpl} {target : ConcreteResumableMachine}
-    {sourceInitial : MachineState} {targetInitial : target.State}
-    (wasmCorrect : ConcreteFiniteTraceCorrect externals target sourceInitial
-      targetInitial) :
-    ObservedFinitePrefixCorrect (sourceExecutionSystem externals) target.system
-      sourceInitial targetInitial :=
-  wasmCorrect.precomposeStutteringPass
-    (equalitySimulation (executableExternalSpec externals))
-    (observationRel := Eq) (by
-      intro before after equal
-      cases equal
-      rfl)
-    rfl
-
 end FirTalos.Concrete

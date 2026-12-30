@@ -151,16 +151,6 @@ theorem ClosureSite.consume {roots : Spec.Roots}
 variable {site : ClosureSite table seed ctx source fn labels stack outer frames
   sc d tail x raw rt saved pending before}
 
-/-- Every test of a candidate at this site is justified, the misses before the selected one too: the argument is the
-live source closure, no projection is pending, and no test before the match changes the store. -/
-theorem ClosureTransfer.matchFine (t : ClosureTransfer site mod next)
-    (idle : before.store.host.closureRemaining = 0)
-    (dispatchEq : before.store.host.closureDispatch = table.dispatch)
-    (descriptors : before.store.host.closureDescriptors = table.descriptors)
-    (g : Name) (n k : Nat) :
-    Fine table rt.heap site.am before.store [objectArg site.ptr] (.closureMatches g n k) :=
-  ⟨idle,dispatchEq,descriptors,site.ptr,site.loc,t.cell,t.f,t.arity,t.fixed,rfl,site.pointer,t.live,t.shape,t.takes⟩
-
 theorem ClosureTransfer.arityFits (t : ClosureTransfer site mod next) :
     t.arity < UInt32.size := by
   have bound := t.boxed

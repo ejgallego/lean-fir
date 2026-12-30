@@ -121,17 +121,6 @@ theorem plan_path (m : Fir.Wasm.Module) (entries : Array Name) (hi : i < m.funct
     ⟨by simp [Plan.empty], fun _ _ => .original⟩
   exact (empty.fold entries.toList (fun _ h => h)).atIndex i hi
 
-/-- Every original body survives at some index reachable from its own
-public dispatch entry. No requirement on the order of requests. -/
-theorem Path.original_index (walk : Path m names p i r) :
-    r = .original i ∨ ∃ j, j < p.names.size ∧ p.row j = .original i := by
-  induction walk with
-  | original => exact .inl rfl
-  | @cached s _ _ _ inside _ ih =>
-    rcases ih with plain | moved
-    · exact .inr ⟨s.evaluator,inside,plain⟩
-    · exact .inr moved
-
 theorem plan_unchanged (hi : i < m.functions.size)
     (free : m.functions[i]!.name ∉ m.initializers ∨ m.functions[i]!.name ∉ entries) :
     (plan m entries).row i = .original i := by
@@ -142,26 +131,6 @@ theorem plan_unchanged (hi : i < m.functions.size)
   | cached entry =>
     rw [entry.name_eq] at free
     exact (free.elim (· entry.initializer) (· (Array.mem_toList_iff.mp entry.requested))).elim
-
-/-- Without any requested initializer rows the entire protocol degenerates
-to the original machine, even if other declarations have slots. -/
-theorem plan_empty
-    (free : ∀ x ∈ entries, x ∉ m.initializers) : plan m entries = .empty m := by
-  unfold plan
-  generalize hx : entries.toList = xs
-  have miss : ∀ x ∈ xs, x ∉ m.initializers := by simpa [← hx] using free
-  clear hx
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    have none : m.initializers.findIdx? (· == x) = none := by
-      refine Array.findIdx?_eq_none_iff.mpr ?_
-      intro y hy
-      exact Bool.eq_false_iff.mpr fun eq => miss x (by simp) (beq_iff_eq.mp eq ▸ hy)
-    have skip : Plan.request m (.empty m) x = .empty m := by simp [Plan.request, none]
-    rw [List.foldl_cons,skip]
-    exact ih (fun y h => miss y (List.mem_cons_of_mem _ h))
-
 
 /-- A request that would require a new guard at the original definition. -/
 def NeedsGuard (m : Fir.Wasm.Module) (i : Nat) (name : Name) : Prop :=

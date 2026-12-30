@@ -609,33 +609,6 @@ def SimStateRel.ctx {mod entry art tables hosts services oracle tgt caches closu
     cachedDeclarations := caches
     closureCandidates? := closureCands }
 
-/-- Direct projection from `SimStateRel` to `CodeImage` whenever `budgetGuard` and
-`WithinCharge` hold (e.g. `traceBytes st.rt.trace = 0`), enabling direct composition with
-`CodeImage.advance_pap`, `CodeImage.advanceUnder`, `CodeImage.advanceSaturated`,
-`CodeImage.advanceCacheHit`, `CodeImage.advanceCacheMiss`, and `CodeImage.advance_*`! -/
-theorem SimStateRel.toCodeImage {mod entry art tables hosts services oracle tgt caches closureCands
-    CustomFrame budgetGuard input init am0 initial reuse}
-    (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
-      budgetGuard input init am0 initial reuse)
-    (hGuard : budgetGuard)
-    (hWithin : WithinCharge init.state.mem input.rt.heap)
-    (hZero : traceBytes st.rt.trace = 0) :
-    CodeImage mod tables am0 st.ctx art.symbolic st.fn st.labels [] st.outer
-      (st.curLabels ++ st.restWasm) (fun tr => tr.filterMap (services.observe tgt)) Eq
-      ⟨.code st.sc st.body, st.sFrames, st.rt⟩
-      ⟨st.store, .running st.ls (st.prog ++ st.outer), st.curLabels ++ st.restWasm⟩ :=
-  ⟨st.traceRel, st.worldEq, rfl,
-    st.sc, st.body, st.code, st.prog, st.ls, st.am,
-    rfl, st.compiled, st.emitted, rfl, st.emptyStack, st.amExt,
-    st.heapRel.heap,
-    (by
-      have hB := st.chargeKeep hGuard (extra := 0) (WithinCharge.budget hWithin)
-      unfold WithinReserve at hB
-      unfold WithinCharge
-      dsimp only
-      omega),
-    ⟨st.image⟩⟩
-
 /-! ## 4. General Step Outcome & Minimal `OpenStepObligations` -/
 
 /-- A fault in a simulated step either happens at the matched instruction,
@@ -1032,23 +1005,6 @@ private theorem binderNamesUnique_cases_alt {env joins : List FVarId}
         · exact (ih hT).trans (List.sublist_append_right _ _)
   simp only [ImpureHygiene.codeBinders] at h
   exact h.sublist (List.Sublist.append (List.Sublist.refl _) (hSubAlt cs.alts.toList hMem))
-
-private theorem readInstance_replaceHeap (art : HostedArtifact) (init : TargetInit)
-    (store : Wasm.Store Host) (mem : MemoryState) :
-    readInstance art init (replaceHeap store mem) = readInstance art init store := by
-  have go : ∀ (decls : List (Name × AbiKind)) (idx : Nat),
-      readDeclaredCachesFrom decls (replaceHeap store mem) idx =
-        readDeclaredCachesFrom decls store idx := by
-    intro decls; induction decls with
-    | nil => intro _; rfl
-    | cons d rest ih =>
-        intro idx
-        rcases d with ⟨name, kind⟩
-        simp only [readDeclaredCachesFrom, ih (idx + 1)]
-        rfl
-  unfold readInstance readDeclaredCaches
-  dsimp only
-  rw [go]
 
 /-- Trace-general safety predicate: no reachable step ever produces `.goesWrong tr`
 for ANY event trace `tr`. Strictly generalizes `HostedBalancedRC.NoLocalFault`. -/

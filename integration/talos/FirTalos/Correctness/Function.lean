@@ -157,29 +157,6 @@ theorem CodeWP.toTerminatesWithRelated
   apply terminatesWith_of_wp_body_at notImport found
   simpa [Wasm.Function.toLocals] using correct.2.2
 
-/-- Fuel-free partial correctness follows from the same local body proof. -/
-theorem CodeWP.toPartiallyMeetsRelated
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv RuntimeHost}
-    {sourceRuntime : RuntimeState} {sourceEnv : Env}
-    {code : Lean.Compiler.LCNF.Code .impure} {function : Wasm.Function}
-    {functionIndex : Nat} {initial : Wasm.Store RuntimeHost}
-    {args : List Wasm.Value} {resultKinds : Array AbiKind}
-    {source : Observation}
-    (notImport : module.imports[functionIndex]? = none)
-    (found :
-      module.funcs[functionIndex - module.imports.length]? = some function)
-    (correct :
-      CodeWP context sourceModule sourceFunction labels module hostEnv
-        sourceRuntime sourceEnv code function.body initial
-        (function.toLocals (args.take function.numParams).reverse) []
-        (FunctionBodyPost function args (RelatedPost resultKinds source))) :
-    Wasm.PartiallyMeets hostEnv module functionIndex initial args
-      (RelatedPost resultKinds source) :=
-  (correct.toTerminatesWithRelated notImport found).toPartiallyMeets
-
 /-- Total correctness for an exported function resolved by name. -/
 def ExportTerminatesWith (hostEnv : Wasm.HostEnv RuntimeHost)
     (module : Wasm.Module) (exportName : String)
@@ -221,30 +198,6 @@ theorem CodeWP.toExportTerminatesWithRelated
     ExportTerminatesWith hostEnv module exportName initial args
       (RelatedPost resultKinds source) :=
   ⟨functionIndex, exported, correct.toTerminatesWithRelated notImport found⟩
-
-/-- Package a body proof as an observation-related partial exported theorem. -/
-theorem CodeWP.toExportPartiallyMeetsRelated
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
-    {labels : LabelContext} {module : Wasm.Module}
-    {hostEnv : Wasm.HostEnv RuntimeHost}
-    {sourceRuntime : RuntimeState} {sourceEnv : Env}
-    {code : Lean.Compiler.LCNF.Code .impure} {function : Wasm.Function}
-    {functionIndex : Nat} {exportName : String}
-    {initial : Wasm.Store RuntimeHost} {args : List Wasm.Value}
-    {resultKinds : Array AbiKind} {source : Observation}
-    (exported : module.findExport exportName = some functionIndex)
-    (notImport : module.imports[functionIndex]? = none)
-    (found :
-      module.funcs[functionIndex - module.imports.length]? = some function)
-    (correct :
-      CodeWP context sourceModule sourceFunction labels module hostEnv
-        sourceRuntime sourceEnv code function.body initial
-        (function.toLocals (args.take function.numParams).reverse) []
-        (FunctionBodyPost function args (RelatedPost resultKinds source))) :
-    ExportPartiallyMeets hostEnv module exportName initial args
-      (RelatedPost resultKinds source) :=
-  ⟨functionIndex, exported, correct.toPartiallyMeetsRelated notImport found⟩
 
 /--
 A closed single-result local return proof yields total correctness for the

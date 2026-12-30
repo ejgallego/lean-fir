@@ -273,27 +273,6 @@ structure Computes (E : ConcreteExternalImpl) : Prop where
   ofNat : Follows E ``USize.ofNat (fn1 fun n : Nat => (BitVec.ofNat 32 n : Word))
   toNat : Follows E ``USize.toNat (fn1 fun x : Word => x.toNat)
 
-/-- The private names of the rules. -/
-def ruleNames : List Lean.Name := [``Nat.sub, ``Nat.land, ``Nat.mod, ``USize.ofNat, ``USize.toNat]
-
-/-- The host with the whole table of primitives computes the targets of the rules. -/
-theorem table_computes (md : Spec.Module) (pub : TargetOracle)
-    (own : ∀ name ∈ ruleNames, (md.metaOf name).publicIO = false) :
-    Computes (externalImplOfOracle (besidePublic md (tableHost md) pub)) := by
-  have uses : ∀ name ∈ ruleNames, besidePublic md (tableHost md) pub name = leafHost md scalarTable name := by
-    intro name mem
-    funext args s w
-    have none : isArrayRead name = false := by
-      simp only [ruleNames, List.mem_cons, List.not_mem_nil, or_false] at mem
-      rcases mem with rfl | rfl | rfl | rfl | rfl <;> rfl
-    simp only [besidePublic, own name mem, tableHost, none, Bool.false_eq_true, ite_false]
-  exact {
-    sub := table_follows (uses _ (by simp [ruleNames]))
-    land := table_follows (uses _ (by simp [ruleNames]))
-    mod := table_follows (uses _ (by simp [ruleNames]))
-    ofNat := table_follows (uses _ (by simp [ruleNames]))
-    toNat := table_follows (uses _ (by simp [ruleNames])) }
-
 /-- The target of the rule is an import with the signature of the rule. The linker
 checks this before the passes. -/
 def Imported (m : Fir.Wasm.Module) (w : Rewrite) : Prop :=
@@ -517,29 +496,6 @@ section Linker
 variable {services : HostServices} {oracle : TargetOracle} {before after : HostedArtifact}
   {hosts : FirTalos.Concrete.ResolvedHosts}
   {symbol : HostedExport} {init : TargetInit} {store : Wasm.Store Host} {read : CacheProjection}
-
-/-- As `rawAt_declared`, for the rules that the linker takes from its registry. -/
-theorem rawAt_registry (steps : Array ResidentLinker.Step)
-    (passed : after.symbolic = linkerModule (availableCallSiteRewrites steps before.symbolic) before.symbolic)
-    (valid : validateRewrites (availableCallSiteRewrites steps before.symbolic) before.symbolic = .ok ())
-    (resolved : FirTalos.Concrete.resolveHosts before.symbolic = .ok hosts)
-    (empty : store.host.failure? = none)
-    (computes : Computes store.host.externals)
-    (args : ∀ {f}, before.symbolic.functions[symbol.sourceIndex]? = some f → init.args.size = f.params.size ∧
-      ∀ i, kindAt f i = some .tagged → ∀ c, init.args[i]? = some c → Shape.small.Fits (physicalOfLane c.toLaneValue))
-    (small : ∀ {f w}, before.symbolic.functions[symbol.sourceIndex]? = some f →
-      before.adapted.wasmModule.funcs[symbol.sourceIndex]? = some w →
-      SmallRun before.symbolic before.adapted.wasmModule
-        (returnMachine read (services.trap oracle) before.adapted.wasmModule hosts.env) (entryFrame store w init) f)
-    {new old : RawTargetBehavior} (run : rawAt services oracle after symbol init store read new)
-    (run' : rawAt services oracle before symbol init store read old) :
-    new = old ∨ ∃ n k st,
-      new = filterMapEvents (services.observe oracle) init.world
-        (classifyHeapTrap (viewEvents id) (services.trap oracle) n st) ∧
-      old = filterMapEvents (services.observe oracle) init.world
-        (classifyHeapTrap (viewEvents id) (services.trap oracle) k st) :=
-  rawAt_declared _ passed resolved empty
-    (registry_sound before.adaptedFromSource resolved valid computes) args small run run'
 
 end Linker
 

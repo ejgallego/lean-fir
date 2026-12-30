@@ -76,9 +76,6 @@ private theorem runtimesWithHeap {a b : Runtime .bits32} {h k : H}
     Runtimes ρ { a with heap := h } { b with heap := k } :=
   ⟨heaps, related.globals, related.world, related.trace⟩
 
-private theorem ctorSizeEq {c d : Constructor .bits32} (related : Ctor ρ c d) :
-    c.objectFields.size = d.objectFields.size := related.fields.1
-
 private theorem ctorCheckEq {c d : Constructor .bits32} (related : Ctor ρ c d) :
     (c.objectFields.size == 1 && decide (c.tag ≤ 1)) =
       (d.objectFields.size == 1 && decide (d.tag ≤ 1)) := by
