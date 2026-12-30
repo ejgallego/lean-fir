@@ -35,7 +35,7 @@ theorem installation_of_hit {mod entries entry art hosted before p s d c ρ g₀
   have mem := Array.mem_of_getElem? sourceAt
   have prepared := compiled_prepared_external_lookup site.compiled mem key
   obtain ⟨f, member, same⟩ :=
-    front_panicFunction_same ⟨row, prepared⟩ site.placed.install site.placed.front
+    (front_panicFunction_same ⟨row, prepared⟩ site.placed.install site.placed.front).1
   have free : Linker.Free f.name := by rw [same.name]; exact panicCore_free
   have single := (site.placed.shape f member free).1
   rw [same.name] at single

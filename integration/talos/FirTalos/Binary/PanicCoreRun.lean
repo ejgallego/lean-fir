@@ -56,7 +56,7 @@ function has no globals, so global relocation leaves this body unchanged. -/
 theorem linkedPanicShape_of_placed
     {c : FirTalos.Linker.Code} {ρ : Nat → Nat}
     {f g : Fir.Wasm.Function} {increment release : Name}
-    (source : HelperStays.Same ResidentPanicReport.panicFunction f)
+    (source : FirTalos.Linker.Kept FirTalos.Linker.keep ResidentPanicReport.panicFunction f)
     (placed : FirTalos.Linker.Placed c ρ f g)
     (incrementCode : c (.runtime (.inc 1 true)) = [.call (.declaration increment)])
     (appendCode : c (.declaration ResidentPanicReport.appendName) =
@@ -75,7 +75,8 @@ theorem linkedPanicShape_of_placed
   · calc
       g.body = FirTalos.Linker.regl ρ (FirTalos.Linker.subst c f.body) := placed.body
       _ = FirTalos.Linker.regl ρ
-          (FirTalos.Linker.subst c ResidentPanicReport.panicFunction.body) := by rw [source.body]
+          (FirTalos.Linker.subst c ResidentPanicReport.panicFunction.body) := by
+            rw [source.body, FirTalos.Linker.subst_keep]
       _ = (linkedPanicSource increment release).body := by
         simp [FirTalos.Linker.regl, FirTalos.Linker.reglOne,
           FirTalos.Linker.subst, FirTalos.Linker.substOne,
