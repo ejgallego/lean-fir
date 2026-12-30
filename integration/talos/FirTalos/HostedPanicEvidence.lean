@@ -24,71 +24,23 @@ theorem reportPanic_success_inv
       Spec.release retained msg = .ok heap ∧
       rep = .ok value heap rt.world none := by
   unfold Spec.reportPanic at reported
-  cases hArgs : req.args.toList with
-  | nil => rw [hArgs] at reported; cases reported
-  | cons arg rest =>
-      rw [hArgs] at reported
-      cases arg with
-      | erased =>
-          cases rest with
-          | nil => cases reported
-          | cons value rest =>
-              cases rest with
-              | nil => cases reported
-              | cons msg rest =>
-                  cases rest with
-                  | cons _ _ => cases reported
-                  | nil =>
-                      cases hParams : req.params.toList with
-                      | nil => rw [hParams] at reported; cases reported
-                      | cons first paramsRest =>
-                          rw [hParams] at reported
-                          cases paramsRest with
-                          | nil => cases reported
-                          | cons inst paramsRest =>
-                              cases paramsRest with
-                              | nil => cases reported
-                              | cons text paramsRest =>
-                                  cases paramsRest with
-                                  | cons _ _ => cases reported
-                                  | nil =>
-                                      obtain ⟨_, hBorrow, reported⟩ := Spec.bind_ok reported
-                                      have hBorrowFlags : (inst.borrow && !text.borrow) = true := by
-                                        unfold Spec.ensure at hBorrow
-                                        split at hBorrow <;> simp_all
-                                      have hInstBorrow : inst.borrow = true :=
-                                        (Bool.and_eq_true _ _).mp hBorrowFlags |>.1
-                                      have hTextOwned : text.borrow = false := by
-                                        have h := (Bool.and_eq_true _ _).mp hBorrowFlags |>.2
-                                        cases hText : text.borrow <;> simp_all
-                                      obtain ⟨loc, hNeed, reported⟩ := Spec.bind_ok reported
-                                      have hLoc : msg.loc? = some loc := by
-                                        cases hValue : msg.loc? with
-                                        | none => simp [Spec.need, hValue] at hNeed
-                                        | some l =>
-                                            simp [Spec.need, hValue] at hNeed
-                                            subst loc
-                                            rfl
-                                      obtain ⟨cell, hLive, reported⟩ := Spec.bind_ok reported
-                                      cases hObject : cell.object with
-                                      | string message =>
-                                          rw [hObject] at reported
-                                          obtain ⟨retained, hRetained, reported⟩ :=
-                                            Spec.bind_ok reported
-                                          obtain ⟨heap, hReleased, reported⟩ :=
-                                            Spec.bind_ok reported
-                                          simp only [pure, Except.pure, Except.ok.injEq] at reported
-                                          have hArgsArray : req.args = #[.erased, value, msg] := by
-                                            rw [← Array.toArray_toList (xs := req.args), hArgs]
-                                          have hParamsArray : req.params = #[first, inst, text] := by
-                                            rw [← Array.toArray_toList (xs := req.params), hParams]
-                                          exact ⟨value, msg, first, inst, text, loc, cell, message,
-                                            retained, heap, hArgsArray, hParamsArray, hInstBorrow,
-                                            hTextOwned, hLoc, hLive, hObject, hRetained, hReleased,
-                                            reported.symm⟩
-                                      | _ => rw [hObject] at reported; cases reported
-      | scalar _ => cases reported
-      | object _ => cases reported
+  split at reported <;> try contradiction
+  rename_i value msg args
+  split at reported <;> try contradiction
+  rename_i first inst text params
+  obtain ⟨_, flags, reported⟩ := Spec.bind_ok reported
+  obtain ⟨borrow, owned⟩ := Bool.and_eq_true _ _ |>.mp (Spec.ensure_ok flags)
+  obtain ⟨loc, at_, reported⟩ := Spec.bind_ok reported
+  obtain ⟨cell, live, reported⟩ := Spec.bind_ok reported
+  split at reported <;> try contradiction
+  rename_i message string
+  obtain ⟨retained, retain, reported⟩ := Spec.bind_ok reported
+  obtain ⟨heap, release, reported⟩ := Spec.bind_ok reported
+  refine ⟨value, msg, first, inst, text, loc, cell, message, retained, heap,
+    ?_, ?_, borrow, by simpa using owned, Spec.need_ok at_, live, string,
+    retain, release, (Except.ok.inj reported).symm⟩
+  · rw [← Array.toArray_toList (xs := req.args), args]
+  · rw [← Array.toArray_toList (xs := req.params), params]
 
 /-- If the request's third argument is observed as a string, that string is
 the final observable in the successful argument observation. -/
@@ -109,31 +61,15 @@ theorem reportPanic_observed_message
       [.erased, value, msg] argsObs.toList := by
     apply List.mapM_eq_ok_iff_forall₂.mp
     simpa [argsShape] using hList
-  cases hOutList : argsObs.toList with
-  | nil => simp [hOutList] at hMapForall
-  | cons out0 rest =>
-      cases rest with
-      | nil => simp [hOutList] at hMapForall
-      | cons out1 rest =>
-          cases rest with
-          | nil => simp [hOutList] at hMapForall
-          | cons out2 rest =>
-              cases rest with
-              | nil =>
-                  have hMsgObserved : Spec.observe rt.heap msg = .ok out2 := by
-                    rw [hOutList] at hMapForall
-                    cases hMapForall with
-                    | cons _ rest =>
-                        cases rest with
-                        | cons _ rest =>
-                            cases rest with
-                            | cons hMsg rest => cases rest; exact hMsg
-                  have hOut2 : out2 = .string message :=
-                    Except.ok.inj (hMsgObserved.symm.trans messageObserved)
-                  have hArray : argsObs = #[out0, out1, .string message] := by
-                    apply Array.toList_inj.mp
-                    simpa [hOut2] using hOutList
-                  simp [hArray]
-              | cons _ _ => simp [hOutList] at hMapForall
+  generalize shape : argsObs.toList = xs at hMapForall
+  cases hMapForall with
+  | cons _ tail =>
+    cases tail with
+    | cons _ tail =>
+      cases tail with
+      | cons last tail =>
+        cases tail
+        rw [← Array.toArray_toList (xs := argsObs), shape]
+        exact congrArg some (Except.ok.inj (last.symm.trans messageObserved))
 
 end FirTalos.HostedSteps

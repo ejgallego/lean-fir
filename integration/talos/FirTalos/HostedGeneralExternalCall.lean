@@ -3,6 +3,7 @@ import FirTalos.HostedGeneralSimulation
 import FirTalos.HostedInitialStore
 import FirTalos.HostedExternalAdvance
 import FirTalos.HostedPanicAdvance
+import FirTalos.HostedPanicEvidence
 import Fir.Wasm.Concrete.SpecHeapRead
 
 /-!
@@ -2294,49 +2295,8 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                 | invalid => rw [hRep] at hExt; simp [Bind.bind, Except.bind] at hExt
             | ok rep =>
                 rw [hRep] at hExt
-                have hRepOk : ∃ v h, rep = .ok v h st.rt.world none := by
-                  unfold Spec.reportPanic at hRep
-                  cases hAL : req.args.toList with
-                  | nil => rw [hAL] at hRep; cases hRep
-                  | cons a0 r0 =>
-                      rw [hAL] at hRep
-                      cases a0 with
-                      | erased =>
-                          cases r0 with
-                          | nil => cases hRep
-                          | cons a1 r1 =>
-                              cases r1 with
-                              | nil => cases hRep
-                              | cons a2 r2 =>
-                                  cases r2 with
-                                  | cons _ _ => cases hRep
-                                  | nil =>
-                                      cases hPL : req.params.toList with
-                                      | nil => rw [hPL] at hRep; cases hRep
-                                      | cons p0 pr0 =>
-                                          rw [hPL] at hRep
-                                          cases pr0 with
-                                          | nil => cases hRep
-                                          | cons p1 pr1 =>
-                                              cases pr1 with
-                                              | nil => cases hRep
-                                              | cons p2 pr2 =>
-                                                  cases pr2 with
-                                                  | cons _ _ => cases hRep
-                                                  | nil =>
-                                                      obtain ⟨_, _, hRep⟩ := bind_success hRep
-                                                      obtain ⟨_, _, hRep⟩ := bind_success hRep
-                                                      obtain ⟨cell, _, hRep⟩ := bind_success hRep
-                                                      cases hObj : cell.object with
-                                                      | string _ =>
-                                                          rw [hObj] at hRep
-                                                          obtain ⟨_, _, hRep⟩ := bind_success hRep
-                                                          obtain ⟨h2, _, hRep⟩ := bind_success hRep
-                                                          simp only [pure, Except.pure, Except.ok.injEq] at hRep
-                                                          exact ⟨a1, h2, hRep.symm⟩
-                                                      | _ => rw [hObj] at hRep; cases hRep
-                      | _ => cases hRep
-                obtain ⟨v0, h0, rfl⟩ := hRepOk
+                obtain ⟨v0, _, _, _, _, _, _, _, _, h0, _, _, _, _, _, _, _, _, _, rfl⟩ :=
+                  reportPanic_success_inv req st.rt rep hRep
                 simp only [Bind.bind, Except.bind] at hExt
                 cases hChk0 : Spec.checkedValue v0 req.result with
                 | error e =>
@@ -2389,74 +2349,11 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
         unfold Spec.ask at hExt
         simp only [req, hIsPanic, ↓reduceIte] at hExt
         obtain ⟨rep, hRep, hExt⟩ := bind_success hExt
-        have hRepShape : ∃ (v msg : Spec.Value .bits32) (first inst text : Spec.Param)
-            (loc : Spec.Location) (cell : Spec.HeapCell .bits32) (message : String)
-            (retained h : Spec.Heap .bits32),
-            extArgs = #[.erased, v, msg] ∧
-            calleeDecl.params = #[first, inst, text] ∧
-            inst.borrow = true ∧ text.borrow = false ∧
-            msg.loc? = some loc ∧ Spec.live st.rt.heap loc = .ok cell ∧
-            cell.object = .string message ∧
-            Spec.retains st.rt.heap v = .ok retained ∧
-            Spec.release retained msg = .ok h ∧
-            rep = .ok v h st.rt.world none := by
-          unfold Spec.reportPanic at hRep
-          cases hA : extArgs.toList with
-          | nil => rw [hA] at hRep; cases hRep
-          | cons a0 r0 =>
-              rw [hA] at hRep
-              cases a0 with
-              | erased =>
-                  cases r0 with
-                  | nil => cases hRep
-                  | cons v r1 =>
-                      cases r1 with
-                      | nil => cases hRep
-                      | cons msg r2 =>
-                          cases r2 with
-                          | cons _ _ => cases hRep
-                          | nil =>
-                              cases hP : calleeDecl.params.toList with
-                              | nil => rw [hP] at hRep; cases hRep
-                              | cons p0 pr0 =>
-                                  rw [hP] at hRep
-                                  cases pr0 with
-                                  | nil => cases hRep
-                                  | cons p1 pr1 =>
-                                      cases pr1 with
-                                      | nil => cases hRep
-                                      | cons p2 pr2 =>
-                                          cases pr2 with
-                                          | cons _ _ => cases hRep
-                                          | nil =>
-                                              obtain ⟨_, hEnsB, hRep⟩ := bind_success hRep
-                                              have hBFlags : (p1.borrow && !p2.borrow) = true := by
-                                                unfold Spec.ensure at hEnsB; split at hEnsB <;> simp_all
-                                              have hB1 : p1.borrow = true := (Bool.and_eq_true _ _).mp hBFlags |>.1
-                                              have hB2 : p2.borrow = false := by
-                                                have := (Bool.and_eq_true _ _).mp hBFlags |>.2
-                                                cases hp2 : p2.borrow <;> simp_all
-                                              obtain ⟨loc, hLocNeed, hRep⟩ := bind_success hRep
-                                              have hLoc : msg.loc? = some loc := by
-                                                unfold Spec.need at hLocNeed; split at hLocNeed <;> cases hLocNeed; assumption
-                                              obtain ⟨cell, hLive, hRep⟩ := bind_success hRep
-                                              cases hObj : cell.object with
-                                              | string message =>
-                                                  rw [hObj] at hRep
-                                                  obtain ⟨retained, hRet, hRep⟩ := bind_success hRep
-                                                  obtain ⟨h, hRel, hRep⟩ := bind_success hRep
-                                                  simp only [pure, Except.pure, Except.ok.injEq] at hRep
-                                                  have hExtArr : extArgs = #[.erased, v, msg] := by
-                                                    rw [← Array.toArray_toList (xs := extArgs), hA]
-                                                  have hParArr : calleeDecl.params = #[p0, p1, p2] := by
-                                                    rw [← Array.toArray_toList (xs := calleeDecl.params), hP]
-                                                  exact ⟨v, msg, p0, p1, p2, loc, cell, message, retained, h,
-                                                    hExtArr, hParArr, hB1, hB2, hLoc, hLive, hObj, hRet, hRel, hRep.symm⟩
-                                              | _ => rw [hObj] at hRep; cases hRep
-              | _ => cases hRep
         obtain ⟨v, msg, first, inst, text, loc, cell, message, retained, h,
           hExtArgsEq, hParamsEq, hInstB, hTextB, hMsgLoc, hLiveMsg, hCellStr, hRetain, hRelease, rfl⟩ :=
-          hRepShape
+          reportPanic_success_inv req st.rt rep hRep
+        change extArgs = #[.erased, v, msg] at hExtArgsEq
+        change calleeDecl.params = #[first, inst, text] at hParamsEq
         obtain ⟨vChk, hChkCallee, hExt⟩ := bind_success hExt
         obtain ⟨_, _, hExt⟩ := bind_success hExt
         have hExtObs : (do
@@ -2671,32 +2568,9 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
           rw [Spec.atTime, hAt1]
           exact hInvokeEq _ hExtOrig
         -- Trace observation agreement: `argsObs.back? = some (.string message)`.
-        have hArgsObsBack : argsObs.back? = some (.string message) := by
-          rw [hExtArgsEq, Array.mapM_eq_mapM_toList] at hArgsObs
-          have hMsgObs := observe_string_of_live hMsgLoc hLiveMsg hCellStr
-          have hList3 : (#[Spec.Value.erased, v, msg] : Array (Spec.Value .bits32)).toList =
-              [.erased, v, msg] := rfl
-          rw [hList3] at hArgsObs
-          cases hM3 : ([Spec.Value.erased, v, msg].mapM (Spec.observe st.rt.heap)) with
-          | error _ => rw [hM3] at hArgsObs; cases hArgsObs
-          | ok obsL =>
-              rw [hM3] at hArgsObs
-              simp only [Functor.map, Except.map, Except.ok.injEq] at hArgsObs
-              subst argsObs
-              simp only [List.mapM_cons, List.mapM_nil] at hM3
-              obtain ⟨o0, _, hM3⟩ := bind_success hM3
-              obtain ⟨r0, hR0, hM3⟩ := bind_success hM3
-              simp only [pure, Except.pure, Except.ok.injEq] at hM3; subst obsL
-              obtain ⟨o1, _, hR0⟩ := bind_success hR0
-              obtain ⟨r1, hR1, hR0⟩ := bind_success hR0
-              simp only [pure, Except.pure, Except.ok.injEq] at hR0; subst r0
-              obtain ⟨o2, hO2, hR1⟩ := bind_success hR1
-              obtain ⟨r2, hR2, hR1⟩ := bind_success hR1
-              simp only [pure, Except.pure, Except.ok.injEq] at hR2; subst r2
-              simp only [pure, Except.pure, Except.ok.injEq] at hR1; subst r1
-              have hO2Eq : o2 = .string message := Except.ok.inj (hO2.symm.trans hMsgObs)
-              subst hO2Eq
-              rfl
+        have hArgsObsBack : argsObs.back? = some (.string message) :=
+          reportPanic_observed_message req st.rt v msg message argsObs hExtArgsEq
+            (observe_string_of_live hMsgLoc hLiveMsg hCellStr) hArgsObs
         have hSrcPub : Spec.isPublic mod srcEvent = true := by
           simp [Spec.isPublic, srcEvent, hFind, hExtern, hIsPanic]
         have hSrcObs : observed mod srcEvent = .report message := by
