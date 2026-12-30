@@ -177,6 +177,33 @@ private theorem start_related
     (initializeInstance_remaining ..) ((initializeInstance_globals_length ready).trans length)
     (by rw [List.length_map, ← length]; exact hosted_slots_range hosted)
 
+/-- The observing operations give the linking relation, with the same
+global access and closure-state proofs for every host guard. -/
+theorem linked_observing {g world0 count count' : Nat} {cells : Option (Nat × Nat)}
+    {env : HostEnv Host} {V : Type} {view : Store Unit → V} {full : Store Unit → Prop}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (layout : Linker.Layout before art.linked c ρ)
+    (source : Linker.Rows before hosted.adapted.wasmModule) :
+    let n := translated art.linked rows
+    let T := Linker.table before art.linked c ρ
+    let R := Sized (HostedStoreRel n T (linkedReportFinish art.linked) g world0
+      hosted.symbolic.closureDispatch hosted.symbolic.closureDescriptors
+      (ReportImage n (hostedServices.observe tgt))) count count'
+    OperationsAt K before art hosted c ρ rows g cells env tgt R view full HostedExhausted →
+    Linked T hosted.adapted.wasmModule n
+      (idleEnv (fun i => cells.isSome = true ∧ Ordinary K art hosted i) env)
+      (fun a b => Pinned (hostedServices.externals tgt) R a b ∧ JointAppState K art.linked T g cells a b)
+      view full HostedExhausted := by
+  intro n T R operations
+  have joined := Linker.linked_of_layout layout source (rows_of_decoded d) operations
+    (fun i v alive r at_ => hostedStoreRel_globalGet i v alive r.1.1.rel at_)
+    (fun i v _ alive r at_ =>
+      ⟨⟨⟨hostedStoreRel_globalSet i v alive r.1.1.rel at_, (List.length_set ..).trans r.1.1.size,
+        (List.length_set ..).trans r.1.1.size'⟩, r.1.2⟩,
+        r.2.globalSet v alive (List.getElem?_eq_some_iff.mp at_).1⟩)
+  rw [appEnv_guard] at joined
+  exact joined
+
 /-- The guarded entry and the decoded binary agree, also during an application.
 For a reached explicit trap, agreement includes the reports before the trap. -/
 theorem application_binaryRuns {entry : Name} {sym : HostedExport} {exp : Nat} {binaryAbi : HostedAbi}
@@ -216,13 +243,7 @@ theorem application_binaryRuns {entry : Name} {sym : HostedExport} {exp : Nat} {
   obtain ⟨g, cells, startG, known, sized, state⟩ := start_related (K := K) (before := before) (tgt := tgt) (init := init)
     compiled d linked same bare constants related ready operations
   have places := compiled_hostedPlaces (hosted := hosted) compiled linked before same
-  have joined := Linker.linked_of_layout layout link.rows (rows_of_decoded d) known.1
-    (fun i v alive r at_ => hostedStoreRel_globalGet i v alive r.1.1.rel at_)
-    (fun i v _ alive r at_ =>
-      ⟨⟨⟨hostedStoreRel_globalSet i v alive r.1.1.rel at_, (List.length_set ..).trans r.1.1.size,
-        (List.length_set ..).trans r.1.1.size'⟩, r.1.2⟩,
-        r.2.globalSet v alive (List.getElem?_eq_some_iff.mp at_).1⟩)
-  rw [appEnv_guard] at joined
+  have joined := linked_observing d layout link.rows known.1
   subst target
   exact guarded_entry_refines (blocks := blocks) d joined resolved tighter guarded
     (FrontierExport.compiled compiled d startG) localFn offset row (args.trans params.symm)

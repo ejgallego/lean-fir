@@ -16,14 +16,16 @@ open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.
 open Fir.Wasm.Concrete Headroom
 open private underCall underCall_store time_under from FirTalos.Binary.HostedEntryRuns
 
-/-- Only steps before the fault have to pass the call guard. In particular
-there is no requirement that the terminal outcome differ from the fallback. -/
-theorem guarded_before {m : Wasm.Module} {tight wide : HostEnv Host}
+/-- Transfer a prefix through host resolution, an optional extra check
+on reached calls and the idle guard. The terminal step is never replayed. -/
+theorem guarded_before_via {m : Wasm.Module} {tight wide checked : HostEnv Host}
     {ordinary : Nat → Prop} {cache : CacheProjection}
     {fallback : Nat → Store Host → HostedOutcome} {s u : StructuredWasmState Host} {k : Nat}
     (refuses : Refuses m tight wide) (idle : IdleRun m tight ordinary cache fallback s)
-    (reached : atTime (returnMachine cache fallback m tight) s k = .inr u) :
-    ∀ i ≤ k, atTime (returnMachine cache fallback m (idleEnv ordinary wide)) s i =
+    (reached : atTime (returnMachine cache fallback m tight) s k = .inr u)
+    (agree : ∀ i < k, ∀ x, atTime (returnMachine cache fallback m tight) s i = .inr x →
+      returnMachine cache fallback m checked i x = returnMachine cache fallback m wide i x) :
+    ∀ i ≤ k, atTime (returnMachine cache fallback m (idleEnv ordinary checked)) s i =
       atTime (returnMachine cache fallback m tight) s i := by
   induction k generalizing u with
   | zero =>
@@ -36,14 +38,27 @@ theorem guarded_before {m : Wasm.Module} {tight wide : HostEnv Host}
     | inl => rw [before] at reached; cases reached
     | inr y =>
       rw [before] at reached
+      have earlier := ih before (fun i lt => agree i (Nat.lt_succ_of_lt lt))
       intro i le
       rcases Nat.eq_or_lt_of_le le with rfl | lt
-      · rw [atTime_succ, atTime_succ, ih before k (Nat.le_refl k), before]
-        exact (step_idle (idle k y before)).trans (step_guard refuses fun a eq => by
+      · rw [atTime_succ, atTime_succ, earlier k (Nat.le_refl k), before]
+        refine (step_idle (idle k y before)).trans ((agree k (Nat.lt_succ_self k) y before).trans ?_)
+        exact step_guard refuses fun a eq => by
           change returnMachine cache fallback m tight k y = .inr u at reached
           rw [reached] at eq
-          cases eq)
-      · exact ih before i (Nat.le_of_lt_succ lt)
+          cases eq
+      · exact earlier i (Nat.le_of_lt_succ lt)
+
+/-- Only steps before the fault have to pass the call guard. In particular
+there is no requirement that the terminal outcome differ from the fallback. -/
+theorem guarded_before {m : Wasm.Module} {tight wide : HostEnv Host}
+    {ordinary : Nat → Prop} {cache : CacheProjection}
+    {fallback : Nat → Store Host → HostedOutcome} {s u : StructuredWasmState Host} {k : Nat}
+    (refuses : Refuses m tight wide) (idle : IdleRun m tight ordinary cache fallback s)
+    (reached : atTime (returnMachine cache fallback m tight) s k = .inr u) :
+    ∀ i ≤ k, atTime (returnMachine cache fallback m (idleEnv ordinary wide)) s i =
+      atTime (returnMachine cache fallback m tight) s i :=
+  guarded_before_via refuses idle reached fun _ _ _ _ => rfl
 
 open private returnMachine_step_preserves_noFailure from FirTalos.HostedGeneralSimulation
 

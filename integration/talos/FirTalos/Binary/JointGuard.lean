@@ -18,7 +18,6 @@ open Wasm Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.Concrete FirTalos.Correctness FirTalos.HostedSteps FirTalos.HostedTrace
 open FirTalos.GenericTargetMachine FirTalos.ExecSteps FirTalos.Binary.Endless
 open Fir.Wasm.Concrete Headroom
-open private atomic_env from FirTalos.Binary.JointIdle
 
 /-- The host `env'` answers as `env` or refuses the call. -/
 def Refuses (m : Wasm.Module) (env' env : HostEnv Host) : Prop :=
@@ -79,35 +78,20 @@ private theorem refused_fallback (a : Store Host) :
 theorem step_guard (refuses : Refuses m env' env)
     (unused : ∀ a, returnMachine cache fallback m env' k s ≠ .inl (fallback k a)) :
     returnMachine cache fallback m env k s = returnMachine cache fallback m env' k s := by
-  obtain ⟨store, control, frames⟩ := s
-  cases control with
-  | running ls p =>
-    cases p with
-    | nil => cases frames with
-      | nil => rfl
-      | cons frame => cases frame <;> rfl
-    | cons inst rest =>
-      by_cases call : ∃ l, inst = .call l
-      · obtain ⟨l, rfl⟩ := call
-        cases imported : m.imports[l]? with
-        | none => simp only [returnMachine, targetStepWithTerminal, imported]
-        | some imp =>
-          obtain ⟨f', f, at', at_, same⟩ := refuses l imp imported
-          rcases same store (ls.values.take imp.params.length).reverse with same | ⟨msg, trapped⟩
-          · simp only [returnMachine, targetStepWithTerminal, imported, execOne_call_eq, Wasm.run, at', at_, same]
-          · refine absurd ?_ (unused (refused store))
-            simp only [returnMachine, targetStepWithTerminal, imported, execOne_call_eq, Wasm.run, at', trapped,
-              refused_fallback]
-      · by_cases atomic : hostedAtomic inst = true
-        · have same := atomic_env (m := m) (env' := env) (env := env') (a := store) (ls := ls) atomic
-          cases inst <;> first | (cases atomic; done) | simp only [returnMachine, targetStepWithTerminal, atomic, same]
-        · cases inst <;> first
-            | exact absurd ⟨_, rfl⟩ call
-            | exact absurd rfl atomic
-            | rfl
-            | (rename_i a b; cases a <;> cases b <;> rfl)
-  | breaking level => cases level <;> rcases frames with _ | ⟨_ | _ | _, _⟩ <;> rfl
-  | _ => rcases frames with _ | ⟨_ | _ | _, _⟩ <;> rfl
+  apply step_of_import_call
+  intro ls l rest imp call imported fuel
+  obtain ⟨f', f, at', at_, same⟩ := refuses l imp imported
+  rcases same s.store (ls.values.take imp.params.length).reverse with same | ⟨msg, trapped⟩
+  · cases fuel with
+    | zero => simp [execOne.eq_def]
+    | succ fuel =>
+      rw [execOne_call_eq, execOne_call_eq]
+      simp only [Wasm.run, imported, at', at_, same]
+  · refine absurd ?_ (unused (refused s.store))
+    obtain ⟨store, control, frames⟩ := s
+    cases call
+    simp only [returnMachine, targetStepWithTerminal, imported, execOne_call_eq, Wasm.run, at', trapped,
+      refused_fallback]
 
 /-- The run from `s` never ends in the fallback. -/
 def Unrefused (m : Wasm.Module) (env : HostEnv Host) (cache : CacheProjection)

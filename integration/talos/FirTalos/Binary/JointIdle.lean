@@ -59,9 +59,12 @@ private theorem atomic_env {env' : HostEnv Host} {a : Store Host} {ls : Locals} 
     (atomic : hostedAtomic inst = true) : execOne 1 m a ls inst env' = execOne 1 m a ls inst env := by
   cases inst <;> first | (cases atomic; done) | simp only [execOne.eq_def]
 
-/-- With the guard the machine makes the same step, unless the guard refuses it. -/
-theorem step_idle (idle : IdleAt m ordinary s) :
-    returnMachine cache fallback m (idleEnv ordinary env) k s = returnMachine cache fallback m env k s := by
+/-- One machine step depends on the environment only at the import named
+by the current call. Guards need only agree on this invocation. -/
+theorem step_of_import_call {env' : HostEnv Host}
+    (agree : ∀ {ls l rest imp}, s.control = .running ls (.call l :: rest) → m.imports[l]? = some imp →
+      ∀ fuel, execOne fuel m s.store ls (.call l) env' = execOne fuel m s.store ls (.call l) env) :
+    returnMachine cache fallback m env' k s = returnMachine cache fallback m env k s := by
   obtain ⟨store, control, frames⟩ := s
   cases control with
   | running ls p =>
@@ -75,9 +78,9 @@ theorem step_idle (idle : IdleAt m ordinary s) :
         cases imported : m.imports[l]? with
         | none => simp only [returnMachine, targetStepWithTerminal, imported]
         | some imp =>
-          simp only [returnMachine, targetStepWithTerminal, imported, call_idle imported (idle rfl imported)]
+          simp only [returnMachine, targetStepWithTerminal, imported, agree rfl imported]
       · by_cases atomic : hostedAtomic inst = true
-        · have same := atomic_env (m := m) (env' := idleEnv ordinary env) (env := env) (a := store) (ls := ls) atomic
+        · have same := atomic_env (m := m) (env' := env') (env := env) (a := store) (ls := ls) atomic
           cases inst <;> first | (cases atomic; done) | simp only [returnMachine, targetStepWithTerminal, atomic, same]
         · cases inst <;> first
             | exact absurd ⟨_, rfl⟩ call
@@ -86,6 +89,11 @@ theorem step_idle (idle : IdleAt m ordinary s) :
             | (rename_i a b; cases a <;> cases b <;> rfl)
   | breaking level => cases level <;> rcases frames with _ | ⟨_ | _ | _, _⟩ <;> rfl
   | _ => rcases frames with _ | ⟨_ | _ | _, _⟩ <;> rfl
+
+/-- With the guard the machine makes the same step, unless the guard refuses it. -/
+theorem step_idle (idle : IdleAt m ordinary s) :
+    returnMachine cache fallback m (idleEnv ordinary env) k s = returnMachine cache fallback m env k s :=
+  step_of_import_call fun call imported _ => call_idle imported (idle call imported)
 
 /-- A refusal ends the run. Its end is safe only if the fallback is. -/
 theorem step_refused (safeFallback : SafeTrapFallback fallback) (busy : ¬ IdleAt m ordinary s) :
