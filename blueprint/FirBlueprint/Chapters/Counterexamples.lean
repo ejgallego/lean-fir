@@ -68,7 +68,7 @@ admits a related frugal host for the full `scalarPrimitives` table
 (`pow_has_frugal_host`).
 :::
 
-# Live contract boundaries and bug-card status (synced at `68976fe37`)
+# Live contract boundaries and bug-card status (synced at `0c0c1e319`)
 
 Beyond abstract statement probes, FIR maintains executable reproductions and
 kernel-checked counterexamples for semantic and proof-boundary bugs discovered
@@ -113,12 +113,12 @@ the reusing host.
 :::table +header
 *
   * Bug card (`bugs/*.md`)
-  * Status at `68976fe37`
+  * Status
   * Impact on current end theorems
 *
   * `FIR-BUG-wasm-none-ground-repeat-io` (`bugs/repro/GroundRepeatIO.lean`)
-  * `confirmed`
-  * Proves the `noGround` side-condition of {bpref "v2-hosted-unified-contract"}[] and {bpref "v2-binary-routed-constants"}[] is irreducible under current `Accepted`: `Spec` runs a `.simpleGround` constant's public I/O import twice (world 2) while `Fir.Wasm.Lower` caches internal nullary callees (world 1).
+  * `fixed`
+  * Resolved in `Fir/LeanIR/Spec/Step.lean`: closed-lazy / simple-ground constants are now cached on first evaluation in `Spec` as well as in `Fir.Wasm.Lower`, removing the `noGround` side-condition from {bpref "v2-hosted-unified-contract"}[] and {bpref "v2-binary-routed-constants"}[].
 *
   * `FIR-BUG-wasm-none-unslotted-closed-lazy-persist`
   * `fixed`
@@ -149,8 +149,8 @@ the reusing host.
   * Guard half closed at `d5671a6c3` (`hostedStoreRel_closureMatches_unjustified_mismatch_rejected`); untracked stale closure-application globals (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) remain open in {bpref "probe-closure-matches-obstructions"}[].
 *
   * `FIR-BUG-wasm-none-erased-cached-call-admission` & `FIR-BUG-wasm-none-fvar-erased-guarded-join-admission`
-  * `confirmed`
-  * Witnessed by {bpref "probe-general-coverage-admissions"}[] in `GeneralCoverage.lean`; motivate the `NoErasedCachedCalls` and `DirectErasedJumpsProgram` side-conditions of {bpref "v2-general-coverage"}[].
+  * `fixed`
+  * Both are now rejected by `Fir.Wasm.WasmSupported` and witnessed by {bpref "probe-general-coverage-admissions"}[] in `GeneralCoverage.lean`, making Stages 1–3 of `Covers` ({bpref "v2-general-coverage"}[]) unconditional.
 *
   * `FIR-BUG-wasm-none-spec-heap-big-numeric-canonical` & `FIR-BUG-wasm-none-string-pos-multilimb-nat`
   * `fixed`
@@ -175,6 +175,14 @@ the reusing host.
   * `FIR-BUG-wasm-none-hosted-allocation-ignores-released-blocks`
   * `confirmed`
   * Motivates `Hosting.lists` (free-list-aware hosted allocation) used in `HostedModel` and `HostedStoreRel` instead of frontier-only `.frontier` hosting for binary linking.
+*
+  * `FIR-BUG-wasm-none-fixed-width-ofbitvec-owned-leak` (`bugs/repro/FixedWidthOfBitVecOwnedLeak.lean`)
+  * `fixed`
+  * `ResidentFixedWidth` now emits `ResidentRelease.checkedDecrementLocal` in `UInt{8,32,64}.ofBitVec`, matching `lean_uint{8,32,64}_of_nat_mk`; verified end-to-end in `FirTalos.Binary.JointOfBitVec` and `SignatureGaps.Pipeline` ({bpref "v2-signature-gaps"}[]).
+*
+  * `FIR-BUG-contract-erased-object-projection` (`bugs/repro/ErasedProjection.lean`) & `FIR-BUG-contract-erased-closure-result` (`bugs/repro/ErasedClosureResult.lean`)
+  * `confirmed`
+  * Document two erased-result divergences between `Spec.continueLet` and Wasm lowering (0/748 occurrences across corpus + real apps + `compileBinary`); excluded by the draft `Format` predicate in `phase2/compiler-statement`.
 :::
 
 # Legacy v1 refutations and isolated draft holes

@@ -1110,13 +1110,15 @@ ships unchanged (`compiled_natDecision_ships`) and discharges end-to-end
 (`binaryMeetsContract_natDecision_immediate`) operand representations.
 :::
 
-:::theorem "v2-binary-fixed-width-nat" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.FixedWidthNat.makeNatural_immediate, FirTalos.Linking.FixedWidthNat.makeNatural_large_of_oneLimb, FirTalos.Linking.FixedWidthNat.uint32ToNat_high_of_makeNatural, FirTalos.Linking.FixedWidthNat.usizeToNat_high_of_makeNatural, FirTalos.Linking.FixedWidthNat.uint64ToNat_of_makeNatural, FirTalos.Linking.FixedWidthNat.fixedWidthNat_mixedPlacement, FirTalos.Linking.FixedWidthNat.binaryMeetsContract_regular_or_ground_fixedWidthNat")
-*All 16 `Nat` ↔ fixed-width conversions (`LinkerFixedWidthNat`,
-`FixedWidthNatContract`):* Proves immediate and one-limb heap natural
-allocation (`makeNatural_immediate`, `makeNatural_large_of_oneLimb`) and
-end-to-end `MeetsContract binaryModel` across all 16 `Nat` ↔ fixed-width
-conversions (`binaryMeetsContract_regular_or_ground_fixedWidthNat`). The
-repair and joint operation proof for `USize.repr` are recorded in
+:::theorem "v2-binary-fixed-width-nat" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.FixedWidthNat.makeNatural_immediate, FirTalos.Linking.FixedWidthNat.makeNatural_large_of_oneLimb, FirTalos.Linking.FixedWidthNat.uint32ToNat_high_of_makeNatural, FirTalos.Linking.FixedWidthNat.usizeToNat_high_of_makeNatural, FirTalos.Linking.FixedWidthNat.uint64ToNat_of_makeNatural, FirTalos.Linking.FixedWidthNat.fixedWidthNat_mixedPlacement, FirTalos.Linking.FixedWidthNat.binaryMeetsContract_regular_or_ground_fixedWidthNat, FirTalos.Linking.Joint.OfBitVec.entry")
+*`Nat` ↔ fixed-width conversions (`LinkerFixedWidthNat`,
+`FixedWidthNatContract`, `JointOfBitVec`):* Proves immediate and one-limb heap
+natural allocation (`makeNatural_immediate`, `makeNatural_large_of_oneLimb`) and
+end-to-end `MeetsContract binaryModel` across the 12 borrowing `Nat` ↔
+fixed-width conversions (`binaryMeetsContract_regular_or_ground_fixedWidthNat`),
+together with `FirTalos.Linking.Joint.OfBitVec.entry` covering the 3
+owned-argument `UInt{8,32,64}.ofBitVec` conversions with `ResidentRelease`
+decrement. The repair and joint operation proof for `USize.repr` are recorded in
 {bpref "probe-usize-repr-capacity-mismatch"}[].
 :::
 
@@ -1197,8 +1199,9 @@ external helper, and closure obligations.
 `JointCheck`, `JointCorrect`):* `All.entry` unites unconditional `HelperEntry`
 families—100% of pure fixed-width ops (including `UInt8.toNat`,
 `UInt8.toBitVec`, and `UInt16.toNat`) plus `UInt32.decEq` (100% of
-`word32Table`), all 16 IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth` conversions,
-6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor,
+`word32Table`), all 16 IEEE-754 `Float` ops, 12 borrowing `Nat ↔ FixedWidth`
+conversions plus all 3 owned-argument `UInt{8,32,64}.ofBitVec` conversions
+(`JointOfBitVec`), 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor,
 shiftRight}`, 6 `Int` ops (`natAbs, neg, add, sub, negSucc, ofNat`), 6 `Array`
 read ops plus `Array.{mkEmpty, emptyWithCapacity, push}` (growth, reuse,
 reference updates, and marked OOM), `String.{compare, decEq, decidableLT,
@@ -1227,14 +1230,15 @@ measures that. `Joint.goal_of_gaps` derives `CompilerV2Goal` from `Gaps` for all
 accepted programs and `Covers typedBinaryBackend`.
 :::
 
-:::theorem "v2-signature-gaps" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.SignatureGaps.utf8ByteSize, FirTalos.Linking.Joint.SignatureGaps.length, FirTalos.Linking.Joint.SignatureGaps.byteArraySize, FirTalos.Linking.Joint.SignatureGaps.getUTF8Byte, FirTalos.Linking.Joint.SignatureGaps.intNegSucc")
+:::theorem "v2-signature-gaps" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.SignatureGaps.utf8ByteSize, FirTalos.Linking.Joint.SignatureGaps.length, FirTalos.Linking.Joint.SignatureGaps.byteArraySize, FirTalos.Linking.Joint.SignatureGaps.getUTF8Byte, FirTalos.Linking.Joint.SignatureGaps.intNegSucc, FirTalos.Linking.Joint.SignatureGaps.uint8OfBitVec, FirTalos.Linking.Joint.SignatureGaps.uint32OfBitVec, FirTalos.Linking.Joint.SignatureGaps.uint64OfBitVec")
 *Lean `v4.37.1` signature coverage (`SignatureGaps`):* `All.entry` covers
-all five registered declarations at Lean's actual signatures, in every module
+the registered declarations at Lean's actual signatures, in every module
 that declares them: the `.tagged` results of `String.utf8ByteSize`,
 `String.length` and `ByteArray.size`, and the owned arguments of
-`String.getUTF8Byte` and `Int.negSucc`. Each has a regression check through
-Lean's pipeline. `Int.ofNat` is also now proved at Lean's owned signature and
-wired into `All.entry` ({bpref "open-part3-helper-int-of-nat"}[]).
+`String.getUTF8Byte`, `Int.negSucc`, and `UInt{8,32,64}.ofBitVec`. Each has a
+regression check through Lean's pipeline (`SignatureGaps.Pipeline`). `Int.ofNat`
+is also proved at Lean's owned signature and wired into `All.entry`
+({bpref "open-part3-helper-int-of-nat"}[]).
 :::
 
 :::theorem "v2-main-theorem-facade" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.MainTheorem.selfContained_binaryModel, FirTalos.Binary.MainTheorem.bytesOnlyRuns_binaryModel, FirTalos.Binary.MainTheorem.hosted_correct_unconditional, FirTalos.Binary.MainTheorem.covers_stage1_lowering, FirTalos.Binary.MainTheorem.covers_stage2_routing, FirTalos.Binary.MainTheorem.covers_stage3_prepare_encode, FirTalos.Binary.MainTheorem.covers_stage3_post_link_encode, FirTalos.Binary.MainTheorem.binary_constants_meetsContract, FirTalos.Binary.MainTheorem.binary_decrement_allResults_meetsContract, FirTalos.Binary.MainTheorem.binary_core_and_unemitted_meetsContract, FirTalos.Binary.MainTheorem.binary_fixedWidth_meetsContract, FirTalos.Binary.MainTheorem.binary_fixedWidthNat_meetsContract, FirTalos.Binary.MainTheorem.binary_stringRead_meetsContract, FirTalos.Binary.MainTheorem.binary_natDecision_meetsContract, FirTalos.Binary.MainTheorem.binary_natDecision_immediate_meetsContract, FirTalos.Binary.MainTheorem.binary_natLog2_mixedPlacement")

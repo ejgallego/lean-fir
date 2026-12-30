@@ -8,7 +8,7 @@ phase: wasm
 pass: ResidentFixedWidth
 discovered-by: invariant-check
 first-seen: 2026-12-30
-reproduction: integration/talos/artifact/resident-fixed-width-client.mjs
+reproduction: bugs/repro/FixedWidthOfBitVecOwnedLeak.lean
 regression: integration/talos/artifact/resident-fixed-width-client.mjs
 ---
 
