@@ -218,56 +218,65 @@ structure Agrees (o : Observer E R) (p : Ideal H E₀ R₀) (m : Module) (env : 
     (p.atomic i = true ∨ ∃ id, i = .call id) →
     execOne 1 m a l i env = .Trap a' msg →
     (p.classify k a').isSafe → ends a' ∧ ∃ id imp, i = .call id ∧ m.imports[id]? = some imp
+/-- A prefix already observed stays a prefix at every subsequent step.
+The world stays fixed for as long as that prefix is the whole trace. -/
+theorem Ideal.Laws.later (laws : p.Laws m env) {a s : StructuredWasmState H} {i : Nat}
+    (at_ : atTime (p.step m env) a i = .inr s) {t : Array E}
+    (pre : TracePrefixRel Ev t (p.trace s.store)) {k : Nat} {s' : StructuredWasmState H}
+    (le : i ≤ k) (reached : atTime (p.step m env) a k = .inr s') :
+    TracePrefixRel Ev t (p.trace s'.store) ∧
+      (t.size = (p.trace s'.store).size → p.world s.store = p.world s'.store) := by
+  revert reached
+  induction le generalizing s' with
+  | refl => intro at'; rw [at_] at at'; cases at'; exact ⟨pre, fun _ => rfl⟩
+  | @step k _ ih =>
+    intro at'
+    rw [atTime_succ] at at'
+    cases h : atTime (p.step m env) a k with
+    | inl _ => rw [h] at at'; cases at'
+    | inr s₁ =>
+      rw [h] at at'
+      obtain ⟨⟨size, each⟩, same⟩ := ih h
+      obtain ⟨up, keep, still⟩ := laws.grows k s₁ s' at'
+      dsimp only at up keep still
+      refine ⟨⟨by omega, fun j h₁ h₂ => ?_⟩, fun eq => ?_⟩
+      · have := keep j (by omega)
+        rw [Array.getElem?_eq_getElem h₂, Array.getElem?_eq_getElem (by omega)] at this
+        rw [Option.some.inj this]; exact each j h₁ _
+      · rw [same (by omega)]; exact (still (by omega)).2.symm
+
+/-- A finite result occurs at a final machine step. -/
+theorem Ideal.last {a : StructuredWasmState H} {N : Nat} {c : Behavior E₀ R₀ ExhaustionWitness}
+    (h : atTime (p.step m env) a N = .inl c) :
+    ∃ k s, atTime (p.step m env) a k = .inr s ∧ p.step m env k s = .inl c := by
+  induction N with
+  | zero => cases h
+  | succ N ih =>
+    rw [atTime_succ] at h
+    cases h' : atTime (p.step m env) a N with
+    | inl _ => rw [h'] at h; cases h; exact ih h'
+    | inr s' => rw [h'] at h; exact ⟨N, s', h', h⟩
 
 /-- What the ideal run has shown is the start of what it shows in the end. -/
 theorem Ideal.Laws.cut (laws : p.Laws m env) {a s : StructuredWasmState H} {i : Nat}
     {c : Behavior E₀ R₀ ExhaustionWitness} (at_ : atTime (p.step m env) a i = .inr s) (run : p.Runs m env a c)
     (safe : c.isSafe) {t : Array E} (pre : TracePrefixRel Ev t (p.trace s.store)) (e : ExhaustionWitness) :
     Behavior.Refines Ev Res (fun _ _ _ => True) (.exhausted t (p.world s.store) e) c := by
-  have later : ∀ {k s'}, i ≤ k → atTime (p.step m env) a k = .inr s' →
-      TracePrefixRel Ev t (p.trace s'.store) ∧
-      (t.size = (p.trace s'.store).size → p.world s.store = p.world s'.store) := by
-    intro k s' le
-    induction le generalizing s' with
-    | refl => intro at'; rw [at_] at at'; cases at'; exact ⟨pre, fun _ => rfl⟩
-    | @step k _ ih =>
-      intro at'
-      rw [atTime_succ] at at'
-      cases h : atTime (p.step m env) a k with
-      | inl _ => rw [h] at at'; cases at'
-      | inr s₁ =>
-        rw [h] at at'
-        obtain ⟨⟨size, each⟩, same⟩ := ih h
-        obtain ⟨up, keep, still⟩ := laws.grows k s₁ s' at'
-        dsimp only at up keep still
-        refine ⟨⟨by omega, fun j h₁ h₂ => ?_⟩, fun eq => ?_⟩
-        · have := keep j (by omega)
-          rw [Array.getElem?_eq_getElem h₂, Array.getElem?_eq_getElem (by omega)] at this
-          rw [Option.some.inj this]; exact each j h₁ _
-        · rw [same (by omega)]; exact (still (by omega)).2.symm
   cases run with
   | @finite N _ h =>
-    obtain ⟨k, s', at', last⟩ : ∃ k s', atTime (p.step m env) a k = .inr s' ∧ p.step m env k s' = .inl c := by
-      clear later
-      induction N with
-      | zero => cases h
-      | succ N ih =>
-        rw [atTime_succ] at h
-        cases h' : atTime (p.step m env) a N with
-        | inl _ => rw [h'] at h; cases h; exact ih h'
-        | inr s' => rw [h'] at h; exact ⟨N, s', h', h⟩
+    obtain ⟨k, s', at', last⟩ := Ideal.last h
     have le : i ≤ k := by
       apply Nat.le_of_not_gt
       intro lt
       have : atTime (p.step m env) a (k + 1) = .inl c := by rw [atTime_succ, at']; exact last
       rw [stopped this lt] at at_; cases at_
-    obtain ⟨pre', w⟩ := later le at'
+    obtain ⟨pre', w⟩ := laws.later at_ pre le at'
     rcases laws.ends last safe with ⟨r, rfl⟩ | ⟨r, rfl⟩ <;> exact ⟨trivial, pre', w⟩
   | @infinite states _ path shown =>
     cases c with
     | silentDiverges t' w' =>
       obtain ⟨cut, still⟩ := shown
-      obtain ⟨pre', w⟩ := later (Nat.le_max_left i cut) (path.atTime_eq _)
+      obtain ⟨pre', w⟩ := laws.later at_ pre (Nat.le_max_left i cut) (path.atTime_eq _)
       obtain ⟨e₁, e₂⟩ := still _ (Nat.le_max_right i cut)
       dsimp only at e₁ e₂
       rw [e₁] at pre' w; rw [e₂] at w
@@ -308,6 +317,47 @@ theorem Linked.leg (L : Linked T m n env Rel (shows o) full ends) (emitted : Emi
     obtain ⟨z, atz, l, r⟩ := mid (j - x.2) (by omega) (by omega)
     exact ⟨z, by rw [show j = x.2 + (j - x.2) by omega]; exact atz, fun h => l (by omega), fun h => r (by omega)⟩
   · exact .inr out
+/-- A finite prefix of the ideal run has a matching linked state or ends
+earlier at a concrete exhaustion. No safety assumption about its endpoint
+is needed. Only calls strictly before that endpoint need arguments. -/
+theorem Linked.follow (L : Linked T m n env Rel (shows o) full ends) (laws : p.Laws m env)
+    (emitted : Emitted n) {a : StructuredWasmState H} {b : StructuredWasmState Unit}
+    (rel : Related T m Rel a b) (fit : Fits b) {k : Nat} {s : StructuredWasmState H}
+    (enough : ∀ i < k, ∀ u, atTime (p.step m env) a i = .inr u → Supplied m u)
+    (at_ : atTime (p.step m env) a k = .inr s) :
+    (∃ x, At T m n Rel o b s x) ∨ ∃ i < k, ∃ u x, atTime (p.step m env) a i = .inr u ∧
+      At T m n Rel o b u x ∧ Exhausts n (shows o) full x.1.store x.1 := by
+  induction k generalizing s with
+  | zero =>
+    cases at_
+    exact .inl ⟨(b, 0), rel, fit, rfl⟩
+  | succ k ih =>
+    rw [atTime_succ] at at_
+    cases before : atTime (p.step m env) a k with
+    | inl _ => rw [before] at at_; cases at_
+    | inr u =>
+      rw [before] at at_
+      rcases ih (fun i lt => enough i (Nat.lt_succ_of_lt lt)) before with
+        ⟨x, here⟩ | ⟨i, lt, done⟩
+      · rcases L.leg emitted here (enough k (Nat.lt_succ_self k) u before)
+          (targetStepWithTerminal_sound laws.emitted at_) with ⟨y, there, _⟩ | ex
+        · exact .inl ⟨y, there⟩
+        · exact .inr ⟨k, Nat.lt_succ_self k, u, x, before, here, ex⟩
+      · exact .inr ⟨i, Nat.lt_succ_of_lt lt, done⟩
+
+/-- The actual observer reports exhaustion at the last matching prefix. -/
+theorem Linked.exhaustion (L : Linked T m n env Rel (shows o) full ends) (emitted : Emitted n)
+    (agree : Agrees o p m env Rel full ends Ev Res) {b : StructuredWasmState Unit}
+    {s : StructuredWasmState H} {x : StructuredWasmState Unit × Nat}
+    {d : Behavior E R ExhaustionWitness} (linked : o.Runs n b d)
+    (here : At T m n Rel o b s x) (ex : Exhausts n (shows o) full x.1.store x.1) :
+    ∃ e, d = .exhausted (o.events x.1.store) (p.world s.store) e := by
+  obtain ⟨j, st, stop, isFull, same⟩ := ex.ends emitted L.closed here.time here.fits
+  obtain ⟨e, eq⟩ := agree.trapped (j - 1) here.related.store isFull same
+  rw [eq] at stop
+  rw [agree.world here.related.store]
+  exact ⟨e, Observer.runs_unique linked (.finite stop)⟩
+
 
 /-- A run of the linked module refines the run of the ideal module. The linked
 run may also run out of memory. -/
@@ -322,42 +372,14 @@ theorem Linked.runs (L : Linked T m n env Rel (shows o) full ends) (laws : p.Law
   have out : ∀ {i s x}, atTime (p.step m env) a i = .inr s → At T m n Rel o b s x →
       Exhausts n (shows o) full x.1.store x.1 → Behavior.Refines Ev Res (fun _ _ _ => True) d c := by
     intro i s x at_ here ex
-    obtain ⟨j, st, stop, isFull, same⟩ := ex.ends emitted L.closed here.time here.fits
-    obtain ⟨e, eq⟩ := agree.trapped (j - 1) here.related.store isFull same
-    rw [eq] at stop
-    cases Observer.runs_unique linked (.finite stop)
-    rw [← agree.world here.related.store]
+    obtain ⟨e, rfl⟩ := L.exhaustion emitted agree linked here ex
     exact laws.cut at_ ideal safe (agree.report here.related.store).1 e
-  have follow : ∀ i s, atTime (p.step m env) a i = .inr s → (∃ x, At T m n Rel o b s x) ∨
-      Behavior.Refines Ev Res (fun _ _ _ => True) d c := by
-    intro i
-    induction i with
-    | zero => intro s h; cases h; exact .inl ⟨_, first⟩
-    | succ i ih =>
-      intro s h
-      rw [atTime_succ] at h
-      cases before : atTime (p.step m env) a i with
-      | inl _ => rw [before] at h; cases h
-      | inr s₀ =>
-        rw [before] at h
-        rcases ih s₀ before with ⟨x, here⟩ | done
-        · rcases L.leg emitted here (enough _ _ before) (targetStepWithTerminal_sound laws.emitted h) with ⟨y, there, _⟩ | ex
-          · exact .inl ⟨y, there⟩
-          · exact .inr (out before here ex)
-        · exact .inr done
   cases ideal with
   | @finite N _ h =>
-    obtain ⟨k, s, at_, last⟩ : ∃ k s, atTime (p.step m env) a k = .inr s ∧ p.step m env k s = .inl c := by
-      clear out
-      induction N with
-      | zero => cases h
-      | succ N ih =>
-        rw [atTime_succ] at h
-        cases h' : atTime (p.step m env) a N with
-        | inl _ => rw [h'] at h; cases h; exact ih h'
-        | inr s => rw [h'] at h; exact ⟨N, s, h', h⟩
-    rcases follow k s at_ with ⟨x, here⟩ | done
-    case inr => exact done
+    obtain ⟨k, s, at_, last⟩ := Ideal.last h
+    rcases L.follow laws emitted rel fit (fun i _ => enough i) at_ with
+      ⟨x, here⟩ | ⟨i, _, u, x, earlier, here, ex⟩
+    case inr => exact out earlier here ex
     rcases Ideal.step_end last safe with ⟨vs, ctl, rfl⟩ | ⟨l, i, rest, st, msg, ctl, allowed, trap, rfl⟩
     · obtain ⟨⟨st, control, frames⟩, time⟩ := x
       obtain ⟨⟨stores, j, control', frs⟩, fits, at'⟩ := here
