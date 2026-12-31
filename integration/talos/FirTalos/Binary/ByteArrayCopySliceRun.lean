@@ -1143,7 +1143,7 @@ theorem observe_copySlice_of_typed {m : Spec.Module} {tables : ClosureTables}
   rcases ConcreteValue.word32.inj hL3.1 with rfl
   rcases ConcreteValue.word32.inj hL4.1 with rfl
   rcases hL5.1 with rfl
-  obtain ⟨q, h, am, hQName, wf, _, live, mem, vals⟩ := typed
+  obtain ⟨q, h, am, hQName, wf, _, live, _, mem, vals⟩ := typed
   obtain ⟨_, d, found, _, params, _, _, _, _, bound⟩ := wf
   rw [← hQName] at found
   cases Option.some.inj (foundHost.symm.trans found)
@@ -1405,7 +1405,8 @@ theorem step {V : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (alloc : Allocating n R view full ends start g)
     (writing : Writing R ends start g)
     (clean : a.host.failure? = none)
-    (hViewReplace : ∀ {a0 b0 t b1}, R a0 b0 → R (replaceHeap a0 t) b1 → view b1 = view b0)
+    (viewLow : ∀ {b0 b1 : Store Unit}, b1.mem.pages = b0.mem.pages →
+      (∀ x, heapBase ≤ x → x < start → b1.mem.bytes x = b0.mem.bytes x) → view b1 = view b0)
     (rel : R a b)
     (obs : ObservedCopySlice tables a.host.runtime.heap srcAddr srcOffW dstAddr dstOffW lenW exactW
       src srcOff dst dstOff len exact)
@@ -1530,7 +1531,7 @@ theorem step {V : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module}
       releaseNatWords_ok_implies_releaseAll_ok mem hC1 hN1 hV1 hC3 hN3 hV3 hC4 hN4 hV4 hRelNat
     -- Execute the 3 `Nat` decrements in both host and Wasm via `step_nat_dec`
     obtain ⟨relInst, recInst, hInst⟩ := releases.2
-    obtain ⟨t1, bDec1, hRW1', _, hCur1, hCaps1, hRDec1, hDec1⟩ :=
+    obtain ⟨t1, bDec1, hRW1', _, hCur1, hCaps1, hPages1, hLow1, hRDec1, hDec1⟩ :=
       step_nat_dec writing clean hInst releases.1 rel mem hC1 hN1 hV1 hRA1
     rcases Except.ok.inj (hRW1.symm.trans hRW1') with rfl
     have hC3_1 : content h1 v3 = some ct3 :=
@@ -1636,19 +1637,20 @@ theorem step {V : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module}
               obtain ⟨d4, hD4⟩ := hDrop4
               exact ⟨_, by simp only [Spec.Value.loc?, Option.toList_some]; rw [releaseAll_cons hAt4' (by rw [hObj4']; exact isLeaf_fields hLf4), hD4]; rfl⟩
           · cases hOk4
-    obtain ⟨t2, bDec2, hRW2', _, hCur2, hCaps2, hRDec2, hDec2⟩ :=
+    obtain ⟨t2, bDec2, hRW2', _, hCur2, hCaps2, hPages2, hLow2, hRDec2, hDec2⟩ :=
       step_nat_dec (a := replaceHeap a s1) writing (replaceHeap_clean a s1) hInst releases.1 hRDec1 hM1 hC3_1 hN3 hV3 hRA2
     rcases Except.ok.inj (hRW2.symm.trans hRW2') with rfl
     rw [replaceHeap_replaceHeap] at hRDec2
     have hC4_2 : content h2 v4 = some ct4 :=
       nat_content_preserved_by_nat_release hC4_1 hN4 ⟨h3, hRA3⟩ (releaseAll_step_obj hC3_1 hN3 hRA2)
-    obtain ⟨t3, bDec3, hRW3', _, hCur3, hCaps3, hRDec3, hDec3⟩ :=
+    obtain ⟨t3, bDec3, hRW3', _, hCur3, hCaps3, hPages3, hLow3, hRDec3, hDec3⟩ :=
       step_nat_dec (a := replaceHeap a s2) writing (replaceHeap_clean a s2) hInst releases.1 hRDec2 hM2 hC4_2 hN4 hV4 hRA3
     rcases Except.ok.inj (hRW3.symm.trans hRW3') with rfl
     rw [replaceHeap_replaceHeap] at hRDec3
     have hCurDec3 : sDec3.heapCursor = s.heapCursor := hCur3.trans (hCur2.trans hCur1)
     have hViewDec3 : view (setFrontierStore bDec3 g oomFrontierMark) = view b :=
-      (alloc.oom hRDec3).2.trans (hViewReplace rel hRDec3)
+      (alloc.oom hRDec3).2.trans (viewLow (hPages3.trans (hPages2.trans hPages1))
+        (fun x hLo hHi => (hLow3 x hLo hHi).trans ((hLow2 x hLo hHi).trans (hLow1 x hLo hHi))))
     -- `src` and `dst` are untouched `.byteArray` cells in `h3` and `sDec3`!
     have hSrcAt1 := ba_cell_untouched_by_nat_release hC1 hN1 hSrcAt hSrcObj hRA1
     have hSrcAt2 := ba_cell_untouched_by_nat_release hC3_1 hN3 hSrcAt1 hSrcObj hRA2
@@ -2505,28 +2507,13 @@ theorem operation_of_step_at {V : Type} {m n : Wasm.Module} {env env' : HostEnv 
 /-- Each import of `ByteArray.copySlice` executes `copySliceTrusted` and matches
 `byteArrayCopySliceHostIn` across out-of-bounds, reuse, grow/copy, and marked OOM traps,
 with zero `Served` dependency. -/
-theorem byteArrayCopySliceOperates
-    {mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts}
-    (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
-    {l : Nat} {row : Fir.Wasm.Import} {imp : Wasm.ImportDecl}
-    (orig : hosted.symbolic.imports[l]? = some row)
-    (at_ : hosted.adapted.wasmModule.imports[l]? = some imp)
-    (covered : ∃ nm, targetOf art.source row = .declaration nm ∧ ByteArrayCopySliceTyped mod nm)
-    {fs : List FwFunction} (made : byteArrayCopySliceMake (Fir.Wasm.Emit.BinaryNames.prepare art.source) (targetOf art.source row) (c (targetOf art.source row)) fs)
-    (moved : ∀ u ∈ fs, (∃ h ∈ art.linked.functions, h.name = u.name) → ∃ h ∈ art.linked.functions, Moved ρ u h)
-    {j q} (hit : (Linker.table before art.linked c ρ).code j l q)
-    {V : Type} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
-    {full cut : Store Unit → Prop} {ends : Store Host → Prop} {env' : HostEnv Host}
-    (store : HelperStore (typedTarget mod (ClosureTables.ofModule hosted.symbolic) (byteArrayCopySliceHostIn mod))
-      (translated art.linked rows) (linkedReportFinish art.linked) g
-      (closureDispatch hosted.symbolic) (closureDescriptors hosted.symbolic) R view full ends)
-    (mode : Mode (translated art.linked rows) hosts.env env' g R cut ends)
-    (hViewReplace : ∀ {a0 b0 t b1}, R a0 b0 → R (replaceHeap a0 t) b1 → view b1 = view b0)
-    (hCutReplace : ∀ {a0 b0 t b1}, R a0 b0 → R (replaceHeap a0 t) b1 →
-      cut (setFrontierStore b0 g oomFrontierMark) → cut (setFrontierStore b1 g oomFrontierMark)) :
-    Operation hosted.adapted.wasmModule (translated art.linked rows) env' R view cut ends
-      ((Linker.table before art.linked c ρ).shape j) l q := by
-  let nMod := translated art.linked rows
+theorem byteArrayCopySliceOperates :
+    Operates byteArrayCopySliceHostIn
+      (fun m t => ∃ nm, t = .declaration nm ∧ ByteArrayCopySliceTyped m nm)
+      byteArrayCopySliceMake (fun _ => []) := by
+  intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site
+    l row imp orig at_ t covered fs made moved _ nMod T start tables j q hit
+    V R view full cut ends env' store mode
   obtain ⟨nm, eq, hEqNm, declared⟩ := covered
   subst hEqNm
   have key : row.key = .external ``ByteArray.copySlice := by
@@ -2666,7 +2653,7 @@ theorem byteArrayCopySliceOperates
       hRelCall, hRecCall, hRetypeCall, hAdaptExact, hFunc, hAdaptBaAllocExact, hFuncBaAlloc, hAdaptExpExact,
       hFuncExp, hAdaptCopyExact, hFuncCopy, hAdaptRelExact, hFuncRel, hAdaptRetypeExact, hFuncRetype,
       hAdaptAlloc, hFoundAlloc, hAdaptOom, hFoundOom⟩
-  refine operation_of_step_at store mode hCutReplace hClosedN hEmittedN hFunc at_ one atHost ordinary ?_
+  refine operation_of_step_at store mode (fun r r' => mode.cutOom r r') hClosedN hEmittedN hFunc at_ one atHost ordinary ?_
   intro a b args lanes tail rel dec here hNoRef
   have dec : decodePhysicalLanes 0 [.object, .tobject, .object, .tobject, .tobject, .uint8] args = .ok lanes := by
     rw [sig] at dec; exact dec
@@ -2686,6 +2673,6 @@ theorem byteArrayCopySliceOperates
   rw [hNameOp, mapped] at here hNoRef ⊢
   obtain ⟨src, srcOff, dst, dstOff, len, exact, obs, ran⟩ := observe_copySlice_of_typed here rfl hNoRef
   rw [← ran] at hNoRef ⊢
-  exact step (tail := tail) code hReleases store.allocating store.writing (store.clean rel) hViewReplace rel obs hNoRef
+  exact step (tail := tail) code hReleases store.allocating store.writing (store.clean rel) store.viewLow rel obs hNoRef
 
 end FirTalos.Binary.ByteArrayCopySliceRun

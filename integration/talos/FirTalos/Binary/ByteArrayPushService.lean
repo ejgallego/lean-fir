@@ -165,10 +165,48 @@ theorem byteArrayPush_total_of_admits {m : Spec.Module} {entry : Name}
 theorem byteArrayPush_same :
     SameOn byteArrayPushHostIn callHost
       (fun m t => ∃ n, t = .declaration n ∧ ByteArrayPushTyped m n) := by
-  rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, _, live, mem, vals⟩
+  rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, _, live, _, mem, vals⟩
   cases eq
   subst n
   obtain ⟨_, _, _, _, _, _, _, _, _, hGives⟩ := byteArrayPush_args_shape sig wf
   exact callHost_byteArrayPush m w wf live mem.1 vals hGives sig.1
+
+/-- Complete `Served callPrimitives byteArrayPushHostIn ByteArrayPushTyped`. -/
+theorem byteArrayPush_served :
+    Served callPrimitives byteArrayPushHostIn ByteArrayPushTyped where
+  total {m entry tables q h s am} w prog sig wf typed live _ mem := by
+    have hAdmits : ∀ v0, q.args[0]? = some v0 → Spec.ArgType.admits h v0 .bytes = true := by
+      intro v0 hv0
+      obtain ⟨_, _, l, val, _, _, _, hArgs, _, _⟩ := byteArrayPush_args_shape sig wf
+      obtain ⟨hName, d, attr, found, ext, quiet, _, _, _⟩ := sig
+      obtain ⟨_, d', found', _, _, _, publicIO, _, _, _⟩ := wf
+      change m.program.findDecl? ``ByteArray.push = some d at found
+      rw [← hName] at found
+      cases Option.some.inj (found.symm.trans found')
+      have hPriv : q.publicIO = false := by
+        rw [← publicIO, hName]
+        exact prog.priv ``ByteArray.push d (by rw [← hName]; exact found) attr ext quiet
+      rw [hArgs] at hv0
+      simp only [Array.getElem?_eq_getElem, List.size_toArray, List.length_cons, List.length_nil,
+        Nat.zero_add, Nat.zero_lt_succ, ↓reduceDIte, List.getElem_toArray, List.getElem_cons_zero,
+        Option.some.injEq] at hv0
+      subst hv0
+      have hT := typed
+      unfold Spec.Request.typed at hT
+      rw [hName, hPriv, hArgs] at hT
+      simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at hT
+      have hAll := hT.1.2
+      change ([Spec.ArgType.bytes, .any].zip [.object (.heap l), .scalar (.uint8 val)]).all
+        (fun (t, v) => t.admits h v) = true at hAll
+      simp only [List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil,
+        Bool.and_true, Bool.and_eq_true] at hAll
+      exact hAll.1
+    exact (byteArrayPush_total_of_admits w prog sig wf live mem.1 hAdmits).2
+  related := by
+    intro m entry tables q h h' s am args w v prog sig wf typed live paid mem vals ok
+    have same := byteArrayPush_same w prog ⟨q.name, rfl, sig⟩
+      (show TypedCall m tables q.name args s from ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩)
+    rw [← same]
+    exact callHost_related m wf live mem vals ok
 
 end FirTalos.Linking.Joint.ByteArrayPush

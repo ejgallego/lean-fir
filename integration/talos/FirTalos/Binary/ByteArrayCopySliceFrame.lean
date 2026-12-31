@@ -282,6 +282,8 @@ theorem step_nat_dec {n : Wasm.Module} {R : Store Host → Store Unit → Prop}
       MemRel true tables h' t am ∧
       t.heapCursor = a.host.runtime.heap.heapCursor ∧
       b'.memoryCaps = b.memoryCaps ∧
+      b'.mem.pages = b.mem.pages ∧
+      (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) ∧
       R (replaceHeap a t) b' ∧
       (((1 : UInt32) &&& UInt32.ofNat w.value = 1 ∨ UInt32.ofNat w.value = 0) ∧ b' = b ∨
        ((1 : UInt32) &&& UInt32.ofNat w.value ≠ 1 ∧ UInt32.ofNat w.value ≠ 0 ∧
@@ -309,7 +311,7 @@ theorem step_nat_dec {n : Wasm.Module} {R : Store Host → Store Unit → Prop}
             hV, UInt32.toNat_ofNat_of_lt' (by omega),
             Nat.and_comm, show (1 : Nat) = 2 ^ 1 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
           omega
-        refine ⟨a.host.runtime.heap, b, ?_, mem, rfl, rfl,
+        refine ⟨a.host.runtime.heap, b, ?_, mem, rfl, rfl, rfl, fun _ _ _ => rfl,
           by rw [replaceHeap_self clean]; exact rel, .inl ⟨.inl hOdd, rfl⟩⟩
         unfold copySliceNatWords releaseNatWords
         simp only [List.filter_cons, hNotHeap, Bool.false_eq_true, ↓reduceIte, List.filter_nil,
@@ -362,7 +364,8 @@ theorem step_nat_dec {n : Wasm.Module} {R : Store Host → Store Unit → Prop}
             have hFilter : copySliceNatWords [w] = [w] := by
               unfold copySliceNatWords
               simp [hHeap, show (ObjectWordClass.heap == .heap) = true from rfl]
-            exact ⟨t', { b with mem := mem' }, by rw [hFilter]; exact hRelNat, hMem', hCur', rfl, hR',
+            exact ⟨t', { b with mem := mem' }, by rw [hFilter]; exact hRelNat, hMem', hCur', rfl,
+              keeps.pages, fun x hLo hHi => keeps.other x hLo (.inl hHi), hR',
               drops_to_copySlice_dec hDrops⟩
           | _ => rw [hObj] at hNat; simp [Leaf.read] at hNat
         · cases hOk

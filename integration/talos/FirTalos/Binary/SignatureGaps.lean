@@ -57,7 +57,15 @@ theorem arrayPush {n : Lean.Name} (typed : ArrayWrite.ArrayPushTyped m n) :
 
 theorem byteArrayEmpty (decl : Declared m ByteArrayEmpty.byteArrayEmptyRow) :
     All.entry.covers m (.declaration ByteArrayEmpty.byteArrayEmptyRow.name) :=
-  .inr (.inr (.inr (.inr ⟨_, rfl, rfl, decl⟩)))
+  .inr (.inr (.inr (.inr (.inl (.inl ⟨_, rfl, rfl, decl⟩)))))
+
+theorem byteArrayPush (decl : Declared m ByteArrayPush.byteArrayPushRow) :
+    All.entry.covers m (.declaration ByteArrayPush.byteArrayPushRow.name) :=
+  .inr (.inr (.inr (.inr (.inl (.inr ⟨_, rfl, rfl, decl⟩)))))
+
+theorem byteArrayCopySlice (decl : Declared m ByteArrayCopySlice.byteArrayCopySliceRow) :
+    All.entry.covers m (.declaration ByteArrayCopySlice.byteArrayCopySliceRow.name) :=
+  .inr (.inr (.inr (.inr (.inr ⟨_, rfl, rfl, decl⟩))))
 
 theorem intNegSucc (decl : Declared m negSucc) : All.entry.covers m (.declaration negSucc.name) :=
   .inr (.inl (.inl ⟨_, rfl, rfl, decl⟩))
@@ -93,12 +101,16 @@ def bv8 (x : BitVec 8) : UInt8 := UInt8.ofBitVec x
 def bv32 (x : BitVec 32) : UInt32 := UInt32.ofBitVec x
 def bv64 (x : BitVec 64) : UInt64 := UInt64.ofBitVec x
 def emptyBytes (n : Nat) : ByteArray := ByteArray.emptyWithCapacity n
+def pushByte (b : ByteArray) (v : UInt8) : ByteArray := b.push v
+def copyBytes (src : ByteArray) (srcOff : Nat) (dest : ByteArray) (destOff len : Nat) (exact : Bool) : ByteArray :=
+  ByteArray.copySlice src srcOff dest destOff len exact
 
 open Lean in
 run_cmd Elab.Command.liftCoreM do
   for (entry, covered) in [(``bytes, true), (``chars, true), (``size, true), (``byteAt, true),
       (``negate, true), (``capacity, true), (``create, true), (``push, true),
-      (``bv8, true), (``bv32, true), (``bv64, true), (``emptyBytes, true)] do
+      (``bv8, true), (``bv32, true), (``bv64, true),
+      (``emptyBytes, true), (``pushByte, true), (``copyBytes, true)] do
     let artifact ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry entry
     let mod := Spec.Module.ofProgram artifact.program (fun _ => { publicIO := false })
     match Check.tableContract? mod #[entry] entry with

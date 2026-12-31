@@ -838,7 +838,7 @@ theorem observe_push_of_typed {m : Spec.Module} {tables : ClosureTables}
     _, _, hContAt, hBaHost, hValHost, _, hReply⟩ := byteArrayPushHostIn_inv host nonrefuse
   rcases ConcreteValue.word32.inj (List.cons.inj hArgsHost).1 with rfl
   rcases (List.cons.inj (List.cons.inj hArgsHost).2).1 with rfl
-  obtain ⟨q, h, am, hQName, wf, _, live, mem, vals⟩ := typed
+  obtain ⟨q, h, am, hQName, wf, _, live, _, mem, vals⟩ := typed
   obtain ⟨_, d, found, _, params, _, _, _, _, bound⟩ := wf
   rw [← hQName] at found
   cases Option.some.inj (foundHost.symm.trans found)

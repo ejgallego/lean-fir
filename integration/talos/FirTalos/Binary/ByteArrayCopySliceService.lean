@@ -282,12 +282,201 @@ theorem byteArrayCopySlice_total_of_admits {m : Spec.Module} {entry : Name}
 theorem byteArrayCopySlice_same :
     SameOn byteArrayCopySliceHostIn callHost
       (fun m t => ∃ n, t = .declaration n ∧ ByteArrayCopySliceTyped m n) := by
-  rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, _, live, mem, vals⟩
+  rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, _, live, _, mem, vals⟩
   cases eq
   subst n
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hGives⟩ :=
     byteArrayCopySlice_args_shape sig wf
   exact callHost_byteArrayCopySlice m w wf live mem.1 vals hGives sig.1
+
+private theorem releaseAll_append (h : Spec.Heap .bits32) (xs ys : List Spec.Location) :
+    releaseAll h (xs ++ ys) = (releaseAll h xs).bind (fun h' => releaseAll h' ys) := by
+  unfold releaseAll
+  exact List.foldlM_append
+
+private theorem releaseAll_ok_of_agree {ys : List Spec.Location} {hA hB k : Spec.Heap .bits32}
+    (hLeavesB : Leaves hB ys)
+    (hAgree : ∀ l ∈ ys, hA[l]? = hB[l]?)
+    (hOkB : releaseAll hB ys = .ok k) :
+    ∃ h1, releaseAll hA ys = .ok h1 := by
+  induction ys generalizing hA hB with
+  | nil => exact ⟨hA, rfl⟩
+  | cons l ls ih =>
+    obtain ⟨c, hCellB, hLeaf⟩ := hLeavesB l List.mem_cons_self
+    have hCellA : hA[l]? = some c := (hAgree l List.mem_cons_self).trans hCellB
+    rw [releaseAll_cons hCellB hLeaf] at hOkB
+    rw [releaseAll_cons hCellA hLeaf]
+    cases hDrop : drop c with
+    | none => rw [hDrop] at hOkB; cases hOkB
+    | some d =>
+      rw [hDrop] at hOkB
+      refine ih (hLeavesB.step hCellB (drop_same hDrop).1) ?_ hOkB
+      intro i hi
+      by_cases hEq : l = i
+      · subst hEq
+        have hLtA := (Array.getElem?_eq_some_iff.mp hCellA).1
+        have hLtB := (Array.getElem?_eq_some_iff.mp hCellB).1
+        simp [Array.getElem?_setIfInBounds, hLtA, hLtB]
+      · simp only [Array.getElem?_setIfInBounds, hEq, ↓reduceIte]
+        exact hAgree i (List.mem_cons_of_mem _ hi)
+
+/-- Complete `Served callPrimitives byteArrayCopySliceHostIn ByteArrayCopySliceTyped`,
+discharging the owned-`Nat` release obligation from `SharesPaid`. -/
+theorem byteArrayCopySlice_served :
+    Served callPrimitives byteArrayCopySliceHostIn ByteArrayCopySliceTyped where
+  total {m entry tables q h s am} w prog sig wf typed live paid mem := by
+    obtain ⟨p0, p1, p2, p3, p4, p5, lSrc, v1, lDst, v3, v4, exact,
+      hQParams, hB0, hB1, hB2, hB3, hB4, hB5, hArgs, _, _, _, _, _⟩ :=
+      byteArrayCopySlice_args_shape sig wf
+    have hPriv : q.publicIO = false := by
+      obtain ⟨hName, d, attr, found, ext, quiet, _, _, _⟩ := sig
+      obtain ⟨_, d', found', _, _, _, publicIO, _, _, _⟩ := wf
+      change m.program.findDecl? ``ByteArray.copySlice = some d at found
+      rw [← hName] at found
+      cases Option.some.inj (found.symm.trans found')
+      rw [← publicIO, hName]
+      exact prog.priv ``ByteArray.copySlice d (by rw [← hName]; exact found) attr ext quiet
+    have hAdm :
+        Spec.ArgType.admits h (.object (.heap lSrc)) .bytes = true ∧
+        Spec.ArgType.admits h v1 .nat = true ∧
+        Spec.ArgType.admits h (.object (.heap lDst)) .bytes = true ∧
+        Spec.ArgType.admits h v3 .nat = true ∧
+        Spec.ArgType.admits h v4 .nat = true := by
+      have hT := typed
+      unfold Spec.Request.typed at hT
+      rw [sig.1, hPriv, hArgs] at hT
+      simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at hT
+      have hAll := hT.1.2
+      change ([Spec.ArgType.bytes, .nat, .bytes, .nat, .nat, .any].zip
+          [.object (.heap lSrc), v1, .object (.heap lDst), v3, v4, .scalar (.uint8 exact)]).all
+        (fun (t, v) => t.admits h v) = true at hAll
+      simp only [List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil,
+        Bool.and_true, Bool.and_eq_true] at hAll
+      exact ⟨hAll.1, hAll.2.1, hAll.2.2.1, hAll.2.2.2.1, hAll.2.2.2.2.1⟩
+    have hNatRel : ∀ p0' p1' p2' p3' p4' p5' v0' v1' v2' v3' v4' v5',
+        q.params = #[p0', p1', p2', p3', p4', p5'] →
+        q.args = #[v0', v1', v2', v3', v4', v5'] →
+        ∃ h1, releaseAll h (taken [p1', p3', p4'] [v1', v3', v4']) = .ok h1 := by
+      intro p0' p1' p2' p3' p4' p5' v0' v1' v2' v3' v4' v5' hPs' hAs'
+      have hPsEq := hQParams.symm.trans hPs'
+      have hAsEq := hArgs.symm.trans hAs'
+      simp only [Array.mk.injEq, List.cons.injEq, and_true] at hPsEq hAsEq
+      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hPsEq
+      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hAsEq
+      obtain ⟨k, hk⟩ := paid
+      have hTakenAll : taken q.params.toList q.args.toList =
+          v1.loc?.toList ++ ([lDst] ++ (v3.loc?.toList ++ v4.loc?.toList)) := by
+        rw [hQParams, hArgs]
+        change taken [p0, p1, p2, p3, p4, p5]
+            [.object (.heap lSrc), v1, .object (.heap lDst), v3, v4, .scalar (.uint8 exact)] = _
+        have hLoc2 : (Spec.Value.object (.heap lDst) : Spec.Value .bits32).loc? = some lDst := rfl
+        have hLoc5 : (Spec.Value.scalar (.uint8 exact) : Spec.Value .bits32).loc? = none := rfl
+        cases h1 : v1.loc? <;> cases h3 : v3.loc? <;> cases h4 : v4.loc? <;>
+          simp [taken, hB0, hB1, hB2, hB3, hB4, hB5, h1, h3, h4, hLoc2, hLoc5, Option.toList]
+      have hTakenNat : taken [p1, p3, p4] [v1, v3, v4] =
+          v1.loc?.toList ++ (v3.loc?.toList ++ v4.loc?.toList) := by
+        cases h1 : v1.loc? <;> cases h3 : v3.loc? <;> cases h4 : v4.loc? <;>
+          simp [taken, hB1, hB3, hB4, h1, h3, h4, Option.toList]
+      rw [hTakenAll, releaseAll_append] at hk
+      cases hA : releaseAll h v1.loc?.toList with
+      | error _ => rw [hA] at hk; cases hk
+      | ok hA' =>
+        rw [hA] at hk
+        simp only [Except.bind] at hk
+        rw [hTakenNat, releaseAll_append, hA]
+        simp only [Except.bind]
+        have hReadNat : ∀ v, v ∈ q.args → Spec.ArgType.admits h v .nat = true →
+            ∀ l, v.loc? = some l → ∃ c, h[l]? = some c ∧ ∃ n, c.object = .natural n := by
+          intro v hv hAv l hl
+          obtain ⟨c, hC, _⟩ := live l (.root hv hl)
+          cases v with
+          | object r =>
+            cases r with
+            | heap l' =>
+              cases hl
+              simp only [Spec.ArgType.admits, Spec.ArgType.admits.kind, hC] at hAv
+              cases hO : c.object with
+              | natural n => exact ⟨c, hC, n, hO⟩
+              | _ => rw [hO] at hAv; cases hAv
+            | tagged _ _ => cases hl
+          | _ => cases hl
+        obtain ⟨cDst, hCDst, _⟩ :=
+          live lDst (.root (v := .object (.heap lDst)) (by rw [hArgs]; simp) rfl)
+        obtain ⟨dstBA, hObjDst⟩ : ∃ b, cDst.object = .byteArray b := by
+          have hA2 := hAdm.2.2.1
+          simp only [Spec.ArgType.admits, Spec.ArgType.admits.kind, hCDst] at hA2
+          cases hO : cDst.object with
+          | byteArray b => exact ⟨b, rfl⟩
+          | _ => rw [hO] at hA2; cases hA2
+        have hNotDstIn : ∀ (v : Spec.Value .bits32), v ∈ q.args → Spec.ArgType.admits h v .nat = true →
+            lDst ∉ v.loc?.toList := by
+          intro v hv hAv hMem
+          have hEq : v.loc? = some lDst := by
+            cases hv' : v.loc? with
+            | none => simp [hv'] at hMem
+            | some x => simp [hv'] at hMem; subst hMem; rfl
+          obtain ⟨c, hC, n, hO⟩ := hReadNat v hv hAv lDst hEq
+          cases hCDst.symm.trans hC
+          rw [hObjDst] at hO; cases hO
+        have hLeaves1 : Leaves h v1.loc?.toList := by
+          intro l hl
+          have hEq : v1.loc? = some l := by
+            cases hv' : v1.loc? with
+            | none => simp [hv'] at hl
+            | some x => simp [hv'] at hl; subst hl; rfl
+          obtain ⟨c, hC, n, hO⟩ := hReadNat v1 (by rw [hArgs]; simp) hAdm.2.1 l hEq
+          exact ⟨c, hC, by rw [hO]; rfl⟩
+        have hDrop1 := releaseAll_dropped hLeaves1 hA
+        have hDstAtA : hA'[lDst]? = some cDst := by
+          obtain ⟨d, hAt, _, _, _, _, hKeep⟩ := hDrop1.cell lDst cDst hCDst
+          rw [hKeep (.inl (hNotDstIn v1 (by rw [hArgs]; simp) hAdm.2.1))] at hAt
+          exact hAt
+        rw [List.singleton_append, releaseAll_cons hDstAtA (by rw [hObjDst]; rfl)] at hk
+        cases hDropD : drop cDst with
+        | none => rw [hDropD] at hk; cases hk
+        | some dDst =>
+          rw [hDropD] at hk
+          have hNotDstTail : lDst ∉ v3.loc?.toList ++ v4.loc?.toList := by
+            intro hm
+            rcases List.mem_append.mp hm with h3 | h4
+            · exact hNotDstIn v3 (by rw [hArgs]; simp) hAdm.2.2.2.1 h3
+            · exact hNotDstIn v4 (by rw [hArgs]; simp) hAdm.2.2.2.2 h4
+          have hLeavesTailB : Leaves (hA'.setIfInBounds lDst dDst) (v3.loc?.toList ++ v4.loc?.toList) := by
+            intro l hl
+            have hNe : lDst ≠ l := fun hEq => hNotDstTail (hEq ▸ hl)
+            have hReadL : ∃ c, h[l]? = some c ∧ ∃ n, c.object = .natural n := by
+              rcases List.mem_append.mp hl with h3 | h4
+              · have hEq : v3.loc? = some l := by
+                  cases hv' : v3.loc? with
+                  | none => simp [hv'] at h3
+                  | some x => simp [hv'] at h3; subst h3; rfl
+                exact hReadNat v3 (by rw [hArgs]; simp) hAdm.2.2.2.1 l hEq
+              · have hEq : v4.loc? = some l := by
+                  cases hv' : v4.loc? with
+                  | none => simp [hv'] at h4
+                  | some x => simp [hv'] at h4; subst h4; rfl
+                exact hReadNat v4 (by rw [hArgs]; simp) hAdm.2.2.2.2 l hEq
+            obtain ⟨c0, hC0, n, hO0⟩ := hReadL
+            obtain ⟨cA, hCA, hObjA, _, _, _, _⟩ := hDrop1.cell l c0 hC0
+            refine ⟨cA, ?_, by rw [hObjA, hO0]; rfl⟩
+            rw [Array.getElem?_setIfInBounds, ite_eq_right hNe]
+            exact hCA
+          exact releaseAll_ok_of_agree hLeavesTailB (fun l hl => by
+            have hNe : lDst ≠ l := fun hEq => hNotDstTail (hEq ▸ hl)
+            rw [Array.getElem?_setIfInBounds, ite_eq_right hNe]) hk
+    exact (byteArrayCopySlice_total_of_admits w prog sig wf live mem.1
+      (fun v0 hv0 => by rw [hArgs] at hv0; simp at hv0; subst hv0; exact hAdm.1)
+      (fun v1' hv1 => by rw [hArgs] at hv1; simp at hv1; subst hv1; exact hAdm.2.1)
+      (fun v2 hv2 => by rw [hArgs] at hv2; simp at hv2; subst hv2; exact hAdm.2.2.1)
+      (fun v3' hv3 => by rw [hArgs] at hv3; simp at hv3; subst hv3; exact hAdm.2.2.2.1)
+      (fun v4' hv4 => by rw [hArgs] at hv4; simp at hv4; subst hv4; exact hAdm.2.2.2.2)
+      hNatRel).2
+  related := by
+    intro m entry tables q h h' s am args w v prog sig wf typed live paid mem vals ok
+    have same := byteArrayCopySlice_same w prog ⟨q.name, rfl, sig⟩
+      (show TypedCall m tables q.name args s from ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩)
+    rw [← same]
+    exact callHost_related m wf live mem vals ok
 
 /-! ## Exact equivalence of owned-`Nat` release failure (`releaseNatWords` ↔ `releaseAll`) -/
 
