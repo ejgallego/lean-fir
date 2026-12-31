@@ -3,6 +3,8 @@
 # log and print its tail; set FIR_VERBOSE=1 for an unfiltered interactive run.
 # Set FIR_NICE=19 (the default) to run commands at lowest CPU scheduling
 # priority, or FIR_NICE=0 to disable niceness adjustment.
+# Heavy commands wait for each other across all local FIR worktrees. Set
+# FIR_BUILD_LOCK=0 to run at once, for example for a landing.
 set -euo pipefail
 
 if [[ $# -lt 3 || $2 != -- ]]; then
@@ -18,6 +20,26 @@ nice_level=${FIR_NICE:-19}
 if [[ $nice_level =~ ^[1-9][0-9]*$ ]] && command -v nice >/dev/null 2>&1; then
   cmd=(nice -n "$nice_level" "$@")
 fi
+
+# One heavy command at a time. `flock -o` keeps the lock from leaking into
+# processes that outlive the command. A nested call must not wait for its parent.
+case $label in
+  build|examples|scalar-surface-build|validate-native-lcnf|validate-direct-lcnf|validate-v8|\
+  proof-trust|talos-check|blueprint-deps|blueprint|blueprint-targets|blueprint-test-deps)
+    if [[ ${FIR_BUILD_LOCK:-1} != 0 && -z ${CI:-} ]] && command -v flock >/dev/null 2>&1; then
+      lock=${FIR_BUILD_LOCK_FILE:-}
+      if [[ -z $lock ]] && git_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+        lock=$git_dir/fir-build.lock
+      fi
+      if [[ -n $lock ]]; then
+        if ! flock -n "$lock" true; then
+          printf 'WAIT %s (another FIR worktree is building; FIR_BUILD_LOCK=0 skips the wait)\n' "$label" >&2
+        fi
+        export FIR_BUILD_LOCK=0
+        cmd=(flock -o "$lock" "${cmd[@]}")
+      fi
+    fi ;;
+esac
 
 if [[ ${FIR_VERBOSE:-0} == 1 ]]; then
   exec "${cmd[@]}"

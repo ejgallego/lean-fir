@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
@@ -79,3 +79,44 @@ for (const status of [0, 7]) {
     } finally { r.cleanup(); }
   });
 }
+
+function locked(script, env = {}) {
+  mkdirSync(scratch, { recursive: true });
+  const dir = mkdtempSync(resolve(scratch, 'quiet-lock-'));
+  const childEnv = { ...process.env, TMPDIR: dir, FIR_TOOL_LOG_DIR: dir, FIR_VERBOSE: '1',
+    FIR_BUILD_LOCK_FILE: resolve(dir, 'lock'), Q: resolve(root, 'scripts/quiet-run.sh'),
+    ORDER: resolve(dir, 'order') };
+  delete childEnv.CI;
+  delete childEnv.FIR_BUILD_LOCK;
+  const result = spawnSync('bash', ['-c', script], {
+    cwd: root, encoding: 'utf8', timeout: 20000, env: { ...childEnv, ...env } });
+  const order = existsSync(childEnv.ORDER) ? readFileSync(childEnv.ORDER, 'utf8') : '';
+  rmSync(dir, { recursive: true, force: true });
+  return { ...result, order };
+}
+const twoAtOnce = label =>
+  `job='echo start >>"$ORDER"; sleep 0.5; echo end >>"$ORDER"'
+   bash "$Q" ${label} -- bash -c "$job" & bash "$Q" ${label} -- bash -c "$job" & wait`;
+
+test('heavy commands do not overlap', () => {
+  const r = locked(twoAtOnce('build'));
+  assert.equal(r.order, 'start\nend\nstart\nend\n');
+  assert.match(r.stderr, /WAIT build/);
+});
+
+test('light commands and FIR_BUILD_LOCK=0 do not wait', () => {
+  assert.equal(locked(twoAtOnce('bug-cards')).order, 'start\nstart\nend\nend\n');
+  assert.equal(locked(twoAtOnce('build'), { FIR_BUILD_LOCK: '0' }).order,
+    'start\nstart\nend\nend\n');
+});
+
+test('a nested heavy command does not deadlock and keeps its exit status', () => {
+  const r = locked('bash "$Q" talos-check -- bash "$Q" build -- bash -c "exit 7"');
+  assert.equal(r.status, 7);
+});
+
+test('a process that outlives its command does not keep the lock', () => {
+  const r = locked(`bash "$Q" build -- bash -c 'sleep 15 >/dev/null 2>&1 &'
+    timeout 5 bash "$Q" build -- true`);
+  assert.equal(r.status, 0);
+});
