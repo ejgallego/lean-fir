@@ -147,6 +147,7 @@ theorem Request.typed_of_unconditioned {q : Request a} (free : unconditioned a q
   unfold unconditioned at free
   unfold Request.typed
   cases pub : q.publicIO <;> cases ts : argTypes a q.name <;> simp_all
-  exact .inl fun is => by simp [is, argTypes] at ts
+  have entry : (argTypes a ``String.decodeChar).isSome := rfl
+  exact .inl fun is => by simp [← is, ts] at entry
 
 end Fir.LeanIR.Spec
