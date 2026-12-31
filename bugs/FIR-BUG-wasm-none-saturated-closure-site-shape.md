@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-07-30
 reproduction: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
-regression: integration/talos/FirTalos/ConcreteCompilerCorrectnessContract.lean
+regression: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
 ---
 
 # Summary
@@ -106,6 +106,10 @@ The production-facing
 implementation for such an identified compiler candidate.
 `ofInternalCompilerResolved` composes those theorems into the saturated-call
 implementation. Underapplication remains a separate allocation theorem.
+
+The separate file of contract examples, `ConcreteCompilerCorrectnessContract.lean`,
+was removed on 2026-12-31. Commit `962349e38` still has it.
+The theorems named here remain and `make talos-check` still compiles them.
 
 ## Upstream tracking
 

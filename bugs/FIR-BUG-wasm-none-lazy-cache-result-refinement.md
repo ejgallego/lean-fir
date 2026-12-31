@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-07-30
 reproduction: Fir/Wasm/WellFormed.lean
-regression: integration/talos/FirTalos/ConcreteCompilerCorrectnessContract.lean
+regression: integration/talos/FirTalos/LoweringTests.lean
 ---
 
 # Summary
@@ -108,5 +108,9 @@ and Lean's generated `tobject` boxed-constant shape. The W6 cache inversion,
 hit/miss simulation, generated-environment, recursive declaration, and
 closure-dispatch proofs now quantify the effective target result separately
 from the source annotation while preserving exact physical slot decoding.
-The Talos contract regression asserts an `.object` cache lane and successful
+`LoweringTests.lean` asserts an `.object` cache lane and successful
 adaptation; root and Talos gates pass.
+
+The separate file of contract examples, `ConcreteCompilerCorrectnessContract.lean`,
+was removed on 2026-12-31. Commit `962349e38` still has it.
+Its lowering checks for this bug are now in `LoweringTests.lean`.

@@ -27,6 +27,7 @@ generated saturated closure-dispatch chain.
 ## Exact commands
 
 ```sh
+git checkout 962349e38  # this file was removed later
 cd integration/talos
 lake build FirTalos.ConcreteCompilerCorrectnessContract
 ```

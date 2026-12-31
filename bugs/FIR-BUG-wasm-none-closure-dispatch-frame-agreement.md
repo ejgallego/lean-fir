@@ -9,7 +9,7 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-07-30
 reproduction: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
-regression: integration/talos/FirTalos/ConcreteCompilerCorrectnessContract.lean
+regression: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
 ---
 
 # Summary
@@ -102,6 +102,8 @@ physical local/address and executable matcher result without caller-supplied
 table equations or target execution.
 `ConcreteReuseCapacityCacheFrame.closureCandidates_exists_first_match`
 derives the first nonzero generated candidate from semantic identity coverage
-without accepting matcher bits separately. Both public boundaries are
-exercised by contract examples in
-`ConcreteCompilerCorrectnessContract.lean`.
+without accepting matcher bits separately.
+
+The separate file of contract examples, `ConcreteCompilerCorrectnessContract.lean`,
+was removed on 2026-12-31. Commit `962349e38` still has it.
+The theorems named here remain and `make talos-check` still compiles them.

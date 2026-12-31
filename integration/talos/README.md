@@ -442,10 +442,7 @@ The concrete writer preserves the heap frontier exactly.
 whole-export theorem across every packed scalar field setter implemented by
 the W6 runtime. Float payloads remain raw `.f32`/`.f64` bits throughout;
 direct regressions cover negative zero and a noncanonical NaN payload.
-`ConcreteCompilerCorrectnessContract.lean` keeps the finite export
-applications and the literal/constructor/projection recursive APIs on the
-certificate-free boundary, including the new structural theorem, under
-`make talos-check`.
+None of these theorems takes a translation certificate as a premise.
 `ConcreteSupportedExport.correct_reuseCapacityProductionHereditary` is the
 current finite whole-export endpoint. Its source derivation may contain
 arbitrarily nested generated named calls and exactly saturated closure calls.

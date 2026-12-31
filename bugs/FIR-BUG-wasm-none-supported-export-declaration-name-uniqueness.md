@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-08-09
 reproduction: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
-regression: integration/talos/FirTalos/ConcreteCompilerCorrectnessContract.lean
+regression: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
 ---
 
 # Summary
@@ -92,9 +92,13 @@ symbolic function table and rules out an external import shadowing the
 source-selected internal declaration. The production hereditary named-call
 law consumes that equality internally and exposes no numeric-index premise.
 
-`ConcreteCompilerCorrectnessContract.lean` guards all three boundaries: the
+The theorem statements cover all three boundaries: the
 phase invariant is present on a supported export, every selected internal row
 has its exact call-index equation, and the preferred named-call theorem takes
 only the nested finite source correctness obligation. Raw `lowerSupported`
 remains a low-level API for already checked phase input; duplicate-name raw
 programs cannot construct the concrete compiler-correctness boundary.
+
+The separate file of contract examples, `ConcreteCompilerCorrectnessContract.lean`,
+was removed on 2026-12-31. Commit `962349e38` still has it.
+The theorems named here remain and `make talos-check` still compiles them.

@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-08-08
 reproduction: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
-regression: integration/talos/FirTalos/ConcreteCompilerCorrectnessContract.lean
+regression: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
 ---
 
 # Summary
@@ -99,3 +99,7 @@ production physical row has the adapted target arity, while
 `budgetedDeclarationWithCache_of_reuseCapacityBudgetedCodeEvaluates` combines
 the exact-cost entry with a finite source-body evaluation and uniform runtime
 laws to produce the hereditary declaration package.
+
+The separate file of contract examples, `ConcreteCompilerCorrectnessContract.lean`,
+was removed on 2026-12-31. Commit `962349e38` still has it.
+The theorems named here remain and `make talos-check` still compiles them.

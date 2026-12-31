@@ -26,7 +26,7 @@ case "$float_hash" in
     expected_float_hash="$float_hash" ;;
   *) echo "unreviewed ConcreteResidentFloat source: $float_hash" >&2; exit 1 ;;
 esac
-umbrella_hash=dea6d162e0f9adea68f45f3db8d3cc28d9ac89ef55d324ea8404c52d259c4e37
+umbrella_hash=f7fe81e609be215a74674133b2816d3b019f489976e08673dd41f1bbca069b85
 check_hash "$umbrella_hash" "$root/integration/talos/FirTalos.lean"
 
 if [[ ! -e "$talos/.git" ]]; then

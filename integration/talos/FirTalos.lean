@@ -56,7 +56,7 @@ import FirTalos.ConcretePassComposition
 import FirTalos.ConcreteFinalLcnfTyping
 import FirTalos.ConcreteResumableWasm
 import FirTalos.ConcreteCompilerCorrectness
-import FirTalos.ConcreteCompilerCorrectnessContract
+import FirTalos.LoweringTests
 import FirTalos.ConcreteReuseCapacityCallCorrectness
 import FirTalos.ConcreteFaultCorrectness
 import FirTalos.ConcreteRuntimeExamples

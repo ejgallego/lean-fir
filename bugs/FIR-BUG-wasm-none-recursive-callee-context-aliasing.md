@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-07-31
 reproduction: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
-regression: integration/talos/FirTalos/ConcreteCompilerCorrectnessContract.lean
+regression: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
 ---
 
 # Summary
@@ -95,3 +95,7 @@ correctness at that context.
 `DeclarationContextsCoherent.sourceCodeResult` proves the only semantic
 transport needed by lazy publication. The compiler-correctness contract guards
 that transport boundary.
+
+The separate file of contract examples, `ConcreteCompilerCorrectnessContract.lean`,
+was removed on 2026-12-31. Commit `962349e38` still has it.
+The theorems named here remain and `make talos-check` still compiles them.

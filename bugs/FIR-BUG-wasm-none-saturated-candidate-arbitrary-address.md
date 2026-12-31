@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-07-31
 reproduction: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
-regression: integration/talos/FirTalos/ConcreteCompilerCorrectnessContract.lean
+regression: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
 ---
 
 # Summary
@@ -99,6 +99,9 @@ none
 word and refinement-witness mapping before executable candidate construction.
 `SaturatedClosureCandidateResolutionInduction` is instantiated only at that
 address, and its `toSelection` theorem derives first-match selection from the
-resulting candidate list. The contract example in
-`ConcreteCompilerCorrectnessContract.lean` guards canonical address recovery;
-the source module itself checks the reordered induction and selection theorem.
+resulting candidate list. The source
+module itself checks the reordered induction and selection theorem.
+
+The separate file of contract examples, `ConcreteCompilerCorrectnessContract.lean`,
+was removed on 2026-12-31. Commit `962349e38` still has it.
+The theorems named here remain and `make talos-check` still compiles them.

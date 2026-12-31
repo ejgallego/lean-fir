@@ -9,7 +9,7 @@ pass: none
 discovered-by: differential-test
 first-seen: 2026-08-02
 reproduction: Fir/Validation/Corpus.lean
-regression: integration/talos/FirTalos/ConcreteCompilerCorrectnessContract.lean
+regression: integration/talos/FirTalos/LoweringTests.lean
 ---
 
 # Summary
@@ -116,7 +116,7 @@ refinement theorem proves this precise result from the existing 63-bit tagged
 bound, and the general `BoxSupported` direct-let simulation consumes the
 representation-sensitive result kind.
 
-The contract module contains an executable synthetic final-LCNF facade
+`LoweringTests.lean` contains an executable synthetic final-LCNF facade
 fixture. The real unfenced validation command
 
 ```text
@@ -131,3 +131,7 @@ python3 scripts/validate_interpreters.py \
 passes all 32 cases and all 96 directed comparisons with zero findings. The
 corpus tag remains for the integration/test-fixture owner to remove when this
 W6 slice lands.
+
+The separate file of contract examples, `ConcreteCompilerCorrectnessContract.lean`,
+was removed on 2026-12-31. Commit `962349e38` still has it.
+Its lowering checks for this bug are now in `LoweringTests.lean`.

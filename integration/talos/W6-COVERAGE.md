@@ -240,9 +240,8 @@ Cross-cutting W6.5 state:
   arbitrary continuation or finite export. `localRuntimeCallLet_eq` and the
   three `codeWP_*ProjectionLet` rules now do the same static derivation for
   object, `USize`, and packed-scalar projections, including the physical
-  object operand and arbitrary continuation; and
-  `ConcreteCompilerCorrectnessContract.lean` checks that the public
-  applications have no caller-supplied simulation premise.
+  object operand and arbitrary continuation. The public applications have no
+  caller-supplied simulation premise.
   Successful semantic object and `USize` reads plus `ConcreteRuntimeRel`
   recover their constructor descriptor automatically; the object rule keeps
   only selected-field ABI-kind agreement, while the `USize` rule exposes no

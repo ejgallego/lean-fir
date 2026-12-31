@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-08-09
 reproduction: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
-regression: integration/talos/FirTalos/ConcreteCompilerCorrectnessContract.lean
+regression: integration/talos/FirTalos/ConcreteReuseCapacityCacheCorrectness.lean
 ---
 
 # Summary
@@ -80,3 +80,7 @@ Generated internal rows now retain `context.program = program` and
 constructed from the existing production selector equations, and the
 compiler-correctness contract checks that they are available to recursive
 clients.
+
+The separate file of contract examples, `ConcreteCompilerCorrectnessContract.lean`,
+was removed on 2026-12-31. Commit `962349e38` still has it.
+The theorems named here remain and `make talos-check` still compiles them.

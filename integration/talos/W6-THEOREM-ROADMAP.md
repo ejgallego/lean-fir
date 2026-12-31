@@ -304,8 +304,7 @@ erased fields. `constructorLet_eq` recovers the import, destination, and
 continuation; `codeWP_constructorLet` composes an arbitrary continuation; and
 `correctConstructorReturn` closes the finite export. The earlier all-local
 rules remain compatibility corollaries, not the public proof boundary.
-`ConcreteCompilerCorrectnessContract.lean` is a compile-time harness ensuring
-that the finite return/Nat/String/constructor export theorems and the
+The finite return/Nat/String/constructor export theorems and the
 literal/constructor recursive rules have no translation-certificate premise.
 
 ### T3. Whole-export success
@@ -549,9 +548,7 @@ acceptance tests pass.
    `runtimeCallsAligned` fields are the current theorem targets, not client
    obligations to preserve indefinitely.
 2. Completed base case: derive return compilation/adaptation and exported
-   target execution from a source return evaluation. Keep the
-   certificate-free application in
-   `ConcreteCompilerCorrectnessContract.lean`.
+   target execution from a source return evaluation.
 3. Completed direct-value instances: natural and UTF-8 String literals,
    mixed local/erased constructor allocation, and object/`USize`/packed-scalar
    projections now use the actual compiler/adaptor
