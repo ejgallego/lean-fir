@@ -42,10 +42,10 @@ def sharedLocal : FVarId := ⟨`shared⟩
 
 def closureRefCountLocal : FVarId := ⟨`closureRefCount⟩
 
-private def inlineGetTagObjectLocal : FVarId :=
+def inlineGetTagObjectLocal : FVarId :=
   ⟨`_fir_inline_getTag_object⟩
 
-private def inlineGetTagResultLocal : FVarId :=
+def inlineGetTagResultLocal : FVarId :=
   ⟨`_fir_inline_getTag_result⟩
 
 def offset (value : Nat) : UInt32 := UInt32.ofNat value
@@ -203,7 +203,7 @@ private def getObjTagNatFunction : Function := {
       .i32WrapI64 .tagged,
       .ret] []] ++ checkedHeapBody getObjTagNatHeapBody ++ [.unreachable] }
 
-private def getTagCallSiteBody : List Instruction := [
+def getTagCallSiteBody : List Instruction := [
   .localSet inlineGetTagObjectLocal,
   .localGet inlineGetTagObjectLocal,
   .i32Const .uint32 1,
@@ -234,7 +234,7 @@ case sites have the corresponding W6 representation premise, so reproduce the
 same immediate and ordinary-constructor mainline in the caller while retaining
 the complete checked resident helper for promoted tags and uncommon inputs.
 -/
-private def getTagCallSiteRewrite : ResidentCallSite.Rewrite := {
+def getTagCallSiteRewrite : ResidentCallSite.Rewrite := {
   target := .runtime .getTag
   signature := { params := #[.tobject], results := #[.uint64] }
   locals := #[(inlineGetTagObjectLocal, .tobject),
@@ -427,21 +427,21 @@ private def wordProjection (name : Name) (result : AbiKind) (fieldOffset : UInt3
         .localSet resultLocal] ++
       [.localGet resultLocal, .ret] }
 
-private def objectProjectionFunction (index : Nat) (result : AbiKind) :
+@[no_expose] def objectProjectionFunction (index : Nat) (result : AbiKind) :
     Except LinkError Function := do
   let some name := readProjectionName? (.objectProj index result) |
     throw (.unsupportedProjection index 0 result)
   let fieldOffset ← checkedProjectionOffset (ConstructorField.slotOffset index)
   return wordProjection name result fieldOffset
 
-private def usizeProjectionFunction (index : Nat) :
+@[no_expose] def usizeProjectionFunction (index : Nat) :
     Except LinkError Function := do
   let some name := readProjectionName? (.usizeProj index) |
     throw (.unsupportedProjection index 0 .usize)
   let fieldOffset ← checkedProjectionOffset (ConstructorField.slotOffset index)
   return wordProjection name .usize fieldOffset
 
-private def scalarProjectionFunction (width byteOffset : Nat)
+@[no_expose] def scalarProjectionFunction (width byteOffset : Nat)
     (result : AbiKind) :
     Except LinkError Function := do
   let some name := readProjectionName? (.scalarProj width byteOffset result) |
@@ -466,7 +466,7 @@ private def scalarProjectionFunction (width byteOffset : Nat)
       ([.localGet objectParam] ++ load ++ [.localSet resultLocal]) ++
       [.localGet resultLocal, .ret] }
 
-private def readProjectionFunction (operation : RuntimeOp) :
+def readProjectionFunction (operation : RuntimeOp) :
     Except LinkError Function :=
   match operation.constructorAccess with
   | .read (.object index result) => objectProjectionFunction index result
@@ -475,7 +475,7 @@ private def readProjectionFunction (operation : RuntimeOp) :
       scalarProjectionFunction width byteOffset result
   | .write _ | .other => throw (.unsupportedProjection 0 0 .erased)
 
-private def rewriteRuntimeInstruction (operation : RuntimeOp)
+def rewriteRuntimeInstruction (operation : RuntimeOp)
     (name : Name) : Instruction → Instruction :=
   Instruction.mapCalls id fun op => if op == operation then some name else none
 
@@ -497,7 +497,7 @@ private def validateInput (validate : Bool) (module : Module) : Except LinkError
     | .error error => throw (.invalidInput error)
   else pure ()
 
-private def validateOutput (validate : Bool) (module : Module) : Except LinkError Module :=
+def validateOutput (validate : Bool) (module : Module) : Except LinkError Module :=
   if validate then
     match Fir.Wasm.validateModule module with
     | .ok () => return module
@@ -524,7 +524,7 @@ private def validateOutput (validate : Bool) (module : Module) : Except LinkErro
     functions := module.functions.push getObjTagNatFunction
     memory := some memory }
 
-private def internalizeOperationUnchecked (operation : RuntimeOp) (name : Name)
+@[no_expose] def internalizeOperationUnchecked (operation : RuntimeOp) (name : Name)
     (function : Function) (module : Module) : Except LinkError Module := do
   unless module.runtimeOperations.contains operation do
     throw (.missingOperation name)
@@ -557,7 +557,7 @@ private def internalizeOperationUnchecked (operation : RuntimeOp) (name : Name)
     memory := some memory }
   return result
 
-private structure RuntimeBinding where
+structure RuntimeBinding where
   operation : RuntimeOp
   name : Name
   function : Function
@@ -571,7 +571,7 @@ Internalize one complete helper family with a single whole-module rewrite.
 Several compiler operations may intentionally share one physical helper; the
 binding check accepts that only when their generated functions are identical.
 -/
-private def internalizeOperationsUnchecked (bindings : Array RuntimeBinding)
+@[no_expose] def internalizeOperationsUnchecked (bindings : Array RuntimeBinding)
     (module : Module) : Except LinkError Module := do
   if bindings.isEmpty then
     return module
@@ -766,7 +766,7 @@ of compiler linking.
     runtimeOperations := #[]
     memory := some residentMemory }
 
-private def closureProjectionSuffix? : AbiKind → Option String
+def closureProjectionSuffix? : AbiKind → Option String
   | .object => some "object"
   | .tagged => some "tagged"
   | .tobject => some "tobject"
@@ -786,7 +786,7 @@ prevents projections from borrowing an unrelated parent; the remaining count
 keeps an exclusive parent allocation alive until its final non-erased capture
 has been transferred.
 -/
-private structure ClosureApplicationGlobals where
+structure ClosureApplicationGlobals where
   object : Nat
   remaining : Nat
 
@@ -845,7 +845,7 @@ private def liveClosureBody
     equalsConst .uint32 ObjectKind.closure.code ++
     [.ifElse load [.unreachable]]
 
-private def closureHeapBody
+@[no_expose] def closureHeapBody
     (load : List Instruction) : List Instruction :=
   [.localGet objectParam] ++
     equalsConst .tobject 0 ++
@@ -857,7 +857,7 @@ private def closureHeapBody
         equalsConst .uint32 0 ++
         [.ifElse (liveClosureBody load) [.unreachable]])]
 
-private def requireActiveClosureApplication
+@[no_expose] def requireActiveClosureApplication
     (globals : ClosureApplicationGlobals) : List Instruction :=
   [.globalGet globals.object .tobject,
     .localGet objectParam,
@@ -921,7 +921,7 @@ so recursively releasing them here would consume the same ownership twice. -/
     .call (.declaration releasedBlockRecyclerName)]
   else []
 
-private def finishClosureProjection
+@[no_expose] def finishClosureProjection
     (globals : ClosureApplicationGlobals) (recycle : Bool := false) :
     List Instruction :=
   [.globalGet globals.remaining .uint32,
@@ -943,7 +943,7 @@ private def finishClosureProjection
       clearClosureApplication globals)
     []]
 
-private def closureProjectionFunction (globals : ClosureApplicationGlobals)
+@[no_expose] def closureProjectionFunction (globals : ClosureApplicationGlobals)
     (applicationOwnership : Bool) (index : Nat) (result : AbiKind)
     (recycle : Bool := false) :
     Except LinkError Function := do
@@ -1169,9 +1169,9 @@ private def closureDescriptorApplicationBody
   else
     return [.unreachable]
 
-private def takeClosureApplicationName : Name := `fir_take_closure_application
+def takeClosureApplicationName : Name := `fir_take_closure_application
 
-private def takeClosureApplicationFunction
+@[no_expose] def takeClosureApplicationFunction
     (descriptors : Array (Array AbiKind))
     (globals : ClosureApplicationGlobals) (recycle : Bool := false) :
     Except LinkError Function := do
@@ -1183,7 +1183,7 @@ private def takeClosureApplicationFunction
     locals := #[(closureRefCountLocal, .uint32)]
     body := closureHeapBody descriptorBody ++ [.ret] }
 
-private def closureMatchFunction (dispatch : Array Name)
+@[no_expose] def closureMatchFunction (dispatch : Array Name)
     (applicationOwnership : Bool) (operation : RuntimeOp) :
     Except LinkError Function := do
   let some (targetId, arity, fixed) := closureMatchCoordinate? dispatch operation |

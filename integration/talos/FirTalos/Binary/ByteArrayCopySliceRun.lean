@@ -69,8 +69,7 @@ open private copySliceFunctionFor releaseConsumedFunctionFor decodeSaturatingNat
   availableLocal endLocal newSizeLocal newCapacityLocal reuseLocal
   rawLocal savedScratchLocal objectResultLocal
   from Fir.Wasm.Emit.ResidentByteArray
-open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
-  from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 /-! ## 0. Adapting `HelperStays.Same` for `copyBytesFunction` and `copySliceTrusted` -/
 

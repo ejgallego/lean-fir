@@ -8,7 +8,7 @@ namespace FirTalos.Binary.ExternalWords
 open Lean (Name)
 open Fir.LeanIR Fir.Wasm FirTalos.Linking FirTalos.Binary.ExternalOracleBridge
 open FirTalos.Binary.LinkerFixedWidth
-open private uint8PureDecls uint16PureDecls from FirTalos.Binary.LinkerFixedWidth
+open FirTalos.Binary.LinkerFixedWidth (uint8PureDecls uint16PureDecls)
 
 private theorem decode_small {t : Option ImpureType} {k : ScalarType}
     (eq : t.bind impureTypeToAbiKind? = kind k) : t = some (.scalar k) := by

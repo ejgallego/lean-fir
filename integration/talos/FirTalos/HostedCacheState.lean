@@ -34,7 +34,7 @@ private def initializeCacheSlot (store : Wasm.Store Host) (index : Nat)
           writeWasmGlobal (writeWasmGlobal store (2 * index + 1) physical)
             (2 * index) (.i32 1)
 
-private def initializeCacheSlots (store : Wasm.Store Host)
+def initializeCacheSlots (store : Wasm.Store Host)
     (declarations : List (Name × AbiKind))
     (caches : List (Name × ConcreteValue)) (index : Nat := 0) : Wasm.Store Host :=
   match declarations with
@@ -55,7 +55,7 @@ def initializeInstance (art : HostedArtifact)
   initializeCacheSlots (entryStore art init externals)
     (cacheDeclarations art.symbolic) init.state.caches
 
-private def readDeclaredCachesFrom (declarations : List (Name × AbiKind))
+def readDeclaredCachesFrom (declarations : List (Name × AbiKind))
     (store : Wasm.Store Host) (index : Nat) : List (Name × ConcreteValue) :=
   match declarations with
   | [] => []
@@ -68,7 +68,7 @@ private def readDeclaredCachesFrom (declarations : List (Name × AbiKind))
           | none => tail
       | _, _ => tail
 
-private def readDeclaredCaches (declarations : List (Name × AbiKind))
+def readDeclaredCaches (declarations : List (Name × AbiKind))
     (store : Wasm.Store Host) : List (Name × ConcreteValue) :=
   readDeclaredCachesFrom declarations store 0
 

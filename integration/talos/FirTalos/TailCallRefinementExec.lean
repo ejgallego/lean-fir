@@ -25,18 +25,10 @@ open Fir.Compiler
 open FirTalos.Correctness
 open FirTalos.GenericTargetMachine
 
-open private
-  containsFVar
-  localsNeedingInitialization
-  containsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open private containsFVar localsNeedingInitialization from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 
-open private
-  checkUnaryPhysical
-  checkBinaryPhysical
-  checkLoadPhysical
-  checkStorePhysical
-  from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 /-! ### Contracts on host functions and atomic instruction sets -/
 

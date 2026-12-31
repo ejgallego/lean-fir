@@ -40,7 +40,8 @@ namespace FirTalos.ResidentArrayReads
 open Lean (FVarId)
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete
 open Fir.Wasm.Emit (ResidentArray.usizeFunction)
-open private sizeFunctionFor InputValidation.trusted from Fir.Wasm.Emit.ResidentArray
+open private sizeFunctionFor from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (InputValidation.trusted)
 
 variable {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
   {st : Wasm.Store host}

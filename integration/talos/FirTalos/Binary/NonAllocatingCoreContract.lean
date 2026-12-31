@@ -41,11 +41,11 @@ Structure:
 
 set_option autoImplicit false
 
-open private operation from Fir.Wasm.Emit.BinaryNames in
+open Fir.Wasm.Emit.BinaryNames (operation) in
 private abbrev bnOperation := operation
-open private rewrite from Fir.Wasm.Emit.BinaryNames in
+open Fir.Wasm.Emit.BinaryNames (rewrite) in
 private abbrev bnRewrite := rewrite
-open private instructions from Fir.Wasm.Emit.BinaryNames in
+open Fir.Wasm.Emit.BinaryNames (instructions) in
 private theorem noCheckedDec_bnInstructions (ren : Lean.Name → Lean.Name) :
     ∀ p : List Fir.Wasm.Instruction, FirTalos.Linker.NoCheckedDec p →
       FirTalos.Linker.NoCheckedDec (instructions ren p)
@@ -108,16 +108,17 @@ open FirTalos.Linker (Code Free Placed Front Falls Layout Rows bind_ok regl regl
   installBounds_names installBounds_keeps)
 open FirTalos.Linking
 
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned helperTailCalls
-  isTailCallStep requiresMaterializedBodies RewritePlan rewriteProbeName rewriteProbeLabel
-  availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
-open private inlineGetTagObjectLocal inlineGetTagResultLocal getTagCallSiteBody
-  getTagCallSiteRewrite rewriteRuntimeInstruction
-  objectProjectionFunction scalarProjectionFunction from Fir.Wasm.Emit.ResidentRuntime
-open private deleteWrapper decrementWrapper operationFunction rewriteInstruction
-  rewriteFunction specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
-open private instructionCalls from Fir.Wasm.Emit.ResidentCallSite
-open private rewrite from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  helperTailCalls isTailCallStep requiresMaterializedBodies RewritePlan rewriteProbeName
+  rewriteProbeLabel availableCallSiteRewrites)
+open Fir.Wasm.Emit.ResidentRuntime (inlineGetTagObjectLocal inlineGetTagResultLocal
+  getTagCallSiteBody getTagCallSiteRewrite rewriteRuntimeInstruction objectProjectionFunction
+  scalarProjectionFunction)
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (deleteWrapper decrementWrapper operationFunction
+  rewriteFunction specializeCheckedDecrementInstructions)
+open Fir.Wasm.Emit.ResidentCallSite (instructionCalls)
+open Fir.Wasm.Emit.BinaryNames (rewrite)
 
 /-! ## 1. Recycled `.delete` under ordered linker steps (`link_code_ordered`) -/
 

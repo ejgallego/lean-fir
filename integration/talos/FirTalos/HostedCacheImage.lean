@@ -14,8 +14,8 @@ open Lean
 open Fir.Wasm Fir.Wasm.Concrete
 open FirTalos.Concrete
 
-open private initializeCacheSlot initializeCacheSlots readDeclaredCaches readDeclaredCachesFrom from
-  FirTalos.HostedCacheState
+open private initializeCacheSlot from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlots readDeclaredCaches readDeclaredCachesFrom)
 
 /-- A physical lane whose Wasm value type matches the concrete scalar value's
 lane is decoded without changing its bits. -/

@@ -20,11 +20,11 @@ open FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (subst substOne keep andThen planCode PlanResult persistentPlan planTargets_defined planTargets
   probeModule bind_ok rewriteFunctionBatch_keeps Front Free Placed)
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned helperTailCalls isTailCallStep
-  requiresMaterializedBodies rewriteFunctionBatch RewritePlan rewriteProbeName rewriteProbeLabel
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  helperTailCalls isTailCallStep requiresMaterializedBodies rewriteFunctionBatch RewritePlan
+  rewriteProbeName rewriteProbeLabel)
 open private step_preserves_data_and_init persistent_preserves_data_and_init from FirTalos.Binary.BinaryPureBridge
-open private cacheSetFunction installCacheAwareRewind u32 from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction installCacheAwareRewind u32)
 open private heapStartGlobal from Fir.Wasm.Emit.ResidentPanicReport
 open private link_joint_post from FirTalos.Binary.ExternalFinish
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint from FirTalos.Binary.AllocOpsPlaced

@@ -92,7 +92,7 @@ private def requireLiveConstructor (success : List Instruction) :
               [.unreachable]])
           [.unreachable]])]
 
-private def objectSetFunction (ordinal index : Nat) (field : AbiKind) :
+@[no_expose] def objectSetFunction (ordinal index : Nat) (field : AbiKind) :
     Except LinkError Function := do
   let fieldOffset ← checkedOffset (ConstructorField.slotOffset index)
   let indexWord ← checkedOffset index
@@ -147,7 +147,7 @@ private def scalarStore (field : AbiKind) (fieldOffset : UInt32) :
         .i64Store .uint64 fieldOffset]
   | kind => throw (.unsupportedScalarKind kind)
 
-private def scalarSetFunction (ordinal width byteOffset : Nat)
+@[no_expose] def scalarSetFunction (ordinal width byteOffset : Nat)
     (field : AbiKind) : Except LinkError Function := do
   let some bytes := scalarBytes field |
     throw (.unsupportedScalarKind field)
@@ -178,7 +178,7 @@ private def scalarSetFunction (ordinal width byteOffset : Nat)
         [.unreachable],
         .ret]) }
 
-private def usizeSetFunction (ordinal index : Nat) :
+@[no_expose] def usizeSetFunction (ordinal index : Nat) :
     Except LinkError Function := do
   let fieldOffset ← checkedOffset (ConstructorField.slotOffset index)
   let indexWord ← checkedOffset index
@@ -241,7 +241,7 @@ private def usizeSetFunction (ordinal index : Nat) :
         .i32Store .uint32 (u32 headerAux0Offset),
         .ret] }
 
-private structure Binding where
+structure Binding where
   operation : RuntimeOp
   name : Name
   function : Function
@@ -250,7 +250,7 @@ private def rewriteInstruction
     (names : Std.HashMap RuntimeOp Name) : Instruction → Instruction :=
   Instruction.mapCalls id names.get?
 
-private def internalizeBindings (bindings : Array Binding) (module : Module) :
+@[no_expose] def internalizeBindings (bindings : Array Binding) (module : Module) :
     Except LinkError Module := do
   let names := bindings.foldl
     (init := Std.HashMap.emptyWithCapacity bindings.size)

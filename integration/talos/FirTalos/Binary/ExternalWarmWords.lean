@@ -29,7 +29,7 @@ open Fir.Compiler Fir.Compiler.Primitives Fir.Wasm.Emit
 open FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
 open FirTalos.Binary.ExternalOracleBridge
 open private hostedCompile_lower_and_route from FirTalos.HostedBackend
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 variable {mod : Spec.Module} {art : BinaryArtifact} {entries : Array Name} {entry : Name}
   {hosted : HostedArtifact} {before : Fir.Wasm.Module} {F : Name → Fir.Wasm.Function → Prop}

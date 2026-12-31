@@ -64,20 +64,20 @@ open FirTalos.Binary.LinkerStringPosRaw
 open FirTalos.Linker (Code Free Falls flows flowsOne bind_ok regl reglOne)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 
-open private internalizeSelected functionsFor trustedCalls checkedCalls rewriteInstruction
-  InputValidation ProofIndexValidation
-  pushFunctionFor popFunctionFor swapFunctionFor swapDecodedElementsFunction
-  trustedSetCallSiteRewrite trustedSetBangCallSiteRewrite
-  inlineSetErasedLocal inlineSetArrayLocal inlineSetIndexParamLocal inlineSetValueLocal
-  inlineSetIndexLocal inlineSetCursorLocal inlineSetElementLocal inlineSetResultLocal
-  inlineSetBangErasedLocal inlineSetBangArrayLocal inlineSetBangIndexParamLocal inlineSetBangValueLocal
-  inlineSetBangIndexLocal inlineSetBangCursorLocal inlineSetBangElementLocal
-  inlineSetBangEligibleLocal inlineSetBangResultLocal
-  decodeTrustedNaturalIndex elementAddressFor u32
+open private trustedCalls checkedCalls rewriteInstruction pushFunctionFor popFunctionFor
+  swapFunctionFor swapDecodedElementsFunction trustedSetCallSiteRewrite
+  trustedSetBangCallSiteRewrite inlineSetErasedLocal inlineSetArrayLocal inlineSetIndexParamLocal
+  inlineSetValueLocal inlineSetIndexLocal inlineSetCursorLocal inlineSetElementLocal
+  inlineSetResultLocal inlineSetBangErasedLocal inlineSetBangArrayLocal
+  inlineSetBangIndexParamLocal inlineSetBangValueLocal inlineSetBangIndexLocal
+  inlineSetBangCursorLocal inlineSetBangElementLocal inlineSetBangEligibleLocal
+  inlineSetBangResultLocal decodeTrustedNaturalIndex elementAddressFor u32
   from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (ProofIndexValidation)
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected functionsFor InputValidation)
 
 open private isHelper_of_name free_of_name extName_from_bytes name_toString_2 noSelfTail_of_callsNe
   from FirTalos.Binary.LinkerStringPosRaw

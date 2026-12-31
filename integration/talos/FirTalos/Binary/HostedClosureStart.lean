@@ -41,40 +41,45 @@ open private binaryInitialStore_eq_of_blocks from FirTalos.Binary.HostedStoreSta
 open private step_preserves_data_and_init applySteps_preserves_data_and_init
   applyStepsPlanned_append_nonMat boundsFunctions_names_list
   from FirTalos.Binary.BinaryPureBridge
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
   requiresMaterializedBodies isTailCallStep helperTailCalls availableCallSiteRewrites
-  rewriteProbeName rewriteProbeLabel
-  from Fir.Wasm.Emit.ResidentLinker
+  rewriteProbeName rewriteProbeLabel)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open Fir.Wasm.Emit.CachedExport (routeOne)
-open private installPanic installPanic_facts heapStartGlobal allocatorGlobals? AllocatorGlobals
-  AllocatorGlobals.frontier boundedRewind
-  from Fir.Wasm.Emit.ResidentPanicReport
-open private validateModuleShapeWithIndex firstDuplicateIndexed?
-  firstDuplicateIndexed?_none_nodup
-  from Fir.Wasm.Validate
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining
-  closureApplicationGlobalDecls isClosureApplicationOperation installClosureApplicationGlobals
-  existingClosureApplicationGlobals takeClosureApplicationName takeClosureApplicationFunction
-  closureMatchFunction closureDescriptorApplicationBody beginClosureApplication
-  retainClosureCaptures retainClosureCapture projectedCaptureCount checkedClosureWord
-  clearClosureApplication liveClosureBody closureHeapBody equalsConst loadFlags requireFlag
-  internalizeOperationsUnchecked internalizeOperation internalizeOperationUnchecked
-  internalizeOperationWithCallSiteRewrites RuntimeBinding RuntimeBinding.operation
-  RuntimeBinding.name RuntimeBinding.function validateInput validateOutput getTagCallSiteRewrite
-  rewriteRuntimeInstruction rewriteRuntimeFunction rewriteRuntimeInstructionBatch
-  from Fir.Wasm.Emit.ResidentRuntime
+open private installPanic_facts heapStartGlobal boundedRewind from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic allocatorGlobals? AllocatorGlobals
+  AllocatorGlobals.frontier)
+open private firstDuplicateIndexed?_none_nodup from Fir.Wasm.Validate
+open Fir.Wasm (validateModuleShapeWithIndex firstDuplicateIndexed?)
+open private closureApplicationGlobalDecls isClosureApplicationOperation
+  installClosureApplicationGlobals existingClosureApplicationGlobals
+  closureDescriptorApplicationBody beginClosureApplication retainClosureCaptures
+  retainClosureCapture projectedCaptureCount checkedClosureWord clearClosureApplication
+  liveClosureBody equalsConst loadFlags requireFlag internalizeOperation
+  internalizeOperationWithCallSiteRewrites validateInput rewriteRuntimeFunction
+  rewriteRuntimeInstructionBatch from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
+  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining takeClosureApplicationName
+  takeClosureApplicationFunction closureMatchFunction closureHeapBody
+  internalizeOperationsUnchecked internalizeOperationUnchecked RuntimeBinding
+  RuntimeBinding.operation RuntimeBinding.name RuntimeBinding.function validateOutput
+  getTagCallSiteRewrite rewriteRuntimeInstruction)
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
+  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining takeClosureApplicationName
+  takeClosureApplicationFunction closureMatchFunction closureHeapBody
+  internalizeOperationsUnchecked internalizeOperationUnchecked RuntimeBinding
+  RuntimeBinding.operation RuntimeBinding.name RuntimeBinding.function validateOutput
+  getTagCallSiteRewrite rewriteRuntimeInstruction)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
-open private retainedObjectCache from Fir.Wasm.Emit.ResidentCache
-open private remapGlobalIndex from Fir.Wasm.Emit.ResidentDeadCode
-open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
-open private rewriteInstructions rewriteInstruction rewriteFunction
-  from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCache (retainedObjectCache)
+open Fir.Wasm.Emit.ResidentDeadCode (remapGlobalIndex)
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
+open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
-open private operation rewrite from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
+open Fir.Wasm.Emit.BinaryNames (operation rewrite)
 
 /-! ## 1. Validation helpers (unique function names, `Nodup` dispatch, runtime-op agreement) -/
 

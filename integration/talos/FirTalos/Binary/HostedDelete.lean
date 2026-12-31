@@ -16,7 +16,8 @@ open Fir.LeanIR Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open Lean Wasm FirTalos.HostedSteps FirTalos.Concrete FirTalos.Correctness FirTalos.ExecSteps Fir.Compiler.Primitives FirTalos.Resident.Reuse
 open FirTalos.Concrete.ResidentRelease Fir.Wasm.Emit.ResidentRelease
 open Fir.Wasm.Emit.ResidentAllocator (recycleName recycleFunction)
-open private deleteWrapper deleteAlignedBody deleteLiveBody deleteReleasedBody objectParam addressLocal from Fir.Wasm.Emit.ResidentRelease
+open private deleteAlignedBody deleteLiveBody deleteReleasedBody from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (deleteWrapper objectParam addressLocal)
 
 /-- The emitted code for a dead object: release the header, then recycle the block. -/
 def finishProgram (release recycle : Nat) : Program :=

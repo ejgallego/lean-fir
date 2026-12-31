@@ -90,13 +90,13 @@ open FirTalos.Binary.HelperStays (Rewriter)
 open Fir.Wasm.Concrete.SpecHeap hiding offset
 open Fir.Wasm.Emit.ResidentRuntime
 
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining equalsConst loadFlags
-  requireFlag liveClosureBody closureHeapBody clearClosureApplication projectedCaptureCount
-  checkedClosureWord beginClosureApplication retainClosureCaptures
-  closureDescriptorApplicationBody takeClosureApplicationName takeClosureApplicationFunction
-  closureMatchFunction
+open private equalsConst loadFlags requireFlag liveClosureBody clearClosureApplication
+  projectedCaptureCount checkedClosureWord beginClosureApplication retainClosureCaptures
+  closureDescriptorApplicationBody
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
+  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining closureHeapBody
+  takeClosureApplicationName takeClosureApplicationFunction closureMatchFunction)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 open private closureHeader_facts closureMetadata_facts wp_weaken wp_closureHeapBody

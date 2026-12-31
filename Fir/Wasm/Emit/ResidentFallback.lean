@@ -76,7 +76,7 @@ private def rewriteFunction (declarations : Array Name)
     (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction declarations) }
 
-private def internalizeSelected (module : Module) (declarations : Array Name)
+@[no_expose] def internalizeSelected (module : Module) (declarations : Array Name)
     (validate : Bool) :
     Except LinkError Module := do
   if validate then

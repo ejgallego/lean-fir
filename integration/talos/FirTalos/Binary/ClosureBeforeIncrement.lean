@@ -10,7 +10,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (bind_ok)
 
-open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep)
 
 private def CallsIncrement (f : Function) : Prop :=
   Calls (fun n => isHelper n = true) f.body (fun op => op = .inc 1 true)
@@ -94,7 +94,7 @@ private theorem table_rewrite_same {r : Std.HashMap RuntimeOp Name}
     (fun op h => by rw [Instruction.mapCalls, free op h]) f.body calls
 
 section Constructors
-open private installBinding rewriteFunction from Fir.Wasm.Emit.ResidentConstructor
+open Fir.Wasm.Emit.ResidentConstructor (installBinding rewriteFunction)
 
 private theorem constructor_install_same {a b : Array Function} {binding : _}
     (ok : installBinding a binding = .ok b) : SameStay a b := by
@@ -118,8 +118,7 @@ private theorem constructors_same
 end Constructors
 
 section Literals
-open private installBinding rewriteFunction internalizeMatching
-  from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (installBinding rewriteFunction internalizeMatching)
 
 private theorem literal_install_same {a b : Array Function} {binding : _}
     (ok : installBinding a binding = .ok b) : SameStay a b := by
@@ -143,8 +142,8 @@ private theorem literals_same
 end Literals
 
 section PartialApplications
-open private rewriteInstructions rewriteInstruction RewriteBinding
-  from Fir.Wasm.Emit.ResidentClosureAllocation
+open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentClosureAllocation
+open Fir.Wasm.Emit.ResidentClosureAllocation (RewriteBinding)
 
 private theorem partial_rewrite_same {r : Std.HashMap RuntimeOp RewriteBinding}
     (free : ∀ op, op = .inc 1 true → r.get? op = none)
@@ -171,8 +170,7 @@ private theorem partialApplications_same
 end PartialApplications
 
 section Setters
-open private internalizeBindings Binding Binding.operation
-  from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings Binding Binding.operation)
 
 private theorem mutation_bindings_same {bs : Array Binding} {p : RuntimeOp → Bool}
     (free : Spares (fun op => op = .inc 1 true) p)

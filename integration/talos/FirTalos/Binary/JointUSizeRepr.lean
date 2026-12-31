@@ -63,7 +63,7 @@ open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open FirTalos.Resident.Reuse (pagesFor)
 open FirTalos.Linker (bind_ok)
 
-open private applyStep applySteps isTailCallStep transform from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep transform)
 open private calls_of_declCalls declCalls decodePhysicalLanes_singleton decodePhysicalLane_word32
   still_of_isStillList simpleFir_isHelper_and_free extName_isHelper_and_free name_toString_head_two
   string_selected_slots string_selected_has byteArray_selected_slots scalarBox_slots_id
@@ -72,7 +72,7 @@ open private calls_of_declCalls declCalls decodePhysicalLanes_singleton decodePh
 open private allocateIn_cursor_of_spec externalFn_trap_exhausted_decomp
   leafHostIn_decomp replaceRuntime_applyExternal_eq hostedServices_observe_typedTarget_none
   from FirTalos.Binary.JointStringSize
-open private implementationHelperNames from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (implementationHelperNames)
 
 private theorem mapError_ok {α β γ : Type} {f : α → β} {x : Except α γ} {y : γ}
     (h : x.mapError f = .ok y) : x = .ok y := by
@@ -292,7 +292,7 @@ private theorem usizeReprHelpers_invariants :
 
 section StringSelected
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
 
 /-- `ResidentString.internalizeSelected` succeeds only if `m` already contains
 both `ResidentAllocator.allocateName` and `ResidentAllocator.oomTrapName`. -/
@@ -429,7 +429,8 @@ private theorem stringOpAvailable_installs_usizeRepr {m out : FwModule}
 
 end StringSelected
 
-open private internalizeSelected checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentByteArray in
+open private checkedCalls from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected trustedCalls) in
 /-- Every non-cache, non-tail linker step either preserves `USize.repr` probe slots
 or installs `ResidentString.usizeReprFunction` (`Rooted`) and rewrites `USize.repr` probe slots. -/
 private theorem usizeRepr_step_installs {s : ResidentLinker.Step} {m out : FwModule}

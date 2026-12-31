@@ -8,8 +8,10 @@ set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean Fir.Wasm.Emit
 open Fir.Wasm (Instruction Function CallTarget RuntimeOp collectRuntimeOps runtimeImport)
-open private rewriteFunctionBatch applyPersistentPlan RewritePlan applySteps rewriteProbeName rewriteProbeLabel
-  availableCallSiteRewrites addUnique rewriteInstructionBatch RewritePlan.callSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+open private addUnique from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (rewriteFunctionBatch applyPersistentPlan RewritePlan applySteps
+  rewriteProbeName rewriteProbeLabel availableCallSiteRewrites rewriteInstructionBatch
+  RewritePlan.callSiteRewrites)
 
 theorem bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β} (h : (x >>= f) = .ok b) :
     ∃ a, x = .ok a ∧ f a = .ok b := by

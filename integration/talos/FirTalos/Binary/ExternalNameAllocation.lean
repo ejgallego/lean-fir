@@ -17,7 +17,6 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperExports (Helper Post)
 open FirTalos.Linker (bind_ok)
-open Fir.Wasm.Emit.ResidentConstructor
 
 private theorem flatSimple (s : String) : Flat (Name.mkSimple s) := by
   unfold Flat Name.mkSimple
@@ -35,8 +34,10 @@ private theorem flatAllocatorFunctions (frontierIndex : Nat) :
 
 section Constructors
 
-open private Binding Binding.operation Binding.name Binding.function installBinding
-  rewriteFunction rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
+open Fir.Wasm.Emit.ResidentConstructor
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
+open Fir.Wasm.Emit.ResidentConstructor (Binding Binding.operation Binding.name Binding.function
+  installBinding rewriteFunction)
 
 private theorem constructorFunctionName {ordinal : Nat} {operation : RuntimeOp} {f : Function}
     (made : constructorFunction ordinal operation = .ok f) :
@@ -166,9 +167,9 @@ section ClosureAllocation
 
 open Fir.Wasm.Emit.ResidentClosureAllocation
 open private partialApplicationFunctionForKey from Fir.Wasm.Emit.ResidentClosureAllocation
-open private Binding Binding.key Binding.name Binding.function Binding.mk
-  HelperKey HelperKey.fields HelperKey.result collectHelperKeys
-  from Fir.Wasm.Emit.ResidentClosureAllocation
+open private collectHelperKeys from Fir.Wasm.Emit.ResidentClosureAllocation
+open Fir.Wasm.Emit.ResidentClosureAllocation (Binding Binding.key Binding.name Binding.function
+  Binding.mk HelperKey HelperKey.fields HelperKey.result)
 
 private theorem partialApplicationFunctionName
     {descriptorIndices : Std.HashMap (Array AbiKind) Nat} {ordinal : Nat}
@@ -227,11 +228,10 @@ section Literals
 
 open Fir.Wasm.Emit.ResidentLiteral
 open Fir.Wasm.Concrete
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
-open private Binding Binding.operation Binding.name Binding.function Binding.mk
-  installBinding rewriteFunction rewriteInstruction operationName naturalFunction stringFunction
-  internalizeMatching
-  from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
+open private rewriteInstruction naturalFunction stringFunction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (Binding Binding.operation Binding.name Binding.function
+  Binding.mk installBinding rewriteFunction operationName internalizeMatching)
 
 private theorem naturalFunctionName {name : Name} {value : Nat} {result : AbiKind}
     {function : Function} (made : naturalFunction name value result = .ok function) :
@@ -319,9 +319,9 @@ section ScalarBoxes
 
 open Fir.Wasm.Emit.ResidentScalarBox
 open Fir.Wasm.Emit.ResidentScalarBox (uint32DecEqFunction uint32DecEqName)
-open private runtimeName? runtimeFunction installBinding Binding Binding.operation Binding.name
-  Binding.function Binding.mk rewriteInstruction exactObjectResultAlias
-  from Fir.Wasm.Emit.ResidentScalarBox
+open private rewriteInstruction exactObjectResultAlias from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (runtimeName? runtimeFunction installBinding Binding
+  Binding.operation Binding.name Binding.function Binding.mk)
 
 private theorem scalarRuntimeFunctionName {operation : RuntimeOp} {name : Name} {function : Function}
     (nameRun : runtimeName? operation = some name)

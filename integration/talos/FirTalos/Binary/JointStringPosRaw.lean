@@ -45,9 +45,8 @@ open FirTalos.Binary.LinkerNatArith (NaturalRep CanonicalNaturalHeap CanonicalNa
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linking.Joint
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private applyStep applySteps isTailCallStep callSiteRewritesForStep helperTailCalls
-  applyPersistentPlan
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep callSiteRewritesForStep
+  helperTailCalls applyPersistentPlan)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open private HasExtImport hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
@@ -411,8 +410,7 @@ theorem rawIsValidGroup_nonempty : ∀ f ∈ rawIsValidGroup, f.body ≠ [] :=
   fun f hf => stringPosRawReadGroup_nonempty f (rawIsValidGroup_sub f hf)
 
 open private calls_of_declCalls declCalls hasRuntimeCall from FirTalos.Binary.LinkerNatArith
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 private theorem group_of_subset_names {gs : List FwFunction} {ns : List Name}
     (hSub : ∀ f ∈ gs, f ∈ stringPosRawReadGroup)
@@ -539,9 +537,10 @@ theorem rawIsValidGroup_group : Group rawIsValidGroup := by
 
 section LinkerSide
 
-open private implementationHelperNames rewriteFunction
-  checkPrerequisites checkUnreserved sourceProviderCompatible functionSignature
-  extractAliasFunction from Fir.Wasm.Emit.ResidentString
+open private rewriteFunction checkPrerequisites checkUnreserved sourceProviderCompatible
+  functionSignature extractAliasFunction
+  from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (implementationHelperNames)
 open private getTag_slots_id isShared_slots_id getObjTagNat_slots_id readProj_slots_id
   closureProj_slots_id closureMatch_slots_id allocator_slots_id constructors_slots_id
   literals_slots_id partialApps_slots_id setters_slots_id tagSetters_slots_id
@@ -595,7 +594,7 @@ private theorem checkPrerequisites_has_numeric {m : FwModule} {u : Unit}
   obtain ⟨g, hGMem, hGEq⟩ := Array.any_eq_true'.mp hAny
   exact ⟨g, hGMem, beq_iff_eq.mp hGEq⟩
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString in
+open Fir.Wasm.Emit.ResidentString (internalizeSelected) in
 /-- Unconditional postcondition of `ResidentString.internalizeSelected` — works whether or not
 `String.ofList` is among `ds` (handling the optional `incrementOnce` and `unboxUInt32` pre-steps). -/
 private theorem string_internalizeSelected_post_uncond {m out : FwModule} {ds : Array Name}
@@ -795,7 +794,8 @@ theorem string_internalizeAvailable_uncond {m out : FwModule} {d : Name}
       simp only [hNotInDs, Bool.false_eq_true, ↓reduceIte, ← Array.append_assoc, ← hFns] at h
       exact h
 
-open private internalizeSelected checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentByteArray in
+open private checkedCalls from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected trustedCalls) in
 /-- Every non-string light linker step leaves `String.Pos.Raw.*` call slots untouched. -/
 theorem step_keeps_nonString {n : Name} (hPos : IsPosRawDecl n)
     {s : ResidentLinker.Step} (nc : s ≠ .cacheSets) (light : isTailCallStep s = false)
@@ -984,66 +984,77 @@ private theorem hasExtImport_of_runtime_u32_filter {m0 m1 : FwModule} {n : Name}
     exact Array.any_eq_true'.mpr ⟨imp, Array.mem_append_right _
       (Array.mem_filter.mpr ⟨hMem, by simp [hOpNone, hNotU]⟩), hDecl⟩
 
-open private internalizeSelected CallValidation from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (CallValidation) in
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected) in
 private theorem byteArray_selected_imports_iff {n : Name} (m0 : FwModule) (ds : Array Name)
     (cv : CallValidation) (hN : ds.contains n = false) :
     Post (fun r => HasExtImport r n ↔ HasExtImport m0 n) (internalizeSelected m0 ds cv false) := by
   unfold internalizeSelected; simp only [Bool.false_eq_true, ite_false]; post
   all_goals exact ⟨hasExtImport_of_filter_back, hasExtImport_of_notContains_filter hN⟩
 
-open private internalizeSelected CallValidation checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray in
+open private checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray in
+open Fir.Wasm.Emit.ResidentArray (CallValidation) in
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected) in
 private theorem array_selected_imports_iff {n : Name} (m0 : FwModule) (ds : Array Name)
     (tr : CallValidation) (hN : ds.contains n = false) :
     Post (fun r => HasExtImport r n ↔ HasExtImport m0 n) (internalizeSelected m0 ds tr false) := by
   unfold internalizeSelected; simp only [Bool.false_eq_true, ite_false]; post
   all_goals exact ⟨hasExtImport_of_filter_back, hasExtImport_of_notContains_filter hN⟩
 
-open private internalizeSelected CallValidation checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray in
+open private checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray in
+open Fir.Wasm.Emit.ResidentArray (CallValidation) in
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected) in
 private theorem array_strict_imports_iff {n : Name} (m0 : FwModule)
     (hN : ResidentArray.externalDeclarations.contains n = false) :
     Post (fun r => HasExtImport r n ↔ HasExtImport m0 n) (ResidentArray.internalize m0 false) :=
   array_selected_imports_iff m0 _ checkedCalls hN
 
-open private internalizeSelected CallValidation checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray in
+open private checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray in
+open Fir.Wasm.Emit.ResidentArray (CallValidation) in
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected) in
 private theorem array_trustedStrict_imports_iff {n : Name} (m0 : FwModule)
     (hN : ResidentArray.externalDeclarations.contains n = false) :
     Post (fun r => HasExtImport r n ↔ HasExtImport m0 n) (ResidentArray.internalizeTrusted m0 false) :=
   array_selected_imports_iff m0 _ trustedCalls hN
 
-open private internalizeSelected CallValidation checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray in
+open private checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray in
+open Fir.Wasm.Emit.ResidentArray (CallValidation) in
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected) in
 private theorem array_available_imports_iff {n : Name} (m0 : FwModule)
     (hN : (ResidentArray.availableExternalDeclarations.filter fun d =>
       m0.imports.any (·.declaration? == some d)).contains n = false) :
     Post (fun r => HasExtImport r n ↔ HasExtImport m0 n) (ResidentArray.internalizeAvailable m0 false) :=
   array_selected_imports_iff m0 _ checkedCalls hN
 
-open private internalizeSelected CallValidation checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray in
+open private checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray in
+open Fir.Wasm.Emit.ResidentArray (CallValidation) in
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected) in
 private theorem array_trustedAvailable_imports_iff {n : Name} (m0 : FwModule)
     (hN : (ResidentArray.availableExternalDeclarations.filter fun d =>
       m0.imports.any (·.declaration? == some d)).contains n = false) :
     Post (fun r => HasExtImport r n ↔ HasExtImport m0 n) (ResidentArray.internalizeAvailableTrusted m0 false) :=
   array_selected_imports_iff m0 _ trustedCalls hN
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth in
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected) in
 private theorem fixedWidth_selected_imports_iff {n : Name} (m0 : FwModule) (ds : Array Name)
     (hN : ds.contains n = false) :
     Post (fun r => HasExtImport r n ↔ HasExtImport m0 n) (internalizeSelected m0 ds false) := by
   unfold internalizeSelected; simp only [Bool.false_eq_true, ite_false]; post
   all_goals exact ⟨hasExtImport_of_filter_back, hasExtImport_of_notContains_filter hN⟩
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFallback in
+open Fir.Wasm.Emit.ResidentFallback (internalizeSelected) in
 private theorem fallback_selected_imports_iff {n : Name} (m0 : FwModule) (ds : Array Name)
     (hN : ds.contains n = false) :
     Post (fun r => HasExtImport r n ↔ HasExtImport m0 n) (internalizeSelected m0 ds false) := by
   unfold internalizeSelected; simp only [Bool.false_eq_true, ite_false]; post
   exact ⟨hasExtImport_of_filter_back, hasExtImport_of_notContains_filter hN⟩
 
-open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache in
+open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind) in
 private theorem cacheAwareRewind_imports (m0 : FwModule) (idx : Nat) :
     Post (fun m1 => m1.imports = m0.imports) (installCacheAwareRewind m0 idx) := by
   unfold installCacheAwareRewind; post
 
-open private internalizeBindings from Fir.Wasm.Emit.ResidentMutation in
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings) in
 private theorem mutation_bindings_imports_iff {n : Name} (bs) (m0 : FwModule) :
     Post (fun r => HasExtImport r n ↔ HasExtImport m0 n) (internalizeBindings bs m0) := by
   unfold internalizeBindings; post
@@ -1070,13 +1081,15 @@ private theorem hasExtImport_of_pair_filter {m : FwModule} {n a b : Name} {ca cb
     rw [hD, bne_iff_ne]; intro hE; exact hNb (Option.some.inj hE)
   exact Array.any_eq_true'.mpr ⟨imp, Array.mem_filter.mpr ⟨hMem, by simp [hNeA, hNeB]⟩, hDecl⟩
 
-open private internalizeOperationUnchecked internalizeOperationsUnchecked
-  internalizeOperation internalizeOperationWithCallSiteRewrites validateInput validateOutput
+open private internalizeOperation internalizeOperationWithCallSiteRewrites validateInput
   installClosureApplicationGlobals
   from Fir.Wasm.Emit.ResidentRuntime in
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral in
-open private internalizeRuntime internalizeRuntimeOne from Fir.Wasm.Emit.ResidentFloat in
-open private checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput) in
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching) in
+open Fir.Wasm.Emit.ResidentFloat (internalizeRuntime internalizeRuntimeOne) in
+open private checkedCalls from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (trustedCalls) in
 set_option maxHeartbeats 1600000 in
 /-- Every non-string light step (including `.cacheSets`) preserves `HasExtImport · n` in BOTH
 directions for all five `String.Pos.Raw.*` declarations; and `.stringOperationsAvailable`
@@ -2189,8 +2202,9 @@ private theorem readReal_runInvariant (source : FwModule) : RunInvariant (ReadRe
 
 /-! ### Start preservation (`installFunctions` + `Linker.Front`) -/
 
-open private installPanic installPanic_nonPanic_imports installPanic_import_mem_of_nonRuntime
-  installPanic_preserves_nonPanic_import validateOutput from Fir.Wasm.Emit.ResidentPanicReport in
+open private installPanic_nonPanic_imports installPanic_import_mem_of_nonRuntime
+  installPanic_preserves_nonPanic_import from Fir.Wasm.Emit.ResidentPanicReport in
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic validateOutput) in
 private theorem hasExtImport_of_installFunctions {config : ResidentPanicReport.Config}
     {m p : FwModule} {d : ResidentPanicReport.Descriptor} {n : Name}
     (ok : ResidentPanicReport.installFunctions config m = .ok (p, d)) :

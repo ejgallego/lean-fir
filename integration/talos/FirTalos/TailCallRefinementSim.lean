@@ -15,9 +15,7 @@ and `post` (after `eliminateDirectSelfCalls`), and proves the 3-way step diagram
    `SimState`-related pair.
 -/
 
-open private
-  sameFVar
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (sameFVar)
 
 private abbrev tcSameFVar := sameFVar
 private theorem tcSameFVar_def (a b : Lean.FVarId) : tcSameFVar a b = (a.name == b.name) := rfl
@@ -31,50 +29,19 @@ open Fir.Compiler
 open FirTalos.Correctness
 open FirTalos.GenericTargetMachine
 
-open private
-  FVarNames
-  functionLocalNames
-  containsFVar
-  insertFVar
-  intersectFVars
-  isFunctionLocal
-  AssignmentFlow
-  AssignmentFlow.mk
-  AssignmentFlow.fallthrough
-  AssignmentFlow.branches
-  AssignmentFlow.needsInitialization
-  mergeAssigned
-  analyzeInstructions
-  analyzeInstruction
-  localsNeedingInitialization
-  functionBodyFallsThrough
-  containsLabel
-  labels_bound
-  freshLoopLabel
-  freshLoopLabel_not_contains
-  rewriteInstructions
-  rewriteInstruction
-  containsDirectSelfTailCall
-  functionBodyFallsThrough_of_checked
-  tailArguments
-  retHeight
-  roundTripHeight
-  freshBlock_body
-  freshLoop_body
-  freshIfElse_bodies
+open private FVarNames functionLocalNames containsFVar insertFVar intersectFVars isFunctionLocal
+  AssignmentFlow AssignmentFlow.mk AssignmentFlow.fallthrough AssignmentFlow.branches
+  AssignmentFlow.needsInitialization mergeAssigned analyzeInstructions analyzeInstruction
+  localsNeedingInitialization containsLabel labels_bound freshLoopLabel_not_contains
+  functionBodyFallsThrough_of_checked tailArguments retHeight roundTripHeight freshBlock_body
+  freshLoop_body freshIfElse_bodies
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (functionBodyFallsThrough freshLoopLabel rewriteInstructions
+  rewriteInstruction containsDirectSelfTailCall)
 
-open private
-  insertDeclarationCall
-  validator_bind_ok
-  validateModuleShapeWithIndex
-  putLocal
-  putLocal_away
-  checkUnaryPhysical
-  checkBinaryPhysical
-  checkLoadPhysical
-  checkStorePhysical
-  from Fir.Wasm.Validate
+open private validator_bind_ok putLocal putLocal_away from Fir.Wasm.Validate
+open Fir.Wasm (insertDeclarationCall validateModuleShapeWithIndex checkUnaryPhysical
+  checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 /-! ### Connecting `m.checkIndex` to `m.callSignature?`, `callIndex?`, and `functionTerminal` -/
 

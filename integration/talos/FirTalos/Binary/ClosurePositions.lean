@@ -15,10 +15,11 @@ open Fir.Compiler.Contract
 open FirTalos.Binary.CoreHelperStays FirTalos.HostedSteps
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open FirTalos.Linker (bind_ok)
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
-open private HelperKey HelperKey.fields HelperKey.result helperKey? partialApplicationFunctionForKey checkedWord
-  Binding Binding.key Binding.function RewriteBinding
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
+open private helperKey? partialApplicationFunctionForKey checkedWord
   from Fir.Wasm.Emit.ResidentClosureAllocation
+open Fir.Wasm.Emit.ResidentClosureAllocation (HelperKey HelperKey.fields HelperKey.result Binding
+  Binding.key Binding.function RewriteBinding)
 open private papOperations papRewrites papRewriteStep papRewriteStep_entry pap_success helper_key_of papBinding_metadata
   checkedWord_entry index_lookup from FirTalos.Binary.AllocOpsPlaced
 

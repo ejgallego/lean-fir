@@ -27,11 +27,10 @@ open FirTalos.Concrete FirTalos.Concrete.ResidentMemoryRel FirTalos.Concrete.Res
 open FirTalos.Correctness FirTalos.ExecSteps FirTalos.Resident.Reuse
 open Wasm
 
-open private
-  addressLocal savedScratchLocal resultLocal u32 checkedWord checkedByteCount store32
-  zeroAllocation stringHeaderStores stringByteStores retagAddress
-  naturalFunction stringFunction operationName
+open private addressLocal savedScratchLocal resultLocal u32 checkedWord checkedByteCount store32
+  zeroAllocation stringHeaderStores stringByteStores retagAddress naturalFunction stringFunction
   from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (operationName)
 
 /-! ## 1. Low-level memory writers and byte equations -/
 

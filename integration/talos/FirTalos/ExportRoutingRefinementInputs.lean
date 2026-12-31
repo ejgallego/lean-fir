@@ -19,7 +19,7 @@ open Fir.Compiler Fir.Compiler.Contract Fir.Wasm.Concrete
 open FirTalos.Correctness FirTalos.Concrete FirTalos.HostedSteps
 open FirTalos.GenericTargetMachine FirTalos.HostedTrace
 
-open private initializeCacheSlots readDeclaredCaches from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlots readDeclaredCaches)
 open private reserve_slots from FirTalos.ExportRoutingRefinementStore
 
 variable {m : Fir.Wasm.Module} {p : Plan} {pre : Wasm.Module} {after : HostedArtifact}

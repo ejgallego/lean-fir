@@ -13,16 +13,18 @@ open private forIn_list_cons forIn_list_congr forIn_list_except_ok_iff
   checkInstrImmediates step2_body_eq_checkInstrImmediates
   checkBranchDepth_of_function
   from FirTalos.HostedProtocolRoutedAdapt
-open private validateModuleShapeWithIndex firstDuplicateIndexed? firstDuplicateIndexed?_none_nodup
-  declarationNames_nodup validator_bind_ok shape_throw
-  checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
+open private firstDuplicateIndexed?_none_nodup declarationNames_nodup validator_bind_ok
+  shape_throw
   from Fir.Wasm.Validate
+open Fir.Wasm (validateModuleShapeWithIndex firstDuplicateIndexed? checkUnaryPhysical
+  checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 open private checkInstructions_unindexed_eq_indexed from FirTalos.TailCallRefinementSim
 open private AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.needsInitialization
-  parameterAssignments zeroValue localInitializations localsNeedingInitialization freshLoopLabel
-  rewriteInstructions rewriteInstruction containsDirectSelfTailCall functionBodyFallsThrough
+  parameterAssignments zeroValue localInitializations localsNeedingInitialization
   analyzeInstructions analyzeInstruction
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (freshLoopLabel rewriteInstructions rewriteInstruction
+  containsDirectSelfTailCall functionBodyFallsThrough)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 
@@ -132,7 +134,7 @@ private theorem strictFlow_prepend_stack {m : Fir.Wasm.Module} {fn : Fir.Wasm.Fu
 
 /-! ### 2B. Physical type alignment between `Spec.Check` and `Fir.Wasm.AbiKind` -/
 
-private def physOfImpure : Fir.LeanIR.ImpureType → Wasm.ValueType
+def physOfImpure : Fir.LeanIR.ImpureType → Wasm.ValueType
   | .scalar .uint64  => .i64
   | .scalar .float32 => .f32
   | .scalar .float   => .f64

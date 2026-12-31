@@ -27,11 +27,12 @@ open Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
 open FirTalos.Renaming FirTalos.ExportRoutingRefinement FirTalos.Correctness
 open Fir.Compiler.Contract (lowerWithTailCalls compileBinaryArtifact compileBinaryArtifact_source BinaryArtifact)
 
-open private singletonResult? freshEvaluator freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open private singletonResult? freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 open private routeOne_success from FirTalos.ExportRoutingRefinementCommute
-open private BinaryNames.operation from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.BinaryNames (operation)
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private hostedCompile_lower_and_route hostedLookupExport_source_fields adapted_export_lookup_source
   route_preserves_exports

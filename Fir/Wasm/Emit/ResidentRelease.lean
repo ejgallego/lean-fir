@@ -13,18 +13,18 @@ open Fir.Wasm
 open Fir.Wasm.Concrete
 open Lean
 
-private def objectParam : FVarId := ⟨`object⟩
-private def checkParam : FVarId := ⟨`check⟩
-private def addressLocal : FVarId := ⟨`address⟩
-private def kindLocal : FVarId := ⟨`kind⟩
-private def countLocal : FVarId := ⟨`count⟩
-private def captureCountLocal : FVarId := ⟨`captureCount⟩
-private def descriptorLocal : FVarId := ⟨`descriptor⟩
-private def refCountLocal : FVarId := ⟨`refCount⟩
-private def flagsLocal : FVarId := ⟨`flags⟩
-private def markerLocal : FVarId := ⟨`marker⟩
-private def arrayCursorLocal : FVarId := ⟨`arrayCursor⟩
-private def arrayIndexLocal : FVarId := ⟨`arrayIndex⟩
+def objectParam : FVarId := ⟨`object⟩
+def checkParam : FVarId := ⟨`check⟩
+def addressLocal : FVarId := ⟨`address⟩
+def kindLocal : FVarId := ⟨`kind⟩
+def countLocal : FVarId := ⟨`count⟩
+def captureCountLocal : FVarId := ⟨`captureCount⟩
+def descriptorLocal : FVarId := ⟨`descriptor⟩
+def refCountLocal : FVarId := ⟨`refCount⟩
+def flagsLocal : FVarId := ⟨`flags⟩
+def markerLocal : FVarId := ⟨`marker⟩
+def arrayCursorLocal : FVarId := ⟨`arrayCursor⟩
+def arrayIndexLocal : FVarId := ⟨`arrayIndex⟩
 private def arrayReleaseLoop : FVarId := ⟨`arrayReleaseLoop⟩
 private def constructorReleaseLoop : FVarId := ⟨`constructorReleaseLoop⟩
 
@@ -447,7 +447,7 @@ Production lowering emits the release operand as the immediately preceding
 `localGet`. Other stack shapes remain unchanged and retain the complete
 runtime operation rather than being guessed from physical `i32` shape.
 -/
-private def specializeCheckedDecrementInstructions
+def specializeCheckedDecrementInstructions
     (locals : LocalKinds) : List Instruction → List Instruction
   | [] => []
   | .localGet value ::
@@ -539,7 +539,7 @@ private def checkedDecrementCalls (calls : List Instruction) :
     .i32Or,
     .ifElse [] calls]
 
-private def decrementWrapper (ordinal amount : Nat) (check : Bool) :
+@[no_expose] def decrementWrapper (ordinal amount : Nat) (check : Bool) :
     Except LinkError Function := do
   let _ ← checkedWord amount
   let calls := (List.replicate amount (decrementOnceCall check)).flatten
@@ -587,7 +587,7 @@ private def deleteAlignedBody (recycle : Bool := false) : List Instruction :=
   equalsConst .uint32 liveFlag ++
   [.ifElse (deleteLiveBody recycle) [.unreachable]]
 
-private def deleteWrapper (ordinal : Nat) (recycle : Bool := false) : Function := {
+@[no_expose] def deleteWrapper (ordinal : Nat) (recycle : Bool := false) : Function := {
   name := releaseName ordinal
   params := #[(objectParam, .object)]
   results := #[]
@@ -608,7 +608,7 @@ private def deleteWrapper (ordinal : Nat) (recycle : Bool := false) : Function :
             equalsConst .uint32 0 ++
             [.ifElse (deleteAlignedBody recycle) [.unreachable]])])] }
 
-private def operationFunction (ordinal : Nat) (operation : RuntimeOp)
+def operationFunction (ordinal : Nat) (operation : RuntimeOp)
     (recycle : Bool := false) :
     Except LinkError Function :=
   match operation with
@@ -620,7 +620,7 @@ private def rewriteInstruction
     (rewrites : List (RuntimeOp × Name)) : Instruction → Instruction :=
   Instruction.mapCalls id fun op => (rewrites.find? (·.1 == op)).map Prod.snd
 
-private def rewriteFunction (rewrites : List (RuntimeOp × Name))
+@[no_expose] def rewriteFunction (rewrites : List (RuntimeOp × Name))
     (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction rewrites) }
 

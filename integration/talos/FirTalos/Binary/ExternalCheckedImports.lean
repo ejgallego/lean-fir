@@ -17,7 +17,7 @@ namespace FirTalos.Binary.ExternalSlots
 open Lean (Name)
 open Fir.LeanIR Fir.Compiler.Contract Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Renaming FirTalos.RoutedOps
-open private operation from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.BinaryNames (operation)
 
 /-- An import condition on the raw source, before the linker adds helpers. -/
 def NoCheckedImports (m : Fir.Wasm.Module) : Prop :=

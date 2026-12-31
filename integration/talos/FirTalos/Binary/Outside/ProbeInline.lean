@@ -92,7 +92,7 @@ theorem size : PreservesBlocks (ResidentUSize.internalizeAvailable · false) := 
         .mapCalls (ResidentUSize_rewrites (absent_filter USize_none _) f))
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected)
 
 private theorem array_selected (m : FwModule) (ds : Array Name)
     (none : (ds.all fun n => !isHelper n) = true) (c : _) :

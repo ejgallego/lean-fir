@@ -16,10 +16,10 @@ open Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open FirTalos.Renaming (renOp)
 
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
+open private projectedCaptureCount from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
   ClosureApplicationGlobals.object closureMatchFunction takeClosureApplicationName
-  takeClosureApplicationFunction projectedCaptureCount
-  from Fir.Wasm.Emit.ResidentRuntime
+  takeClosureApplicationFunction)
 open private closureMetadata_facts
   from FirTalos.Binary.LinkerClosureRead
 

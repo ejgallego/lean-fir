@@ -315,10 +315,10 @@ section Shipping
 open FirTalos.Binary.HelperStays
 open FirTalos.Linker (Free bind_ok regl reglOne reserveRange_names reserveRange_keeps
   installBounds_names installBounds_keeps prune_shape place)
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan
-  isTailCallStep requiresMaterializedBodies from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan
+  isTailCallStep requiresMaterializedBodies)
 open private requiredHelpers from Fir.Wasm.Emit.ResidentNatArithmetic
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 
 /-! ### Pure-kernel `String.replace` & `Name.toString` evaluation for `ResidentNumeric.externalName` -/
 
@@ -1531,25 +1531,24 @@ section Execution
 
 open private u32 valueParam leftParam rightParam flavorParam leftFlavorParam rightFlavorParam
   indexParam countLocal leftCountLocal rightCountLocal scaledLocal rawLocal savedScratchLocal
-  objectResultLocal leftLowLocal leftHighLocal rightLowLocal rightHighLocal
-  compareLocal leftSignLocal rightSignLocal compareAtLoop
-  equalsConst trapWhenTrue trapUnlessTrue load32 requireHeapAddress scale8 limbAddress
-  dynamicLimbLoad requireOrdinaryOrPersistent requireReservedZero loadTopLow loadTopHigh
-  requireTopNonzero requireCanonicalIntegerOneLimb integerHeapValidation integerLimbFunction
-  loadMagnitude retypeRawResult objectResultLocals
-  invertParam resultParam countParam storeCountParam carryParam borrowParam lastParam
-  lowLocal highLocal carryLocal carryExtraLocal borrowLocal borrowExtraLocal nextLastLocal
-  resultCountLocal resultSignLocal minuendLocal subtrahendLocal
-  copyFromLoop sumCarryFromLoop writeSumFromLoop differenceScanFromLoop writeDifferenceFromLoop
-  dynamicLimbStore sumStep differenceStep arithmeticLocals differenceLocals
-  loadCount loadFirstMagnitude allocateNatural allocateInteger allocateIntegerConst
-  storeConstantLimbPart copyInto maxCounts callSumCarry writeSum callOneLimbNaturalSum
-  callOneLimbIntegerSum callDifferencePart scanDifference writeDifference
+  objectResultLocal leftLowLocal leftHighLocal rightLowLocal rightHighLocal compareLocal
+  leftSignLocal rightSignLocal compareAtLoop equalsConst trapWhenTrue trapUnlessTrue
+  requireHeapAddress scale8 limbAddress dynamicLimbLoad requireOrdinaryOrPersistent
+  requireReservedZero loadTopLow loadTopHigh requireTopNonzero requireCanonicalIntegerOneLimb
+  integerHeapValidation integerLimbFunction loadMagnitude retypeRawResult objectResultLocals
+  invertParam resultParam countParam storeCountParam carryParam borrowParam lastParam lowLocal
+  highLocal carryLocal carryExtraLocal borrowLocal borrowExtraLocal nextLastLocal resultCountLocal
+  resultSignLocal minuendLocal subtrahendLocal copyFromLoop sumCarryFromLoop writeSumFromLoop
+  differenceScanFromLoop writeDifferenceFromLoop dynamicLimbStore sumStep differenceStep
+  arithmeticLocals differenceLocals loadCount loadFirstMagnitude allocateNatural allocateInteger
+  allocateIntegerConst storeConstantLimbPart copyInto maxCounts callSumCarry writeSum
+  callOneLimbNaturalSum callOneLimbIntegerSum callDifferencePart scanDifference writeDifference
   integerCombineLocals finishIntegerSum finishIntegerDifference finishIntegerOppositeSigns
   from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (load32)
 
-open private equalsConstProgram loadHeaderProgram requireOrdinaryOrPersistentProgram
-  from FirTalos.ConcreteResidentBigNumeric
+open private equalsConstProgram loadHeaderProgram from FirTalos.ConcreteResidentBigNumeric
+open FirTalos.Concrete.ResidentBigNumeric (requireOrdinaryOrPersistentProgram)
 
 private theorem ifTrue {α : Type _} {p : Prop} [Decidable p] {a b : α} (h : p) :
     (if p then a else b) = a := by

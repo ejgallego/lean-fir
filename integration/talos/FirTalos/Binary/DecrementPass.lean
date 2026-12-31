@@ -14,7 +14,7 @@ set_option autoImplicit false
 namespace FirTalos.DecrementPass
 
 open Fir.Wasm Fir.Wasm.Emit.ResidentRelease FirTalos.Concrete FirTalos.Correctness
-open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
 open private list_mapM_length list_mapM_getElem? from FirTalos.TailCallRefinementStatic
 
 variable {g : Function → Function} {m : Module} {spell : Lean.Name → String} {pre post : AdaptedModule}

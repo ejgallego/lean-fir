@@ -32,10 +32,11 @@ open FirTalos.Linking.FixedWidthNat
 open FirTalos.Linking.Joint FirTalos.Linking.Joint.FixedWidthNat
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
-open private valueParam uint32ResultLocal raw64Local retypeI32Result
-  ofBitVec32Function internalizeSelected rewriteInstruction
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
+open private valueParam uint32ResultLocal raw64Local retypeI32Result ofBitVec32Function
+  rewriteInstruction
   from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
 open private free_of_uExt isHelper_of_uExt escape_UInt8 escape_UInt32 escape_UInt64
   isHelper_of_byte4 simple_ne_ext_of_byte4 noSelfTail_of_callsNe calls_of_callsOnlyB
   mem_bigNumericNatGroup_of_name still_of_stillB mentionsDecl

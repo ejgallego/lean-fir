@@ -36,10 +36,10 @@ open Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
   FirTalos.ExecSteps FirTalos.ResidentArrayReads
 open FirTalos.ResidentIncrement (SameTail)
 open Fir.Wasm.Emit.ResidentMutation
-open private objectParam valueParam addressLocal savedScratchLocal
-  u32 checkedOffset equalsConst rawAddressPrefix requireLiveConstructor
-  objectSetFunction usizeSetFunction scalarBytes scalarStore scalarSetFunction
+open private objectParam valueParam addressLocal savedScratchLocal u32 checkedOffset equalsConst
+  rawAddressPrefix requireLiveConstructor scalarBytes scalarStore
   from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (objectSetFunction usizeSetFunction scalarSetFunction)
 open FirTalos.Concrete.ResidentRelease (writeUInt32sMemoryRel residentHeaderWord)
 open Fir.Wasm.Concrete.LinearMemory (byte16)
 

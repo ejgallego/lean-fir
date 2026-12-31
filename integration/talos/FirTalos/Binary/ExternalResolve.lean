@@ -12,7 +12,7 @@ open FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.Linking
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open FirTalos.Renaming (renOp)
-open private applyStepsPlanned availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStepsPlanned availableCallSiteRewrites)
 open private compiled_plan getTag_mem_of_target getTag_first
   from FirTalos.Binary.GetTagPlacement
 

@@ -706,7 +706,8 @@ theorem compiled_hostedStoreRel_start {program : Fir.LeanIR.ImpureProgram}
 
 /-! ## 4. The warm start -/
 
-open private initializeCacheSlots initializeCacheSlot initializationFailure from FirTalos.HostedCacheState
+open private initializeCacheSlot initializationFailure from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlots)
 
 private theorem initializeCacheSlots_failed (caches : List (Name × ConcreteValue)) :
     ∀ (declarations : List (Name × AbiKind)) (store : Store Host) (index : Nat), store.host.failure?.isSome = true →

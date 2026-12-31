@@ -15,8 +15,8 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperStays
 open FirTalos.Linker (Code Free Front Placed bind_ok shape_moves linkModule_runs
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
-open private markPersistentName from Fir.Wasm.Emit.ResidentCache
-open private isTailCallStep applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentCache (markPersistentName)
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep applyStepsPlanned)
 
 def DeclResolved (F : Name → Function → Prop) (Ext : Name → Prop)
     (out : Fir.Wasm.Module) (c : Code) (ρ : Nat → Nat) : Prop :=

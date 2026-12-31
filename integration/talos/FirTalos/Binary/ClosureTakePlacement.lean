@@ -27,11 +27,11 @@ open FirTalos.Binary.HelperStays FirTalos.Binary.BinaryModel
 open FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
 open FirTalos.Binary.CoreHelperStays (CallsRuntime CallsRuntimeOne)
 
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  takeClosureApplicationFunction takeClosureApplicationName closureMatchFunction
-  existingClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
-open private applyStep applySteps applyPersistentPlan helperTailCalls RewritePlan
-  from Fir.Wasm.Emit.ResidentLinker
+open private existingClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
+  takeClosureApplicationFunction takeClosureApplicationName closureMatchFunction)
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan helperTailCalls
+  RewritePlan)
 open private midPreCacheSteps
   postCacheSteps
   applySteps_append_ok applySteps_stay noSelfTail_of_callsNe
@@ -135,7 +135,7 @@ private theorem rewritten_take {before middle after : Fir.Wasm.Module}
     exact ⟨incName, incK, inc, rewritten, made, incNamed, rootedOut⟩
 
 open FirTalos.Linker FirTalos.Binary.CompiledAbi
-open private applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStepsPlanned)
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private applyStepsPlanned_preserves_data_and_init from FirTalos.Binary.BinaryPureBridge
 open private availableClosedApp_split closure_plans prepare_preserves_hasClosureMatch

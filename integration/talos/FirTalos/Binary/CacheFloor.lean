@@ -20,7 +20,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.CoreHelperStays
 open FirTalos.Linker (Code Front Free Placed Moves regl reglOne HeapStart globalsOf globalsOne code_globals find_name reserveRange_names reserveRange_keeps
   installBounds_names installBounds_keeps reserveRange_reserved)
-open private cacheSetFunction objectParam markPersistentName from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction objectParam markPersistentName)
 open private cacheSetFunction_fields from FirTalos.Binary.LinkerCacheSet
 open private trapWhenTrue requireAligned from Fir.Wasm.Emit.ResidentAllocator
 
@@ -235,10 +235,11 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (Code Front HeapStart)
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
 open Fir.Wasm.Emit.CachedExport (routeOne)
-open private installPanic installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
 open private boundOk from FirTalos.HostedAdapterCoverage
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
-open private BinaryNames.rewrite from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.BinaryNames (rewrite)
 
 /-! ## The start of the linker in a compiled binary -/
 
@@ -334,10 +335,11 @@ open FirTalos.Binary.HelperStays (Resolved CacheSets IsCacheSet Moved Same Ship 
 open Fir.Wasm.Emit (TailCall.rewriteFunction)
 open FirTalos.MarkerLoop (rewritten_same emitted_name mark_loop_kinds loop_runs resets_of_words)
 open FirTalos.TailCallRefinement (wasmLocalInits wasmZeroValue)
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 open FirTalos.Linker (regl reglOne Rows HeapStart targets targetsOne targets_found defined_target instructions_cons)
 open Fir.Wasm.Emit.ResidentAllocator (frontierName frontierFunction oomFrontierMark)
-open private cacheSetFunction markPersistentFunction markPersistentName objectParam from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction markPersistentFunction markPersistentName
+  objectParam)
 open private adapted_body_eq cacheSetFunction_fields cacheSetFunction_body_object_adapted cacheSetFunction_body_object_floor_adapted
   from FirTalos.Binary.LinkerCacheSet
 

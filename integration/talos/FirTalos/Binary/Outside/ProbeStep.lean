@@ -16,7 +16,8 @@ open Lean Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.HelperExports (Post)
 
-open private rewriteInstruction rewriteInstructions rewriteFunction from Fir.Wasm.Emit.ResidentCallSite
+open private rewriteInstruction rewriteInstructions from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction)
 
 variable {a b c : Array FwFunction} {f g h : FwFunction}
 

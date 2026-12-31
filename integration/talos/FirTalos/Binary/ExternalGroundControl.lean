@@ -22,7 +22,7 @@ open FirTalos.Binary.ExternalWords FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.ExternalProbe
 open private addProgram addModule from FirTalos.Binary.ExternalProbe
 open private decl ld par scalarConst from FirTalos.Binary.ConstantsControl
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 private def groundSum : Spec.Decl :=
   decl `groundSum LCNF.ImpureType.uint32 #[] <|

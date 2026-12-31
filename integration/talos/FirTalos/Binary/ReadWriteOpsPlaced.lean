@@ -42,9 +42,8 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (Code bind_ok regl reglOne Free Placed Front Falls flows flowsOne)
 open FirTalos.ResidentUnbox (emittedFunction)
 
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 /-! ## 0. Shared helper lemmas -/
 
@@ -206,13 +205,14 @@ end SharedHelpers
 section GetTagSection
 
 open Fir.Wasm.Emit.ResidentRuntime
-open private immediateBody checkedHeapBody alignedHeapBody requireFlag loadFlags
-  heapKindBody promotedTagBody equalsConst
-  getTagCallSiteBody getTagCallSiteRewrite rewriteRuntimeInstruction
-  rewriteRuntimeFunction internalizeOperationWithCallSiteRewrites
-  internalizeOperationUnchecked validateInput validateOutput from Fir.Wasm.Emit.ResidentRuntime
-open private rewriteInstructions rewriteInstruction rewriteFunction
-  from Fir.Wasm.Emit.ResidentCallSite
+open private immediateBody checkedHeapBody alignedHeapBody requireFlag loadFlags heapKindBody
+  promotedTagBody equalsConst rewriteRuntimeFunction internalizeOperationWithCallSiteRewrites
+  validateInput
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (getTagCallSiteBody getTagCallSiteRewrite
+  rewriteRuntimeInstruction internalizeOperationUnchecked validateOutput)
+open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 
@@ -423,10 +423,11 @@ section IsSharedSection
 
 open Fir.Wasm.Emit.ResidentRuntime
 open private setShared isSharedHeapBody isSharedAlignedHeapBody requireFlag loadFlags
-  sharingHeaderBody refCountSharingBody equalsConst
-  rewriteRuntimeInstruction rewriteRuntimeFunction
-  internalizeOperation internalizeOperationUnchecked validateInput validateOutput
+  sharingHeaderBody refCountSharingBody equalsConst rewriteRuntimeFunction internalizeOperation
+  validateInput
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (rewriteRuntimeInstruction internalizeOperationUnchecked
+  validateOutput)
 
 /-- The `.isShared` runtime operation. -/
 def IsShared (op : RuntimeOp) : Prop := op = .isShared
@@ -514,9 +515,9 @@ end IsSharedSection
 
 section FloatEngine
 
-open private runtimeName? runtimeFunction rewriteRuntimeInstruction rewriteRuntimeFunction
-  internalizeRuntimeOne internalizeRuntime rewriteExternalInstruction
-  from Fir.Wasm.Emit.ResidentFloat
+open private rewriteRuntimeFunction rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (runtimeName? runtimeFunction rewriteRuntimeInstruction
+  internalizeRuntimeOne internalizeRuntime)
 
 private theorem float_internalizeRuntimeOne_hits {G : Maker} {op : RuntimeOp}
     (hMake : ∀ f, runtimeFunction op = .ok f →
@@ -693,12 +694,12 @@ section ProjectionsSection
 
 open Fir.Wasm.Emit.ResidentRuntime
 open private projectionHeapBody liveConstructorProjectionBody requireFlag loadFlags equalsConst
-  objectProjectionSuffix? scalarProjectionSuffix? wordProjection objectProjectionFunction
-  usizeProjectionFunction
-  scalarProjectionFunction readProjectionFunction rewriteRuntimeInstructionBatch
-  internalizeOperationsUnchecked RuntimeBinding RuntimeBinding.operation
-  RuntimeBinding.name RuntimeBinding.function validateInput validateOutput
+  objectProjectionSuffix? scalarProjectionSuffix? wordProjection rewriteRuntimeInstructionBatch
+  validateInput
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (objectProjectionFunction usizeProjectionFunction
+  scalarProjectionFunction readProjectionFunction internalizeOperationsUnchecked RuntimeBinding
+  RuntimeBinding.operation RuntimeBinding.name RuntimeBinding.function validateOutput)
 
 /-- An object-field projection runtime operation. -/
 def IsObjectProj (op : RuntimeOp) : Prop := ∃ index result, op = .objectProj index result
@@ -1225,9 +1226,9 @@ end UnboxFloatHelpers
 
 section UnboxSection
 
-open private runtimeName? runtimeFunction rewriteInstruction installBinding
-  Binding Binding.operation Binding.name Binding.function
-  from Fir.Wasm.Emit.ResidentScalarBox
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (runtimeName? runtimeFunction installBinding Binding
+  Binding.operation Binding.name Binding.function)
 
 /-- Any `.unbox` runtime operation. -/
 def IsUnbox (op : RuntimeOp) : Prop := ∃ kind, op = .unbox kind
@@ -1404,7 +1405,7 @@ end UnboxSection
 
 section UnboxFloatDoes
 
-open private runtimeName? runtimeFunction from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (runtimeName? runtimeFunction)
 
 private theorem unbox_float_strict_does (bk : BoxedScalarKind)
     (hFl : bk = .float32 ∨ bk = .float) :
@@ -1440,7 +1441,7 @@ end UnboxFloatDoes
 
 section UnboxStringSection
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
 
 /-- Following `IncrementPlaced.string_puts` verbatim (with the unbox part active
 and the increment part skipped via `increments`). -/
@@ -1481,7 +1482,7 @@ end UnboxStringSection
 
 section UnboxByteArraySection
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected)
 
 theorem unbox8_byteArray_does :
     Does Unboxes (.unbox .uint8) .byteArraysAvailable ∧
@@ -1561,10 +1562,11 @@ end UnboxCombined
 section MutationSection
 
 open Fir.Wasm.Emit.ResidentMutation
-open private objectSetFunction usizeSetFunction scalarSetFunction scalarBytes scalarStore
-  rawAddressPrefix requireLiveConstructor equalsConst u32 checkedOffset
-  Binding Binding.operation Binding.name Binding.function
-  rewriteInstruction internalizeBindings from Fir.Wasm.Emit.ResidentMutation
+open private scalarBytes scalarStore rawAddressPrefix requireLiveConstructor equalsConst u32
+  checkedOffset rewriteInstruction
+  from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (objectSetFunction usizeSetFunction scalarSetFunction Binding
+  Binding.operation Binding.name Binding.function internalizeBindings)
 
 /-- An object-slot mutation runtime operation. -/
 def IsObjectSet (op : RuntimeOp) : Prop := ∃ index field, op = .objectSet index field
@@ -1912,9 +1914,10 @@ end MutationSection
 section DeleteSection
 
 open Fir.Wasm.Emit.ResidentRelease
-open private deleteWrapper deleteAlignedBody deleteLiveBody deleteReleasedBody
-  operationFunction rewriteInstruction rewriteFunction
-  specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
+open private deleteAlignedBody deleteLiveBody deleteReleasedBody rewriteInstruction
+  from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (deleteWrapper operationFunction rewriteFunction
+  specializeCheckedDecrementInstructions)
 
 /-- The `.delete` runtime operation. -/
 def IsDelete (op : RuntimeOp) : Prop := op = .delete
@@ -2099,10 +2102,11 @@ end DeleteSection
 
 section Combined
 
-open private decrementWrapper decrementOnceCall checkedDecrementCalls
-  from Fir.Wasm.Emit.ResidentRelease
-open private incrementBody checkedImmediateBody persistentBody liveHeapBody
-  alignedHeapBody heapBody equalsConst from Fir.Wasm.Emit.ResidentReferenceCount
+open private decrementOnceCall checkedDecrementCalls from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (decrementWrapper)
+open private incrementBody persistentBody liveHeapBody alignedHeapBody equalsConst
+  from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (checkedImmediateBody heapBody)
 
 theorem decrement_still {ordinal : Nat} {check : Bool} {f : Function}
     (made : decrementWrapper ordinal 1 check = .ok f) : Still f.body := by

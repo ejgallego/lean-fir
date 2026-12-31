@@ -2,12 +2,12 @@ import FirTalos.Binary.TailStable
 
 set_option autoImplicit false
 open Fir.Wasm.Emit
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  functionBodyFallsThrough functionBodyFallsThrough_of_checked rewriteInstructions
-  rewriteInstruction freshLoopLabel freshLoopLabel_not_contains insideRestart rewrittenCode
-  suffixesChecked entryRestart rewriteInstructions_preserves_check closeRestart checkWrapper
-  checkFinalReturn
+open private functionBodyFallsThrough_of_checked freshLoopLabel_not_contains insideRestart
+  rewrittenCode suffixesChecked entryRestart rewriteInstructions_preserves_check closeRestart
+  checkWrapper checkFinalReturn
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall
+  functionBodyFallsThrough rewriteInstructions rewriteInstruction freshLoopLabel)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 namespace FirTalos.Binary.RuntimeDecrementAdapt

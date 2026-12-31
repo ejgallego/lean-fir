@@ -21,9 +21,8 @@ open Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open FirTalos.Renaming (renOp)
 
-open private ClosureApplicationGlobals.mk ClosureApplicationGlobals.object
-  ClosureApplicationGlobals.remaining
-  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals.mk ClosureApplicationGlobals.object
+  ClosureApplicationGlobals.remaining)
 open private closureHeader_facts
   from FirTalos.Binary.LinkerClosureRead
 open private readClosureHeader_of_bytes_eq

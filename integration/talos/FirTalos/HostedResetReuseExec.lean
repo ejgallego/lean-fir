@@ -28,8 +28,10 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 
-open private split_program Elided.lower from FirTalos.HostedContinuation
-open private return_compiled return_adapted return_source from FirTalos.HostedReturn
+open private split_program from FirTalos.HostedContinuation
+open private Elided.lower from FirTalos.HostedContinuation
+open private return_adapted return_source from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 open private Push scalar_shape from FirTalos.HostedConstants
 open private literal_compiled from Fir.Compiler.HeapLiterals
 open private alloc_return from FirTalos.HostedAllocation
@@ -40,16 +42,16 @@ open private source_inc_step' source_dec_step from FirTalos.HostedDecrement
 open private ctor_write_sizes exec_binary_void_call
   source_oset_step source_uset_step source_sset_step source_setTag_step source_del_step
   heapObj_word32_of_modifyCtor from FirTalos.HostedUpdateSteps
-open private PersistentPreserved persistentPreserved_refl persistentPreserved_trans
-  persistentPreserved_alloc persistentPreserved_retains persistentPreserved_release
-  persistentPreserved_setIfInBounds_of_nonPersistent genuineCaches_of_persistentPreserved
-  NoFail noFail_pure noFail_bind noFail_need noFail_ensure noFail_live noFail_ctorAt
-  noFail_checkedValue noFail_continueLet noFail_scopeArg noFail_arrayMapM noFail_tag
-  noFail_scalarRead noFail_unbox noFail_releaseAt
-  progress_of_runCode_noFail refCtor_progress inc_progress dec_progress return_progress
-  literal_progress_rt enum_source_rt read_progress_rt skip_progress_rt
+open private persistentPreserved_refl persistentPreserved_trans persistentPreserved_alloc
+  persistentPreserved_retains persistentPreserved_release
+  persistentPreserved_setIfInBounds_of_nonPersistent genuineCaches_of_persistentPreserved NoFail
+  noFail_pure noFail_bind noFail_need noFail_ensure noFail_live noFail_ctorAt noFail_checkedValue
+  noFail_continueLet noFail_scopeArg noFail_arrayMapM noFail_tag noFail_scalarRead noFail_unbox
+  noFail_releaseAt progress_of_runCode_noFail refCtor_progress inc_progress dec_progress
+  return_progress literal_progress_rt enum_source_rt read_progress_rt skip_progress_rt
   step_oracle_indep_code spec_stopped step_ret_nil_stops step_return_next evalLet_step_of_rhs
   from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 
 /-! ## Section 1: Persistent preservation and `NoFail` progress for updates, branches, and joins -/
 

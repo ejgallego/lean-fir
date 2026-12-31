@@ -48,7 +48,8 @@ open private entry_binderNamesUnique from FirTalos.HostedGeneralEntry
 open private validateFunction_checked from FirTalos.HostedDirectCall
 open private genuineCaches_of_persistentPreserved from FirTalos.HostedBalancedRC
 open private declarationNames_nodup from Fir.Wasm.Validate
-open private return_compiled return_adapted from FirTalos.HostedReturn
+open private return_adapted from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 open private progress_of_runCode_or_fault from FirTalos.HostedGeneralSimulation
 open private noFail_bind noFail_need noFail_pure noFail_checkedValue from FirTalos.HostedBalancedRC
 open private check_let_tail_dc' from FirTalos.HostedDirectCallContract

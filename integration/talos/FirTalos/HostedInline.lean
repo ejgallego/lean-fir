@@ -19,7 +19,8 @@ open FirTalos.HostedTrace
 
 open ReadSafety
 open private split_program from FirTalos.HostedContinuation
-open private return_compiled return_source return_adapted execute_return from FirTalos.HostedReturn
+open private return_source return_adapted execute_return from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 
 variable {mod : Spec.Module} {entry : Name} {input : SourceInput}
   {oracle : Spec.ExternalOracle .bits32} {n time : Nat} {sc : Spec.Scope .bits32}

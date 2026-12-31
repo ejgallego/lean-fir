@@ -16,8 +16,7 @@ open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentCallSite Fir.Wasm.Concrete Fir
 open FirTalos.HostedTrace FirTalos.GenericTargetMachine FirTalos.SilentRuns FirTalos.HostedSteps
 open Fir.Compiler Fir.Compiler.Contract
 open Lean (FVarId)
-open private positiveNaturalLiteral
-  from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (positiveNaturalLiteral)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function RefinementState.facts)
 
 theorem Shape.small_uncounted {heap : MemoryState} {w : UInt32} (h : w = 0 ∨ w.toNat % 2 = 1) :

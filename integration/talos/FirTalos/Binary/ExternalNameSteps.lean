@@ -25,7 +25,7 @@ namespace FirTalos.Binary
 open Lean (Name)
 open Fir.LeanIR Fir.Wasm Fir.Wasm.Emit Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.Linker
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
 
 theorem ExternalWords.WordRow.not_flat {n : Name} {ts : List ScalarType} {r : ScalarType}
     (row : ExternalWords.WordRow n ts r) : ¬ ExternalNames.Flat n := by

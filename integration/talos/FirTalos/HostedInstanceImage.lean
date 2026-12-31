@@ -19,7 +19,7 @@ namespace FirTalos.HostedSteps
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete
-open private readDeclaredCaches readDeclaredCachesFrom from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (readDeclaredCaches readDeclaredCachesFrom)
 open private cacheDeclarations_names from FirTalos.ConcreteReuseCapacityCacheCorrectness
 
 theorem cacheDeclarationNames (art : HostedArtifact) :

@@ -17,7 +17,7 @@ open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (Front Free Placed)
-open private applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStepsPlanned)
 open private link_joint_post from FirTalos.Binary.ExternalFinish
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint from FirTalos.Binary.AllocOpsPlaced
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)

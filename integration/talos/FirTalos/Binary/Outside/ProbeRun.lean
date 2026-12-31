@@ -18,8 +18,8 @@ open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (substOne keep andThen planCode persistentPlan bind_ok)
-open private applyStep applyPersistentPlan applyStepsPlanned helperTailCalls isTailCallStep
-  requiresMaterializedBodies from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applyPersistentPlan applyStepsPlanned helperTailCalls
+  isTailCallStep requiresMaterializedBodies)
 open private cache_table plan_caches unmoved_invariant from FirTalos.Binary.JointLink
 
 variable {Own : CallTarget → Prop} {make : Make} {source : FwModule}

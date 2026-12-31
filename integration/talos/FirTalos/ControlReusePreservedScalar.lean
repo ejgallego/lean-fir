@@ -50,9 +50,9 @@ open Fir.LeanIR Fir.Compiler Fir.Compiler.ControlReusePreservedScalar
 open Fir.Wasm Fir.Wasm.Concrete
 open FirTalos FirTalos.Correctness FirTalos.ValidateLaws
 
-open private firstDuplicateIndexed? hashSetOfArray validateModuleShapeWithIndex
-  validateLazyCacheInitializers validateFunctionWithIndex
-  checkBinaryPhysical from Fir.Wasm.Validate
+open private validateFunctionWithIndex from Fir.Wasm.Validate
+open Fir.Wasm (firstDuplicateIndexed? hashSetOfArray validateModuleShapeWithIndex
+  validateLazyCacheInitializers checkBinaryPhysical)
 open private reuseCollectRuntimeOps from Fir.Compiler.ControlReusePreservedScalar
 open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
   from Init.Data.ToString.Name

@@ -9,10 +9,10 @@ open Fir.Wasm Fir.Wasm.Emit
 open Fir.Compiler.Coverage (Fragment)
 open Fir.Wasm.Emit.ResidentRuntime (isClosureMatch)
 open FirTalos.Linker (bind_ok probeModule)
-open private applyStep applySteps from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps)
 open private heapStartGlobal from Fir.Wasm.Emit.ResidentPanicReport
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  existingClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
+open private existingClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk)
 open private isClosureApplicationOperation from Fir.Wasm.Emit.ResidentRuntime
 open private availableClosedApp_split applySteps_append_ok midPreCacheSteps
   applySteps_preAlloc probe_runtime_fragment allocator_step_globals
@@ -20,8 +20,9 @@ open private availableClosedApp_split applySteps_append_ok midPreCacheSteps
   from FirTalos.Binary.HostedClosureStart
 open private internalizeOperationsUnchecked_stay from FirTalos.Binary.HostedClosureStart
 open Fir.Wasm.Emit.ResidentRuntime (internalizeClosureProjections)
-open private validateOutput isClosureApplicationOperation installClosureApplicationGlobals
+open private isClosureApplicationOperation installClosureApplicationGlobals
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (validateOutput)
 
 private theorem allocator_step_recycler {m out : Fir.Wasm.Module}
     (empty : m.globals = #[])

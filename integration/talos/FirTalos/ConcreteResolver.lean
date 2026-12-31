@@ -218,7 +218,7 @@ def initialStore (source : Fir.Wasm.Module) (target : Wasm.Module)
     Wasm.Store Host :=
   { target.initialStore (α := Host) with host := initialHost source externals }
 
-private def resolveImports (reuse : Hosting) (index : Nat) :
+def resolveImports (reuse : Hosting) (index : Nat) :
     List Import → Except ResolverError (List ResolvedHost)
   | [] => .ok []
   | sourceImport :: imports => do

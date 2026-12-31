@@ -33,7 +33,7 @@ open FirTalos.Binary.ExternalWords FirTalos.Binary.ExternalOracleBridge
 open FirTalos.Binary.LinkerFixedWidth
 open FirTalos.Linking FirTalos.Linking.Joint
 
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
 open private scalarExternalTarget_eq_leafHost from FirTalos.Binary.ExternalOracleBridge
 
 /-! ## Section 1: Operations, Checked Lean `v4.37.1` Signatures, and Probes -/

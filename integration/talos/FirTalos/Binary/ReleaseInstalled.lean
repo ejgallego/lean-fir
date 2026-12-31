@@ -150,7 +150,8 @@ theorem release_installed {program : Fir.LeanIR.ImpureProgram} {entries : Array 
 
 section
 open Fir.Wasm.Concrete FirTalos.Concrete FirTalos.HostedSteps
-open private decrementWrapper decrementOnceCall checkedDecrementCalls from Fir.Wasm.Emit.ResidentRelease
+open private decrementOnceCall checkedDecrementCalls from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (decrementWrapper)
 
 /-- Installation of the generated wrapper and its recursive callee. This
 applies to a decrement called by another helper as well as a direct import. -/

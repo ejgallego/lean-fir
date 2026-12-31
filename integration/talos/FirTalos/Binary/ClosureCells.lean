@@ -8,7 +8,7 @@ namespace FirTalos.Linking
 open Fir.Wasm Fir.Wasm.Emit Fir.Compiler.Contract
 open FirTalos.Linker FirTalos.Binary.HelperStays FirTalos.Binary.CompiledAbi
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan)
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private isClosureApplicationOperation from Fir.Wasm.Emit.ResidentRuntime
 open private availableClosedApp_split closure_plans applySteps_append_ok midPreCacheSteps

@@ -10,9 +10,9 @@ set_option autoImplicit false
 namespace FirTalos.Resident.LinkFacts
 
 open Lean Fir.Wasm Fir.Wasm.Emit
-open private applySteps applyStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applySteps applyStep)
 open private functionCalls instructionCalls reachableNames from Fir.Wasm.Emit.ResidentDeadCode
-open private validateLazyCacheInitializers from Fir.Wasm.Validate
+open Fir.Wasm (validateLazyCacheInitializers)
 
 theorem forIn_ok_of_yield {α ε : Type} (xs : Array α)
     (f : α → PUnit → Except ε (ForInStep PUnit))
@@ -107,7 +107,7 @@ def recollect (m : Fir.Wasm.Module) : Fir.Wasm.Module :=
   let ops := collectRuntimeOps m.functions
   { m with imports := ops.mapIdx Fir.Wasm.runtimeImport, runtimeOperations := ops }
 
-open private remapInstruction remapGlobalIndex remapFunction from Fir.Wasm.Emit.ResidentDeadCode
+open Fir.Wasm.Emit.ResidentDeadCode (remapInstruction remapGlobalIndex remapFunction)
 
 private theorem remapInstruction_empty (indices : Std.HashMap Name Nat) (i : Instruction) :
     remapInstruction #[] indices 0 0 i = .ok i := by

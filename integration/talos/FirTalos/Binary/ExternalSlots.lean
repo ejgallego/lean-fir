@@ -13,7 +13,7 @@ namespace FirTalos.Binary.ExternalSlots
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperStays
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
 
 /-- The call at a probe slot changes its target from `n` to `t`. -/
 def Slot (n t : Name) (f g : Function) : Prop :=

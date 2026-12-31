@@ -31,8 +31,8 @@ open FirTalos.Linker (PlanResult persistentPlan probeModule bind_ok linkModule_r
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCallStep
-  requiresMaterializedBodies helperTailCalls from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan
+  isTailCallStep requiresMaterializedBodies helperTailCalls)
 open private sourceParam sizeLocal rawLocal savedScratchLocal taggedResultLocal u32
   from Fir.Wasm.Emit.ResidentByteArray
 open private decodePhysicalLanes_singleton decodePhysicalLane_word32

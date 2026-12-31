@@ -19,9 +19,10 @@ open scoped Fir.LeanIR.Spec.RC
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
-open private PersistentPreserved from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private bind_success from FirTalos.HostedEntry
-open private return_compiled return_adapted from FirTalos.HostedReturn
+open private return_adapted from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 open private noFail_pure noFail_bind noFail_need noFail_checkedValue from FirTalos.HostedBalancedRC
 open private binderNamesUnique_let_step return_frame_progress_or_fault progress_of_runCode_or_fault from FirTalos.HostedGeneralSimulation
 

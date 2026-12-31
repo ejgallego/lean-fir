@@ -42,8 +42,8 @@ open FirTalos.ResidentArrayReads
 open FirTalos.Linking.Joint
 open FirTalos.Linking.Joint.ArrayRead (NoOtherArraySteps noOtherArraySteps_planInvariant
   noOtherArraySteps_start retarget_retaining)
-open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction)
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 /-! ## Section 1: `LargeNaturals` from `MemRel true` and shared typed-call extraction -/
 

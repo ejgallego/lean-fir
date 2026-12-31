@@ -66,8 +66,8 @@ open FirTalos.Linking Headroom
 open Fir.Wasm.Emit.ResidentAllocator (oomFrontierMark)
 
 open private valueParam proofParam retypeI32Result retypedI32Function
-  ofNat32Function ofNatLT32Function uint64OfNaturalFunction
   from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (ofNat32Function ofNatLT32Function uint64OfNaturalFunction)
 
 open private erasedParam inlineOfNatLocal inlineOfNatResultLocal
   inlineToNatLocal inlineToNatResultLocal retypeUSize boxImmediateUSize

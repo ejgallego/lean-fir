@@ -11,7 +11,7 @@ set_option autoImplicit false
 namespace FirTalos.Binary.HelperStays
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (persistentPlan probeModule bind_ok)
-open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep)
 open private step_preserves_data_and_init persistent_preserves_data_and_init
   from FirTalos.Binary.BinaryPureBridge
 open private availableClosedApp_split midPreCacheSteps postCacheSteps

@@ -7,8 +7,8 @@ set_option autoImplicit false
 
 namespace FirTalos.Binary.ExternalNames
 open Fir.Wasm Fir.Wasm.Emit
-open private cacheSetFunction markPersistentFunction rewriteFunction installCacheAwareRewind
-  from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction markPersistentFunction rewriteFunction
+  installCacheAwareRewind)
 
 private theorem marker_flat {ds f} (made : markPersistentFunction ds = .ok f) : Flat f.name := by
   unfold markPersistentFunction at made

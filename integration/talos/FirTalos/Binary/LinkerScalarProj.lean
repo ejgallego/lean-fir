@@ -21,7 +21,7 @@ namespace FirTalos.Linking
 
 open Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
   FirTalos.ExecSteps FirTalos.ResidentScalarProj
-open private scalarProjectionFunction from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (scalarProjectionFunction)
 
 /-- `ResidentRuntime.scalarProjectionFunction width byteOffset kind` implements
 `.scalarProj width byteOffset kind` as a `Linking.Operation` over every store

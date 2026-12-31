@@ -17,8 +17,9 @@ open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
 open Fir.Wasm.Emit.ResidentReferenceCount (incrementFunction)
 open FirTalos.Binary.HelperStays (Resolved IsIncrement)
 open FirTalos.Linker (regl reglOne)
-open private incrementBody checkedImmediateBody persistentBody liveHeapBody alignedHeapBody heapBody equalsConst
+open private incrementBody persistentBody liveHeapBody alignedHeapBody equalsConst
   from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (checkedImmediateBody heapBody)
 
 /-- The helper uses no global. -/
 theorem increment_still {ordinal amount : Nat} {check : Bool} {f : Fir.Wasm.Function} (made : incrementFunction ordinal amount check = .ok f)

@@ -21,7 +21,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.CoreHelperStays
 open FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.Linker (Code Free Front Placed Falls flows flowsOne)
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 /-! ## 1. Operation predicates and empty `Maker` -/
 

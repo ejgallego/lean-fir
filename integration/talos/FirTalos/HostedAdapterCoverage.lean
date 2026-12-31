@@ -13,7 +13,7 @@ existence of a row here, irrespective of the order of name resolution.
 namespace FirTalos.HostedSteps
 
 open Lean Fir.Wasm
-open private insertDeclarationCall from Fir.Wasm.Validate
+open Fir.Wasm (insertDeclarationCall)
 
 private theorem foldOrigin {α β : Type} {step : β → α → β} {property : β → Prop}
     {hit : α → Prop} {rows : Array α} {initial : β}

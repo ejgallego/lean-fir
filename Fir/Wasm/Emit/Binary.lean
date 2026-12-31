@@ -65,7 +65,7 @@ structure OriginEncoding where
   origins : Array InstructionOrigin
   deriving Inhabited, BEq
 
-private def encodeU32 (value : Nat) : Bytes :=
+def encodeU32 (value : Nat) : Bytes :=
   let low := value % 0x80
   if value < 0x80 then
     #[UInt8.ofNat low]
@@ -79,7 +79,7 @@ Encode an i32 bit pattern as a valid five-byte signed LEB128 value. WebAssembly
 permits signed encodings up to `ceil(32 / 7)` bytes; using the fixed width
 avoids converting the unsigned FIR lane through a host-sized signed integer.
 -/
-private def encodeI32 (value : UInt32) : Bytes :=
+def encodeI32 (value : UInt32) : Bytes :=
   let chunk (shift : Nat) : UInt8 :=
     UInt8.ofNat (((value >>> UInt32.ofNat shift).toNat % 0x80) + 0x80)
   let top := (value >>> (28 : UInt32)).toNat % 0x10
@@ -87,20 +87,20 @@ private def encodeI32 (value : UInt32) : Bytes :=
   #[chunk 0, chunk 7, chunk 14, chunk 21, UInt8.ofNat signedTop]
 
 /-- Fixed-width signed LEB128 encoding of an i64 bit pattern. -/
-private def encodeI64 (value : UInt64) : Bytes :=
+def encodeI64 (value : UInt64) : Bytes :=
   let chunk (shift : Nat) : UInt8 :=
     UInt8.ofNat (((value >>> UInt64.ofNat shift).toNat % 0x80) + 0x80)
   let signedTop := if (value >>> (63 : UInt64)) == 0 then 0 else 0x7f
   #[chunk 0, chunk 7, chunk 14, chunk 21, chunk 28, chunk 35, chunk 42,
     chunk 49, chunk 56, UInt8.ofNat signedTop]
 
-private def encodeF32 (value : UInt32) : Bytes :=
+def encodeF32 (value : UInt32) : Bytes :=
   #[value.toUInt8,
     (value >>> (8 : UInt32)).toUInt8,
     (value >>> (16 : UInt32)).toUInt8,
     (value >>> (24 : UInt32)).toUInt8]
 
-private def encodeF64 (value : UInt64) : Bytes :=
+def encodeF64 (value : UInt64) : Bytes :=
   #[value.toUInt8,
     (value >>> (8 : UInt64)).toUInt8,
     (value >>> (16 : UInt64)).toUInt8,
@@ -131,7 +131,7 @@ private def encodeSignature (signature : Signature) : Bytes :=
     encodeVector (signature.params.toList.map fun kind => #[encodeValueType kind.valueType]) ++
     encodeVector (signature.results.toList.map fun kind => #[encodeValueType kind.valueType])
 
-private def findLabelIndex? : List (Option FVarId) → FVarId → Option Nat
+def findLabelIndex? : List (Option FVarId) → FVarId → Option Nat
   | [], _ => none
   | none :: rest, label => (findLabelIndex? rest label).map (· + 1)
   | some candidate :: rest, label =>
@@ -140,7 +140,7 @@ private def findLabelIndex? : List (Option FVarId) → FVarId → Option Nat
       else
         (findLabelIndex? rest label).map (· + 1)
 
-private structure EncodeIndex where
+structure EncodeIndex where
   callTargets : Std.HashMap CallTarget Nat
   functionTargets : Std.HashMap Name Nat
 
@@ -154,7 +154,7 @@ private def insertCallTarget
     Std.HashMap CallTarget Nat :=
   if targets.contains target then targets else targets.insert target index
 
-private def buildEncodeIndex (module : Module) : EncodeIndex :=
+@[no_expose] def buildEncodeIndex (module : Module) : EncodeIndex :=
   let callTargets := module.imports.foldl (init := {}) fun targets import_ =>
     insertCallTarget targets (importCallTarget import_) targets.size
   let (callTargets, functionTargets) := module.functions.foldl
@@ -165,7 +165,7 @@ private def buildEncodeIndex (module : Module) : EncodeIndex :=
         else functions.insert function.name index)
   { callTargets, functionTargets }
 
-private structure Context where
+structure Context where
   module : Module
   index : EncodeIndex
   function : Function
@@ -173,7 +173,7 @@ private structure Context where
   /-- Every Wasm control frame counts toward branch depth; only named FIR blocks match labels. -/
   labels : List (Option FVarId) := []
 
-private def buildLocalIndex (function : Function) : Std.HashMap Name Nat :=
+def buildLocalIndex (function : Function) : Std.HashMap Name Nat :=
   let locals := function.params ++ function.locals
   (locals.foldl
     (init := (Std.HashMap.emptyWithCapacity locals.size, 0))
@@ -184,7 +184,7 @@ private def buildLocalIndex (function : Function) : Std.HashMap Name Nat :=
 
 mutual
 
-private def encodeInstruction (context : Context) : Instruction → Except EncodeError Bytes
+def encodeInstruction (context : Context) : Instruction → Except EncodeError Bytes
   | .i32Const _ value => return #[0x41] ++ encodeI32 value
   | .i64Const _ value => return #[0x42] ++ encodeI64 value
   | .f32Const bits => return #[0x43] ++ encodeF32 bits
@@ -387,7 +387,7 @@ private def encodeInstruction (context : Context) : Instruction → Except Encod
   | .unreachable => return #[0x00]
 termination_by instruction => sizeOf instruction
 
-private def encodeInstructions (context : Context) (bytes : Bytes) :
+def encodeInstructions (context : Context) (bytes : Bytes) :
     List Instruction → Except EncodeError Bytes
   | [] => return bytes
   | instruction :: rest => do
@@ -477,7 +477,7 @@ end
 private def encodeImport (index : Nat) (import_ : Import) : Bytes :=
   encodeName import_.moduleName ++ encodeName import_.itemName ++ #[0x00] ++ encodeU32 index
 
-private def encodeFunctionBody (module : Module) (checkIndex : CheckIndex)
+@[no_expose] def encodeFunctionBody (module : Module) (checkIndex : CheckIndex)
     (index : EncodeIndex) (function : Function) :
     Except EncodeError Bytes := do
   let localDeclarations := function.locals.toList.map fun (_, kind) =>

@@ -30,7 +30,7 @@ theorem increments : PreservesBlocks (ResidentReferenceCount.internalizeIncremen
     (fun n => ⟨n, inc_slots_id m out ok⟩)
 
 section
-open private internalizeRuntime from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (internalizeRuntime)
 
 private theorem float_runtime (m : FwModule) :
     Post (fun out => Moves m.functions out.functions) (internalizeRuntime m) := by
@@ -50,7 +50,7 @@ theorem float : PreservesBlocks (ResidentFloat.internalizeAvailable · false) :=
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected)
 
 private theorem bytes_selected (m : FwModule) (ds : Array Name)
     (none : (ds.all fun n => !isHelper n) = true) (c : _) :
@@ -73,7 +73,7 @@ theorem bytes : PreservesBlocks (ResidentByteArray.internalizeAvailableTrusted �
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
 
 private theorem string_selected (m : FwModule) (ds : Array Name)
     (none : (ds.all fun n => !isHelper n) = true) :

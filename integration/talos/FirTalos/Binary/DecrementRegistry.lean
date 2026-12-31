@@ -360,7 +360,7 @@ theorem rule_sound {m : Fir.Wasm.Module} {spell : Lean.Name → String} {pre : A
 
 /-! ## The registry of the linker -/
 
-open private callSiteRewritesForStep availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (callSiteRewritesForStep availableCallSiteRewrites)
 
 theorem step_rule (step : ResidentLinker.Step) : ∀ w ∈ (callSiteRewritesForStep step).toList, ∀ r,
     w.conditionalResultRefinement? = some r → Rule w.target w.signature r := by

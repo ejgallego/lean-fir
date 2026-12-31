@@ -19,10 +19,12 @@ open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.ResidentArrayReads
 open Fir.Wasm.Concrete.SpecHeap
 open FirTalos.ResidentIncrement (wp_choose SameTail)
 
-open private markPersistentName markPersistentFunction descriptorBody ownedBody liveBody alignedBody
-  canonicalFreedBody opaqueBody descriptorOwnedFields markCaptureChild markSlots equalsConst trapWhenTrue requireTrue
-  u32 constructorLoop arrayLoop objectParam addressLocal flagsLocal kindLocal countLocal captureCountLocal
-  descriptorLocal allocationBytesLocal allocationEndLocal cursorLocal indexLocal from Fir.Wasm.Emit.ResidentCache
+open private opaqueBody constructorLoop arrayLoop from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (markPersistentName markPersistentFunction descriptorBody
+  ownedBody liveBody alignedBody canonicalFreedBody descriptorOwnedFields markCaptureChild
+  markSlots equalsConst trapWhenTrue requireTrue u32 objectParam addressLocal flagsLocal kindLocal
+  countLocal captureCountLocal descriptorLocal allocationBytesLocal allocationEndLocal cursorLocal
+  indexLocal)
 
 variable {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host} {st : Wasm.Store host}
   {Q : Wasm.Assertion host} {rest : Wasm.Program}

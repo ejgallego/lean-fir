@@ -12,12 +12,13 @@ open Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Concrete.ResidentRelease
 open private closureHeader_facts from FirTalos.Binary.LinkerClosureRead
 open private closureHeapProgram from FirTalos.Binary.LinkerClosureRead
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining equalsConst loadFlags
-  requireFlag liveClosureBody closureHeapBody requireActiveClosureApplication
-  clearClosureApplication finishClosureProjection checkedProjectionOffset checkedClosureWord
-  closureProjectionSuffix? closureProjectionFunction
+open private equalsConst loadFlags requireFlag liveClosureBody clearClosureApplication
+  checkedProjectionOffset checkedClosureWord
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
+  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining closureHeapBody
+  requireActiveClosureApplication finishClosureProjection closureProjectionSuffix?
+  closureProjectionFunction)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-- A final linked projection of an exclusive closure runs the emitted release

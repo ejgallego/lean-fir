@@ -22,9 +22,9 @@ set_option maxHeartbeats 850000
 set_option maxRecDepth 4096
 
 section
-open private internalCallSiteRewrites natAddCallSiteRewriteFor natSubCallSiteRewriteFor
-  natDecisionCallSiteRewriteFor natAddCallSiteBody natSubCallSiteBody natDecisionCallSiteBody
-  boxImmediatePayload from Fir.Wasm.Emit.ResidentBigNumeric
+open private natAddCallSiteRewriteFor natSubCallSiteRewriteFor natDecisionCallSiteRewriteFor
+  natAddCallSiteBody natSubCallSiteBody boxImmediatePayload from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites natDecisionCallSiteBody)
 
 theorem valid_big :
     internalCallSiteRewrites.toList.all (fun r => valid r.body) = true := by

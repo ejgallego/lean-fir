@@ -15,7 +15,7 @@ open FirTalos.Correctness FirTalos.GenericTargetMachine
 
 open private instructions_cons_split postOps_cons_nonTail from FirTalos.TailCallRefinementSim
 open private SilentSteps.atTime_add SimAdvance.atTime_add from FirTalos.TailCallRefinement
-open private rewriteInstruction freshLoopLabel from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (rewriteInstruction freshLoopLabel)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 /-- An execution prefix ending immediately before the unreachable instruction. -/

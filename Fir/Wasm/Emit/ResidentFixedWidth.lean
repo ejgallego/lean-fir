@@ -144,7 +144,7 @@ private def retypedI64Function (declaration : Name) (params : Array (FVarId × A
     locals := #[]
     body := body ++ retypeI64Result result }
 
-private def ofNat32Function (declaration : Name) (result : AbiKind)
+@[no_expose] def ofNat32Function (declaration : Name) (result : AbiKind)
     (mask : UInt32) : Function :=
   retypedI32Function declaration #[(valueParam, .tobject)] result [
     .localGet valueParam,
@@ -178,7 +178,7 @@ private def ofBitVec32Function (declaration : Name) (result : AbiKind)
 
 /-- The bound proof is erased but remains a physical zero-valued parameter in
 final LCNF. The conversion body is otherwise identical to `ofNat32Function`. -/
-private def ofNatLT32Function (declaration : Name) (result : AbiKind)
+@[no_expose] def ofNatLT32Function (declaration : Name) (result : AbiKind)
     (mask : UInt32) : Function :=
   retypedI32Function declaration
     #[(valueParam, .tobject), (proofParam, .erased)] result [
@@ -477,7 +477,7 @@ private def narrowUInt32Function (declaration : Name) (result : AbiKind)
 @[no_expose] def uint32MulFunction : Function :=
   binaryI32Function `UInt32.mul .uint32 .i32Mul
 
-private def uint64OfNaturalFunction (declaration : Name) : Function := {
+@[no_expose] def uint64OfNaturalFunction (declaration : Name) : Function := {
   name := externalName declaration
   params := #[(valueParam, .tobject)]
   results := #[.uint64]
@@ -784,7 +784,7 @@ private def rewriteInstruction (declarations : Array Name) :
     Instruction → Instruction :=
   Instruction.mapCalls (fun n => if declarations.contains n then externalName n else n) (fun _ => none)
 
-private def internalizeSelected (module : Module) (declarations : Array Name)
+@[no_expose] def internalizeSelected (module : Module) (declarations : Array Name)
     (validate : Bool) :
     Except LinkError Module := do
   if validate then

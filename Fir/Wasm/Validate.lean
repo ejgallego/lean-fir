@@ -71,7 +71,7 @@ private def duplicatePassStep [BEq α] [Hashable α]
   else
     (state.1.insert value, state.2)
 
-private def firstDuplicateIndexed? [BEq α] [Hashable α]
+def firstDuplicateIndexed? [BEq α] [Hashable α]
     (values : Array α) : Option α := Id.run do
   let mut seen := Std.HashSet.emptyWithCapacity values.size
   let mut duplicates := Std.HashSet.emptyWithCapacity values.size
@@ -276,7 +276,7 @@ private theorem fvarNames_nodup_of_nodup : ∀ values : List FVarId,
         exact unique'.1 (sameFvar ▸ fvarMember)
       · exact fvarNames_nodup_of_nodup tail unique'.2
 
-private def hashSetOfArray [BEq α] [Hashable α]
+def hashSetOfArray [BEq α] [Hashable α]
     (values : Array α) : Std.HashSet α :=
   values.foldl
     (init := Std.HashSet.emptyWithCapacity values.size) fun seen value =>
@@ -345,7 +345,7 @@ def Module.lazyCacheInitializersValid (module : Module) : Bool :=
       | none => false
 
 /-- Fail-closed executable form of `Module.lazyCacheInitializersValid`. -/
-private def validateLazyCacheInitializers
+def validateLazyCacheInitializers
     (module : Module) : Except SymbolicError Unit := do
   unless module.lazyCacheInitializersValid do
     throw (.invalidInitializer module.initializers[0]!)
@@ -360,7 +360,7 @@ structure CheckIndex where
   declarationCalls : Std.HashMap Name Signature
   globalKinds : Array AbiKind
 
-private def insertDeclarationCall
+def insertDeclarationCall
     (calls : Std.HashMap Name Signature) (name : Name) (signature : Signature) :
     Std.HashMap Name Signature :=
   if calls.contains name then calls else calls.insert name signature
@@ -496,7 +496,7 @@ theorem runtimeOperationsValid_of_cover [LawfulBEq RuntimeOp] [LawfulHashable Ru
   have hCov := (runtimeOperationsCover_iff actual expected).mp h
   exact ⟨fun op hm => (hCov op).mp hm, fun op hm => .inl ((hCov op).mpr hm)⟩
 
-private def validateModuleShapeWithIndex (index : CheckIndex)
+def validateModuleShapeWithIndex (index : CheckIndex)
     (module : Module) : Except SymbolicError Unit := do
   let functionNames := module.functions.map (·.name)
   if let some name := firstDuplicateIndexed? functionNames then
@@ -634,7 +634,7 @@ private def representativeKind : ValueType → AbiKind
   | .f32 => .float32
   | .f64 => .float
 
-private def checkUnaryPhysical (context : CheckContext)
+@[no_expose] def checkUnaryPhysical (context : CheckContext)
     (stack? : Option OperandStack) (input : ValueType) (result : AbiKind) :
     Except SymbolicError Flow := do
   let expected := representativeKind input
@@ -649,7 +649,7 @@ private def checkUnaryPhysical (context : CheckContext)
     return remaining ++ [result]
   return { fallthrough := stack? }
 
-private def checkBinaryPhysical (context : CheckContext)
+@[no_expose] def checkBinaryPhysical (context : CheckContext)
     (stack? : Option OperandStack) (input : ValueType) (result : AbiKind) :
     Except SymbolicError Flow := do
   let expected := representativeKind input
@@ -663,7 +663,7 @@ private def checkBinaryPhysical (context : CheckContext)
     return remaining ++ [result]
   return { fallthrough := stack? }
 
-private def checkLoadPhysical (context : CheckContext)
+def checkLoadPhysical (context : CheckContext)
     (stack? : Option OperandStack) (result : AbiKind) :
     Except SymbolicError Flow := do
   unless context.module.memory.isSome do
@@ -679,7 +679,7 @@ private def checkLoadPhysical (context : CheckContext)
     return remaining ++ [result]
   return { fallthrough := stack? }
 
-private def checkStorePhysical (context : CheckContext)
+def checkStorePhysical (context : CheckContext)
     (stack? : Option OperandStack) (value : AbiKind) :
     Except SymbolicError Flow := do
   unless context.module.memory.isSome do

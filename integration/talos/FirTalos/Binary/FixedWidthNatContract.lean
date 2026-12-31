@@ -67,27 +67,24 @@ open FirTalos.Linker (Code Free Front Placed keep andThen substOne planCode Plan
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 
-open private isTailCallStep applyStep applySteps applyPersistentPlan applyStepsPlanned
-  requiresMaterializedBodies RewritePlan RewritePlan.callSiteRewrites rewriteFunctionBatch
-  helperTailCalls rewriteProbeName rewriteProbeLabel
-  from Fir.Wasm.Emit.ResidentLinker
-open private markPersistentName from Fir.Wasm.Emit.ResidentCache
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep applyStep applySteps applyPersistentPlan
+  applyStepsPlanned requiresMaterializedBodies RewritePlan RewritePlan.callSiteRewrites
+  rewriteFunctionBatch helperTailCalls rewriteProbeName rewriteProbeLabel)
+open Fir.Wasm.Emit.ResidentCache (markPersistentName)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open private compiled_code_entry from FirTalos.HostedVoidEntry
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint
   from FirTalos.Binary.AllocOpsPlaced
-open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
-  from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
   from Init.Data.ToString.Name
-open private load32 equalsConst trapWhenTrue trapUnlessTrue scale8 limbAddress
-  dynamicLimbLoad requireOrdinaryOrPersistent requireReservedZero loadTopLow loadTopHigh
-  requireTopNonzero naturalBigValidation valueParam indexParam countLocal scaledLocal
-  naturalLimbFunction
+open private equalsConst trapWhenTrue trapUnlessTrue scale8 limbAddress dynamicLimbLoad
+  requireOrdinaryOrPersistent requireReservedZero loadTopLow loadTopHigh requireTopNonzero
+  naturalBigValidation valueParam indexParam countLocal scaledLocal naturalLimbFunction
   from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (load32)
 
 /-! ## 1. Self-contained helper groups and static metadata -/
 
@@ -2397,8 +2394,8 @@ theorem compiled_core_caches_with_bigNumeric_group
 
 section CallSiteUntouched
 
-open private rewriteFunction rewriteInstructions rewriteInstruction
-  from Fir.Wasm.Emit.ResidentCallSite
+open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction)
 
 private theorem slots_callSite_untouched {n : Name} {r : Array ResidentCallSite.Rewrite}
     (hNone : r.find? (·.target == .declaration n) = none)
@@ -2469,8 +2466,8 @@ end CallSiteUntouched
 
 section BigNumericSpares
 
-open private rewriteInstruction rewriteFunction replacementNames internalCallSiteRewrites
-  from Fir.Wasm.Emit.ResidentBigNumeric
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (rewriteFunction replacementNames internalCallSiteRewrites)
 
 /-- `.bigNumeric` leaves probe slots for every non-flat declaration name (in
 particular all 12 `NonAllocNatConv` and all 3 `AllocNatConv` names) untouched! -/
@@ -2529,7 +2526,8 @@ end BigNumericSpares
 
 section FixedWidthInstalls
 
-open private internalizeSelected rewriteInstruction from Fir.Wasm.Emit.ResidentFixedWidth
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
 
 private theorem NonAllocNatConv.fixedWidth_in_functions {k : NonAllocNatConv}
     (hFW : k.isFixedWidth = true) :
@@ -2800,8 +2798,9 @@ end USizeInstalls
 
 section FloatAllocInstalls
 
-open private internalizeRuntime internalizeRuntimeOne rewriteRuntimeFunction
-  rewriteRuntimeInstruction rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open private rewriteRuntimeFunction rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (internalizeRuntime internalizeRuntimeOne
+  rewriteRuntimeInstruction)
 
 private theorem float_runtime_slots (n : Name) (m : Fir.Wasm.Module) :
     Post (fun out => Slots n n m.functions out.functions)

@@ -18,14 +18,17 @@ theorem checkedRows {α β ε : Type} {fs : List α} {bs : List β} {encode : α
   | nil => rfl
   | cons checked _ ih => simp only [List.mapM_cons, checked, ih, Bind.bind, Except.bind, pure, Except.pure]
 
-open private Fir.Wasm.Emit.Context from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (Context)
 
-open private EncodeIndex EncodeIndex.callTargets EncodeIndex.functionTargets Context Context.module
-  Context.function Context.labels Context.index Context.localIndices buildLocalIndex buildEncodeIndex insertCallTarget
-  findLabelIndex? from Fir.Wasm.Emit.Binary
-open private functionEncodeContext IndexAgreement IndexAgreement.mk InstructionsFit InstructionFits
-  FitsIndex pushLabel findLabelIndex_eq signatures globalRows memoryExportName encoderFunctionFlow
+open private insertCallTarget from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (findLabelIndex?)
+open Fir.Wasm.Emit (EncodeIndex EncodeIndex.callTargets EncodeIndex.functionTargets Context
+  Context.module Context.function Context.labels Context.index Context.localIndices
+  buildLocalIndex buildEncodeIndex)
+open private IndexAgreement IndexAgreement.mk InstructionFits FitsIndex pushLabel
+  findLabelIndex_eq signatures globalRows memoryExportName encoderFunctionFlow
   from FirTalos.Binary.RoundTrip
+open FirTalos.Binary.BinaryRoundTrip (functionEncodeContext InstructionsFit)
 
 private def keepIndex {κ : Type} [BEq κ] [Hashable κ] (m : Std.HashMap κ Nat) (k : κ) (n : Nat) :=
   if m.contains k then m else m.insert k n

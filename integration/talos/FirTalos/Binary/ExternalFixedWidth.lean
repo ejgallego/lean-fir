@@ -20,7 +20,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linking FirTalos.Binary.HelperStays
 open FirTalos.Binary.ExternalWords
 open FirTalos.Binary.LinkerFixedWidth FirTalos.Binary.ExternalOracleBridge
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
 
 private def Emits (n : Name) (f : Function) : Prop := emittedHelper n = some f
 

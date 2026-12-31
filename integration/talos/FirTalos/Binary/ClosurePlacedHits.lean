@@ -16,9 +16,8 @@ open Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open FirTalos.Renaming (renOp)
 
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk closureProjectionFunction
-  closureMatchFunction
-  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
+  closureProjectionFunction closureMatchFunction)
 open private list_mapM_getElem?
   from FirTalos.HostedBackend
 

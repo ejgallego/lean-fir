@@ -17,7 +17,8 @@ open Lean Fir.Wasm Fir.Wasm.Emit.CachedExport
 
 open Fir.Compiler.Contract Fir.Wasm.Concrete
 open FirTalos.Correctness FirTalos.Concrete FirTalos.HostedSteps
-open private initializeCacheSlot initializeCacheSlots from FirTalos.HostedCacheState
+open private initializeCacheSlot from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlots)
 
 variable {m n : Fir.Wasm.Module} {a b : AdaptedModule} {spell : Name → String}
   {p : Plan} {before after : HostedArtifact}

@@ -19,7 +19,7 @@ open Fir.Wasm.Emit
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.ExternalOracleBridge
 open FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
 open FirTalos.Binary.HelperStays Headroom
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 /-- The actual raw imports give both the operation family and the absence
 of a checked operation. Unchecked releases are allowed. -/

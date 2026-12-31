@@ -36,9 +36,9 @@ open FirTalos.Linker (bind_ok)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open Fir.Wasm.Emit.ResidentAllocator (allocateName recycleName oomTrapName)
 
-open private applyStep isTailCallStep transform from Fir.Wasm.Emit.ResidentLinker
-open private internalizeSelected functionsFor selectedInternalHelperNames trustedCalls
-  from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep transform)
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected functionsFor selectedInternalHelperNames
+  trustedCalls)
 open private scalarBox_slots_id byteArray_selected_slots byteArray_selected_has
   outsideOtherFamilies_of_check string_selected_slots not_contains_of_not_mem not_contains_filter
   from FirTalos.Binary.LinkerStringRead

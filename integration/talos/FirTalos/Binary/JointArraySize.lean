@@ -22,7 +22,7 @@ open FirTalos.Concrete FirTalos.HostedSteps FirTalos.HostedTrace FirTalos.Correc
 open FirTalos.Binary.CompiledTransport FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.ExternalWords
 open FirTalos.ResidentArrayReads
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
 
 open private still_of_isNoGlobalList from FirTalos.Binary.LinkerFixedWidth
 

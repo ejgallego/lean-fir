@@ -18,7 +18,7 @@ open Fir.Wasm Fir.Wasm.Emit FirTalos.Linking
 open FirTalos.Binary.BinaryModel FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.CompiledDecode
 open FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
 open private addProgram addModule mixedProgram from FirTalos.Binary.ExternalProbe
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 private def exports : Array Name := #[`zero, `box_probe]
 

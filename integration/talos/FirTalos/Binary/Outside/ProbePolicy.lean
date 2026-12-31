@@ -17,7 +17,7 @@ open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.HelperExports (Post)
 
 open FirTalos.Binary.LinkerStringRead
-open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep)
 open private getTag_slots_id isShared_slots_id getObjTagNat_slots_id readProj_slots_id
   allocator_slots_id closureProj_slots_id closureMatch_slots_id constructors_slots_id
   literals_slots_id partialApps_slots_id setters_slots_id inc_slots_id

@@ -12,7 +12,7 @@ open FirTalos.Concrete FirTalos.HostedSteps
 open FirTalos.Binary.ExternalOracleBridge (boundedArgs guardedTarget)
 open FirTalos.Binary.ExternalOracleBridge
 
-open private uint8PureDecls uint16PureDecls from FirTalos.Binary.LinkerFixedWidth
+open FirTalos.Binary.LinkerFixedWidth (uint8PureDecls uint16PureDecls)
 
 /-- Physical argument limit for the narrow fixed-width helpers. -/
 def narrowLimit (name : Name) : Option Nat :=

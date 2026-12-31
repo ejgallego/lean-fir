@@ -12,7 +12,7 @@ open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private projection_known_at from FirTalos.Binary.ClosurePlacement
 open private HasAllocator HasAllocator.keep Installed Installed.probe Installed.named
   allocator_installed allocator_planned from FirTalos.Binary.AllocOpsPlaced
-open private applyStep isTailCallStep helperTailCalls from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep helperTailCalls)
 open private availableClosedApp_split midPreCacheSteps postCacheSteps
   from FirTalos.Binary.HostedClosureStart
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact compileBinaryArtifact_source floorReportBytes)
@@ -293,8 +293,8 @@ open Lean Fir.Wasm Fir.Wasm.Emit Fir.Compiler.Contract
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode
 open FirTalos.Binary.CompiledTransport FirTalos.Binary.HelperStays
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk closureProjectionFunction
-  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
+  closureProjectionFunction)
 
 /-- A placed projection uses the same post-pruning slots as the initial cells. -/
 theorem closureProj_cache_hit {art : BinaryArtifact} {before : Fir.Wasm.Module}

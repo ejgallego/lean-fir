@@ -16,7 +16,7 @@ open Fir.Compiler.Coverage FirTalos.Resident.Reuse
 open FirTalos.GenericTargetMachine Fir.Compiler.Primitives
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 
-open private closureMatchFunction from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (closureMatchFunction)
 
 /-- Identify the translated matcher from placement and the import-table hit.
 Both the persistent and the releasing simulations need exactly this row. -/

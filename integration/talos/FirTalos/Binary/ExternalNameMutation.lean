@@ -15,8 +15,8 @@ open Lean (Name)
 open Fir.Wasm
 open Fir.Wasm.Emit
 open FirTalos.Binary.HelperExports (Post)
-open private internalizeBindings Binding Binding.mk Binding.function Binding.name Binding.operation
-  from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings Binding Binding.mk Binding.function
+  Binding.name Binding.operation)
 
 private def bindingFunction (binding : Binding) : Function := by
   rcases binding with ⟨operation, name, function⟩
@@ -27,7 +27,7 @@ private theorem setterName_flat (ordinal : Nat) :
   unfold Flat ResidentMutation.setterName
   exact ⟨_, rfl⟩
 
-open private objectSetFunction usizeSetFunction scalarSetFunction from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (objectSetFunction usizeSetFunction scalarSetFunction)
 
 private theorem setterFunction_flat {ordinal : Nat} {operation : RuntimeOp} {fn : Function}
     (made : ResidentMutation.setterFunction ordinal operation = .ok fn) : Flat fn.name := by
@@ -133,8 +133,8 @@ end FirTalos.Binary.ExternalNames
 
 namespace FirTalos.Binary.ExternalNameMutationIncrement
 
-open private Binding
-  incrementOnceFunction rewriteInstruction from Fir.Wasm.Emit.ResidentReferenceCount
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (Binding incrementOnceFunction)
 open Fir.Wasm
 open Fir.Wasm.Emit
 open Lean (Name)
@@ -202,8 +202,8 @@ open Fir.Wasm
 open Fir.Wasm.Emit
 open Lean (Name)
 open FirTalos.Binary.HelperExports (Post)
-open private decrementWrapper deleteWrapper operationFunction rewriteFunction
-  from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (decrementWrapper deleteWrapper operationFunction
+  rewriteFunction)
 
 private theorem bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β}
     {result : β} (run : x >>= f = .ok result) :
@@ -248,7 +248,7 @@ private theorem operationFunction_flat {ordinal : Nat} {operation : RuntimeOp}
 
 open Fir.Wasm
 open Fir.Wasm.Emit
-open private rewriteFunction from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (rewriteFunction)
 
 theorem grows : FirTalos.Binary.ExternalNames.Grows
     (Fir.Wasm.Emit.ResidentRelease.internalizeReleases · false) := by

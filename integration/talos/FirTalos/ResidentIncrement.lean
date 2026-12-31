@@ -18,8 +18,10 @@ header words must be exact.
 namespace FirTalos.ResidentIncrement
 
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.ResidentArrayReads
-open private u32 objectParam oldCountLocal equalsConst checkedImmediateBody incrementBody persistentBody
-  liveHeapBody alignedHeapBody heapBody incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
+open private u32 equalsConst incrementBody persistentBody liveHeapBody alignedHeapBody
+  from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (objectParam oldCountLocal checkedImmediateBody heapBody
+  incrementOnceFunction)
 
 variable {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
   {Q : Wasm.Assertion host} {st : Wasm.Store host} {amount : Nat} {check : Bool}

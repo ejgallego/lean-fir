@@ -79,9 +79,8 @@ open FirTalos.Binary.LinkerStringPosRaw
 open FirTalos.Binary.LinkerStringRead
 open FirTalos.Linker (Free)
 
-open private applyStep isTailCallStep transform from Fir.Wasm.Emit.ResidentLinker
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep transform)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 open private free_of_name isHelper_of_name noSelfTail_of_callsNe
   extName_from_bytes name_toString_2 name_toString_3 maybeEscape_eq_self
   from FirTalos.Binary.LinkerStringPosRaw
@@ -846,8 +845,8 @@ private theorem slots_append_right {n t : Name} {a b : Array Fir.Wasm.Function}
   have hLt : i < b.size := (Array.getElem?_eq_some_iff.mp hf').1
   exact ⟨f', by rw [Array.getElem?_append_left hLt]; exact hf', hS⟩
 
-open private implementationHelperNames checkPrerequisites checkUnreserved
-  from Fir.Wasm.Emit.ResidentString in
+open private checkPrerequisites checkUnreserved from Fir.Wasm.Emit.ResidentString in
+open Fir.Wasm.Emit.ResidentString (implementationHelperNames) in
 private theorem ensureHelpers_mem {m out : Fir.Wasm.Module} {ds : Array Name}
     (ok : ResidentString.ensureHelpers m ds = .ok out) :
     (∀ fn ∈ m.functions, fn ∈ out.functions) ∧
@@ -1128,7 +1127,7 @@ theorem stringHash_internalizeAvailable_installs {m out : Fir.Wasm.Module}
 
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentName in
 open private ensure_slots_id from FirTalos.Binary.LinkerStringRead in
-open private implementationHelperNames from Fir.Wasm.Emit.ResidentString in
+open Fir.Wasm.Emit.ResidentString (implementationHelperNames) in
 /-- **`ResidentName.Lean.Name.beq` installation theorem:** when `Lean.Name.beq` is imported,
 `ResidentName.internalizeAvailable` installs `ResidentName.beqFunction`, ensures
 `String.decEq`, `String.compare`, `validateName`, and `fir_big_ext_Nat_decEq` are present,
@@ -1226,7 +1225,8 @@ theorem nameBeq_internalizeAvailable_installs {m out : Fir.Wasm.Module}
 
 /-! ### Clean `uint32DecEq` installation & All-42-Step `Slots`/`Installs` -/
 
-open private rewriteInstruction installBinding from Fir.Wasm.Emit.ResidentScalarBox in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox in
+open Fir.Wasm.Emit.ResidentScalarBox (installBinding) in
 private theorem scalarBox_installBinding_slots {t : Name} {fs : Array Fir.Wasm.Function} {b : _} :
     Post (Slots t t fs) (installBinding fs b) := by
   unfold installBinding
@@ -1234,7 +1234,8 @@ private theorem scalarBox_installBinding_slots {t : Name} {fs : Array Fir.Wasm.F
   · exact slots_push_right (Slots.refl t fs) _
   · exact Slots.refl t fs
 
-open private rewriteInstruction installBinding from Fir.Wasm.Emit.ResidentScalarBox in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox in
+open Fir.Wasm.Emit.ResidentScalarBox (installBinding) in
 private theorem scalarBox_foldlM_slots {t : Name} (bs : Array _) (fs : Array Fir.Wasm.Function) :
     Post (Slots t t fs) (bs.foldlM (init := fs) installBinding) := by
   intro out h
@@ -1250,7 +1251,8 @@ private theorem scalarBox_foldlM_slots {t : Name} (bs : Array _) (fs : Array Fir
       rw [h1] at h
       exact Slots.trans (scalarBox_installBinding_slots (t := t) mid h1) (ih mid h)
 
-open private rewriteInstruction installBinding from Fir.Wasm.Emit.ResidentScalarBox in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox in
+open Fir.Wasm.Emit.ResidentScalarBox (installBinding) in
 /-- **`ResidentScalarBox.UInt32.decEq` installation theorem:** when `UInt32.decEq` is imported,
 `ResidentScalarBox.internalizeAvailable` installs `ResidentScalarBox.uint32DecEqFunction`
 (`Rooted`, `Calls (fun _ => False)`) and rewrites every `UInt32.decEq` slot to
@@ -1296,8 +1298,8 @@ open private
   usize_slots_id byteArray_selected_slots string_selected_slots callSite_slots_id
   from FirTalos.Binary.LinkerStringRead
 
-open private internalCallSiteRewrites rewriteInstruction rewriteFunction replacementNames
-  from Fir.Wasm.Emit.ResidentBigNumeric in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentBigNumeric in
+open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites rewriteFunction replacementNames) in
 private theorem bigNumeric_slots_id_mixHash (m : Fir.Wasm.Module) :
     Post (fun out => Slots `mixHash `mixHash m.functions out.functions)
       (ResidentBigNumeric.internalize m false) := by
@@ -1344,7 +1346,7 @@ private theorem bigNumeric_slots_id_mixHash (m : Fir.Wasm.Module) :
   exact (Post.mapError (P := fun b => Slots `mixHash `mixHash m.functions b)
     (fun _ => callSite_slots_id hAway) _ (by assumption)).trans (Slots.map hRew)
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected) in
 private theorem ba_step_slots_id {n : Name}
     (hNotBA : n ∉ ResidentByteArray.externalDeclarations.toList)
     (hNotBox : n ∉ ResidentScalarBox.externalDeclarations.toList)
@@ -1385,7 +1387,7 @@ private theorem ba_step_slots_id {n : Name}
       rw [hNotFilt _ (fun x hx => Array.mem_toList_iff.mpr (Array.mem_filter.mp (Array.mem_toList_iff.mp hx)).1)] at hS2
       exact hS1.trans hS2
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString in
+open Fir.Wasm.Emit.ResidentString (internalizeSelected) in
 private theorem str_step_slots_id {n : Name}
     (hNotStr : n ∉ ResidentString.externalDeclarations.toList)
     (hNotStrAv : n ∉ ResidentString.availableExternalDeclarations.toList)

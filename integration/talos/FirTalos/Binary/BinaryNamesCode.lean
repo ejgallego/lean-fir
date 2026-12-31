@@ -41,11 +41,10 @@ abbrev Mod := Fir.Wasm.Module
 abbrev Instr := Fir.Wasm.Instruction
 abbrev Code := List Instr
 
-open private BinaryNames.operation BinaryNames.instructions BinaryNames.rewrite BinaryNames.table
-  BinaryNames.table_reference BinaryNames.instructionsLocalsPlain BinaryNames.functionLocalsPlain
+open private BinaryNames.table_reference BinaryNames.functionLocalsPlain
   from Fir.Wasm.Emit.BinaryNames
-open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
-  from Fir.Wasm.Validate
+open Fir.Wasm.Emit.BinaryNames (operation instructions rewrite table instructionsLocalsPlain)
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 abbrev renOp := BinaryNames.operation
 abbrev renCode := BinaryNames.instructions

@@ -6,8 +6,8 @@ set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean Fir.Wasm.Emit
 open Fir.Wasm (Instruction Function CallTarget RuntimeOp AbiKind)
-open private applyPersistentPlan applyStepsPlanned applyStep requiresMaterializedBodies isTailCallStep helperTailCalls
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyPersistentPlan applyStepsPlanned applyStep
+  requiresMaterializedBodies isTailCallStep helperTailCalls)
 
 /-- `Keeps` for the first `n` functions, which come from the program. -/
 def KeepsFirst (n : Nat) (c : Code) (a b : Array Function) : Prop :=

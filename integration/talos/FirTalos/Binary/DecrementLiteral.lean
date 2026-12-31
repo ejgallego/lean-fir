@@ -16,9 +16,8 @@ namespace FirTalos.DecrementPass
 
 open Fir.Wasm Fir.Wasm.Emit
 open Lean (FVarId)
-open private occurrenceCount refinedResultLocals assignedLocals callArgumentsMatch writesLocal
-  positiveNaturalLiteral literalFactAt hasFact factConditionAt
-  from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (occurrenceCount refinedResultLocals assignedLocals
+  callArgumentsMatch writesLocal positiveNaturalLiteral literalFactAt hasFact factConditionAt)
 open Fir.Wasm.Emit.ResidentCallSite (LocalFacts)
 
 theorem Good.mono {σ : Type} {m : Wasm.Module} {env : Wasm.HostEnv σ} {I : Wasm.Store σ → Prop} {φ : Nat → Option Shape} {d : Nat → Prop}

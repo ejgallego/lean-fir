@@ -27,7 +27,7 @@ open FirTalos.Binary.LinkerArrayWrite FirTalos.Binary.LinkerArrayWriteFull
 open FirTalos.Linking.Joint.ArrayWrite FirTalos.Linking.Joint.ArrayAlloc
 open Fir.Wasm.Emit.ResidentAllocator (allocateName oomTrapName recycleName)
 open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceName)
-open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction)
 
 /-- From successful helper execution to every linked call site. The
 exhausted branch uses the same decoded allocator and trap function. -/

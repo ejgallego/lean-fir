@@ -28,17 +28,18 @@ open Fir.Wasm.Concrete.SpecHeap (exactWords_of_bytes_eq)
 
 open private u32 valueParam leftParam rightParam flavorParam leftFlavorParam rightFlavorParam
   indexParam countLocal leftCountLocal rightCountLocal scaledLocal rawLocal savedScratchLocal
-  decisionResultLocal leftLowLocal leftHighLocal rightLowLocal rightHighLocal
-  compareLocal leftSignLocal rightSignLocal compareAtLoop
-  equalsConst trapWhenTrue trapUnlessTrue load32 requireHeapAddress scale8 limbAddress
-  dynamicLimbLoad requireOrdinaryOrPersistent requireReservedZero loadTopLow loadTopHigh
-  requireTopNonzero requireCanonicalIntegerOneLimb integerHeapValidation integerLimbFunction
-  loadMagnitude retypeRawResult retypeDecisionResult immediateNaturalDecision
-  checkedNaturalDecision naturalDecisionBody naturalDecisionLocals decisionResultLocals
+  decisionResultLocal leftLowLocal leftHighLocal rightLowLocal rightHighLocal compareLocal
+  leftSignLocal rightSignLocal compareAtLoop equalsConst trapWhenTrue trapUnlessTrue
+  requireHeapAddress scale8 limbAddress dynamicLimbLoad requireOrdinaryOrPersistent
+  requireReservedZero loadTopLow loadTopHigh requireTopNonzero requireCanonicalIntegerOneLimb
+  integerHeapValidation integerLimbFunction loadMagnitude retypeRawResult retypeDecisionResult
+  immediateNaturalDecision checkedNaturalDecision naturalDecisionBody naturalDecisionLocals
+  decisionResultLocals
   from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (load32)
 
-open private equalsConstProgram loadHeaderProgram requireOrdinaryOrPersistentProgram
-  from FirTalos.ConcreteResidentBigNumeric
+open private equalsConstProgram loadHeaderProgram from FirTalos.ConcreteResidentBigNumeric
+open FirTalos.Concrete.ResidentBigNumeric (requireOrdinaryOrPersistentProgram)
 abbrev DecisionKind := ResidentBigNumeric.DecisionKind
 
 private theorem ifTrue {α : Type _} {p : Prop} [Decidable p] {a b : α} (h : p) :

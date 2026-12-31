@@ -17,7 +17,7 @@ namespace FirTalos.Binary.HelperExports
 
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
-open private applyStep transform from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep transform)
 
 /-- The name of a linker helper: one component that starts with `fir_`. -/
 def Helper (n : Name) : Prop := ∃ s : String, n = .str .anonymous s ∧ "fir_".toList <+: s.toList
@@ -293,7 +293,7 @@ theorem usize_available : AddsHelpers (ResidentUSize.internalizeAvailable · fal
 /-! ## Families that share one installer -/
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected)
 theorem array_selected (m : Fir.Wasm.Module) (ds : Array Name) (c : _) :
     Post (fun out => Grown m.exports out.exports) (internalizeSelected m ds c false) := by
   unfold internalizeSelected
@@ -312,7 +312,7 @@ theorem array_availableTrusted : AddsHelpers
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFallback
+open Fir.Wasm.Emit.ResidentFallback (internalizeSelected)
 theorem fallback_selected (m : Fir.Wasm.Module) (ds : Array Name) :
     Post (fun out => Grown m.exports out.exports) (internalizeSelected m ds false) := by
   unfold internalizeSelected
@@ -327,7 +327,7 @@ theorem fallback_available : AddsHelpers (ResidentFallback.internalizeAvailable 
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
 theorem fixedWidth_selected (m : Fir.Wasm.Module) (ds : Array Name) :
     Post (fun out => Grown m.exports out.exports) (internalizeSelected m ds false) := by
   unfold internalizeSelected
@@ -343,9 +343,10 @@ end
 
 section
 open private internalizeOperation internalizeOperationWithCallSiteRewrites
-  internalizeOperationUnchecked internalizeOperationsUnchecked validateOutput
-  installClosureApplicationGlobals closureProjectionSuffix? objectProjectionSuffix?
-  scalarProjectionSuffix? RuntimeBinding RuntimeBinding.name from Fir.Wasm.Emit.ResidentRuntime
+  installClosureApplicationGlobals objectProjectionSuffix? scalarProjectionSuffix?
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput closureProjectionSuffix? RuntimeBinding RuntimeBinding.name)
 
 theorem output_grown {a : Array Name} (m : Fir.Wasm.Module) (h : Grown a m.exports) :
     Post (fun out => Grown a out.exports) (validateOutput false m) := by
@@ -471,7 +472,7 @@ theorem platform_available : AddsHelpers (ResidentPlatform.internalizeAvailable 
   · grown
 
 section
-open private internalizeBindings Binding.name from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings Binding.name)
 theorem mutation_grown (bs : Array _) (m : Fir.Wasm.Module)
     (h : ∀ b ∈ bs, Helper (Binding.name b)) :
     Post (fun out => Grown m.exports out.exports) (internalizeBindings bs m) := by
@@ -499,7 +500,7 @@ theorem mutation_tagSetters : AddsHelpers (ResidentMutation.internalizeTagSetter
 end
 
 section
-open private internalizeMatching operationName from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching operationName)
 theorem literal_helper (i : Nat) (op : RuntimeOp) : Helper (operationName i op) := by
   unfold operationName
   split <;> helper
@@ -530,7 +531,7 @@ theorem release_releases : AddsHelpers (ResidentRelease.internalizeReleases · f
     helper
 
 section
-open private Binding.name from Fir.Wasm.Emit.ResidentClosureAllocation
+open Fir.Wasm.Emit.ResidentClosureAllocation (Binding.name)
 theorem indexed_names {ε α β : Type} {f : Nat → α → Except ε β} {xs : Array α} {ys : Array β}
     {Q : β → Prop} (h : ∀ i a, Post Q (f i a)) (ok : xs.mapIdxM f = .ok ys) : ∀ y ∈ ys, Q y := by
   suffices ∀ i j inv (bs : Array β), (∀ y ∈ bs, Q y) → Post (fun ys => ∀ y ∈ ys, Q y)
@@ -558,7 +559,7 @@ theorem closureAllocation_partialApplications : AddsHelpers
 end
 
 section
-open private runtimeName? Binding.name from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (runtimeName? Binding.name)
 theorem box_helper {op : RuntimeOp} {n : Name} (h : runtimeName? op = some n) : Helper n := by
   unfold runtimeName? at h
   split at h <;> cases h <;> helper
@@ -582,7 +583,7 @@ theorem scalarBox_available : AddsHelpers (ResidentScalarBox.internalizeAvailabl
 end
 
 section
-open private runtimeName? internalizeRuntimeOne internalizeRuntime from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (runtimeName? internalizeRuntimeOne internalizeRuntime)
 theorem float_helper {op : RuntimeOp} {n : Name} (h : runtimeName? op = some n) : Helper n := by
   unfold runtimeName? at h
   split at h <;> cases h <;> helper
@@ -627,7 +628,7 @@ end
 /-! ## String helpers and their users -/
 
 section
-open private internalizeSelected implementationHelperNames from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected implementationHelperNames)
 theorem All.when {c : Prop} [Decidable c] {a : Array Name} {x : Name} (t : All a) (h : Helper x) :
     All (if c then addUnique a x else a) := by
   split
@@ -711,7 +712,7 @@ theorem hash_available : AddsHelpers (ResidentHash.internalizeAvailable · false
 end
 
 section
-open private internalizeSelected selectedInternalHelperNames from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected selectedInternalHelperNames)
 theorem All.if {c : Prop} [Decidable c] {a b : Array Name} (x : All a) (y : All b) :
     All (if c then a else b) := by split <;> assumption
 theorem byteArray_names (ds : Array Name) (c : _) : All (selectedInternalHelperNames ds c) := by
@@ -756,12 +757,11 @@ end
 /-! ## The linker -/
 
 section
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned transform
-  helperTailCalls requiresMaterializedBodies
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  transform helperTailCalls requiresMaterializedBodies)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private route_preserves_exports from FirTalos.HostedBackend
-open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind)
 open CompiledAbi (mapError_ok transform_ok)
 open private boundOk from FirTalos.HostedAdapterCoverage
 

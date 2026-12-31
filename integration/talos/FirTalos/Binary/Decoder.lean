@@ -375,7 +375,7 @@ private def typeAt (types : List FuncType) (index : Nat) : Parser FuncType :=
   | some signature => pure signature
   | none => throw "unknown function type index"
 
-private inductive Import where
+inductive Import where
   | func (decl : ImportDecl)
   | table (name : String × String) (decl : TableDecl)
   | memory (name : String × String) (decl : MemDecl)
@@ -439,7 +439,7 @@ private def readData : Parser DataSegment := do
     offsetType := if expr.isEmpty then some .i32 else none
     offsetExprPresent := !expr.isEmpty, offsetExpr := expr }
 
-private def readCode : Parser (List ValueType × Program) := do
+def readCode : Parser (List ValueType × Program) := do
   let bytes ← readBytes (← decodeU32)
   liftM <| readExact (input := bytes) do
     let groups ← readVector do
@@ -450,7 +450,7 @@ private def readCode : Parser (List ValueType × Program) := do
     let locals := groups.flatMap fun (size, type) => List.replicate size type
     return (locals, ← decodeExpr)
 
-private structure Sections where
+structure Sections where
   types : List FuncType := []
   imports : List Import := []
   signatures : List Nat := []
@@ -493,7 +493,7 @@ private def readSections : Nat → UInt8 → Sections → List UInt8 → Except 
     let sections ← parseSection sections id payload
     readSections fuel (max previous id) sections rest
 
-private def assemble (sections : Sections) : Except String Module := do
+def assemble (sections : Sections) : Except String Module := do
   if sections.signatures.length != sections.code.length then
     throw "function and code sections disagree on function count"
   let funcs : List Function ← (sections.signatures.zip sections.code).mapM fun (index, locals, body) => do

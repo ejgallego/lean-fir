@@ -8,7 +8,7 @@ namespace FirTalos.Binary.ExternalNames
 
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (bind_ok refineLocals_keeps reserveLocals_keeps)
-open private rewriteFunction from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction)
 
 theorem callSiteRewrite_grows {r : Array ResidentCallSite.Rewrite}
     {m : Fir.Wasm.Module} {fs : Array Function}

@@ -52,13 +52,14 @@ open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.HelperExports (Post)
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep)
 open private CodeSlots CodeSlots.refl CodeSlots.trans CodeSlots.append CodeSlots.of_track CodeSlots.of_map
   HasExtImport from FirTalos.Binary.NatDecisionContract
 
 section Keeps
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString
-open private internalizeSelected checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
+open private checkedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected trustedCalls)
 open private getTag_slots_id isShared_slots_id getObjTagNat_slots_id readProj_slots_id
   closureProj_slots_id closureMatch_slots_id allocator_slots_id constructors_slots_id
   literals_slots_id partialApps_slots_id setters_slots_id tagSetters_slots_id
@@ -267,8 +268,9 @@ theorem policy_ordered (art : BinaryArtifact) (entries : Array Name) :
 /-! ## What the two steps do -/
 
 section Two
-open private internalCallSiteRewrites replacementNames natAddCallSiteRewriteFor natSubCallSiteRewriteFor
-  natDecisionCallSiteRewriteFor from Fir.Wasm.Emit.ResidentBigNumeric
+open private natAddCallSiteRewriteFor natSubCallSiteRewriteFor natDecisionCallSiteRewriteFor
+  from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites replacementNames)
 open private CodeSlots.of_callSite_rewrite numExtName_2 escapePart_Int escapePart_of_toList numExtName_intNatAbs
   numExtName_intSub numExtName_intAdd numExtName_natAdd numExtName_natSub numExtName_natDecEq numExtName_natDecLt
   numExtName_natDecLe numExtName_intDecEq numExtName_intDecLt numExtName_intDecLe numExtName_intNegSucc
@@ -370,7 +372,8 @@ theorem numeric_first {n : Name} (mem : n ∈ ResidentNumeric.externalDeclaratio
   unfold applyStep at ok
   exact post_ out (CompiledAbi.transform_ok ok)
 
-open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentBigNumeric in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentBigNumeric in
+open Fir.Wasm.Emit.ResidentBigNumeric (rewriteFunction) in
 /-- The second step. -/
 theorem numeric_second {n : Name} (mem : n ∈ ResidentNumeric.externalDeclarations) {p : List Ins}
     (final : FinalCode n p) (calls : Calls (fun k => isHelper k = true) p) {m out : FwModule}

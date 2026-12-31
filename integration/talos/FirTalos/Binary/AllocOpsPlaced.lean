@@ -31,15 +31,14 @@ namespace FirTalos.Binary.HelperStays
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (Front probeModule)
-open private applyStep isTailCallStep applyPersistentPlan helperTailCalls
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep applyPersistentPlan helperTailCalls)
 
 /-! ## The allocator and the closure tables at each linker step -/
 
 open FirTalos.Binary.CoreHelperStays
 open FirTalos.Linker (persistentPlan bind_ok)
 open Fir.Wasm.Emit.ResidentAllocator (allocateFunction allocateName recycleName recycleFunction)
-open private applySteps from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applySteps)
 
 /-- The group witnesses the calls made by a helper across persistent plans.
 A probe can keep just the name and an empty body. -/
@@ -472,10 +471,11 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (bind_ok)
 open FirTalos.Binary.CoreHelperStays
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
 open Fir.Wasm.Emit.ResidentConstructor
-open private Binding Binding.operation Binding.name Binding.function installBinding
-  rewriteFunction rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
+open Fir.Wasm.Emit.ResidentConstructor (Binding Binding.operation Binding.name Binding.function
+  installBinding rewriteFunction)
 
 private theorem constructorFunction_name {ordinal : Nat} {op : RuntimeOp} {f : Function}
     (made : constructorFunction ordinal op = .ok f) :
@@ -569,10 +569,10 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (bind_ok)
 open FirTalos.Binary.CoreHelperStays
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
-open private internalizeMatching operationName rewriteInstruction rewriteFunction installBinding
-  naturalFunction stringFunction Binding Binding.operation Binding.name Binding.function
-  from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
+open private rewriteInstruction naturalFunction stringFunction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching operationName rewriteFunction
+  installBinding Binding Binding.operation Binding.name Binding.function)
 
 private theorem literalFunction_name {ordinal : Nat} {op : RuntimeOp} {f : Function}
     (ok : ResidentLiteral.literalFunction ordinal op = .ok f) :
@@ -687,7 +687,7 @@ open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Concrete
 open FirTalos.Binary.CoreHelperStays
 open FirTalos.Linking
 open Fir.Wasm.Emit.ResidentAllocator (allocateName)
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
 
 private theorem box_rooted {a : Array Function} {kind : BoxedScalarKind} {result : AbiKind} {f : Function}
     (spec : BoxFunctionSpec kind result f) (mem : f ∈ a)
@@ -701,10 +701,11 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit FirTalos.Linking
 open FirTalos.Binary.HelperExports (Post)
 open Fir.Wasm.Emit.ResidentAllocator (allocateName)
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
 
-open private runtimeName? runtimeFunction installBinding Binding Binding.operation Binding.name Binding.function rewriteInstruction
-  from Fir.Wasm.Emit.ResidentScalarBox
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (runtimeName? runtimeFunction installBinding Binding
+  Binding.operation Binding.name Binding.function)
 
 private theorem supported_box_spec {op : RuntimeOp} (isbox : IsBoxAlloc op) (supported : isBox op = true) :
     ∃ kind result f, op = .box kind.abiKind result ∧ BoxFunctionSpec kind result f ∧
@@ -825,9 +826,10 @@ namespace FirTalos.Binary.HelperStays
 open Lean Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Concrete FirTalos.Concrete
 open FirTalos.Linking
 open Fir.Wasm.Emit.ResidentAllocator (allocateName)
-open private runtimeName? runtimeFunction internalizeRuntime internalizeRuntimeOne rewriteRuntimeFunction
-  rewriteRuntimeInstruction rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
+open private rewriteRuntimeFunction rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (runtimeName? runtimeFunction internalizeRuntime
+  internalizeRuntimeOne rewriteRuntimeInstruction)
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
 
 private theorem runtimeOne_functions
     {m out : Fir.Wasm.Module} {op : RuntimeOp} {name : Name} {helper : Function}
@@ -1087,16 +1089,16 @@ end FirTalos.Binary.HelperStays
 namespace FirTalos.Binary.HelperStays
 
 open Lean Fir.Wasm Fir.Wasm.Emit
-open private Binding RewriteBinding rewriteInstructions rewriteInstruction
-  from Fir.Wasm.Emit.ResidentClosureAllocation
-open private HelperKey HelperKey.fields HelperKey.result HelperKey.mk helperKey? collectHelperKeys
-  Binding.key Binding.name Binding.function Binding.mk
-  RewriteBinding.name RewriteBinding.targetId RewriteBinding.arity RewriteBinding.mk checkedWord
-  from Fir.Wasm.Emit.ResidentClosureAllocation
+open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentClosureAllocation
+open Fir.Wasm.Emit.ResidentClosureAllocation (Binding RewriteBinding)
+open private helperKey? collectHelperKeys checkedWord from Fir.Wasm.Emit.ResidentClosureAllocation
+open Fir.Wasm.Emit.ResidentClosureAllocation (HelperKey HelperKey.fields HelperKey.result
+  HelperKey.mk Binding.key Binding.name Binding.function Binding.mk RewriteBinding.name
+  RewriteBinding.targetId RewriteBinding.arity RewriteBinding.mk)
 open FirTalos.Linker (bind_ok)
 
 open FirTalos.Binary.CoreHelperStays
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
 
 private theorem inserted_by {ε β : Type} {ops : Array RuntimeOp} {n : Nat}
     {step : Std.HashMap RuntimeOp β → RuntimeOp → Except ε (Std.HashMap RuntimeOp β)}
@@ -1727,8 +1729,8 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.HelperStays
 open FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.Linker (Falls Layout)
-open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
-open private rewrite operation from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
+open Fir.Wasm.Emit.BinaryNames (rewrite operation)
 
 private theorem prepare_placed_ops {m : Fir.Wasm.Module}
     (h : ∀ i ∈ m.imports, ∃ op, i.key = .runtime op ∧ (NonAllocatingOps op ∨ AllocatingOps op)) :

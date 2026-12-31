@@ -18,14 +18,17 @@ open Fir.Wasm.Emit FirTalos.Binary.BinaryRoundTrip
 open WasmBinaryDecoder
 open FirTalos.Binary.CompilerImports
 open FirTalos.Binary.BinaryRoundTrip.ClosedBinary
-open private Context Context.mk encodeU32 encodeVector concat encodeSignature encodeInstruction encodeInstructions
-  encodeFunctionBody encodeExport encodeMemoryExport encodeGlobal encodeDataSegment encodeName
-  encodeSection buildEncodeIndex encodeValueType zeroGlobal encodeI32 encodeI64 encodeF32 encodeF64
+open private encodeVector concat encodeSignature encodeExport encodeMemoryExport encodeGlobal
+  encodeDataSegment encodeName encodeSection encodeValueType zeroGlobal
   from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (encodeF32 encodeF64)
+open Fir.Wasm.Emit (Context Context.mk encodeU32 encodeInstruction encodeInstructions
+  encodeFunctionBody buildEncodeIndex encodeI32 encodeI64)
 open private concat_size encodeInstructions_cons frameSections selectSections emittedChoices
   emittedSections encodeValidated_sections signatures globalRows memoryExportName costs_mono
-  constantCosts cost_le_sum SectionChoice functionEncodeContext
+  constantCosts cost_le_sum SectionChoice
   from FirTalos.Binary.RoundTrip
+open FirTalos.Binary.BinaryRoundTrip (functionEncodeContext)
 open private boundOk from FirTalos.HostedAdapterCoverage
 open private list_mapM_getElem? from FirTalos.HostedBackend
 

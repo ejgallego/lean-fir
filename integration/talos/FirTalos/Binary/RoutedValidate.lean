@@ -17,8 +17,8 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit.CachedExport FirTalos.ExportRoutingRefinement
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
-open private validateModuleShapeWithIndex validateLazyCacheInitializers
-  forM_ok_of_all from Fir.Wasm.Validate
+open private forM_ok_of_all from Fir.Wasm.Validate
+open Fir.Wasm (validateModuleShapeWithIndex validateLazyCacheInitializers)
 
 variable {m n : Fir.Wasm.Module}
 

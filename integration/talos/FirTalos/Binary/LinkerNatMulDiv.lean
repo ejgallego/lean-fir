@@ -164,8 +164,8 @@ end NatMulDivOp
 section Shipping
 
 open FirTalos.Linker (Free bind_ok prune_shape place regl)
-open private applyStep applySteps from Fir.Wasm.Emit.ResidentLinker
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatArithmetic
 
 /-- All 7 resident functions implementing `Nat.mul`, `Nat.div`, `Nat.mod`, and `Nat.pow`. -/
@@ -1002,8 +1002,8 @@ open FirTalos.Linking.NatDecision (NatDecisionCoreInstalled CompareCoreInstalled
   terminatesWith_compare immediate_word_odd immediate_word_shr1 immediate_nat_limbs
   MagWordRel cmpCode)
 
-open private incrementOnceFunction checkedImmediateBody heapBody objectParam oldCountLocal
-  from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction checkedImmediateBody heapBody
+  objectParam oldCountLocal)
 open private callImmediateNaturalSum retypeKnownObjectResult immediateNaturalDifference
   checkedNaturalDifference retypeRawResult naturalArithmeticLocals objectResultLocals
   leftParam rightParam rawLocal savedScratchLocal objectResultLocal
@@ -3594,7 +3594,7 @@ end ExecutionDivPow
 section HostedBridge
 
 open FirTalos.Binary.HelperStays (Same)
-open private applyStep applySteps from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps)
 
 open FirTalos.Linking.NatDecision (Pinned scalarTargetOracle CanonicalBigNums
   CanonicalNatOperand pinned_hostedStoreRel_silent_event pages_pos_of_frontier)
@@ -4164,7 +4164,7 @@ open private a b na nb na32 nb32 count capacity nOut32 out i iEnd j k x y
 
 open FirTalos.Resident.Reuse (FreeLists entryAt linkAt slot pagesFor bumped takeExact_split)
 open FirTalos.Binary.BinaryModel (reportDescriptor observer)
-open private applyStep applySteps from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps)
 open FirTalos.Linking (StoreView Own Mirrors ZeroTail
   allocBlock_storeView_reuse allocBlock_storeView_bump allocBlock_storeView_oom
   wp_call_trap writeHeader32 writeLimbsWasm writeNaturalBytes

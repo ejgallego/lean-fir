@@ -36,7 +36,7 @@ theorem Moves.foldlM {ε α : Type} {φ : Array FwFunction → α → Except ε 
     exact (each a x mid step).trans (ih rest)
 
 section
-open private installBinding from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (installBinding)
 
 private theorem install_box (a : Array FwFunction) (x : _) :
     Post (Moves a) (installBinding a x) := by
@@ -109,7 +109,7 @@ theorem hash : PreservesBlocks (ResidentHash.internalizeAvailable · false) := b
         (Moves.map fun f => .mapCalls (ResidentHash_rewrites (absent_filter Hash_none _) f))
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFallback
+open Fir.Wasm.Emit.ResidentFallback (internalizeSelected)
 
 private theorem fallback_selected (m : FwModule) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) :
     Post (fun out => Moves m.functions out.functions) (internalizeSelected m ds false) := by
@@ -127,7 +127,7 @@ theorem fallbacks : PreservesBlocks (ResidentFallback.internalizeAvailable · fa
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
 
 private theorem fixed_selected (m : FwModule) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) :
     Post (fun out => Moves m.functions out.functions) (internalizeSelected m ds false) := by

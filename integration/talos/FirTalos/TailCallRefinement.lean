@@ -30,32 +30,14 @@ with zero reference to Lean source semantics:
      where `res.rewrittenCalls = 1 ≥ 1`).
 -/
 
-open private
-  exampleModule
-  exampleName
-  exampleFunction
-  argument
-  resultLocal
-  scratchLocal
-  sameFVar
-  zeroValue
-  rewriteInstructions
-  rewriteInstruction
-  containsDirectSelfTailCall
-  instructionContainsDirectSelfTailCall
-  parameterAssignments
-  localInitializations
-  localsNeedingInitialization
-  functionLocalNames
-  containsFVar
-  insertFVar
-  isFunctionLocal
-  analyzeInstructions
-  analyzeInstruction
-  freshLoopLabel
-  functionBodyFallsThrough
+open private exampleModule exampleName exampleFunction argument resultLocal scratchLocal zeroValue
+  parameterAssignments localInitializations localsNeedingInitialization functionLocalNames
+  containsFVar insertFVar isFunctionLocal analyzeInstructions analyzeInstruction
   functionBodyFallsThrough_of_checked
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (sameFVar)
+open Fir.Wasm.Emit.TailCall (rewriteInstructions rewriteInstruction containsDirectSelfTailCall
+  instructionContainsDirectSelfTailCall freshLoopLabel functionBodyFallsThrough)
 
 private abbrev tcZeroValue := zeroValue
 private theorem tcZeroValue_uint32 : tcZeroValue .uint32 = [.i32Const .uint32 0] := rfl
@@ -63,14 +45,9 @@ private theorem tcZeroValue_uint32 : tcZeroValue .uint32 = [.i32Const .uint32 0]
 private abbrev tcSameFVar := sameFVar
 private theorem tcSameFVar_def (a b : Lean.FVarId) : tcSameFVar a b = (a.name == b.name) := rfl
 
-open private
-  validateModuleShapeWithIndex
-  validateLazyCacheInitializers
-  validateFunctionWithIndex
-  checkBinaryPhysical
-  firstDuplicateIndexed?
-  hashSetOfArray
-  from Fir.Wasm.Validate
+open private validateFunctionWithIndex from Fir.Wasm.Validate
+open Fir.Wasm (validateModuleShapeWithIndex validateLazyCacheInitializers checkBinaryPhysical
+  firstDuplicateIndexed? hashSetOfArray)
 
 namespace FirTalos.TailCallRefinement
 

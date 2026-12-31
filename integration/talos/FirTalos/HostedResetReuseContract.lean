@@ -31,7 +31,8 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 
-open private split_program Elided.lower from FirTalos.HostedContinuation
+open private split_program from FirTalos.HostedContinuation
+open private Elided.lower from FirTalos.HostedContinuation
 open private return_compiled from FirTalos.HostedReturn
 open private literal_compiled from Fir.Compiler.HeapLiterals
 open private Push scalar_shape from FirTalos.HostedConstants
@@ -44,10 +45,11 @@ open private validationContext_localKind?_eq_findLocalKind? from Fir.Compiler.Co
 open private source_inc_step' source_dec_step from FirTalos.HostedDecrement
 open private source_oset_step source_uset_step source_sset_step source_setTag_step
   source_del_step from FirTalos.HostedUpdateSteps
-open private PersistentPreserved genuineCaches_of_persistentPreserved spec_stopped
-  step_ret_nil_stops step_return_next return_progress literal_progress_rt enum_source_rt
-  refCtor_progress read_progress_rt inc_progress dec_progress skip_progress_rt
+open private genuineCaches_of_persistentPreserved spec_stopped step_ret_nil_stops step_return_next
+  return_progress literal_progress_rt enum_source_rt refCtor_progress read_progress_rt
+  inc_progress dec_progress skip_progress_rt
   from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private compileJump_prefix_simple resetReuseAlts_mem
   oset_progress uset_progress sset_progress setTag_progress del_progress
   cases_progress jmp_progress

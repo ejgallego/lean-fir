@@ -12,10 +12,11 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperExports (Helper Post)
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentPlatform
-open private runtimeName? runtimeFunction rewriteRuntimeFunction internalizeRuntimeOne
-  internalizeRuntime rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open private rewriteRuntimeFunction rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (runtimeName? runtimeFunction internalizeRuntimeOne
+  internalizeRuntime)
 
 private theorem fixedWidth_functions_helper :
     ∀ f ∈ ResidentFixedWidth.functions, Helper f.name := by

@@ -15,7 +15,7 @@ structure Result where
   module : Module
   rewrittenCalls : Nat
 
-private def sameFVar (left right : FVarId) : Bool :=
+def sameFVar (left right : FVarId) : Bool :=
   left.name == right.name
 
 private def parameterAssignments (function : Function) : List Instruction :=
@@ -165,7 +165,7 @@ private def localsNeedingInitialization (function : Function) : FVarNames :=
   let empty := Std.HashSet.emptyWithCapacity function.locals.size
   (analyzeInstructions localNames empty empty function.body).needsInitialization
 
-private def functionBodyFallsThrough (function : Function) : Bool :=
+@[no_expose] def functionBodyFallsThrough (function : Function) : Bool :=
   let localNames := functionLocalNames function
   let empty := Std.HashSet.emptyWithCapacity function.locals.size
   (analyzeInstructions localNames empty empty function.body).fallthrough.isSome
@@ -219,7 +219,7 @@ private theorem nameOrdinal_le_maxLabelOrdinal
         exact Nat.le_max_left _ _
       · exact Nat.le_trans (ih present) (Nat.le_max_right _ _)
 
-private def freshLoopLabel (function : Function) : FVarId :=
+@[no_expose] def freshLoopLabel (function : Function) : FVarId :=
   let stem := Name.str function.name "_firSelfTailLoop"
   let ordinal := maxLabelOrdinal (boundLabels function.body) + 1
   ⟨Name.num stem ordinal⟩
@@ -241,7 +241,7 @@ private theorem freshLoopLabel_not_contains (function : Function) :
 
 mutual
 
-private def rewriteInstructions (function : Function) (loopLabel : FVarId)
+def rewriteInstructions (function : Function) (loopLabel : FVarId)
     (restart : List Instruction) :
     List Instruction → List Instruction × Nat
   | [.call (.declaration callee), .ret] =>
@@ -266,7 +266,7 @@ private def rewriteInstructions (function : Function) (loopLabel : FVarId)
 termination_by instructions => sizeOf instructions
 decreasing_by all_goals simp_wf <;> omega
 
-private def rewriteInstruction (function : Function) (loopLabel : FVarId)
+def rewriteInstruction (function : Function) (loopLabel : FVarId)
     (restart : List Instruction) :
     Instruction → Instruction × Nat
   | .block label body =>
@@ -288,7 +288,7 @@ end
 
 mutual
 
-private def containsDirectSelfTailCall (function : Function) :
+def containsDirectSelfTailCall (function : Function) :
     List Instruction → Bool
   | [.call (.declaration callee), .ret] => callee == function.name
   | [.call (.declaration callee), .localSet result,
@@ -300,7 +300,7 @@ private def containsDirectSelfTailCall (function : Function) :
   | [] => false
 termination_by structural instructions => instructions
 
-private def instructionContainsDirectSelfTailCall (function : Function) :
+def instructionContainsDirectSelfTailCall (function : Function) :
     Instruction → Bool
   | .block _ body | .loop _ body => containsDirectSelfTailCall function body
   | .ifElse thenBody elseBody =>

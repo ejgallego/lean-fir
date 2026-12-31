@@ -20,7 +20,7 @@ set_option autoImplicit false
 namespace FirTalos.HostedSteps
 open Lean Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness
-open private hashSetOfArray from Fir.Wasm.Validate
+open Fir.Wasm (hashSetOfArray)
 open private hashSetOfArray_contains_mem from FirTalos.ExportRoutingRefinementExports
 open private checked_lookup from Fir.Compiler.HeapClosures
 open private validateImportPrefix_ok_of_validateModule validateImportPrefix_runtime_decompose

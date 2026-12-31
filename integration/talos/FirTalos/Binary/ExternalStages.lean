@@ -16,8 +16,8 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperStays
 open FirTalos.Linker (Code keep andThen planCode PlanResult persistentPlan bind_ok)
-open private applyStep applyPersistentPlan applyStepsPlanned isTailCallStep
-  requiresMaterializedBodies RewritePlan helperTailCalls from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applyPersistentPlan applyStepsPlanned isTailCallStep
+  requiresMaterializedBodies RewritePlan helperTailCalls)
 
 variable {F : Name → Function → Prop} {Ext : Name → Prop}
   {G : Maker} {D : RuntimeOp → Prop} {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}

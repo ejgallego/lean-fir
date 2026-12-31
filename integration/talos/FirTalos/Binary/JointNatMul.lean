@@ -47,9 +47,9 @@ open FirTalos.Linker (PlanResult persistentPlan probeModule bind_ok
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps
   prune_shape place)
 
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCallStep
-  requiresMaterializedBodies helperTailCalls callSiteRewritesForStep callSitePolicyForStep
-  from Fir.Wasm.Emit.ResidentLinker
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan
+  isTailCallStep requiresMaterializedBodies helperTailCalls callSiteRewritesForStep)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private landCallSiteRewrite modCallSiteRewrite mulCallSiteRewrite
   inlineLeftLocal inlineRightLocal inlineProductLocal
@@ -61,16 +61,18 @@ open private naturalLimbFunction integerLimbFunction magnitudeLimbFunction
 open private trapWhenTrue requireAligned pagesForEnd
   from Fir.Wasm.Emit.ResidentAllocator
 open Fir.Wasm.Emit.ResidentAllocator (reuseSearchBody oomWhenTrue)
-open private internalizeOperationUnchecked internalizeOperationsUnchecked
-  internalizeOperation internalizeOperationWithCallSiteRewrites validateInput validateOutput
-  installClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
+open private internalizeOperation internalizeOperationWithCallSiteRewrites validateInput
+  installClosureApplicationGlobals
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput)
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
 open private array_to_two allLent_of_all_borrow CodeSlots CodeSlots.refl CodeSlots.trans
   CodeSlots.append CodeSlots.of_track CodeSlots.of_map CodeSlots.of_callSite_rewrite
   HasExtImport hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
   from FirTalos.Binary.NatDecisionContract
-open private rewrite from Fir.Wasm.Emit.BinaryNames
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.BinaryNames (rewrite)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 open private instruction_eq_of_same from FirTalos.Binary.LinkerNatArith
 open private target_of_external_slot from FirTalos.Binary.JointNatBitwise
 open private decodePhysicalLanes_error_not_runtime getTag_slots_id isShared_slots_id
@@ -85,7 +87,8 @@ open private decodePhysicalLanes_error_not_runtime getTag_slots_id isShared_slot
   usize_slots_id string_selected_slots byteArray_selected_slots not_contains_filter
   calls_of_declCalls declCalls hasRuntimeCall
   from FirTalos.Binary.LinkerStringRead
-open private internalizeSelected checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentByteArray
+open private checkedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected trustedCalls)
 open private natPair_external_host bounded_contradicts_oom natRep_imm_of_odd
   natRep_odd_left_of_both natRep_odd_right_of_both bitwiseCoreInstalled_of_mem
   natArith_present_nonempty natArith_required_names policy_has_natArithmetic

@@ -302,8 +302,8 @@ open FirTalos.DecrementPass
 open FirTalos.HostedTrace
 open FirTalos.Linker (Falls Layout)
 open Headroom
-open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
-open private rewrite operation from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
+open Fir.Wasm.Emit.BinaryNames (rewrite operation)
 
 private theorem prepare_placed_ops_with_resetReuse {m : Fir.Wasm.Module}
     (h : ∀ i ∈ m.imports,

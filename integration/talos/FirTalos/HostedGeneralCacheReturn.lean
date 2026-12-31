@@ -48,8 +48,9 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTal
 open FirTalos.HostedTrace
 
 open private bind_success from FirTalos.HostedEntry
-open private return_compiled return_adapted from FirTalos.HostedReturn
-open private PersistentPreserved from FirTalos.HostedBalancedRC
+open private return_adapted from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
+open FirTalos.HostedSteps (PersistentPreserved)
 open private return_frame_progress_or_fault binderNamesUnique_let_step
   from FirTalos.HostedGeneralSimulation
 open private cacheSetStep_persistedLane from FirTalos.HostedCacheRepublish

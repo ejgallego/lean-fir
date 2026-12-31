@@ -10,10 +10,12 @@ open Fir.Wasm (CallTarget Function Instruction RuntimeOp AbiKind validateModule)
 open FirTalos.Binary FirTalos.Binary.HelperStays
 open FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.TailCallRefinement
-open private installPanic installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
-open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
-open private rewrite operation from Fir.Wasm.Emit.BinaryNames
-open private table table_reference from Fir.Wasm.Emit.BinaryNames
+open private installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
+open Fir.Wasm.Emit.BinaryNames (rewrite operation)
+open private table_reference from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.BinaryNames (table)
 
 /-- Imports handled by the core operation family or by a designated external
 primitive family. This describes source layout independently of the concrete
@@ -140,8 +142,8 @@ theorem externalImports_falls
 namespace ExternalStability
 
 open FirTalos.Renaming
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall sameFVar
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (sameFVar)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 private def Quiet (f : Function) (p : List Instruction) : Prop :=
   containsDirectSelfTailCall f p = false

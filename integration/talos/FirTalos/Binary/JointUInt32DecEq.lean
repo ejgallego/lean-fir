@@ -33,15 +33,11 @@ open FirTalos.Binary.PlanNamesAbsent
 open FirTalos.Linker (bind_ok)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private applyStep transform from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep transform)
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open private transform_ok from FirTalos.Binary.JointStringRead
 open private decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerStringRead
-open private ResidentScalarBox.Binding ResidentScalarBox.Binding.mk ResidentScalarBox.Binding.operation
-  ResidentScalarBox.Binding.name ResidentScalarBox.Binding.function
-  ResidentScalarBox.rewriteInstruction ResidentScalarBox.installBinding
-  ResidentScalarBox.runtimeName? ResidentScalarBox.runtimeFunction
-  from Fir.Wasm.Emit.ResidentScalarBox
+open private ResidentScalarBox.rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
 
 /-! ## Section 1: `UInt32.decEq` — Complete Unconditional `HelperEntry tablePrimitives tableHostIn` -/
 

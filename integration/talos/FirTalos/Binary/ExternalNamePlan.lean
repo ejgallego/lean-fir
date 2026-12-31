@@ -16,8 +16,8 @@ namespace FirTalos.Binary.ExternalNames
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan helperTailCalls
-  rewriteProbeName rewriteFunctionBatch RewritePlan from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan
+  helperTailCalls rewriteProbeName rewriteFunctionBatch RewritePlan)
 
 abbrev StepGrows (s : ResidentLinker.Step) := Grows (applyStep false s)
 

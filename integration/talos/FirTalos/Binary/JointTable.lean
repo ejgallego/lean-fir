@@ -59,7 +59,7 @@ open FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.NonAllocatingCoreContr
 open FirTalos.Resident.Reuse Fir.Wasm.Emit Headroom
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private applyStep applySteps isTailCallStep callSiteRewritesForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep callSiteRewritesForStep)
 
 
 abbrev FwFunction := Fir.Wasm.Function

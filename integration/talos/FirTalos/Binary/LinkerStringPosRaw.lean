@@ -1313,7 +1313,8 @@ theorem numericExternalNames_eq :
     hMap "Int" "decEq" _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
     hMap "Int" "decLe" _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)⟩
 
-open private getBangFunction setBangFunctionFor from Fir.Wasm.Emit.ResidentArray
+open private setBangFunctionFor from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (getBangFunction)
 
 theorem arrayBoundsNames_eq :
     ResidentArray.boundsFunctions.map (·.name) = #[
@@ -1417,8 +1418,7 @@ end AsciiReplace
 
 section HelperProperties
 
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 open private extractAliasFunction from Fir.Wasm.Emit.ResidentString
 
 mutual
@@ -2021,8 +2021,8 @@ open FirTalos.Linker (bind_ok installBounds_keeps reserveRange_keeps)
 
 section StringInstall
 
-open private internalizeSelected implementationHelperNames rewriteInstruction rewriteFunction
-  from Fir.Wasm.Emit.ResidentString
+open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected implementationHelperNames)
 
 private theorem string_rewriteFunctions_slots (ds : Array Name) (d : Name)
     (fs extra : Array Fir.Wasm.Function) :
@@ -2166,9 +2166,9 @@ end StringInstall
 
 section ByteArrayInstall
 
-open private internalizeSelected selectedInternalHelperNames rewriteInstruction
-  checkedCalls trustedCalls functionsFor
-  from Fir.Wasm.Emit.ResidentByteArray
+open private rewriteInstruction checkedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected selectedInternalHelperNames trustedCalls
+  functionsFor)
 
 private def byteArrayRewriteFn (ds : Array Name) (f : Fir.Wasm.Function) : Fir.Wasm.Function :=
   { f with body := f.body.map (rewriteInstruction ds) }
@@ -2333,7 +2333,7 @@ theorem byteArray_internalizeAvailableTrusted_emptyWithCapacity {m out : Fir.Was
 
 end ByteArrayInstall
 
-open private applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStepsPlanned)
 
 /-- Closed helper groups (`stringPosRawReadGroup`, `stringExtractGroup g`,
 `byteArrayEmptyWithCapacityGroup g`) survive `applyStepsPlanned`, `pruneToExports`,

@@ -60,10 +60,9 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (HeapStart compiled_heapStart bind_ok regl reglOne place prune_shape
   Free installBounds_keeps reserveRange_keeps installBounds_names reserveRange_names)
 
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 open private trapWhenTrue requireAligned pagesForEnd from Fir.Wasm.Emit.ResidentAllocator
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
 
 /-! ## 1. `PureCoreHelper`, `CoreHelper`, name lemmas, and structural helpers -/
 
@@ -370,11 +369,11 @@ section ReadHelpers
 open ResidentRuntime
 open private immediateBody checkedHeapBody alignedHeapBody heapKindBody promotedTagBody
   requireFlag loadFlags equalsConst setShared isSharedHeapBody isSharedAlignedHeapBody
-  sharingHeaderBody refCountSharingBody objectProjectionFunction usizeProjectionFunction
-  scalarProjectionFunction readProjectionFunction projectionHeapBody
-  liveConstructorProjectionBody objectProjectionSuffix? scalarProjectionSuffix?
-  checkedProjectionOffset
+  sharingHeaderBody refCountSharingBody projectionHeapBody liveConstructorProjectionBody
+  objectProjectionSuffix? scalarProjectionSuffix? checkedProjectionOffset
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (objectProjectionFunction usizeProjectionFunction
+  scalarProjectionFunction readProjectionFunction)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-- Use the facts proved when placing the helper. In particular there is
@@ -417,9 +416,9 @@ end ReadHelpers
 
 section WriteAndRCHelpers
 open ResidentMutation
-open private objectSetFunction usizeSetFunction scalarSetFunction scalarStore scalarBytes
-  rawAddressPrefix requireLiveConstructor equalsConst
+open private scalarStore scalarBytes rawAddressPrefix requireLiveConstructor equalsConst
   from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (objectSetFunction usizeSetFunction scalarSetFunction)
 
 theorem objectSetFunction_pure {ordinal index : Nat} {field : AbiKind} {f : Function}
     (ok : objectSetFunction ordinal index field = .ok f) : PureCoreHelper f := by
@@ -522,9 +521,9 @@ end WriteAndRCHelpers
 
 section RCHelpers
 open ResidentReferenceCount
-open private incrementOnceFunction checkedImmediateBody incrementBody
-  persistentBody liveHeapBody alignedHeapBody heapBody equalsConst
+open private incrementBody persistentBody liveHeapBody alignedHeapBody equalsConst
   from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction checkedImmediateBody heapBody)
 
 private theorem incrementBody_pure (amount : Nat) :
     Calls (fun _ => False) (incrementBody amount) ∧ Still (incrementBody amount) := by
@@ -699,11 +698,11 @@ end PartialApplyHelpers
 
 section BoxUnboxHelpers
 open ResidentScalarBox
-open private returnRetypedUInt8Raw retypeRaw trapUnless equalsConst
-  requireHeapAddress requireHeaderWord heapUInt32Body heapUInt32BoxBody
-  heapUInt64BoxBody heapUInt64Body heapUSizeBoxBody heapUSizeBody
-  storeAddress32 storeAddress64 runtimeFunction runtimeName?
+open private returnRetypedUInt8Raw retypeRaw trapUnless equalsConst requireHeapAddress
+  requireHeaderWord heapUInt32Body heapUInt32BoxBody heapUInt64BoxBody heapUInt64Body
+  heapUSizeBoxBody heapUSizeBody storeAddress32 storeAddress64
   from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (runtimeFunction runtimeName?)
 
 theorem boxUInt8Function_pure : PureCoreHelper boxUInt8Function := by
   have ⟨hH, hF, _⟩ := fir_const_facts "fir_box_uint8" (by decide) ⟨'b', rfl, by decide, by decide, by decide⟩
@@ -818,10 +817,10 @@ theorem scalarBox_runtimeFunction_core {op : RuntimeOp} {f : Function}
 end BoxUnboxHelpers
 
 section FloatBoxHelpers
-open private zeroAllocation store32 retypeAddress requireFloatingBoxHeader
-  requireHeader requireHeaderWord requireHeapAddress equalsConst
-  runtimeFunction runtimeName?
+open private zeroAllocation store32 retypeAddress requireFloatingBoxHeader requireHeader
+  requireHeaderWord requireHeapAddress equalsConst
   from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (runtimeFunction runtimeName?)
 
 theorem floatBoxFunction_core : CoreHelper ResidentFloat.boxFunction := by
   have ⟨hH, hF, hNeA⟩ := fir_const_facts "fir_float_box" (by decide) ⟨'f', rfl, by decide, by decide, by decide⟩
@@ -901,9 +900,10 @@ end FloatBoxHelpers
 
 section LiteralHelpers
 open ResidentLiteral
-open private naturalFunction stringFunction operationName zeroAllocation
-  store32 stringHeaderStores stringByteStores retagAddress
+open private naturalFunction stringFunction zeroAllocation store32 stringHeaderStores
+  stringByteStores retagAddress
   from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (operationName)
 
 theorem literalFunction_core {ordinal : Nat} {op : RuntimeOp} {f : Function}
     (ok : literalFunction ordinal op = .ok f) : CoreHelper f := by
@@ -1127,16 +1127,17 @@ section PipelineInfra
 open FirTalos.Binary.CompiledAbi (mapError_ok output_same)
 open FirTalos.Linker (Code subst substOne subst_flatMap planCode batch_subst
   PlanResult persistentPlan planTargets probeModule)
-open private validateModuleShapeWithIndex firstDuplicateIndexed? from Fir.Wasm.Validate
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned helperTailCalls
-  isTailCallStep requiresMaterializedBodies availableCallSiteRewrites transform
-  rewriteFunctionBatch rewriteProbeName rewriteProbeLabel
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm (validateModuleShapeWithIndex firstDuplicateIndexed?)
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  helperTailCalls isTailCallStep requiresMaterializedBodies availableCallSiteRewrites transform
+  rewriteFunctionBatch rewriteProbeName rewriteProbeLabel)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
-open private freshEvaluator from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 open Fir.Wasm.Emit.CachedExport (routeOne)
-open private installPanic installPanic_facts buildPanicFunction_facts from Fir.Wasm.Emit.ResidentPanicReport
-open private rewrite operation table table_reference from Fir.Wasm.Emit.BinaryNames
+open private installPanic_facts buildPanicFunction_facts from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
+open private table_reference from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.BinaryNames (rewrite operation table)
 
 private theorem transform_ok {ε : Type} [Repr ε] {label : String}
     {f : Fir.Wasm.Module → Except ε Fir.Wasm.Module} {m out : Fir.Wasm.Module}
@@ -1876,11 +1877,11 @@ private abbrev KeepsROp (op : RuntimeOp) (m out : Fir.Wasm.Module) : Prop :=
 section StepRuntimeOps
 
 section
-open private internalizeOperation internalizeOperationUnchecked
-  internalizeOperationWithCallSiteRewrites internalizeOperationsUnchecked
-  isClosureApplicationOperation installClosureApplicationGlobals
-  validateInput validateOutput RuntimeBinding RuntimeBinding.operation
+open private internalizeOperation internalizeOperationWithCallSiteRewrites
+  isClosureApplicationOperation installClosureApplicationGlobals validateInput
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput RuntimeBinding RuntimeBinding.operation)
 
 private theorem runtime_unchecked_keepsROp {op : RuntimeOp} {t : RuntimeOp} {n : Name} {fn : Function}
     (m : Fir.Wasm.Module) :
@@ -1974,7 +1975,7 @@ private theorem closureMatches_keepsROp {op : RuntimeOp}
 end
 
 section
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
 private theorem literal_matching_keepsROp {op : RuntimeOp} {pred : RuntimeOp → Bool}
     (hFalse : pred op = false) (m : Fir.Wasm.Module) :
     Post (KeepsROp op m) (internalizeMatching pred m false) := by
@@ -1988,14 +1989,14 @@ private theorem literal_matching_keepsROp {op : RuntimeOp} {pred : RuntimeOp →
 end
 
 section
-open private internalizeBindings from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings)
 private theorem mutation_bindings_keepsROp {op : RuntimeOp} (bs) (m : Fir.Wasm.Module) :
     Post (KeepsROp op m) (internalizeBindings bs m) := by
   unfold internalizeBindings; step_post; exact fun _ h => h
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
 private theorem fixedWidth_selected_keepsROp {op : RuntimeOp} (m : Fir.Wasm.Module) (ds : Array Name) :
     Post (KeepsROp op m) (internalizeSelected m ds false) := by
   unfold internalizeSelected; simp only [Bool.false_eq_true, ite_false]
@@ -2003,7 +2004,7 @@ private theorem fixedWidth_selected_keepsROp {op : RuntimeOp} (m : Fir.Wasm.Modu
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
 private theorem string_selected_keepsROp {op : RuntimeOp} (m : Fir.Wasm.Module) (ds : Array Name) :
     Post (KeepsROp op m) (internalizeSelected m ds false) := by
   unfold internalizeSelected; simp only [Bool.false_eq_true, ite_false]
@@ -2011,7 +2012,7 @@ private theorem string_selected_keepsROp {op : RuntimeOp} (m : Fir.Wasm.Module) 
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFallback
+open Fir.Wasm.Emit.ResidentFallback (internalizeSelected)
 private theorem fallback_selected_keepsROp {op : RuntimeOp} (m : Fir.Wasm.Module) (ds : Array Name) :
     Post (KeepsROp op m) (internalizeSelected m ds false) := by
   unfold internalizeSelected; simp only [Bool.false_eq_true, ite_false]
@@ -2019,7 +2020,8 @@ private theorem fallback_selected_keepsROp {op : RuntimeOp} (m : Fir.Wasm.Module
 end
 
 section
-open private internalizeSelected CallValidation from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (CallValidation)
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected)
 private theorem array_selected_keepsROp {op : RuntimeOp} (m : Fir.Wasm.Module) (ds : Array Name)
     (k : CallValidation) :
     Post (KeepsROp op m) (internalizeSelected m ds k false) := by
@@ -2028,7 +2030,8 @@ private theorem array_selected_keepsROp {op : RuntimeOp} (m : Fir.Wasm.Module) (
 end
 
 section
-open private internalizeSelected CallValidation from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (CallValidation)
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected)
 private theorem byteArray_selected_keepsROp {op : RuntimeOp} (m : Fir.Wasm.Module) (ds : Array Name)
     (k : CallValidation) :
     Post (fun out => op ∈ Fir.Wasm.collectRuntimeOps out.functions → op ∈ out.runtimeOperations)
@@ -2268,8 +2271,8 @@ private theorem step_preserves_probeOp {op : RuntimeOp} {s : ResidentLinker.Step
   exact ⟨hOpOut, g, hGAt, hBeside.cells, l, hGBAt⟩
 
 section CacheAndSpecializeOpPres
-open private rewriteInstruction rewriteFunction installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
-open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentCache (rewriteInstruction rewriteFunction installCacheAwareRewind)
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
 
 private theorem installCacheAwareRewind_hasOpCall {op : RuntimeOp} (a : Fir.Wasm.Module) (idx : Nat) :
     Post (fun b => HasOpCall op a → HasOpCall op b) (installCacheAwareRewind a idx) := by
@@ -3369,12 +3372,12 @@ private theorem foldlM_install_has_all {ε α : Type} (fnOf : α → Function)
   exact (hList xs.toList init out ok).2 x (Array.mem_toList_iff.mpr hx)
 
 section RuntimeSpecs
-open private internalizeOperation internalizeOperationUnchecked
-  internalizeOperationWithCallSiteRewrites internalizeOperationsUnchecked
-  rewriteRuntimeInstructionBatch
-  validateInput validateOutput readProjectionFunction RuntimeBinding RuntimeBinding.operation
-  RuntimeBinding.name RuntimeBinding.function
+open private internalizeOperation internalizeOperationWithCallSiteRewrites
+  rewriteRuntimeInstructionBatch validateInput
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput readProjectionFunction RuntimeBinding RuntimeBinding.operation
+  RuntimeBinding.name RuntimeBinding.function)
 
 private theorem internalizeOperationUnchecked_has {op : RuntimeOp} {name : Name} {fn : Function}
     (m : Fir.Wasm.Module) :
@@ -3561,7 +3564,7 @@ theorem readProjections_spec :
 end RuntimeSpecs
 
 section MutationSpecs
-open private internalizeBindings Binding Binding.name Binding.function from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings Binding Binding.name Binding.function)
 
 private theorem internalizeBindings_has_all (bs : Array Binding) (m : Fir.Wasm.Module) :
     Post (fun out => ∀ b ∈ bs, Binding.function b ∈ out.functions) (internalizeBindings bs m) := by
@@ -3649,8 +3652,9 @@ theorem tagSetters_spec :
 end MutationSpecs
 
 section RCSpecs
-open private incrementOnceFunction rewriteInstruction Binding Binding.name Binding.function
-  from Fir.Wasm.Emit.ResidentReferenceCount
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction Binding Binding.name
+  Binding.function)
 
 /-- Step `.increments` always installs `incrementOnceFunction` AND `incrementFunction` for every `.inc` op. -/
 theorem increments_spec :
@@ -3706,7 +3710,7 @@ theorem increments_spec :
 end RCSpecs
 
 section ConstructorSpecs
-open private installBinding Binding Binding.function from Fir.Wasm.Emit.ResidentConstructor
+open Fir.Wasm.Emit.ResidentConstructor (installBinding Binding Binding.function)
 
 /-- Step `.constructors` installs `ResidentConstructor.constructorFunction` for every `.allocCtor` op. -/
 theorem constructors_spec :
@@ -3754,7 +3758,7 @@ theorem constructors_spec :
 end ConstructorSpecs
 
 section LiteralSpecs
-open private installBinding internalizeMatching Binding Binding.function from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (installBinding internalizeMatching Binding Binding.function)
 
 private theorem literals_spec (pred : RuntimeOp → Bool) (step : ResidentLinker.Step)
     (hNT : isTailCallStep step = false) (hNM : requiresMaterializedBodies step = false)
@@ -3819,9 +3823,10 @@ theorem stringLiterals_spec :
 end LiteralSpecs
 
 section PartialApplySpecs
-open private HelperKey HelperKey.mk HelperKey.fields HelperKey.result helperKey? collectHelperKeys
-  Binding Binding.function partialApplicationFunctionForKey
+open private helperKey? collectHelperKeys partialApplicationFunctionForKey
   from Fir.Wasm.Emit.ResidentClosureAllocation
+open Fir.Wasm.Emit.ResidentClosureAllocation (HelperKey HelperKey.mk HelperKey.fields
+  HelperKey.result Binding Binding.function)
 
 local instance : LawfulBEq HelperKey where
   eq_of_beq {a b} h := by
@@ -3940,8 +3945,8 @@ theorem partialApplications_spec :
 end PartialApplySpecs
 
 section ScalarBoxSpecs
-open private installBinding runtimeName? runtimeFunction Binding Binding.function
-  from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (installBinding runtimeName? runtimeFunction Binding
+  Binding.function)
 
 /-- Step `.scalarBoxesAvailable` installs the exact `ResidentScalarBox` helper for every present
 small-scalar `.box`/`.unbox` op. -/
@@ -4009,8 +4014,9 @@ theorem scalarBoxes_spec :
 end ScalarBoxSpecs
 
 section FloatSpecs
-open private internalizeRuntime internalizeRuntimeOne runtimeName? runtimeFunction
-  rewriteRuntimeInstruction rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open private rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (internalizeRuntime internalizeRuntimeOne runtimeName?
+  runtimeFunction rewriteRuntimeInstruction)
 
 /-- Step `.floatAvailable` installs the exact `ResidentFloat` helper for every present
 float `.box`/`.unbox` op. -/
@@ -4177,7 +4183,7 @@ theorem compiled_isShared_ships
   obtain ⟨_, _, _, rfl, hKept⟩ := link_pure_ships isShared_spec rfl hIn hLink
   exact hKept
 
-open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount in
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction) in
 /-- `ResidentReferenceCount.incrementOnceFunction` stays unchanged in `art.linked.functions`. -/
 theorem compiled_incrementOnce_ships
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
@@ -4192,7 +4198,7 @@ theorem compiled_incrementOnce_ships
   obtain ⟨_, fs, _, ⟨hOnce, _⟩, hKept⟩ := link_pure_ships increments_spec rfl hIn hLink
   exact Kept.sub_list hKept fun f hf => by rw [List.mem_singleton.mp hf]; exact hOnce
 
-open private readProjectionFunction from Fir.Wasm.Emit.ResidentRuntime in
+open Fir.Wasm.Emit.ResidentRuntime (readProjectionFunction) in
 /-- Every supported `.objectProj` or `.scalarProj` in `art.source.runtimeOperations` ships its
 exact `ResidentRuntime` read-projection helper unchanged in `art.linked.functions`. -/
 theorem compiled_readProjection_ships
@@ -4709,8 +4715,8 @@ theorem compiled_stringLiteral_ships
   obtain ⟨ord, f, hfIn, hOk⟩ := hP op hOpT hStr
   exact ⟨ord, f, hOk, Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn⟩
 
-open private readProjectionFunction from Fir.Wasm.Emit.ResidentRuntime in
-open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount in
+open Fir.Wasm.Emit.ResidentRuntime (readProjectionFunction) in
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction) in
 /-- **Umbrella theorem (`compiled_core_ships`):**
 For every binary artifact produced by `compileBinaryArtifact program entries = .ok art`,
 All 17 proved core resident helper families (allocator + release helpers + reads + writes +

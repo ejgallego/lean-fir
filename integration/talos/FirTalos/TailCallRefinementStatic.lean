@@ -46,39 +46,18 @@ open Fir.Wasm
 open Fir.Wasm.Emit.TailCall
 open FirTalos.Correctness
 
-open private
-  sameFVar
-  parameterAssignments
-  FVarNames
-  functionLocalNames
-  containsFVar
-  insertFVar
-  intersectFVars
-  isFunctionLocal
-  AssignmentFlow
-  AssignmentFlow.fallthrough
-  AssignmentFlow.branches
-  AssignmentFlow.needsInitialization
-  mergeAssigned
-  analyzeInstructions
-  analyzeInstruction
-  localsNeedingInitialization
-  functionBodyFallsThrough
-  localInitializations
-  boundLabels
-  containsLabel
-  freshLoopLabel
-  freshLoopLabel_not_contains
-  rewriteInstructions
-  rewriteInstruction
-  containsDirectSelfTailCall
-  instructionContainsDirectSelfTailCall
-  functionBodyFallsThrough_of_checked
-  labels_bound
+open private parameterAssignments FVarNames functionLocalNames containsFVar insertFVar
+  intersectFVars isFunctionLocal AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.branches
+  AssignmentFlow.needsInitialization mergeAssigned analyzeInstructions analyzeInstruction
+  localsNeedingInitialization localInitializations boundLabels containsLabel
+  freshLoopLabel_not_contains functionBodyFallsThrough_of_checked labels_bound
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (sameFVar)
+open Fir.Wasm.Emit.TailCall (functionBodyFallsThrough freshLoopLabel rewriteInstructions
+  rewriteInstruction containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
-open private declarationNames_nodup checkUnaryPhysical checkBinaryPhysical
-  checkLoadPhysical checkStorePhysical from Fir.Wasm.Validate
+open private declarationNames_nodup from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 /-! ### Module-level alignment of `eliminateDirectSelfCalls` -/
 

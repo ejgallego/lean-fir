@@ -141,7 +141,8 @@ private theorem ReadCode.ends (safe : ReadCode wm env program)
       simp only [returnMachine, targetStepWithTerminal, imported, Wasm.execOne.eq_def,
         Wasm.run.eq_def, chosen, invoked]
 
-open private split_program Elided.lower from FirTalos.HostedContinuation
+open private split_program from FirTalos.HostedContinuation
+open private Elided.lower from FirTalos.HostedContinuation
 open private return_compiled from FirTalos.HostedReturn
 open private split_read from FirTalos.HostedReads
 open private Push scalar_shape from FirTalos.HostedConstants

@@ -48,7 +48,7 @@ open FirTalos.Binary.HelperStays FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.LinkerStringRead
 open FirTalos.TailCallRefinement FirTalos.ExportRoutingRefinement
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint from FirTalos.Binary.AllocOpsPlaced
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open Fir.LeanIR.Spec.RC (bindList bind_eq)

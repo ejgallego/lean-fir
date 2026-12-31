@@ -14,8 +14,10 @@ namespace FirTalos.Linking
 open Lean Wasm FirTalos.Concrete Fir.Wasm.Concrete
 open FirTalos.Concrete.ResidentRelease Fir.Wasm.Emit.ResidentRelease
 open Fir.Wasm.Emit.ResidentAllocator (recycleName)
-open private objectParam checkParam addressLocal kindLocal countLocal captureCountLocal descriptorLocal refCountLocal flagsLocal
-  markerLocal arrayCursorLocal arrayIndexLocal arrayReleaseLoop constructorReleaseLoop from Fir.Wasm.Emit.ResidentRelease
+open private arrayReleaseLoop constructorReleaseLoop from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (objectParam checkParam addressLocal kindLocal countLocal
+  captureCountLocal descriptorLocal refCountLocal flagsLocal markerLocal arrayCursorLocal
+  arrayIndexLocal)
 
 /-- The end of a release: the recycler gets the block. -/
 def recycleEnd (recycle : Nat) : Program := [.localGet addressIndex, .call recycle, .ret]

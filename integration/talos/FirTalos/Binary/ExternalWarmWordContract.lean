@@ -24,7 +24,7 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.HostedSteps FirTalos.Hosted
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.ExternalOracleBridge
 open FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
 open FirTalos.Binary.HelperStays Headroom
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 /-- Factor the simulation through a hosted oracle that respects related
 requests. -/

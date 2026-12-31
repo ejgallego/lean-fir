@@ -59,10 +59,10 @@ open FirTalos.Binary.LinkerByteArray (adaptBAInstr adaptBAInstrs adapted_ba_body
   checkedDecProg memmoveMem mem_write8_bytes_eq mem_write32_bytes_eq)
 open FirTalos.Linker (Free)
 
-open private internalizeSelected rewriteInstruction rewriteFunction implementationHelperNames
-  extractAliasFunction
+open private rewriteInstruction rewriteFunction extractAliasFunction
   from Fir.Wasm.Emit.ResidentString
-open private applyStepsPlanned isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentString (internalizeSelected implementationHelperNames)
+open Fir.Wasm.Emit.ResidentLinker (applyStepsPlanned isTailCallStep)
 open private declCalls calls_of_declCalls hasRuntimeCall from FirTalos.Binary.LinkerNatArith
 open private free_of_name still_of_noGlobals isHelper_of_name extName_from_bytes
   name_toString_2 name_toString_3 name_toString_4 name_toStringWithSep_step

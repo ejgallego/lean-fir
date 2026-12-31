@@ -42,8 +42,8 @@ open Lean Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Compiler Fir.Compiler.Contract
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.HostedTrace FirTalos.HostedSteps FirTalos.HostedRuntimeLaws
 
-open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
-  validateFunctionWithIndex from Fir.Wasm.Validate
+open private validateFunctionWithIndex from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 /-! ## 1. Stack-height typing for adapted Talos programs -/
 

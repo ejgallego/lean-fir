@@ -39,8 +39,10 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTal
 open FirTalos.HostedTrace
 
 open Fir.LeanIR.Spec.RC (bindList bind_eq)
-open private split_program Elided.lower from FirTalos.HostedContinuation
-open private return_compiled return_source return_adapted from FirTalos.HostedReturn
+open private split_program from FirTalos.HostedContinuation
+open private Elided.lower from FirTalos.HostedContinuation
+open private return_source return_adapted from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 open private literal_compiled from Fir.Compiler.HeapLiterals
 open private projection_compiled usize_compiled scalar_compiled unbox_compiled shared_compiled
   from FirTalos.HostedReads
@@ -51,16 +53,17 @@ open private no_fields from FirTalos.HostedInline
 open private source_inc_step' source_dec_step from FirTalos.HostedDecrement
 open private bind_success from FirTalos.HostedEntry
 open private findDecl_of_nameUnique_mem from FirTalos.HostedBackend
-open private validateFunctionWithIndex validateModuleShapeWithIndex
-  firstDuplicateIndexed? firstDuplicateIndexed?_none_nodup insertDeclarationCall from Fir.Wasm.Validate
+open private validateFunctionWithIndex firstDuplicateIndexed?_none_nodup from Fir.Wasm.Validate
+open Fir.Wasm (validateModuleShapeWithIndex firstDuplicateIndexed? insertDeclarationCall)
 open private declaredParameterKinds? straightLineResultKind? from Fir.Wasm.Lower
 open private validator_bind_ok from FirTalos.HostedReadResolver
-open private PersistentPreserved persistentPreserved_refl persistentPreserved_trans
-  persistentPreserved_alloc persistentPreserved_retains persistentPreserved_release
-  genuineCaches_of_persistentPreserved NoFail noFail_pure noFail_bind noFail_need
-  noFail_ensure noFail_live noFail_ctorAt noFail_checkedValue noFail_continueLet
-  noFail_scopeArg noFail_arrayMapM noFail_tag noFail_scalarRead noFail_unbox
-  noFail_releaseAt spec_stopped step_ret_nil_stops from FirTalos.HostedBalancedRC
+open private persistentPreserved_refl persistentPreserved_trans persistentPreserved_alloc
+  persistentPreserved_retains persistentPreserved_release genuineCaches_of_persistentPreserved
+  NoFail noFail_pure noFail_bind noFail_need noFail_ensure noFail_live noFail_ctorAt
+  noFail_checkedValue noFail_continueLet noFail_scopeArg noFail_arrayMapM noFail_tag
+  noFail_scalarRead noFail_unbox noFail_releaseAt spec_stopped step_ret_nil_stops
+  from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 
 /-! ## 1. `localsNodup`, `callSignature?`, `KindSound` preservation, and symbolic validation -/
 

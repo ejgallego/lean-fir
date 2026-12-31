@@ -3,9 +3,8 @@ import Fir.Compiler.Coverage
 import Fir.Wasm.Validate
 
 open Fir.Wasm
-open private firstDuplicateIndexed? duplicatePassStep duplicateScan
-  duplicatePass_absent_of_nodup hashSetOfArray validateModuleShapeWithIndex
-  from Fir.Wasm.Validate
+open private duplicatePassStep duplicateScan duplicatePass_absent_of_nodup from Fir.Wasm.Validate
+open Fir.Wasm (firstDuplicateIndexed? hashSetOfArray validateModuleShapeWithIndex)
 
 namespace Fir.Compiler.Coverage
 
@@ -127,7 +126,8 @@ private theorem returnTable_shape
   erw [allExportsKnown n h]
   rfl
 
-open private validateLazyCacheInitializers validateFunctionWithIndex from Fir.Wasm.Validate
+open private validateFunctionWithIndex from Fir.Wasm.Validate
+open Fir.Wasm (validateLazyCacheInitializers)
 
 /-- A closed table with unique names, no runtime operations and
 context-independent row checks passes the production module validator. -/

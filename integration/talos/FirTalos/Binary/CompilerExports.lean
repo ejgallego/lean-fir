@@ -9,23 +9,26 @@ open FirTalos.Binary.BinaryRoundTrip
 open Fir.Wasm Fir.Wasm.Emit
 open WasmBinaryDecoder
 open private encodeValidated_sections emittedSections emittedChoices selectSections frameSections
-  decodeSection_production exportPayload exportList exportRows ExportItem exportItemBytes functionExportItem
+  decodeSection_production exportPayload exportList ExportItem exportItemBytes functionExportItem
   memoryExportItem functionExports emitted_moduleChoices moduleChoices vectorChoice memoryChoice
-  BodyRow BodyRow.mk BodyRow.fn BodyRow.bytes readExact_production concat_cons
+  readExact_production concat_cons
   from FirTalos.Binary.RoundTrip
+open FirTalos.Binary.BinaryRoundTrip (exportRows BodyRow BodyRow.mk BodyRow.fn BodyRow.bytes)
 open private readName_production from FirTalos.Binary.RoundTrip
 open private readExport_name from FirTalos.Binary.RoundTrip
-open private Sections Sections.mk Sections.exports parseSection readSections assemble readExact readExport
-  from FirTalos.Binary.Decoder
+open private parseSection readSections readExact readExport from FirTalos.Binary.Decoder
+open FirTalos.Binary.WasmBinaryDecoder (Sections Sections.mk Sections.exports assemble)
 open private emptySections decodeSection_noOk_of_large readSections_cons_eq encodeSection_toList
   from FirTalos.Binary.CompilerImports
 open private decodeLEB_noOk_of_large from FirTalos.Binary.CompilerImports
 open private encodeU32_toList from FirTalos.Binary.RoundTrip
-open private encodeSection encodeU32 encodeVector encodeName encodeExport encodeMemoryExport encodeFunctionBody buildEncodeIndex
-  concat from Fir.Wasm.Emit.Binary
+open private encodeSection encodeVector encodeName encodeExport encodeMemoryExport concat
+  from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (encodeU32 encodeFunctionBody buildEncodeIndex)
 open private readVectorItems from FirTalos.Binary.Decoder
-open private checkPostconditions from Fir.Wasm.Emit.ResidentLinker
-open private validateOutput throw_eq_error from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentLinker (checkPostconditions)
+open private throw_eq_error from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (validateOutput)
 
 private theorem parseSection_preserves_exports (sections next : Sections) (id : UInt8)
     (payload : List UInt8) (parsed : parseSection sections id payload = .ok next)

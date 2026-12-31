@@ -18,7 +18,7 @@ open Fir.Wasm
 open FirTalos.Binary.BinaryRoundTrip FirTalos.Binary.CompiledDecode FirTalos.Binary.Transport
 open private boundOk from FirTalos.HostedAdapterCoverage
 open private validationContext_localKind?_eq_findLocalKind? from Fir.Compiler.Coverage
-open private insertDeclarationCall from Fir.Wasm.Validate
+open Fir.Wasm (insertDeclarationCall)
 open private encoderFunctionFlow from FirTalos.Binary.RoundTrip
 
 /-! ## The checker depends only on its lookups -/

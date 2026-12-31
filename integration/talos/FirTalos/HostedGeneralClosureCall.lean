@@ -37,10 +37,11 @@ open private split_program from FirTalos.HostedContinuation
 open private bind_success from FirTalos.HostedEntry
 open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private transfer_charge from FirTalos.HostedClosureTransfer
-open private PersistentPreserved persistentPreserved_refl persistentPreserved_trans persistentPreserved_retains
-  persistentPreserved_release persistentPreserved_setIfInBounds_of_nonPersistent
-  NoFail noFail_pure noFail_bind noFail_need noFail_ensure noFail_live noFail_scopeArg noFail_arrayMapM
+open private persistentPreserved_refl persistentPreserved_trans persistentPreserved_retains
+  persistentPreserved_release persistentPreserved_setIfInBounds_of_nonPersistent NoFail
+  noFail_pure noFail_bind noFail_need noFail_ensure noFail_live noFail_scopeArg noFail_arrayMapM
   from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private noFail_retains noFail_release from FirTalos.HostedGeneralExternalCall
 open private noFail_bindParams from FirTalos.HostedResetReuseExec
 open private check_let_tail_dc' from FirTalos.HostedDirectCallContract

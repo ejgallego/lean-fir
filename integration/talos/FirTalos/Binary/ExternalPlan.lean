@@ -15,8 +15,8 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperStays
 open FirTalos.Linker (Code keep andThen substOne planCode PlanResult planTargets probeModule bind_ok)
-open private applySteps isTailCallStep rewriteProbeName rewriteProbeLabel RewritePlan
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applySteps isTailCallStep rewriteProbeName rewriteProbeLabel
+  RewritePlan)
 
 variable {F : Name → Function → Prop} {Ext : Name → Prop}
 

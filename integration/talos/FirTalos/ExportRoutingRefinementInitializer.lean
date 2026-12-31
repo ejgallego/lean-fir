@@ -164,7 +164,7 @@ private theorem addDeclarationParams_empty_of_params_empty
       | cons param rest => exact False.elim (paramsNonempty (by simp [h]))
     simpa using paramsEmpty
 
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 def noTopSelfCall (fn : Fir.Wasm.Function) (code : List Fir.Wasm.Instruction) : Prop :=
   ∀ instruction, instruction ∈ code → instruction ≠ .call (.declaration fn.name)

@@ -899,7 +899,7 @@ theorem installed_perm {caches : List (Name × ConcreteValue)} {slots : List Nam
       refine List.nodup_append.mpr ⟨this.1, (List.nodup_cons.mp this.2.1).2, fun a l b r => ?_⟩
       exact this.2.2 a l b (List.mem_cons_of_mem _ r)
 
-open private readDeclaredCachesFrom readDeclaredCaches from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (readDeclaredCachesFrom readDeclaredCaches)
 
 /-- The hosted model reads its declared slots with the same function. -/
 theorem readDeclaredCachesFrom_eq (declarations : List (Name × AbiKind)) (store : Wasm.Store Host) (index : Nat) :

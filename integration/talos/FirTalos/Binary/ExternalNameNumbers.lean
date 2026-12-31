@@ -79,8 +79,8 @@ theorem numeric_available : Grows (ResidentNumeric.internalizeAvailable · false
 
 section BigNumeric
 
-open private rewriteFunction from Fir.Wasm.Emit.ResidentBigNumeric
-open private internalCallSiteRewrites from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (rewriteFunction)
+open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites)
 
 set_option maxHeartbeats 2000000 in
 theorem big_numeric : Grows (ResidentBigNumeric.internalize · false) := by

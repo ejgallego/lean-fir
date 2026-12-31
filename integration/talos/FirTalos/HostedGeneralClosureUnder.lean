@@ -32,7 +32,8 @@ open private bind_success from FirTalos.HostedEntry
 open private transfer_charge from FirTalos.HostedClosureTransfer
 open private unwind_under_labels reload_result_local from FirTalos.HostedClosureUnder
 open private decode_word32_fields from FirTalos.HostedClosureCreate
-open private PersistentPreserved persistentPreserved_trans noFail_continueLet from FirTalos.HostedBalancedRC
+open private persistentPreserved_trans noFail_continueLet from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private check_let_tail_dc' letValueKind_of_matchesType from FirTalos.HostedDirectCallContract
 open private binderNamesUnique_let_step from FirTalos.HostedGeneralSimulation
 open private mapM_at bind_values kinds_at param_kind next_or_fault transferred_keeps same_decl

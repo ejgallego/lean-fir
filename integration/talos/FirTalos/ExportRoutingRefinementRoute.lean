@@ -16,7 +16,8 @@ namespace FirTalos.ExportRoutingRefinement
 
 open Lean Fir.Wasm Fir.Wasm.Emit.CachedExport
 
-open private singletonResult? freshEvaluator from Fir.Wasm.Emit.CachedExport
+open private singletonResult? from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 
 variable {m n out : Fir.Wasm.Module} {p : Plan} {i slot : Nat} {name : Name}

@@ -19,7 +19,7 @@ open FirTalos.Concrete FirTalos.HostedSteps FirTalos.Correctness FirTalos.Reside
 open FirTalos.GenericTargetMachine Fir.Compiler.Primitives FirTalos.Linker
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledTransport FirTalos.Binary.CompiledDecode
 
-open private closureMatchFunction from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (closureMatchFunction)
 open private no_slots from FirTalos.Binary.HostedInstanceRuns
 
 variable {program : ImpureProgram} {entries : Array Name} {entry : Name}

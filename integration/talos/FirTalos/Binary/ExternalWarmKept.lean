@@ -23,7 +23,8 @@ open Fir.Wasm.Emit.BinaryNames (reference)
 open FirTalos.Binary.BinaryModel
 open FirTalos.Binary.CompiledDecode
 open FirTalos.Binary.HelperStays (valid_declarations)
-open private installPanic buildPanicFunction buildPanicFunction_facts array_mapM_mem_of_mem from Fir.Wasm.Emit.ResidentPanicReport
+open private buildPanicFunction_facts array_mapM_mem_of_mem from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic buildPanicFunction)
 
 variable {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
 

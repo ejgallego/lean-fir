@@ -3860,8 +3860,7 @@ private theorem callSignature?_of_closed_same {linked : Fir.Wasm.Module} {f k : 
   rw [← hSame.name, ← hSigEq]
   simp [Fir.Wasm.Module.callSignature?, hClosed, hFindEq]
 
-open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
-  from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 open private u32 requireHeapAddress load32 dynamicByteLoad equalsConst trapWhenTrue trapUnlessTrue
   validateNatural loadNaturalParts loadDecodeByte doubleDecodedCodePoint
   scaleDecodedCodePointBy64 appendContinuationByte

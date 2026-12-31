@@ -5,7 +5,7 @@ set_option autoImplicit false
 namespace FirTalos.Binary.LinkerFixedWidth
 open Lean (Name)
 open Fir.Wasm
-open private uint8PureDecls uint16PureDecls from FirTalos.Binary.LinkerFixedWidth
+open FirTalos.Binary.LinkerFixedWidth (uint8PureDecls uint16PureDecls)
 
 private def paramsFit (n : Name) : Bool :=
   match emittedHelper n with

@@ -117,7 +117,7 @@ section
 open Lean (Name FVarId)
 open Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit FirTalos.Correctness FirTalos.Concrete Fir.Wasm.Concrete
 
-open private BinaryNames.operation from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.BinaryNames (operation)
 
 attribute [local instance] keyBEq keyHash
 
@@ -405,7 +405,7 @@ section
 open Lean (Name FVarId)
 open Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit FirTalos.Correctness FirTalos.Concrete Fir.Wasm.Concrete
 
-open private resolveImports from FirTalos.ConcreteResolver
+open FirTalos.Concrete (resolveImports)
 
 attribute [local instance] keyBEq keyHash
 

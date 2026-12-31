@@ -12,8 +12,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperStays
 open FirTalos.Linker (PlanResult persistentPlan)
 
-open private applyStep applyPersistentPlan helperTailCalls RewritePlan
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applyPersistentPlan helperTailCalls RewritePlan)
 
 /-- The increment helper emitted for closure capture retention survives the
 closure transfer pipeline, up to placement of unrelated globals. -/

@@ -12,8 +12,8 @@ namespace FirTalos.Binary.HelperStays
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (Code Free Front)
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
-open private cacheSetFunction from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction)
 
 def IsCacheSet (op : RuntimeOp) : Prop := ∃ initializer kind, op = .cacheSet initializer kind
 

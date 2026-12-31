@@ -17,7 +17,7 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Concrete.SpecHeap Fir.Wasm.Emit.CachedExport
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace FirTalos.ExportRoutingRefinement
-open private freshEvaluator from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 
 /-- Neither this name nor a number below it is the name of an apply function. -/
 private def Apart (name : Name) : Prop := name ≠ .str .anonymous "fir_apply" ∧ applyArity? name = none

@@ -14,7 +14,8 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.HostedSteps FirTalos.HostedTrace
 open FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open private persistentPreserved_payload_literal from FirTalos.HostedGeneralLiteral
-open private PersistentPreserved persistentPreserved_alloc from FirTalos.HostedBalancedRC
+open private persistentPreserved_alloc from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private no_fields from FirTalos.HostedInline
 
 variable {guard : CallGuard} {reuse : FirTalos.Concrete.Hosting} {tables : ClosureTables} {m : AddrMap} {store : Wasm.Store Host}

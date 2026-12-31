@@ -1,7 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import Fir.Wasm.Validate
 
-open private firstDuplicateIndexed? validateModuleShapeWithIndex from Fir.Wasm.Validate
+open Fir.Wasm (firstDuplicateIndexed? validateModuleShapeWithIndex)
 
 namespace FirTalos.Concrete
 

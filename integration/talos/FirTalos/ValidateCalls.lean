@@ -13,7 +13,7 @@ the module contains duplicate names.
 set_option autoImplicit false
 
 open Lean Fir.Wasm
-open private insertDeclarationCall from Fir.Wasm.Validate
+open Fir.Wasm (insertDeclarationCall)
 
 namespace FirTalos.ValidateLaws
 

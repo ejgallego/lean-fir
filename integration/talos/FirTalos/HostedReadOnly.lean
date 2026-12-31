@@ -18,11 +18,11 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 open private follow_interval from FirTalos.HostedReturn
-open private split_program Elided.lower Elided.source_step from FirTalos.HostedContinuation
+open private split_program Elided.source_step from FirTalos.HostedContinuation
+open private Elided.lower from FirTalos.HostedContinuation
 open private projection_compiled usize_compiled scalar_compiled unbox_compiled shared_compiled
   from FirTalos.HostedReads
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 variable {mod : Spec.Module} {entry : Name} {input : SourceInput}
   {oracle : Spec.ExternalOracle .bits32} {st next : Spec.State .bits32} {sc : Spec.Scope .bits32}

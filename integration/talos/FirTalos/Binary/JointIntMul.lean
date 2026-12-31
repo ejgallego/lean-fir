@@ -48,10 +48,11 @@ open FirTalos.Resident.Reuse
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.ResidentAllocator (allocateFunction allocateName oomTrapFunction oomTrapName oomFrontierMark)
 
-open private applyStep applySteps applyPersistentPlan isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan isTailCallStep)
 open private trapWhenTrue requireAligned pagesForEnd from Fir.Wasm.Emit.ResidentAllocator
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
-open private internalizeSelected checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
+open private checkedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected trustedCalls)
 open private allLent_of_all_borrow array_to_two helperEntry_of_adapt
   exact_of_same_validate exact_of_same_limb
   from FirTalos.Binary.NatDecisionContract

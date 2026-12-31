@@ -17,12 +17,12 @@ set_option autoImplicit false
 namespace FirTalos.ExportRoutingRefinement
 
 open Lean Fir.Wasm Fir.Wasm.Emit.CachedExport Fir.Wasm.Emit.TailCall
-open private singletonResult? freshEvaluator from Fir.Wasm.Emit.CachedExport
+open private singletonResult? from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 /-- The module component of the enabled tail-call pass. -/
 def tailModule (m : Fir.Wasm.Module) : Fir.Wasm.Module :=

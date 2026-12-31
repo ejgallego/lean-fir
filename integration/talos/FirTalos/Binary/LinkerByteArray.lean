@@ -61,18 +61,16 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Binary.LinkerStringPosRaw
 open FirTalos.Linker (Free)
 
-open private checkedCalls trustedCalls InputValidation.trusted ProofIndexValidation.trusted
-  releaseConsumedFunctionFor sizeFunctionFor getFunctionFor ugetFunctionFor
-  wideSetFunctionFor pushFunctionFor pushUInt64LEFunctionFor copySliceFunctionFor
-  newSizeLocal newCapacityLocal
-  functionsFor selectedInternalHelperNames internalizeSelected
-  decodeSaturatingNatural32 requireLiveNatural selectDoubledCapacity
+open private checkedCalls releaseConsumedFunctionFor sizeFunctionFor getFunctionFor
+  ugetFunctionFor wideSetFunctionFor pushFunctionFor pushUInt64LEFunctionFor copySliceFunctionFor
+  newSizeLocal newCapacityLocal decodeSaturatingNatural32 requireLiveNatural selectDoubledCapacity
   from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (InputValidation.trusted ProofIndexValidation.trusted)
+open Fir.Wasm.Emit.ResidentByteArray (trustedCalls functionsFor selectedInternalHelperNames
+  internalizeSelected)
 
-open private applyStep isTailCallStep transform applyStepsPlanned
-  from Fir.Wasm.Emit.ResidentLinker
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep transform applyStepsPlanned)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 /-! ## Section 1: Pure byte-level models, `ByteArray.copySlice` bridge, and headroom bounds -/
 

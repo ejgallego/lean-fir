@@ -22,7 +22,7 @@ open FirTalos.Linking FirTalos.Linking.Joint FirTalos.Linker
 open Fir.Compiler.PrimitiveSignatures (Row Declared declared? negSucc stringByte)
 open FirTalos.Binary.NatDecisionContract FirTalos.Linking.NatDecision FirTalos.Linking.FixedWidthNat
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
 
 /-- A decision that keeps only the positive proof. -/
 local notation:max "Proof" p:max => Option (PLift p)

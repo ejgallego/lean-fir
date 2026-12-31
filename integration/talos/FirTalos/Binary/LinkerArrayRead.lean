@@ -55,12 +55,13 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Binary.LinkerStringRead (ReadHelperInvariants)
 open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceName)
 
-open private usizeFunctionFor ugetBorrowedFunctionFor getBorrowedFunctionFor
-  ugetFunctionFor getFunctionFor sizeFunctionFor functionsFor
-  InputValidation.trusted ProofIndexValidation.trusted
+open private usizeFunctionFor ugetBorrowedFunctionFor getBorrowedFunctionFor ugetFunctionFor
+  getFunctionFor sizeFunctionFor
   from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (ProofIndexValidation.trusted)
+open Fir.Wasm.Emit.ResidentArray (functionsFor InputValidation.trusted)
 
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
 open private externalImport_resultKinds from FirTalos.HostedCacheABI
 
 /-! ## Section 1: Checked & trusted helper code, adaptation, and Wasm execution -/
@@ -2174,9 +2175,9 @@ theorem trustedGetOwned_invariants : ReadHelperInvariants trustedGetOwned := by
     hf.1, hf.2, by decide⟩
 
 section ArraySlots
-open private internalizeSelected rewriteInstruction trustedCalls
-  from Fir.Wasm.Emit.ResidentArray
-open private rewriteFunction from Fir.Wasm.Emit.ResidentCallSite
+open private rewriteInstruction trustedCalls from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected)
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction)
 
 private theorem forIn_pair_first_ok {ε α : Type} {a b : α}
     {body : α → Unit → Except ε (ForInStep Unit)}
@@ -2438,7 +2439,8 @@ theorem arraysTrustedAvailable_installs_owned {n : Name} (hDecl : ArrayReadOwned
 end ArraySlots
 
 section ByteArrayOtherSlots
-open private internalizeSelected checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentByteArray
+open private checkedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected trustedCalls)
 
 private theorem byteArrayAvail_slots_id {n : Name}
     (hNotBox : n ∉ ResidentScalarBox.externalDeclarations.toList)

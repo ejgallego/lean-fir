@@ -22,14 +22,14 @@ open FirTalos.Linking (RuntimeOnly)
 open Fir.Compiler.Coverage (Fragment collectRuntimeOps_indexed)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open private validateInput from Fir.Wasm.Emit.ResidentPanicReport
-open private isTailCallStep requiresMaterializedBodies rewriteFunctionBatch
-  callSiteRewritesForStep callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
-open private getTagCallSiteRewrite inlineGetTagObjectLocal inlineGetTagResultLocal
-  from Fir.Wasm.Emit.ResidentRuntime
-open private instructionCalls from Fir.Wasm.Emit.ResidentCallSite
-open private availableCallSiteRewrites applyStepsPlanned applyPersistentPlan
-  from Fir.Wasm.Emit.ResidentLinker
-open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep requiresMaterializedBodies rewriteFunctionBatch
+  callSiteRewritesForStep)
+open Fir.Wasm.Emit.ResidentRuntime (getTagCallSiteRewrite inlineGetTagObjectLocal
+  inlineGetTagResultLocal)
+open Fir.Wasm.Emit.ResidentCallSite (instructionCalls)
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites applyStepsPlanned applyPersistentPlan)
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
 open private operations_specialize_sub specializeCheckedDecrementInstructions_cons_other
   from FirTalos.Binary.RuntimeDecrementBridge
 

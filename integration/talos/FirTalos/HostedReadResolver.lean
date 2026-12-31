@@ -15,8 +15,8 @@ runtime subset.
 namespace FirTalos.Concrete
 
 open Lean Lean.Compiler Fir.Wasm
-open private resolveImports from FirTalos.ConcreteResolver
-open private validateModuleShapeWithIndex from Fir.Wasm.Validate
+open FirTalos.Concrete (resolveImports)
+open Fir.Wasm (validateModuleShapeWithIndex)
 
 deriving instance ReflBEq, LawfulBEq for Wasm.GcHeapType
 deriving instance ReflBEq, LawfulBEq for Wasm.ValueType

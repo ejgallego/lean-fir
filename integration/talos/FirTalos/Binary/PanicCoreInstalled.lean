@@ -86,7 +86,7 @@ open FirTalos.Binary.PanicCoreRun
 open FirTalos.Binary.HelperStays (Resolved Increments IsIncrement Decrements IsDecrement)
 open FirTalos.Linker (HeapStart targets targetsOne targets_found)
 open Fir.Wasm.Emit.ResidentRelease
-open private decrementWrapper from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (decrementWrapper)
 open private panicRuntimeRewrite from FirTalos.Binary.PanicCoreRun
 
 /-- The wrapper and its three callees in the same decoded binary. -/

@@ -31,7 +31,8 @@ namespace FirTalos.Linking.Joint.NumberArith
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Linking.Joint
-open private applyStep callSiteRewritesForStep callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep callSiteRewritesForStep)
 open private natAddCallSiteBody natAddCallSiteRewriteFor natSubCallSiteBody natSubCallSiteRewriteFor
   inlineAddLeftLocal inlineAddRightLocal inlineAddPayloadLocal inlineAddResultLocal
   inlineSubLeftLocal inlineSubRightLocal inlineSubResultLocal
@@ -40,8 +41,7 @@ open private natAddCallSiteBody natAddCallSiteRewriteFor natSubCallSiteBody natS
 open private residentBigNumeric_extName_eq isHelper_of_simple free_of_simple
   declCalls hasRuntimeCall calls_of_declCalls
   from FirTalos.Binary.LinkerNatArith
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 /-! ## Exact `ResidentBigNumeric.externalName` values for all 8 helpers -/
 

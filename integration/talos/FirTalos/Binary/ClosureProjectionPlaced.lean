@@ -10,15 +10,14 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (Code Free Front Placed Falls Layout bind_ok regl reglOne slots)
 open FirTalos.Binary.NonAllocatingCoreContract
 
-open private applyStep
-  from Fir.Wasm.Emit.ResidentLinker
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining
-  isClosureApplicationOperation installClosureApplicationGlobals closureProjectionSuffix?
-  closureHeapBody requireActiveClosureApplication clearClosureApplication finishClosureProjection
-  closureProjectionFunction equalsConst loadFlags RuntimeBinding.mk RuntimeBinding.name
-  validateInput validateOutput
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
+open private isClosureApplicationOperation installClosureApplicationGlobals
+  clearClosureApplication equalsConst loadFlags validateInput
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
+  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining closureProjectionSuffix?
+  closureHeapBody requireActiveClosureApplication finishClosureProjection
+  closureProjectionFunction RuntimeBinding.mk RuntimeBinding.name validateOutput)
 
 open private calls_append regl_append regl_noGlobals array_mapM_mem_exists noTailCall_of_calls_ne
   runtime_batch_puts_rooted closureHeapBody_noGlobals closureHeapBody_calls

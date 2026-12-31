@@ -664,8 +664,7 @@ local elab "lower_private " mod:ident decl:ident " as " aliasName:ident : comman
 
 lower_private Fir.Compiler.LinkCoverage.General
   Fir.Compiler.LinkCoverageGeneral.array_filterMapM_mem as filterMap_mem
-lower_private Fir.Wasm.Emit.BinaryNames Fir.Wasm.Emit.BinaryNames.instructions as renameInstructions
-lower_private Fir.Wasm.Emit.BinaryNames Fir.Wasm.Emit.BinaryNames.rewrite as renameModule
+open Fir.Wasm.Emit.BinaryNames renaming instructions → renameInstructions, rewrite → renameModule
 
 theorem guarded_lower {program : ImpureProgram} {raw : Fir.Wasm.Module}
     (h : Fir.Wasm.lower program = .ok raw) :

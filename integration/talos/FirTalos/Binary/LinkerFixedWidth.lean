@@ -95,11 +95,10 @@ open FirTalos.Linker (Code Free Placed Front Falls flows flowsOne bind_ok regl r
 open FirTalos.Linking
 open FirTalos.Binary.ExternalOracleBridge (scalarExternalTarget)
 
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned helperTailCalls
-  isTailCallStep requiresMaterializedBodies rewriteFunctionBatch RewritePlan
-  rewriteProbeName rewriteProbeLabel from Fir.Wasm.Emit.ResidentLinker
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  helperTailCalls isTailCallStep requiresMaterializedBodies rewriteFunctionBatch RewritePlan
+  rewriteProbeName rewriteProbeLabel)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 /-! ## 1. Classification & Helper Table (`PureFixedWidthExt`: 61 declarations) -/
 
@@ -1462,11 +1461,11 @@ private theorem uint16_xor_eq {a b : UInt32} (ha : a.toNat < 65536) (hb : b.toNa
   change a.toNat ^^^ b.toNat = (UInt32.ofNat ((UInt16.ofNat a.toNat).toNat ^^^ (UInt16.ofNat b.toNat).toNat)).toNat
   rw [hA, hB, UInt32.toNat_ofNat_of_lt' (Nat.lt_trans (Nat.xor_lt_two_pow (n := 16) ha hb) (by decide))]
 
-private def uint8PureDecls : Array Name := #[
+def uint8PureDecls : Array Name := #[
   `UInt8.toBitVec, `UInt8.toNat, `UInt8.toUInt32, `UInt8.toUInt64, `UInt8.toUSize,
   `UInt8.decEq, `UInt8.decLt, `UInt8.decLe, `UInt8.shiftRight, `UInt8.land, `UInt8.lor]
 
-private def uint16PureDecls : Array Name := #[
+def uint16PureDecls : Array Name := #[
   `UInt16.shiftRight, `UInt16.toUInt8, `UInt16.toNat, `UInt16.toUInt32,
   `UInt16.toUInt64, `UInt16.decLt, `UInt16.land, `UInt16.xor, `UInt16.shiftLeft, `UInt16.lor]
 
@@ -3788,7 +3787,8 @@ private theorem ExtOutside.ite {P : Name → Prop} {r : Array ResidentCallSite.R
   · exact h
 
 section CallSiteExtTrack
-open private rewriteInstructions rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentCallSite
+open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction)
 
 private theorem extTrack_callSites {P : Name → Prop} {r : Array ResidentCallSite.Rewrite}
     (out : ExtOutside P r) {m : Fir.Wasm.Module} {b : Array Fir.Wasm.Function}
@@ -3908,7 +3908,7 @@ private theorem usize_extOutside : ExtOutside PureFixedWidthExt ResidentUSize.ca
   extOutside_of (by decide +kernel)
 private theorem array_extOutside : ExtOutside PureFixedWidthExt ResidentArray.trustedCallSiteRewrites :=
   extOutside_of (by decide +kernel)
-open private internalCallSiteRewrites from Fir.Wasm.Emit.ResidentBigNumeric in
+open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites) in
 private theorem big_extOutside : ExtOutside PureFixedWidthExt internalCallSiteRewrites :=
   extOutside_of (by decide +kernel)
 
@@ -3941,7 +3941,8 @@ private theorem extTrack_allocator (m : Fir.Wasm.Module) :
   post; all_goals ext_added
 
 section
-open private rewriteInstruction installBinding from Fir.Wasm.Emit.ResidentConstructor
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
+open Fir.Wasm.Emit.ResidentConstructor (installBinding)
 private theorem ctor_extRewrites (bs : _) (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction bs) } :=
   extBeside_of_rewriter (by exact .mapCalls _ _)
@@ -3965,7 +3966,8 @@ private theorem extTrack_constructors (m : Fir.Wasm.Module) :
 end
 
 section
-open private rewriteInstruction installBinding internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (installBinding internalizeMatching)
 private theorem lit_extRewrites (bs : _) (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction bs) } :=
   extBeside_of_rewriter (by exact .mapCalls _ _)
@@ -3989,7 +3991,8 @@ private theorem extTrack_literals (p : RuntimeOp → Bool) (m : Fir.Wasm.Module)
 end
 
 section
-open private rewriteInstruction installBinding from Fir.Wasm.Emit.ResidentScalarBox
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (installBinding)
 private theorem box_extRewrites (bs : _) (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction bs) } :=
   extBeside_of_rewriter (by exact .mapCalls _ _)
@@ -4042,8 +4045,8 @@ private theorem extTrack_increments (m : Fir.Wasm.Module) :
 end
 
 section
-open private rewriteInstruction specializeCheckedDecrementInstructions
-  from Fir.Wasm.Emit.ResidentRelease
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
 private theorem specialize_extFixed (ls : LocalKinds) :
     ∀ p, Calls PureFixedWidthExt p → specializeCheckedDecrementInstructions ls p = p
   | [], _ => by rw [specializeCheckedDecrementInstructions]
@@ -4101,7 +4104,8 @@ private theorem extTrack_releases (m : Fir.Wasm.Module) :
 end
 
 section
-open private rewriteInstruction internalizeBindings from Fir.Wasm.Emit.ResidentMutation
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings)
 private theorem mut_extRewrites (bs : _) (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction bs) } :=
   extBeside_of_rewriter (by exact .mapCalls _ _)
@@ -4151,9 +4155,10 @@ end
 
 section
 open private internalizeOperation internalizeOperationWithCallSiteRewrites
-  internalizeOperationUnchecked internalizeOperationsUnchecked validateOutput
-  installClosureApplicationGlobals rewriteRuntimeInstruction rewriteRuntimeInstructionBatch
+  installClosureApplicationGlobals rewriteRuntimeInstructionBatch
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput rewriteRuntimeInstruction)
 
 private theorem extTrack_runtime_output {a : Array Fir.Wasm.Function} (m : Fir.Wasm.Module)
     (h : ExtTrack PureFixedWidthExt a m.functions) :
@@ -4263,7 +4268,8 @@ private theorem extTrack_numericAvail (m : Fir.Wasm.Module) :
 end
 
 section
-open private rewriteInstruction rewriteFunction replacementNames from Fir.Wasm.Emit.ResidentBigNumeric
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (rewriteFunction replacementNames)
 private theorem big_ext_replaced (n : Name) (h : PureFixedWidthExt n) :
     replacementNames.get? n = none := by
   have out : ∀ d ∈ ResidentNumeric.externalDeclarations, ResidentNumeric.externalName d ≠ n := by
@@ -4396,7 +4402,8 @@ private theorem extTrack_hash (m : Fir.Wasm.Module) :
 end
 
 section
-open private rewriteInstruction internalizeSelected from Fir.Wasm.Emit.ResidentString
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
 private theorem str_extRewrites (ds : Array Name)
     (hDisj : ds.all (fun n => !allPureFixedWidthDecls.contains n) = true)
     (f : Fir.Wasm.Function) (cf : Cells f) :
@@ -4434,7 +4441,8 @@ private theorem extTrack_stringAvail (m : Fir.Wasm.Module) :
 end
 
 section
-open private rewriteInstruction internalizeSelected from Fir.Wasm.Emit.ResidentFallback
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentFallback
+open Fir.Wasm.Emit.ResidentFallback (internalizeSelected)
 private theorem extTrack_fallbackSelected (m : Fir.Wasm.Module) (ds : Array Name)
     (hDisj : ds.all (fun n => !allPureFixedWidthDecls.contains n) = true) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4458,8 +4466,9 @@ private theorem extTrack_fallbacksAvail (m : Fir.Wasm.Module) :
 end
 
 section
-open private rewriteRuntimeInstruction rewriteExternalInstruction internalizeRuntimeOne
-  internalizeRuntime from Fir.Wasm.Emit.ResidentFloat
+open private rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (rewriteRuntimeInstruction internalizeRuntimeOne
+  internalizeRuntime)
 private theorem extTrack_floatOne (m : Fir.Wasm.Module) (op : RuntimeOp) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
       (internalizeRuntimeOne m op) := by
@@ -4504,7 +4513,8 @@ private theorem extTrack_floatAvail (m : Fir.Wasm.Module) :
 end
 
 section
-open private rewriteInstruction internalizeSelected from Fir.Wasm.Emit.ResidentArray
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected)
 private theorem arr_extRewrites (ds : Array Name)
     (hDisj : ds.all (fun n => !allPureFixedWidthDecls.contains n) = true)
     (f : Fir.Wasm.Function) (cf : Cells f) :
@@ -4556,7 +4566,8 @@ private theorem extTrack_arraysAvailTrusted (m : Fir.Wasm.Module) :
 end
 
 section
-open private rewriteInstruction internalizeSelected from Fir.Wasm.Emit.ResidentByteArray
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected)
 private theorem extTrack_byteArraySelected (m : Fir.Wasm.Module) (ds : Array Name)
     (hDisj : ds.all (fun n => !allPureFixedWidthDecls.contains n) = true) (c : _) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4593,7 +4604,8 @@ end NonTargetSteps
 
 section ActiveSteps
 
-open private rewriteInstruction internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentFixedWidth in
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected) in
 /-- Placement theorem for `ResidentLinker.Step.fixedWidthAvailable`:
 - For `decl ∈ pureFixedWidthDecls`: either `decl` is not imported (block stays
   `[.call (.declaration decl)]`) or `decl` is internalized to

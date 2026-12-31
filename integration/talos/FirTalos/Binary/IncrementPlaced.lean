@@ -17,9 +17,12 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentReferenceCount
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (Code bind_ok Free Front)
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
-open private incrementBody checkedImmediateBody persistentBody liveHeapBody alignedHeapBody heapBody equalsConst rewriteInstruction
-  Binding Binding.operation Binding.name Binding.function from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
+open private incrementBody persistentBody liveHeapBody alignedHeapBody equalsConst
+  rewriteInstruction
+  from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (checkedImmediateBody heapBody Binding Binding.operation
+  Binding.name Binding.function)
 
 def IsIncrement (op : RuntimeOp) : Prop := ∃ amount check, op = .inc amount check
 
@@ -77,7 +80,7 @@ theorem increments_puts {op : RuntimeOp} (one : IsIncrement op) (m : Fir.Wasm.Mo
     · exact .inl rfl
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
 theorem string_puts {op : RuntimeOp} (one : IsIncrement op) (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) :
     Post (fun out => Puts Increments op m.functions out.functions) (internalizeSelected m ds false) := by
   have box : ¬ (fun o => o = op) (.unbox .uint32) := by obtain ⟨_, _, rfl⟩ := one; simp

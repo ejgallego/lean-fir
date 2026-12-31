@@ -51,7 +51,7 @@ open FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
 open FirTalos.Binary.HelperStays
 open Headroom
 
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 /-- The scalar declarations of the source and the emitted helper laws
 suffice for private calls. No run, reply or witness oracle is supplied. -/

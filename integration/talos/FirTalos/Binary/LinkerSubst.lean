@@ -84,8 +84,7 @@ end
 
 /-! ## The rewriters of the linker -/
 
-open private rewriteInstructionsBatch rewriteInstructionBatch RewritePlan
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (rewriteInstructionsBatch rewriteInstructionBatch RewritePlan)
 
 /-- What the plan puts in place of a call. -/
 def planCode (plan : RewritePlan) : Code := fun t => rewriteInstructionBatch plan (.call t)

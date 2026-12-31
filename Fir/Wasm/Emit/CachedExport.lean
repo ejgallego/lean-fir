@@ -33,7 +33,7 @@ def evaluateName (name : Name) : Name := name ++ `_fir_evaluate
 
 /-- Declarations and imports share a namespace. On a collision choose a suffix
 strictly larger than every existing numeric suffix under this prefix. -/
-private def freshEvaluator (module : Module) (name : Name) : Name :=
+def freshEvaluator (module : Module) (name : Name) : Name :=
   let stem := evaluateName name
   let used := module.functions.map (·.name) ++ module.imports.filterMap (·.declaration?)
   if !used.contains stem then stem
@@ -44,7 +44,7 @@ private def freshEvaluator (module : Module) (name : Name) : Name :=
       | _ => n
     .num stem next
 
-private def evaluatorSuffixStep (stem : Name) (n : Nat) (candidate : Name) : Nat :=
+def evaluatorSuffixStep (stem : Name) (n : Nat) (candidate : Name) : Nat :=
   match candidate with
   | .num parent i => if parent == stem then max n (i + 1) else n
   | _ => n

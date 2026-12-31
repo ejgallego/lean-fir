@@ -57,7 +57,7 @@ open FirTalos.Binary.LinkerStringRead
 open FirTalos.Linker (Code Free Falls flows flowsOne bind_ok regl reglOne)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep)
 open private adapted_import_results_length decodePhysicalLanes_singleton
   decodePhysicalLanes_pair decodePhysicalLane_word32 scalarTable_tagged_nonLeaf
   from FirTalos.Binary.LinkerStringRead
@@ -171,7 +171,7 @@ private theorem calls_of_declCalls {P : Name → Prop} (p : List Fir.Wasm.Instru
              calls_of_declCalls is hNoRt.2 (fun n hn => hAll n (by simp [declCalls, hn]))⟩
 end
 
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 open private extName_char8 boundsFunctions_names_list name_head_Array name_head_Nat name_head_Int
   maybeEscape_id_eq from FirTalos.Binary.LinkerStringRead
 
@@ -2045,8 +2045,9 @@ end BigNumericInstall
 /-! ### 2D. Non-owning step `Slots` preservation for ALL 7 `Nat` arithmetic/bitwise/shift/log2 ops -/
 
 section OtherStepSlots
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString
-open private internalizeSelected checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
+open private checkedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected trustedCalls)
 open private getTag_slots_id isShared_slots_id getObjTagNat_slots_id readProj_slots_id
   closureProj_slots_id closureMatch_slots_id allocator_slots_id constructors_slots_id
   literals_slots_id partialApps_slots_id setters_slots_id tagSetters_slots_id

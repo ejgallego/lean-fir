@@ -22,8 +22,9 @@ open FirTalos.Linking.Joint.NatAddSub (compiled_oomTrap_ships)
 open FirTalos.Binary.LinkerStringRead (kept_func_at eq_of_same_noLocals)
 open Fir.Wasm.Emit.ResidentAllocator (allocateFunction allocateName oomTrapFunction oomTrapName)
 
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
-open private internalizeSelected trustedCalls from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
+open private trustedCalls from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected)
 
 /-- The trusted array step itself checks the dependency names before installation. -/
 private theorem array_step_requires_core_names {m out : FwModule}

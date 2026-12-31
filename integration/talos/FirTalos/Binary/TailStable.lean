@@ -23,10 +23,10 @@ namespace FirTalos.Linker
 
 open Lean (Name FVarId)
 open Lean.Compiler Fir.LeanIR Fir.Wasm.Emit
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  rewriteInstructions rewriteInstruction localInitializations parameterAssignments
-  functionBodyFallsThrough freshLoopLabel sameFVar
-  from Fir.Wasm.Emit.TailCall
+open private localInitializations parameterAssignments from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (sameFVar)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall
+  rewriteInstructions rewriteInstruction functionBodyFallsThrough freshLoopLabel)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 /-- The second tail call pass has no direct self call left to rewrite. -/
@@ -259,7 +259,7 @@ private theorem tail_stable (f : Fn) (ends : Ends f.body) :
 open FirTalos.Renaming Fir.Wasm Fir.Compiler.Contract Fir.Compiler.Coverage
 open FirTalos.Correctness
 
-private theorem jump_ends {ctx : Context} {x : FVarId} {args : Array (LCNF.Arg .impure)}
+private theorem jump_ends {ctx : Fir.Wasm.Context} {x : FVarId} {args : Array (LCNF.Arg .impure)}
     (ok : compileJump ctx x args = .ok p) : Ends p := by
   unfold compileJump at ok
   split at ok
@@ -292,7 +292,7 @@ private theorem chain_ends {compile : LCNF.Code .impure → CompileM (List Ins)}
         exact ⟨[_], .ifElse a b, rfl, trivial⟩
       · cases ok
 
-private theorem core_ends (code : LCNF.Code .impure) {ctx : Context} {out : List Ins}
+private theorem core_ends (code : LCNF.Code .impure) {ctx : Fir.Wasm.Context} {out : List Ins}
     (ok : compileCodeCore ctx code = some (.ok out)) : Ends out := by
   rw [compileCodeCore.eq_def] at ok
   cases code with

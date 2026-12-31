@@ -187,31 +187,31 @@ theorem collectRuntimeOps_eq_empty_of_noRuntime {fs : Array Fir.Wasm.Function}
 
 /-! ## 2. Exact preservation through `BinaryNames.prepare` and resident passes -/
 
-open private BinaryNames.instructions BinaryNames.rewrite from Fir.Wasm.Emit.BinaryNames
-open private instructionCalls refinedResultLocals assignedLocals readsAsObject
-  from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.BinaryNames (instructions rewrite)
+open private readsAsObject from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (instructionCalls refinedResultLocals assignedLocals)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function RefinementState.facts RefinementState.mk)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
-open private rewriteFunctionBatch rewriteInstructionsBatch rewriteInstructionBatch
-  applyPersistentPlan applyStepsPlanned applyStep applySteps transform helperTailCalls
-  isTailCallStep requiresMaterializedBodies checkPostconditions RewritePlan
-  RewritePlan.callRewrites RewritePlan.callSiteRewrites availableCallSiteRewrites
-  rewriteProbeName rewriteProbeLabel ResidentLinker.addUnique
-  from Fir.Wasm.Emit.ResidentLinker
+open private ResidentLinker.addUnique from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (rewriteFunctionBatch rewriteInstructionsBatch
+  rewriteInstructionBatch applyPersistentPlan applyStepsPlanned applyStep applySteps transform
+  helperTailCalls isTailCallStep requiresMaterializedBodies checkPostconditions RewritePlan
+  RewritePlan.callRewrites RewritePlan.callSiteRewrites availableCallSiteRewrites rewriteProbeName
+  rewriteProbeLabel)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
-open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
-open private remapFunction remapInstruction remapGlobalIndex from Fir.Wasm.Emit.ResidentDeadCode
-open private installPanic installPanic_of_no_panic boundedRewind allocatorGlobals? AllocatorGlobals
-  AllocatorGlobals.frontier AllocatorGlobals.persistentFloor heapStartGlobal
-  requireField appendRecord pageBytes from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
+open Fir.Wasm.Emit.ResidentDeadCode (remapFunction remapInstruction remapGlobalIndex)
+open private installPanic_of_no_panic boundedRewind heapStartGlobal requireField appendRecord
+  pageBytes from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic allocatorGlobals? AllocatorGlobals
+  AllocatorGlobals.frontier AllocatorGlobals.persistentFloor)
 open private ResidentPanicReport.u32 from Fir.Wasm.Emit.ResidentPanicReport
-open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
-open private installClosureApplicationGlobals validateInput validateOutput
-  internalizeOperationsUnchecked from Fir.Wasm.Emit.ResidentRuntime
-open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction)
+open private installClosureApplicationGlobals validateInput from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (validateOutput internalizeOperationsUnchecked)
+open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind)
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
 open private trapWhenTrue requireAligned pagesForEnd u32
   address current requiredPages currentPages from Fir.Wasm.Emit.ResidentAllocator
 open private boundOk from FirTalos.HostedAdapterCoverage
@@ -995,7 +995,8 @@ private theorem internalizeIncrements_empty_ops {m out : Fir.Wasm.Module}
 end IncRewrite
 
 section RelRewrite
-open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentRelease
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (rewriteFunction)
 
 private theorem relRewriteInstructions_nil (is : List Fir.Wasm.Instruction) :
     is.map (rewriteInstruction []) = is := by
@@ -1188,7 +1189,7 @@ private theorem meta_platform : PreservesMeta (ResidentPlatform.internalizeAvail
   · exact ⟨rfl, rfl, rfl⟩
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected)
 private theorem meta_array_sel (ds : Array Name) (c : _) : PreservesMeta (internalizeSelected · ds c false) := by
   unfold internalizeSelected; meta_step
 private theorem meta_array : PreservesMeta (ResidentArray.internalize · false) := meta_array_sel _ _
@@ -1200,7 +1201,7 @@ private theorem meta_array_availTrusted : PreservesMeta (ResidentArray.internali
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFallback
+open Fir.Wasm.Emit.ResidentFallback (internalizeSelected)
 private theorem meta_fallback_sel (ds : Array Name) : PreservesMeta (internalizeSelected · ds false) := by
   unfold internalizeSelected; meta_step
 private theorem meta_fallback : PreservesMeta (ResidentFallback.internalize · false) := meta_fallback_sel _
@@ -1210,7 +1211,7 @@ private theorem meta_fallback_avail : PreservesMeta (ResidentFallback.internaliz
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
 private theorem meta_fixedWidth_sel (ds : Array Name) : PreservesMeta (internalizeSelected · ds false) := by
   unfold internalizeSelected; meta_step
 private theorem meta_fixedWidth : PreservesMeta (ResidentFixedWidth.internalizeAvailable · false) := by
@@ -1220,8 +1221,10 @@ end
 
 section
 open private internalizeOperation internalizeOperationWithCallSiteRewrites
-  internalizeOperationUnchecked internalizeOperationsUnchecked validateOutput
-  installClosureApplicationGlobals isClosureApplicationOperation from Fir.Wasm.Emit.ResidentRuntime
+  installClosureApplicationGlobals isClosureApplicationOperation
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput)
 private theorem meta_rt_out {a : Fir.Wasm.Module} (m : Fir.Wasm.Module)
     (h : m.dataSegments = a.dataSegments ∧ m.initializers = a.initializers ∧ m.globals = a.globals) :
     Post (fun out => out.dataSegments = a.dataSegments ∧ out.initializers = a.initializers ∧ out.globals = a.globals)
@@ -1264,7 +1267,7 @@ private theorem meta_rt_closMatch : PreservesMeta2 (ResidentRuntime.internalizeC
 end
 
 section
-open private internalizeBindings from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings)
 private theorem meta_mut_bind (bs) : PreservesMeta (internalizeBindings bs) := by
   intro m; unfold internalizeBindings; post; exact ⟨rfl, rfl, rfl⟩
 private theorem meta_setters : PreservesMeta (ResidentMutation.internalizeSetters · false) := by
@@ -1276,7 +1279,7 @@ private theorem meta_tagSetters : PreservesMeta (ResidentMutation.internalizeTag
 end
 
 section
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
 private theorem meta_lit (p) : PreservesMeta (internalizeMatching p · false) := by
   unfold internalizeMatching; meta_step
 private theorem meta_immNat : PreservesMeta (ResidentLiteral.internalizeImmediateNaturals · false) := meta_lit _
@@ -1292,7 +1295,7 @@ private theorem meta_scalarBox : PreservesMeta (ResidentScalarBox.internalizeAva
   intro m; unfold ResidentScalarBox.internalizeAvailable; exact meta_scalarBox_ops _ m
 
 section
-open private internalizeRuntimeOne internalizeRuntime from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (internalizeRuntimeOne internalizeRuntime)
 private theorem meta_float_one (op) : PreservesMeta (internalizeRuntimeOne · op) := by
   intro m; unfold internalizeRuntimeOne; post; all_goals exact ⟨rfl, rfl, rfl⟩
 private theorem meta_float_rt : PreservesMeta internalizeRuntime := by
@@ -1316,7 +1319,7 @@ private theorem meta_float_avail : PreservesMeta (ResidentFloat.internalizeAvail
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
 private theorem meta_ensure_str (ds : Array Name) : PreservesMeta (ResidentString.ensureHelpers · ds) := by
   intro m; unfold ResidentString.ensureHelpers; post; all_goals exact ⟨rfl, rfl, rfl⟩
 private theorem meta_str_sel (ds : Array Name) : PreservesMeta (internalizeSelected · ds false) := by
@@ -1344,7 +1347,7 @@ private theorem meta_hash : PreservesMeta (ResidentHash.internalizeAvailable · 
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected)
 private theorem meta_ba_sel (ds : Array Name) (c : _) : PreservesMeta (internalizeSelected · ds c false) := by
   unfold internalizeSelected; meta_step
 private theorem meta_ba_avail : PreservesMeta (ResidentByteArray.internalizeAvailable · false) := by
@@ -1584,7 +1587,8 @@ theorem callFree_setFrontierFunction (idx : Nat) :
 section EmptyRewrites
 
 section CtorRewrite
-open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentConstructor
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
+open Fir.Wasm.Emit.ResidentConstructor (rewriteFunction)
 private theorem ctorRewriteInsts_empty (is : List Fir.Wasm.Instruction) :
     is.map (rewriteInstruction (Std.HashMap.emptyWithCapacity 0)) = is := by
   apply Instruction.mapCalls_list_eq_self <;> simp
@@ -1594,7 +1598,8 @@ private theorem ctorRewriteFn_empty (f : Fir.Wasm.Function) :
 end CtorRewrite
 
 section LitRewrite
-open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentLiteral
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (rewriteFunction)
 private theorem litRewriteInsts_empty (is : List Fir.Wasm.Instruction) :
     is.map (rewriteInstruction (Std.HashMap.emptyWithCapacity 0)) = is := by
   apply Instruction.mapCalls_list_eq_self <;> simp
@@ -1604,8 +1609,9 @@ private theorem litRewriteFn_empty (f : Fir.Wasm.Function) :
 end LitRewrite
 
 section PartAppRewrite
-open private rewriteInstruction rewriteInstructions RewriteBinding collectHelperKeys
+open private rewriteInstruction rewriteInstructions collectHelperKeys
   from Fir.Wasm.Emit.ResidentClosureAllocation
+open Fir.Wasm.Emit.ResidentClosureAllocation (RewriteBinding)
 mutual
 private theorem partAppRewriteInsts_empty (is : List Fir.Wasm.Instruction) :
     rewriteInstructions (Std.HashMap.emptyWithCapacity 0) is = is := by
@@ -1658,7 +1664,7 @@ end MutRewrite
 end EmptyRewrites
 
 section PreCacheSteps
-open private internalizeBindings from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings)
 
 private theorem array_mapIdxM_empty {ε α β : Type} (f : Nat → α → Except ε β) :
     (#[] : Array α).mapIdxM f = .ok #[] := rfl
@@ -3007,9 +3013,8 @@ private theorem installFunctions_pure_spec {prep inst : Fir.Wasm.Module}
   exact hPostInst (inst, desc') hInst
 
 section SourceTailCalls
-open private rewriteInstructions rewriteInstruction parameterAssignments localInitializations
-  freshLoopLabel
-  from Fir.Wasm.Emit.TailCall
+open private parameterAssignments localInitializations from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (rewriteInstructions rewriteInstruction freshLoopLabel)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 private theorem noRuntimeCall_restart (f : Fir.Wasm.Function) (l : FVarId) :

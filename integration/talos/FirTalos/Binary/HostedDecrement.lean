@@ -21,7 +21,9 @@ open Fir.LeanIR Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open Lean Wasm FirTalos.HostedSteps FirTalos.Concrete FirTalos.Correctness FirTalos.ExecSteps FirTalos.Resident.Reuse
 open FirTalos.Concrete.ResidentRelease Fir.Wasm.Emit.ResidentRelease
 open Fir.Wasm.Emit.ResidentAllocator (recycleName recycleFunction)
-open private objectParam checkParam addressLocal captureCountLocal descriptorLocal decrementWrapper decrementOnceCall checkedDecrementCalls from Fir.Wasm.Emit.ResidentRelease
+open private decrementOnceCall checkedDecrementCalls from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (objectParam checkParam addressLocal captureCountLocal
+  descriptorLocal decrementWrapper)
 
 /-! ## The code for closures -/
 

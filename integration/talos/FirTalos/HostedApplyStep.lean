@@ -28,7 +28,8 @@ open FirTalos.ClosureShapes (KindsFit)
 open private split_program from FirTalos.HostedContinuation
 open private transfer_charge from FirTalos.HostedClosureTransfer
 open private decode_word32_fields from FirTalos.HostedClosureCreate
-open private PersistentPreserved persistentPreserved_trans from FirTalos.HostedBalancedRC
+open private persistentPreserved_trans from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private transferred_keeps same_decl from FirTalos.HostedGeneralClosureCall
 open private packed_captures from FirTalos.HostedGeneralClosureUnder
 

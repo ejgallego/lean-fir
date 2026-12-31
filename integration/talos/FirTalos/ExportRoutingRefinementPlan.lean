@@ -82,7 +82,7 @@ def Plan.lookup (p : Plan) (pre : Wasm.Module) (index : Nat) : Option Wasm.Funct
 @[simp] theorem Plan.lookup_empty (m : Fir.Wasm.Module) (pre : Wasm.Module) (i : Nat) :
     (Plan.empty m).lookup pre i = pre.funcs[i]? := rfl
 
-open private freshEvaluator from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 
 /-- Only the names of existing definitions and imports participate in
 fresh name selection. Use the production allocator on this name supply. -/

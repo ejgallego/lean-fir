@@ -34,12 +34,11 @@ open FirTalos.Linker (PlanResult persistentPlan probeModule bind_ok linkModule_r
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCallStep
-  requiresMaterializedBodies helperTailCalls transform from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan
+  isTailCallStep requiresMaterializedBodies helperTailCalls transform)
 open private calls_of_declCalls declCalls decodePhysicalLanes_singleton decodePhysicalLane_word32
   decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerStringRead
-open private implementationHelperNames internalizeSelected
-  from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (implementationHelperNames internalizeSelected)
 
 private theorem terminatesWith_mono {α : Type} {env : Wasm.HostEnv α} {m : Wasm.Module}
     {idx : Nat} {st : Wasm.Store α} {args : List Wasm.Value}

@@ -41,13 +41,15 @@ open Lean Fir.Compiler.Contract Fir.Wasm.Emit Fir.Wasm.Symbol
 open Fir.Wasm (CallTarget Function Instruction RuntimeOp AbiKind validateModule)
 open FirTalos.Binary FirTalos.Binary.BinaryPureBridge FirTalos.Binary.CompiledAbi
 open FirTalos.Linking (RuntimeOnly)
-open private installPanic installPanic_of_no_panic from Fir.Wasm.Emit.ResidentPanicReport
-open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
-open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
-open private operation rewrite from Fir.Wasm.Emit.BinaryNames
+open private installPanic_of_no_panic from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
+open Fir.Wasm.Emit.BinaryNames (operation rewrite)
 open private Reflects ren_quiet rewritten_emitted from FirTalos.Binary.TailStable
-open private sameFVar instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (sameFVar)
+open Fir.Wasm.Emit.TailCall (instructionContainsDirectSelfTailCall)
 
 /-! ## Core proved resident runtime operations and `RuntimeOnly` metadata -/
 
@@ -596,7 +598,7 @@ open Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
 
 -- Preserve the named argument `result` for existing callers.
 set_option linter.unusedVariables false in

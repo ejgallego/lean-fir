@@ -57,22 +57,24 @@ open FirTalos.Linker (PlanResult persistentPlan probeModule bind_ok linkModule_r
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCallStep
-  requiresMaterializedBodies helperTailCalls rewriteFunctionBatch RewritePlan transform
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan
+  isTailCallStep requiresMaterializedBodies helperTailCalls rewriteFunctionBatch RewritePlan
+  transform)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open private calls_of_declCalls declCalls from FirTalos.Binary.LinkerStringRead
-open private implementationHelperNames from Fir.Wasm.Emit.ResidentString
-open private internalizeRuntime internalizeRuntimeOne from Fir.Wasm.Emit.ResidentFloat
-open private installPanic installPanic_preserves_nonPanic_import validateOutput_preservesImports from Fir.Wasm.Emit.ResidentPanicReport
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
-open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
-open private internalizeBindings Binding from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentString (implementationHelperNames)
+open Fir.Wasm.Emit.ResidentFloat (internalizeRuntime internalizeRuntimeOne)
+open private installPanic_preserves_nonPanic_import validateOutput_preservesImports from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
+open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind)
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings Binding)
 open Fir.Wasm.Emit.CachedExport (routeOne)
-open private RuntimeBinding validateInput validateOutput internalizeOperation
-  internalizeOperationUnchecked internalizeOperationsUnchecked
-  internalizeOperationWithCallSiteRewrites from Fir.Wasm.Emit.ResidentRuntime
+open private validateInput internalizeOperation internalizeOperationWithCallSiteRewrites
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (RuntimeBinding validateOutput internalizeOperationUnchecked
+  internalizeOperationsUnchecked)
 
 private theorem mapError_ok {α β γ : Type} {f : α → β} {x : Except α γ} {y : γ}
     (h : x.mapError f = .ok y) : x = .ok y := by
@@ -745,7 +747,7 @@ private theorem Post.floatRt {n : Name} {m : FwModule}
     Post (HasExtImport n) (internalizeRuntime m >>= f) :=
   Post.bind (HasExtImport n) (fun _ ok => floatRuntime_keeps_import h ok) next
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth in
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected) in
 private theorem fixedWidthAvailable_keeps_import {n : Name} (hNot : ResidentFixedWidth.externalDeclarations.contains n = false)
     {m out : FwModule} (h : HasExtImport n m)
     (ok : ResidentFixedWidth.internalizeAvailable m false = .ok out) : HasExtImport n out := by
@@ -756,7 +758,7 @@ private theorem fixedWidthAvailable_keeps_import {n : Name} (hNot : ResidentFixe
     all_goals first | exact h | exact hasExtImport_of_contains_filter h (not_contains_of_filter_subset hNot)
   exact hP out ok
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentArray in
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected) in
 private theorem arraysTrustedAvailable_keeps_import {n : Name}
     (hNot : ResidentArray.availableExternalDeclarations.contains n = false)
     {m out : FwModule} (h : HasExtImport n m)
@@ -768,7 +770,7 @@ private theorem arraysTrustedAvailable_keeps_import {n : Name}
     all_goals exact hasExtImport_of_contains_filter h (not_contains_of_filter_subset hNot)
   exact hP out ok
 
-open private internalizeSelected trustedCalls from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected trustedCalls) in
 private theorem byteArraysTrustedAvailable_keeps_import {n : Name}
     (hNeU32 : n ≠ `UInt32.decEq) (hNot : ResidentByteArray.externalDeclarations.contains n = false)
     {m out : FwModule} (h : HasExtImport n m)
@@ -985,7 +987,7 @@ theorem mem_if_addUnique_left {α : Type} [BEq α] [LawfulBEq α] {c : Bool} {xs
     (h : a ∈ xs) : a ∈ (if c then Fir.Wasm.addUnique xs b else xs) := by
   split <;> [exact mem_addUnique_left h; exact h]
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString in
+open Fir.Wasm.Emit.ResidentString (internalizeSelected) in
 private theorem stringOpAvailable_installs_of_hasExtImport {n : Name} (hDecl : StringCmpDecl n)
     {m out : FwModule} (hImp : HasExtImport n m)
     (ok : applyStep false .stringOperationsAvailable m = .ok out) :
@@ -1173,7 +1175,7 @@ private theorem installPanic_keeps_import {n : Name} {m out : FwModule}
   have hOpNone : imp.operation?.isNone = true := by simp [Fir.Wasm.Import.operation?, hKey]
   exact ⟨imp, installPanic_preserves_nonPanic_import ok hMem hOpNone (hNotPanic imp hMem hKey), hKey⟩
 
-open private validateOutput from Fir.Wasm.Emit.ResidentPanicReport in
+open Fir.Wasm.Emit.ResidentPanicReport (validateOutput) in
 /-- `installFunctions` preserves non-panic external imports. -/
 theorem installFunctions_keeps_import {n : Name}
     {cfg : ResidentPanicReport.Config} {m p : FwModule} {d : ResidentPanicReport.Descriptor}

@@ -12,7 +12,7 @@ open Fir.Wasm.Emit.ResidentRelease
 open FirTalos.Renaming (Mod)
 open FirTalos.Linking FirTalos.Linking.Headroom FirTalos.HostedValidate
 open FirTalos.Binary.RuntimeDecrementBridge
-open private functionBodyFallsThrough from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (functionBodyFallsThrough)
 
 private theorem noFall_binary {p : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     (compiled : compileBinaryArtifact p entries = .ok art) :

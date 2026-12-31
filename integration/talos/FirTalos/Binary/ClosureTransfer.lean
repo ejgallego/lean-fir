@@ -14,9 +14,8 @@ open FirTalos.Linker (PlanResult persistentPlan)
 open private midPreCacheSteps postCacheSteps free_takeClosureApplicationName
   isHelper_takeClosureApplicationName
   from FirTalos.Binary.HostedClosureStart
-open private takeClosureApplicationName from Fir.Wasm.Emit.ResidentRuntime
-open private applyStep applyPersistentPlan helperTailCalls RewritePlan
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentRuntime (takeClosureApplicationName)
+open Fir.Wasm.Emit.ResidentLinker (applyStep applyPersistentPlan helperTailCalls RewritePlan)
 
 /-- A take helper that reaches the first persistent plan survives the cache
 step, the later persistent plan, tail-call helper generation, and final

@@ -6,8 +6,8 @@ set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean Fir.Wasm.Emit
 open Fir.Wasm (Instruction Function CallTarget RuntimeOp AbiKind)
-open private rewriteFunctionBatch RewritePlan rewriteInstructionsBatch rewriteInstructionBatch
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (rewriteFunctionBatch RewritePlan rewriteInstructionsBatch
+  rewriteInstructionBatch)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function RefinementState.mk)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 

@@ -168,7 +168,7 @@ Publish one four-byte FIR object lane (`objectSlotBytes = 4`).
   .localGet value,
   .i32Store .tobject (u32 offset)]
 
-private inductive InputValidation where
+inductive InputValidation where
   /-- Validate a raw/public Array address before inspecting its header. -/
   | checked
   /--
@@ -177,13 +177,13 @@ private inductive InputValidation where
   -/
   | trusted
 
-private inductive ProofIndexValidation where
+inductive ProofIndexValidation where
   /-- Reconstruct and check an erased proof premise for a raw/public call. -/
   | checked
   /-- Consume the erased proof premise carried by well-typed compiled code. -/
   | trusted
 
-private structure CallValidation where
+structure CallValidation where
   input : InputValidation
   proofIndex : ProofIndexValidation
 
@@ -920,7 +920,7 @@ private def proofGetBody (inputValidation : InputValidation)
       .localGet elementLocal,
       .ret]
 
-private def getBangFunction (validation : InputValidation)
+@[no_expose] def getBangFunction (validation : InputValidation)
     (declaration : Name) (owned : Bool) (report? : Option Name := none) :
     Function := {
   name := externalName declaration
@@ -1894,7 +1894,7 @@ private def fillElementsBody : List Instruction := [
     .ifElse (ResidentRelease.checkedDecrementLocal valueParam) []] ++
     retypeAddress }
 
-private def functionsFor (validation : CallValidation) : Array Function := #[
+@[no_expose] def functionsFor (validation : CallValidation) : Array Function := #[
   allocateEmptyFunction,
   allocateListConsFunction,
   swapDecodedElementsFunction,
@@ -1998,7 +1998,7 @@ def expectedSignature? (declaration : Name) : Option Signature :=
     some { params := #[.erased, .object], results := #[.object] }
   else none
 
-private def internalizeSelected (module : Module) (declarations : Array Name)
+@[no_expose] def internalizeSelected (module : Module) (declarations : Array Name)
     (callValidation : CallValidation) (validate : Bool) :
     Except LinkError Module := do
   if validate then

@@ -151,7 +151,7 @@ variable {ρ : Name → Name}
 
 /-! ### The table that the checker builds is the lookup in the module -/
 
-open private insertDeclarationCall from Fir.Wasm.Validate
+open Fir.Wasm (insertDeclarationCall)
 
 theorem insert_first (t : Std.HashMap Name Signature) (k n : Name) (s : Signature) :
     (insertDeclarationCall t k s).get? n = (t.get? n).or (if k = n then some s else none) := by

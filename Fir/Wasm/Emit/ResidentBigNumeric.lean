@@ -75,11 +75,11 @@ private def inlineAddResultLocal : FVarId := ⟨`_fir_inline_Nat_add_result⟩
 private def inlineSubLeftLocal : FVarId := ⟨`_fir_inline_Nat_sub_left⟩
 private def inlineSubRightLocal : FVarId := ⟨`_fir_inline_Nat_sub_right⟩
 private def inlineSubResultLocal : FVarId := ⟨`_fir_inline_Nat_sub_result⟩
-private def inlineDecisionLeftLocal : FVarId :=
+def inlineDecisionLeftLocal : FVarId :=
   ⟨`_fir_inline_Nat_decision_left⟩
-private def inlineDecisionRightLocal : FVarId :=
+def inlineDecisionRightLocal : FVarId :=
   ⟨`_fir_inline_Nat_decision_right⟩
-private def inlineDecisionResultLocal : FVarId :=
+def inlineDecisionResultLocal : FVarId :=
   ⟨`_fir_inline_Nat_decision_result⟩
 private def decisionResultLocal : FVarId := ⟨`decisionResult⟩
 private def leftLowLocal : FVarId := ⟨`leftLowValue⟩
@@ -148,7 +148,7 @@ private def trapWhenTrue (condition : List Instruction) : List Instruction :=
 private def trapUnlessTrue (condition : List Instruction) : List Instruction :=
   trapWhenTrue (condition ++ equalsConst .uint32 0)
 
-private def load32 (object : FVarId) (offset : Nat) :
+@[no_expose] def load32 (object : FVarId) (offset : Nat) :
     List Instruction :=
   [.localGet object, .i32Load .uint32 (u32 offset)]
 
@@ -1430,7 +1430,7 @@ private def natSubCallSiteRewriteFor (target fallback : Name) :
     kind := .tagged }
   body := natSubCallSiteBody fallback }
 
-private def natDecisionCallSiteBody (fallback : Name)
+def natDecisionCallSiteBody (fallback : Name)
     (comparison : Instruction) : List Instruction := [
   .localSet inlineDecisionRightLocal,
   .localSet inlineDecisionLeftLocal,
@@ -1477,7 +1477,7 @@ helper. Canonical tagged Nat words preserve equality and unsigned order. -/
 
 theorem callSiteRewrites_nonempty : 0 < callSiteRewrites.size := by decide
 
-private def internalCallSiteRewrites : Array ResidentCallSite.Rewrite := #[
+@[no_expose] def internalCallSiteRewrites : Array ResidentCallSite.Rewrite := #[
   natAddCallSiteRewriteFor (ResidentNumeric.externalName `Nat.add)
     (externalName `Nat.add),
   natSubCallSiteRewriteFor (ResidentNumeric.externalName `Nat.sub)
@@ -2163,7 +2163,7 @@ def internalHelperNames : Array Name := #[
 
 def helperNames : Array Name := internalHelperNames ++ externalHelperNames
 
-private def replacementNames : Std.HashMap Name Name :=
+def replacementNames : Std.HashMap Name Name :=
   ResidentNumeric.externalDeclarations.foldl
     (init := Std.HashMap.emptyWithCapacity ResidentNumeric.externalDeclarations.size)
     fun names declaration =>
@@ -2173,7 +2173,7 @@ private def rewriteInstruction
     (replacements : Std.HashMap Name Name) : Instruction → Instruction :=
   Instruction.mapCalls (fun n => (replacements.get? n).getD n) (fun _ => none)
 
-private def rewriteFunction (function : Function) : Function :=
+@[no_expose] def rewriteFunction (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction replacementNames) }
 
 @[no_expose] def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do

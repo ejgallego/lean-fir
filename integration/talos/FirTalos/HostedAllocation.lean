@@ -91,7 +91,7 @@ def CapacityFault.error : CapacityFault → ConcreteError
   | .allocation n => .target (.addressSpaceExhausted n)
   | .external w => .hostExhausted w
 
-private def failedStore (initial : Wasm.Store Host) (bytes : Nat) : Wasm.Store Host :=
+def failedStore (initial : Wasm.Store Host) (bytes : Nat) : Wasm.Store Host :=
   let requestedEnd := initial.host.runtime.heap.heapCursor + bytes
   { initial with host := { initial.host with
       failure? := some (.runtime (.target (.memory (.addressSpaceExhausted requestedEnd)))) } }

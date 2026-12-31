@@ -23,8 +23,8 @@ open FirTalos.GenericTargetMachine FirTalos.ExecSteps FirTalos.Binary.Endless
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
 open FirTalos.Binary.BinaryPureBridge FirTalos.Resident.Reuse
 open Fir.Wasm.Emit.ResidentPanicReport Headroom
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk closureProjectionFunction
-  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
+  closureProjectionFunction)
 open private traps_of_wp_body_at wp_trap_if_zero from FirTalos.Binary.LinkerUnbox
 open private reportDescriptor_translated_eq from FirTalos.Binary.HostedStoreStart
 

@@ -17,7 +17,8 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 
-open private failedStore classified from FirTalos.HostedAllocation
+open private classified from FirTalos.HostedAllocation
+open FirTalos.HostedSteps (failedStore)
 open private representedKind from FirTalos.ConcreteResolver
 
 variable {m : AddrMap} {h : Spec.Heap .bits32} {f : Name} {arity fixed : Nat}

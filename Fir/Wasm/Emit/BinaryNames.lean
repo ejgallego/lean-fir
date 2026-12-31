@@ -21,14 +21,14 @@ namespace Fir.Wasm.Emit.BinaryNames
 
 open Lean Fir.Wasm.Symbol
 
-private def operation (rename : Name → Name) : RuntimeOp → RuntimeOp
+def operation (rename : Name → Name) : RuntimeOp → RuntimeOp
   | .cacheSet n k => .cacheSet (rename n) k
   | .partialApply n arity fixed fields result => .partialApply (rename n) arity fixed fields result
   | .closureMatches n arity fixed => .closureMatches (rename n) arity fixed
   | .closureProj n arity fixed i k => .closureProj (rename n) arity fixed i k
   | op => op
 
-private def instructions (rename : Name → Name) : List Instruction → List Instruction
+def instructions (rename : Name → Name) : List Instruction → List Instruction
   | [] => []
   | .localGet v :: rest =>
       .localGet (binaryLocalName v) :: instructions rename rest
@@ -50,7 +50,7 @@ private def instructions (rename : Name → Name) : List Instruction → List In
 termination_by code => sizeOf code
 decreasing_by all_goals simp_wf <;> omega
 
-private def instructionsLocalsPlain : List Instruction → Bool
+def instructionsLocalsPlain : List Instruction → Bool
   | [] => true
   | .localGet v :: rest | .localGetObject v :: rest | .localSet v :: rest =>
       binaryLocalPlain v.name && instructionsLocalsPlain rest
@@ -67,7 +67,7 @@ private def functionLocalsPlain (f : Function) : Bool :=
   f.locals.all (fun l => binaryLocalPlain l.1.name) &&
   instructionsLocalsPlain f.body
 
-private def rewrite (m : Module) (rename : Name → Name) : Module :=
+def rewrite (m : Module) (rename : Name → Name) : Module :=
   { m with
     functions := m.functions.map fun f =>
       { f with
@@ -87,7 +87,7 @@ private def rewrite (m : Module) (rename : Name → Name) : Module :=
 private def register (out : Std.HashMap Name Name) (f : Function) :=
   if binaryPlain f.name then out else out.insert f.name (binaryName f.name)
 
-private def table (m : Module) : Std.HashMap Name Name :=
+@[no_expose] def table (m : Module) : Std.HashMap Name Name :=
   m.functions.foldl register {}
 
 /-- Only source definitions and colliding function locals get new names. In

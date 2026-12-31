@@ -65,9 +65,8 @@ open FirTalos.Resident.Reuse FirTalos.Linking FirTalos.Linking.Headroom FirTalos
 open FirTalos.Linking.Joint.StringPosRaw
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private applyStep applySteps applyStepsPlanned checkPostconditions transform isTailCallStep
-  helperTailCalls applyPersistentPlan
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned checkPostconditions
+  transform isTailCallStep helperTailCalls applyPersistentPlan)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private boundOk from FirTalos.HostedAdapterCoverage
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
@@ -94,7 +93,7 @@ open private decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerSt
 open private makeNatural_helperStore_outcome alloc_post_rel typed_answerIn_observe_none
   from FirTalos.Binary.JointFixedWidthNat
 open private writeHeader32_rel_eq from FirTalos.Binary.LinkerLiteral
-open private checkLoadPhysical checkStorePhysical from Fir.Wasm.Validate
+open Fir.Wasm (checkLoadPhysical checkStorePhysical)
 
 /-! ## Section 1: Source signatures, `Served tablePrimitives tableHostIn`, and mismatch witnesses -/
 

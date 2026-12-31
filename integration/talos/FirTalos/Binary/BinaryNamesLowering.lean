@@ -92,7 +92,7 @@ theorem Clean.plain {c : Code} (h : ∀ i ∈ c, leaf i = true) : Clean p cached
   | nil => exact .nil
   | cons i c ih => exact .cons (.flat (h i (by simp))) (ih fun j hj => h j (by simp [hj]))
 
-theorem getLocal_flat {ctx : Context} {x : FVarId} {r : Instr × AbiKind} (ok : getLocal ctx x = .ok r) : leaf r.1 = true := by
+theorem getLocal_flat {ctx : Fir.Wasm.Context} {x : FVarId} {r : Instr × AbiKind} (ok : getLocal ctx x = .ok r) : leaf r.1 = true := by
   unfold getLocal at ok; split at ok <;> cases ok; rfl
 
 /-! Values, arguments and jumps -/
@@ -107,7 +107,7 @@ theorem fold_keeps {α β ε : Type} {f : β → α → Except ε β} {P : β �
     obtain ⟨t, one, ok⟩ := ok_bind ok
     exact ih (step _ _ _ h one) ok
 
-theorem compileArg_clean {ctx : Context} {a : LCNF.Arg .impure} {r : Code × AbiKind} (ok : compileArg ctx a = .ok r) :
+theorem compileArg_clean {ctx : Fir.Wasm.Context} {a : LCNF.Arg .impure} {r : Code × AbiKind} (ok : compileArg ctx a = .ok r) :
     Clean p cached r.1 := by
   unfold compileArg at ok
   split at ok
@@ -115,7 +115,7 @@ theorem compileArg_clean {ctx : Context} {a : LCNF.Arg .impure} {r : Code × Abi
   · split at ok <;> cases ok; exact .flat rfl
   · contradiction
 
-theorem compileArgs_clean {ctx : Context} {as : Array (LCNF.Arg .impure)} {r : Code × Array AbiKind}
+theorem compileArgs_clean {ctx : Fir.Wasm.Context} {as : Array (LCNF.Arg .impure)} {r : Code × Array AbiKind}
     (ok : compileArgs ctx as = .ok r) : Clean p cached r.1 := by
   unfold compileArgs at ok
   rw [← Array.foldlM_toList] at ok
@@ -125,7 +125,7 @@ theorem compileArgs_clean {ctx : Context} {as : Array (LCNF.Arg .impure)} {r : C
   cases step
   exact h.append (compileArg_clean one)
 
-theorem compileDeclarationArgument_clean {ctx : Context} {q : LCNF.Param .impure} {a : LCNF.Arg .impure}
+theorem compileDeclarationArgument_clean {ctx : Fir.Wasm.Context} {q : LCNF.Param .impure} {a : LCNF.Arg .impure}
     {r : Code × AbiKind} (ok : compileDeclarationArgument ctx q a = .ok r) : Clean p cached r.1 := by
   unfold compileDeclarationArgument at ok
   obtain ⟨q, first, ok⟩ := ok_bind ok
@@ -134,7 +134,7 @@ theorem compileDeclarationArgument_clean {ctx : Context} {q : LCNF.Param .impure
   · exact .flat rfl
   · exact compileArg_clean first
 
-theorem compileDeclarationArguments_clean {ctx : Context} {d : LCNF.Decl .impure} {as : Array (LCNF.Arg .impure)}
+theorem compileDeclarationArguments_clean {ctx : Fir.Wasm.Context} {d : LCNF.Decl .impure} {as : Array (LCNF.Arg .impure)}
     {r : Code × Array AbiKind} (ok : compileDeclarationArguments ctx d as = .ok r) : Clean p cached r.1 := by
   unfold compileDeclarationArguments at ok
   split at ok
@@ -149,7 +149,7 @@ theorem compileDeclarationArguments_clean {ctx : Context} {d : LCNF.Decl .impure
   · cases step; exact h.append (compileDeclarationArgument_clean one)
   · cases step
 
-theorem compilePartialArguments_clean {ctx : Context} {d : LCNF.Decl .impure} {as : Array (LCNF.Arg .impure)}
+theorem compilePartialArguments_clean {ctx : Fir.Wasm.Context} {d : LCNF.Decl .impure} {as : Array (LCNF.Arg .impure)}
     {r : Code × Array AbiKind} (ok : compilePartialArguments ctx d as = .ok r) : Clean p cached r.1 := by
   unfold compilePartialArguments at ok
   split at ok
@@ -169,7 +169,7 @@ theorem compilePartialArguments_clean {ctx : Context} {d : LCNF.Decl .impure} {a
   · cases one
   · cases one; exact compileDeclarationArgument_clean first
 
-theorem compileJump_clean {ctx : Context} {x : FVarId} {as : Array (LCNF.Arg .impure)} {c : Code}
+theorem compileJump_clean {ctx : Fir.Wasm.Context} {x : FVarId} {as : Array (LCNF.Arg .impure)} {c : Code}
     (ok : compileJump ctx x as = .ok c) : Clean p cached c := by
   unfold compileJump at ok
   split at ok
@@ -277,7 +277,7 @@ theorem Clean.head {i : Instr} {c : Code} (h : Clean p cached (i :: c)) : Clean 
   rw [Bool.and_eq_true] at this
   exact this.1
 
-theorem fallback_clean {ctx : Context} {x y : FVarId} {k : AbiKind} {ac : Code} {ks : Array AbiKind}
+theorem fallback_clean {ctx : Fir.Wasm.Context} {x y : FVarId} {k : AbiKind} {ac : Code} {ks : Array AbiKind}
     (args : Clean p cached ac) : Clean p cached (compileClosureFallback ctx x y k ac ks) := by
   unfold compileClosureFallback
   split
@@ -334,9 +334,9 @@ theorem applyFunction_clean (n : Nat) : Clean p cached (applyFunction p p.decls 
     · cases ok; exact ⟨matcher, body⟩
 
 /-- Lowering looks for the target of a closure in the declarations of the program. -/
-def Targets (ctx : Context) : Prop := ∀ cs, ctx.closureCandidates? = some cs → ∀ d ∈ cs, d ∈ ctx.program.decls
+def Targets (ctx : Fir.Wasm.Context) : Prop := ∀ cs, ctx.closureCandidates? = some cs → ∀ d ∈ cs, d ∈ ctx.program.decls
 
-theorem dispatch_clean {ctx : Context} (T : Targets ctx) {x y : FVarId} {k : AbiKind} {ac : Code} {ks : Array AbiKind}
+theorem dispatch_clean {ctx : Fir.Wasm.Context} (T : Targets ctx) {x y : FVarId} {k : AbiKind} {ac : Code} {ks : Array AbiKind}
     (args : Clean ctx.program cached ac) : Clean ctx.program cached (compileClosureDispatch ctx x y k ac ks) := by
   unfold compileClosureDispatch
   dsimp only
@@ -358,7 +358,7 @@ theorem dispatch_clean {ctx : Context} (T : Targets ctx) {x y : FVarId} {k : Abi
 theorem compileLiteral_clean (k : AbiKind) (v : LCNF.LitValue) : Clean p cached (compileLiteral k v) := by
   cases v <;> first | exact .flat rfl | exact .free rfl
 
-theorem compileLetValue_clean {ctx : Context} (T : Targets ctx) {d : LCNF.LetDecl .impure} {c : Code}
+theorem compileLetValue_clean {ctx : Fir.Wasm.Context} (T : Targets ctx) {d : LCNF.LetDecl .impure} {c : Code}
     (ok : compileLetValue ctx d = .ok c) : Clean ctx.program ctx.cachedDeclarations c := by
   unfold compileLetValue at ok
   obtain ⟨k, _, ok⟩ := ok_bind ok
@@ -495,7 +495,7 @@ theorem chainWith_clean {f : LCNF.Code .impure → CompileM Code} {mode : CaseDi
       · cases ok
 
 /-- Every operation in compiled code is an `Emitted` one. -/
-theorem core_clean (code : LCNF.Code .impure) {ctx : Context} (T : Targets ctx) {c : Code}
+theorem core_clean (code : LCNF.Code .impure) {ctx : Fir.Wasm.Context} (T : Targets ctx) {c : Code}
     (ok : compileCodeCore ctx code = some (.ok c)) : Clean ctx.program ctx.cachedDeclarations c := by
   rw [compileCodeCore.eq_def] at ok
   have get : ∀ {x : FVarId} {r : Instr × AbiKind}, liftCompileResult (getLocal ctx x) = some (.ok r) →

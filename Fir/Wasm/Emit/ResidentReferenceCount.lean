@@ -11,8 +11,8 @@ open Fir.Wasm
 open Fir.Wasm.Concrete
 open Lean
 
-private def objectParam : FVarId := ⟨`object⟩
-private def oldCountLocal : FVarId := ⟨`oldCount⟩
+def objectParam : FVarId := ⟨`object⟩
+def oldCountLocal : FVarId := ⟨`oldCount⟩
 
 inductive LinkError where
   | invalidInput (error : SymbolicError)
@@ -39,7 +39,7 @@ private def equalsConst (kind : AbiKind) (value : UInt32) :
     List Instruction :=
   [.i32Const kind value, .i32Eq]
 
-private def checkedImmediateBody (check : Bool) : List Instruction :=
+def checkedImmediateBody (check : Bool) : List Instruction :=
   if check then [.ret] else [.unreachable]
 
 private def incrementBody (amount : Nat) : List Instruction :=
@@ -107,7 +107,7 @@ private def alignedHeapBody (amount : Nat) (check : Bool) :
   equalsConst .uint32 liveFlag ++
   [.ifElse (liveHeapBody amount check) [.unreachable]]
 
-private def heapBody (amount : Nat) (check : Bool) : List Instruction :=
+@[no_expose] def heapBody (amount : Nat) (check : Bool) : List Instruction :=
   [.localGet objectParam] ++
   equalsConst .tobject 0 ++
   [.ifElse
@@ -133,7 +133,7 @@ private def heapBody (amount : Nat) (check : Bool) : List Instruction :=
           (checkedImmediateBody check)
           (heapBody amount check)] }
 
-private def incrementOnceFunction : Function := {
+def incrementOnceFunction : Function := {
   name := incrementOnceName
   params := #[(objectParam, .tobject)]
   results := #[]
@@ -146,7 +146,7 @@ private def incrementOnceFunction : Function := {
         (checkedImmediateBody true)
         (heapBody 1 true)] }
 
-private structure Binding where
+structure Binding where
   operation : RuntimeOp
   name : Name
   function : Function

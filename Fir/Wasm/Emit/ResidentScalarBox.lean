@@ -577,7 +577,7 @@ type-specific boundary. -/
     .i32Eq,
     .localSet rawLocal] ++ retypeRaw .uint8 uint8ResultLocal }
 
-private def runtimeName? : RuntimeOp → Option Name
+def runtimeName? : RuntimeOp → Option Name
   | .box .uint8 .tagged => some boxUInt8Name
   | .box .uint16 .tobject => some boxUInt16Name
   | .box .uint16 .tagged => some boxUInt16TaggedName
@@ -592,7 +592,7 @@ private def runtimeName? : RuntimeOp → Option Name
   | .unbox .usize => some unboxUSizeName
   | _ => none
 
-private def runtimeFunction : RuntimeOp → Except LinkError Function
+def runtimeFunction : RuntimeOp → Except LinkError Function
   | .box .uint8 .tagged => pure boxUInt8Function
   | .box .uint16 .tobject => pure boxUInt16Function
   | .box .uint16 .tagged => pure boxUInt16TaggedFunction
@@ -607,7 +607,7 @@ private def runtimeFunction : RuntimeOp → Except LinkError Function
   | .unbox .usize => pure unboxUSizeFunction
   | _ => throw .unsupportedOperation
 
-private structure Binding where
+structure Binding where
   operation : RuntimeOp
   name : Name
   function : Function
@@ -618,7 +618,7 @@ private def rewriteInstruction (bindings : Array Binding) :
     (fun n => if externalDeclarations.contains n then uint32DecEqName else n)
     (fun op => (bindings.find? (fun b => b.operation == op)).map Binding.name)
 
-private def installBinding (functions : Array Function) (binding : Binding) :
+def installBinding (functions : Array Function) (binding : Binding) :
     Except LinkError (Array Function) := do
   match functions.find? (·.name == binding.name) with
   | none => return functions.push binding.function

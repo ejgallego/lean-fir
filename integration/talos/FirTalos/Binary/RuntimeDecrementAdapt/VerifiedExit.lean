@@ -6,7 +6,8 @@ namespace FirTalos.Binary.RuntimeDecrementAdapt
 
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRelease
 open FirTalos.DecrementPass
-open private functionBodyFallsThrough functionBodyFallsThrough_of_checked from Fir.Wasm.Emit.TailCall
+open private functionBodyFallsThrough_of_checked from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (functionBodyFallsThrough)
 open private checkInstructions_spec from FirTalos.Binary.RuntimeDecrementAdapt.ReleaseValidation
 
 /-- A specialized body has exactly the same symbolic exit stack. The

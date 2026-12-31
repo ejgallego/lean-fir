@@ -43,13 +43,14 @@ open private findDecl_of_nameUnique_mem lower_functions_of_success hostedCompile
   filterMapM_source_of_mem list_mapM_getElem? from FirTalos.HostedBackend
 open private validateOperations_ok_of_validateModule validateOperations_abiWellFormed
   validator_bind_ok from FirTalos.HostedReadResolver
-open private BalancedRCRuntimeOp.concrete_resolves PersistentPreserved persistentPreserved_refl
-  genuineCaches_of_persistentPreserved from FirTalos.HostedBalancedRC
+open private BalancedRCRuntimeOp.concrete_resolves persistentPreserved_refl
+  genuineCaches_of_persistentPreserved
+  from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private projection_compiled usize_compiled scalar_compiled unbox_compiled shared_compiled
   from FirTalos.HostedReads
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  Fir.Wasm.Emit.TailCall.sameFVar
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (sameFVar)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 open private route_empty_dc containsDirectSelfTailCall_declArgs
   containsDirectSelfTailCall_operands_dc containsDirectSelfTailCall_cases_chain
   check_let_tail_dc check_sproj_not_usize_dc check_inc_tail_dc check_dec_tail_dc

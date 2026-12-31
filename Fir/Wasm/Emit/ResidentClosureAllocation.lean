@@ -125,7 +125,7 @@ def typedAddressResult (result : AbiKind) : List Instruction := [
   .i32WrapI64 result,
   .ret]
 
-private structure HelperKey where
+structure HelperKey where
   fields : Array AbiKind
   result : AbiKind
   deriving BEq, Hashable
@@ -263,12 +263,12 @@ theorem partialApplicationFunction_eq_ok
     hdescriptor, checkedWord, hdescriptorBound, hfixed, hextent, hstores]
   rfl
 
-private structure Binding where
+structure Binding where
   key : HelperKey
   name : Name
   function : Function
 
-private structure RewriteBinding where
+structure RewriteBinding where
   name : Name
   targetId : UInt32
   arity : UInt32

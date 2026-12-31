@@ -8,7 +8,7 @@ namespace FirTalos.Binary.ExternalNames
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open HelperExports (Post)
-open private applyStep transform from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep transform)
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentHash
 
 private theorem hash_function_flat : ∀ f ∈ ResidentHash.functions, Flat f.name := by

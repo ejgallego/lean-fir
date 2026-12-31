@@ -21,7 +21,7 @@ open Lean Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
 open FirTalos.Binary.HelperExports FirTalos.Linker
 open Fir.Compiler.Contract (compileBinaryArtifact compileBinaryArtifact_source BinaryArtifact floorReportBytes)
 open FirTalos.Linking (RuntimeOnly)
-open private freshEvaluator from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 open private boundsFunctions_all_helper from FirTalos.Binary.BinaryPureBridge
 
 /-! ### Names -/
@@ -147,11 +147,12 @@ namespace FirTalos.Routed
 open Lean Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
 open FirTalos.Binary.HelperExports FirTalos.Linker FirTalos.ExportRoutingRefinement
 open FirTalos.Linking (RuntimeOnly)
-open private freshEvaluator freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open private freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 open private validated_function_no_y noSelf_list from FirTalos.ExportRoutingRefinementFresh
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 /-! ### The rows of a routed module -/
 
@@ -318,7 +319,7 @@ namespace FirTalos.Linker
 open Lean Fir.Compiler.Contract Fir.Wasm.Emit Fir.Wasm.Symbol
 open Fir.Wasm (CallTarget Function Instruction RuntimeOp AbiKind validateModule)
 open FirTalos.Linking (RuntimeOnly)
-open private availableCallSiteRewrites applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites applyStepsPlanned)
 open FirTalos.Binary
 open private compiled_plan getTag_first getTag_mem_of_target clean_before_tail clean_before_specialize
   from FirTalos.Binary.GetTagPlacement

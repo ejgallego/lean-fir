@@ -13,7 +13,7 @@ open Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.Concrete FirTalos.Correctness FirTalos.Resident.Reuse
 open FirTalos.Binary.BinaryModel
 open Fir.Wasm.Emit.ResidentRelease
-open private decrementWrapper from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (decrementWrapper)
 
 variable {n : Wasm.Module} {T : Table} {start g world0 : Nat}
   {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}

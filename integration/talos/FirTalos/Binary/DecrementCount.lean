@@ -16,8 +16,8 @@ namespace FirTalos.DecrementPass
 
 open Fir.Wasm Fir.Wasm.Emit
 open Lean (FVarId)
-open private occurrenceCount refinedResultLocals assignedLocals callArgumentsMatch
-  from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (occurrenceCount refinedResultLocals assignedLocals
+  callArgumentsMatch)
 open Fir.Wasm.Emit.ResidentCallSite (LocalFacts)
 
 theorem count_append (xs ys : Array FVarId) (x : FVarId) :

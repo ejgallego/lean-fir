@@ -39,91 +39,68 @@ open FirTalos.Linker (PlanResult persistentPlan probeModule planTargets bind_ok)
 open FirTalos.Linking.Joint.StringRead (HasExtImport)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private applyStep applySteps applyPersistentPlan isTailCallStep rewriteFunctionBatch
-  rewriteInstructionBatch rewriteInstructionsBatch RewritePlan RewritePlan.mk
-  RewritePlan.callSiteRewrites RewritePlan.callRewrites
-  transform rewriteProbeName rewriteProbeLabel
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan isTailCallStep
+  rewriteFunctionBatch rewriteInstructionBatch rewriteInstructionsBatch RewritePlan RewritePlan.mk
+  RewritePlan.callSiteRewrites RewritePlan.callRewrites transform rewriteProbeName
+  rewriteProbeLabel)
 open private runtimeOpWithRewrites_keeps_import runtimeOp_keeps_import
   hasExtImport_of_decl_filter hasExtImport_of_runtime_filter
   Post.runtimeOpsUnchecked_of Post.mutBindings Post.cacheRewind_of
   transform_ok mapError_ok from FirTalos.Binary.JointStringRead
-open private installClosureApplicationGlobals validateInput validateOutput
-  internalizeOperationUnchecked internalizeOperationsUnchecked internalizeOperation
-  internalizeOperationWithCallSiteRewrites getObjTagNatFunction RuntimeBinding
-  RuntimeBinding.operation RuntimeBinding.name RuntimeBinding.function
-  rewriteRuntimeInstructionBatch rewriteRuntimeFunction
-  readProjectionFunction objectProjectionFunction usizeProjectionFunction scalarProjectionFunction wordProjection
-  isClosureApplicationOperation existingClosureApplicationGlobals closureProjectionFunction
-  takeClosureApplicationFunction closureMatchFunction
+open private installClosureApplicationGlobals validateInput internalizeOperation
+  internalizeOperationWithCallSiteRewrites getObjTagNatFunction rewriteRuntimeInstructionBatch
+  rewriteRuntimeFunction wordProjection isClosureApplicationOperation
+  existingClosureApplicationGlobals
   from Fir.Wasm.Emit.ResidentRuntime
-open private internalizeMatching operationName naturalFunction stringFunction
-  from Fir.Wasm.Emit.ResidentLiteral
-open private installCacheAwareRewind markPersistentFunction cacheSetFunction retainedObjectCache
-  from Fir.Wasm.Emit.ResidentCache
-open private internalizeBindings Binding Binding.operation Binding.name Binding.function
-  rawAddressPrefix objectSetFunction scalarSetFunction usizeSetFunction
-  from Fir.Wasm.Emit.ResidentMutation
-open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
-open private specializeCheckedDecrementInstructions decrementWrapper deleteWrapper operationFunction
-  from Fir.Wasm.Emit.ResidentRelease
-open private rewriteInstructions rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentCallSite
-open private BinaryNames.instructions from Fir.Wasm.Emit.BinaryNames
-open private installPanic installPanic_facts buildPanicFunction_facts panicStubFor ResidentPanicReport.validateOutput from Fir.Wasm.Emit.ResidentPanicReport
-open private singletonResult? freshEvaluator from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.ResidentRuntime (validateOutput internalizeOperationUnchecked
+  internalizeOperationsUnchecked RuntimeBinding RuntimeBinding.operation RuntimeBinding.name
+  RuntimeBinding.function readProjectionFunction objectProjectionFunction usizeProjectionFunction
+  scalarProjectionFunction closureProjectionFunction takeClosureApplicationFunction
+  closureMatchFunction)
+open private naturalFunction stringFunction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching operationName)
+open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind markPersistentFunction cacheSetFunction
+  retainedObjectCache)
+open private rawAddressPrefix from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings Binding Binding.operation Binding.name
+  Binding.function objectSetFunction scalarSetFunction usizeSetFunction)
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction)
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions decrementWrapper
+  deleteWrapper operationFunction)
+open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction)
+open Fir.Wasm.Emit.BinaryNames (instructions)
+open private installPanic_facts buildPanicFunction_facts from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic panicStubFor)
+open private singletonResult? from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private core_bind fun_sizeOf alt_sizeOf from Fir.Wasm.LoweredCalls
-open private ResidentConstructor.installBinding ResidentConstructor.Binding
-  ResidentConstructor.Binding.operation ResidentConstructor.Binding.name ResidentConstructor.Binding.function
-  ResidentConstructor.rewriteFunction ResidentConstructor.rewriteInstruction
+open private ResidentConstructor.rewriteInstruction
   ResidentConstructor.typedAddressResult
   from Fir.Wasm.Emit.ResidentConstructor
-open private ResidentLiteral.installBinding ResidentLiteral.Binding
-  ResidentLiteral.Binding.operation ResidentLiteral.Binding.name ResidentLiteral.Binding.function
-  ResidentLiteral.rewriteFunction ResidentLiteral.rewriteInstruction ResidentLiteral.retagAddress
+open private ResidentLiteral.rewriteInstruction ResidentLiteral.retagAddress
   from Fir.Wasm.Emit.ResidentLiteral
-open private ResidentClosureAllocation.HelperKey ResidentClosureAllocation.HelperKey.fields
-  ResidentClosureAllocation.HelperKey.result
-  ResidentClosureAllocation.Binding ResidentClosureAllocation.Binding.key
-  ResidentClosureAllocation.Binding.name ResidentClosureAllocation.Binding.function
-  ResidentClosureAllocation.RewriteBinding ResidentClosureAllocation.RewriteBinding.mk
-  ResidentClosureAllocation.RewriteBinding.name
-  ResidentClosureAllocation.rewriteInstructions ResidentClosureAllocation.rewriteInstruction
+open private ResidentClosureAllocation.rewriteInstructions
+  ResidentClosureAllocation.rewriteInstruction
   ResidentClosureAllocation.partialApplicationFunctionForKey
   from Fir.Wasm.Emit.ResidentClosureAllocation
-open private ResidentReferenceCount.Binding ResidentReferenceCount.Binding.operation
-  ResidentReferenceCount.Binding.name ResidentReferenceCount.Binding.function
-  ResidentReferenceCount.rewriteInstruction
+open private ResidentReferenceCount.rewriteInstruction
   from Fir.Wasm.Emit.ResidentReferenceCount
-open private ResidentRelease.rewriteFunction ResidentRelease.rewriteInstruction
-  from Fir.Wasm.Emit.ResidentRelease
-open private ResidentCache.rewriteFunction ResidentCache.rewriteInstruction
-  from Fir.Wasm.Emit.ResidentCache
-open private ResidentScalarBox.Binding ResidentScalarBox.Binding.mk ResidentScalarBox.Binding.operation
-  ResidentScalarBox.Binding.name ResidentScalarBox.Binding.function
-  ResidentScalarBox.rewriteInstruction ResidentScalarBox.installBinding
-  ResidentScalarBox.runtimeName? ResidentScalarBox.runtimeFunction
+open private ResidentRelease.rewriteInstruction from Fir.Wasm.Emit.ResidentRelease
+open private ResidentScalarBox.rewriteInstruction
   from Fir.Wasm.Emit.ResidentScalarBox
 open private ResidentNumeric.rewriteFunction ResidentNumeric.rewriteInstruction
   from Fir.Wasm.Emit.ResidentNumeric
-open private ResidentBigNumeric.rewriteFunction ResidentBigNumeric.rewriteInstruction
-  ResidentBigNumeric.replacementNames ResidentBigNumeric.internalCallSiteRewrites
-  from Fir.Wasm.Emit.ResidentBigNumeric
+open private ResidentBigNumeric.rewriteInstruction from Fir.Wasm.Emit.ResidentBigNumeric
 open private ResidentNatArithmetic.rewriteInstruction
   from Fir.Wasm.Emit.ResidentNatArithmetic
 open private batch from FirTalos.Binary.ExternalNamePlan
-open private ResidentFixedWidth.internalizeSelected ResidentFixedWidth.rewriteInstruction
-  from Fir.Wasm.Emit.ResidentFixedWidth
-open private ResidentFloat.internalizeRuntime ResidentFloat.internalizeRuntimeOne
-  ResidentFloat.rewriteRuntimeFunction ResidentFloat.rewriteRuntimeInstruction
-  ResidentFloat.rewriteExternalInstruction ResidentFloat.runtimeName? ResidentFloat.runtimeFunction
+open private ResidentFixedWidth.rewriteInstruction from Fir.Wasm.Emit.ResidentFixedWidth
+open private ResidentFloat.rewriteRuntimeFunction ResidentFloat.rewriteExternalInstruction
   from Fir.Wasm.Emit.ResidentFloat
-open private ResidentArray.internalizeSelected ResidentArray.functionsFor
-  ResidentArray.rewriteInstruction
-  from Fir.Wasm.Emit.ResidentArray
-open private ResidentByteArray.internalizeSelected ResidentByteArray.functionsFor
-  ResidentByteArray.rewriteInstruction
-  from Fir.Wasm.Emit.ResidentByteArray
+open private ResidentArray.rewriteInstruction from Fir.Wasm.Emit.ResidentArray
+open private ResidentByteArray.rewriteInstruction from Fir.Wasm.Emit.ResidentByteArray
 open private ResidentNatMod.rewriteInstruction from Fir.Wasm.Emit.ResidentNatMod
 open private ResidentNatShift.rewriteInstruction from Fir.Wasm.Emit.ResidentNatShift
 open private ResidentPlatform.rewriteInstruction from Fir.Wasm.Emit.ResidentPlatform
@@ -2472,7 +2449,7 @@ def BetweenScalarAndString (s : ResidentLinker.Step) : Prop :=
         .natModAvailable, .natShiftAvailable, .platformAvailable, .usizeAvailable] :
         List ResidentLinker.Step)
 
-open private trustedCalls from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (trustedCalls) in
 theorem betweenScalarAndString_preserves_noCell {target : Name}
     (hNotFlat : ¬ FirTalos.Binary.ExternalNames.Flat target) {s : ResidentLinker.Step}
     (hBet : BetweenScalarAndString s) {m out : FwModule}

@@ -39,7 +39,8 @@ open private declaredParameterKinds? straightLineResultKind? erasedParameterTrav
   from Fir.Wasm.Lower
 open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private split_program from FirTalos.HostedContinuation
-open private return_compiled return_adapted return_source from FirTalos.HostedReturn
+open private return_adapted return_source from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 
 /-! ## 1. Total `GeneralInternalFuncEntry` Builder for Pre-Tail-Call Lowered Modules -/
 

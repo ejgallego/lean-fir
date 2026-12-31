@@ -22,8 +22,10 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTal
 open FirTalos.HostedTrace
 open private split_program from FirTalos.HostedContinuation
 open private bind_success from FirTalos.HostedEntry
-open private PersistentPreserved persistentPreserved_trans NoFail noFail_pure noFail_bind noFail_need noFail_ensure
-  noFail_continueLet noFail_scopeArg noFail_arrayMapM from FirTalos.HostedBalancedRC
+open private persistentPreserved_trans NoFail noFail_pure noFail_bind noFail_need noFail_ensure
+  noFail_continueLet noFail_scopeArg noFail_arrayMapM
+  from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private check_let_tail_dc' letValueKind_of_matchesType from FirTalos.HostedDirectCallContract
 open private noFail_bindParams from FirTalos.HostedResetReuseExec
 open private binderNamesUnique_let_step progress_of_runCode_or_fault from FirTalos.HostedGeneralSimulation

@@ -25,10 +25,11 @@ open FirTalos.Binary.HelperStays (Resolved CacheSets IsCacheSet Moved Same Ship 
 open Fir.Wasm.Emit (TailCall.rewriteFunction)
 open FirTalos.MarkerLoop (rewritten_same emitted_name mark_loop_kinds loop_runs resets_of_words)
 open FirTalos.TailCallRefinement (wasmLocalInits wasmZeroValue)
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 open FirTalos.Linker (regl reglOne Rows HeapStart targets targetsOne targets_found defined_target instructions_cons)
 open Fir.Wasm.Emit.ResidentAllocator (frontierName frontierFunction oomFrontierMark)
-open private cacheSetFunction markPersistentFunction markPersistentName objectParam from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction markPersistentFunction markPersistentName
+  objectParam)
 open private adapted_body_eq cacheSetFunction_fields cacheSetFunction_body_object_adapted cacheSetFunction_body_object_floor_adapted
   from FirTalos.Binary.LinkerCacheSet
 

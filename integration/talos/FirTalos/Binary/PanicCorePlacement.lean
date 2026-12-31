@@ -21,7 +21,8 @@ open FirTalos.Binary.CoreHelperStays
 open FirTalos.Binary.HelperStays
 open FirTalos.Binary.CompiledAbi
 open FirTalos.ExportRoutingRefinement
-open private installPanic installPanic_panicCore_mem validateInput from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic_panicCore_mem validateInput from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 open private validateModule_runtimeOps_cover collectRuntimeOps_of_callsRuntime callsRuntime_append

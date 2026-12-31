@@ -20,18 +20,18 @@ open private boundOk from FirTalos.HostedAdapterCoverage
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
 open private entry_name_unique resident_prefix from FirTalos.Binary.CompiledDecode
-open private rewriteFunctionBatch applyPersistentPlan applyStepsPlanned applyStep transform
-  helperTailCalls requiresMaterializedBodies checkPostconditions
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (rewriteFunctionBatch applyPersistentPlan applyStepsPlanned
+  applyStep transform helperTailCalls requiresMaterializedBodies checkPostconditions)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function RefinementState.mk)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
-open private installCacheAwareRewind rewriteFunction from Fir.Wasm.Emit.ResidentCache
-open private installPanic installPanic_facts validateOutput boundedRewind from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind rewriteFunction)
+open private installPanic_facts boundedRewind from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic validateOutput)
 open private functionShape from Fir.Wasm.Emit.CachedExport
 open Fir.Wasm.Emit.CachedExport (functionShapeAt)
-open private remapFunction from Fir.Wasm.Emit.ResidentDeadCode
-open private BinaryNames.rewrite from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.ResidentDeadCode (remapFunction)
+open Fir.Wasm.Emit.BinaryNames (rewrite)
 
 /-- Same name, parameters and results. -/
 structure SameHeader (f g : Fir.Wasm.Function) : Prop where

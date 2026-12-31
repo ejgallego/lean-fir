@@ -11,7 +11,9 @@ open Lean Fir.Wasm.Emit
 open Fir.Wasm (Function)
 open private boundOk from FirTalos.HostedAdapterCoverage
 open FirTalos.Binary.CompiledAbi (output_same mapError_ok)
-open private allocatorGlobals? AllocatorGlobals AllocatorGlobals.frontier heapStartGlobal boundedRewind validateOutput validateInput from Fir.Wasm.Emit.ResidentPanicReport
+open private heapStartGlobal boundedRewind validateInput from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (allocatorGlobals? AllocatorGlobals
+  AllocatorGlobals.frontier validateOutput)
 
 /-- The allocator of `m` uses the global `k`. Pruning may have removed the two small functions. -/
 structure AllocatorAt (m : Fir.Wasm.Module) (k : Nat) : Prop where

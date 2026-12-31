@@ -18,7 +18,7 @@ namespace FirTalos.RoutedOps
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit.CachedExport
 open FirTalos.ExportRoutingRefinement
-open private freshEvaluator from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 
 variable {m : Fir.Wasm.Module} {i : Nat} {s : Slot}
 

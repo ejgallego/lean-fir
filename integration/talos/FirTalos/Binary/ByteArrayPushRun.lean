@@ -56,8 +56,8 @@ open private pushFunctionFor releaseConsumedFunctionFor prepareAppend appendByte
   destinationParam valueParam addressLocal sizeLocal capacityLocal newSizeLocal
   newCapacityLocal appendCountLocal reuseLocal rawLocal savedScratchLocal objectResultLocal
   from Fir.Wasm.Emit.ResidentByteArray
-open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
-  representativeKind from Fir.Wasm.Validate
+open private representativeKind from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 /-! ## 0. Adapting `HelperStays.Same` helpers without requiring `.ret` termination -/
 

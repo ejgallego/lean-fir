@@ -15,8 +15,7 @@ set_option autoImplicit false
 namespace FirTalos.ExportRoutingRefinement
 
 open Lean Fir.Wasm Fir.Wasm.Emit.TailCall
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 open FirTalos.ValidateLaws (checkIndex_callSignature_eq)
 
 mutual

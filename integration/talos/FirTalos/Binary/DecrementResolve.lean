@@ -13,8 +13,9 @@ set_option autoImplicit false
 namespace FirTalos.DecrementPass
 
 open Fir.Wasm Fir.Wasm.Emit.ResidentRelease FirTalos.Concrete FirTalos.Correctness
-open private resolveImports resolveImports_cons_runtime_eq_ok resolveImports_cons_external_eq_ok
+open private resolveImports_cons_runtime_eq_ok resolveImports_cons_external_eq_ok
   from FirTalos.ConcreteResolver
+open FirTalos.Concrete (resolveImports)
 
 /-- Each runtime operation that this code calls has a host function. -/
 inductive Hosted : List Instruction → Prop

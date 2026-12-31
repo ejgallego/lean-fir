@@ -65,13 +65,14 @@ open FirTalos.HostedTrace FirTalos.TailCallRefinement FirTalos.ExportRoutingRefi
 open private bind_success from FirTalos.HostedEntry
 open private lower_functions_of_success filterMapM_source_of_mem findDecl_of_nameUnique_mem
   from FirTalos.HostedBackend
-open private declarationNames_nodup checkUnaryPhysical checkBinaryPhysical checkLoadPhysical
-  checkStorePhysical from Fir.Wasm.Validate
-open private sameFVar parameterAssignments localInitializations localsNeedingInitialization
-  containsFVar boundLabels containsLabel functionBodyFallsThrough freshLoopLabel
-  freshLoopLabel_not_contains rewriteInstructions rewriteInstruction containsDirectSelfTailCall
-  instructionContainsDirectSelfTailCall functionBodyFallsThrough_of_checked
+open private declarationNames_nodup from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
+open private parameterAssignments localInitializations localsNeedingInitialization containsFVar
+  boundLabels containsLabel freshLoopLabel_not_contains functionBodyFallsThrough_of_checked
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (sameFVar)
+open Fir.Wasm.Emit.TailCall (functionBodyFallsThrough freshLoopLabel rewriteInstructions
+  rewriteInstruction containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 open private runtimeImport_sig_of_validateModule from FirTalos.TailCallRefinementSim
 open private sizeOf_alt_lt_cases compileM_bind_ok compileM_lift_bind_ok

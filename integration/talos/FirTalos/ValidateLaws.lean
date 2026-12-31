@@ -6,7 +6,7 @@ Symbolic-validator lemmas that inspect private helpers in `Fir.Wasm.Validate`.
 -/
 
 open Lean Fir.Wasm
-open private firstDuplicateIndexed? insertDeclarationCall from Fir.Wasm.Validate
+open Fir.Wasm (firstDuplicateIndexed? insertDeclarationCall)
 
 namespace FirTalos.ValidateLaws
 

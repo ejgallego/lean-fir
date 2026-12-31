@@ -18,9 +18,8 @@ namespace FirTalos.DecrementPass
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentCallSite FirTalos.Correctness FirTalos.HostedTrace
 open FirTalos.GenericTargetMachine FirTalos.SilentRuns Fir.Compiler
 open Lean (FVarId)
-open private callArgumentsMatch positiveNaturalLiteral literalFactAt hasFact refinementFact?
-  factConditionAt
-  from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (callArgumentsMatch positiveNaturalLiteral literalFactAt
+  hasFact refinementFact? factConditionAt)
 open Fir.Wasm.Emit.ResidentCallSite (LocalFacts RefinementState.function RefinementState.facts)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 

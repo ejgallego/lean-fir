@@ -18,8 +18,8 @@ open Lean Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete
 
-open private initializationFailure initializeCacheSlot initializeCacheSlots
-  from FirTalos.HostedCacheState
+open private initializationFailure initializeCacheSlot from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlots)
 
 private theorem initializeCacheSlot_preserves_fields
     (store : Wasm.Store Host) (index : Nat) (name : Name) (kind : AbiKind)

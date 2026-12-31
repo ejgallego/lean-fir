@@ -28,7 +28,8 @@ private theorem specialized {m : Fir.Wasm.Module} {n : Name} (known : n ∈ exte
   exact mem_externals.mpr ⟨i, Array.mem_append_right _ (Array.mem_filter.mpr
     ⟨mem, by simp [pure_]⟩), decl⟩
 
-open private installPanic installPanic_preserves_nonPanic_import from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic_preserves_nonPanic_import from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
 open private lowerExternalImport lower_success_externalImports from FirTalos.HostedCacheABI
 
 private theorem panic_preserves {m out : Fir.Wasm.Module} {n : Name}

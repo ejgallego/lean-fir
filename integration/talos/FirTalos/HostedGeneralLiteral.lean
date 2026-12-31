@@ -16,9 +16,10 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTal
 open FirTalos.HostedTrace
 open private literal_compiled keeps_result from Fir.Compiler.HeapLiterals
 open private split_program from FirTalos.HostedContinuation
-open private failedStore classified from FirTalos.HostedAllocation
-open private PersistentPreserved persistentPreserved_refl persistentPreserved_alloc
-  from FirTalos.HostedBalancedRC
+open private classified from FirTalos.HostedAllocation
+open FirTalos.HostedSteps (failedStore)
+open private persistentPreserved_refl persistentPreserved_alloc from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private literal_return from FirTalos.HostedSteps
 
 /-- Runtime literal imports take no operands and leave exactly the

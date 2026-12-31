@@ -14,8 +14,8 @@ in diagnostics, so the proof compares the successful flows.
 namespace FirTalos.ExportRoutingRefinement
 
 open Lean Fir.Wasm
-open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
-  representativeKind from Fir.Wasm.Validate
+open private representativeKind from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 -- Several branch proofs deliberately share a simp set across constructors;
 -- the unused-argument linter reports the alternatives omitted by each branch.

@@ -42,7 +42,7 @@ open FirTalos.Linking FirTalos.Linking.Joint
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open private tags_eq tag_eq from FirTalos.Binary.ExternalWordSignatures
 open private decodePhysicalLanes_not_runtime from FirTalos.Binary.LinkerFixedWidth
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 open private hostReply meaning from FirTalos.Binary.JointFloat
 
 /-! ## 1. PureFloatExt & Name Hygiene -/

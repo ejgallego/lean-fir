@@ -21,7 +21,7 @@ namespace FirTalos.Binary.ClosureTables
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open HelperExports (Post Post.bind Post.ok Post.pure Post.throw Post.error Post.mapError Post.loopAt Post.pureBind Post.throwBind Post.keep Post.ite)
-open private applyStep transform from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep transform)
 
 /-- The numbers of closure targets and of capture lists. -/
 abbrev tables (m : Fir.Wasm.Module) : Array Name × Array (Array AbiKind) := (m.closureDispatch, m.closureDescriptors)
@@ -114,7 +114,7 @@ theorem natMod_available : Keeps (ResidentNatMod.internalizeAvailable · false) 
   installer
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected)
 theorem ResidentArray_selected (m : Fir.Wasm.Module) (ds : Array Name) (c : _) :
     Post (fun out => tables out = tables m) (internalizeSelected m ds c false) := by
   unfold internalizeSelected
@@ -142,7 +142,7 @@ theorem ResidentArray_internalizeAvailableTrusted : Keeps (ResidentArray.interna
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFallback
+open Fir.Wasm.Emit.ResidentFallback (internalizeSelected)
 theorem ResidentFallback_selected (m : Fir.Wasm.Module) (ds : Array Name)  :
     Post (fun out => tables out = tables m) (internalizeSelected m ds false) := by
   unfold internalizeSelected
@@ -160,7 +160,7 @@ theorem ResidentFallback_internalizeAvailable : Keeps (ResidentFallback.internal
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
 theorem ResidentFixedWidth_selected (m : Fir.Wasm.Module) (ds : Array Name)  :
     Post (fun out => tables out = tables m) (internalizeSelected m ds false) := by
   unfold internalizeSelected
@@ -174,8 +174,10 @@ end
 
 section
 open private internalizeOperation internalizeOperationWithCallSiteRewrites
-  internalizeOperationUnchecked internalizeOperationsUnchecked validateOutput
-  installClosureApplicationGlobals RuntimeBinding from Fir.Wasm.Emit.ResidentRuntime
+  installClosureApplicationGlobals
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput RuntimeBinding)
 
 theorem output {a : Array Name × Array (Array AbiKind)} (m : Fir.Wasm.Module) (h : tables m = a) :
     Post (fun out => tables out = a) (validateOutput false m) := by
@@ -250,7 +252,7 @@ theorem platform : Keeps (ResidentPlatform.internalizeAvailable · false) := by
     installer
 
 section
-open private internalizeBindings Binding.name from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings Binding.name)
 theorem bindings (bs : Array _) (m : Fir.Wasm.Module) :
     Post (fun out => tables out = tables m) (internalizeBindings bs m) := by
   unfold internalizeBindings
@@ -271,7 +273,7 @@ theorem tagSetters : Keeps (ResidentMutation.internalizeTagSetters · false) := 
 end
 
 section
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
 theorem literals (p : RuntimeOp → Bool) (m : Fir.Wasm.Module) :
     Post (fun out => tables out = tables m) (internalizeMatching p m false) := by
   unfold internalizeMatching
@@ -287,7 +289,7 @@ theorem boxes (m : Fir.Wasm.Module) (ops : Array RuntimeOp) :
 theorem scalarBoxes : Keeps (ResidentScalarBox.internalizeAvailable · false) := fun _ => boxes _ _
 
 section
-open private internalizeRuntimeOne internalizeRuntime from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (internalizeRuntimeOne internalizeRuntime)
 theorem float_one (m : Fir.Wasm.Module) (op : RuntimeOp) :
     Post (fun out => tables out = tables m) (internalizeRuntimeOne m op) := by
   unfold internalizeRuntimeOne
@@ -326,7 +328,7 @@ theorem float_available : Keeps (ResidentFloat.internalizeAvailable · false) :=
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
 theorem ensure (m : Fir.Wasm.Module) (ds : Array Name) :
     Post (fun out => tables out = tables m) (ResidentString.ensureHelpers m ds) := by
   unfold ResidentString.ensureHelpers
@@ -374,7 +376,7 @@ theorem hash_available : Keeps (ResidentHash.internalizeAvailable · false) := b
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected)
 theorem byteArray_selected (m : Fir.Wasm.Module) (ds : Array Name) (c : _) :
     Post (fun out => tables out = tables m) (internalizeSelected m ds c false) := by
   unfold internalizeSelected
@@ -400,13 +402,13 @@ end
 /-! ## The linker -/
 
 section
-open private availableCallSiteRewrites applySteps applyPersistentPlan applyStepsPlanned
-  helperTailCalls requiresMaterializedBodies
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites applySteps applyPersistentPlan
+  applyStepsPlanned helperTailCalls requiresMaterializedBodies)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open Fir.Wasm.Emit.CachedExport (routeOne)
-open private installPanic installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
-open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
+open private installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
+open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind)
 open CompiledAbi (mapError_ok transform_ok)
 open private boundOk from FirTalos.HostedAdapterCoverage
 

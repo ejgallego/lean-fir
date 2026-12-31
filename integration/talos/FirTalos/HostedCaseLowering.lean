@@ -19,8 +19,7 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 open Fir.Compiler.Primitives
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 variable {mod : Spec.Module} {entry : Name} {entries : Array Name}
   {input : SourceInput} {decl : Spec.Decl} {art : CompiledArtifact hostedBackend mod.program entries entry}

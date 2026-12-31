@@ -58,17 +58,18 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.ExecSteps
 
 open private u32 valueParam leftParam rightParam flavorParam leftFlavorParam rightFlavorParam
   indexParam countLocal leftCountLocal rightCountLocal scaledLocal rawLocal savedScratchLocal
-  decisionResultLocal leftLowLocal leftHighLocal rightLowLocal rightHighLocal
-  compareLocal leftSignLocal rightSignLocal compareAtLoop
-  equalsConst trapWhenTrue trapUnlessTrue load32 requireHeapAddress scale8 limbAddress
-  dynamicLimbLoad requireOrdinaryOrPersistent requireReservedZero loadTopLow loadTopHigh
-  requireTopNonzero requireCanonicalIntegerOneLimb integerHeapValidation integerLimbFunction
-  loadMagnitude retypeRawResult retypeDecisionResult immediateNaturalDecision
-  checkedNaturalDecision naturalDecisionBody naturalDecisionLocals decisionResultLocals
+  decisionResultLocal leftLowLocal leftHighLocal rightLowLocal rightHighLocal compareLocal
+  leftSignLocal rightSignLocal compareAtLoop equalsConst trapWhenTrue trapUnlessTrue
+  requireHeapAddress scale8 limbAddress dynamicLimbLoad requireOrdinaryOrPersistent
+  requireReservedZero loadTopLow loadTopHigh requireTopNonzero requireCanonicalIntegerOneLimb
+  integerHeapValidation integerLimbFunction loadMagnitude retypeRawResult retypeDecisionResult
+  immediateNaturalDecision checkedNaturalDecision naturalDecisionBody naturalDecisionLocals
+  decisionResultLocals
   from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (load32)
 
-open private equalsConstProgram loadHeaderProgram requireOrdinaryOrPersistentProgram
-  from FirTalos.ConcreteResidentBigNumeric
+open private equalsConstProgram loadHeaderProgram from FirTalos.ConcreteResidentBigNumeric
+open FirTalos.Concrete.ResidentBigNumeric (requireOrdinaryOrPersistentProgram)
 
 private theorem ifTrue {α : Type _} {p : Prop} [Decidable p] {a b : α} (h : p) :
     (if p then a else b) = a := by
@@ -2021,11 +2022,10 @@ section Shipping
 open FirTalos.Binary.HelperStays
 open FirTalos.Linker (Free bind_ok prune_shape place regl reglOne
   installBounds_keeps installBounds_names reserveRange_keeps reserveRange_names)
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan helperTailCalls
-  isTailCallStep requiresMaterializedBodies availableCallSiteRewrites
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan
+  helperTailCalls isTailCallStep requiresMaterializedBodies availableCallSiteRewrites)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 
 /-- All 15 internal comparison/validation/accessor helpers from `ResidentBigNumeric`. -/
 def decisionInternalHelpers : List Fir.Wasm.Function := [

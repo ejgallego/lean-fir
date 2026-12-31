@@ -36,7 +36,8 @@ open Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.Linking FirTalos.Binary.BinaryModel
 open FirTalos.Binary.CompiledDecode FirTalos.Binary.ExternalOracleBridge
 open FirTalos.Binary.ExternalWords FirTalos.Binary.ExternalSlots
-open private mod program checks priv from FirTalos.Binary.ExternalByteControl
+open private priv from FirTalos.Binary.ExternalByteControl
+open FirTalos.Binary.ExternalByteControl (mod program checks)
 
 private theorem typed_byte : TypedWords mod := by
   intro n d found attr ext

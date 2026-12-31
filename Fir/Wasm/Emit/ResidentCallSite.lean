@@ -112,7 +112,7 @@ def validateRewrites (rewrites : Array Rewrite) (module : Module) :
           unless actual.refines pair.2 do
             throw (.invalidConditionalRefinement index)
 
-private def instructionCalls (target : CallTarget) : Instruction → Bool
+def instructionCalls (target : CallTarget) : Instruction → Bool
   | .call actual => actual == target
   | .block _ body | .loop _ body => body.any (instructionCalls target)
   | .ifElse thenBody elseBody =>
@@ -123,11 +123,11 @@ termination_by instruction => sizeOf instruction
 
 abbrev LocalFacts := Array (FVarId × ValueFact)
 
-private def hasFact (facts : LocalFacts) (localId : FVarId)
+def hasFact (facts : LocalFacts) (localId : FVarId)
     (fact : ValueFact) : Bool :=
   facts.any fun entry => entry.1.name == localId.name && entry.2 == fact
 
-private def addFact (facts : LocalFacts) (localId : FVarId)
+def addFact (facts : LocalFacts) (localId : FVarId)
     (fact : ValueFact) : LocalFacts :=
   if hasFact facts localId fact then facts else facts.push (localId, fact)
 
@@ -135,17 +135,17 @@ private def addFact (facts : LocalFacts) (localId : FVarId)
   locals.foldl (init := #[]) fun facts entry =>
     if entry.2 == .tagged then addFact facts entry.1 .fitsTaggedNat else facts
 
-private def factConditionAt (conditions : Array (Option ValueFact))
+def factConditionAt (conditions : Array (Option ValueFact))
     (index : Nat) : Option ValueFact :=
   if conditions.isEmpty then none else conditions[index]?.join
 
-private def writesLocal (localId : FVarId) : Instruction → Bool
+def writesLocal (localId : FVarId) : Instruction → Bool
   | .localSet actual => actual == localId
   | .block _ body | .loop _ body => body.any (writesLocal localId)
   | .ifElse yes no => yes.any (writesLocal localId) || no.any (writesLocal localId)
   | _ => false
 
-private def positiveNaturalLiteral : Instruction → Bool
+def positiveNaturalLiteral : Instruction → Bool
   | .call (.runtime (.literal (.nat value) kind)) =>
       (kind == .tagged || kind == .tobject) &&
         decide (0 < value ∧ value ≤ Concrete.maxImmediatePayload)
@@ -159,7 +159,7 @@ backwards only in the current straight-line instruction list. A nested write
 kills the fact; entering a block/loop/branch starts a separate search. Thus a
 literal must dominate this particular read, including on loop re-entry. No
 fact is inferred from a parameter, default local value, or a local copy. -/
-private def literalFactAt (instructions : Array Instruction) (readIndex : Nat)
+def literalFactAt (instructions : Array Instruction) (readIndex : Nat)
     (localId : FVarId) (fact : ValueFact) : Bool :=
   if fact != .positiveTaggedNat then false else
   let rec search : Nat → Bool
@@ -175,7 +175,7 @@ private def literalFactAt (instructions : Array Instruction) (readIndex : Nat)
         | none => false
   search readIndex
 
-private def callArgumentsMatch (locals : LocalKinds) (facts : LocalFacts)
+def callArgumentsMatch (locals : LocalKinds) (facts : LocalFacts)
     (refinement : ConditionalResultRefinement)
     (instructions : Array Instruction)
     (callIndex : Nat) : Bool :=
@@ -201,7 +201,7 @@ private def callArgumentsMatch (locals : LocalKinds) (facts : LocalFacts)
             kindMatches && factMatches
         | _ => false
 
-private def refinedResultLocals (target : CallTarget)
+def refinedResultLocals (target : CallTarget)
     (locals : LocalKinds) (facts : LocalFacts)
     (refinement : ConditionalResultRefinement)
     (instructions : List Instruction) : Array FVarId :=
@@ -231,7 +231,7 @@ decreasing_by
       Instruction.ifElse.sizeOf_spec] at smaller
     omega
 
-private def assignedLocals (instructions : List Instruction) : Array FVarId :=
+def assignedLocals (instructions : List Instruction) : Array FVarId :=
   instructions.attach.foldl (init := #[]) fun results instruction =>
     match _instruction : instruction.val with
     | .localSet result => results.push result
@@ -248,7 +248,7 @@ decreasing_by
       Instruction.ifElse.sizeOf_spec] at smaller
     omega
 
-private def occurrenceCount (values : Array FVarId) (target : FVarId) : Nat :=
+def occurrenceCount (values : Array FVarId) (target : FVarId) : Nat :=
   (values.filter fun value => value.name == target.name).size
 
 structure RefinementState where
@@ -264,7 +264,7 @@ private def readsAsObject (localId : FVarId) : Instruction → Bool
   | _ => false
 termination_by instruction => sizeOf instruction
 
-private def refinementFact? (refinement : ConditionalResultRefinement) :
+def refinementFact? (refinement : ConditionalResultRefinement) :
     Option ValueFact :=
   if refinement.kind == .tagged then some .fitsTaggedNat
   else refinement.resultFact?
@@ -368,7 +368,7 @@ mutual
 end
 
 /-- Apply checked caller-local reservation followed by call replacement. -/
-private def rewriteFunction (rewrites : Array Rewrite) (function : Function) :
+@[no_expose] def rewriteFunction (rewrites : Array Rewrite) (function : Function) :
     Except Error Function := do
   let function := refineFunctionLocals rewrites function
   let function ← reserveLocals rewrites function

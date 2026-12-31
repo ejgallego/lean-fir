@@ -291,7 +291,7 @@ layout and recover its exact binary32 payload bits. -/
       .f64ReinterpretI64 .float,
       .ret] }
 
-private def runtimeName? : RuntimeOp → Option Name
+def runtimeName? : RuntimeOp → Option Name
   | .box .float32 .object => some float32BoxName
   | .unbox .float32 => some float32UnboxName
   | .box .float .object => some boxName
@@ -300,7 +300,7 @@ private def runtimeName? : RuntimeOp → Option Name
       some (scalarProjectionName width byteOffset)
   | _ => none
 
-private def runtimeFunction (operation : RuntimeOp) : Except LinkError Function :=
+def runtimeFunction (operation : RuntimeOp) : Except LinkError Function :=
   match operation with
   | .box .float32 .object => pure float32BoxFunction
   | .unbox .float32 => pure float32UnboxFunction
@@ -309,7 +309,7 @@ private def runtimeFunction (operation : RuntimeOp) : Except LinkError Function 
   | .scalarProj width byteOffset .float => scalarProjectionFunction width byteOffset
   | _ => throw (.missingOperation `unsupportedFloatRuntimeOperation)
 
-private def rewriteRuntimeInstruction (operation : RuntimeOp)
+def rewriteRuntimeInstruction (operation : RuntimeOp)
     (name : Name) : Instruction → Instruction :=
   Instruction.mapCalls id fun op => if op == operation then some name else none
 
@@ -317,7 +317,7 @@ private def rewriteRuntimeFunction (operation : RuntimeOp) (name : Name)
     (function : Function) : Function :=
   { function with body := function.body.map (rewriteRuntimeInstruction operation name) }
 
-private def internalizeRuntimeOne (module : Module) (operation : RuntimeOp) :
+@[no_expose] def internalizeRuntimeOne (module : Module) (operation : RuntimeOp) :
     Except LinkError Module := do
   let some name := runtimeName? operation |
     throw (.missingOperation `unsupportedFloatRuntimeOperation)
@@ -336,7 +336,7 @@ private def internalizeRuntimeOne (module : Module) (operation : RuntimeOp) :
     imports := runtimeOperations.mapIdx Fir.Wasm.runtimeImport ++ externalImports
     exports := Fir.Wasm.addUnique module.exports name }
 
-private def internalizeRuntime (module : Module) : Except LinkError Module := do
+def internalizeRuntime (module : Module) : Except LinkError Module := do
   let operations := module.runtimeOperations.filter (runtimeName? · |>.isSome)
   operations.foldlM (init := module) internalizeRuntimeOne
 

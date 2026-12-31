@@ -641,7 +641,7 @@ private def equalsConstProgram (value : UInt32) : Wasm.Program :=
 private def loadHeaderProgram (offset : Nat) : Wasm.Program :=
   [.localGet 0, .load32 (UInt32.ofNat offset)]
 
-private def requireOrdinaryOrPersistentProgram : Wasm.Program :=
+def requireOrdinaryOrPersistentProgram : Wasm.Program :=
   loadHeaderProgram headerFlagsOffset ++
     equalsConstProgram (liveFlag + persistentFlag) ++
     [.iff 0 0

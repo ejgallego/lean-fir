@@ -29,8 +29,8 @@ open FirTalos.Resident.Reuse Headroom
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open Fir.Wasm.Symbol (binaryName)
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
-open private callSiteRewritesForStep from Fir.Wasm.Emit.ResidentLinker
-open private cacheSetFunction from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentLinker (callSiteRewritesForStep)
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction)
 open private target_of_external_slot from FirTalos.Binary.ExternalImport
 open private reportDescriptor_translated_eq from FirTalos.Binary.HostedStoreStart
 open private Reading.pinned Writing.pinned Allocating.pinned from FirTalos.Binary.ExternalWarmRuns

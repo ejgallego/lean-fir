@@ -46,8 +46,8 @@ open FirTalos.Linker (PlanResult persistentPlan probeModule bind_ok linkModule_r
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCallStep
-  requiresMaterializedBodies helperTailCalls transform from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan
+  isTailCallStep requiresMaterializedBodies helperTailCalls transform)
 open private content_of_admits_nat from FirTalos.Binary.NatDecisionContract
 open private checkedValue_erased from FirTalos.Binary.JointStringRead
 open private arraysTrustedAvailable_keeps_import transform_ok mapError_ok
@@ -456,8 +456,8 @@ private theorem preByteArrayStep_keeps_import {s : ResidentLinker.Step} (hPre : 
     dsimp only at ok
     exact arraysTrustedAvailable_keeps_import (by decide +kernel) h (transform_ok ok)
 
-open private internalizeSelected trustedCalls selectedInternalHelperNames functionsFor
-  from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected trustedCalls selectedInternalHelperNames
+  functionsFor) in
 private theorem byteArrayTrusted_installs_decodeNat32 {m out : FwModule}
     (hImp : HasExtImport ``ByteArray.get m)
     (hNum : ∀ d ∈ numericReadDeps, ∃ g ∈ m.functions, g.name = d.name)
@@ -821,7 +821,7 @@ private theorem Post.prerequisites {m : FwModule} {f : Unit → Except ResidentS
   Post.bind (fun _ => ∃ g ∈ m.functions, g.name = ResidentRelease.decrementOnceName)
     (fun _ h => checkPrerequisites_decrement h) (fun _ h => next h)
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString in
+open Fir.Wasm.Emit.ResidentString (internalizeSelected) in
 private theorem string_selected_decrement {m out : FwModule} {ds : Array Name}
     (ok : internalizeSelected m ds false = .ok out) : ∃ g ∈ out.functions, g.name = ResidentRelease.decrementOnceName := by
   have post : Post (fun out => ∃ g ∈ out.functions, g.name = ResidentRelease.decrementOnceName)
@@ -860,7 +860,7 @@ private theorem stringInternalReadDeps_invariants :
   · exact stringByteLength_invariants
   · exact stringUtf8Width_invariants
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString in
+open Fir.Wasm.Emit.ResidentString (internalizeSelected) in
 private theorem stringOpAvailable_installs_internalReadDeps {n : Name}
     (hDecl : n = ``String.getUTF8Byte ∨ n = ``String.decodeChar)
     {m out : FwModule} (hImp : HasExtImport n m)

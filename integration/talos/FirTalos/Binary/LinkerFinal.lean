@@ -13,7 +13,7 @@ set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean Fir.Wasm.Emit
 open Fir.Wasm (Function CallTarget)
-open private applyStepsPlanned availableCallSiteRewrites transform from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStepsPlanned availableCallSiteRewrites transform)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private boundedRewind from Fir.Wasm.Emit.ResidentPanicReport
 open FirTalos.Binary.CompiledAbi (mapM_at transform_ok mapError_ok)

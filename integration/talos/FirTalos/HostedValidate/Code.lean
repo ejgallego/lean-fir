@@ -19,31 +19,36 @@ open private forIn_list_cons forIn_list_congr forIn_list_except_ok_iff
   checkInstrImmediates step2_body_eq_checkInstrImmediates
   checkBranchDepth_of_function
   from FirTalos.HostedProtocolRoutedAdapt
-open private validateModuleShapeWithIndex firstDuplicateIndexed? firstDuplicateIndexed?_none_nodup
-  declarationNames_nodup validator_bind_ok shape_throw
-  checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
+open private firstDuplicateIndexed?_none_nodup declarationNames_nodup validator_bind_ok
+  shape_throw
   from Fir.Wasm.Validate
+open Fir.Wasm (validateModuleShapeWithIndex firstDuplicateIndexed? checkUnaryPhysical
+  checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 open private checkInstructions_unindexed_eq_indexed from FirTalos.TailCallRefinementSim
 open private AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.needsInitialization
-  parameterAssignments zeroValue localInitializations localsNeedingInitialization freshLoopLabel
-  rewriteInstructions rewriteInstruction containsDirectSelfTailCall functionBodyFallsThrough
+  parameterAssignments zeroValue localInitializations localsNeedingInitialization
   analyzeInstructions analyzeInstruction
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (freshLoopLabel rewriteInstructions rewriteInstruction
+  containsDirectSelfTailCall functionBodyFallsThrough)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private hostedLookupExport_exists_of_sourceFunction from FirTalos.HostedBackend
 open private StrictFlow.push_flat from FirTalos.HostedValidate.Stack
 open private physSig?_congr strictFlow_congr strictFlow_append_of_flat strictFlow_prepend_stack
-  physOfImpure impureType_beq_eq fits_physOfImpure isObjectLike_physOfImpure option_impureType_beq_eq
+  impureType_beq_eq fits_physOfImpure isObjectLike_physOfImpure option_impureType_beq_eq
   fvarId_beq_eq list_lookup_cons_self list_lookup_cons_ne isObjectField_physOfImpure
   mayHeap_physOfImpure leanCompatible_abiKind refines_abiKind abiKind_impureTypeToAbiKind?
-  checkedAbiKind_phys checkedAbiKind?_phys checkedDeclarationParamKind_phys checkedJoinParamKind_phys
-  boxResultKind_phys letValueKind_phys effectiveLetValueKind_phys effectiveDeclarationResultKind?_phys
-  effectiveDeclarationResultKind?_of_nonvoid produced_phys checkInstructions_append_inv
-  checkInstruction_runtime_callSignature? checkInstruction_global_kind checkInstruction_decl_callSignature?
-  list_filterMapM_mem_source list_filterMapM_mem_target array_mapM_ok_iff array_mapM_some_iff
-  lower_functions_and_imports addDeclarationParams_kinds checkedDeclarationParameterKinds_of_addDeclarationParams
-  binderNamesUnique_nodup lower_decl_callSignature? from FirTalos.HostedValidate.StackLaws
+  checkedAbiKind_phys checkedAbiKind?_phys checkedDeclarationParamKind_phys
+  checkedJoinParamKind_phys boxResultKind_phys letValueKind_phys effectiveLetValueKind_phys
+  effectiveDeclarationResultKind?_phys effectiveDeclarationResultKind?_of_nonvoid produced_phys
+  checkInstructions_append_inv checkInstruction_runtime_callSignature?
+  checkInstruction_global_kind checkInstruction_decl_callSignature? list_filterMapM_mem_source
+  list_filterMapM_mem_target array_mapM_ok_iff array_mapM_some_iff lower_functions_and_imports
+  addDeclarationParams_kinds checkedDeclarationParameterKinds_of_addDeclarationParams
+  binderNamesUnique_nodup lower_decl_callSignature?
+  from FirTalos.HostedValidate.StackLaws
+open FirTalos.HostedValidate (physOfImpure)
 
 private theorem joinFresh_of_subcode {g : Spec.Check.Context} {whole sub : Spec.Code}
     (hFresh : ∀ j ps rst, g.joins.lookup j = some (ps, rst) →

@@ -67,7 +67,7 @@ decreasing_by
     omega
   · exact Prod.Lex.right _ (by simp)
 
-private def remapGlobalIndex (oldInitializers : Array Name)
+def remapGlobalIndex (oldInitializers : Array Name)
     (newInitializerIndices : Std.HashMap Name Nat)
     (oldCacheSize newCacheSize index : Nat) : Except PruneError Nat := do
   if index < oldCacheSize then
@@ -80,7 +80,7 @@ private def remapGlobalIndex (oldInitializers : Array Name)
     return 2 * newOrdinal + lane
   return newCacheSize + (index - oldCacheSize)
 
-private def remapInstruction (oldInitializers : Array Name)
+def remapInstruction (oldInitializers : Array Name)
     (newInitializerIndices : Std.HashMap Name Nat)
     (oldCacheSize newCacheSize : Nat) : Instruction → Except PruneError Instruction
   | .globalGet index kind => do
@@ -104,7 +104,7 @@ private def remapInstruction (oldInitializers : Array Name)
   | instruction => return instruction
 termination_by instruction => sizeOf instruction
 
-private def remapFunction (oldInitializers : Array Name)
+def remapFunction (oldInitializers : Array Name)
     (newInitializerIndices : Std.HashMap Name Nat)
     (oldCacheSize newCacheSize : Nat) (function : Function) :
     Except PruneError Function := do

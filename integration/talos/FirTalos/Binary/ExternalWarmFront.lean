@@ -10,7 +10,7 @@ namespace FirTalos.Routed
 open Lean Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperExports
 open FirTalos.Renaming
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
 
 /-- A prepared module's initializer names are either source definitions or
 source externals. Hierarchical external names cannot be flat linker helpers. -/
@@ -41,9 +41,9 @@ open FirTalos.Binary.HelperExports
 open FirTalos.Renaming
 open private compiled_plan from FirTalos.Binary.GetTagPlacement
 open private installFunctions_preserves_ops from FirTalos.Binary.CoreHelperStays
-open private installPanic installPanic_facts buildPanicFunction buildPanicFunction_facts
-  installPanic_import_mem_of_nonRuntime installPanic_preserves_nonPanic_import
-  array_mapM_mem_of_mem from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic_facts buildPanicFunction_facts installPanic_import_mem_of_nonRuntime
+  installPanic_preserves_nonPanic_import array_mapM_mem_of_mem from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic buildPanicFunction)
 
 private theorem initializer_params_empty {m : Mod} (valid : Fir.Wasm.validateModule m = .ok ())
     {x : Name} {sig : Fir.Wasm.Signature}

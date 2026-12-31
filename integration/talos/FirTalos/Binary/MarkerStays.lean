@@ -15,12 +15,13 @@ namespace FirTalos.Binary.HelperStays
 open Lean (Name FVarId)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (regl reglOne bind_ok PlanResult planCode batch_subst planTargets_defined)
-open private containsDirectSelfTailCall rewriteInstructions rewriteInstruction
-  parameterAssignments localInitializations freshLoopLabel functionBodyFallsThrough zeroValue
-  from Fir.Wasm.Emit.TailCall
+open private parameterAssignments localInitializations zeroValue from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall rewriteInstructions rewriteInstruction
+  freshLoopLabel functionBodyFallsThrough)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 open private tail_stable Ends Last restart_zero from FirTalos.Binary.TailStable
-open private rewriteFunctionBatch RewritePlan RewritePlan.callSiteRewrites helperTailCalls from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (rewriteFunctionBatch RewritePlan RewritePlan.callSiteRewrites
+  helperTailCalls)
 
 /-! ## The relation -/
 
@@ -271,8 +272,10 @@ theorem Carried.tails {m : Fir.Wasm.Module} {f : Function} (c : Carried m.functi
 /-! ## The function that marks a graph -/
 
 section
-open private markPersistentName markPersistentFunction descriptorBody ownedBody liveBody alignedBody canonicalFreedBody opaqueBody
-  markSlots markCaptureChild descriptorOwnedFields equalsConst trapWhenTrue requireTrue from Fir.Wasm.Emit.ResidentCache
+open private opaqueBody from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (markPersistentName markPersistentFunction descriptorBody
+  ownedBody liveBody alignedBody canonicalFreedBody markSlots markCaptureChild
+  descriptorOwnedFields equalsConst trapWhenTrue requireTrue)
 
 /-- The instructions of the marker, besides blocks. It calls itself and the function that reads the frontier. -/
 def MarkerCode : Instruction → Prop

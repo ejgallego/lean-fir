@@ -11,21 +11,23 @@ namespace FirTalos.Binary.CompilerImports
 open Fir.Wasm Fir.Wasm.Emit FirTalos.Binary.BinaryRoundTrip
 open WasmBinaryDecoder
 open FirTalos.Binary.BinaryRoundTrip.ClosedBinary
-open private functionEncodeContext IndexAgreement from FirTalos.Binary.RoundTrip
-open private Context from Fir.Wasm.Emit.Binary
-open private checkPostconditions from Fir.Wasm.Emit.ResidentLinker
-open private encodeCore encodeU32 encodeSection from Fir.Wasm.Emit.Binary
-open private EncodeIndex EncodeIndex.functionTargets buildEncodeIndex encodeExport encodeFunctionBody
-  from Fir.Wasm.Emit.Binary
-open private validateOutput from Fir.Wasm.Emit.ResidentPanicReport
+open private IndexAgreement from FirTalos.Binary.RoundTrip
+open FirTalos.Binary.BinaryRoundTrip (functionEncodeContext)
+open Fir.Wasm.Emit (Context)
+open Fir.Wasm.Emit.ResidentLinker (checkPostconditions)
+open private encodeCore encodeSection from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (encodeU32)
+open private encodeExport from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (EncodeIndex EncodeIndex.functionTargets buildEncodeIndex encodeFunctionBody)
+open Fir.Wasm.Emit.ResidentPanicReport (validateOutput)
 open private throw_eq_error from Fir.Wasm.Emit.ResidentPanicReport
 open private encodeValidated_sections emittedSections emittedChoices selectSections frameSections
   decodeSection_production
   from FirTalos.Binary.RoundTrip
-open private Sections Sections.imports parseSection readSections assemble
-  from FirTalos.Binary.Decoder
-open private Sections.mk from FirTalos.Binary.Decoder
-open private imports from FirTalos.Binary.Decoder
+open private parseSection readSections from FirTalos.Binary.Decoder
+open FirTalos.Binary.WasmBinaryDecoder (Sections Sections.imports assemble)
+open FirTalos.Binary.WasmBinaryDecoder (Sections.mk)
+open FirTalos.Binary.WasmBinaryDecoder.Sections (imports)
 
 private def emptySections : Sections := Sections.mk [] [] [] [] [] [] [] none [] [] []
 

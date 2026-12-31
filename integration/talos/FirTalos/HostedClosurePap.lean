@@ -24,7 +24,8 @@ open FirTalos.Concrete FirTalos.HostedSteps FirTalos.HostedTrace
 open FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open private grown_of_alloc from FirTalos.HostedStoreAlloc
 open private Allocated.ends from FirTalos.HostedMemSteps
-open private PersistentPreserved persistentPreserved_alloc from FirTalos.HostedBalancedRC
+open private persistentPreserved_alloc from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private source_pap from Fir.Compiler.HeapPartialApply
 open private representedKind from FirTalos.ConcreteResolver
 

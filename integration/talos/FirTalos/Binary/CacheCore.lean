@@ -26,7 +26,7 @@ set_option autoImplicit false
 namespace FirTalos.Binary.HelperStays
 open Lean (Name)
 open FirTalos.Binary.ExternalSlots
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (Code Front Free Placed HeapStart)
 open FirTalos.Binary.NonAllocatingCoreContract
@@ -204,7 +204,8 @@ open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open Fir.Wasm.Emit.ResidentAllocator (setFrontierName)
 open FirTalos.Linker (regl reglOne Rows HeapStart targets targetsOne targets_found defined_target instructions_cons)
 open Fir.Wasm.Emit.ResidentAllocator (frontierName frontierFunction oomFrontierMark)
-open private cacheSetFunction markPersistentFunction markPersistentName objectParam from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction markPersistentFunction markPersistentName
+  objectParam)
 open private cacheSetFunction_fields from FirTalos.Binary.LinkerCacheSet
 
 /-! ## All operations of the table -/

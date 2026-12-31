@@ -22,7 +22,7 @@ open FirTalos.Resident.Reuse Fir.Wasm.Emit Headroom
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open SourceFailure
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
 
 /-- A function of `before` calls this import. -/
 def Called (before source : FwModule) (row : Fir.Wasm.Import) : Prop :=

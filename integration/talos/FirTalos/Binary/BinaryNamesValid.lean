@@ -17,8 +17,8 @@ section
 open Lean (Name FVarId)
 open Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit FirTalos.Correctness
 
-open private firstDuplicateIndexed? validateLazyCacheInitializers validateFunctionWithIndex
-  validateModuleShapeWithIndex forM_ok_of_all from Fir.Wasm.Validate
+open private validateFunctionWithIndex forM_ok_of_all from Fir.Wasm.Validate
+open Fir.Wasm (firstDuplicateIndexed? validateLazyCacheInitializers validateModuleShapeWithIndex)
 
 attribute [local instance] keyBEq keyHash
 
@@ -448,7 +448,7 @@ section
 open Lean (Name FVarId)
 open Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit FirTalos.Correctness
 
-open private BinaryNames.operation from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.BinaryNames (operation)
 
 attribute [local instance] keyBEq keyHash
 

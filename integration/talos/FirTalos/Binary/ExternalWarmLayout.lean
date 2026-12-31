@@ -17,7 +17,7 @@ open Lean (Name)
 open Fir.Compiler.Contract Fir.Wasm.Emit Fir.Wasm.Symbol
 open FirTalos.Linker FirTalos.Binary FirTalos.Binary.HelperStays
 open FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
-open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
 
 variable {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
   {art : BinaryArtifact} {R : Fir.Wasm.Module} {Ext : Name → Prop}

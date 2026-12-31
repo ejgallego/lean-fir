@@ -13,7 +13,7 @@ set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean
 open Fir.Wasm (CallTarget Instruction CheckContext Flow OperandStack checkInstruction checkInstructions SymbolicError)
-open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 mutual
 /-- Can the end be reached if the start can (`r`), and which labels does the code jump to? -/

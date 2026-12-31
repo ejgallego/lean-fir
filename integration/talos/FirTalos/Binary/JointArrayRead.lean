@@ -51,10 +51,11 @@ open FirTalos.Binary.CoreHelperStays
 open FirTalos.ResidentArrayReads
 open FirTalos.Linking.Joint
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
-open private CallValidation internalizeSelected rewriteInstruction checkedCalls trustedCalls functionsFor
-  from Fir.Wasm.Emit.ResidentArray
-open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
+open private rewriteInstruction checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (CallValidation)
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected functionsFor)
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction)
 open private still_of_isStillList calls_of_declCalls callSite_slots_id
   decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerStringRead
 open private array_selected_installs_mem from FirTalos.Binary.LinkerArrayRead

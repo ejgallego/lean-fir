@@ -35,8 +35,8 @@ open Fir.Wasm.Emit.ResidentAllocator (allocateFunction allocateName oomTrapFunct
 open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceName)
 open Fir.Wasm.Emit.ResidentRelease (decrementOnceName)
 
-open private applyStep isTailCallStep callSiteRewritesForStep callSitePolicyForStep
-  from Fir.Wasm.Emit.ResidentLinker
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep callSiteRewritesForStep)
 open private internalizeSelected_trusted_decomp mem_selectedHelperNames_of_mem
   from FirTalos.Binary.LinkerArrayWrite
 open private array_step_requires_core_names from FirTalos.Binary.JointArrayAllocCore

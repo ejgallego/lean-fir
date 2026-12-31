@@ -18,13 +18,13 @@ open Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.Linking FirTalos.Binary.BinaryModel FirTalos.Binary.WasmBinaryDecoder
 open FirTalos.Binary.CompiledDecode FirTalos.Binary.ExternalOracleBridge
 open FirTalos.Binary.ExternalWords FirTalos.Binary.ExternalSlots
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
-private def program : ImpureProgram :=
+def program : ImpureProgram :=
   Fir.Compiler.ContractProbes.externCall ``UInt8.toUInt32
     [LCNF.ImpureType.uint8] LCNF.ImpureType.uint32
 
-private def mod : Spec.Module := Spec.Module.ofProgram program fun n =>
+def mod : Spec.Module := Spec.Module.ofProgram program fun n =>
   { initClass := .regular, publicIO := n != ``UInt8.toUInt32 }
 
 private def limit (name : Name) : Option Nat :=
@@ -35,7 +35,7 @@ private def args (x : UInt32) := #[ConcreteValue.word32 (Word32.ofUInt32 x)]
 #guard boundedArgs limit ``UInt8.toUInt32 (args 255)
 #guard !boundedArgs limit ``UInt8.toUInt32 (args 256)
 
-private def checks : Bool :=
+def checks : Bool :=
   accepts mod `zero &&
   match typedBinaryBackend.compile mod.program #[`zero] with
   | .ok art => art.source.imports.toList.all fun i => i.key == .external ``UInt8.toUInt32

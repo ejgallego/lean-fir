@@ -13,7 +13,7 @@ namespace FirTalos.Linking.Joint.ProbeFlow
 open Lean Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Linker (planCode PlanResult probeModule planTargets)
-open private RewritePlan rewriteProbeName rewriteProbeLabel from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (RewritePlan rewriteProbeName rewriteProbeLabel)
 
 theorem plan {steps : Array ResidentLinker.Step} {m out p : FwModule} {plan : RewritePlan}
     (r : PlanResult steps m out p plan) (batchMoves : Moves (probeModule m).functions p.functions) :

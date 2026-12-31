@@ -347,7 +347,7 @@ noncomputable def Decision.released : HelperEntry tablePrimitives tableHostIn :=
     obtain ⟨b, eq, _⟩ := Decision.answers p t wf typed live w
     exact .inr ⟨_, eq⟩
 
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 /-- For array reads the premise is their name. The other reads move in the same way. -/
 noncomputable def ArraySize.released

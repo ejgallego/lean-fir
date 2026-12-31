@@ -16,7 +16,7 @@ open Lean Fir.Wasm Fir.Wasm.Emit.CachedExport
 open Fir.Compiler.Contract Fir.Wasm.Concrete
 open FirTalos.Correctness FirTalos.Concrete FirTalos.HostedSteps
 open FirTalos.TailCallRefinement
-open private initializeCacheSlots from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlots)
 open private reserve_slots from FirTalos.ExportRoutingRefinementStore
 
 private theorem mappedLength {α β ε : Type} {f : α → Except ε β}

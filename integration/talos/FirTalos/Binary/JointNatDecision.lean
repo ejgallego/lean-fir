@@ -26,10 +26,12 @@ open FirTalos.Binary.ExternalWords FirTalos.Binary.ExternalOracleBridge FirTalos
 open FirTalos.Binary.ExternalSlots FirTalos.Binary.CompiledDecode
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open FirTalos.Concrete (externalVoidFn externalFn)
-open private applyStep applySteps callSiteRewritesForStep callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
-open private natDecisionCallSiteBody natDecisionCallSiteRewriteFor inlineDecisionLeftLocal
-  inlineDecisionRightLocal inlineDecisionResultLocal internalCallSiteRewrites natAddCallSiteRewriteFor
-  natSubCallSiteRewriteFor from Fir.Wasm.Emit.ResidentBigNumeric
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps callSiteRewritesForStep)
+open private natDecisionCallSiteRewriteFor natAddCallSiteRewriteFor natSubCallSiteRewriteFor
+  from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (natDecisionCallSiteBody inlineDecisionLeftLocal
+  inlineDecisionRightLocal inlineDecisionResultLocal internalCallSiteRewrites)
 open private array_to_two numExtName_natAdd numExtName_natSub numExtName_natDecEq numExtName_natDecLt numExtName_natDecLe
   numExtName_intDecEq numExtName_intDecLt numExtName_intDecLe from FirTalos.Binary.NatDecisionContract
 

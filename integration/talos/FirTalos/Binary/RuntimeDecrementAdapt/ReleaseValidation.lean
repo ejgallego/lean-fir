@@ -27,9 +27,9 @@ open FirTalos.Renaming (Mod Separate renMod renFun renImport renOp renTarget ren
   valid_shape valid_names shape_eq names_iff imports_iff exports_iff memory_iff data_iff
   checkIndex_signature collect_eq addUnique_mem operations callees adapt_iff moduleOf
   exportsAs ok_bind)
-open private firstDuplicateIndexed? validateLazyCacheInitializers
-  validateModuleShapeWithIndex forM_ok_of_all
-  checkLoadPhysical checkStorePhysical checkUnaryPhysical checkBinaryPhysical from Fir.Wasm.Validate
+open private forM_ok_of_all from Fir.Wasm.Validate
+open Fir.Wasm (firstDuplicateIndexed? validateLazyCacheInitializers validateModuleShapeWithIndex
+  checkLoadPhysical checkStorePhysical checkUnaryPhysical checkBinaryPhysical)
 
 section SpecializeAdapt
 

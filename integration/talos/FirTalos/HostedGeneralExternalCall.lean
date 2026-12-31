@@ -39,13 +39,13 @@ open private bind_success from FirTalos.HostedEntry
 open private validator_bind_ok validateImportPrefix_ok_of_validateModule
   validateImportPrefix_runtime_decompose from FirTalos.HostedReadResolver
 open private resultLane from FirTalos.HostedOracleRelated
-open private PersistentPreserved persistentPreserved_refl persistentPreserved_trans
-  persistentPreserved_retains persistentPreserved_release
-  NoFail noFail_pure noFail_bind noFail_need noFail_ensure noFail_live
+open private persistentPreserved_refl persistentPreserved_trans persistentPreserved_retains
+  persistentPreserved_release NoFail noFail_pure noFail_bind noFail_need noFail_ensure noFail_live
   noFail_checkedValue noFail_scopeArg noFail_arrayMapM noFail_releaseAt
   from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private check_let_tail_dc' from FirTalos.HostedDirectCallContract
-open private readDeclaredCaches readDeclaredCachesFrom from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (readDeclaredCaches readDeclaredCachesFrom)
 open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private execOne_hostedAtomic_preserves_host from FirTalos.HostedTrace
 open private binderNamesUnique_let_step progress_of_runCode_or_fault
@@ -53,9 +53,9 @@ open private binderNamesUnique_let_step progress_of_runCode_or_fault
 open private hostedCompile_lower_and_route from FirTalos.HostedBackend
 open private singletonResult? from Fir.Wasm.Emit.CachedExport
 open Fir.Wasm.Emit.CachedExport (routeOne)
-open private validateModuleShapeWithIndex firstDuplicateIndexed?
-  firstDuplicateIndexed?_none_nodup insertDeclarationCall shape_throw
-  declarationNames_nodup from Fir.Wasm.Validate
+open private firstDuplicateIndexed?_none_nodup shape_throw declarationNames_nodup
+  from Fir.Wasm.Validate
+open Fir.Wasm (validateModuleShapeWithIndex firstDuplicateIndexed? insertDeclarationCall)
 open private lane_eq concrete_roundtrip from FirTalos.HostedExternalAdvance
 open private externalImport_execOne_error_exact from FirTalos.HostedExternalReplies
 

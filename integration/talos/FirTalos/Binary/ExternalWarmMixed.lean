@@ -22,7 +22,7 @@ open FirTalos.Linker (HeapStart)
 open Headroom
 
 open FirTalos.Binary.ExternalSlots FirTalos.HostedTrace
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 variable {art : BinaryArtifact} {hosted : HostedArtifact} {before : Fir.Wasm.Module}
   {program : ImpureProgram} {entries : Array Name} {rows : List Wasm.Function} {decoded : Wasm.Module}

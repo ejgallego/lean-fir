@@ -48,8 +48,8 @@ open Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.ExecSteps FirTalos.ResidentMark
 open Fir.Wasm.Emit.ResidentCache Fir.Wasm.Emit.ResidentAllocator
 
-open private cacheSetFunction markPersistentFunction markPersistentName objectParam
-  from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction markPersistentFunction markPersistentName
+  objectParam)
 
 private theorem adapted_body_eq {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {g : Wasm.Function}
     {prog : Wasm.Program} (adapted : FirTalos.function sm f = .ok g)

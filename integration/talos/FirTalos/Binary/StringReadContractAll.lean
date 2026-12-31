@@ -68,11 +68,11 @@ open FirTalos.Linker (Code Free Front Placed keep andThen substOne planCode Plan
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
 open Fir.LeanIR.Spec.RC (bindList bind_eq)
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned isTailCallStep
-  requiresMaterializedBodies rewriteProbeName rewriteProbeLabel RewritePlan helperTailCalls
-  from Fir.Wasm.Emit.ResidentLinker
-open private checkPrerequisites internalizeSelected rewriteFunction implementationHelperNames
-  from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  isTailCallStep requiresMaterializedBodies rewriteProbeName rewriteProbeLabel RewritePlan
+  helperTailCalls)
+open private checkPrerequisites rewriteFunction from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected implementationHelperNames)
 open private compiled_code_entry from FirTalos.HostedVoidEntry
 open private scalarMeaning_eq_table from FirTalos.Binary.ExternalOracleBridge
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint

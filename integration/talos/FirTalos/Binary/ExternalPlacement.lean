@@ -17,7 +17,7 @@ open Fir.Wasm.Emit Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open FirTalos.Binary.BinaryModel FirTalos.Binary.HelperStays
 open FirTalos.Binary.NonAllocatingCoreContract FirTalos.Binary.ExternalResolve
-open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
 
 /-- Commitments of the linker front and the two runtime families, together
 with the external implementation. These concern only placement and local

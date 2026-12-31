@@ -24,7 +24,7 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.HostedTrace Fir.Compiler.Primitives
 open Fir.Compiler (concreteOfScalar)
-open private initializeCacheSlots readDeclaredCaches readDeclaredCachesFrom from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlots readDeclaredCaches readDeclaredCachesFrom)
 
 variable {mod : Spec.Module} {entry : Name} {entries : Array Name} {decl : Spec.Decl}
   {t : ScalarType} {input : SourceInput} {init : TargetInit} {tables : ClosureTables}

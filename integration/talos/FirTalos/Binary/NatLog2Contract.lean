@@ -49,9 +49,9 @@ open FirTalos.Linker (Code Free Front Placed keep andThen substOne planCode Plan
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned isTailCallStep
-  requiresMaterializedBodies rewriteProbeName rewriteProbeLabel RewritePlan helperTailCalls
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  isTailCallStep requiresMaterializedBodies rewriteProbeName rewriteProbeLabel RewritePlan
+  helperTailCalls)
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint
   from FirTalos.Binary.AllocOpsPlaced
 open private calls_of_declCalls declCalls hasRuntimeCall

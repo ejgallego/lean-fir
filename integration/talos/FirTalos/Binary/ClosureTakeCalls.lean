@@ -10,11 +10,12 @@ open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Binary.HelperStays
 open FirTalos.Binary.CoreHelperStays (CallsRuntime CallsRuntimeOne)
 
-open private takeClosureApplicationFunction closureDescriptorApplicationBody
-  beginClosureApplication checkedClosureWord projectedCaptureCount retainClosureCaptures
-  retainClosureCapture clearClosureApplication ClosureApplicationGlobals
-  ClosureApplicationGlobals.mk closureHeapBody liveClosureBody requireFlag loadFlags equalsConst
+open private closureDescriptorApplicationBody beginClosureApplication checkedClosureWord
+  projectedCaptureCount retainClosureCaptures retainClosureCapture clearClosureApplication
+  liveClosureBody requireFlag loadFlags equalsConst
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (takeClosureApplicationFunction ClosureApplicationGlobals
+  ClosureApplicationGlobals.mk closureHeapBody)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
 open private callsRuntime_append from FirTalos.Binary.CoreHelperStays
 

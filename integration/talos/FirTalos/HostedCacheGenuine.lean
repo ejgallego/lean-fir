@@ -539,7 +539,7 @@ theorem initializeInstance_of_genuine
   obtain ⟨decl, ty, _, repr, selected⟩ := sources _ _ declared
   exact effective_kind_not_reuseToken_of_type selected ty repr
 
-open private initializeCacheSlots from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlots)
 
 /-- All physical slots, warm and cold, include a healthy host. With no
 declared slots, initialization leaves the healthy entry store intact. -/

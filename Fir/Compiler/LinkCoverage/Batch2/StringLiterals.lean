@@ -561,7 +561,7 @@ theorem plan2_step_stringLiterals
     have hEqNm : (fun es b => Fir.Wasm.addUnique es (rlitBNmProj b)) =
         (fun es b => Fir.Wasm.addUnique es (rlitBNm b)) := by
       funext es b; cases b; rfl
-    simp only [hEqOp, hEqFn, hEqNm]
+    try simp only [hEqOp, hEqFn, hEqNm]
     have hRew4' : pm4.functions.map (rlitRewriteFn namesMap) = skeletons3 ++ #[probe5] ++ preHelpers := hRew4
     rw [hRew4', hInstall]; dsimp only
     have hExpEq : bindings.foldl (fun es b => Fir.Wasm.addUnique es (rlitBNm b)) pm4.exports = exps5 := rfl

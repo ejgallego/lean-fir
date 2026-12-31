@@ -81,19 +81,19 @@ def externalName (declaration : Name) : Name :=
 def externalHelperNames : Array Name := externalDeclarations.map externalName
 def helperNames : Array Name := internalHelperNames ++ externalHelperNames
 
-private inductive InputValidation where
+inductive InputValidation where
   /-- Validate a raw/public ByteArray address before inspecting its header. -/
   | checked
   /-- Consume the resident ByteArray invariant carried by typed compiled code. -/
   | trusted
 
-private inductive ProofIndexValidation where
+inductive ProofIndexValidation where
   /-- Reconstruct and check an erased proof premise for a raw/public call. -/
   | checked
   /-- Consume the erased proof premise carried by well-typed compiled code. -/
   | trusted
 
-private structure CallValidation where
+structure CallValidation where
   input : InputValidation
   proofIndex : ProofIndexValidation
 
@@ -101,7 +101,7 @@ private def checkedCalls : CallValidation := {
   input := .checked
   proofIndex := .checked }
 
-private def trustedCalls : CallValidation := {
+def trustedCalls : CallValidation := {
   input := .trusted
   proofIndex := .trusted }
 
@@ -109,7 +109,7 @@ private def usesInputValidator : InputValidation → Bool
   | .checked => true
   | .trusted => false
 
-private def selectedInternalHelperNames (declarations : Array Name)
+@[no_expose] def selectedInternalHelperNames (declarations : Array Name)
     (callValidation : CallValidation) : Array Name :=
   let needsRead := declarations.any fun declaration => #[
     `ByteArray.size,
@@ -1206,7 +1206,7 @@ private def copySliceFunctionFor (validation : InputValidation) : Function := {
       .call (.declaration retypeObjectName),
       .ret]] }
 
-private def functionsFor (validation : CallValidation) : Array Function := #[
+@[no_expose] def functionsFor (validation : CallValidation) : Array Function := #[
   validateFunction,
   expectedAllocationFunction,
   allocateFunction,
@@ -1347,7 +1347,7 @@ private def rewriteInstruction (declarations : Array Name) :
     Instruction → Instruction :=
   Instruction.mapCalls (fun n => if declarations.contains n then externalName n else n) (fun _ => none)
 
-private def internalizeSelected (module : Module) (declarations : Array Name)
+@[no_expose] def internalizeSelected (module : Module) (declarations : Array Name)
     (callValidation : CallValidation) (validate : Bool) :
     Except LinkError Module := do
   if validate then

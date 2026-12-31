@@ -16,13 +16,15 @@ open Fir.Wasm.Emit (TailCall.rewriteFunction)
 open FirTalos.TailCallRefinement (instructions_restartInstructions wasmParamSets wasmLocalInits wasmZeroValue LabelFreshIn
   instructions_eq_of_same_tables)
 
-open private markPersistentName markPersistentFunction descriptorBody ownedBody liveBody alignedBody
-  canonicalFreedBody opaqueBody descriptorOwnedFields markCaptureChild markSlots equalsConst trapWhenTrue requireTrue
-  u32 constructorLoop arrayLoop objectParam addressLocal flagsLocal kindLocal countLocal captureCountLocal
-  descriptorLocal allocationBytesLocal allocationEndLocal cursorLocal indexLocal from Fir.Wasm.Emit.ResidentCache
-open private rewriteInstructions rewriteInstruction freshLoopLabel containsDirectSelfTailCall
-  functionBodyFallsThrough localsNeedingInitialization containsFVar
-  from Fir.Wasm.Emit.TailCall
+open private opaqueBody constructorLoop arrayLoop from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (markPersistentName markPersistentFunction descriptorBody
+  ownedBody liveBody alignedBody canonicalFreedBody descriptorOwnedFields markCaptureChild
+  markSlots equalsConst trapWhenTrue requireTrue u32 objectParam addressLocal flagsLocal kindLocal
+  countLocal captureCountLocal descriptorLocal allocationBytesLocal allocationEndLocal cursorLocal
+  indexLocal)
+open private localsNeedingInitialization containsFVar from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (rewriteInstructions rewriteInstruction freshLoopLabel
+  containsDirectSelfTailCall functionBodyFallsThrough)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 /-! ## The rewriting, one instruction at a time -/

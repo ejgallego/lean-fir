@@ -6,7 +6,7 @@ set_option autoImplicit false
 namespace FirTalos.ExportRoutingRefinement
 
 open Lean Fir.Wasm
-open private hashSetOfArray validateModuleShapeWithIndex from Fir.Wasm.Validate
+open Fir.Wasm (hashSetOfArray validateModuleShapeWithIndex)
 
 private theorem bind_ok {ε α β : Type} {act : Except ε α}
     {continuation : α → Except ε β} {result : β}

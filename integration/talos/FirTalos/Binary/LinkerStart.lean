@@ -21,10 +21,11 @@ open private applyStepsPlanned_preserves_data_and_init findExport_of_mem_exports
   from FirTalos.Binary.BinaryPureBridge
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
 open Fir.Wasm.Emit.CachedExport (routeOne)
-open private applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStepsPlanned)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
-open private installPanic installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
 
 private theorem routeOne_data {m out : Fir.Wasm.Module} {n : Name} (ok : routeOne m n = .ok out) :
     out.dataSegments = m.dataSegments := by

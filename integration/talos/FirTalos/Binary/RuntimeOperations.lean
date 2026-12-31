@@ -65,11 +65,13 @@ open Fir.Wasm.Emit.ResidentAllocator (allocateName allocateFunction recycleName 
 open Fir.Wasm.Emit.ResidentRelease (decrementOnceName decrementOnceFunction
   releaseHeaderName releaseHeaderFunction)
 
-open private wordProjection objectProjectionFunction usizeProjectionFunction scalarProjectionFunction
-  from Fir.Wasm.Emit.ResidentRuntime
-open private deleteWrapper decrementWrapper deleteAlignedBody deleteLiveBody
-  deleteReleasedBody decrementOnceCall checkedDecrementCalls
+open private wordProjection from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (objectProjectionFunction usizeProjectionFunction
+  scalarProjectionFunction)
+open private deleteAlignedBody deleteLiveBody deleteReleasedBody decrementOnceCall
+  checkedDecrementCalls
   from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (deleteWrapper decrementWrapper)
 open private boxedScalarKind? packedScalarKind representedKind from FirTalos.ConcreteResolver
 open private list_mapM_getElem? from FirTalos.HostedBackend
 
@@ -426,8 +428,7 @@ theorem helperAt_adapted_checked {linked : Fir.Wasm.Module} {bytes : ByteArray}
 
 section CheckHelpers
 
-open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
-  from Fir.Wasm.Validate
+open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 private theorem checkInstructions_append {ctx : CheckContext} {s : Option OperandStack}
     {xs ys : List Fir.Wasm.Instruction} {f1 f2 : Flow}
@@ -451,10 +452,10 @@ private theorem valueType_beq_refl (t : Fir.Wasm.ValueType) : (t == t) = true :=
   cases t <;> rfl
 
 section CheckMutation
-open private rawAddressPrefix requireLiveConstructor objectSetFunction usizeSetFunction scalarBytes
-  scalarStore scalarSetFunction u32 checkedOffset equalsConst
-  objectParam valueParam addressLocal savedScratchLocal
+open private rawAddressPrefix requireLiveConstructor scalarBytes scalarStore u32 checkedOffset
+  equalsConst objectParam valueParam addressLocal savedScratchLocal
   from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (objectSetFunction usizeSetFunction scalarSetFunction)
 
 private theorem checkInstructions_rawAddress {ctx : CheckContext}
     (hMem : ctx.module.memory.isSome = true)
@@ -696,9 +697,9 @@ theorem checkInstructions_scalarSet {sm : Fir.Wasm.Module} {ordinal width off : 
 end CheckMutation
 
 section CheckIncrement
-open private checkedImmediateBody heapBody alignedHeapBody liveHeapBody
-  persistentBody incrementBody equalsConst u32 objectParam oldCountLocal
+open private alignedHeapBody liveHeapBody persistentBody incrementBody equalsConst u32
   from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (checkedImmediateBody heapBody objectParam oldCountLocal)
 
 theorem checkInstructions_increment {sm : Fir.Wasm.Module} {ordinal amount : Nat}
     {check : Bool} {f : Fir.Wasm.Function}
@@ -786,7 +787,7 @@ theorem checkInstructions_increment {sm : Fir.Wasm.Module} {ordinal amount : Nat
 end CheckIncrement
 
 section CheckDelete
-open private objectParam addressLocal from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (objectParam addressLocal)
 
 theorem checkInstructions_delete {sm : Fir.Wasm.Module} {ordinal : Nat}
     (hMem : sm.memory.isSome = true)

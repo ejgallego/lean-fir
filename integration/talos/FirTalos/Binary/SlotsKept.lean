@@ -19,7 +19,8 @@ open FirTalos.Linker (Code HeapStart reserveRange_reserved)
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
 open FirTalos.Binary.BinaryModel (binarySlots binarySlots_range)
 open FirTalos.Concrete (cacheDeclarations)
-open private BinaryNames.table_reference BinaryNames.rewrite BinaryNames.table from Fir.Wasm.Emit.BinaryNames
+open private BinaryNames.table_reference from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.BinaryNames (rewrite table)
 
 /-! ## The constants of a compiled binary -/
 

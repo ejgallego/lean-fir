@@ -14,9 +14,9 @@ namespace FirTalos.DecrementPass
 
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentCallSite
 open Lean (FVarId)
-open private occurrenceCount refinedResultLocals assignedLocals callArgumentsMatch writesLocal
-  positiveNaturalLiteral literalFactAt hasFact addFact refinementFact? factConditionAt
-  from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (occurrenceCount refinedResultLocals assignedLocals
+  callArgumentsMatch writesLocal positiveNaturalLiteral literalFactAt hasFact addFact
+  refinementFact? factConditionAt)
 open Fir.Wasm.Emit.ResidentCallSite (LocalFacts RefinementState.function RefinementState.facts RefinementState.mk)
 open Fir.Wasm.Emit.ResidentCallSite (intrinsicFacts RefinementState refineFunctionLocalsOnce)
 

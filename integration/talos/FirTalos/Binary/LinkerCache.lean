@@ -7,9 +7,9 @@ set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean Fir.Wasm.Emit
 open Fir.Wasm (Instruction Function CallTarget RuntimeOp AbiKind)
-open private rewriteInstruction rewriteFunction installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (rewriteInstruction rewriteFunction installCacheAwareRewind)
 open private list_mapM_getElem? from FirTalos.HostedBackend
-open private applyPersistentPlan from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyPersistentPlan)
 
 /-- Every function of `a` stands at its place in `b`, with its calls replaced.
 The cache step writes the rewind helper anew. -/

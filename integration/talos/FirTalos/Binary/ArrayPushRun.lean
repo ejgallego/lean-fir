@@ -28,7 +28,7 @@ open FirTalos.Binary.ArrayPushInit FirTalos.Binary.ArrayPushStart FirTalos.Binar
 open FirTalos.Binary.ArrayPushFailure FirTalos.Binary.ArrayPushObserve
 open FirTalos.Binary.ArrayPushGrow FirTalos.Binary.ArrayPushRetain FirTalos.Binary.ArrayPushLoop
 open FirTalos.Binary.HelperStays
-open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceFunction)
 
 variable {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {start g idx oomIdx allocIdx recycleIdx incIdx : Nat} {gf gAlloc gOom gInc : Wasm.Function}

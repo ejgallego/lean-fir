@@ -52,7 +52,8 @@ open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.CompiledDecode
   FirTalos.Binary.LowerStorage FirTalos.Binary.MainTheorem
   FirTalos.Binary.HelperStays FirTalos.Binary.NonAllocatingCoreContract FirTalos.Linker
 
-open private return_compiled return_source return_adapted from FirTalos.HostedReturn
+open private return_source return_adapted from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 open private literal_compiled from Fir.Compiler.HeapLiterals
 open private Push scalar_shape from FirTalos.HostedConstants
 open private split_program from FirTalos.HostedContinuation

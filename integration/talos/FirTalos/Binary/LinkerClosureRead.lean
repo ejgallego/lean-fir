@@ -61,13 +61,13 @@ namespace FirTalos.Linking
 open Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
   FirTalos.ExecSteps FirTalos.ResidentUnbox
 open Fir.Wasm.Emit.ResidentRuntime
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining equalsConst loadFlags
-  requireFlag liveClosureBody closureHeapBody requireActiveClosureApplication
-  clearClosureApplication finishClosureProjection checkedProjectionOffset checkedClosureWord
-  closureProjectionSuffix? closureProjectionFunction takeClosureApplicationName
-  closureMatchFunction
+open private equalsConst loadFlags requireFlag liveClosureBody clearClosureApplication
+  checkedProjectionOffset checkedClosureWord
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
+  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining closureHeapBody
+  requireActiveClosureApplication finishClosureProjection closureProjectionSuffix?
+  closureProjectionFunction takeClosureApplicationName closureMatchFunction)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-! ## Shared closure-header and capture-load helpers (no `ExactWords`) -/

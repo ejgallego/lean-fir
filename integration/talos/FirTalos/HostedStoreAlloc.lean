@@ -17,7 +17,8 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compil
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.HostedSteps
 open FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation FirTalos.HostedTrace
-open private failedStore classified from FirTalos.HostedAllocation
+open private classified from FirTalos.HostedAllocation
+open FirTalos.HostedSteps (failedStore)
 open private boxedScalarKind? from FirTalos.ConcreteResolver
 
 variable {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap} {store : Wasm.Store Host} {guard : CallGuard}

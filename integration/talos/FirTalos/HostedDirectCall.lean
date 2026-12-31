@@ -40,8 +40,10 @@ open Fir.Wasm.Emit.CachedExport
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 
-open private split_program Elided.lower from FirTalos.HostedContinuation
-open private return_compiled return_source return_adapted execute_return from FirTalos.HostedReturn
+open private split_program from FirTalos.HostedContinuation
+open private Elided.lower from FirTalos.HostedContinuation
+open private return_source return_adapted execute_return from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 open private literal_compiled from Fir.Compiler.HeapLiterals
 open private projection_compiled usize_compiled scalar_compiled unbox_compiled shared_compiled
   from FirTalos.HostedReads
@@ -51,8 +53,7 @@ open private hostedCompile_lower_and_route lower_functions_of_success filterMapM
   from FirTalos.HostedBackend
 open private validateOperations_ok_of_validateModule validateOperations_abiWellFormed
   validator_bind_ok from FirTalos.HostedReadResolver
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 open private argument_slot bind_success from FirTalos.HostedEntry
 open private validateFunctionWithIndex from Fir.Wasm.Validate
 open private BalancedRCRuntimeOp.concrete_resolves from FirTalos.HostedBalancedRC

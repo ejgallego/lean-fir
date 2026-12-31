@@ -10,11 +10,11 @@ open Fir.Wasm Fir.Wasm.Emit
 open HelperExports (Post)
 open FirTalos.Binary.HelperStays (mapM_every)
 open FirTalos.Linker (bind_ok)
-open private applyStep transform from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep transform)
 section LiteralWork
-open private internalizeMatching operationName rewriteFunction installBinding
-  naturalFunction stringFunction Binding Binding.operation Binding.name Binding.function
-  from Fir.Wasm.Emit.ResidentLiteral
+open private naturalFunction stringFunction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching operationName rewriteFunction
+  installBinding Binding Binding.operation Binding.name Binding.function)
 
 private theorem literalFunction_name {ordinal : Nat} {op : RuntimeOp} {f : Function}
     (ok : ResidentLiteral.literalFunction ordinal op = .ok f) :
@@ -119,8 +119,9 @@ namespace StringPrerequisites
 
 open Fir.Wasm.Emit.ResidentScalarBox (unboxUInt32Name unboxUInt32Function
   uint32DecEqName uint32DecEqFunction)
-open private runtimeName? runtimeFunction installBinding Binding Binding.name Binding.function
-  rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (runtimeName? runtimeFunction installBinding Binding
+  Binding.name Binding.function)
 
 private theorem unboxUInt32_bindings_valid {m : Fir.Wasm.Module} {bindings : Array Binding}
     (mapped : #[RuntimeOp.unbox .uint32].mapM (fun operation => do
@@ -229,7 +230,8 @@ end StringPrerequisites
 
 namespace FallbackProof
 
-open private internalizeSelected rewriteFunction from Fir.Wasm.Emit.ResidentFallback
+open private rewriteFunction from Fir.Wasm.Emit.ResidentFallback
+open Fir.Wasm.Emit.ResidentFallback (internalizeSelected)
 
 private theorem fallback_function_flat :
     ∀ f ∈ ResidentFallback.functions, Flat f.name := by
@@ -256,7 +258,7 @@ end FallbackProof
 
 namespace StringHelpers
 
-open private implementationHelperNames from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (implementationHelperNames)
 
 set_option maxHeartbeats 850000 in
 theorem ensure_growth (m : Fir.Wasm.Module) (ds : Array Name) :
@@ -331,8 +333,8 @@ theorem fallbacksAvailable : Grows (applyStep false .fallbacksAvailable) := by
 
 namespace StringAvailableProof
 
-open private internalizeSelected implementationHelperNames rewriteFunction
-  from Fir.Wasm.Emit.ResidentString
+open private rewriteFunction from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected implementationHelperNames)
 
 private theorem mapError_success {ε δ α : Type} {x : Except ε α} {f : ε → δ}
     {out : α} (run : x.mapError f = .ok out) : x = .ok out := by

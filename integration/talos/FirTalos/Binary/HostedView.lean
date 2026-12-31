@@ -330,7 +330,7 @@ theorem pure_getTag : Pure .getTag getTagFn := by
 
 /-! ## The operations -/
 
-open private objectProjectionFunction usizeProjectionFunction from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (objectProjectionFunction usizeProjectionFunction)
 
 theorem operation_isShared_linked {i : Nat} {sm : Fir.Wasm.Module} {g' : Wasm.Function}
     (reading : Reading R ends start g) (closed : n.imports = []) (emitted : Emitted n)

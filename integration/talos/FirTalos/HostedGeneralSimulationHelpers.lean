@@ -40,25 +40,29 @@ open Fir.Wasm.Emit.CachedExport
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 
-open private split_program Elided.lower from FirTalos.HostedContinuation
-open private return_compiled return_source return_adapted from FirTalos.HostedReturn
+open private split_program from FirTalos.HostedContinuation
+open private Elided.lower from FirTalos.HostedContinuation
+open private return_source return_adapted from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 open private literal_compiled from Fir.Compiler.HeapLiterals
 open private projection_compiled usize_compiled scalar_compiled unbox_compiled shared_compiled
   from FirTalos.HostedReads
 open private bind_success argument_slot from FirTalos.HostedEntry
 open private validator_bind_ok from FirTalos.HostedReadResolver
-open private PersistentPreserved persistentPreserved_refl persistentPreserved_trans
-  persistentPreserved_alloc persistentPreserved_retains persistentPreserved_release
-  persistentPreserved_setIfInBounds_of_nonPersistent
-  genuineCaches_of_persistentPreserved NoFail noFail_pure noFail_bind noFail_need
-  noFail_ensure noFail_live noFail_ctorAt noFail_checkedValue noFail_continueLet
-  noFail_scopeArg noFail_arrayMapM noFail_tag noFail_scalarRead noFail_unbox
-  noFail_releaseAt spec_stopped from FirTalos.HostedBalancedRC
+open private persistentPreserved_refl persistentPreserved_trans persistentPreserved_alloc
+  persistentPreserved_retains persistentPreserved_release
+  persistentPreserved_setIfInBounds_of_nonPersistent genuineCaches_of_persistentPreserved NoFail
+  noFail_pure noFail_bind noFail_need noFail_ensure noFail_live noFail_ctorAt noFail_checkedValue
+  noFail_continueLet noFail_scopeArg noFail_arrayMapM noFail_tag noFail_scalarRead noFail_unbox
+  noFail_releaseAt spec_stopped
+  from FirTalos.HostedBalancedRC
+open FirTalos.HostedSteps (PersistentPreserved)
 open private source_oset_step source_uset_step source_sset_step source_setTag_step
   source_del_step heapObj_word32_of_modifyCtor ctor_write_sizes exec_binary_void_call
   from FirTalos.HostedUpdateSteps
 open Fir.LeanIR.Spec.RC (bindList bind_eq)
-open private failedStore classified alloc_return from FirTalos.HostedAllocation
+open private classified alloc_return from FirTalos.HostedAllocation
+open FirTalos.HostedSteps (failedStore)
 open private load_constructor from FirTalos.HostedConstructors
 open private check_let_tail_dc' check_inc_tail_dc' check_dec_tail_dc'
   check_cases_normalized_and_alts normalized_default_tail normalized_cons_ctor

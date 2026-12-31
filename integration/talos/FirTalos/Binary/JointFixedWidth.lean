@@ -21,7 +21,7 @@ open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Concrete
 open FirTalos.Binary.LinkerFixedWidth
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open FirTalos.Linking.Joint FirTalos.Binary.ExternalWords FirTalos.Binary.LinkerFixedWidth
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
 
 section Entry
 open Wasm Fir.Wasm.Concrete.SpecHeap

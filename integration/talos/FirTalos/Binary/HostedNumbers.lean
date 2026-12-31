@@ -19,7 +19,7 @@ open Lean Wasm FirTalos.HostedSteps FirTalos.Concrete FirTalos.Correctness FirTa
 variable {start g : Nat} {V : Type} {m n : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
   {full : Store Unit → Prop} {ends : Store Host → Prop} {z : Shape} {k i : Nat} {imp : ImportDecl} {gf : Wasm.Function}
 
-open private scalarProjectionFunction from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (scalarProjectionFunction)
 
 theorem operation_scalarProj_linked {width off : Nat} {ty : ScalarType} {sm : Fir.Wasm.Module} {f' : Fir.Wasm.Function}
     (reading : Reading R ends start g) (closed : n.imports = []) (emitted : Emitted n)

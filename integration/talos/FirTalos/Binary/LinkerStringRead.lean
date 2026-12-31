@@ -64,18 +64,17 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (Code Free Falls flows flowsOne bind_ok regl reglOne)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private checkedCalls trustedCalls
-  sizeFunctionFor ugetFunctionFor getFunctionFor functionsFor
-  selectedInternalHelperNames
-  decodeUSizeOffset decodeProofNaturalIndex
-  dataAddress validateByteArrayInput retypeRaw
-  sourceParam indexParam proofParam sizeLocal indexLocal rawLocal savedScratchLocal taggedResultLocal
-  equalsConst trapWhenTrue trapUnlessTrue u32
+open private checkedCalls sizeFunctionFor ugetFunctionFor getFunctionFor decodeUSizeOffset
+  decodeProofNaturalIndex dataAddress validateByteArrayInput retypeRaw sourceParam indexParam
+  proofParam sizeLocal indexLocal rawLocal savedScratchLocal taggedResultLocal equalsConst
+  trapWhenTrue trapUnlessTrue u32
   from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (trustedCalls functionsFor selectedInternalHelperNames)
 
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
-open private resolveImports resolveImports_cons_external_eq_ok resolveImports_cons_runtime_eq_ok
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
+open private resolveImports_cons_external_eq_ok resolveImports_cons_runtime_eq_ok
   from FirTalos.ConcreteResolver
+open FirTalos.Concrete (resolveImports)
 
 /-! ## Section 1: Canonical live-call oracle & shared external-call infrastructure -/
 
@@ -1625,9 +1624,10 @@ private theorem nat_from_liveCall_arg {tables : ClosureTables} {h : Spec.Heap .b
 /-! ### `ResidentNumeric` 1-Limb & Immediate Natural Helper Runners -/
 
 open private requireCommonOneLimb requireHeapAddress naturalHeapValidation
-  requireOrdinaryOrPersistent oneLimbPayloadLow oneLimbPayloadHigh
-  trapWhenTrue trapUnlessTrue equalsConst load32 u32
+  requireOrdinaryOrPersistent oneLimbPayloadLow oneLimbPayloadHigh trapWhenTrue trapUnlessTrue
+  equalsConst u32
   from Fir.Wasm.Emit.ResidentNumeric
+open Fir.Wasm.Emit.ResidentNumeric (load32)
 
 /-- On any `LiveNat32` with `n < 2^32` (immediate or canonical 1-limb heap),
 `ResidentNumeric.validateNaturalFunction`, `naturalHighFunction`, and `naturalLowFunction`
@@ -8103,7 +8103,7 @@ theorem stringDecodeChar_operation {mod : Spec.Module} {art : BinaryArtifact}
 
 section StructuralHelpers
 
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 
 /-! ### 4A. Decidable checkers for `Still` and `Calls`, and `externalName` helper/free proofs -/
 
@@ -8967,7 +8967,8 @@ private theorem slots_forIn {ε α : Type} {n : Name}
   slots_forInOf id each ok
 
 section CallSiteSlots
-open private rewriteInstructions rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentCallSite
+open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction)
 
 private theorem callSite_slot_one {n : Name} {r : Array ResidentCallSite.Rewrite}
     (hAway : ∀ x ∈ r, x.target ≠ .declaration n) {f g : Fir.Wasm.Function}
@@ -9091,8 +9092,8 @@ private theorem outsideOtherFamilies_of_check {n : Name}
     ofAll h16, ofAll h17, ofAll h18, ofAll h19, ofAll h20⟩
 
 section BigNumSlots
-open private internalCallSiteRewrites rewriteInstruction rewriteFunction replacementNames
-  from Fir.Wasm.Emit.ResidentBigNumeric
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites rewriteFunction replacementNames)
 
 private theorem bigNumeric_slots_id {n : Name} (hNonFlat : ∀ s, n ≠ .str .anonymous s)
     (m : Fir.Wasm.Module) :
@@ -9151,7 +9152,8 @@ private theorem bigNumeric_slots_id {n : Name} (hNonFlat : ∀ s, n ≠ .str .an
 end BigNumSlots
 
 section ScalarBoxSlots
-open private installBinding rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (installBinding)
 
 private theorem scalarBox_slots_id {n : Name}
     (hNotBox : n ∉ ResidentScalarBox.externalDeclarations.toList)
@@ -9187,7 +9189,8 @@ private def slotTarget (ds : Array Name) (ext : Name → Name) (n : Name) : Name
   if ds.contains n then ext n else n
 
 section ByteArraySelSlots
-open private internalizeSelected rewriteInstruction from Fir.Wasm.Emit.ResidentByteArray
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected)
 
 private theorem byteArray_selected_slots {n : Name} (m : Fir.Wasm.Module) (ds : Array Name)
     (c : _) :
@@ -9258,7 +9261,8 @@ private theorem inc_slots_id {n : Name} (m : Fir.Wasm.Module) :
 end IncSlots
 
 section StrSelSlots
-open private internalizeSelected rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentString
+open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
 
 private theorem string_selected_slots {n : Name}
     (hNotBox : n ∉ ResidentScalarBox.externalDeclarations.toList)
@@ -9308,11 +9312,11 @@ local macro "slot_added" : tactic => `(tactic| repeat' first
   | exact Slots.refl _ _ | refine Slots.append _ ?_ | refine Slots.push _ ?_ | split)
 
 section RuntimeSlots
-open private
-  internalizeOperation internalizeOperationWithCallSiteRewrites internalizeOperationUnchecked
-  internalizeOperationsUnchecked validateOutput installClosureApplicationGlobals
-  rewriteRuntimeInstruction rewriteRuntimeInstructionBatch
+open private internalizeOperation internalizeOperationWithCallSiteRewrites
+  installClosureApplicationGlobals rewriteRuntimeInstructionBatch
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput rewriteRuntimeInstruction)
 
 private theorem rtOut_slots {n : Name} {a : Array Fir.Wasm.Function} (x : Fir.Wasm.Module)
     (h : Slots n n a x.functions) : Post (fun y => Slots n n a y.functions) (validateOutput false x) := by
@@ -9403,7 +9407,8 @@ private theorem allocator_slots_id {n : Name} (m : Fir.Wasm.Module) :
 end AllocSlots
 
 section CtorSlots
-open private installBinding rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
+open Fir.Wasm.Emit.ResidentConstructor (installBinding)
 private theorem constructors_slots_id {n : Name} (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (ResidentConstructor.internalizeConstructors m false) := by
   have hInst : ∀ a b c, installBinding a b = .ok c → Slots n n a c := by
@@ -9420,7 +9425,8 @@ private theorem constructors_slots_id {n : Name} (m : Fir.Wasm.Module) :
 end CtorSlots
 
 section LitSlots
-open private installBinding internalizeMatching rewriteInstruction from Fir.Wasm.Emit.ResidentLiteral
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (installBinding internalizeMatching)
 private theorem literals_slots_id {n : Name} (p : RuntimeOp → Bool) (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (internalizeMatching p m false) := by
   have hInst : ∀ a b c, installBinding a b = .ok c → Slots n n a c := by
@@ -9460,7 +9466,8 @@ private theorem partialApps_slots_id {n : Name} (m : Fir.Wasm.Module) :
 end PartialAppSlots
 
 section MutSlots
-open private internalizeBindings rewriteInstruction from Fir.Wasm.Emit.ResidentMutation
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings)
 private theorem mutBindings_slots_id {n : Name} (bs : _) (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (internalizeBindings bs m) := by
   unfold internalizeBindings
@@ -9484,7 +9491,8 @@ private theorem tagSetters_slots_id {n : Name} (m : Fir.Wasm.Module) :
 end MutSlots
 
 section RelSlots
-open private rewriteInstruction specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
 private theorem releases_slots_id {n : Name} (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (ResidentRelease.internalizeReleases m false) := by
   have hSpec : ∀ f, Slot n n f (ResidentRelease.specializeCheckedDecrementFunction f) := by
@@ -9565,7 +9573,8 @@ private theorem natArith_slots_id {n : Name}
 end ArithSlots
 
 section FWSlots
-open private internalizeSelected rewriteInstruction from Fir.Wasm.Emit.ResidentFixedWidth
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
 private theorem fixedWidth_slots_id {n : Name} (hFW : n ∉ ResidentFixedWidth.externalDeclarations.toList)
     (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (ResidentFixedWidth.internalizeAvailable m false) := by
@@ -9632,7 +9641,8 @@ private theorem name_slots_id {n : Name} (hName : n ≠ ResidentName.declaration
 end NameSlots
 
 section FallbackSlots
-open private internalizeSelected rewriteInstruction from Fir.Wasm.Emit.ResidentFallback
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentFallback
+open Fir.Wasm.Emit.ResidentFallback (internalizeSelected)
 private theorem fallSel_slots_id {n : Name} (x : Fir.Wasm.Module) (ds : Array Name) (hNot : n ∉ ds.toList) :
     Post (fun y => Slots n n x.functions y.functions) (internalizeSelected x ds false) := by
   unfold internalizeSelected; simp only [Bool.false_eq_true, ite_false]
@@ -9658,8 +9668,9 @@ private theorem fallbacksAvailable_slots_id {n : Name} (hFall : n ∉ ResidentFa
 end FallbackSlots
 
 section FloatSlots
-open private internalizeRuntimeOne internalizeRuntime rewriteRuntimeInstruction rewriteExternalInstruction
-  from Fir.Wasm.Emit.ResidentFloat
+open private rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (internalizeRuntimeOne internalizeRuntime
+  rewriteRuntimeInstruction)
 private theorem floatRt_slots_id {n : Name} (x : Fir.Wasm.Module) :
     Post (fun y => Slots n n x.functions y.functions) (internalizeRuntime x) := by
   have hOne : ∀ (y : Fir.Wasm.Module) (op : RuntimeOp),
@@ -9713,7 +9724,8 @@ private theorem floatAvailable_slots_id {n : Name} (hFloat : n ∉ ResidentFloat
 end FloatSlots
 
 section ArraySlots
-open private internalizeSelected rewriteInstruction functionsFor from Fir.Wasm.Emit.ResidentArray
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected functionsFor)
 private theorem arrSel_slots_id {n : Name}
     (hArrCS : ∀ x ∈ ResidentArray.trustedCallSiteRewrites.toList, x.target ≠ .declaration n)
     (x : Fir.Wasm.Module) (ds : Array Name) (c : _) (hNot : n ∉ ds.toList) :
@@ -9901,7 +9913,7 @@ theorem other_step_slots_id {n : Name} (hOut : OutsideOtherFamilies n)
     case usizeAvailable => unfold applyStep; dsimp only; exact HelperExports.transform_post (usize_slots_id hUSize hUSizeCS m)
   exact hPost out ok
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected) in
 /-- Direct `ExternalSlots.Installs` theorem for `ByteArray.uget`
 across every `ResidentLinker.Step` with `s ≠ .cacheSets`, `s ≠ .byteArraysAvailable`,
 and `isTailCallStep s = false`. -/
@@ -9990,7 +10002,7 @@ theorem byteArrayRead_installs {s : ResidentLinker.Step}
           byteArrayUgetTrusted_calls_empty, hMidSlots.trans hSl⟩
   · exact .inl (other_step_slots_id hOut hNoCache hNoTail hStr1 hStr2 hNoCheckedBA hBA ok)
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected) in
 /-- Step-level installation theorem for `ByteArray.size` across every non-cache, non-tail,
 non-`.byteArraysAvailable` step: whenever `.byteArraysTrustedAvailable` installs
 `byteArraySizeTrusted`, `internalizeSelected` guarantees `ResidentNumeric.makeNaturalName`
@@ -10118,7 +10130,7 @@ theorem closedApplicationAvailablePolicy_no_byteArraysAvailable (m : Fir.Wasm.Mo
         show (ResidentLinker.Step.byteArraysAvailable == ResidentLinker.Step.byteArraysAvailable) = true by decide⟩
     rw [hYes] at hNot; cases hNot
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected) in
 /-- `ResidentByteArray.internalizeAvailableTrusted` (`.byteArraysTrustedAvailable`) installs
 `byteArrayGetTrusted` and `ResidentByteArray.decodeNatural32Function` and rewrites probe slots
 for `ByteArray.get` whenever `ByteArray.get` is imported (leaving probe slots untouched otherwise). -/
@@ -10267,7 +10279,7 @@ theorem stringReadHelpers_invariants {n : Name} (hDecl : StringReadDecl n) :
   · rcases List.mem_cons.mp hf with rfl | hb; exact stringDecodeChar_invariants; exact hBase f hb
 
 section StringReadStep
-open private internalizeSelected implementationHelperNames from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected implementationHelperNames)
 
 private theorem mem_addUnique_left {a : Array Name} {x y : Name} (hx : x ∈ a) :
     x ∈ Fir.Wasm.addUnique a y := by
@@ -10450,7 +10462,7 @@ theorem stringRead_step_installs {s : ResidentLinker.Step}
 
 end StringReadStep
 
-open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray in
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected) in
 /-- Every non-String, non-cache, non-tail `ResidentLinker.Step` (including both
 `ByteArray` steps!) preserves probe slots `Slots n n` for every proved `String` read external. -/
 theorem stringRead_other_step_slots_id {s : ResidentLinker.Step}
@@ -10518,7 +10530,7 @@ theorem stringRead_other_step_slots_id {s : ResidentLinker.Step}
       exact hMidSlots.trans hSl
   · exact other_step_slots_id hOut hNoCache hNoTail hNoStr1 hNoStr2 hBA1 hBA2 ok
 
-open private applySteps from Fir.Wasm.Emit.ResidentLinker in
+open Fir.Wasm.Emit.ResidentLinker (applySteps) in
 /-- Any list of installed read helpers (satisfying `ReadHelperInvariants`) stays intact (`Has`)
 across ANY sequence of `ResidentLinker.Step` values via `HelperStays.steps`. -/
 theorem readHelpers_stay_steps {fs : List Fir.Wasm.Function}

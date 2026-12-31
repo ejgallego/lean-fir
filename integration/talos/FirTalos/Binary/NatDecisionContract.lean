@@ -1340,7 +1340,7 @@ end Counterexamples
 
 section TransitiveHelpers
 
-open private checkBinaryPhysical checkUnaryPhysical from Fir.Wasm.Validate
+open Fir.Wasm (checkBinaryPhysical checkUnaryPhysical)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open private checkInstructions_unindexed_eq_indexed from FirTalos.TailCallRefinementSim
 open private magnitudeLimbFunction from Fir.Wasm.Emit.ResidentBigNumeric
@@ -2146,29 +2146,32 @@ open FirTalos.Linker (Code Free Front Placed Kept keep andThen substOne subst pl
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps
   artifactFrontPolicy)
 open FirTalos.Binary.HelperExports (Post)
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned isTailCallStep
-  requiresMaterializedBodies rewriteProbeName rewriteProbeLabel RewritePlan helperTailCalls
-  availableCallSiteRewrites rewriteFunctionBatch callSiteRewritesForStep callSitePolicyForStep
-  from Fir.Wasm.Emit.ResidentLinker
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  isTailCallStep requiresMaterializedBodies rewriteProbeName rewriteProbeLabel RewritePlan
+  helperTailCalls availableCallSiteRewrites rewriteFunctionBatch callSiteRewritesForStep)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
-open private natDecisionCallSiteBody natDecisionCallSiteRewriteFor internalCallSiteRewrites
-  natAddCallSiteRewriteFor natSubCallSiteRewriteFor
-  inlineDecisionLeftLocal inlineDecisionRightLocal inlineDecisionResultLocal
-  replacementNames from Fir.Wasm.Emit.ResidentBigNumeric
-open private markPersistentName from Fir.Wasm.Emit.ResidentCache
+open private natDecisionCallSiteRewriteFor natAddCallSiteRewriteFor natSubCallSiteRewriteFor
+  from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (natDecisionCallSiteBody internalCallSiteRewrites
+  inlineDecisionLeftLocal inlineDecisionRightLocal inlineDecisionResultLocal replacementNames)
+open Fir.Wasm.Emit.ResidentCache (markPersistentName)
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint
   from FirTalos.Binary.AllocOpsPlaced
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
-open private instructionCalls from Fir.Wasm.Emit.ResidentCallSite
-open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
-open private internalizeOperationUnchecked internalizeOperationsUnchecked internalizeOperation
-  internalizeOperationWithCallSiteRewrites validateInput RuntimeBinding
-  RuntimeBinding.name RuntimeBinding.function
-  rewriteRuntimeInstruction rewriteRuntimeInstructionBatch getTagCallSiteRewrite
-  from Fir.Wasm.Emit.ResidentRuntime
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
-open private internalizeBindings from Fir.Wasm.Emit.ResidentMutation
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentCallSite (instructionCalls)
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
+open private internalizeOperation internalizeOperationWithCallSiteRewrites validateInput
+  rewriteRuntimeInstructionBatch from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  RuntimeBinding RuntimeBinding.name RuntimeBinding.function rewriteRuntimeInstruction
+  getTagCallSiteRewrite)
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  RuntimeBinding RuntimeBinding.name RuntimeBinding.function rewriteRuntimeInstruction
+  getTagCallSiteRewrite)
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings)
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 
@@ -2311,7 +2314,7 @@ private theorem CodeSlots.of_mapM {ε : Type} {srcCode dstCode : List Fir.Wasm.I
   exact ⟨g, by simpa using atG, each f g hEq⟩
 
 open private rewriteInstruction rewriteInstructions from Fir.Wasm.Emit.ResidentCallSite in
-open private rewriteFunction from Fir.Wasm.Emit.ResidentCallSite in
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction) in
 private theorem CodeSlots.of_callSite_rewrite {r : Array ResidentCallSite.Rewrite}
     {n : Name} {dstCode : List Fir.Wasm.Instruction}
     {m : Fir.Wasm.Module} {b : Array Fir.Wasm.Function}
@@ -2421,7 +2424,8 @@ private theorem CodeSlots.of_forIn {α β ε : Type} {code : List Fir.Wasm.Instr
 
 section StepKeepsHelpers
 
-open private rewriteInstruction rewriteFunction installBinding from Fir.Wasm.Emit.ResidentConstructor in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor in
+open Fir.Wasm.Emit.ResidentConstructor (rewriteFunction installBinding) in
 private theorem step_keeps_ctor {n : Name} {m out : Fir.Wasm.Module}
     (hOk : ResidentConstructor.internalizeConstructors m false = .ok out) :
     CodeSlots [.call (.declaration n)] [.call (.declaration n)] m.functions out.functions ∧
@@ -2446,7 +2450,8 @@ private theorem step_keeps_ctor {n : Name} {m out : Fir.Wasm.Module}
           hasExtImport_of_runtime_filter⟩
   exact hPost out hOk
 
-open private rewriteInstruction rewriteFunction installBinding from Fir.Wasm.Emit.ResidentLiteral in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentLiteral in
+open Fir.Wasm.Emit.ResidentLiteral (rewriteFunction installBinding) in
 private theorem step_keeps_immNat {n : Name} {m out : Fir.Wasm.Module}
     (hOk : ResidentLiteral.internalizeImmediateNaturals m false = .ok out) :
     CodeSlots [.call (.declaration n)] [.call (.declaration n)] m.functions out.functions ∧
@@ -2516,7 +2521,8 @@ private theorem step_keeps_pap {n : Name} {m out : Fir.Wasm.Module}
       | exact ⟨(hClos _).append _, hasExtImport_of_runtime_filter⟩
   exact hPost out hOk
 
-open private Binding rewriteInstruction from Fir.Wasm.Emit.ResidentMutation in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentMutation in
+open Fir.Wasm.Emit.ResidentMutation (Binding) in
 private theorem step_keeps_mutation {n : Name} {m out : Fir.Wasm.Module}
     (hOk : ResidentMutation.internalizeSetters m false = .ok out ∨
            ResidentMutation.internalizeTagSetters m false = .ok out) :
@@ -2588,7 +2594,8 @@ private theorem step_keeps_inc {n : Name} {m out : Fir.Wasm.Module}
   exact hPost out hOk
 
 set_option maxHeartbeats 800000 in
-open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentRelease in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentRelease in
+open Fir.Wasm.Emit.ResidentRelease (rewriteFunction) in
 private theorem step_keeps_rel {n : Name} {m out : Fir.Wasm.Module}
     (hOk : ResidentRelease.internalizeReleases m false = .ok out) :
     CodeSlots [.call (.declaration n)] [.call (.declaration n)] m.functions out.functions ∧
@@ -2636,7 +2643,8 @@ private theorem step_keeps_rel {n : Name} {m out : Fir.Wasm.Module}
           exact hasExtImport_of_runtime_filter h)⟩
   exact hPost out hOk
 
-open private Binding rewriteInstruction installBinding from Fir.Wasm.Emit.ResidentScalarBox in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox in
+open Fir.Wasm.Emit.ResidentScalarBox (Binding installBinding) in
 private theorem step_keeps_scalarBox {n : Name} (hNotU32 : n ≠ `UInt32.decEq)
     {m out : Fir.Wasm.Module}
     (hOk : ResidentScalarBox.internalizeAvailable m false = .ok out) :
@@ -2683,7 +2691,8 @@ private theorem step_keeps_scalarBox {n : Name} (hNotU32 : n ≠ `UInt32.decEq)
 
 end StepKeepsHelpers
 
-open private validateOutput installClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime in
+open private installClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime in
+open Fir.Wasm.Emit.ResidentRuntime (validateOutput) in
 /-- Every step in `commonSteps` before `.cacheSets`, as well as `.scalarBoxesAvailable`,
 preserves both `[.call (.declaration n)]` probe blocks and `HasExtImport · n` for every
 declaration `n` except the two that these steps replace. -/
@@ -3257,7 +3266,8 @@ private theorem replacementNames_get?_of_intDecision (k : DecisionKind) :
        `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq]
       [] (by simp)
 
-open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentBigNumeric in
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentBigNumeric in
+open Fir.Wasm.Emit.ResidentBigNumeric (rewriteFunction) in
 /-- `.bigNumeric` rewrites `[.call (.declaration (ResidentNumeric.externalName n))]` to
 `natDecisionTargetCode n` (`natDecisionCallSiteBody` for `Nat.dec*`, direct call to
 `ResidentBigNumeric.externalName n` for `Int.dec*`). -/
@@ -3563,7 +3573,7 @@ private theorem artifactFrontPolicy_phases {art : BinaryArtifact} {entries : Arr
   cases ok
   exact ⟨a1, a2, a3, h1, h2, h3, rfl⟩
 
-open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache in
+open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind) in
 private theorem cacheSets_keeps_extImport {a1 a2 : Fir.Wasm.Module} {n : Name}
     (h2 : applyStep false .cacheSets a1 = .ok a2) (hImp : HasExtImport a1 n) :
     HasExtImport a2 n := by
@@ -4176,7 +4186,8 @@ private theorem reserveLocals_disjoint_of_mem {rs : Array ResidentCallSite.Rewri
           exact ih acc out hF hTail
   exact hOuter rs.toList #[] _ hFor (Array.mem_toList_iff.mpr hMem)
 
-open private validateOutput installPanic_preserves_nonPanic_import from Fir.Wasm.Emit.ResidentPanicReport in
+open private installPanic_preserves_nonPanic_import from Fir.Wasm.Emit.ResidentPanicReport in
+open Fir.Wasm.Emit.ResidentPanicReport (validateOutput) in
 private theorem hasExtImport_of_install {cfg : ResidentPanicReport.Config}
     {m p : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor} {n : Name}
     (hNotPanic : ∀ imp ∈ m.imports, imp.declaration? = some n →
@@ -4354,8 +4365,8 @@ open private scalarTable_natDecision_some scalarTable_intDecision_some contentsA
   decodePhysicalLanes_two_i32 leafHost_decision_reply trap_not_hostedExhausted_of_decode
   decodePhysicalLanes_not_runtime decode_natWordRel decode_intWordRel
   from FirTalos.Binary.LinkerNatDecision
-open private natDecisionCallSiteBody inlineDecisionLeftLocal inlineDecisionRightLocal
-  inlineDecisionResultLocal from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (natDecisionCallSiteBody inlineDecisionLeftLocal
+  inlineDecisionRightLocal inlineDecisionResultLocal)
 open private target_of_external_slot prepared_external_import_target_same_imports
   from FirTalos.Binary.ExternalImport
 open private hostedCompile_lower_and_route from FirTalos.HostedBackend

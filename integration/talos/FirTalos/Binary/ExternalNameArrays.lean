@@ -30,11 +30,12 @@ section ArrayImpl
 open Fir.Wasm.Emit.ResidentArray (allocateEmptyFunction allocateListConsFunction
   allocateEmptyName allocateListConsName swapElementsName emptyWithCapacityFunction
   mkEmptyFunction replicateFunction mkFunction externalName)
-open private internalizeSelected functionsFor trustedCalls rewriteInstruction swapDecodedElementsFunction sizeFunctionFor
-  usizeFunctionFor getBangFunction getBorrowedFunctionFor getFunctionFor
-  ugetBorrowedFunctionFor ugetFunctionFor pushFunctionFor popFunctionFor usetFunctionFor
-  setFunctionFor setBangFunctionFor swapFunctionFor toListFunctionFor emptyWrapper
+open private trustedCalls rewriteInstruction swapDecodedElementsFunction sizeFunctionFor
+  usizeFunctionFor getBorrowedFunctionFor getFunctionFor ugetBorrowedFunctionFor ugetFunctionFor
+  pushFunctionFor popFunctionFor usetFunctionFor setFunctionFor setBangFunctionFor swapFunctionFor
+  toListFunctionFor emptyWrapper
   from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected functionsFor getBangFunction)
 
 private theorem array_function_names_flat :
     ∀ f ∈ functionsFor trustedCalls, Flat f.name := by
@@ -91,8 +92,9 @@ end ArrayImpl
 section ScalarBox
 open Fir.Wasm.Emit.ResidentScalarBox (unboxUInt8Name unboxUInt8Function
   uint32DecEqFunction uint32DecEqName)
-open private runtimeName? runtimeFunction installBinding Binding Binding.name Binding.function
-  rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (runtimeName? runtimeFunction installBinding Binding
+  Binding.name Binding.function)
 
 private theorem unboxUInt8_bindings_valid {m : Module} {bindings : Array Binding}
     (mapped : #[RuntimeOp.unbox .uint8].mapM (fun operation => do
@@ -200,10 +202,10 @@ open Fir.Wasm.Emit.ResidentByteArray (validateName expectedAllocationName alloca
   retypeObjectName decodeNatural32Name copyBytesName releaseConsumedName
   validateFunction expectedAllocationFunction allocateFunction retypeObjectFunction
   decodeNatural32Function copyBytesFunction mkFunction emptyWithCapacityFunction externalName)
-open private internalizeSelected functionsFor trustedCalls rewriteInstruction
-  releaseConsumedFunctionFor getFunctionFor ugetFunctionFor wideSetFunctionFor
-  pushFunctionFor pushUInt64LEFunctionFor copySliceFunctionFor sizeFunctionFor
+open private rewriteInstruction releaseConsumedFunctionFor getFunctionFor ugetFunctionFor
+  wideSetFunctionFor pushFunctionFor pushUInt64LEFunctionFor copySliceFunctionFor sizeFunctionFor
   from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected functionsFor trustedCalls)
 
 private theorem byteArray_function_names_flat :
     ∀ f ∈ functionsFor trustedCalls, Flat f.name := by
@@ -253,7 +255,7 @@ end ByteArrayImpl
 
 
 section LinkerSteps
-open private applyStep transform from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep transform)
 
 theorem arraysTrustedAvailable : Grows (applyStep false .arraysTrustedAvailable) := by
   change Grows (fun m => transform "available trusted Array operations"

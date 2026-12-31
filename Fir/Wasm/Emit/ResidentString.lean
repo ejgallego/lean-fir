@@ -2336,7 +2336,7 @@ private def sourceProviderCompatible (helper provider : Signature) : Bool :=
     Fir.Wasm.kindsRefine helper.results provider.results
 
 /-- Helpers of the given operations, with the helpers that they call. -/
-private def implementationHelperNames (declarations : Array Name) : Array Name :=
+def implementationHelperNames (declarations : Array Name) : Array Name :=
   let names := declarations.map externalName
   let names := if declarations.contains `String.append then
     Fir.Wasm.addUnique names (externalName `String.Internal.append)
@@ -2377,7 +2377,7 @@ private def checkUnreserved (module : Module) (names : Array Name) : Except Link
         module.exports.contains name then
       throw (.reservedDeclaration name)
 
-private def internalizeSelected (module : Module) (declarations : Array Name)
+@[no_expose] def internalizeSelected (module : Module) (declarations : Array Name)
     (validate : Bool) :
     Except LinkError Module := do
   if validate then

@@ -25,8 +25,9 @@ open Fir.LeanIR Fir.LeanIR.Spec Fir.Compiler Fir.Compiler.Contract Fir.Compiler.
 open FirTalos.Concrete FirTalos.ResidentArrayReads FirTalos.ResidentArrayBang
 open FirTalos.Binary.BinaryModel
 
-open private u32 usedLocal remainingLocal recordLocal appendLocals appendRecord storeConstant
+open private u32 usedLocal remainingLocal appendLocals appendRecord
   from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (recordLocal storeConstant)
 
 /-! ## 1. Low-level `Wasm.Mem` byte and slice lemmas -/
 

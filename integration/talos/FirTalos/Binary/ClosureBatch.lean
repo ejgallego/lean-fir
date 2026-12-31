@@ -16,14 +16,14 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (Code Free Front Placed Falls Layout bind_ok regl reglOne slots)
 open FirTalos.Binary.NonAllocatingCoreContract
 
-open private liveClosureBody closureHeapBody equalsConst loadFlags requireFlag RuntimeBinding
-  RuntimeBinding.mk RuntimeBinding.operation RuntimeBinding.name RuntimeBinding.function
-  internalizeOperationsUnchecked rewriteRuntimeInstructionBatch
+open private liveClosureBody equalsConst loadFlags requireFlag rewriteRuntimeInstructionBatch
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (closureHeapBody RuntimeBinding RuntimeBinding.mk
+  RuntimeBinding.operation RuntimeBinding.name RuntimeBinding.function
+  internalizeOperationsUnchecked)
 open private runtime_batch_forIn_track_mem functionsByName_init_inv
   from FirTalos.Binary.ReadWriteOpsPlaced
-open private containsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 
 /-! ## Shared helper lemmas for `ResidentRuntime` batch internalization and `regl` -/
 

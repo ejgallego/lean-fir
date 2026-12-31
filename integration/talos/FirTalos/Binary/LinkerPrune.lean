@@ -7,7 +7,7 @@ set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean Fir.Wasm.Emit
 open Fir.Wasm (Function CallTarget)
-open private remapInstruction remapGlobalIndex remapFunction from Fir.Wasm.Emit.ResidentDeadCode
+open Fir.Wasm.Emit.ResidentDeadCode (remapInstruction remapGlobalIndex remapFunction)
 open FirTalos.Binary.CompiledAbi (mapM_at)
 
 theorem mapM_eq {ε α β : Type} {φ : α → Except ε β} {ψ : α → β} : ∀ {xs : List α} {ys : List β},

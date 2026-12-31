@@ -12,10 +12,11 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentReferenceCount
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (bind_ok)
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
-open private takeClosureApplicationName from Fir.Wasm.Emit.ResidentRuntime
-open private rewriteInstruction Binding Binding.operation Binding.name Binding.function
-  incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentLinker (applyStep)
+open Fir.Wasm.Emit.ResidentRuntime (takeClosureApplicationName)
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentReferenceCount
+open Fir.Wasm.Emit.ResidentReferenceCount (Binding Binding.operation Binding.name Binding.function
+  incrementOnceFunction)
 
 open FirTalos.Binary.CoreHelperStays (CallsRuntime CallsRuntimeOne)
 open private collectRuntimeOps_of_callsRuntime from FirTalos.Binary.CoreHelperStays

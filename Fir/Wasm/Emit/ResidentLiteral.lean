@@ -58,7 +58,7 @@ def naturalName (ordinal : Nat) : Name :=
 def stringName (ordinal : Nat) : Name :=
   Name.mkSimple s!"fir_string_literal_{ordinal}"
 
-private def operationName (ordinal : Nat) : RuntimeOp → Name
+def operationName (ordinal : Nat) : RuntimeOp → Name
   | .literal (.nat _) _ => naturalName ordinal
   | .literal (.str _) _ => stringName ordinal
   | _ => Name.mkSimple s!"fir_unsupported_literal_{ordinal}"
@@ -216,7 +216,7 @@ private def stringFunction (name : Name) (value : String)
   | .literal (.str value) result => stringFunction name value result
   | _ => throw .unsupportedOperation
 
-private structure Binding where
+structure Binding where
   operation : RuntimeOp
   name : Name
   function : Function
@@ -225,11 +225,11 @@ private def rewriteInstruction
     (names : Std.HashMap RuntimeOp Name) : Instruction → Instruction :=
   Instruction.mapCalls id names.get?
 
-private def rewriteFunction (names : Std.HashMap RuntimeOp Name)
+@[no_expose] def rewriteFunction (names : Std.HashMap RuntimeOp Name)
     (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction names) }
 
-private def installBinding (functions : Array Function) (binding : Binding) :
+def installBinding (functions : Array Function) (binding : Binding) :
     Except LinkError (Array Function) := do
   if functions.any (·.name == binding.name) then
     throw (.reservedDeclaration binding.name)
@@ -240,7 +240,7 @@ Internalize every currently supported natural or string literal after the
 resident allocator has been installed. Unsupported literal representations
 remain imports rather than being silently reinterpreted.
 -/
-private def internalizeMatching (predicate : RuntimeOp → Bool)
+def internalizeMatching (predicate : RuntimeOp → Bool)
     (module : Module) (validate : Bool) : Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with

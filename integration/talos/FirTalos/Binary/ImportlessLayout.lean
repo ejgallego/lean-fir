@@ -21,9 +21,10 @@ open FirTalos.Binary FirTalos.Binary.BinaryPureBridge FirTalos.Binary.CompiledAb
 open private boundOk from FirTalos.HostedAdapterCoverage
 open private route_empty from FirTalos.HostedScalarModule
 open private boundsFunctions_all_helper from FirTalos.Binary.BinaryPureBridge
-open private installPanic installPanic_of_no_panic from Fir.Wasm.Emit.ResidentPanicReport
-open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open private installPanic_of_no_panic from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 
 theorem prepared_free {m : Mod} {f : Fn} (mem : f ∈ (BinaryNames.prepare m).functions) :
     Free f.name := by

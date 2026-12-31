@@ -14,7 +14,8 @@ namespace FirTalos.ExportRoutingRefinement
 
 open Lean Fir.Wasm Fir.Wasm.Emit.CachedExport
 
-open private freshEvaluator freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open private freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 
 variable {m n : Fir.Wasm.Module} {p : Plan} {i j : Nat} {s : Slot}
 

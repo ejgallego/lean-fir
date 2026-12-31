@@ -20,10 +20,12 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Binary.CoreHelperStays
 open FirTalos.Linker (Code PlanResult persistentPlan probeModule bind_ok Front Free Placed Moves regl)
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned helperTailCalls isTailCallStep requiresMaterializedBodies
-  rewriteProbeName from Fir.Wasm.Emit.ResidentLinker
-open private cacheSetFunction installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
-open private installClosureApplicationGlobals validateOutput isClosureApplicationOperation from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  helperTailCalls isTailCallStep requiresMaterializedBodies rewriteProbeName)
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction installCacheAwareRewind)
+open private installClosureApplicationGlobals isClosureApplicationOperation
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (validateOutput)
 open private step_preserves_data_and_init persistent_preserves_data_and_init persistent_preserves_globals
   from FirTalos.Binary.BinaryPureBridge
 open private closureMatches_step_globals internalizeOperationsUnchecked_preserves_globals_init from FirTalos.Binary.HostedClosureStart

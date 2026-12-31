@@ -44,7 +44,7 @@ open FirTalos.Binary.NatLog2Contract
 open FirTalos.Linking.FixedWidthNat
 open FirTalos.Linking.Headroom
 
-open private isTailCallStep applyStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep applyStep)
 
 /-! ## 1. Top-Level `CompilerV2Goal` Components Already Proved -/
 
@@ -476,7 +476,7 @@ theorem control_stringEq_meetsContract
   exact stringEqControl_meetsContract checked artifact h
 
 section WidenControl
-open private mod checks from FirTalos.Binary.ExternalByteControl
+open FirTalos.Binary.ExternalByteControl (mod checks)
 
 /-- Closed compiled `.wasm` control for `UInt8.toUInt32` widening. -/
 theorem control_widen_meetsContract

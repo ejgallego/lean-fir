@@ -10,7 +10,7 @@ namespace FirTalos.Linking.Joint
 open Lean Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open Fir.Wasm.Emit.ResidentRuntime FirTalos.Concrete FirTalos.HostedSteps
 open FirTalos.Binary.BinaryModel
-open private ClosureApplicationGlobals.mk closureProjectionFunction from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals.mk closureProjectionFunction)
 open private projected_lane from FirTalos.Binary.ClosureProjWalk
 open private closureHeader_facts from FirTalos.Binary.LinkerClosureRead
 

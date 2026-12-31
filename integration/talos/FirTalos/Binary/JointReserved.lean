@@ -22,13 +22,14 @@ open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.NatDecisionContract
 open FirTalos.Linker (subst subst_keep substOne keep andThen planCode persistentPlan bind_ok artifactFrontPolicy Front Free
   Kept Placed RoutedOf targets targetsOne)
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned isTailCallStep availableCallSiteRewrites
-  rewriteFunctionBatch callSiteRewritesForStep callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  isTailCallStep availableCallSiteRewrites rewriteFunctionBatch callSiteRewritesForStep)
 open private preCacheSteps preCacheSteps_subset batch2Steps postBigNumericSteps artifactFrontPolicy_steps_split
   artifactFrontPolicy_phases preCache_steps_keeps planCode_of_codeSlots applyPersistentPlan_keeps_extImport
   cacheSets_keeps_extImport HasExtImport hasExtImport_of_install hasExtImport_of_front target_in_subst
   any_instructionCalls_of_mem_targets reserveLocals_disjoint_of_mem from FirTalos.Binary.NatDecisionContract
-open private instructionCalls from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (instructionCalls)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open private compiled_plan from FirTalos.Binary.GetTagPlacement
 

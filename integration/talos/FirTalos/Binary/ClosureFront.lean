@@ -10,8 +10,8 @@ namespace FirTalos.Linking
 open Fir.Wasm Fir.Wasm.Emit Fir.Compiler.Contract Fir.Compiler.Coverage
 open FirTalos.Linker FirTalos.Binary.HelperStays
 open private isClosureApplicationOperation from Fir.Wasm.Emit.ResidentRuntime
-open private rewrite operation from Fir.Wasm.Emit.BinaryNames
-open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.BinaryNames (rewrite operation)
+open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
 open private installFunctions_init_globals refineFunctionLocals_body
   specializeCheckedDecrementInstructions_preserves_application
   from FirTalos.Binary.HostedClosureStart

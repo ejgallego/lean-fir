@@ -129,7 +129,7 @@ private def typedAddressResult (result : AbiKind) : List Instruction := [
       fieldStores fields ++
       typedAddressResult result }
 
-private structure Binding where
+structure Binding where
   operation : RuntimeOp
   name : Name
   function : Function
@@ -138,11 +138,11 @@ private def rewriteInstruction
     (names : Std.HashMap RuntimeOp Name) : Instruction → Instruction :=
   Instruction.mapCalls id names.get?
 
-private def rewriteFunction (names : Std.HashMap RuntimeOp Name)
+@[no_expose] def rewriteFunction (names : Std.HashMap RuntimeOp Name)
     (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction names) }
 
-private def installBinding (functions : Array Function) (binding : Binding) :
+def installBinding (functions : Array Function) (binding : Binding) :
     Except LinkError (Array Function) := do
   if functions.any (·.name == binding.name) then
     throw (.reservedDeclaration binding.name)

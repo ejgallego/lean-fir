@@ -22,8 +22,8 @@ open Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
 open Fir.Wasm.Emit.ResidentRuntime
 open private equalsConst loadFlags requireFlag checkedProjectionOffset
   liveConstructorProjectionBody projectionHeapBody objectProjectionSuffix?
-  objectProjectionFunction usizeProjectionFunction
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (objectProjectionFunction usizeProjectionFunction)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-! ## Adapted body of `objectProjectionFunction` -/

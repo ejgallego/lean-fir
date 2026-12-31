@@ -11,9 +11,8 @@ open Fir.Wasm Fir.Wasm.Emit.TailCall Fir.Wasm.Emit.CachedExport
 open FirTalos FirTalos.HostedSteps
 
 open private strictFlow_congr physSig?_congr from FirTalos.HostedValidate.StackLaws
-open private functionBodyFallsThrough freshLoopLabel rewriteInstructions rewriteInstruction
-  containsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (functionBodyFallsThrough freshLoopLabel rewriteInstructions
+  rewriteInstruction containsDirectSelfTailCall)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 private theorem rewriteInstructions_shape
@@ -129,12 +128,12 @@ private theorem strictFlow_rewriteInstructions
     have hRewrite :
         (rewriteInstructions fn loopLabel (restartInstructions fn loopLabel)
           [.call (.declaration callee), .localSet result, .localGet returned, .ret]).1 =
-        if callee == fn.name && sameFVar result returned && fn.results.size == 1 then
+        if callee == fn.name && Fir.Wasm.sameFVar result returned && fn.results.size == 1 then
           restartInstructions fn loopLabel else
           [.call (.declaration callee), .localSet result, .localGet returned, .ret] := by
-      cases hTest : (callee == fn.name && sameFVar result returned && fn.results.size == 1) <;>
+      cases hTest : (callee == fn.name && Fir.Wasm.sameFVar result returned && fn.results.size == 1) <;>
         simpa [hTest] using congrArg Prod.fst hRewritePair
-    by_cases hCond : (callee == fn.name && sameFVar result returned && fn.results.size == 1) = true
+    by_cases hCond : (callee == fn.name && Fir.Wasm.sameFVar result returned && fn.results.size == 1) = true
     · simp only [hCond, ↓reduceIte] at hRewrite
       rw [hRewrite]
       have hEqName : callee = fn.name :=

@@ -18,7 +18,7 @@ open Lean Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.HostedSteps
 open Fir.Compiler.Contract (BinaryArtifact)
 open FirTalos.Binary.HelperStays (Resolved CacheSets IsCacheSet)
 open FirTalos.Linker (regl reglOne)
-open private cacheSetFunction from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction)
 
 theorem execOne_host_trap_eq {H : Type} {m : Wasm.Module} {env : HostEnv H} {f : HostFn H} {imp : ImportDecl} {a a' : Store H} {s : Locals}
     {k : Nat} {msg : String} (imported : m.imports[k]? = some imp) (host : env.funcs[k]? = some f)

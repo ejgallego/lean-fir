@@ -19,7 +19,7 @@ open private literal_compiled from Fir.Compiler.HeapLiterals
 open private return_compiled from FirTalos.HostedReturn
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private singletonResult? from Fir.Wasm.Emit.CachedExport
-open private resolveImports from FirTalos.ConcreteResolver
+open FirTalos.Concrete (resolveImports)
 
 variable {mod : Spec.Module} {entry : Name} {entries : Array Name}
   {body : Spec.Code} {count : Nat} {source : Fir.Wasm.Module}

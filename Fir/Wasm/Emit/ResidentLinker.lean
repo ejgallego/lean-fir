@@ -173,13 +173,13 @@ private def validatePolicy (policy : Policy) : Except Source.CompileError Unit :
       throw (.manifest
         s!"resident linker policy contains duplicate allowed imports: {declarations}")
 
-private def transform [Repr error] (label : String)
+def transform [Repr error] (label : String)
     (link : Module → Except error Module) (module : Module) :
     Except Source.CompileError Module :=
   link module |>.mapError fun error =>
     .manifest s!"failed to internalize resident {label}: {repr error}"
 
-private def applyStep (validate : Bool) (step : Step) (module : Module) :
+def applyStep (validate : Bool) (step : Step) (module : Module) :
     Except Source.CompileError Module :=
   match step with
   | .getTag => transform "getTag" (ResidentRuntime.internalizeGetTag · validate) module
@@ -297,24 +297,24 @@ private def applyStep (validate : Bool) (step : Step) (module : Module) :
       return (← TailCall.eliminateDirectSelfCalls module validate
         |>.mapError Source.CompileError.manifest).module
 
-private def applySteps (validate : Bool) (steps : List Step) (module : Module) :
+def applySteps (validate : Bool) (steps : List Step) (module : Module) :
     Except Source.CompileError Module := do
   match steps with
   | [] => return module
   | step :: steps => applySteps validate steps (← applyStep validate step module)
 
-private structure RewritePlan where
+structure RewritePlan where
   callRewrites : Std.HashMap CallTarget (List Instruction) := {}
   callSiteRewrites : Array ResidentCallSite.Rewrite := #[]
   deriving Inhabited
 
 mutual
-  private def rewriteInstructionsBatch (plan : RewritePlan) :
+  def rewriteInstructionsBatch (plan : RewritePlan) :
       List Instruction → List Instruction
     | instructions => instructions.flatMap (rewriteInstructionBatch plan)
   termination_by input => sizeOf input
 
-  private def rewriteInstructionBatch (plan : RewritePlan) :
+  def rewriteInstructionBatch (plan : RewritePlan) :
       Instruction → List Instruction
     | .call target => plan.callRewrites.getD target [.call target]
     | .block label body =>
@@ -328,7 +328,7 @@ mutual
   termination_by instruction => sizeOf instruction
 end
 
-private def rewriteFunctionBatch (plan : RewritePlan) (function : Function) :
+def rewriteFunctionBatch (plan : RewritePlan) (function : Function) :
     Except Source.CompileError Function := do
   let function := ResidentCallSite.refineFunctionLocals
     plan.callSiteRewrites function
@@ -341,15 +341,15 @@ private def rewriteFunctionBatch (plan : RewritePlan) (function : Function) :
 /-- Steps that inspect or replace existing function bodies cannot run against
 the skeleton/probe planning view. Materialize the persistent planning phase
 before applying one of these steps. -/
-private def requiresMaterializedBodies : Step → Bool
+def requiresMaterializedBodies : Step → Bool
   | .cacheSets
   | .directSelfTailCallsRequired
   | .directSelfTailCallsAvailable => true
   | _ => false
 
-private def rewriteProbeName : Name := `_fir_resident_link_rewrite_probe
+def rewriteProbeName : Name := `_fir_resident_link_rewrite_probe
 
-private def rewriteProbeLabel (index : Nat) : FVarId :=
+def rewriteProbeLabel (index : Nat) : FVarId :=
   ⟨Name.mkSimple s!"_fir_resident_link_rewrite_probe_{index}"⟩
 
 /-- An inline/cold helper family must publish at least one typed caller rewrite.
@@ -429,13 +429,13 @@ private def callSitePolicyForStep : Step → CallSitePolicy
   | .directSelfTailCallsRequired
   | .directSelfTailCallsAvailable => .reviewedOutOfLine
 
-private def callSiteRewritesForStep (step : Step) :
+@[no_expose] def callSiteRewritesForStep (step : Step) :
     Array ResidentCallSite.Rewrite :=
   match callSitePolicyForStep step with
   | .reviewedOutOfLine => #[]
   | .inlineCold required => required.rewrites
 
-private def availableCallSiteRewrites (steps : Array Step) (module : Module) :
+def availableCallSiteRewrites (steps : Array Step) (module : Module) :
     Array ResidentCallSite.Rewrite :=
   let externalDeclarations := module.imports.filterMap (·.declaration?)
   steps.flatMap callSiteRewritesForStep |>.filter fun rewrite =>
@@ -456,7 +456,7 @@ then rewrites the source cohort once. The previous per-family plans rebuilt and
 rescanned the same probe and headers and composed a suffix plan for every helper
 cohort, making planning grow with both policy length and module size.
 -/
-private def applyPersistentPlan (steps : Array Step) (module : Module) :
+def applyPersistentPlan (steps : Array Step) (module : Module) :
     Except Source.CompileError Module := do
   if steps.isEmpty then return module
   if module.functions.any (·.name == rewriteProbeName) then
@@ -525,20 +525,20 @@ private def applyPersistentPlan (steps : Array Step) (module : Module) :
     imports := runtimeOperations.mapIdx Fir.Wasm.runtimeImport ++ externalImports
     runtimeOperations }
 
-private def isTailCallStep : Step → Bool
+def isTailCallStep : Step → Bool
   | .directSelfTailCallsRequired
   | .directSelfTailCallsAvailable => true
   | _ => false
 
 /-- Remove direct self tail calls from the helpers, which stand behind the first
 `sources` functions. -/
-private def helperTailCalls (sources : Nat) (module : Module) : Module :=
+def helperTailCalls (sources : Nat) (module : Module) : Module :=
   { module with functions := module.functions.mapIdx fun index function =>
       if index < sources then function else (TailCall.rewriteFunction function).1 }
 
 /-- The first `sources` functions come from the program. Their tail calls are
 gone before any step runs, so the steps only replace calls in them. -/
-private def applyStepsPlanned (sources : Nat) (steps : List Step) (pending : Array Step)
+def applyStepsPlanned (sources : Nat) (steps : List Step) (pending : Array Step)
     (module : Module) : Except Source.CompileError Module := do
   match steps with
   | [] => applyPersistentPlan pending module
@@ -568,7 +568,7 @@ private def applyStepsChecked (sources : Nat) (steps : List Step) (module : Modu
       else
         applyStepsChecked sources steps (← applyStep true step module)
 
-private def checkPostconditions (policy : Policy) (module : Module) :
+def checkPostconditions (policy : Policy) (module : Module) :
     Except Source.CompileError Unit := do
   match Fir.Wasm.validateModule module with
   | .ok () => pure ()

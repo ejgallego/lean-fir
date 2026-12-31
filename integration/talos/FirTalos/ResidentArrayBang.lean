@@ -25,7 +25,7 @@ open Fir.Wasm.Concrete.SpecHeap
 open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceName)
 open Fir.Wasm.Emit.ResidentPanicReport (boundsMessage)
 
-open private getBangFunction InputValidation.checked InputValidation.trusted from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (getBangFunction InputValidation.checked InputValidation.trusted)
 
 variable {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host} {st : Wasm.Store host}
   {Q : Wasm.Assertion host} {rest : Wasm.Program} {vs : List Wasm.Value} {locals : Wasm.Locals}

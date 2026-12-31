@@ -297,8 +297,10 @@ section
 open Lean (Name FVarId)
 open Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit
 
-open private firstDuplicateIndexed? hashSetOfArray validator_bind_ok validateModuleShapeWithIndex
-  firstDuplicateIndexed?_none_nodup duplicateScan duplicatePass_absent_of_nodup from Fir.Wasm.Validate
+open private validator_bind_ok firstDuplicateIndexed?_none_nodup duplicateScan
+  duplicatePass_absent_of_nodup
+  from Fir.Wasm.Validate
+open Fir.Wasm (firstDuplicateIndexed? hashSetOfArray validateModuleShapeWithIndex)
 
 attribute [local instance] keyBEq keyHash
 

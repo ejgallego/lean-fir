@@ -25,7 +25,8 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 open private unwind_under_labels reload_result_local from FirTalos.HostedClosureUnder
-open private return_compiled return_adapted from FirTalos.HostedReturn
+open private return_adapted from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 open private bind_success from FirTalos.HostedEntry
 open private NoFail noFail_pure noFail_bind noFail_need noFail_checkedValue from FirTalos.HostedBalancedRC
 open private binderNamesUnique_let_step progress_of_runCode_or_fault return_frame_progress_or_fault

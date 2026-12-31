@@ -20,7 +20,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (slots refineLocals_keeps)
 open private refineLoop from FirTalos.Binary.LinkerKeep
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 /-- The name of a linker helper: one component that starts with `fir_`. The step for big numbers replaces
 the calls of the operations on small numbers, so those do not count. -/
@@ -449,7 +449,7 @@ theorem ResidentRelease_rewrites {r : List (RuntimeOp × Name)} (free : ∀ op, 
   link_mapCalls id _ (fun _ _ => rfl) (fun op h => by simp [free op h]) f
 end
 section
-open private rewriteInstruction from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (rewriteInstruction)
 theorem ResidentCache_rewrites {r : List (RuntimeOp × Name)} (free : ∀ op, W op → r.find? (·.1 == op) = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_mapCalls id _ (fun _ _ => rfl) (fun op h => by simp [free op h]) f
 end
@@ -546,7 +546,8 @@ theorem ResidentName_rewrites (f : Function) :
   link_external ResidentName.declaration ResidentName.helperName (by decide) f
 end
 section
-open private rewriteRuntimeInstruction rewriteRuntimeInstructionBatch from Fir.Wasm.Emit.ResidentRuntime
+open private rewriteRuntimeInstructionBatch from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (rewriteRuntimeInstruction)
 theorem runtime_rewrites {op : RuntimeOp} (free : ¬W op) (name : Name) (f : Function) :
     Link W f { f with body := f.body.map (rewriteRuntimeInstruction op name) } :=
   link_runtime free name f
@@ -558,7 +559,8 @@ theorem runtimeBatch_rewrites (r : Std.HashMap RuntimeOp Name) (f : Function) (o
   (runtimeBatch_link (W := fun _ => False) (fun _ h => h.elim) f).same ok
 end
 section
-open private rewriteRuntimeInstruction rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open private rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (rewriteRuntimeInstruction)
 theorem float_rewrites {op : RuntimeOp} (free : ¬W op) (name : Name) (f : Function) :
     Link W f { f with body := f.body.map (rewriteRuntimeInstruction op name) } :=
   link_runtime free name f
@@ -567,7 +569,8 @@ theorem floatExternal_rewrites {r : Array Name} (none : r.all (fun n => !isHelpe
   link_externals ResidentFloat.externalName none f
 end
 section
-open private rewriteInstruction Binding Binding.operation from Fir.Wasm.Emit.ResidentScalarBox
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (Binding Binding.operation)
 theorem box_rewrites {r : Array Binding} (free : ∀ op, W op → r.find? (fun b => Binding.operation b == op) = none) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_mapCalls _ _
@@ -649,7 +652,8 @@ macro "rewriterMany" g:ident f:ident : tactic => `(tactic| (
       | (rw [$f:ident] <;> simp)))
 
 section
-open private rewriteInstructions rewriteInstruction RewriteBinding from Fir.Wasm.Emit.ResidentClosureAllocation
+open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentClosureAllocation
+open Fir.Wasm.Emit.ResidentClosureAllocation (RewriteBinding)
 theorem closure_rewrites {r : Std.HashMap RuntimeOp RewriteBinding} (free : ∀ op, W op → r.get? op = none) (f : Function) :
     Link W f { f with body := rewriteInstructions r f.body } :=
   RewriterMany.link (φ := rewriteInstruction r) (by rewriterMany rewriteInstructions rewriteInstruction)
@@ -657,7 +661,8 @@ theorem closure_rewrites {r : Std.HashMap RuntimeOp RewriteBinding} (free : ∀ 
 end
 
 section
-open private rewriteInstructions rewriteInstruction rewriteFunction instructionCalls from Fir.Wasm.Emit.ResidentCallSite
+open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (rewriteFunction instructionCalls)
 
 /-- No rewrite is for calls of a helper. -/
 def Outside (r : Array ResidentCallSite.Rewrite) : Prop := ∀ x ∈ r, ∀ n, isHelper n = true → x.target ≠ .declaration n
@@ -761,7 +766,7 @@ theorem callSites {r : Array ResidentCallSite.Rewrite} (out : Outside r) (away :
 end
 
 section
-open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
 theorem specialize_fixed (none : Spares W ResidentRelease.isRelease) (ls : LocalKinds) : ∀ p, Calls (fun n => isHelper n = true) p W → specializeCheckedDecrementInstructions ls p = p
   | [], _ => by rw [specializeCheckedDecrementInstructions]
   | i :: is, ok => by
@@ -819,7 +824,8 @@ theorem not_small (d : Name) (mem : d ∈ ResidentNumeric.externalDeclarations) 
   · cases h
 
 section
-open private rewriteInstruction rewriteFunction replacementNames from Fir.Wasm.Emit.ResidentBigNumeric
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (rewriteFunction replacementNames)
 theorem replaced (n : Name) (h : isHelper n = true) : replacementNames.get? n = none := by
   have out : ∀ d ∈ ResidentNumeric.externalDeclarations, ResidentNumeric.externalName d ≠ n := fun d mem e =>
     not_small d mem (e ▸ h)
@@ -910,7 +916,7 @@ theorem allocator : Keeps W (ResidentAllocator.install · false) := by
   post
   all_goals added
 section
-open private installBinding from Fir.Wasm.Emit.ResidentConstructor
+open Fir.Wasm.Emit.ResidentConstructor (installBinding)
 theorem ResidentConstructor_installs {a b : Array Function} {x : _} (ok : installBinding a x = .ok b) : Track W a b := by
   have : Post (fun b => Track W a b) (installBinding a x) := by
     unfold installBinding
@@ -927,14 +933,14 @@ theorem constructors (free : Spares W ResidentConstructor.isConstructor) : Keeps
     entries free
 end
 section
-open private installBinding from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (installBinding)
 theorem ResidentLiteral_installs {a b : Array Function} {x : _} (ok : installBinding a x = .ok b) : Track W a b := by
   have : Post (fun b => Track W a b) (installBinding a x) := by
     unfold installBinding
     post
     all_goals added
   exact this _ ok
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
 theorem literals {p : RuntimeOp → Bool} (free : Spares W p) (m : Fir.Wasm.Module) :
     Post (fun out => Track W m.functions out.functions) (internalizeMatching p m false) := by
   unfold internalizeMatching
@@ -947,7 +953,7 @@ theorem immediateNaturals (free : Spares W ResidentLiteral.isNaturalLiteral) : K
 theorem strings (free : Spares W ResidentLiteral.isStringLiteral) : Keeps W (ResidentLiteral.internalizeStrings · false) := fun _ => literals free _
 end
 section
-open private installBinding Binding Binding.operation runtimeName? from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentScalarBox (installBinding Binding Binding.operation runtimeName?)
 theorem ResidentScalarBox_installs {a b : Array Function} {x : _} (ok : installBinding a x = .ok b) : Track W a b := by
   have : Post (fun b => Track W a b) (installBinding a x) := by
     unfold installBinding
@@ -1101,7 +1107,7 @@ theorem releases (free : Spares W ResidentRelease.isRelease) : Keeps W (Resident
     added
     all_goals exact (Track.map (specialize_same free)).trans (Track.map (ResidentRelease_rewrites (release_table free)))
 section
-open private RewriteBinding from Fir.Wasm.Emit.ResidentClosureAllocation
+open Fir.Wasm.Emit.ResidentClosureAllocation (RewriteBinding)
 theorem closure_table {ε : Type} {ops : Array RuntimeOp} {p : RuntimeOp → Bool} {n : Nat}
     {φ : Std.HashMap RuntimeOp RewriteBinding → RuntimeOp → Except ε (Std.HashMap RuntimeOp RewriteBinding)} {r : Std.HashMap RuntimeOp RewriteBinding}
     (free : Spares W p) (ok : (ops.filter p).foldlM φ (Std.HashMap.emptyWithCapacity n) = .ok r)
@@ -1142,7 +1148,7 @@ theorem outside_of {r : Array ResidentCallSite.Rewrite}
   have := Array.all_eq_true_iff_forall_mem.mp h x mem
   rw [e] at this
   simp [helper] at this
-open private internalCallSiteRewrites from Fir.Wasm.Emit.ResidentBigNumeric in
+open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites) in
 theorem big_outside : Outside internalCallSiteRewrites := by
   intro x mem n h e
   have out : ∃ d ∈ ResidentNumeric.externalDeclarations, x.target = .declaration (ResidentNumeric.externalName d) := by
@@ -1167,7 +1173,7 @@ theorem away_of {r : Array ResidentCallSite.Rewrite} (h : (r.all fun x => match 
   have := Array.all_eq_true_iff_forall_mem.mp h x mem
   rw [e] at this
   cases this
-open private internalCallSiteRewrites from Fir.Wasm.Emit.ResidentBigNumeric in
+open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites) in
 theorem big_away : Away W internalCallSiteRewrites := away_of (by decide +kernel)
 theorem runtime_away (free : Spares W (· == .getTag)) : Away W ResidentRuntime.callSiteRewrites := by
   intro x mem op w e
@@ -1226,7 +1232,7 @@ theorem usize : Keeps W (ResidentUSize.internalizeAvailable · false) := by
     added
     all_goals exact (Post.mapError (P := fun b => Track W m.functions b) (fun _ => callSites (usize_outside.filter _) (usize_away.filter _)) _ (by assumption)).trans (Track.map (ResidentUSize_rewrites (absent_filter USize_none _)))
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFallback
+open Fir.Wasm.Emit.ResidentFallback (internalizeSelected)
 theorem Fallback_selected (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) :
     Post (fun out => Track W m.functions out.functions) (internalizeSelected m ds false) := by
   unfold internalizeSelected
@@ -1247,7 +1253,7 @@ theorem fallbacks_available : Keeps W (ResidentFallback.internalizeAvailable · 
   all_goals first | exact Fallback_selected _ _ (absent_filter Fallback_none _) | added
 end
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth
+open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
 theorem FixedWidth_selected (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) :
     Post (fun out => Track W m.functions out.functions) (internalizeSelected m ds false) := by
   unfold internalizeSelected
@@ -1263,7 +1269,7 @@ theorem fixedWidth : Keeps W (ResidentFixedWidth.internalizeAvailable · false) 
   all_goals first | exact FixedWidth_selected _ _ (absent_filter FixedWidth_none _) | added
 end
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected)
 theorem ByteArray_selected (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) (c : _) :
     Post (fun out => Track W m.functions out.functions) (internalizeSelected m ds c false) := by
   unfold internalizeSelected
@@ -1290,7 +1296,7 @@ theorem byteArrays_trusted (free : Spares W (· == .unbox .uint8)) : Keeps W (Re
     | exact Post.imp (ByteArray_selected _ _ (absent_filter ByteArray_none _) _) fun h => (Post.mapError (box_one (op := .unbox .uint8) (free.not (by simp)) _) _ (by assumption)).trans h
 end
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (internalizeSelected)
 theorem Array_selected (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) (c : _) :
     Post (fun out => Track W m.functions out.functions) (internalizeSelected m ds c false) := by
   unfold internalizeSelected
@@ -1325,7 +1331,7 @@ theorem arrays_availableTrusted : Keeps W (ResidentArray.internalizeAvailableTru
   all_goals first | with_reducible exact Track.refl _ | exact Array_selected _ _ (absent_filter Array_available_none _) _
 end
 section
-open private internalizeBindings Binding Binding.operation from Fir.Wasm.Emit.ResidentMutation
+open Fir.Wasm.Emit.ResidentMutation (internalizeBindings Binding Binding.operation)
 theorem bindings {p : RuntimeOp → Bool} (free : Spares W p) {bs : Array Binding} (all : ∀ b ∈ bs, p (Binding.operation b) = true) (m : Fir.Wasm.Module) :
     Post (fun out => Track W m.functions out.functions) (internalizeBindings bs m) := by
   unfold internalizeBindings
@@ -1360,8 +1366,10 @@ end
 
 section
 open private internalizeOperation internalizeOperationWithCallSiteRewrites
-  internalizeOperationUnchecked internalizeOperationsUnchecked validateOutput
-  installClosureApplicationGlobals RuntimeBinding RuntimeBinding.operation from Fir.Wasm.Emit.ResidentRuntime
+  installClosureApplicationGlobals
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput RuntimeBinding RuntimeBinding.operation)
 theorem output {a : Array Function} (m : Fir.Wasm.Module) (h : Track W a m.functions) :
     Post (fun out => Track W a out.functions) (validateOutput false m) := by
   unfold validateOutput
@@ -1438,7 +1446,7 @@ theorem closureMatches (free : Spares W ResidentRuntime.isClosureMatch) : Keeps 
 end
 
 section
-open private internalizeSelected from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (internalizeSelected)
 theorem String_selected (free : Spares W (fun o => ResidentReferenceCount.isIncrement o || o == .unbox .uint32)) (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) :
     Post (fun out => Track W m.functions out.functions) (internalizeSelected m ds false) := by
   unfold internalizeSelected
@@ -1460,7 +1468,7 @@ theorem string_available (free : Spares W (fun o => ResidentReferenceCount.isInc
 end
 
 section
-open private internalizeRuntimeOne internalizeRuntime runtimeName? from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (internalizeRuntimeOne internalizeRuntime runtimeName?)
 theorem float_one (m : Fir.Wasm.Module) {op : RuntimeOp} (free : ¬W op) :
     Post (fun out => Track W m.functions out.functions) (internalizeRuntimeOne m op) := by
   unfold internalizeRuntimeOne
@@ -1502,7 +1510,7 @@ theorem float_available (free : Spares W (runtimeName? · |>.isSome)) : Keeps W 
 end
 
 section
-open private rewriteFunction installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (rewriteFunction installCacheAwareRewind)
 theorem rewind {a : Array Function} {m out : Fir.Wasm.Module} {n : Nat} (ok : installCacheAwareRewind m n = .ok out)
     (h : Track W a m.functions) : Track W a out.functions := by
   refine h.trans ?_
@@ -1542,13 +1550,13 @@ theorem tailCalls {m : Fir.Wasm.Module} {out : TailCall.Result}
   exact kept
 
 section
-open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
-open private runtimeName? from Fir.Wasm.Emit.ResidentScalarBox
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep)
+open Fir.Wasm.Emit.ResidentScalarBox (runtimeName?)
 /-- The scalar boxes that the linker makes. -/
 def isBox (op : RuntimeOp) : Bool := (runtimeName? op).isSome
 end
 section
-open private runtimeName? from Fir.Wasm.Emit.ResidentFloat
+open Fir.Wasm.Emit.ResidentFloat (runtimeName?)
 /-- The operations with a float that the linker makes. -/
 def isFloat (op : RuntimeOp) : Bool := (runtimeName? op).isSome
 end
@@ -1576,7 +1584,7 @@ def touches : ResidentLinker.Step → RuntimeOp → Bool
   | _ => fun _ => false
 
 section
-open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep)
 /-- A step keeps every helper, and the blocks of the operations that it does not replace. -/
 theorem step_track {step : ResidentLinker.Step} (other : isTailCallStep step = false) (free : Spares W (touches step)) (m : Fir.Wasm.Module) :
     Post (fun out => Track W m.functions out.functions) (applyStep false step m) := by
@@ -1668,8 +1676,9 @@ theorem Has.stay {a b : Array Function} {fs : List Function} (has : Has a fs) (g
 
 section
 open FirTalos.Linker (Code subst substOne subst_flatMap planCode batch_subst PlanResult persistentPlan planTargets_defined planTargets bind_ok)
-open private rewriteFunctionBatch applyPersistentPlan RewritePlan RewritePlan.callSiteRewrites availableCallSiteRewrites callSiteRewritesForStep
-  callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (rewriteFunctionBatch applyPersistentPlan RewritePlan
+  RewritePlan.callSiteRewrites availableCallSiteRewrites callSiteRewritesForStep)
 
 theorem subst_fixed {c : Code} (calls : ∀ n, P n → c (.declaration n) = [.call (.declaration n)]) (p : List Instruction)
     (ok : Calls P p) : subst c p = p :=
@@ -1762,7 +1771,7 @@ theorem Calls.append {p q : List Instruction} : Calls P (p ++ q) ↔ Calls P p �
   | nil => rw [List.nil_append, Calls]; exact ⟨fun h => ⟨trivial, h⟩, fun h => h.2⟩
   | cons i p ih => rw [List.cons_append, Calls, Calls, ih, and_assoc]
 
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 open private trapWhenTrue requireAligned pagesForEnd from Fir.Wasm.Emit.ResidentAllocator
 
@@ -1969,8 +1978,8 @@ end
 section
 open ResidentRelease ResidentAllocator
 open FirTalos.Linker (bind_ok PlanResult persistentPlan probeModule)
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned helperTailCalls isTailCallStep requiresMaterializedBodies
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  helperTailCalls isTailCallStep requiresMaterializedBodies)
 
 open private trapWhenTrue requireAligned pagesForEnd from Fir.Wasm.Emit.ResidentAllocator
 theorem recycle_settled (g : Nat) : Settled (recycleFunction g) := by
@@ -2279,8 +2288,7 @@ section
 open private trapWhenTrue requireAligned pagesForEnd from Fir.Wasm.Emit.ResidentAllocator
 open ResidentRelease ResidentAllocator
 open FirTalos.Linker (bind_ok regl reglOne place prune_shape Free installBounds_keeps reserveRange_keeps installBounds_names reserveRange_names)
-open private applyStepsPlanned helperTailCalls availableCallSiteRewrites
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStepsPlanned helperTailCalls availableCallSiteRewrites)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 
 /-- The code does not use a global. -/

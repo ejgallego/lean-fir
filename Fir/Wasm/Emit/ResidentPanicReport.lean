@@ -129,7 +129,7 @@ private def messageParam : FVarId := ⟨`message⟩
 private def usedLocal : FVarId := ⟨`used⟩
 private def remainingLocal : FVarId := ⟨`remaining⟩
 private def lengthLocal : FVarId := ⟨`length⟩
-private def recordLocal : FVarId := ⟨`record⟩
+def recordLocal : FVarId := ⟨`record⟩
 private def indexLocal : FVarId := ⟨`index⟩
 private def copyLoop : FVarId := ⟨`copyLoop⟩
 
@@ -237,7 +237,7 @@ zero bytes are copied.
 def boundsMessage : String := "Error: index out of bounds"
 
 /-- Store constant bytes after a record's byte count, eight at a time. -/
-private def storeConstant (offset : Nat) : List UInt8 → List Instruction
+@[no_expose] def storeConstant (offset : Nat) : List UInt8 → List Instruction
   | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest =>
       let word := [b7, b6, b5, b4, b3, b2, b1, b0].foldl
         (fun (word : UInt64) byte => word <<< 8 ||| byte.toUInt64) 0
@@ -332,7 +332,7 @@ handled identically to `panicCore`.
 import carrying `lean_panic_fn_borrowed`. Replacing it before resident
 linking prevents primitive installers from mis-linking the alias by name while
 preserving compilation coverage for unreachable declarations. -/
-private def panicStubFor (name : Name) (signature : Signature) : Function := {
+def panicStubFor (name : Name) (signature : Signature) : Function := {
   name
   params := signature.params.mapIdx fun i kind => (⟨Name.mkSimple s!"panicArg{i}"⟩, kind)
   results := signature.results
@@ -341,7 +341,7 @@ private def panicStubFor (name : Name) (signature : Signature) : Function := {
 
 /-- Build the reporting function (or fail-closed stub for an ill-typed
 non-`panicCore` alias) for one panic import. -/
-private def buildPanicFunction (import_ : Import) : Except Error Function := do
+def buildPanicFunction (import_ : Import) : Except Error Function := do
   let some name := import_.declaration? | throw .incompatiblePanic
   if name == ResidentAllocator.rewindName then
     throw (.reservedDeclaration name)
@@ -361,7 +361,7 @@ private def buildPanicFunction (import_ : Import) : Except Error Function := do
 /-- Replace every `panicCore` import (whether named `panicCore` or carrying
 `lean_panic_fn_borrowed`) before `ResidentLinker.linkModule` runs, so no
 resident primitive installer can mis-link a panic alias by name. -/
-private def installPanic (module : Module) : Except Error Module := do
+def installPanic (module : Module) : Except Error Module := do
   let panicImports := module.imports.filter isPanicImport
   if panicImports.isEmpty then
     return module
@@ -629,7 +629,7 @@ private theorem installPanic_panicCore_mem {m out : Module} {imp : Import}
 private def validateInput (module : Module) : Except Error Unit :=
   (Fir.Wasm.validateModule module).mapError .invalidInput
 
-private def validateOutput (module : Module) : Except Error Module :=
+def validateOutput (module : Module) : Except Error Module :=
   (Fir.Wasm.validateModule module).mapError .invalidOutput |>.map fun _ => module
 
 private theorem throw_eq_error {α : Type} (error : Error) :
@@ -683,7 +683,7 @@ theorem installBounds_preservesImports (descriptor : Descriptor) (module : Modul
   split <;> rfl
 
 /-- The allocator globals that bound the heap from below. -/
-private structure AllocatorGlobals where
+structure AllocatorGlobals where
   frontier : Nat
   persistentFloor : Option Nat
 
@@ -692,7 +692,7 @@ Recognize the linked allocator by its exact functions. Pruning may have
 removed any function other than allocation; an unknown rewind is an error,
 because its lower bound would be unknown too.
 -/
-private def allocatorGlobals? (module : Module) : Option AllocatorGlobals := do
+def allocatorGlobals? (module : Module) : Option AllocatorGlobals := do
   let find? (name : Name) := module.functions.find? (·.name == name)
   let indices := (List.range module.globals.size).map (module.cacheGlobalKinds.size + ·)
   let allocate ← find? ResidentAllocator.allocateName

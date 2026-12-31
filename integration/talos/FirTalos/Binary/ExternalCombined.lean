@@ -18,8 +18,7 @@ open FirTalos.Binary.HelperStays
 open FirTalos.Linking
 open FirTalos.Linker (Code Free)
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private isTailCallStep availableCallSiteRewrites
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep availableCallSiteRewrites)
 
 /-- These properties concern the emitted helper itself. Its location in the
 linked module and the replacement of source calls are derived separately. -/

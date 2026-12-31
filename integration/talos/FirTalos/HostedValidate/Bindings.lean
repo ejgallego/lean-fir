@@ -13,12 +13,13 @@ open FirTalos FirTalos.HostedSteps
 open private bind_success from FirTalos.HostedEntry
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private StrictFlow.push_flat from FirTalos.HostedValidate.Stack
-open private checkedJoinParamKind_phys letValueKind_phys
-  checkInstruction_runtime_callSignature? lower_decl_callSignature?
-  effectiveDeclarationResultKind?_of_nonvoid checkInstruction_global_kind
-  leanCompatible_abiKind physOfImpure impureType_beq_eq fits_physOfImpure
+open private checkedJoinParamKind_phys letValueKind_phys checkInstruction_runtime_callSignature?
+  lower_decl_callSignature? effectiveDeclarationResultKind?_of_nonvoid
+  checkInstruction_global_kind leanCompatible_abiKind impureType_beq_eq fits_physOfImpure
   isObjectLike_physOfImpure mayHeap_physOfImpure checkedAbiKind_phys
-  effectiveDeclarationResultKind?_phys checkInstructions_append_inv array_mapM_ok_iff from FirTalos.HostedValidate.StackLaws
+  effectiveDeclarationResultKind?_phys checkInstructions_append_inv array_mapM_ok_iff
+  from FirTalos.HostedValidate.StackLaws
+open FirTalos.HostedValidate (physOfImpure)
 
 /-- A fallback passes the word zero for erased arguments. Each emitted
 argument still pushes one physical lane, including erased local reads. -/

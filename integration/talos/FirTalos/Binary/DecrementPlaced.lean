@@ -14,10 +14,12 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRelease
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (Code bind_ok regl Free Placed Front)
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
-open private decrementWrapper decrementOnceCall checkedDecrementCalls operationFunction rewriteInstruction rewriteFunction
-  specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
+open private decrementOnceCall checkedDecrementCalls rewriteInstruction
+  from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (decrementWrapper operationFunction rewriteFunction
+  specializeCheckedDecrementInstructions)
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 
 /-- A decrement by one. The checker accepts no others. -/
 def IsDecrement (op : RuntimeOp) : Prop := ∃ check known, op = .dec 1 check known

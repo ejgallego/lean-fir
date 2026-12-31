@@ -9,9 +9,9 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
 open FirTalos.Renaming
 open FirTalos.ExportRoutingRefinement
-open private firstDuplicateIndexed? validateLazyCacheInitializers validateModuleShapeWithIndex
-  from Fir.Wasm.Validate
-open private freshEvaluator freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm (firstDuplicateIndexed? validateLazyCacheInitializers validateModuleShapeWithIndex)
+open private freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (freshEvaluator)
 
 /-- Replacing one routed function preserves the module shape and lazy
 initializer checks. The caller supplies the changed import-order check. -/

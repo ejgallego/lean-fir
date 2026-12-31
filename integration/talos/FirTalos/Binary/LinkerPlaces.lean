@@ -10,9 +10,9 @@ nothing reaches and closes the gaps. So a slot that is still there belongs to th
 set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean Fir.Wasm.Emit
-open private remapGlobalIndex from Fir.Wasm.Emit.ResidentDeadCode
+open Fir.Wasm.Emit.ResidentDeadCode (remapGlobalIndex)
 open FirTalos.Binary.CompiledAbi (mapM_at)
-open private checkPostconditions from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (checkPostconditions)
 
 /-- `ρ` gives the globals of `m` their places in `n`. The linker counts two slots for each constant
 (`Module.cacheGlobalCount`), also in a module between its steps, where a constant can be without a declaration. -/

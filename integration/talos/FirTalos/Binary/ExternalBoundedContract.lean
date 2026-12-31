@@ -17,7 +17,7 @@ open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open Fir.Wasm.Emit
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.ExternalOracleBridge
 open FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
-open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (isTailCallStep)
 
 theorem binaryMeetsContract_words_of_bounds
     {F : Name → Fir.Wasm.Function → Prop} {limit : Name → Option Nat}

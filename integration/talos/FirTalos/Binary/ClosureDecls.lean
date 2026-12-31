@@ -11,14 +11,16 @@ namespace FirTalos.Binary.HelperStays
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (bind_ok)
 open FirTalos.Linking (closureObjDecl closureRemDecl)
-open private applyStep applySteps from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps)
 open private reserveRange_preserves_non_heapStart from FirTalos.Binary.HostedClosureStart
 open private closureMatches_step_globals internalizeOperationsUnchecked_preserves_globals_init
   from FirTalos.Binary.HostedClosureStart
-open private internalizeOperationsUnchecked from Fir.Wasm.Emit.ResidentRuntime
-open private installClosureApplicationGlobals validateOutput isClosureApplicationOperation
-  closureApplicationGlobalDecls from Fir.Wasm.Emit.ResidentRuntime
-open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationsUnchecked)
+open private installClosureApplicationGlobals isClosureApplicationOperation
+  closureApplicationGlobalDecls
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (validateOutput)
+open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind)
 open private step_preserves_data_and_init from FirTalos.Binary.BinaryPureBridge
 
 /-- The two module-owned globals used by resident closure application. -/

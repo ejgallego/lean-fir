@@ -18,7 +18,8 @@ open FirTalos.HostedTrace
 open private scalar_progress from FirTalos.HostedScalarPrefix
 open private Push Push.step scalar_shape from FirTalos.HostedConstants
 open private split_program from FirTalos.HostedContinuation
-open private return_compiled return_source return_adapted from FirTalos.HostedReturn
+open private return_source return_adapted from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 
 variable {mod : Spec.Module} {entry : Name} {input : SourceInput}
   {oracle : Spec.ExternalOracle .bits32} {sc : Spec.Scope .bits32}

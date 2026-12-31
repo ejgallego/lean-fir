@@ -20,7 +20,8 @@ set_option autoImplicit false
 namespace FirTalos.RoutedOps
 
 open Lean Fir.Wasm Fir.Wasm.Emit
-open private installPanic installPanic_facts buildPanicFunction_facts panicStubFor validateInput from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic_facts buildPanicFunction_facts validateInput from Fir.Wasm.Emit.ResidentPanicReport
+open Fir.Wasm.Emit.ResidentPanicReport (installPanic panicStubFor)
 open FirTalos.Binary.CoreHelperStays (CallsRuntime CallsRuntimeOne)
 open private validateModule_runtimeOps_cover
   collectRuntimeOps_of_callsRuntime callsRuntime_of_collectRuntimeOps

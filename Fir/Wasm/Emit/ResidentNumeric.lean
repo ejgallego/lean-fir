@@ -150,7 +150,7 @@ private def trapWhenTrue (condition : List Instruction) : List Instruction :=
 private def trapUnlessTrue (condition : List Instruction) : List Instruction :=
   trapWhenTrue (condition ++ equalsConst .uint32 0)
 
-private def load32 (object : FVarId) (offset : Nat) :
+@[no_expose] def load32 (object : FVarId) (offset : Nat) :
     List Instruction :=
   [.localGet object, .i32Load .uint32 (u32 offset)]
 

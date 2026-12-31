@@ -7,15 +7,17 @@ namespace FirTalos.Binary.ExternalNames
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open HelperExports (Post)
-open private internalizeOperationUnchecked internalizeOperation
-  internalizeOperationWithCallSiteRewrites rewriteRuntimeFunction validateInput validateOutput
-  getObjTagNatFunction objectProjectionFunction usizeProjectionFunction scalarProjectionFunction
-  closureProjectionFunction ClosureApplicationGlobals installClosureApplicationGlobals isClosureApplicationOperation
-  closureMatchFunction takeClosureApplicationFunction closureDescriptorApplicationBody
-  checkedClosureWord takeClosureApplicationName
-  checkedProjectionOffset readProjectionFunction
-  internalizeOperationsUnchecked rewriteRuntimeInstructionBatch RuntimeBinding RuntimeBinding.mk RuntimeBinding.name RuntimeBinding.function
+open private internalizeOperation internalizeOperationWithCallSiteRewrites rewriteRuntimeFunction
+  validateInput getObjTagNatFunction installClosureApplicationGlobals
+  isClosureApplicationOperation closureDescriptorApplicationBody checkedClosureWord
+  checkedProjectionOffset rewriteRuntimeInstructionBatch
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked validateOutput
+  objectProjectionFunction usizeProjectionFunction scalarProjectionFunction
+  closureProjectionFunction ClosureApplicationGlobals closureMatchFunction
+  takeClosureApplicationFunction takeClosureApplicationName readProjectionFunction
+  internalizeOperationsUnchecked RuntimeBinding RuntimeBinding.mk RuntimeBinding.name
+  RuntimeBinding.function)
 
 private theorem operationUnchecked_grows (operation : RuntimeOp) (name : Name)
     (function : Function) (flat : Flat function.name) :

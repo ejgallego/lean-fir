@@ -27,8 +27,10 @@ open Fir.Wasm.Emit.CachedExport
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 
-open private split_program Elided.lower from FirTalos.HostedContinuation
-open private return_compiled return_source return_adapted execute_return from FirTalos.HostedReturn
+open private split_program from FirTalos.HostedContinuation
+open private Elided.lower from FirTalos.HostedContinuation
+open private return_source return_adapted execute_return from FirTalos.HostedReturn
+open private return_compiled from FirTalos.HostedReturn
 open private literal_compiled from Fir.Compiler.HeapLiterals
 open private projection_compiled usize_compiled scalar_compiled unbox_compiled shared_compiled
   from FirTalos.HostedReads
@@ -40,7 +42,7 @@ open private hostedCompile_lower_and_route lower_functions_of_success filterMapM
   findDecl_of_nameUnique_mem from FirTalos.HostedBackend
 open private validateOperations_ok_of_validateModule validateOperations_abiWellFormed
   validator_bind_ok from FirTalos.HostedReadResolver
-open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 open private hostedAtomic_emitted from FirTalos.HostedTrace
 open private source_inc_step' source_dec_step from FirTalos.HostedDecrement
 open private no_fields from FirTalos.HostedInline
@@ -727,7 +729,7 @@ private theorem skip_progress_rt {body tail : Spec.Code}
 
 /-! ## Exact hosted execution of any `BalancedRCBody` (termination or genuine cut) -/
 
-private def PersistentPreserved (h h' : Spec.Heap .bits32) : Prop :=
+def PersistentPreserved (h h' : Spec.Heap .bits32) : Prop :=
   ∀ (l : Spec.Location) (c : Spec.HeapCell .bits32),
     h[l]? = some c → c.live = true → c.persistent = true → h'[l]? = some c
 

@@ -13,7 +13,7 @@ set_option autoImplicit false
 namespace FirTalos.DecrementPass
 
 open Fir.Wasm Fir.Wasm.Emit.ResidentRelease FirTalos.Concrete FirTalos.Correctness
-open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
 open private checkInstructions_unindexed_eq_indexed from FirTalos.TailCallRefinementSim
 
 /-- The locals of a function, parameters first. The position is the index in Wasm. -/

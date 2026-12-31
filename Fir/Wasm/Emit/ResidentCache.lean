@@ -15,17 +15,17 @@ open Fir.Wasm
 open Fir.Wasm.Concrete
 open Lean
 
-private def objectParam : FVarId := ⟨`object⟩
-private def addressLocal : FVarId := ⟨`address⟩
-private def flagsLocal : FVarId := ⟨`flags⟩
-private def kindLocal : FVarId := ⟨`kind⟩
-private def countLocal : FVarId := ⟨`count⟩
-private def captureCountLocal : FVarId := ⟨`captureCount⟩
-private def descriptorLocal : FVarId := ⟨`descriptor⟩
-private def allocationBytesLocal : FVarId := ⟨`allocationBytes⟩
-private def allocationEndLocal : FVarId := ⟨`allocationEnd⟩
-private def cursorLocal : FVarId := ⟨`cursor⟩
-private def indexLocal : FVarId := ⟨`index⟩
+def objectParam : FVarId := ⟨`object⟩
+def addressLocal : FVarId := ⟨`address⟩
+def flagsLocal : FVarId := ⟨`flags⟩
+def kindLocal : FVarId := ⟨`kind⟩
+def countLocal : FVarId := ⟨`count⟩
+def captureCountLocal : FVarId := ⟨`captureCount⟩
+def descriptorLocal : FVarId := ⟨`descriptor⟩
+def allocationBytesLocal : FVarId := ⟨`allocationBytes⟩
+def allocationEndLocal : FVarId := ⟨`allocationEnd⟩
+def cursorLocal : FVarId := ⟨`cursor⟩
+def indexLocal : FVarId := ⟨`index⟩
 private def constructorLoop : FVarId := ⟨`constructorLoop⟩
 private def arrayLoop : FVarId := ⟨`arrayLoop⟩
 
@@ -43,7 +43,7 @@ inductive LinkError where
   | invalidOutput (error : SymbolicError)
   deriving Inhabited, Repr
 
-private def u32 (value : Nat) : UInt32 := UInt32.ofNat value
+def u32 (value : Nat) : UInt32 := UInt32.ofNat value
 
 def isCacheSet : RuntimeOp → Bool
   | .cacheSet .. => true
@@ -52,30 +52,30 @@ def isCacheSet : RuntimeOp → Bool
 def cacheSetName (ordinal : Nat) : Name :=
   Name.mkSimple s!"fir_cache_set_{ordinal}"
 
-private def markPersistentName : Name := `fir_mark_persistent
+def markPersistentName : Name := `fir_mark_persistent
 
 /-- Diagnostic-only entry that unsafely forces every compiler lazy cache. -/
 def unsafeEagerPersistentInitializerName : Name :=
   `fir_initialize_persistent_caches
 
-private def equalsConst (kind : AbiKind) (value : UInt32) :
+def equalsConst (kind : AbiKind) (value : UInt32) :
     List Instruction :=
   [.i32Const kind value, .i32Eq]
 
-private def trapWhenTrue (condition : List Instruction) : List Instruction :=
+def trapWhenTrue (condition : List Instruction) : List Instruction :=
   condition ++ [.ifElse [.unreachable] []]
 
-private def requireTrue (condition : List Instruction) : List Instruction :=
+def requireTrue (condition : List Instruction) : List Instruction :=
   condition ++ [.ifElse [] [.unreachable]]
 
-private def markCaptureChild (index : Nat) : List Instruction := [
+def markCaptureChild (index : Nat) : List Instruction := [
   .localGet addressLocal,
   .i32Load .tobject (u32 (headerBytes + captureSlotBytes * index)),
   .call (.declaration markPersistentName)]
 
 /-- Mark the first `countLocal` slots behind the header: the fields of a
 constructor or the elements of an array. -/
-private def markSlots (loop : FVarId) : List Instruction := [
+def markSlots (loop : FVarId) : List Instruction := [
   .localGet addressLocal,
   .i32Const .uint32 (u32 headerBytes),
   .i32Add,
@@ -108,12 +108,12 @@ private def opaqueBody : List Instruction :=
   equalsConst .uint32 ResidentContainerLayout.arrayMarker ++
   [.ifElse (markSlots arrayLoop) [.ret]]
 
-private def descriptorOwnedFields (descriptor : Array AbiKind) :
+def descriptorOwnedFields (descriptor : Array AbiKind) :
     List Instruction :=
   descriptor.toList.zipIdx.flatMap fun (kind, index) =>
     if kind.isObjectField then markCaptureChild index else []
 
-private def descriptorBody
+def descriptorBody
     (descriptors : Array (Array AbiKind)) (index : Nat) :
     Except LinkError (List Instruction) := do
   if h : index < descriptors.size then
@@ -134,7 +134,7 @@ private def descriptorBody
   else
     return [.unreachable]
 
-private def ownedBody (descriptors : Array (Array AbiKind)) :
+@[no_expose] def ownedBody (descriptors : Array (Array AbiKind)) :
     Except LinkError (List Instruction) := do
   let closureBody ← descriptorBody descriptors 0
   return (
@@ -151,7 +151,7 @@ private def ownedBody (descriptors : Array (Array AbiKind)) :
 
 /-- The last header word of a dead block is the free-list link of the allocator, so this
 check does not read it. -/
-private def canonicalFreedBody : List Instruction :=
+def canonicalFreedBody : List Instruction :=
   requireTrue (
     [.localGet kindLocal] ++
       equalsConst .uint32 ObjectKind.freed.code) ++
@@ -191,7 +191,7 @@ private def canonicalFreedBody : List Instruction :=
       .i32LtU] ++
     [.ret]
 
-private def liveBody (descriptors : Array (Array AbiKind)) :
+def liveBody (descriptors : Array (Array AbiKind)) :
     Except LinkError (List Instruction) := do
   let owned ← ownedBody descriptors
   return (
@@ -222,7 +222,7 @@ private def liveBody (descriptors : Array (Array AbiKind)) :
           .i32Const .uint32 0,
           .i32Store .uint32 (u32 headerRefCountOffset)] ++ owned)])
 
-private def alignedBody (descriptors : Array (Array AbiKind)) :
+def alignedBody (descriptors : Array (Array AbiKind)) :
     Except LinkError (List Instruction) := do
   let live ← liveBody descriptors
   return (
@@ -243,7 +243,7 @@ private def alignedBody (descriptors : Array (Array AbiKind)) :
         .i32Load .uint32 (u32 headerKindOffset),
         .localSet kindLocal] ++ canonicalFreedBody)])
 
-private def markPersistentFunction
+def markPersistentFunction
     (descriptors : Array (Array AbiKind)) :
     Except LinkError Function := do
   if UInt32.size ≤ descriptors.size then
@@ -283,7 +283,7 @@ private def markPersistentFunction
                 .i32Const .uint32 (u32 (target.heapAlignment - 1)),
                 .i32And] ++ aligned)])] }
 
-private def cacheSetFunction
+def cacheSetFunction
     (ordinal : Nat) (operation : RuntimeOp)
     (persistentFloorIndex : Option Nat := none) :
     Except LinkError Function := do
@@ -316,11 +316,11 @@ private def cacheSetFunction
     locals := #[]
     body := publish ++ [.localGet objectParam, .ret] }
 
-private def rewriteInstruction
+def rewriteInstruction
     (rewrites : List (RuntimeOp × Name)) : Instruction → Instruction :=
   Instruction.mapCalls id fun op => (rewrites.find? (·.1 == op)).map Prod.snd
 
-private def rewriteFunction (rewrites : List (RuntimeOp × Name))
+def rewriteFunction (rewrites : List (RuntimeOp × Name))
     (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction rewrites) }
 
@@ -329,7 +329,7 @@ private def reserved (module : Module) (name : Name) : Bool :=
     module.functions.any (·.name == name) ||
     module.exports.contains name
 
-private def retainedObjectCache
+def retainedObjectCache
     (module : Module) (operation : RuntimeOp) : Bool :=
   match operation with
   | .cacheSet initializer kind =>
@@ -342,7 +342,7 @@ private def allocatorFrontierIndex? (module : Module) : Option Nat := do
   | [.globalGet index .uint32, .ret] => some index
   | _ => none
 
-private def installCacheAwareRewind
+@[no_expose] def installCacheAwareRewind
     (module : Module) (persistentFloorIndex : Nat) : Except LinkError Module := do
   let some frontierIndex := allocatorFrontierIndex? module |
     throw .malformedAllocator

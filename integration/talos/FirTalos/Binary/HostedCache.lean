@@ -133,7 +133,7 @@ theorem operation_cacheSet_object_linked {ds : ClosureDescriptorTable} (object :
       cases raw
       rcases ended with ⟨_, eq⟩ | ⟨_, eq⟩ <;> simp [ConcreteError.toTrap] at eq
 
-open private cacheSetFunction markPersistentFunction markPersistentName from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (cacheSetFunction markPersistentFunction markPersistentName)
 open Fir.Wasm.Emit.ResidentAllocator (frontierName frontierFunction)
 
 /-- The generated helper does what `Stores` asks for, with and without a floor. -/

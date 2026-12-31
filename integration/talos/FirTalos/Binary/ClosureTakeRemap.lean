@@ -8,13 +8,13 @@ namespace FirTalos.Binary.HelperStays
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Linker (regl reglOne bind_ok)
 
-open private takeClosureApplicationFunction closureDescriptorApplicationBody
-  beginClosureApplication checkedClosureWord projectedCaptureCount closureHeapBody
-  liveClosureBody requireFlag loadFlags equalsConst clearClosureApplication
-  retainClosureCaptures retainClosureCapture ClosureApplicationGlobals
-  ClosureApplicationGlobals.mk ClosureApplicationGlobals.object
-  ClosureApplicationGlobals.remaining
+open private closureDescriptorApplicationBody beginClosureApplication checkedClosureWord
+  projectedCaptureCount liveClosureBody requireFlag loadFlags equalsConst clearClosureApplication
+  retainClosureCaptures retainClosureCapture
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (takeClosureApplicationFunction closureHeapBody
+  ClosureApplicationGlobals ClosureApplicationGlobals.mk ClosureApplicationGlobals.object
+  ClosureApplicationGlobals.remaining)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 private theorem retainClosureCaptures_regl

@@ -21,8 +21,9 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (Code subst substOne subst_subst subst_keep keep andThen keep_then planCode PlanResult persistentPlan planTargets_defined planTargets probeModule
   bind_ok KeepsFirst Keeps.first KeepsFirst.trans rewriteFunctionBatch_keeps Front Free Placed)
 open FirTalos.Linker (steps_keep Moves last_moves shape_moves linkModule_runs link_shape slots regl then_keep reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned helperTailCalls isTailCallStep requiresMaterializedBodies
-  rewriteFunctionBatch RewritePlan rewriteProbeName rewriteProbeLabel from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
+  helperTailCalls isTailCallStep requiresMaterializedBodies rewriteFunctionBatch RewritePlan
+  rewriteProbeName rewriteProbeLabel)
 
 /-- The helper that belongs to an operation, and the code that calls it. -/
 abbrev Maker := RuntimeOp → List Instruction → Function → Prop
@@ -289,7 +290,7 @@ theorem plan_stage {G : Maker} {D : RuntimeOp → Prop} {xs : Array ResidentLink
     ⟨(all s mem).1, fun op h => (fun m _ => (all s mem).2 op h m)⟩) trivial ok n
 
 section
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 mutual
 /-- Code that never calls `f` has no tail call of `f`. -/
 theorem calls_open {f : Function} : ∀ {p : List Instruction}, Calls (fun n => n ≠ f.name) p → containsDirectSelfTailCall f p = false
@@ -357,8 +358,8 @@ theorem Under.free {pre : String} {n : Name} (h : Under pre n = true) (rewind : 
 
 section
 open FirTalos.Linker (cacheCode cacheCode_keeps cacheCode_declaration cacheRewind_keeps)
-open private rewriteInstruction rewriteFunction cacheSetFunction markPersistentFunction markPersistentName retainedObjectCache installCacheAwareRewind
-  from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (rewriteInstruction rewriteFunction cacheSetFunction
+  markPersistentFunction markPersistentName retainedObjectCache installCacheAwareRewind)
 
 /-- The operation stores an object. -/
 def keepsObject : RuntimeOp → Bool
@@ -851,7 +852,7 @@ def Ends (x out : Fir.Wasm.Module) (d : ResidentPanicReport.Descriptor) (ρ : Na
     Fir.Wasm.validateModule l = .ok () ∧ Moves x l ρ ∧ FirTalos.Linker.Places x l ρ
 
 section
-open private markPersistentName markPersistentFunction from Fir.Wasm.Emit.ResidentCache
+open Fir.Wasm.Emit.ResidentCache (markPersistentName markPersistentFunction)
 
 /-- The code leaves the cache operations of objects, or the module has the marker for its closures in a form in which it
 ships. As in `Resolved`, pruning can remove it: then no function has its name. -/

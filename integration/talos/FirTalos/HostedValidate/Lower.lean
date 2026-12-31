@@ -12,21 +12,29 @@ open private forIn_list_cons forIn_list_congr forIn_list_except_ok_iff
   checkInstrImmediates step2_body_eq_checkInstrImmediates
   checkBranchDepth_of_function
   from FirTalos.HostedProtocolRoutedAdapt
-open private validateModuleShapeWithIndex firstDuplicateIndexed? firstDuplicateIndexed?_none_nodup
-  declarationNames_nodup validator_bind_ok shape_throw
-  checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
+open private firstDuplicateIndexed?_none_nodup declarationNames_nodup validator_bind_ok
+  shape_throw
   from Fir.Wasm.Validate
+open Fir.Wasm (validateModuleShapeWithIndex firstDuplicateIndexed? checkUnaryPhysical
+  checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 open private checkInstructions_unindexed_eq_indexed from FirTalos.TailCallRefinementSim
 open private AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.needsInitialization
-  parameterAssignments zeroValue localInitializations localsNeedingInitialization freshLoopLabel
-  rewriteInstructions rewriteInstruction containsDirectSelfTailCall functionBodyFallsThrough
+  parameterAssignments zeroValue localInitializations localsNeedingInitialization
   analyzeInstructions analyzeInstruction
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (freshLoopLabel rewriteInstructions rewriteInstruction
+  containsDirectSelfTailCall functionBodyFallsThrough)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private hostedLookupExport_exists_of_sourceFunction from FirTalos.HostedBackend
 
-open private physOfImpure fvarId_beq_eq list_lookup_cons_self list_lookup_cons_ne checkedDeclarationParamKind_phys effectiveDeclarationResultKind?_of_nonvoid list_filterMapM_mem_source array_mapM_ok_iff lower_functions_and_imports addDeclarationParams_kinds checkedDeclarationParameterKinds_of_addDeclarationParams binderNamesUnique_nodup from FirTalos.HostedValidate.StackLaws
+open private fvarId_beq_eq list_lookup_cons_self list_lookup_cons_ne
+  checkedDeclarationParamKind_phys effectiveDeclarationResultKind?_of_nonvoid
+  list_filterMapM_mem_source array_mapM_ok_iff lower_functions_and_imports
+  addDeclarationParams_kinds checkedDeclarationParameterKinds_of_addDeclarationParams
+  binderNamesUnique_nodup
+  from FirTalos.HostedValidate.StackLaws
+open FirTalos.HostedValidate (physOfImpure)
 open private strictFlow_of_compileCode from FirTalos.HostedValidate.Code
 
 private theorem findLocalKind?_reverse_eq_of_nodup {xs : LocalKinds} {x : FVarId}
