@@ -1,9 +1,13 @@
-import Fir.LeanIR.Spec.Proofs.Binding
-import Fir.LeanIR.Spec.Proofs.Control
+module
+
+public import Fir.LeanIR.Spec.Proofs.Binding
+public import Fir.LeanIR.Spec.Proofs.Control
 
 /-! Regular leaf imports. Only the arguments of the current call are checked.
 A refusal or fatal panic is a defined outcome. A successful reply is handled
 using admissibility, including its bounds report, frame and result loan. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 variable {a : WordSize} {base : List Location} {m : Module} {rt : Runtime a} {caller : Roots}

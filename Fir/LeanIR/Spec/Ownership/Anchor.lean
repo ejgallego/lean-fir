@@ -1,5 +1,7 @@
-import Fir.LeanIR.Spec.Ownership.Args
-import Fir.LeanIR.Spec.Proofs.OpenCells
+module
+
+public import Fir.LeanIR.Spec.Ownership.Args
+public import Fir.LeanIR.Spec.Proofs.OpenCells
 
 /-!
 # Kept cells and the anchors of loans
@@ -8,6 +10,8 @@ A body and the frames below it list cells with their fields. A step may change t
 fields. A loan is justified by a path from an owner through closed fields of listed cells. So the reason for a loan does
 not mention the heap, and it survives each step that keeps the owner.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

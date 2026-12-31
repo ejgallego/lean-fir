@@ -1,6 +1,10 @@
-import Fir.LeanIR.Spec.Ownership.Open
+module
+
+public import Fir.LeanIR.Spec.Ownership.Open
 
 /-! Writes to an exclusive object: fill an open field, and write the scalar area or the tag. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites}

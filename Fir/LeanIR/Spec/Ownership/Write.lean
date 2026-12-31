@@ -1,7 +1,11 @@
-import Fir.LeanIR.Spec.Ownership.Constants
+module
+
+public import Fir.LeanIR.Spec.Ownership.Constants
 
 /-! Writes to the scalar area leave heap edges and all share counts
 alone. Only an exclusive receiver witnessed by the producer may be used. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites} {hold : List Location}

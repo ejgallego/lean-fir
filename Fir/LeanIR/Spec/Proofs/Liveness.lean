@@ -1,10 +1,14 @@
-import Fir.LeanIR.Spec.Proofs.Traversal
-import Fir.LeanIR.Spec.Proofs.StepProof
+module
+
+public import Fir.LeanIR.Spec.Proofs.Traversal
+public import Fir.LeanIR.Spec.Proofs.StepProof
 
 /-! Live-variable ownership at a particular machine instruction. Roles
 are assigned to the actual lexical bindings in stack order. Moved values
 may remain in a runtime environment but cannot be used as operands.
 Pending argument vectors are already counted by State.roots. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 

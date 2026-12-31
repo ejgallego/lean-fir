@@ -1,8 +1,12 @@
-import Fir.LeanIR.Spec.Proofs.Preservation
+module
+
+public import Fir.LeanIR.Spec.Proofs.Preservation
 
 /-! Safety of recursive reference counting and snapshots. The machine's
 heap walk uses the number of allocated cells as a bound. Renumber any
 ranking by the count of smaller labels to get a bound below heap size. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 variable {a : WordSize} {m : Module} {h k base : Heap a} {o : OpenSlots}
   {r : Shares} {v : Value a} {i : Nat} {c : HeapCell a}

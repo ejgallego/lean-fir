@@ -1,7 +1,11 @@
-import Fir.LeanIR.Spec.Ownership.Write
+module
+
+public import Fir.LeanIR.Spec.Ownership.Write
 
 /-! A step on an open object changes the role of one or two bindings. Name the binding that changes, and say what the
 other bindings contribute to the shares, the loans and the open slots. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {Γ Δ : Context} {γ δ ρ σ : Locals a} {x : FVarId} {t : ImpureType} {r s : Role}

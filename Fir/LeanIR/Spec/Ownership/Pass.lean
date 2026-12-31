@@ -1,7 +1,11 @@
-import Fir.LeanIR.Spec.Ownership.Store
+module
+
+public import Fir.LeanIR.Spec.Ownership.Store
 
 /-! The answer of `isShared` is known in each arm. A binding with the role `flag` remembers it, so that a later `cases` on
 the same name has one arm. A jump can hand over an open object together with the answer. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J L : Sites}

@@ -1,8 +1,12 @@
-import Fir.LeanIR.Spec.Ownership.Read
+module
+
+public import Fir.LeanIR.Spec.Ownership.Read
 
 /-! Ground and cached data in nonempty stacks. A hit is permanent even
 if the initial cache supplies a value of the wrong representation. The
 bind frame checks that representation before making the value available. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites} {hold : List Location}

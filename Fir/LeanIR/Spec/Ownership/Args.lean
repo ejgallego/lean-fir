@@ -1,7 +1,11 @@
-import Fir.LeanIR.Spec.Ownership.Roles
+module
+
+public import Fir.LeanIR.Spec.Ownership.Roles
 
 /-! Call arguments and constructor fields are checked in order, so using
 one variable twice requires two shares unless it is borrowed or immediate. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {base : List Location} {Γ Δ : Context} {γ δ : Locals a}

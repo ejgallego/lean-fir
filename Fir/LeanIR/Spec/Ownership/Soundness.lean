@@ -1,12 +1,16 @@
-import Fir.LeanIR.Spec.Proofs.Ground
-import Fir.LeanIR.Spec.Proofs.Host
-import Fir.LeanIR.Spec.Proofs.OpenStep
-import Fir.LeanIR.Spec.Execution
+module
+
+public import Fir.LeanIR.Spec.Proofs.Ground
+public import Fir.LeanIR.Spec.Proofs.Host
+public import Fir.LeanIR.Spec.Proofs.OpenStep
+public import Fir.LeanIR.Spec.Execution
 
 /-! Source soundness for an annotated run. A guide chooses the roles at
 each cut and checks only the local instruction rules there. Ownership of
 all later heaps and exclusion of undefined behavior follow by induction.
 OwnershipCheck constructs such a guide for each accepted entry. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean
 variable {a : WordSize} {base : List Location} {m : Module} {policy : ExclusivityPolicy a}

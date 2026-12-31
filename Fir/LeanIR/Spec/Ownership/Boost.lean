@@ -1,10 +1,14 @@
-import Fir.LeanIR.Spec.Ownership.Pass
-import Fir.LeanIR.Spec.Ownership.Constants
+module
+
+public import Fir.LeanIR.Spec.Ownership.Pass
+public import Fir.LeanIR.Spec.Ownership.Constants
 
 /-! ## Constants that a join borrows
 
 A constant is a cell that is never freed. It has as many shares as the checker asks for. When a jump lends it to a join,
 its shares would stay behind and the parameter would need an owner. So the parameter becomes an owner with spare shares. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

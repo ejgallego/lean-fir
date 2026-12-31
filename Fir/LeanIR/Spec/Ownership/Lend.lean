@@ -1,7 +1,11 @@
-import Fir.LeanIR.Spec.Ownership.Read
+module
+
+public import Fir.LeanIR.Spec.Ownership.Read
 
 /-! Imports with a borrowed result. The value is an element of an array argument, or the default argument of a read that
 has one. So its loan has those arguments as parents. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax}

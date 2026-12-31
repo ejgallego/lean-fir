@@ -1,7 +1,11 @@
-import Fir.LeanIR.Spec.Ownership.Entry
+module
+
+public import Fir.LeanIR.Spec.Ownership.Entry
 
 /-! The strict judgment requires total branching. Tier 1 also permits
 data-dependent coverage failure. Both check every available arm. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {hold : List Location}

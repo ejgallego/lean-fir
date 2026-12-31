@@ -1,8 +1,12 @@
-import Fir.LeanIR.Spec.Ownership.Data
+module
+
+public import Fir.LeanIR.Spec.Ownership.Data
 
 /-! Checked calls. A callee can rely on its signature and on borrowed
 arguments still being held in the suspended caller. Host results are
 universally quantified, including non-returning refusal and panic. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {γ σ : Locals a} {hold : List Location}

@@ -1,8 +1,12 @@
-import Fir.LeanIR.Spec.Proofs.OpenCells
+module
+
+public import Fir.LeanIR.Spec.Proofs.OpenCells
 
 /-! Application of a closure, at the level of the machine. The shape is what
 erased code cannot promise about the applied cell and the arguments. With the
 shape and the ownership invariant, the application makes progress. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {rt : Runtime a} {γ : Locals a}

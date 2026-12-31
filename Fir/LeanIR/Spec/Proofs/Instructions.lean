@@ -1,8 +1,13 @@
-import Fir.LeanIR.Spec.Proofs.Liveness
+module
+
+public import Fir.LeanIR.Spec.Proofs.Liveness
+import Fir.LeanIR.CoreBodies
 
 /-! Ownership rules for the data instructions of the vertical slice. The
 rules mention only the incoming heap, operands and lexical destinations.
 Reference transfers are permutations of tokens, including duplicates. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 variable {a : WordSize} {base : List Location} {m : Module} {rt : Runtime a} {o : OpenSlots}
@@ -94,7 +99,7 @@ theorem fresh_layout {info : LCNF.CtorInfo} {vs : Array (Value a)}
     (ref : info.isRef) (fits : layoutFits a .leanC info) (size : vs.size = info.size)
     (fields : ∀ v ∈ vs, v.matchesType .tobject) : ObjectWF m (ctorObject info vs) := by
   simp [layoutFits,ref] at fits
-  simp [LCNF.CtorInfo.isRef] at ref
+  simp [Fir.LeanIR.CoreBodies.ctorInfo_isRef] at ref
   simp only [ObjectWF,ctorObject,Constructor.layout,Array.size_replicate,size]
   exact ⟨fits.1.1,fits.1.2,fits.2,by omega,fields⟩
 

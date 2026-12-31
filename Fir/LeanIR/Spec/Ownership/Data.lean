@@ -1,7 +1,11 @@
-import Fir.LeanIR.Spec.Ownership.Invariant
+module
+
+public import Fir.LeanIR.Spec.Ownership.Invariant
 
 /-! Representation and RC effects of producing lets. No heap tests are
 assumed of an input beyond initial ownership and parameter types. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {Γ Δ : Context} {t u result : ImpureType} {hold : List Location}

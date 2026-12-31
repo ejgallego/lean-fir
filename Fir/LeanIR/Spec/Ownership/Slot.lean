@@ -1,8 +1,12 @@
-import Fir.LeanIR.Spec.Ownership.Focus
+module
+
+public import Fir.LeanIR.Spec.Ownership.Focus
 
 /-! Open one field of an exclusive object, and close it again. The value of the field gets a share from the object, or
 gives it back. No path from an owner to a loan is lost: the path through the field is replaced by one from the owner of
 the value, and the other way round. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {μ μ' ν ρ ρ' ρ₁ : Locals a} {r s s' : Role} {js : List Nat}

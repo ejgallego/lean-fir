@@ -1,9 +1,13 @@
-import Fir.LeanIR.Spec.Ownership.Tier
-import Fir.LeanIR.Spec.Ownership.Anchor
+module
+
+public import Fir.LeanIR.Spec.Ownership.Tier
+public import Fir.LeanIR.Spec.Ownership.Anchor
 
 /-! Composition of local ownership proofs. A continuation accounts for the
 suspended caller. The active context is checked without access to its
 bindings, and may borrow only from shares retained by the caller. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {s : State a} {c : Cut a}

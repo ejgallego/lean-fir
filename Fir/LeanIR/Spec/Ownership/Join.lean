@@ -1,7 +1,11 @@
-import Fir.LeanIR.Spec.Ownership.Flow
+module
+
+public import Fir.LeanIR.Spec.Ownership.Flow
 
 /-! Check a lexical join at each jump using the residual ownership of
 its captures. The body of a join can only jump to earlier declarations. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {hold : List Location}

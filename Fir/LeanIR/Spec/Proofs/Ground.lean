@@ -1,8 +1,12 @@
-import Fir.LeanIR.Spec.Proofs.Control
+module
+
+public import Fir.LeanIR.Spec.Proofs.Control
 
 /-! A nullary entry either returns a permanent cached value or evaluates
 under a cache frame. Persistence walks the same ranked graph used
 by observation. Changing a header preserves every live payload. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean
 variable {a : WordSize} {m : Module} {base : List Location} {rt : Runtime a}

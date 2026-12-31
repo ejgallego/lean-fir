@@ -1,4 +1,6 @@
-import Fir.LeanIR.Spec.Ownership.Args
+module
+
+public import Fir.LeanIR.Spec.Ownership.Args
 
 /-!
 # Tier 1
@@ -9,6 +11,8 @@ type, which LCNF no longer states. `ShapeGuard` lists the conditions that such a
 can fail. The checks of closures, of the wide class and of erased arguments extend
 Tier 1.
 -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {s : State a} {c : Cut a}

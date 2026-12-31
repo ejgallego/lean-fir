@@ -1,9 +1,13 @@
-import Fir.LeanIR.Spec.Ownership.Params
+module
+
+public import Fir.LeanIR.Spec.Ownership.Params
 
 /-! Abstract lexical bindings, aligned with the actual environment in stack
 order. Base loans are backed by the fixed embedder frame. An owned binding
 carries one plus its extra retained shares. Spending the last one leaves a
 moved binding in place, so shadowing never revives an older binding. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 structure Reg where

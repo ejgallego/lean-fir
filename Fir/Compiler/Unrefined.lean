@@ -1,6 +1,8 @@
-import Fir.LeanIR.Spec.Ownership.Check
-import Fir.LeanIR.Spec.Execution
-import Fir.Wasm.Lower
+module
+
+public import Fir.LeanIR.Spec.Ownership.Check
+public import Fir.LeanIR.Spec.Execution
+public import Fir.Wasm.Lower
 
 /-!
 # No refined parameter
@@ -16,6 +18,8 @@ jump enters it, and the classification reads every join point
 that the ownership certificates with closures check. A certificate without
 closures checks a part of it.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Unrefined
 open Lean Lean.Compiler Fir.LeanIR Fir.LeanIR.Spec

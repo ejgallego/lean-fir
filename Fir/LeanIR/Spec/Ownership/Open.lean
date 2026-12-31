@@ -1,7 +1,11 @@
-import Fir.LeanIR.Spec.Ownership.Slot
+module
+
+public import Fir.LeanIR.Spec.Ownership.Slot
 
 /-! After `isShared` answers 0, the object has one share and its fields may move to other names. A binding with the role
 `hollow js` holds the object while the fields `js` are out. It is no operand until each of them is filled. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites}

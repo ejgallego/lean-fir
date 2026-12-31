@@ -1,12 +1,17 @@
-import Fir.LeanIR.Spec.Ownership.Boost
-import Fir.LeanIR.Spec.Ownership.Lend
-import Fir.LeanIR.Spec.Ownership.Closure
+module
+
+public import Fir.LeanIR.Spec.Ownership.Boost
+public import Fir.LeanIR.Spec.Ownership.Lend
+public import Fir.LeanIR.Spec.Ownership.Closure
+import Fir.LeanIR.CoreBodies
 
 /-! The ownership check of one body. It follows the code once for each context and set of facts, and it returns a proof.
 Compilation erases the proofs. A failure names the first instruction without a rule.
 
 The check chooses which loans end, which names live on in a join and which fields to open. These choices are not trusted:
 the rules check what they need. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 
@@ -174,14 +179,16 @@ termination_by k => sizeOf k
 decreasing_by
   all_goals simp_all <;> try omega
   all_goals first
-    | cases d; simp_all [LCNF.FunDecl.value] <;> omega
-    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+    | cases d; simp_all [Fir.LeanIR.CoreBodies.funDecl_value_mk] <;> omega
+    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
 
 def armsWrite (x : FVarId) : List (LCNF.Alt .impure) → Bool
   | [] => false
   | alt :: rest => writes x alt.getCode || armsWrite x rest
 termination_by xs => sizeOf xs
-decreasing_by all_goals first | omega | cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+decreasing_by all_goals first
+  | omega
+  | (have := Fir.LeanIR.CoreBodies.alt_getCode_size alt; simp; omega)
 end
 
 /-- Does the first instruction itself keep `x` exclusive? -/
@@ -353,14 +360,16 @@ termination_by k => sizeOf k
 decreasing_by
   all_goals simp_all <;> try omega
   all_goals first
-    | cases d; simp_all [LCNF.FunDecl.value] <;> omega
-    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+    | cases d; simp_all [Fir.LeanIR.CoreBodies.funDecl_value_mk] <;> omega
+    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
 
 def armNames (live : FVarId → Names) (scope acc : Names) : List (LCNF.Alt .impure) → Names
   | [] => acc
   | alt :: rest => armNames live scope (codeNames live scope acc alt.getCode) rest
 termination_by xs => sizeOf xs
-decreasing_by all_goals first | omega | cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+decreasing_by all_goals first
+  | omega
+  | (have := Fir.LeanIR.CoreBodies.alt_getCode_size alt; simp; omega)
 end
 
 /-- The names that a join needs: those that it uses, and the parents of its loans. -/
@@ -795,7 +804,7 @@ private def hit {P : Key → Prop} (key : Key) :
   | ⟨Δ,checked⟩ :: rest =>
     if eq : key = Δ then some ⟨eq.symm ▸ checked⟩ else hit key rest
 
-def addPlan [mode : Mode] (rest : Plans tier a m names result J) (f : LCNF.FunDecl .impure) (len : Nat)
+@[no_expose] def addPlan [mode : Mode] (rest : Plans tier a m names result J) (f : LCNF.FunDecl .impure) (len : Nat)
     (body : ∀ own Φ Γ, Memo (Cache tier a m names result J) (Checked tier a m names result J own Φ Γ f.value)) :
     Plans tier a m names result ((f,len)::J) := by
   intro j d n L ev own Φ Γ
@@ -815,8 +824,9 @@ private theorem asList {α : Type} (xs : Array α) : xs = xs.toList.toArray := A
 private theorem armSize {cs : LCNF.Cases .impure} {alt : LCNF.Alt .impure} (mem : alt ∈ cs.alts.toList) :
     sizeOf alt.getCode < sizeOf (LCNF.Code.cases cs) := by
   have sm := List.sizeOf_lt_of_mem mem
-  have lt : sizeOf alt.getCode < sizeOf alt := by cases alt <;> simp [LCNF.Alt.getCode] <;> omega
-  rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts] <;> omega
+  have lt : sizeOf alt.getCode < sizeOf alt :=
+    Fir.LeanIR.CoreBodies.alt_getCode_size alt
+  rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [Fir.LeanIR.CoreBodies.cases_alts_mk] <;> omega
 
 /-- A jump with the answer of `isShared` and the object, with its open fields. -/
 private def checkToken (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
@@ -952,7 +962,7 @@ section
 variable (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
 
 mutual
-def checkCode (J : Sites) (plans : Plans tier a m names result J) (live : FVarId → Names)
+@[no_expose] def checkCode (J : Sites) (plans : Plans tier a m names result J) (live : FVarId → Names)
     (own : Option FVarId) (Φ : Facts) (Γ : Context) (k : Code) :
     Memo (Cache tier a m names result J) (Checked tier a m names result J own Φ Γ k) := do
   let ⟨(own',Γ'),before⟩ := prepare tier own Φ Γ k
@@ -961,7 +971,7 @@ def checkCode (J : Sites) (plans : Plans tier a m names result J) (live : FVarId
 termination_by 2 * sizeOf k + 1
 decreasing_by omega
 
-def checkStep (J : Sites) (plans : Plans tier a m names result J) (live : FVarId → Names)
+@[no_expose] def checkStep (J : Sites) (plans : Plans tier a m names result J) (live : FVarId → Names)
     (own : Option FVarId) (Φ : Facts) (Γ : Context) :
     (k : Code) → Memo (Cache tier a m names result J) (Checked tier a m names result J own Φ Γ k)
   | .let d k => checkLet tier a m names result J own Φ Γ d k
@@ -1128,11 +1138,11 @@ termination_by k => 2 * sizeOf k
 decreasing_by
   all_goals first
     | (simp_all <;> omega)
-    | (cases d; simp_all [LCNF.FunDecl.value] <;> omega)
+    | (cases d; simp_all [Fir.LeanIR.CoreBodies.funDecl_value_mk] <;> omega)
     | (have := armSize (by simpa using Array.mem_of_find?_eq_some found); omega)
-    | (rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega)
+    | (rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega)
 
-def checkArms (J : Sites) (plans : Plans tier a m names result J) (live : FVarId → Names)
+@[no_expose] def checkArms (J : Sites) (plans : Plans tier a m names result J) (live : FVarId → Names)
     (Φ : Facts) (Γ : Context) : (alts : List (LCNF.Alt .impure)) →
     Memo (Cache tier a m names result J) (∀ alt ∈ alts, Checked tier a m names result J none Φ Γ alt.getCode)
   | [] => pure ⟨by simp⟩
@@ -1146,10 +1156,12 @@ def checkArms (J : Sites) (plans : Plans tier a m names result J) (live : FVarId
       · exact more.down arm mem⟩
 termination_by xs => 2 * sizeOf xs
 decreasing_by
-  all_goals first | omega | (cases alt <;> simp [LCNF.Alt.getCode] <;> omega)
+  all_goals first
+    | omega
+    | (have := Fir.LeanIR.CoreBodies.alt_getCode_size alt; simp; omega)
 
 /-- As `checkArms`, in the context that each arm gives. -/
-def checkNarrowed (J : Sites) (plans : Plans tier a m names result J) (live : FVarId → Names)
+@[no_expose] def checkNarrowed (J : Sites) (plans : Plans tier a m names result J) (live : FVarId → Names)
     (Φ : Facts) (Γ : Context) (x : FVarId) (t : ImpureType) : (alts : List (LCNF.Alt .impure)) →
     Memo (Cache tier a m names result J) (∀ alt ∈ alts, reaches t alt = true → Checked tier a m names result J none Φ (Γ.arm x alt) alt.getCode)
   | [] => pure ⟨by simp⟩
@@ -1166,7 +1178,9 @@ def checkNarrowed (J : Sites) (plans : Plans tier a m names result J) (live : FV
       · exact more.down arm mem⟩
 termination_by xs => 2 * sizeOf xs
 decreasing_by
-  all_goals first | omega | (cases alt <;> simp [LCNF.Alt.getCode] <;> omega)
+  all_goals first
+    | omega
+    | (have := Fir.LeanIR.CoreBodies.alt_getCode_size alt; simp; omega)
 end
 end
 

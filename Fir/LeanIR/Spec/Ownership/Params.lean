@@ -1,7 +1,12 @@
-import Fir.LeanIR.Spec.Proofs.Binding
-import Fir.LeanIR.Spec.Ownership.Soundness
+module
+
+public import Fir.LeanIR.Spec.Proofs.Binding
+public import Fir.LeanIR.Spec.Ownership.Soundness
+import Fir.LeanIR.CoreBodies
 
 /-! Types of the values that a call binds to its parameters. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {ps : List Param} {vs : List (Value a)}
@@ -241,11 +246,8 @@ theorem bindParams_inputs {env out : Env a} {ps : Array Param} {vs : Array (Valu
             exact .cons ty ck (ih (fun q mem => kept q (by simp [mem])) vs ok (by simpa using len))
   · simp [bindParams,ensure,size,Bind.bind,Except.bind] at ok
 
-scoped instance : LawfulBEq FVarId where
-  rfl := by intro x; cases x with | mk n => exact (show (n == n) = true by simp)
-  eq_of_beq := by
-    rintro ⟨n⟩ ⟨j⟩ eq
-    change (n == j) = true at eq; simp [beq_iff_eq.mp eq]
+scoped instance : LawfulBEq FVarId :=
+  Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
 
 private theorem lookup_pair {x : FVarId} {env : Env a}
     (unique : (env.map Prod.fst).Nodup) (mem : (x,v) ∈ env) : env.lookup x = some v := by

@@ -1,4 +1,6 @@
-import Fir.LeanIR.Spec.Proofs.Liveness
+module
+
+public import Fir.LeanIR.Spec.Proofs.Liveness
 
 /-!
 # Objects that a frame below holds open
@@ -6,6 +8,8 @@ import Fir.LeanIR.Spec.Proofs.Liveness
 An object with open slots belongs to a frame below the running body. It has one owner and no loan. A step of the body
 keeps this: the exact counts give that no field refers to the object, as long as its owner stays.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

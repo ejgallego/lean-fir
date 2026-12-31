@@ -1,9 +1,13 @@
-import Fir.LeanIR.Spec.Proofs.Instructions
-import Fir.LeanIR.Spec.Proofs.Closure
+module
+
+public import Fir.LeanIR.Spec.Proofs.Instructions
+public import Fir.LeanIR.Spec.Proofs.Closure
 
 /-! Control transfers can carry open slots. Binding maps are checked on both
 lexical scopes, including the saved caller. Jumps use the environment that
 was captured at the join definition, never a dynamically scoped substitute. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 variable {a : WordSize} {base : List Location} {m : Module} {rt : Runtime a} {o : OpenSlots}

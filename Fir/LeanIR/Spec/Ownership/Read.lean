@@ -1,8 +1,12 @@
-import Fir.LeanIR.Spec.Ownership.Join
+module
+
+public import Fir.LeanIR.Spec.Ownership.Join
 
 /-! Heap observations do not change reference counts. Successful scalar
 reads add a non-reference register. An object projection initially borrows
 a specific closed field. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites} {hold : List Location}

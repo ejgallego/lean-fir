@@ -1,7 +1,12 @@
-import Fir.LeanIR.Spec.Proofs.Closure
+module
+
+public import Fir.LeanIR.Spec.Proofs.Closure
+import Fir.LeanIR.CoreBodies
 
 /-! Relate the two-array parameter loop of the machine to list induction.
 This also recovers the ABI of every stored closure field from ObjectWF. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {ps : List Param} {vs : List (Value a)} {v : Value a}
@@ -11,10 +16,9 @@ private theorem stream {s : Subarray (Value a)} (e : s.toList = v :: vs) :
   have pos : 0 < s.size := by rw [← Subarray.length_toList,e]; simp
   have lt : s.start < s.stop := by change 0 < s.stop - s.start at pos; omega
   have eq : s[0] = v := by rw [Subarray.getElem_eq_getElem_toList]; simp [e]
-  simp only [Std.Stream.next?,lt,↓reduceDIte]
   refine ⟨s.drop 1,?_,?_⟩
   · simp [Subarray.getElem_eq_getElem_array] at eq
-    simp [eq,Subarray.drop,Nat.min_eq_left lt]; rfl
+    rw [CoreBodies.stream_next?_drop lt, eq]
   · simp [Subarray.toList_drop,e]
 
 private def loop (p : Param) (state : Env a × Subarray (Value a)) :
@@ -55,7 +59,7 @@ theorem bind_eq (env : Env a) {ps : Array Param} {vs : Array (Value a)}
     (len : ps.size = vs.size) : bindParams env ps vs = bindList env ps.toList vs.toList := by
   have h := loop_eq env (ps := ps.toList) (vs := vs.toList) vs[*...*]
     (by simpa using len) Array.toList_mkSlice_rii
-  rw [Array.forIn_toList] at h
+  rw [Array.forIn_toList, ← CoreBodies.toStream_array] at h
   unfold bindParams
   rw [show ensure .fir (ps.size == vs.size) = .ok () by simp [len,ensure]]
   exact h

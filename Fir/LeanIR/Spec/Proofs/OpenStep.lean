@@ -1,5 +1,7 @@
-import Fir.LeanIR.Spec.Proofs.Instructions
-import Fir.LeanIR.Spec.Proofs.OpenCells
+module
+
+public import Fir.LeanIR.Spec.Proofs.Instructions
+public import Fir.LeanIR.Spec.Proofs.OpenCells
 
 /-!
 # Steps with open objects
@@ -7,6 +9,8 @@ import Fir.LeanIR.Spec.Proofs.OpenCells
 An object with open slots belongs to a frame below the running body. It has one owner and no loan. A step of the body
 keeps this: the exact counts give that no field refers to the object, as long as its owner stays.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

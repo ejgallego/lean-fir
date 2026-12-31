@@ -1,8 +1,12 @@
-import Fir.LeanIR.Spec.Ownership.Call
+module
+
+public import Fir.LeanIR.Spec.Ownership.Call
 
 /-! Closures in the ownership judgement. An application is decided at the
 state `.apply`: the instruction does not know whether the call is partial,
 exact or in excess. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module}

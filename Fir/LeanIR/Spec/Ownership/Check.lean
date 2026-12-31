@@ -1,10 +1,15 @@
-import Fir.LeanIR.Spec.Ownership.Body
-import Fir.LeanIR.Spec.Ownership.Report
+module
+
+public import Fir.LeanIR.Spec.Ownership.Body
+public import Fir.LeanIR.Spec.Ownership.Report
+import Fir.LeanIR.CoreBodies
 
 /-! Total, proof-producing ownership checker for Final Impure LCNF.
 The structural module check and the ownership analysis are separate
 obligations. Every successful path constructs a proof. Compilation erases
 the proof fields. Failure names the first unsupported or unsafe operation. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 
@@ -141,14 +146,16 @@ termination_by k => sizeOf k
 decreasing_by
   all_goals simp_all <;> try omega
   all_goals first
-    | cases d; simp_all [LCNF.FunDecl.value] <;> omega
-    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+    | cases d; simp_all [Fir.LeanIR.CoreBodies.funDecl_value_mk] <;> omega
+    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
 
 def armCallees : List (LCNF.Alt .impure) → List Name
   | [] => []
   | alt :: rest => callees alt.getCode ++ armCallees rest
 termination_by xs => sizeOf xs
-decreasing_by all_goals first | omega | cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+decreasing_by all_goals first
+  | omega
+  | (have := Fir.LeanIR.CoreBodies.alt_getCode_size alt; simp; omega)
 end
 
 def bodyCallees (m : Module) (f : Name) : List Name :=
@@ -231,14 +238,16 @@ termination_by k => sizeOf k
 decreasing_by
   all_goals simp_all <;> try omega
   all_goals first
-    | cases d; simp_all [LCNF.FunDecl.value] <;> omega
-    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+    | cases d; simp_all [Fir.LeanIR.CoreBodies.funDecl_value_mk] <;> omega
+    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
 
 def armUses : List (LCNF.Alt .impure) → List (Option Name)
   | [] => []
   | alt :: rest => uses alt.getCode ++ armUses rest
 termination_by xs => sizeOf xs
-decreasing_by all_goals first | omega | cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+decreasing_by all_goals first
+  | omega
+  | (have := Fir.LeanIR.CoreBodies.alt_getCode_size alt; simp; omega)
 end
 
 def bodyUses (m : Module) (f : Name) : List (Option Name) :=

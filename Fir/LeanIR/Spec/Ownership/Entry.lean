@@ -1,8 +1,12 @@
-import Fir.LeanIR.Spec.Ownership.Call
+module
+
+public import Fir.LeanIR.Spec.Ownership.Call
 
 /-! At a nullary entry there is no caller to consume the cached value.
 A cache hit needs permanence for observation. A miss checks the entire
 initializer body and its subsequent persistence walk. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {f : Name} {d : Decl} {t : ImpureType}

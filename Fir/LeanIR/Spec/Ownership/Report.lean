@@ -1,10 +1,14 @@
-import Fir.LeanIR.Spec.Ownership.Call
+module
+
+public import Fir.LeanIR.Spec.Ownership.Call
 
 /-! ## The panic report
 
 `panicCore` is an import that the machine answers itself. It consumes the message, returns the borrowed default with a
 share of its own, and records the message in the trace. So the call is an ordinary step of a checked run. A message that
 is no live string has another type than Lean gives it, and the machine stops there. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
