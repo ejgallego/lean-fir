@@ -1,6 +1,11 @@
 # `#print axioms` misses an axiom of an imported structure
 
-Lean 4.37.1. No dependencies.
+Seen in Lean 4.37.1. No dependencies.
+
+Lean already knows this bug: it is
+[issue 15226](https://github.com/leanprover/lean4/issues/15226), fixed by pull request 17141.
+We ran this example on 4.38.0-rc1, 4.38.0-rc2 and nightly-2026-12-27, and all three report
+`bad` everywhere. There is nothing to report upstream.
 
 ```sh
 lean -o Defs.olean Defs.lean
