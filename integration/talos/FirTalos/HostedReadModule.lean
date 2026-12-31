@@ -133,6 +133,7 @@ private theorem check_sproj_not_usize {g : Spec.Check.Context}
   intro equal
   subst ty
   unfold Spec.Check.letDecl at head
+  replace head := Spec.Check.after_require head
   rw [rhs] at head
   have different : (ImpureType.scalar ScalarType.usize !=
       ImpureType.scalar ScalarType.usize) = false := by decide

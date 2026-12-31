@@ -356,8 +356,14 @@ private theorem compileLetValue_ok {ctx : Context} {d : LCNF.LetDecl .impure}
     · obtain ⟨as, args, ok⟩ := ok_bind ok
       cases ok
       exact (compilePartialArguments_ok args).append (.single True.intro)
-  · next _ _ value => rw [value] at checked; cases checked
-  · next _ _ _ _ value => rw [value] at checked; cases checked
+  · next _ _ value =>
+    rw [value] at checked
+    unfold Spec.Check.letDecl at checked
+    cases Spec.Check.after_require checked
+  · next _ _ _ _ value =>
+    rw [value] at checked
+    unfold Spec.Check.letDecl at checked
+    cases Spec.Check.after_require checked
   · obtain ⟨r, get, ok⟩ := ok_bind ok
     obtain ⟨_, _, ok⟩ := ok_bind ok
     split at ok

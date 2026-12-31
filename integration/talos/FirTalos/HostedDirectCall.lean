@@ -874,7 +874,9 @@ private theorem check_sproj_not_usize_dc {g : Spec.Check.Context}
     (rhs : d.value = .sproj i off x)
     (head : Spec.Check.letDecl g (.scalar ty) d.value = .ok ()) : ty ≠ .usize := by
   intro equal; subst ty
-  unfold Spec.Check.letDecl at head; rw [rhs] at head
+  unfold Spec.Check.letDecl at head
+  replace head := Spec.Check.after_require head
+  rw [rhs] at head
   have different : (ImpureType.scalar ScalarType.usize !=
       ImpureType.scalar ScalarType.usize) = false := by decide
   cases heap : g.heap x <;>

@@ -435,6 +435,7 @@ theorem general_step_fallback {targets : Array Spec.Decl}
   have tyField : tDecl.isObjectField = true := by
     rw [hVal] at hLetCheck
     unfold Spec.Check.letDecl at hLetCheck
+    replace hLetCheck := Spec.Check.after_require hLetCheck
     obtain ⟨_, required, _⟩ := bind_success hLetCheck
     simp only [Spec.Check.requireThat] at required
     split at required

@@ -94,7 +94,9 @@ theorem effective_not_token {program : ImpureProgram} {d : LCNF.LetDecl .impure}
 theorem check_no_reset {g : Spec.Check.Context} {t : ImpureType} {v : LCNF.LetValue .impure}
     (ok : Spec.Check.letDecl g t v = .ok ()) : ∀ x n, v ≠ .reset x n := by
   rintro x n rfl
-  simp [Spec.Check.letDecl, throw, throwThe, MonadExceptOf.throw] at ok
+  unfold Spec.Check.letDecl at ok
+  replace ok := Spec.Check.after_require ok
+  simp [throw, throwThe, MonadExceptOf.throw] at ok
 
 /-- The code after an instruction that binds nothing. -/
 theorem check_rest {g : Spec.Check.Context} :

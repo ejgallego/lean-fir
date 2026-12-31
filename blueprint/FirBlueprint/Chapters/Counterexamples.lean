@@ -180,6 +180,6 @@ the reusing host.
   * `ResidentFixedWidth` now emits `ResidentRelease.checkedDecrementLocal` in `UInt{8,32,64}.ofBitVec`, matching `lean_uint{8,32,64}_of_nat_mk`; verified end-to-end in `FirTalos.Binary.JointOfBitVec` and `SignatureGaps.Pipeline` ({bpref "v2-signature-gaps"}[]).
 *
   * `FIR-BUG-contract-erased-object-projection` (`bugs/repro/ErasedProjection.lean`) & `FIR-BUG-contract-erased-closure-result` (`bugs/repro/ErasedClosureResult.lean`)
-  * `confirmed`
-  * Document two erased-result divergences between `Spec.continueLet` and Wasm lowering (0/748 occurrences across corpus + real apps + `compileBinary`); excluded by the draft `Format` predicate in `phase2/compiler-statement`.
+  * `fixed`
+  * `Spec.Check.letDecl` lets only an erased value or a direct call give a variable the erased or void type, so these programs are no longer accepted. `bugs/repro/ErasedBox.lean` covers the same disagreement for a boxed small number.
 :::

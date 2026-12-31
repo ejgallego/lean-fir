@@ -3122,7 +3122,9 @@ theorem general_step_with_customReturn
             (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
       | sproj i off x =>
           have hScalarTy : ∃ sTy, tDecl = .scalar sTy := by
-            unfold Spec.Check.letDecl at hLetChk; rw [hVal] at hLetChk
+            unfold Spec.Check.letDecl at hLetChk
+            replace hLetChk := Spec.Check.after_require hLetChk
+            rw [hVal] at hLetChk
             obtain ⟨_, _, hLetChk⟩ := validator_bind_ok hLetChk
             unfold Spec.Check.requireThat at hLetChk
             split at hLetChk
@@ -3230,7 +3232,9 @@ theorem general_step_with_customReturn
             (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
       | unbox x =>
           have hScalarTy : ∃ sTy, tDecl = .scalar sTy := by
-            unfold Spec.Check.letDecl at hLetChk; rw [hVal] at hLetChk
+            unfold Spec.Check.letDecl at hLetChk
+            replace hLetChk := Spec.Check.after_require hLetChk
+            rw [hVal] at hLetChk
             obtain ⟨_, _, hLetChk⟩ := validator_bind_ok hLetChk
             unfold Spec.Check.requireThat at hLetChk
             split at hLetChk

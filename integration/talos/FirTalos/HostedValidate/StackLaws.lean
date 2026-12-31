@@ -319,7 +319,9 @@ private theorem letValueKind_phys {g : Spec.Check.Context} {ld : LCNF.LetDecl .i
   | erased =>
       rw [hV] at hK hLD
       simp only [pure, Except.pure, Except.ok.injEq] at hK; subst hK
-      simp only [Spec.Check.letDecl, Spec.Check.requireThat] at hLD
+      unfold Spec.Check.letDecl at hLD
+      replace hLD := Spec.Check.after_require hLD
+      simp only [Spec.Check.requireThat] at hLD
       split at hLD
       · next hC =>
           rcases Bool.or_eq_true _ _ |>.mp hC with hTag | hFit
@@ -327,13 +329,18 @@ private theorem letValueKind_phys {g : Spec.Check.Context} {ld : LCNF.LetDecl .i
           · exact fits_physOfImpure hFit
       · cases hLD
   | reset _ _ =>
-      rw [hV] at hLD; simp [Spec.Check.letDecl, throw, throwThe, MonadExceptOf.throw] at hLD
+      rw [hV] at hLD
+      unfold Spec.Check.letDecl at hLD
+      replace hLD := Spec.Check.after_require hLD
+      simp [throw, throwThe, MonadExceptOf.throw] at hLD
   | box e x =>
       rw [hV] at hK hLD
       obtain ⟨k0, hK0, hRet⟩ := bind_success hK
       simp only [pure, Except.pure, Except.ok.injEq] at hRet; subst hRet
       have hP0 := (checkedAbiKind_phys hT hK0).1
-      simp only [Spec.Check.letDecl, Spec.Check.classify] at hLD
+      unfold Spec.Check.letDecl at hLD
+      replace hLD := Spec.Check.after_require hLD
+      simp only [Spec.Check.classify] at hLD
       cases hET : ImpureType.ofExpr? e with
       | none => simp [hET, bind, Except.bind] at hLD
       | some te =>
@@ -461,7 +468,9 @@ private theorem produced_phys {g : Spec.Check.Context} {a : Fir.LeanIR.WordSize}
   | lit l =>
       cases l with
       | nat n =>
-          simp only [Spec.Check.letDecl, Spec.Check.requireThat] at hLD
+          unfold Spec.Check.letDecl at hLD
+          replace hLD := Spec.Check.after_require hLD
+          simp only [Spec.Check.requireThat] at hLD
           by_cases hN : n ≤ g.arch.maxTaggedPayload <;>
             simp only [hN, ↓reduceIte] at hLD <;>
             (split at hLD
@@ -471,7 +480,9 @@ private theorem produced_phys {g : Spec.Check.Context} {a : Fir.LeanIR.WordSize}
              · cases hLD)
       | _ => rfl
   | box e x =>
-      simp only [Spec.Check.letDecl, Spec.Check.classify] at hLD
+      unfold Spec.Check.letDecl at hLD
+      replace hLD := Spec.Check.after_require hLD
+      simp only [Spec.Check.classify] at hLD
       cases hET : ImpureType.ofExpr? e with
       | none => simp [hET, bind, Except.bind] at hLD
       | some te =>
@@ -492,7 +503,9 @@ private theorem produced_phys {g : Spec.Check.Context} {a : Fir.LeanIR.WordSize}
                  · cases hLD3)
           | _ => simp [throw, throwThe, MonadExceptOf.throw] at hLD
   | ctor info xs =>
-      simp only [Spec.Check.letDecl] at hLD
+      unfold Spec.Check.letDecl at hLD
+      replace hLD := Spec.Check.after_require hLD
+      dsimp only at hLD
       obtain ⟨_, _, hLD2⟩ := bind_success hLD
       obtain ⟨_, _, hLD3⟩ := bind_success hLD2
       simp only [Spec.Check.requireThat] at hLD3
@@ -502,7 +515,9 @@ private theorem produced_phys {g : Spec.Check.Context} {a : Fir.LeanIR.WordSize}
           simpa [Spec.Check.produced] using hF
       · cases hLD3
   | pap f xs =>
-      simp only [Spec.Check.letDecl] at hLD
+      unfold Spec.Check.letDecl at hLD
+      replace hLD := Spec.Check.after_require hLD
+      dsimp only at hLD
       cases hFind : g.program.findDecl? f with
       | none => simp [hFind, throw, throwThe, MonadExceptOf.throw] at hLD
       | some target =>

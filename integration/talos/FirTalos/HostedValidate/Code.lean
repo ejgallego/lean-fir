@@ -210,7 +210,9 @@ private theorem strictFlow_of_compileCode
                     | true =>
                         have hEq : bx = x := fvarId_beq_eq hBx; subst hEq
                         rw [list_lookup_cons_self] at hLx; cases hLx
-                        simp only [Spec.Check.letDecl] at hLD
+                        unfold Spec.Check.letDecl at hLD
+                        replace hLD := Spec.Check.after_require hLD
+                        dsimp only at hLD
                         obtain ⟨_, hHeap, _⟩ := bind_success hLD
                         simp only [Spec.Check.Context.heap, Spec.Check.Context.get] at hHeap
                         cases hLB : g.vars.lookup bx with

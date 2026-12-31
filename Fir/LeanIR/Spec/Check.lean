@@ -42,6 +42,13 @@ structure Context where
 def requireThat (b : Bool) (reason : String) : Result :=
   if b then .ok () else .error reason
 
+/-- What follows a requirement that holds. -/
+theorem after_require {β : Type} {c : Bool} {msg : String} {k : Unit → Except String β} {b : β}
+    (ok : (requireThat c msg >>= k) = .ok b) : k () = .ok b := by
+  cases c with
+  | true => exact ok
+  | false => cases ok
+
 def classify (e : Expr) : Except String ImpureType :=
   match ImpureType.ofExpr? e with | some t => .ok t | none => .error "unclassified type"
 

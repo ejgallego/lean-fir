@@ -1957,6 +1957,7 @@ private theorem compileLetValue_onlyHostedRuntime
                       impureType_ofExpr?_eq_usize_of_abiKind?_usize ht hAbi
                     subst htEq
                     unfold Spec.Check.letDecl at hCheck
+                    replace hCheck := Spec.Check.after_require hCheck
                     rw [hval] at hCheck
                     cases hHeap : g.heap fvarId with
                     | error _ => simp [hHeap, Bind.bind, Except.bind] at hCheck
@@ -2111,6 +2112,7 @@ private theorem check_produced_usize
       cases l with
       | nat n =>
           unfold Spec.Check.letDecl at hLet
+          replace hLet := Spec.Check.after_require hLet
           dsimp only at hLet
           by_cases hle : n ≤ g.arch.maxTaggedPayload
           · simp [hle, hNoTagged, Spec.Check.requireThat] at hLet
@@ -2118,6 +2120,7 @@ private theorem check_produced_usize
       | _ => rfl
   | box e x =>
       unfold Spec.Check.letDecl at hLet
+      replace hLet := Spec.Check.after_require hLet
       obtain ⟨t, _, hRest⟩ := except_bind_ok hLet
       cases t with
       | scalar st =>
@@ -2129,6 +2132,7 @@ private theorem check_produced_usize
       | _ => simp [throw, throwThe] at hRest
   | ctor info xs =>
       unfold Spec.Check.letDecl at hLet
+      replace hLet := Spec.Check.after_require hLet
       obtain ⟨_, _, hRest⟩ := except_bind_ok hLet
       obtain ⟨_, _, hRest⟩ := except_bind_ok hRest
       unfold ImpureType.ofCtor at hRest
@@ -2136,6 +2140,7 @@ private theorem check_produced_usize
         simp [hNoTagged, hNoObject, Spec.Check.requireThat] at hRest
   | pap f xs =>
       unfold Spec.Check.letDecl at hLet
+      replace hLet := Spec.Check.after_require hLet
       cases hf : g.program.findDecl? f with
       | none => simp [hf, throw, throwThe] at hLet
       | some d =>
@@ -2334,6 +2339,7 @@ private theorem compileCodeCore_onlyHostedRuntime
               simp only [hdv] at hLook
               have hHeap : g.heap x = .ok () := by
                 unfold Spec.Check.letDecl at hLet
+                replace hLet := Spec.Check.after_require hLet
                 obtain ⟨u, hh, _⟩ := except_bind_ok hLet
                 cases u; exact hh
               by_cases hEqY : y = x
@@ -2346,6 +2352,7 @@ private theorem compileCodeCore_onlyHostedRuntime
               simp only [hdv] at hLook
               have hHeap : g.heap x = .ok () := by
                 unfold Spec.Check.letDecl at hLet
+                replace hLet := Spec.Check.after_require hLet
                 obtain ⟨u, hh, _⟩ := except_bind_ok hLet
                 cases u; exact hh
               by_cases hEqY : y = x
@@ -2358,6 +2365,7 @@ private theorem compileCodeCore_onlyHostedRuntime
               simp only [hdv] at hLook
               have hHeap : g.heap x = .ok () := by
                 unfold Spec.Check.letDecl at hLet
+                replace hLet := Spec.Check.after_require hLet
                 obtain ⟨u, hh, _⟩ := except_bind_ok hLet
                 cases u; exact hh
               by_cases hEqY : y = x

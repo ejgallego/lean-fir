@@ -111,8 +111,16 @@ theorem strictFlow_compileLetValue
   cases hV : ld.value with
   | proj _ _ _ imp => nomatch imp
   | const _ _ _ imp => nomatch imp
-  | reset _ _ => rw [hV] at hLD; simp [Spec.Check.letDecl, throw, throwThe, MonadExceptOf.throw] at hLD
-  | reuse _ _ _ _ => rw [hV] at hLD; simp [Spec.Check.letDecl, throw, throwThe, MonadExceptOf.throw] at hLD
+  | reset _ _ =>
+      rw [hV] at hLD
+      unfold Spec.Check.letDecl at hLD
+      replace hLD := Spec.Check.after_require hLD
+      simp [throw, throwThe, MonadExceptOf.throw] at hLD
+  | reuse _ _ _ _ =>
+      rw [hV] at hLD
+      unfold Spec.Check.letDecl at hLD
+      replace hLD := Spec.Check.after_require hLD
+      simp [throw, throwThe, MonadExceptOf.throw] at hLD
   | erased =>
       rw [hV] at hBody
       simp only [pure, Except.pure, Except.ok.injEq] at hBody; subst valCode
@@ -165,7 +173,9 @@ theorem strictFlow_compileLetValue
       rw [hV] at hBody hLD
       obtain ⟨⟨fi, fk⟩, hGL, hBody1⟩ := bind_success hBody
       obtain ⟨⟨argCode, argKinds⟩, hArgs, hBody2⟩ := bind_success hBody1
-      simp only [Spec.Check.letDecl] at hLD
+      unfold Spec.Check.letDecl at hLD
+      replace hLD := Spec.Check.after_require hLD
+      dsimp only at hLD
       obtain ⟨_, hCond, hLD1⟩ := bind_success hLD
       have hNE : args.isEmpty = false := by
         simp only [Spec.Check.requireThat] at hCond
@@ -219,7 +229,9 @@ theorem strictFlow_compileLetValue
       | some kx =>
           simp only [hFX, Except.ok.injEq, Prod.mk.injEq] at hGL
           obtain ⟨rfl, rfl⟩ := hGL
-          simp only [Spec.Check.letDecl] at hLD
+          unfold Spec.Check.letDecl at hLD
+          replace hLD := Spec.Check.after_require hLD
+          dsimp only at hLD
           obtain ⟨_, hHeap, _⟩ := bind_success hLD
           have hKx32 : abiKind kx = .i32 := by
             simp only [Spec.Check.Context.heap, Spec.Check.Context.get] at hHeap
@@ -256,7 +268,9 @@ theorem strictFlow_compileLetValue
         | some kx =>
             simp only [hFX, Except.ok.injEq, Prod.mk.injEq] at hGL
             obtain ⟨rfl, rfl⟩ := hGL
-            simp only [Spec.Check.letDecl] at hLD
+            unfold Spec.Check.letDecl at hLD
+            replace hLD := Spec.Check.after_require hLD
+            dsimp only at hLD
             obtain ⟨_, hHeap, _⟩ := bind_success hLD
             have hKx32 : abiKind kx = .i32 := by
               simp only [Spec.Check.Context.heap, Spec.Check.Context.get] at hHeap
@@ -292,7 +306,9 @@ theorem strictFlow_compileLetValue
       | some kx =>
           simp only [hFX, Except.ok.injEq, Prod.mk.injEq] at hGL
           obtain ⟨rfl, rfl⟩ := hGL
-          simp only [Spec.Check.letDecl] at hLD
+          unfold Spec.Check.letDecl at hLD
+          replace hLD := Spec.Check.after_require hLD
+          dsimp only at hLD
           obtain ⟨_, hHeap, _⟩ := bind_success hLD
           have hKx32 : abiKind kx = .i32 := by
             simp only [Spec.Check.Context.heap, Spec.Check.Context.get] at hHeap
@@ -433,7 +449,9 @@ theorem strictFlow_compileLetValue
                       exact Array.ext' hPKs.symm
                     have hSigRes := hSigR tk hEff
                     have hTkPhys : abiKind tk = abiKind kDecl := by
-                      simp only [Spec.Check.letDecl, hGProg, hFindMod] at hLD
+                      unfold Spec.Check.letDecl at hLD
+                      replace hLD := Spec.Check.after_require hLD
+                      simp only [hGProg, hFindMod] at hLD
                       obtain ⟨_, _, hLD1⟩ := bind_success hLD
                       obtain ⟨tCall, hCallRes, hLD2⟩ := bind_success hLD1
                       simp only [Spec.Check.requireThat] at hLD2
@@ -475,7 +493,9 @@ theorem strictFlow_compileLetValue
             obtain ⟨td, _, hOT, _, _⟩ := hTdDecl
             have hNonVoid : td ≠ .void := by
               intro hTdVoid; subst hTdVoid
-              simp only [Spec.Check.letDecl, hGProg, hFindMod] at hLD
+              unfold Spec.Check.letDecl at hLD
+              replace hLD := Spec.Check.after_require hLD
+              simp only [hGProg, hFindMod] at hLD
               obtain ⟨_, _, hLD1⟩ := bind_success hLD
               obtain ⟨tCall, hCallRes, hLD2⟩ := bind_success hLD1
               have hTCV : tCall = .void := by
@@ -500,7 +520,9 @@ theorem strictFlow_compileLetValue
             obtain ⟨kRet, hEffRet, hRetPhys⟩ := effectiveDeclarationResultKind?_of_nonvoid hOT hNonVoid
             have hSigRes := hSigR kRet hEffRet
             have hRetEqDecl : abiKind kRet = abiKind kDecl := by
-              simp only [Spec.Check.letDecl, hGProg, hFindMod] at hLD
+              unfold Spec.Check.letDecl at hLD
+              replace hLD := Spec.Check.after_require hLD
+              simp only [hGProg, hFindMod] at hLD
               obtain ⟨_, _, hLD1⟩ := bind_success hLD
               obtain ⟨tCall, hCallRes, hLD2⟩ := bind_success hLD1
               simp only [Spec.Check.requireThat] at hLD2
@@ -565,7 +587,9 @@ theorem strictFlow_compileLetValue
           simp only [hFX, Except.ok.injEq, Prod.mk.injEq] at hGL
           obtain ⟨rfl, rfl⟩ := hGL
           have hKx32 : abiKind kx = .i32 := by
-            simp only [Spec.Check.letDecl, Spec.Check.Context.get] at hLD
+            unfold Spec.Check.letDecl at hLD
+            replace hLD := Spec.Check.after_require hLD
+            simp only [Spec.Check.Context.get] at hLD
             cases hL : g.vars.lookup x with
             | none => simp [hL, bind, Except.bind] at hLD
             | some tx =>
@@ -601,7 +625,9 @@ theorem strictFlow_compileLetValue
             simp only [hFX, Except.ok.injEq, Prod.mk.injEq] at hGL
             obtain ⟨rfl, rfl⟩ := hGL
             have hKx32 : abiKind kx = .i32 := by
-              simp only [Spec.Check.letDecl, Spec.Check.Context.get] at hLD
+              unfold Spec.Check.letDecl at hLD
+              replace hLD := Spec.Check.after_require hLD
+              simp only [Spec.Check.Context.get] at hLD
               cases hL : g.vars.lookup x with
               | none => simp [hL, bind, Except.bind] at hLD
               | some tx =>
