@@ -376,21 +376,6 @@ theorem ConcreteStructuredAlignedValidationState.toValidationState
       _localAlignment⟩ := aligned
   exact ⟨joins, locals, facts, sharing, validated⟩
 
-/-- Project the compiler-derived residual local row retained by aligned
-validation.  This is a static production fact, not a semantic source
-invariant. -/
-theorem ConcreteStructuredAlignedValidationState.residualLocalAlignment
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionResult : Fir.Wasm.AbiKind}
-    {code : Lean.Compiler.LCNF.Code .impure}
-    (aligned : ConcreteStructuredAlignedValidationState program context
-      functionResult code) :
-    ConcreteResidualLocalAlignment context program code := by
-  obtain ⟨_joins, _locals, _facts, _sharing, _validated, _agrees,
-      localAlignment⟩ := aligned
-  exact localAlignment
-
 /-- Static validation retained for every suspended source caller.  Direct and
 saturated calls have the same source bind frame, so validation intentionally
 does not distinguish them; the existing supported-frame stack and its
@@ -2141,45 +2126,6 @@ theorem ConcreteStructuredSchemaValidatedCodeStepOutcome.toSchemaGlobal
   obtain ⟨nextSchema, nextWitness, _transition, agrees, validated⟩ := related
   exact ⟨nextSchema, nextWitness, agrees, validated⟩
 
-/-- Any witness-indexed successor with unchanged witness inherits the current
-schema agreement directly. -/
-theorem ConcreteStructuredValidatedCodeGlobalOutcomeAt.withSchema
-    {program : Fir.LeanIR.ImpureProgram}
-    {sourceModule : Fir.Wasm.Module}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {externals : ExternalImpl}
-    {schema : ConstructorSchema}
-    {witness : RefinementWitness}
-    {source : MachineState}
-    {target : StructuredWasmState Host}
-    (related : ConcreteStructuredValidatedCodeGlobalOutcomeAt program
-      sourceModule targetModule hosts externals witness source target)
-    (agrees : schema.WitnessAgrees witness) :
-    ConcreteStructuredSchemaValidatedCodeGlobalOutcome program sourceModule
-      targetModule hosts externals source target :=
-  ⟨schema, witness, agrees, related⟩
-
-/-- A witness-indexed successor under monotone witness growth inherits the
-current schema after transporting agreement through the extension. -/
-theorem ConcreteStructuredValidatedCodeGlobalOutcomeAt.withSchemaExtension
-    {program : Fir.LeanIR.ImpureProgram}
-    {sourceModule : Fir.Wasm.Module}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {externals : ExternalImpl}
-    {schema : ConstructorSchema}
-    {before after : RefinementWitness}
-    {source : MachineState}
-    {target : StructuredWasmState Host}
-    (related : ConcreteStructuredValidatedCodeGlobalOutcomeAt program
-      sourceModule targetModule hosts externals after source target)
-    (agrees : schema.WitnessAgrees before)
-    (extension : before.Extends after) :
-    ConcreteStructuredSchemaValidatedCodeGlobalOutcome program sourceModule
-      targetModule hosts externals source target :=
-  related.withSchema (agrees.witnessExtension extension)
-
 /-- Lift an indexed validated successor through an explicitly classified
 schema-preserving source step. -/
 theorem ConcreteStructuredValidatedCodeGlobalOutcomeAt.withSchemaPreservedStep
@@ -2226,23 +2172,6 @@ theorem
       targetModule hosts externals source sourceAfter schema targetAfter :=
   related.withSchemaPreservedStep sourceStep noShape
     (agrees.witnessExtension extension)
-
-/-- Erase the constructor-schema ghost layer back to the established global
-validated relation. -/
-theorem ConcreteStructuredSchemaValidatedCodeGlobalOutcome.toValidatedGlobal
-    {program : Fir.LeanIR.ImpureProgram}
-    {sourceModule : Fir.Wasm.Module}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {externals : ExternalImpl}
-    {source : MachineState}
-    {target : StructuredWasmState Host}
-    (related : ConcreteStructuredSchemaValidatedCodeGlobalOutcome program
-      sourceModule targetModule hosts externals source target) :
-    ConcreteStructuredValidatedCodeGlobalOutcome program sourceModule
-      targetModule hosts externals source target := by
-  obtain ⟨schema, witness, agrees, indexed⟩ := related
-  exact indexed.toValidatedGlobal
 
 /-- Forget only the residual source-validation evidence.  The closed code
 branch projects to the established recursively stable supported relation
@@ -2851,30 +2780,6 @@ theorem checkedAbiKind_of_abiValueKind?
           simp [Fir.Wasm.checkedAbiKind, Fir.Wasm.abiKind, classified,
             Bind.bind, Except.bind, pure, Except.pure]
 
-/-- Successful non-cached named-call validation retains the directional result
-refinement required to publish the selected callee result at the source `let`
-ABI. -/
-private theorem supportedNamedCall_result_refines
-    {program : Fir.LeanIR.ImpureProgram}
-    {locals : Fir.Wasm.LocalKinds}
-    {declared result : Fir.Wasm.AbiKind}
-    {name : Lean.Name}
-    {args : Array (Lean.Compiler.LCNF.Arg .impure)}
-    {target : Lean.Compiler.LCNF.Decl .impure}
-    (supported :
-      Fir.Wasm.supportedNamedCall program locals declared name args = true)
-    (targetFound : program.findDecl? name = some target)
-    (resultFound :
-      Fir.Wasm.effectiveDeclarationResultKind? target = some result) :
-    (args.isEmpty && target.params.isEmpty) = false →
-    result.refines declared = true := by
-  intro nonCached
-  unfold Fir.Wasm.supportedNamedCall at supported
-  simp only [targetFound] at supported
-  rw [resultFound] at supported
-  split at supported <;>
-    simp_all [Bool.or_eq_true, Bool.and_eq_true] <;> aesop
-
 /-- The production lowerer's carrier-level result check follows either from
 the directional result refinement used by ordinary calls or from the explicit
 object-family compatibility retained for nullary lazy-cache calls. -/
@@ -3008,25 +2913,6 @@ theorem ConcreteSupportedFunction.rootAlignedValidationState
       FirTalos.Correctness.functionBindings, bindingFound]
   exact ⟨[], rootLocals, [], [], validated, agrees,
     spec.residualLocalAlignment⟩
-
-/-- The production-supported function constructs the packaged validation
-state at its generated entry. -/
-theorem ConcreteSupportedFunction.rootValidationState
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {target : AdaptedModule}
-    {hosts : ResolvedHosts}
-    (spec : ConcreteSupportedFunction program context functionCode sourceModule
-      sourceFunction target hosts)
-    {functionResult : Fir.Wasm.AbiKind}
-    (activeResult : spec.sourceResultKind = functionResult) :
-    ConcreteStructuredValidationState program functionResult functionCode := by
-  obtain ⟨rootLocals, _parameters, validated⟩ :=
-    spec.rootValidation activeResult
-  exact ⟨[], rootLocals, [], [], validated⟩
 
 /-- Attach production root validation to any compiler/resource core at the
 generated function's entry code.  The dynamic core may use arbitrary entry
@@ -3301,34 +3187,6 @@ theorem ConcreteStructuredValidationFocus.let_eq
         | _ => Fir.Wasm.eraseSupportedSharingFact sharing decl.fvarId)
         continuation = true at supported
       exact ⟨kind, rfl, ⟨supported⟩⟩
-
-/-- A validated `let` advances the packaged residual state with exactly the
-local-kind and guarded-sharing updates performed by the executable validator. -/
-theorem ConcreteStructuredValidationState.letContinuation
-    {program : Fir.LeanIR.ImpureProgram}
-    {functionResult : Fir.Wasm.AbiKind}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationState program functionResult
-      (.let decl continuation)) :
-    ∃ kind,
-      ∃ locals,
-      Fir.Wasm.supportedLetDeclKind? program locals decl = some kind ∧
-        ConcreteStructuredValidationState program functionResult
-          continuation := by
-  obtain ⟨joins, locals, facts, sharing, focus⟩ := validated
-  obtain ⟨kind, kindFound, next⟩ := focus.let_eq
-  exact ⟨kind, locals, kindFound,
-    ⟨joins,
-      Fir.Wasm.insertLocal locals decl.fvarId kind,
-      facts,
-      (match decl.value with
-      | .isShared objectId =>
-          Fir.Wasm.insertSupportedSharingFact sharing decl.fvarId
-            objectId
-      | _ =>
-          Fir.Wasm.eraseSupportedSharingFact sharing decl.fvarId),
-      next⟩⟩
 
 /-- An aligned validated `let` preserves validator/compiler local agreement
 when the production compiler row contains the result binding selected by the
@@ -3994,59 +3852,6 @@ theorem
     schemaUpdate.agrees schemaAgrees, ?_⟩
   exact ConcreteStructuredValidatedCodeGlobalOutcomeAt.code activeResult next
 
-/-- Compatibility projection of the transition-retaining constructor/reuse
-successor to the established existential schema-global relation. -/
-theorem
-    ConcreteStructuredValidatedCodeOutcome.advance_schemaChangingDirectLetSchemaGlobal_of_step
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {spec : ConcreteSupportedFunction program context functionCode sourceModule
-      sourceFunction targetModule hosts}
-    {externals : ExternalImpl}
-    {labels : LabelContext}
-    {entryRuntime sourceRuntime : RuntimeState}
-    {entryStore targetStore : Wasm.Store Host}
-    {entryWitness witness : RefinementWitness}
-    {functionResult : AbiKind}
-    {callerExpectedResult : Option AbiKind}
-    {facts : ReuseCapacityFacts}
-    {remainingBytes : Nat}
-    {sourceEnv : Env}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {targetLocals : Wasm.Locals}
-    {targetCode : Wasm.Program}
-    {source sourceAfter : MachineState}
-    {target : StructuredWasmState Host}
-    {schema : ConstructorSchema}
-    (activeResult : spec.sourceResultKind = functionResult)
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      (.let decl continuation) targetStore targetLocals targetCode witness source
-      target)
-    (schemaAgrees : schema.WitnessAgrees witness)
-    (supported : SchemaChangingDirectSupported context facts decl)
-    (budget : directLetAllocationCost decl ≤ remainingBytes)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ targetAfter targetCount,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env)
-          targetCount target targetAfter ∧
-        0 < targetCount ∧
-        ConcreteStructuredSchemaValidatedCodeGlobalOutcome program sourceModule
-          targetModule hosts externals sourceAfter targetAfter := by
-  obtain ⟨targetAfter, targetCount, targetPath, targetPositive, next⟩ :=
-    related.advance_schemaChangingDirectLetSchemaStep_of_step activeResult
-      schemaAgrees supported budget sourceStep
-  exact ⟨targetAfter, targetCount, targetPath, targetPositive,
-    next.toSchemaGlobal⟩
-
 /-- A successful schema-preserving direct binding advances the closed
 validated relation under the current constructor schema.  Allocating literals
 and boxes may extend the concrete refinement witness, so preservation is
@@ -4129,59 +3934,6 @@ theorem
     nextWitness, .preserved sourceStep noShape,
     schemaAgrees.witnessExtension extension, indexed⟩
 
-/-- Compatibility projection of the transition-retaining monotone direct
-successor to the established existential schema-global relation. -/
-theorem
-    ConcreteStructuredValidatedCodeOutcome.advance_schemaPreservingDirectLetSchemaGlobal_of_step
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {spec : ConcreteSupportedFunction program context functionCode sourceModule
-      sourceFunction targetModule hosts}
-    {externals : ExternalImpl}
-    {labels : LabelContext}
-    {entryRuntime sourceRuntime : RuntimeState}
-    {entryStore targetStore : Wasm.Store Host}
-    {entryWitness witness : RefinementWitness}
-    {functionResult : AbiKind}
-    {callerExpectedResult : Option AbiKind}
-    {facts : ReuseCapacityFacts}
-    {remainingBytes : Nat}
-    {sourceEnv : Env}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {targetLocals : Wasm.Locals}
-    {targetCode : Wasm.Program}
-    {source sourceAfter : MachineState}
-    {target : StructuredWasmState Host}
-    {schema : ConstructorSchema}
-    (activeResult : spec.sourceResultKind = functionResult)
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      (.let decl continuation) targetStore targetLocals targetCode witness source
-      target)
-    (schemaAgrees : schema.WitnessAgrees witness)
-    (supported : SchemaPreservingDirectSupported context facts decl)
-    (budget : directLetAllocationCost decl ≤ remainingBytes)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ targetAfter targetCount,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env)
-          targetCount target targetAfter ∧
-        0 < targetCount ∧
-        ConcreteStructuredSchemaValidatedCodeGlobalOutcome program sourceModule
-          targetModule hosts externals sourceAfter targetAfter := by
-  obtain ⟨targetAfter, targetCount, targetPath, targetPositive, next⟩ :=
-    related.advance_schemaPreservingDirectLetSchemaStep_of_step activeResult
-      schemaAgrees supported budget sourceStep
-  exact ⟨targetAfter, targetCount, targetPath, targetPositive,
-    next.toSchemaGlobal⟩
-
 /-- Complete schema-global successor for the production direct-value family.
 The compiler admission splits constructively into the constructor/reuse branch,
 which computes a new schema, and the monotone-witness branch, which transports
@@ -4238,59 +3990,6 @@ theorem
   | inr preserving =>
       exact related.advance_schemaPreservingDirectLetSchemaStep_of_step
         activeResult schemaAgrees preserving budget sourceStep
-
-/-- Compatibility projection of the complete transition-retaining direct
-dispatcher. -/
-theorem
-    ConcreteStructuredValidatedCodeOutcome.advance_directLetSchemaGlobal_of_step
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {spec : ConcreteSupportedFunction program context functionCode sourceModule
-      sourceFunction targetModule hosts}
-    {externals : ExternalImpl}
-    {labels : LabelContext}
-    {entryRuntime sourceRuntime : RuntimeState}
-    {entryStore targetStore : Wasm.Store Host}
-    {entryWitness witness : RefinementWitness}
-    {functionResult : AbiKind}
-    {callerExpectedResult : Option AbiKind}
-    {facts : ReuseCapacityFacts}
-    {remainingBytes : Nat}
-    {sourceEnv : Env}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {targetLocals : Wasm.Locals}
-    {targetCode : Wasm.Program}
-    {source sourceAfter : MachineState}
-    {target : StructuredWasmState Host}
-    {schema : ConstructorSchema}
-    (activeResult : spec.sourceResultKind = functionResult)
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      (.let decl continuation) targetStore targetLocals targetCode witness source
-      target)
-    (schemaAgrees : schema.WitnessAgrees witness)
-    (supported : ReuseBudgetedDirectSupported context facts decl)
-    (budget : directLetAllocationCost decl ≤ remainingBytes)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ targetAfter targetCount,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env)
-          targetCount target targetAfter ∧
-        0 < targetCount ∧
-        ConcreteStructuredSchemaValidatedCodeGlobalOutcome program sourceModule
-          targetModule hosts externals sourceAfter targetAfter := by
-  obtain ⟨targetAfter, targetCount, targetPath, targetPositive, next⟩ :=
-    related.advance_directLetSchemaStep_of_step activeResult schemaAgrees
-      supported budget sourceStep
-  exact ⟨targetAfter, targetCount, targetPath, targetPositive,
-    next.toSchemaGlobal⟩
 
 /-- Stage a compiler-generated named call inside the closed relation.  The
 production pipeline selects the exact callee row, the concrete theorem runs
@@ -5652,155 +5351,6 @@ theorem ConcreteStructuredReturnValueSafeAt.of_semanticBinding
   subst actual
   exact typed found
 
-/-- A validated, source-semantically typed return enters the closed yielded
-branch without a separately supplied current-node admission object.
-
-Residual production validation recovers the compiled local and its ordinary
-object-family carrier compatibility.  `resultSemantic` is the independent
-source typing/value-shape fact that makes a reverse object-family transfer
-sound.  The concrete return theorem then canonicalizes the physical result at
-the active function ABI, after which the existing suspended-resource stack
-supplies the caller refinement. -/
-theorem ConcreteStructuredValidatedCodeOutcome.advance_return_of_semantic_step
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {spec : ConcreteSupportedFunction program context functionCode sourceModule
-      sourceFunction targetModule hosts}
-    {externals : ExternalImpl}
-    {labels : LabelContext}
-    {entryRuntime sourceRuntime : RuntimeState}
-    {entryStore targetStore : Wasm.Store Host}
-    {entryWitness witness : RefinementWitness}
-    {functionResult : AbiKind}
-    {callerExpectedResult : Option AbiKind}
-    {facts : ReuseCapacityFacts}
-    {remainingBytes : Nat}
-    {sourceEnv : Env}
-    {result : Lean.FVarId}
-    {targetLocals : Wasm.Locals}
-    {targetCode : Wasm.Program}
-    {source sourceAfter : MachineState}
-    {target : StructuredWasmState Host}
-    (activeResult : spec.sourceResultKind = functionResult)
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      (.return result) targetStore targetLocals targetCode witness source target)
-    (resultSemantic :
-      ∀ {sourceValue}, lookup sourceEnv result = some sourceValue →
-        SemanticValueAtAbi functionResult sourceValue)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ targetAfter,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env) 2 target
-          targetAfter ∧
-        ConcreteStructuredValidatedCodeGlobalOutcome program sourceModule
-          targetModule hosts externals sourceAfter targetAfter := by
-  obtain ⟨joins, locals, validationFacts, sharing, validated, localsAgree, localAlignment⟩ :=
-    related.core.validation
-  have validatedReturn := validated.supported
-  obtain ⟨actualResult, localFound, _carrierCompatible⟩ :
-      ∃ actualResult,
-        Fir.Wasm.findLocalKind? locals result = some actualResult ∧
-          actualResult.leanCompatible functionResult = true := by
-    cases localFound : Fir.Wasm.findLocalKind? locals result with
-    | none =>
-        simp [Fir.Wasm.supportedCodeWithJoins, localFound] at validatedReturn
-    | some actualResult =>
-        exact ⟨actualResult, rfl, by
-          simpa [Fir.Wasm.supportedCodeWithJoins, localFound] using
-            validatedReturn⟩
-  have resultCompiled :
-      Fir.Wasm.getLocal context result =
-        .ok (.localGet result, actualResult) :=
-    localsAgree localFound
-  obtain ⟨targetAfter, sourceValue, physical, targetPath, yielded,
-      compatible, resources, sourceFramesEq, targetFramesEq⟩ :=
-    related.core.core.advance_return_at_functionResult spec resultCompiled
-      resultSemantic sourceStep
-  obtain ⟨supportedAfter, agreesAfter⟩ := related.agrees.reindex
-    sourceFramesEq targetFramesEq resources.suspended
-  have validationAfter :
-      ConcreteStructuredSuspendedValidation program functionResult
-        callerExpectedResult sourceAfter.frames := by
-    rw [sourceFramesEq]
-    exact related.frames.validation
-  have framesAfter :
-      ConcreteStructuredValidatedFrameStack program sourceModule targetModule
-        hosts functionResult callerExpectedResult sourceAfter.frames
-        targetAfter.frames :=
-    ⟨supportedAfter, validationAfter⟩
-  have validationAgreesAfter :
-      ConcreteStructuredValidationAgrees agreesAfter validationAfter :=
-    related.validationAgrees.reindex sourceFramesEq targetFramesEq agreesAfter
-      validationAfter
-  have returned :
-      ConcreteStructuredValidatedReturnedOutcome program context functionCode
-        sourceModule sourceFunction targetModule hosts spec externals labels
-        entryRuntime entryStore entryWitness functionResult
-        callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-        sourceValue targetStore targetLocals witness functionResult physical
-        sourceAfter targetAfter :=
-    ⟨activeResult, related.contextCaches, yielded, compatible, resources,
-      framesAfter, agreesAfter, validationAgreesAfter⟩
-  exact ⟨targetAfter, targetPath,
-    ConcreteStructuredValidatedCodeGlobalOutcome.returned returned⟩
-
-/-- State-indexed form of the validated return theorem.
-
-This is the interface used by a module-wide dispatcher: source typing supplies
-one invariant on the current machine state, while the structured compiler
-relation recovers the active environment and return variable. -/
-theorem
-    ConcreteStructuredValidatedCodeOutcome.advance_return_of_source_safe_step
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {spec : ConcreteSupportedFunction program context functionCode sourceModule
-      sourceFunction targetModule hosts}
-    {externals : ExternalImpl}
-    {labels : LabelContext}
-    {entryRuntime sourceRuntime : RuntimeState}
-    {entryStore targetStore : Wasm.Store Host}
-    {entryWitness witness : RefinementWitness}
-    {functionResult : AbiKind}
-    {callerExpectedResult : Option AbiKind}
-    {facts : ReuseCapacityFacts}
-    {remainingBytes : Nat}
-    {sourceEnv : Env}
-    {result : Lean.FVarId}
-    {targetLocals : Wasm.Locals}
-    {targetCode : Wasm.Program}
-    {source sourceAfter : MachineState}
-    {target : StructuredWasmState Host}
-    (activeResult : spec.sourceResultKind = functionResult)
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      (.return result) targetStore targetLocals targetCode witness source target)
-    (sourceSafe : ConcreteStructuredReturnValueSafeAt functionResult source)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ targetAfter,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env) 2 target
-          targetAfter ∧
-        ConcreteStructuredValidatedCodeGlobalOutcome program sourceModule
-          targetModule hosts externals sourceAfter targetAfter := by
-  apply related.advance_return_of_semantic_step activeResult
-    (sourceStep := sourceStep)
-  intro sourceValue sourceLookup
-  apply sourceSafe related.core.core.focus.sourceControlEq
-  simpa only [related.core.core.focus.sourceEnvEq] using sourceLookup
-
 /-- A validated return retains both the current witness and the active
 function's exact result ABI before the global wrapper hides its indices.
 The existing current-node admission includes semantic result safety; no new
@@ -7148,51 +6698,6 @@ theorem ConcreteStructuredValidatedExternalBindOutcome.advance_of_step
     ConcreteStructuredValidatedCodeGlobalOutcomeAt.code related.activeResult
       nextActive⟩
 
-/-- Persistent ownership increments are erased by lowering and preserve the
-complete residual validator state. -/
-theorem ConcreteStructuredValidationFocus.incPersistent
-    {program : Fir.LeanIR.ImpureProgram}
-    {joins : Fir.Wasm.JoinPoints}
-    {locals : Fir.Wasm.LocalKinds}
-    {expectedResult : Option Fir.Wasm.AbiKind}
-    {facts : Fir.Wasm.SupportedCaseFacts}
-    {sharing : Fir.Wasm.SupportedSharingFacts}
-    {objectId : Lean.FVarId}
-    {amount : Nat}
-    {check : Bool}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationFocus program joins locals
-      expectedResult facts sharing
-      (.inc objectId amount check true continuation)) :
-    ConcreteStructuredValidationFocus program joins locals expectedResult facts
-      sharing continuation := by
-  have supported := validated.supported
-  simp only [Fir.Wasm.supportedCodeWithJoins] at supported
-  exact ⟨by simpa using supported⟩
-
-/-- Persistent ownership decrements preserve the same residual validator
-state. -/
-theorem ConcreteStructuredValidationFocus.decPersistent
-    {program : Fir.LeanIR.ImpureProgram}
-    {joins : Fir.Wasm.JoinPoints}
-    {locals : Fir.Wasm.LocalKinds}
-    {expectedResult : Option Fir.Wasm.AbiKind}
-    {facts : Fir.Wasm.SupportedCaseFacts}
-    {sharing : Fir.Wasm.SupportedSharingFacts}
-    {objectId : Lean.FVarId}
-    {amount : Nat}
-    {check : Bool}
-    {objectFields? : Option Nat}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationFocus program joins locals
-      expectedResult facts sharing
-      (.dec objectId amount check true objectFields? continuation)) :
-    ConcreteStructuredValidationFocus program joins locals expectedResult facts
-      sharing continuation := by
-  have supported := validated.supported
-  simp only [Fir.Wasm.supportedCodeWithJoins] at supported
-  exact ⟨by simpa using supported⟩
-
 /-- Persistent increments are a complete current-step admission case.  The
 source operation remains visible, but production lowering erases it and the
 admission judgment therefore needs no heap, target, or allocation premise. -/
@@ -7673,19 +7178,6 @@ theorem ConcreteStructuredValidationFocus.incContinuation
       simp [Fir.Wasm.supportedCodeWithJoins] at supported
       exact ⟨supported⟩
 
-/-- Ownership increment advances only the source code; every residual
-validator component is unchanged. -/
-theorem ConcreteStructuredValidationState.incContinuation
-    {program : Fir.LeanIR.ImpureProgram}
-    {functionResult : Fir.Wasm.AbiKind}
-    {objectId : Lean.FVarId} {amount : Nat} {check persistent : Bool}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationState program functionResult
-      (.inc objectId amount check persistent continuation)) :
-    ConcreteStructuredValidationState program functionResult continuation := by
-  obtain ⟨joins, locals, facts, sharing, focus⟩ := validated
-  exact ⟨joins, locals, facts, sharing, focus.incContinuation⟩
-
 /-- Ownership increment also preserves the compiler/validator local-row
 agreement carried by the aligned residual package. -/
 theorem ConcreteStructuredAlignedValidationState.incContinuation
@@ -7728,19 +7220,6 @@ theorem ConcreteStructuredValidationFocus.decContinuation
   | true =>
       simp [Fir.Wasm.supportedCodeWithJoins] at supported
       exact ⟨supported⟩
-
-/-- Ownership decrement preserves the complete residual validator state. -/
-theorem ConcreteStructuredValidationState.decContinuation
-    {program : Fir.LeanIR.ImpureProgram}
-    {functionResult : Fir.Wasm.AbiKind}
-    {objectId : Lean.FVarId} {amount : Nat} {check persistent : Bool}
-    {objectFields? : Option Nat}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationState program functionResult
-      (.dec objectId amount check persistent objectFields? continuation)) :
-    ConcreteStructuredValidationState program functionResult continuation := by
-  obtain ⟨joins, locals, facts, sharing, focus⟩ := validated
-  exact ⟨joins, locals, facts, sharing, focus.decContinuation⟩
 
 /-- Ownership decrement also preserves the compiler/validator local-row
 agreement carried by the aligned residual package. -/
@@ -8461,18 +7940,6 @@ theorem ConcreteStructuredValidationFocus.osetContinuation
     | true => rfl
   exact ⟨continuationSupported⟩
 
-theorem ConcreteStructuredValidationState.osetContinuation
-    {program : Fir.LeanIR.ImpureProgram}
-    {functionResult : Fir.Wasm.AbiKind}
-    {objectId : Lean.FVarId} {fieldIndex : Nat}
-    {arg : Lean.Compiler.LCNF.Arg .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationState program functionResult
-      (.oset objectId fieldIndex arg continuation)) :
-    ConcreteStructuredValidationState program functionResult continuation := by
-  obtain ⟨joins, locals, facts, sharing, focus⟩ := validated
-  exact ⟨joins, locals, facts, sharing, focus.osetContinuation⟩
-
 /-- Object-field writes preserve compiler/validator local agreement. -/
 theorem ConcreteStructuredAlignedValidationState.osetContinuation
     {program : Fir.LeanIR.ImpureProgram}
@@ -8508,17 +7975,6 @@ theorem ConcreteStructuredValidationFocus.usetContinuation
   have supported := validated.supported
   simp only [Fir.Wasm.supportedCodeWithJoins, Bool.and_eq_true] at supported
   exact ⟨supported.2⟩
-
-theorem ConcreteStructuredValidationState.usetContinuation
-    {program : Fir.LeanIR.ImpureProgram}
-    {functionResult : Fir.Wasm.AbiKind}
-    {objectId : Lean.FVarId} {fieldIndex : Nat} {fieldId : Lean.FVarId}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationState program functionResult
-      (.uset objectId fieldIndex fieldId continuation)) :
-    ConcreteStructuredValidationState program functionResult continuation := by
-  obtain ⟨joins, locals, facts, sharing, focus⟩ := validated
-  exact ⟨joins, locals, facts, sharing, focus.usetContinuation⟩
 
 /-- `USize` field writes preserve compiler/validator local agreement. -/
 theorem ConcreteStructuredAlignedValidationState.usetContinuation
@@ -8562,18 +8018,6 @@ theorem ConcreteStructuredValidationFocus.ssetContinuation
     | false => split at supported <;> simp_all
     | true => rfl
   exact ⟨continuationSupported⟩
-
-theorem ConcreteStructuredValidationState.ssetContinuation
-    {program : Fir.LeanIR.ImpureProgram}
-    {functionResult : Fir.Wasm.AbiKind}
-    {objectId : Lean.FVarId} {byteOffset fieldIndex : Nat}
-    {fieldId : Lean.FVarId} {type : Lean.Expr}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationState program functionResult
-      (.sset objectId byteOffset fieldIndex fieldId type continuation)) :
-    ConcreteStructuredValidationState program functionResult continuation := by
-  obtain ⟨joins, locals, facts, sharing, focus⟩ := validated
-  exact ⟨joins, locals, facts, sharing, focus.ssetContinuation⟩
 
 /-- Packed-scalar field writes preserve compiler/validator local agreement. -/
 theorem ConcreteStructuredAlignedValidationState.ssetContinuation
@@ -8858,41 +8302,6 @@ def ConcreteObjectFieldKindAligned
         witness.descriptors.lookup? objectWord =
             some (.constructor info fieldKinds) →
           fieldKinds[index]? = some kind
-
-/-- The current universally witness-quantified field-alignment boundary is not
-derivable from a semantic environment and heap location alone.
-
-An otherwise valid reference witness may attach a different proof-only field
-descriptor to the same semantic location.  The eventual source typing theorem
-must therefore retain constructor-schema provenance and relate that provenance
-to the active refinement witness; it cannot manufacture this judgment from
-`MachineState` value shapes alone. -/
-theorem concreteObjectFieldKindAligned_not_of_sourceLocation_alone
-    (objectId : Lean.FVarId) (location : Location)
-    (info : Lean.Compiler.LCNF.CtorInfo) :
-    ¬ ConcreteObjectFieldKindAligned
-        (bind [] objectId (.object (.heap location))) objectId 0 .object := by
-  intro aligned
-  let address : Word32 := ⟨8, by decide⟩
-  let witness : RefinementWitness :=
-    (default : RefinementWitness).bindConstructor location address info
-      #[.erased]
-  have sourceLookup :
-      lookupValue (bind [] objectId (.object (.heap location))) objectId =
-        .ok (.object (.heap location)) := by
-    simp [lookupValue]
-  have valueRelated :
-      ValueRel witness .tobject (.word32 address)
-        (.object (.heap location)) :=
-    .tobject (.heap (.mapped (by
-      simp [witness, RefinementWitness.bindConstructor,
-        LocationMap.lookup?])))
-  have descriptorFound :
-      witness.descriptors.lookup? address =
-        some (.constructor info #[.erased]) := by
-    simp [witness, RefinementWitness.bindConstructor, DescriptorMap.lookup?]
-  have impossible := aligned sourceLookup valueRelated descriptorFound
-  simp at impossible
 
 /-- The FVar mutation specialization connects descriptor typing to the exact
 payload kind selected by production lowering. -/
@@ -9889,17 +9298,6 @@ theorem ConcreteStructuredValidationFocus.setTagContinuation
   simp only [Fir.Wasm.supportedCodeWithJoins, Bool.and_eq_true] at supported
   exact ⟨supported.2⟩
 
-theorem ConcreteStructuredValidationState.setTagContinuation
-    {program : Fir.LeanIR.ImpureProgram}
-    {functionResult : Fir.Wasm.AbiKind}
-    {objectId : Lean.FVarId} {tag : Nat}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationState program functionResult
-      (.setTag objectId tag continuation)) :
-    ConcreteStructuredValidationState program functionResult continuation := by
-  obtain ⟨joins, locals, facts, sharing, focus⟩ := validated
-  exact ⟨joins, locals, facts, sharing, focus.setTagContinuation⟩
-
 /-- Constructor-tag writes preserve compiler/validator local agreement. -/
 theorem ConcreteStructuredAlignedValidationState.setTagContinuation
     {program : Fir.LeanIR.ImpureProgram}
@@ -10096,17 +9494,6 @@ theorem ConcreteStructuredValidationFocus.delContinuation
   have supported := validated.supported
   simp only [Fir.Wasm.supportedCodeWithJoins, Bool.and_eq_true] at supported
   exact ⟨supported.2⟩
-
-theorem ConcreteStructuredValidationState.delContinuation
-    {program : Fir.LeanIR.ImpureProgram}
-    {functionResult : Fir.Wasm.AbiKind}
-    {objectId : Lean.FVarId}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationState program functionResult
-      (.del objectId continuation)) :
-    ConcreteStructuredValidationState program functionResult continuation := by
-  obtain ⟨joins, locals, facts, sharing, focus⟩ := validated
-  exact ⟨joins, locals, facts, sharing, focus.delContinuation⟩
 
 /-- Explicit deletion preserves the complete aligned residual state. -/
 theorem ConcreteStructuredAlignedValidationState.delContinuation
@@ -10705,89 +10092,6 @@ theorem ConcreteStructuredValidatedCodeOutcome.advance_scalarField_of_step
     related.advance_scalarFieldWithFrames_of_step supported sourceStep
   exact ⟨targetAfter, nextStore, nextTargetCode, targetPath, nextRelated⟩
 
-/-- Closed object-reference field mutation.  Production validation supplies
-the compiled operands, the successful source step supplies the live mutation,
-and `fieldTyped` is the sole source descriptor-typing boundary. -/
-theorem
-    ConcreteStructuredValidatedCodeOutcome.advance_objectFieldFVar_of_validated_step
-    {objectId fieldId : Lean.FVarId} {index : Nat}
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      (.oset objectId index (.fvar fieldId) continuation) targetStore
-      targetLocals targetCode witness source target)
-    (fieldTyped : ConcreteObjectFieldFVarTyped context sourceEnv objectId
-      fieldId index)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ resultRuntime targetAfter nextStore nextTargetCode,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env) 3 target
-          targetAfter ∧
-        ConcreteStructuredValidatedCodeOutcome program context functionCode
-          sourceModule sourceFunction targetModule hosts spec externals labels
-          entryRuntime entryStore entryWitness functionResult
-          callerExpectedResult facts remainingBytes resultRuntime sourceEnv
-          continuation nextStore targetLocals nextTargetCode witness sourceAfter
-          targetAfter := by
-  obtain ⟨_joins, _locals, _validatorFacts, _sharing, validated, agrees, localAlignment⟩ :=
-    related.core.validation
-  obtain ⟨fieldKind, objectCompiled, fieldCompiled, fieldObjectKind⟩ :=
-    validated.oset_fvar_compiler agrees
-  obtain ⟨location, cell, semantic, field, resultRuntime, objectLookup,
-      fieldLookup, updated, found, live, objectEq, indexValid⟩ :=
-    related.core.core.focus.oset_fvar_source_of_step sourceStep
-  let supported : ObjectFieldFVarEffectSupported context sourceRuntime
-      sourceEnv (.oset objectId index (.fvar fieldId) continuation)
-      continuation resultRuntime :=
-    .oset sourceRuntime resultRuntime sourceEnv objectId fieldId index
-      continuation location cell semantic field fieldKind objectCompiled
-      fieldCompiled fieldObjectKind objectLookup fieldLookup updated found live
-      objectEq indexValid (fun objectRelated descriptorFound =>
-        fieldTyped fieldCompiled objectLookup objectRelated descriptorFound)
-  obtain ⟨targetAfter, nextStore, nextTargetCode, targetPath, next⟩ :=
-    related.advance_objectFieldFVar_of_step supported sourceStep
-  exact ⟨resultRuntime, targetAfter, nextStore, nextTargetCode, targetPath, next⟩
-
-/-- Closed erased object-field mutation.  The only non-validator premise is
-the source descriptor's erased-field alignment. -/
-theorem
-    ConcreteStructuredValidatedCodeOutcome.advance_objectFieldErased_of_validated_step
-    {objectId : Lean.FVarId} {index : Nat}
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      (.oset objectId index .erased continuation) targetStore targetLocals
-      targetCode witness source target)
-    (fieldTyped : ConcreteObjectFieldKindAligned sourceEnv objectId index
-      .erased)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ resultRuntime targetAfter nextStore nextTargetCode,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env) 3 target
-          targetAfter ∧
-        ConcreteStructuredValidatedCodeOutcome program context functionCode
-          sourceModule sourceFunction targetModule hosts spec externals labels
-          entryRuntime entryStore entryWitness functionResult
-          callerExpectedResult facts remainingBytes resultRuntime sourceEnv
-          continuation nextStore targetLocals nextTargetCode witness sourceAfter
-          targetAfter := by
-  obtain ⟨_joins, _locals, _validatorFacts, _sharing, validated, agrees, localAlignment⟩ :=
-    related.core.validation
-  have objectCompiled := validated.oset_erased_compiler agrees
-  obtain ⟨location, cell, semantic, resultRuntime, objectLookup, updated,
-      found, live, objectEq, indexValid⟩ :=
-    related.core.core.focus.oset_erased_source_of_step sourceStep
-  let supported : ObjectFieldErasedEffectSupported context sourceRuntime
-      sourceEnv (.oset objectId index .erased continuation) continuation
-      resultRuntime :=
-    .oset sourceRuntime resultRuntime sourceEnv objectId index continuation
-      location cell semantic objectCompiled objectLookup updated found live
-      objectEq indexValid (fun objectRelated descriptorFound =>
-        fieldTyped objectLookup objectRelated descriptorFound)
-  obtain ⟨targetAfter, nextStore, nextTargetCode, targetPath, next⟩ :=
-    related.advance_objectFieldErased_of_step supported sourceStep
-  exact ⟨resultRuntime, targetAfter, nextStore, nextTargetCode, targetPath, next⟩
-
 /-- Closed FVar object-field mutation from source schema typing and agreement
 with the active simulation witness. No arbitrary-witness premise remains. -/
 theorem
@@ -11014,76 +10318,6 @@ theorem ConcreteStructuredAlignedValidationState.admit_return
   obtain ⟨actualResult, resultFound, resultCompatible⟩ := focus.return_eq
   exact .ret (agrees resultFound) resultCompatible resultSemantic
 
-/-- A validated jump retains the selected join declaration, result
-compatibility, and the complete path-sensitive argument check. -/
-theorem ConcreteStructuredValidationFocus.jump_eq
-    {program : Fir.LeanIR.ImpureProgram}
-    {joins : Fir.Wasm.JoinPoints}
-    {locals : Fir.Wasm.LocalKinds}
-    {expectedResult : Option Fir.Wasm.AbiKind}
-    {facts : Fir.Wasm.SupportedCaseFacts}
-    {sharing : Fir.Wasm.SupportedSharingFacts}
-    {fvarId : Lean.FVarId}
-    {args : Array (Lean.Compiler.LCNF.Arg .impure)}
-    (validated : ConcreteStructuredValidationFocus program joins locals
-      expectedResult facts sharing (.jmp fvarId args)) :
-    ∃ decl,
-      Fir.Wasm.findJoinPoint? joins fvarId = some decl ∧
-        Fir.Wasm.resultKindCompatible
-            (Fir.Wasm.abiValueKind? decl.type) expectedResult = true ∧
-        Fir.Wasm.supportedJumpArgs locals facts sharing decl args = true := by
-  have supported := validated.supported
-  simp only [Fir.Wasm.supportedCodeWithJoins] at supported
-  cases found : Fir.Wasm.findJoinPoint? joins fvarId with
-  | none =>
-      simp [found] at supported
-  | some decl =>
-      refine ⟨decl, rfl, ?_⟩
-      simpa [found, Bool.and_eq_true] using supported
-
-/-- Introducing a join validates both its body under the extended join/local
-state and its continuation under the extended join state. -/
-theorem ConcreteStructuredValidationFocus.join_eq
-    {program : Fir.LeanIR.ImpureProgram}
-    {joins : Fir.Wasm.JoinPoints}
-    {locals : Fir.Wasm.LocalKinds}
-    {expectedResult : Option Fir.Wasm.AbiKind}
-    {facts : Fir.Wasm.SupportedCaseFacts}
-    {sharing : Fir.Wasm.SupportedSharingFacts}
-    {decl : Lean.Compiler.LCNF.FunDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationFocus program joins locals
-      expectedResult facts sharing (.jp decl continuation)) :
-    ∃ bodyLocals,
-      decl.params.foldlM (init := locals) (fun locals param => do
-          let kind ← Fir.Wasm.joinParamAbiKind? decl param
-          some (Fir.Wasm.insertLocal locals param.fvarId kind)) =
-          some bodyLocals ∧
-        Fir.Wasm.abiTypeKnown decl.type = true ∧
-        Fir.Wasm.resultKindCompatible (Fir.Wasm.abiValueKind? decl.type)
-            expectedResult = true ∧
-        ConcreteStructuredValidationFocus program
-          ((decl.fvarId, decl) :: joins) bodyLocals
-          (Fir.Wasm.abiValueKind? decl.type) [] [] decl.value ∧
-        ConcreteStructuredValidationFocus program
-          ((decl.fvarId, decl) :: joins) locals expectedResult facts sharing
-          continuation := by
-  have supported := validated.supported
-  simp only [Fir.Wasm.supportedCodeWithJoins] at supported
-  cases bodyFound : decl.params.foldlM (init := locals)
-      (fun locals param => do
-        let kind ← Fir.Wasm.joinParamAbiKind? decl param
-        some (Fir.Wasm.insertLocal locals param.fvarId kind)) with
-  | none =>
-      rw [bodyFound] at supported
-      simp at supported
-  | some bodyLocals =>
-      rw [bodyFound] at supported
-      simp only [Bool.and_eq_true] at supported
-      exact ⟨bodyLocals, rfl,
-        supported.1.1.1, supported.1.1.2,
-        ⟨supported.1.2⟩, ⟨supported.2⟩⟩
-
 /-- Case validation exposes the discriminator mode and the executable
 all-alternatives judgment from which the selected branch is recovered. -/
 theorem ConcreteStructuredValidationFocus.cases_eq
@@ -11238,33 +10472,6 @@ private theorem selected_alt_mem_of_chooseAlt
       have defaultFound : findDefaultAlt alts = some selected := by
         simpa [found] using chosen
       exact .inr (default_mem_of_findDefaultAlt defaultFound)
-
-/-- Executable validation follows the exact branch chosen by the source
-interpreter. Constructor selection inserts the discriminator fact used by
-guarded joins; default selection erases any stale fact. -/
-theorem ConcreteStructuredValidationState.selectedCase
-    {program : Fir.LeanIR.ImpureProgram}
-    {functionResult : Fir.Wasm.AbiKind}
-    {sourceRuntime : RuntimeState}
-    {sourceEnv : Env}
-    {cases : Lean.Compiler.LCNF.Cases .impure}
-    {selected : Lean.Compiler.LCNF.Code .impure}
-    (validated : ConcreteStructuredValidationState program functionResult
-      (.cases cases))
-    (sourceResult : SourceCaseResult sourceRuntime sourceEnv cases selected) :
-    ConcreteStructuredValidationState program functionResult selected := by
-  obtain ⟨joins, locals, facts, sharing, focus⟩ := validated
-  obtain ⟨_discrValue, tag, _found, _tagged, chosen⟩ := sourceResult
-  rcases selected_alt_mem_of_chooseAlt chosen with constructor | default
-  · obtain ⟨info, member⟩ := constructor
-    obtain ⟨_mode, _fits, selectedFocus⟩ := focus.constructorAlt
-      (by simpa using member)
-    exact ⟨joins, locals,
-      Fir.Wasm.insertSupportedCaseFact facts cases.discr info.cidx,
-      sharing, selectedFocus⟩
-  · exact ⟨joins, locals,
-      Fir.Wasm.eraseSupportedCaseFact facts cases.discr,
-      sharing, focus.defaultAlt (by simpa using default)⟩
 
 /-- Aligned executable validation follows the selected source branch while
 retaining the unchanged agreement between the validator's local row and the
@@ -12154,85 +11361,6 @@ inductive ConcreteStructuredSourceAdmissionSafeAt
         expectedResult facts sourceRuntime sourceEnv source
         (.sset objectId slotIndex byteOffset fieldId type continuation)
 
-/-- Construct lazy source safety without asking a client to classify the
-current cache lookup as a hit or miss.
-
-The remaining implication is exactly the implementation boundary of the
-current simulator: only an empty cache needs an internal, non-object
-initializer.  Cached values of any supported kind use the hit branch without
-that restriction. -/
-theorem ConcreteStructuredSourceAdmissionSafeAt.lazy_of_runtimeLookup
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module}
-    {externals : ExternalImpl}
-    {expectedResult : AbiKind}
-    {facts : ReuseCapacityFacts}
-    {sourceRuntime : RuntimeState}
-    {sourceEnv : Env}
-    {source : MachineState}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {declaration : Lean.Name}
-    {sourceDeclaration : Lean.Compiler.LCNF.Decl .impure}
-    {resultKind : AbiKind}
-    (call : LazyCacheCallSupported context decl declaration sourceDeclaration
-      resultKind)
-    (generated : LazyCacheGeneratedEnvironment context sourceModule)
-    (missCapability :
-      findGlobal? sourceRuntime.globals declaration = none →
-        ∃ calleeCode,
-          LazyCacheInternalMissSupported context decl declaration
-              sourceDeclaration resultKind calleeCode ∧
-            Fir.Wasm.abiKind? sourceDeclaration.type =
-              .ok (some resultKind) ∧
-            resultKind ≠ .object ∧ resultKind ≠ .tobject) :
-    ConcreteStructuredSourceAdmissionSafeAt context sourceModule externals
-      expectedResult facts sourceRuntime sourceEnv source
-      (.let decl continuation) :=
-  .lazy call generated
-    (ConcreteStructuredLazyReadyAdmission.of_runtimeLookup call generated
-      sourceRuntime missCapability)
-
-/-- Compiler-site form of lazy source safety.
-
-Residual validation supplies the named-result compatibility check, and the
-current runtime supplies the branch.  Thus neither a `LazyCacheCallSupported`
-record nor a hit/miss witness is a theorem-client premise. -/
-theorem ConcreteStructuredSourceAdmissionSafeAt.lazy_of_compiler
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module}
-    {externals : ExternalImpl}
-    {expectedResult : AbiKind}
-    {facts : ReuseCapacityFacts}
-    {sourceRuntime : RuntimeState}
-    {sourceEnv : Env}
-    {source : MachineState}
-    {decl : Lean.Compiler.LCNF.LetDecl .impure}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {declaration : Lean.Name}
-    {sourceDeclaration : Lean.Compiler.LCNF.Decl .impure}
-    {resultKind declaredResultKind : AbiKind}
-    (validated : ConcreteStructuredAlignedValidationState program context
-      expectedResult (.let decl continuation))
-    (contextProgram : context.program = program)
-    (site : LazyCacheCallCompilerSite context decl declaration
-      sourceDeclaration resultKind declaredResultKind)
-    (generated : LazyCacheGeneratedEnvironment context sourceModule)
-    (missCapability :
-      findGlobal? sourceRuntime.globals declaration = none →
-        ∃ calleeCode,
-          LazyCacheInternalMissSupported context decl declaration
-              sourceDeclaration resultKind calleeCode ∧
-            Fir.Wasm.abiKind? sourceDeclaration.type =
-              .ok (some resultKind) ∧
-            resultKind ≠ .object ∧ resultKind ≠ .tobject) :
-    ConcreteStructuredSourceAdmissionSafeAt context sourceModule externals
-      expectedResult facts sourceRuntime sourceEnv source
-      (.let decl continuation) := by
-  have call := validated.lazyCacheCallSupported contextProgram site
-  exact .lazy_of_runtimeLookup call generated missCapability
-
 /-- The compatibility arm of schema admission excludes exactly the two object
 field shapes whose legacy proofs quantify over arbitrary witnesses. -/
 def ConcreteStructuredSchemaLegacyCode :
@@ -12449,24 +11577,6 @@ theorem ConcreteStructuredSchemaCodeStepAdmission.sourceSchemaCases
       exact .inr (by simp [ConstructorSchema.DirectLetCodeShape])
   | objectFieldErased fieldTyped =>
       exact .inr (by simp [ConstructorSchema.DirectLetCodeShape])
-
-/-- Precise use-site typing of a current return binding directly supplies its
-source-admission constructor. -/
-theorem ConcreteStructuredSourceAdmissionSafeAt.ret_of_semanticBinding
-    {context : Fir.Wasm.Context}
-    {sourceModule : Fir.Wasm.Module}
-    {externals : ExternalImpl}
-    {expectedResult : AbiKind}
-    {facts : ReuseCapacityFacts}
-    {sourceRuntime : RuntimeState}
-    {sourceEnv : Env}
-    {source : MachineState}
-    {result : Lean.FVarId}
-    (control : source.control = .code (.return result))
-    (typed : SemanticBindingAtAbi source.env result expectedResult) :
-    ConcreteStructuredSourceAdmissionSafeAt context sourceModule externals
-      expectedResult facts sourceRuntime sourceEnv source (.return result) :=
-  .ret (ConcreteStructuredReturnValueSafeAt.of_semanticBinding control typed)
 
 /-- Reference-count increment is source-admissible independently of whether
 the validator selected the persistent or ordinary lowering.  The ordinary
@@ -12996,184 +12106,6 @@ theorem ConcreteStructuredValidatedCodeOutcome.advance_of_admission
         related.advance_scalarField_of_step supported sourceStep
       exact ⟨3, targetAfter, targetPath, .code activeResult next, by omega⟩
 
-/-- Constructor-complete ordinary-code dispatcher at the schema boundary.
-
-All established admissions delegate to the existing dispatcher. The two
-object-field alternatives instead combine source constructor typing with
-agreement for the one active witness and invoke the schema-derived closed
-successors. This theorem is the interface the evolving global relation will
-use; it contains no universal-witness field premise. -/
-theorem ConcreteStructuredValidatedCodeOutcome.advance_of_schema_admission
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {spec : ConcreteSupportedFunction program context functionCode sourceModule
-      sourceFunction targetModule hosts}
-    {externals : ExternalImpl}
-    {labels : LabelContext}
-    {entryRuntime sourceRuntime : RuntimeState}
-    {entryStore targetStore : Wasm.Store Host}
-    {entryWitness witness : RefinementWitness}
-    {functionResult : AbiKind}
-    {callerExpectedResult : Option AbiKind}
-    {facts : ReuseCapacityFacts}
-    {requiredBytes remainingBytes : Nat}
-    {sourceEnv : Env}
-    {sourceCode : Lean.Compiler.LCNF.Code .impure}
-    {targetLocals : Wasm.Locals}
-    {targetCode : Wasm.Program}
-    {source sourceAfter : MachineState}
-    {target : StructuredWasmState Host}
-    {schema : ConstructorSchema}
-    (activeResult : spec.sourceResultKind = functionResult)
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      sourceCode targetStore targetLocals targetCode witness source target)
-    (schemaAgrees : schema.WitnessAgrees witness)
-    (admitted : ConcreteStructuredSchemaCodeStepAdmission schema context
-      sourceModule externals functionResult facts sourceRuntime sourceEnv
-      requiredBytes sourceCode)
-    (budget : requiredBytes ≤ remainingBytes)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ targetCount targetAfter,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env)
-          targetCount target targetAfter ∧
-        ConcreteStructuredValidatedCodeGlobalOutcome program sourceModule
-          targetModule hosts externals sourceAfter targetAfter ∧
-        (targetCount = 0 →
-          compilerStructuredControlRank sourceAfter <
-            compilerStructuredControlRank source) := by
-  cases admitted with
-  | legacy admitted eligible =>
-      exact related.advance_of_admission activeResult admitted budget sourceStep
-  | objectFieldFVar fieldTyped =>
-      obtain ⟨resultRuntime, targetAfter, nextStore, nextTargetCode, targetPath,
-          next⟩ :=
-        related.advance_objectFieldFVar_of_schema_step schemaAgrees fieldTyped
-          sourceStep
-      exact ⟨3, targetAfter, targetPath, .code activeResult next, by omega⟩
-  | objectFieldErased fieldTyped =>
-      obtain ⟨resultRuntime, targetAfter, nextStore, nextTargetCode, targetPath,
-          next⟩ :=
-        related.advance_objectFieldErased_of_schema_step schemaAgrees fieldTyped
-          sourceStep
-      exact ⟨3, targetAfter, targetPath, .code activeResult next, by omega⟩
-
-/-- FVar object-field mutation preserves the schema-enriched global relation
-because its concrete successor keeps the active witness unchanged. -/
-theorem
-    ConcreteStructuredValidatedCodeOutcome.advance_objectFieldFVarSchemaGlobal_of_step
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {spec : ConcreteSupportedFunction program context functionCode sourceModule
-      sourceFunction targetModule hosts}
-    {externals : ExternalImpl}
-    {labels : LabelContext}
-    {entryRuntime sourceRuntime : RuntimeState}
-    {entryStore targetStore : Wasm.Store Host}
-    {entryWitness witness : RefinementWitness}
-    {functionResult : AbiKind}
-    {callerExpectedResult : Option AbiKind}
-    {facts : ReuseCapacityFacts}
-    {remainingBytes : Nat}
-    {sourceEnv : Env}
-    {objectId fieldId : Lean.FVarId}
-    {index : Nat}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {targetLocals : Wasm.Locals}
-    {targetCode : Wasm.Program}
-    {source sourceAfter : MachineState}
-    {target : StructuredWasmState Host}
-    {schema : ConstructorSchema}
-    (activeResult : spec.sourceResultKind = functionResult)
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      (.oset objectId index (.fvar fieldId) continuation) targetStore
-      targetLocals targetCode witness source target)
-    (schemaAgrees : schema.WitnessAgrees witness)
-    (fieldTyped : schema.ObjectFieldFVarTyped context sourceEnv objectId
-      fieldId index)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ targetAfter,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env) 3 target
-          targetAfter ∧
-        ConcreteStructuredSchemaValidatedCodeGlobalOutcome program sourceModule
-          targetModule hosts externals sourceAfter targetAfter := by
-  obtain ⟨resultRuntime, targetAfter, nextStore, nextTargetCode, targetPath,
-      next⟩ :=
-    related.advance_objectFieldFVar_of_schema_step schemaAgrees fieldTyped
-      sourceStep
-  refine ⟨targetAfter, targetPath, ?_⟩
-  exact (ConcreteStructuredValidatedCodeGlobalOutcomeAt.code activeResult next)
-    |>.withSchema schemaAgrees
-
-/-- Erased object-field mutation preserves the same schema-enriched global
-relation and its active witness index. -/
-theorem
-    ConcreteStructuredValidatedCodeOutcome.advance_objectFieldErasedSchemaGlobal_of_step
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {spec : ConcreteSupportedFunction program context functionCode sourceModule
-      sourceFunction targetModule hosts}
-    {externals : ExternalImpl}
-    {labels : LabelContext}
-    {entryRuntime sourceRuntime : RuntimeState}
-    {entryStore targetStore : Wasm.Store Host}
-    {entryWitness witness : RefinementWitness}
-    {functionResult : AbiKind}
-    {callerExpectedResult : Option AbiKind}
-    {facts : ReuseCapacityFacts}
-    {remainingBytes : Nat}
-    {sourceEnv : Env}
-    {objectId : Lean.FVarId}
-    {index : Nat}
-    {continuation : Lean.Compiler.LCNF.Code .impure}
-    {targetLocals : Wasm.Locals}
-    {targetCode : Wasm.Program}
-    {source sourceAfter : MachineState}
-    {target : StructuredWasmState Host}
-    {schema : ConstructorSchema}
-    (activeResult : spec.sourceResultKind = functionResult)
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      (.oset objectId index .erased continuation) targetStore targetLocals
-      targetCode witness source target)
-    (schemaAgrees : schema.WitnessAgrees witness)
-    (fieldTyped : schema.ObjectFieldKindAt sourceEnv objectId index .erased)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ targetAfter,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env) 3 target
-          targetAfter ∧
-        ConcreteStructuredSchemaValidatedCodeGlobalOutcome program sourceModule
-          targetModule hosts externals sourceAfter targetAfter := by
-  obtain ⟨resultRuntime, targetAfter, nextStore, nextTargetCode, targetPath,
-      next⟩ :=
-    related.advance_objectFieldErased_of_schema_step schemaAgrees fieldTyped
-      sourceStep
-  refine ⟨targetAfter, targetPath, ?_⟩
-  exact (ConcreteStructuredValidatedCodeGlobalOutcomeAt.code activeResult next)
-    |>.withSchema schemaAgrees
-
 /-- Complete ordinary-code dispatcher for the schema-enriched global
 relation.  The legacy compatibility arm is inspected only to select an
 already-proved successor: direct operations use their complete schema-global
@@ -13527,58 +12459,5 @@ theorem
           related.core.core.focus.sourceEnvEq noCodeShape
       exact related.advance_schemaStep_of_schema_admission_noShape activeResult
         schemaAgrees admitted budget noShape sourceStep
-
-/-- Compatibility projection of the exact schema-step dispatcher. -/
-theorem
-    ConcreteStructuredValidatedCodeOutcome.advance_schemaGlobal_of_schema_admission
-    {program : Fir.LeanIR.ImpureProgram}
-    {context : Fir.Wasm.Context}
-    {functionCode : Lean.Compiler.LCNF.Code .impure}
-    {sourceModule : Fir.Wasm.Module}
-    {sourceFunction : Fir.Wasm.Function}
-    {targetModule : AdaptedModule}
-    {hosts : ResolvedHosts}
-    {spec : ConcreteSupportedFunction program context functionCode sourceModule
-      sourceFunction targetModule hosts}
-    {externals : ExternalImpl}
-    {labels : LabelContext}
-    {entryRuntime sourceRuntime : RuntimeState}
-    {entryStore targetStore : Wasm.Store Host}
-    {entryWitness witness : RefinementWitness}
-    {functionResult : AbiKind}
-    {callerExpectedResult : Option AbiKind}
-    {facts : ReuseCapacityFacts}
-    {requiredBytes remainingBytes : Nat}
-    {sourceEnv : Env}
-    {sourceCode : Lean.Compiler.LCNF.Code .impure}
-    {targetLocals : Wasm.Locals}
-    {targetCode : Wasm.Program}
-    {source sourceAfter : MachineState}
-    {target : StructuredWasmState Host}
-    {schema : ConstructorSchema}
-    (activeResult : spec.sourceResultKind = functionResult)
-    (related : ConcreteStructuredValidatedCodeOutcome program context
-      functionCode sourceModule sourceFunction targetModule hosts spec externals
-      labels entryRuntime entryStore entryWitness functionResult
-      callerExpectedResult facts remainingBytes sourceRuntime sourceEnv
-      sourceCode targetStore targetLocals targetCode witness source target)
-    (schemaAgrees : schema.WitnessAgrees witness)
-    (admitted : ConcreteStructuredSchemaCodeStepAdmission schema context
-      sourceModule externals functionResult facts sourceRuntime sourceEnv
-      requiredBytes sourceCode)
-    (budget : requiredBytes ≤ remainingBytes)
-    (sourceStep : executeStep externals source = .next sourceAfter) :
-    ∃ targetCount targetAfter,
-      FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env)
-          targetCount target targetAfter ∧
-        ConcreteStructuredSchemaValidatedCodeGlobalOutcome program sourceModule
-          targetModule hosts externals sourceAfter targetAfter ∧
-        (targetCount = 0 →
-          compilerStructuredControlRank sourceAfter <
-            compilerStructuredControlRank source) := by
-  obtain ⟨targetCount, targetAfter, targetPath, next, rank⟩ :=
-    related.advance_schemaStep_of_schema_admission activeResult schemaAgrees
-      admitted budget sourceStep
-  exact ⟨targetCount, targetAfter, targetPath, next.toSchemaGlobal, rank⟩
 
 end FirTalos.Concrete

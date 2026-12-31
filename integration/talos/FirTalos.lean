@@ -53,7 +53,6 @@ import FirTalos.ConcreteResolver
 import FirTalos.ConcreteSupportedExportCorrectness
 import FirTalos.ConcreteTraceSimulation
 import FirTalos.ConcretePassComposition
-import FirTalos.ConcreteFinalLcnfTyping
 import FirTalos.ConcreteResumableWasm
 import FirTalos.ConcreteCompilerCorrectness
 import FirTalos.LoweringTests
