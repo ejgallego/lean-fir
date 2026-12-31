@@ -1,3 +1,4 @@
+import Fir.LeanIR.Spec.Proofs.Binding
 import Fir.LeanIR.Spec.Proofs.Control
 
 /-! Regular leaf imports. Only the arguments of the current call are checked.
@@ -115,6 +116,140 @@ theorem arguments_observable (req : q.binds)
   rw [Array.mapM_eq_mapM_toList,all]
   exact ⟨_,rfl⟩
 
+/-- The objects that the listed arguments give to the call. -/
+private def given (xs : List (Param × Value a)) : List (Value a) :=
+  (xs.filter fun (p,_) => !p.borrow).map Prod.snd
+
+private theorem given_shares (xs : List (Param × Value a)) (r : Roots) :
+    (xs.foldl (fun r (p,v) => r.add v p.borrow) r).shares = give r.shares (given xs) := by
+  induction xs generalizing r with
+  | nil => simp [given]
+  | cons x xs ih =>
+    obtain ⟨p,v⟩ := x
+    rw [List.foldl_cons,ih]
+    funext l
+    cases b : p.borrow <;> cases e : v.loc? <;>
+      simp [given,give,hits,Roots.shares,Roots.add,b,e,List.count_cons,List.countP_cons] <;> omega
+
+private theorem payArgs_progress {xs : List (Param × Value a)} {h : Heap a} {r : Shares}
+    (ok : Maintained m h slots (give r (given xs))) (keep : Reserved slots r) (refs : ReferenceFields h) :
+    ∃ k, payArgs xs h = .ok k ∧ Maintained m k slots r ∧ Steady h k ∧ Subgraph h k := by
+  induction xs generalizing h with
+  | nil => exact ⟨h,rfl,cast (congrArg _ (by simp [given])) ok,.refl h,.refl h⟩
+  | cons x xs ih =>
+    obtain ⟨p,v⟩ := x
+    unfold payArgs
+    cases e : v.loc? with
+    | none =>
+      refine ih (cast (congrArg _ ?_) ok) refs
+      funext l; cases b : p.borrow <;> simp [given,give,hits,b,e]
+    | some i =>
+      cases b : p.borrow with
+      | true => exact ih (cast (congrArg _ (by simp [given,b])) ok) refs
+      | false =>
+        have ok' : Maintained m h slots (pay (give r (given xs)) v) :=
+          cast (congrArg _ (by rw [← give_cons]; simp [given,b])) ok
+        have word : v.matchesType .tobject = true := by
+          cases v with
+          | object ref => cases ref <;> rfl
+          | _ => simp [Value.loc?] at e
+        obtain ⟨k,ran⟩ := ok'.release_progress keep.give refs word
+        simp only [ran]
+        obtain ⟨t,rest,post,firm,sub⟩ := ih (ok'.release keep.give ran) (refs.sub (Subgraph.release_run ran))
+        exact ⟨t,rest,post,(Steady.release_run ran).trans sub firm,(Subgraph.release_run ran).trans sub⟩
+
+private theorem lent_root {xs : List (Param × Value a)} {p : Param} {v : Value a} {l : Nat} (r : Roots)
+    (mem : (p,v) ∈ xs) (lends : p.borrow = true) (pt : pointsTo v l) :
+    l ∈ (xs.foldl (fun r (p,v) => r.add v p.borrow) r).borrowed := by
+  have keep : ∀ (ys : List (Param × Value a)) (s : Roots), l ∈ s.borrowed →
+      l ∈ (ys.foldl (fun r (p,v) => r.add v p.borrow) s).borrowed := by
+    intro ys
+    induction ys with
+    | nil => exact fun _ h => h
+    | cons y ys ih =>
+      intro s h
+      apply ih
+      cases b : y.1.borrow <;> cases e : y.2.loc? <;> simp [Roots.add,b,e,h]
+  induction xs generalizing r with
+  | nil => cases mem
+  | cons x xs ih =>
+    rcases List.mem_cons.mp mem with rfl | rest
+    · exact keep xs _ (by simp [Roots.add,lends,show v.loc? = some l from pt])
+    · exact ih _ rest
+
+/-- Exact ownership has a reference for every argument that a call takes over, and the
+caller's own shares keep what it lends. -/
+theorem arguments_paid (req : q.binds) (ok : Ownership m rt (requestRoots caller q) slots)
+    (reserve : Reserved slots caller.shares) (back : CallerBacked rt.heap slots caller q) :
+    q.argsPaid rt.heap = true := by
+  have shares : (requestRoots caller q).shares =
+      give caller.shares (given (q.params.toList.zip q.args.toList)) := by
+    unfold requestRoots
+    rw [← Array.foldl_toList,Array.toList_zip,given_shares]
+  obtain ⟨k,ran,post,firm,sub⟩ := payArgs_progress (shares ▸ ok.maintained) reserve (RC.referenceFields ok)
+  unfold Request.argsPaid
+  rw [ran]
+  simp only [List.all_eq_true]
+  intro ⟨p,v⟩ mem
+  cases lends : p.borrow with
+  | false => rfl
+  | true =>
+    obtain ⟨rank,ord,lt⟩ := post.bounded
+    simp only [Bool.not_true,Bool.false_or]
+    refine deepLiveAt post ord (fun i edge => ?_) fun l pt => ?_
+    · obtain ⟨j,c,b,w,cell,lc,ev,cl,pt⟩ := sponsor edge
+      obtain ⟨d,old,ld,obj,_⟩ := sub.back j c cell lc
+      exact ok.edgeClosed i (edge_count old ld (obj ▸ ev) cl pt)
+    · have live : LiveAt k l := (back l (by
+        simp only [requestRoots,← Array.foldl_toList,Array.toList_zip]
+        exact lent_root caller mem lends pt)).survives firm post
+      exact ⟨live,lt l live,requestClosed req reserve ok l
+        (.root (by simpa using (List.of_mem_zip mem).2) pt)⟩
+
+/-- Calls under consistent ownership pass the check of the machine. -/
+theorem arguments_live (req : q.binds)
+    (ok : Ownership m rt (requestRoots caller q) slots) (reserve : Reserved slots caller.shares)
+    (back : CallerBacked rt.heap slots caller q) : q.argsLive rt.heap = true := by
+  have reqCopy := req
+  obtain ⟨env,e⟩ := req
+  unfold bindParams at e
+  obtain ⟨_,test,_⟩ := bind_ok e
+  have arity := beq_iff_eq.mp (ensure_ok test)
+  unfold Request.argsLive
+  rw [Bool.and_eq_true,List.all_eq_true]
+  refine ⟨?_,arguments_paid reqCopy ok reserve back⟩
+  intro x mem
+  apply ok.deepLive
+  intro i pt
+  refine ⟨ok.rootsLive i ?_,requestClosed reqCopy reserve ok i (.root (by simpa using mem) pt)⟩
+  simp only [requestRoots,← Array.foldl_toList,Array.toList_zip]
+  exact argument_root pt (by simpa using arity) (.inl mem)
+
+/-- The shares of the caller alone keep its open objects. -/
+theorem CallState.reserved {caller : Roots} (call : CallState m rt caller q slots) :
+    Reserved slots caller.shares := by
+  intro l open_
+  have pos := call.owned.permissions.reserved l open_
+  have shares : (requestRoots caller q).shares =
+      give caller.shares (given (q.params.toList.zip q.args.toList)) := by
+    unfold requestRoots
+    rw [← Array.foldl_toList,Array.toList_zip,given_shares]
+  have none_ : hits (given (q.params.toList.zip q.args.toList)) l = 0 := by
+    unfold hits
+    rw [List.countP_eq_zero]
+    intro v mem pt
+    unfold given at mem
+    obtain ⟨⟨p,w⟩,in_,rfl⟩ := List.mem_map.mp mem
+    have arg := (List.of_mem_zip (List.mem_filter.mp in_ |>.1)).2
+    exact open_ (call.closed l (.root (by simpa using arg) (by simpa [pointsTo] using pt)))
+  rw [shares] at pos
+  simpa [give,none_] using pos
+
+/-- An external call as the ownership proofs know it passes the check of the machine. -/
+theorem CallState.argsLive {caller : Roots} (req : q.binds) (call : CallState m rt caller q slots) :
+    q.argsLive rt.heap = true :=
+  arguments_live req call.owned call.reserved call.backed
+
 structure HostRule (m : Module) (q : Request a) : Prop where
   regular : (m.metaOf q.name).initClass = .regular
   nonempty : q.args.isEmpty = false
@@ -165,7 +300,7 @@ private theorem host_reply (adm : ExternalOracle.Admissible m oracle) (rule : Ho
     (reserve : Reserved slots caller.shares) :
     (∃ why, external oracle q rt = .error (.failure why)) ∨
     ∃ out v, external oracle q rt = .ok (out,v) ∧ out ≠ rt := by
-  rw [external_ask typed]
+  rw [external_ask typed (call.argsLive rule.valid.binds)]
   unfold ask
   simp only [rule.leaf,Bool.false_eq_true,↓reduceIte,pure_bind]
   cases reply : oracle q rt.heap rt.world with

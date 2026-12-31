@@ -25,13 +25,14 @@ variable {mod : Spec.Module} {entry : Name} {entries : Array Name} {decl : Spec.
 
 private theorem persist_immediate {v : Spec.Value .bits32} (immediate : v.loc? = none)
     (h : Spec.Heap .bits32) :
-    Spec.persistAt h.size h v = .ok h ∧ ∃ obs, Spec.observe h v = .ok obs := by
+    Spec.persistAt h.size h v = .ok h ∧ Spec.deepLive h.size h v = true ∧
+      ∃ obs, Spec.observe h v = .ok obs := by
   cases v with
   | object o =>
     cases o with
     | heap => contradiction
-    | tagged => exact ⟨by simp [Spec.persistAt], by simp [Spec.observe, Spec.observeAt]⟩
-  | _ => exact ⟨by simp [Spec.persistAt], by simp [Spec.observe, Spec.observeAt]⟩
+    | tagged => exact ⟨by simp [Spec.persistAt], by simp [Spec.deepLive], by simp [Spec.observe, Spec.observeAt]⟩
+  | _ => exact ⟨by simp [Spec.persistAt], by simp [Spec.deepLive], by simp [Spec.observe, Spec.observeAt]⟩
 
 private theorem finish_nullary {v : Spec.Value .bits32} {n : Nat}
     {frames : List (Spec.Frame .bits32)}
@@ -43,7 +44,7 @@ private theorem finish_nullary {v : Spec.Value .bits32} {n : Nat}
     ∃ rt, rt.heap = input.rt.heap ∧ rt.world = input.rt.world ∧
       SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input
         (.terminates #[] input.rt.world ⟨rt,v,.owned,input.base⟩) := by
-  obtain ⟨persist, obs, seen⟩ := persist_immediate immediate input.rt.heap
+  obtain ⟨persist, whole, obs, seen⟩ := persist_immediate immediate input.rt.heap
   have pop : ∃ rt : Spec.Runtime .bits32, rt.heap = input.rt.heap ∧
       rt.world = input.rt.world ∧ rt.trace = #[] ∧
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -51,11 +52,11 @@ private theorem finish_nullary {v : Spec.Value .bits32} {n : Nat}
     rw [Spec.atTime, reached]
     subst frame
     refine ⟨{ input.rt with globals := (entry,v) :: input.rt.globals },rfl,rfl,fresh,?_⟩
-    simp [Spec.step, Spec.advance, Spec.cache, persist, bind, Except.bind, pure, Except.pure]
+    simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, whole, persist, bind, Except.bind, pure, Except.pure]
   obtain ⟨rt, heap, world, trace, after⟩ := pop
   have done : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle ⟨.ret v,[],rt⟩ =
       .inl (.terminates #[] input.rt.world obs) := by
-    simp [Spec.step, Spec.advance, trace, world, heap, seen, bind, Except.bind, pure, Except.pure]
+    simp [Spec.step, Spec.advance, Spec.ensure, trace, world, heap, whole, seen, bind, Except.bind, pure, Except.pure]
   refine ⟨rt, heap, world, fresh, .terminates #[] input.rt.world obs,
     .finite (n := n+1+1) (by rw [Spec.atTime, after]; exact done),
     n+1, v, .owned, rt, after, done, ?_⟩

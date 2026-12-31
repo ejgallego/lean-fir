@@ -37,7 +37,7 @@ open private declaredParameterKinds? straightLineResultKind? erasedParameterTrav
   fvarForwardedToErasedParameterAux letValueForwardsToErasedParameterAux
   namedArgsForwardToErasedParameterAux
   from Fir.Wasm.Lower
-open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private split_program from FirTalos.HostedContinuation
 open private return_compiled return_adapted return_source from FirTalos.HostedReturn
 

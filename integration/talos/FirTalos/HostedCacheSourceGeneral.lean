@@ -90,6 +90,7 @@ theorem GeneralLazyCall.hit
 new lookup at the head of globals and unchanged trace/world. -/
 theorem cache_of_persist
     {heapAfter : Spec.Heap .bits32}
+    (whole : Spec.deepLive rt.heap.size rt.heap v = true)
     (persisted : Spec.persistAt rt.heap.size rt.heap v = .ok heapAfter) :
     ∃ afterCache : Spec.Runtime .bits32,
       Spec.cache rt name v = .ok afterCache ∧
@@ -97,7 +98,7 @@ theorem cache_of_persist
       afterCache.globals.lookup name = some v ∧
       afterCache.trace = rt.trace ∧ afterCache.world = rt.world := by
   refine ⟨{rt with heap := heapAfter, globals := (name, v) :: rt.globals}, ?_, rfl, ?_, rfl, rfl⟩
-  · simp [Spec.cache, persisted]
+  · simp [Spec.cache, Spec.ensure, whole, persisted, bind, Except.bind, pure, Except.pure]
   · simp
 
 /-- Once an initializer returns at any later time, the cache frame persists

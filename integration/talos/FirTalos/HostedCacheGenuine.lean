@@ -161,9 +161,12 @@ private theorem bottom_decomp {mod : Spec.Module} {oracle : Spec.ExternalOracle 
               exact .inl ⟨⟨control', frames', rt'⟩,
                 by rw [Spec.atTime, baseAt]; exact baseStep, rfl⟩
           · unfold Spec.step Spec.advance at atSucc
+            cases whole : Spec.deepLive rt'.heap.size rt'.heap vMid with
+            | false => simp [whole, Spec.ensure, bind, Except.bind] at atSucc
+            | true =>
             cases observed : Spec.observe rt'.heap vMid with
-            | error error => cases error <;> simp [observed, bind, Except.bind] at atSucc
-            | ok value => simp [observed, bind, Except.bind, pure, Except.pure] at atSucc
+            | error error => cases error <;> simp [whole, Spec.ensure, observed, bind, Except.bind] at atSucc
+            | ok value => simp [whole, Spec.ensure, observed, bind, Except.bind, pure, Except.pure] at atSucc
 
 private theorem checked_terminal_after_bottom {mod : Spec.Module}
     {oracle : Spec.ExternalOracle .bits32} {fr0 : Spec.Frame .bits32}
@@ -221,14 +224,18 @@ private theorem terminal_ret_value_after_pop {mod : Spec.Module}
       | succ rest =>
           have stops : ∃ outc,
               Spec.step mod (Spec.stickyRcPolicy .bits32) oracle next = .inl outc := by
+            cases whole : Spec.deepLive rtOut.heap.size rtOut.heap v with
+            | false => exact ⟨.goesWrong rtOut.trace,
+                by simp [Spec.step, Spec.advance, popped, whole, Spec.ensure, bind, Except.bind]⟩
+            | true =>
             cases observe : Spec.observe rtOut.heap v with
             | error error =>
                 cases error with
-                | invalid => exact ⟨.goesWrong rtOut.trace, by simp [Spec.step, Spec.advance, popped, observe, bind, Except.bind]⟩
+                | invalid => exact ⟨.goesWrong rtOut.trace, by simp [Spec.step, Spec.advance, popped, whole, Spec.ensure, observe, bind, Except.bind]⟩
                 | failure why => exact ⟨.definedFail rtOut.trace rtOut.world why,
-                    by simp [Spec.step, Spec.advance, popped, observe, bind, Except.bind]⟩
+                    by simp [Spec.step, Spec.advance, popped, whole, Spec.ensure, observe, bind, Except.bind]⟩
             | ok value => exact ⟨.terminates rtOut.trace rtOut.world value,
-                by simp [Spec.step, Spec.advance, popped, observe, bind, Except.bind, pure, Except.pure]⟩
+                by simp [Spec.step, Spec.advance, popped, whole, Spec.ensure, observe, bind, Except.bind, pure, Except.pure]⟩
           obtain ⟨outc, stop⟩ := stops
           have atTwo : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
               ⟨.ret v mode, [fr], rt⟩ 2 = .inl outc := by

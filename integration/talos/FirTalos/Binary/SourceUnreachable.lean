@@ -55,9 +55,12 @@ theorem StopsAtUnreach.not_return (reached : StopsAtUnreach mod oracle start)
   obtain ⟨_, _, _, _, _, at_⟩ := reached
   have stop : ∃ b, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (k + 1) = .inl b := by
     rw [Spec.atTime, ret]
+    cases whole : Spec.deepLive out.heap.size out.heap v with
+    | false => simp [Spec.step, Spec.advance, Spec.ensure, whole, Bind.bind, Except.bind]
+    | true =>
     cases obs : Spec.observe out.heap v with
-    | ok => simp [Spec.step, Spec.advance, obs, Bind.bind, Except.bind, pure, Except.pure]
-    | error err => cases err <;> simp [Spec.step, Spec.advance, obs, Bind.bind, Except.bind]
+    | ok => simp [Spec.step, Spec.advance, Spec.ensure, whole, obs, Bind.bind, Except.bind, pure, Except.pure]
+    | error err => cases err <;> simp [Spec.step, Spec.advance, Spec.ensure, whole, obs, Bind.bind, Except.bind]
   obtain ⟨_, end_⟩ := stop
   cases before_unreach at_ ret end_
 

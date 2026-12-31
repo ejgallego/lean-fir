@@ -57,8 +57,7 @@ open private PersistentPreserved persistentPreserved_refl persistentPreserved_tr
 open private source_oset_step source_uset_step source_sset_step source_setTag_step
   source_del_step heapObj_word32_of_modifyCtor ctor_write_sizes exec_binary_void_call
   from FirTalos.HostedUpdateSteps
-open private Fir.LeanIR.Spec.RC.bindList Fir.LeanIR.Spec.RC.bind_eq
-  from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private failedStore classified alloc_return from FirTalos.HostedAllocation
 open private load_constructor from FirTalos.HostedConstructors
 open private check_let_tail_dc' check_inc_tail_dc' check_dec_tail_dc'

@@ -66,7 +66,7 @@ open FirTalos.Linker (Code Free Front Placed keep andThen substOne planCode Plan
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private applyStep applySteps applyPersistentPlan applyStepsPlanned isTailCallStep
   requiresMaterializedBodies rewriteProbeName rewriteProbeLabel RewritePlan helperTailCalls
   from Fir.Wasm.Emit.ResidentLinker
@@ -2193,7 +2193,13 @@ private theorem stringEqMod_trace_from_decEq {rt : Spec.Runtime .bits32}
     ⟨``String.decEq, obsArgs, .scalar (.uint8 byte), rt.world, none⟩
   let rt' : Spec.Runtime .bits32 := { rt with trace := rt.trace.push ev }
   have hExt : Spec.external scalarPrimitives.meaning q rt = .ok (rt', .scalar (.uint8 byte)) := by
-    rw [Spec.external_ask hTyped]
+    have hAlive : q.argsLive rt.heap = true := by
+      refine Spec.Request.argsLive_borrowed (Spec.Request.deepLive_leaves hLive fun v mem k d pt at_ => ?_) rfl
+      have cases2 : v = .object (.heap l0) ∨ v = .object (.heap l1) := by simpa [q] using mem
+      rcases cases2 with rfl | rfl
+      · cases pt; rw [hCell0] at at_; cases at_; rw [hObj0]; rfl
+      · cases pt; rw [hCell1] at at_; cases at_; rw [hObj1]; rfl
+    rw [Spec.external_ask hTyped hAlive]
     unfold Spec.ask
     have hNotPanic : ¬(Spec.isPanicCore q.name q.attr = true) := by
       change ¬(Spec.isPanicCore ``String.decEq ⟨[]⟩ = true)
@@ -2210,7 +2216,8 @@ private theorem stringEqMod_trace_from_decEq {rt : Spec.Runtime .bits32}
   · simp only [Spec.step, Spec.advance, Spec.runCode, Spec.Scope.get, List.lookup, Spec.need,
       show (({ name := `y } : FVarId) == { name := `y }) = true by decide, hScRes]
     rfl
-  · simp [Spec.step, Spec.advance, Spec.observe, Spec.observeAt]
+  · simp [Spec.step, Spec.advance, Spec.ensure, Spec.deepLive, Spec.observe, Spec.observeAt,
+      bind, Except.bind, pure, Except.pure]
 
 /-- **Closed end-to-end `MeetsContract binaryModel` for the compiled `String.decEq` control**
 (`program-instance`, `retain-control`), consuming `zeroPosRead_meetsContract` directly with

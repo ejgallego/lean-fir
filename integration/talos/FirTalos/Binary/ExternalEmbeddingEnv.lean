@@ -7,7 +7,7 @@ namespace FirTalos.Binary.ExternalEmbedding
 open Lean (Name FVarId)
 open Fir.LeanIR Fir.LeanIR.Spec Fir.Compiler
 
-open private bindList bind_eq from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 
 /-- Related optional values, including agreement on whether a lookup succeeds. -/
 def OptionRel {α β : Type} (R : α → β → Prop) : Option α → Option β → Prop

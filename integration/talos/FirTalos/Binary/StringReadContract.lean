@@ -50,7 +50,7 @@ open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint from FirTalos.Binary.AllocOpsPlaced
 open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
-open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private compiled_code_entry from FirTalos.HostedVoidEntry
 open private NoFail noFail_need noFail_ensure noFail_checkedValue noFail_arrayMapM
   from FirTalos.HostedBalancedRC
@@ -89,7 +89,7 @@ private theorem typed_onReply {m : Spec.Module} {src : Spec.ExternalOracle .bits
     (priv : PrivateScalarImports m)
     (agrees : Interprets m scalarPrimitives src)
     (wf : q.wellFormed m)
-    (typed : q.typed rt.heap = true)
+    (typed : q.typed rt.heap = true) (alive : q.argsLive rt.heap = true)
     (handled : ∃ v h w r, scalarPrimitives.meaning q rt.heap rt.world = .ok v h w r) :
     Checked (fun out => out.1.world = rt.world ∧
       Spec.publicTrace m out.1.trace = Spec.publicTrace m rt.trace) (Spec.external src q rt) := by
@@ -99,7 +99,7 @@ private theorem typed_onReply {m : Spec.Module} {src : Spec.ExternalOracle .bits
   obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl, rfl⟩ := leafMeaning_ok
     (run := scalarTable q.name) (q := q) (h := rt.heap) (w := rt.world) reply
   obtain ⟨ordinary, d, found, actual, _⟩ := wf
-  rw [Spec.external_ask typed]
+  rw [Spec.external_ask typed alive]
   unfold Spec.ask
   rw [ite_eq_right (by simp [ordinary]), source]
   change Checked _ (do
@@ -163,9 +163,16 @@ theorem TypedScalarHandled.callsFrom {m : Spec.Module} {src : Spec.ExternalOracl
       rw [hInv]
       exact .inl rfl
   | true =>
+    cases hAlive : q.argsLive st.rt.heap with
+    | false =>
+      have hInv : Spec.external src q st.rt = .error .invalid := Spec.external_dead hAlive
+      dsimp only [q] at hInv
+      rw [hInv]
+      exact .inl rfl
+    | true =>
       obtain ⟨ordinary, success⟩ := handled n st atState f args call q dispatch hT
       have wf := dispatched_wellFormed_of_accepted accepted dispatch ordinary
-      rcases typed_onReply (rt := st.rt) priv agrees wf hT success with invalid | ⟨⟨rt, v⟩, ok, world, trace⟩
+      rcases typed_onReply (rt := st.rt) priv agrees wf hT hAlive success with invalid | ⟨⟨rt, v⟩, ok, world, trace⟩
       · dsimp only [q] at invalid
         rw [invalid]
         exact .inl rfl
@@ -1495,7 +1502,22 @@ private theorem ugetMod_trace_from_uget {rt : Spec.Runtime .bits32}
     ⟨``ByteArray.uget, obsArgs, .scalar (.uint8 byte), rt.world, none⟩
   let rt' : Spec.Runtime .bits32 := { rt with trace := rt.trace.push ev }
   have hExt : Spec.external scalarPrimitives.meaning q rt = .ok (rt', .scalar (.uint8 byte)) := by
-    rw [Spec.external_ask hTyped]
+    have hAlive : q.argsLive rt.heap = true := by
+      refine Spec.Request.argsLive_lent (Spec.Request.deepLive_leaves hLive fun v mem k d pt at_ => ?_)
+        fun p v mem => ?_
+      case refine_2 =>
+        simp only [q, ugetParams, List.toList_toArray, List.zip_cons_cons, List.zip_nil_right, List.mem_cons,
+          Prod.mk.injEq, List.not_mem_nil, or_false] at mem
+        rcases mem with ⟨rfl, _⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+        · exact .inr rfl
+        · exact .inl rfl
+        · exact .inl rfl
+      have cases3 : v = .object (.heap l) ∨ v = .scalar (.usize i0) ∨ v = .erased := by simpa [q] using mem
+      rcases cases3 with rfl | rfl | rfl
+      · cases pt; rw [hCell] at at_; cases at_; rw [hObj]; rfl
+      · cases pt
+      · cases pt
+    rw [Spec.external_ask hTyped hAlive]
     unfold Spec.ask
     have hNotPanic : ¬(Spec.isPanicCore q.name q.attr = true) := by
       change ¬(Spec.isPanicCore ``ByteArray.uget ⟨[]⟩ = true)
@@ -1512,7 +1534,8 @@ private theorem ugetMod_trace_from_uget {rt : Spec.Runtime .bits32}
   · simp only [Spec.step, Spec.advance, Spec.runCode, Spec.Scope.get, List.lookup, Spec.need,
       show (({ name := `y } : FVarId) == { name := `y }) = true by decide, hScRes]
     rfl
-  · simp [Spec.step, Spec.advance, Spec.observe, Spec.observeAt]
+  · simp [Spec.step, Spec.advance, Spec.ensure, Spec.deepLive, Spec.observe, Spec.observeAt,
+      bind, Except.bind, pure, Except.pure]
 
 /-- **Closed end-to-end `MeetsContract binaryModel` for the compiled `ByteArray.uget` control**
 (`program-instance`, `retain-control`), with ZERO remaining `HelperFacts`, `Installs`,

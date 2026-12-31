@@ -3034,12 +3034,15 @@ private theorem atTime_ret_unique {mod : Spec.Module} {p : Spec.ExclusivityPolic
     | zero =>
         rw [Nat.add_zero, Spec.atTime, hAt]
         unfold Spec.step Spec.advance
+        cases whole : Spec.deepLive rt.heap.size rt.heap v with
+        | false => exact ⟨.goesWrong rt.trace, by simp [whole, Spec.ensure, bind, Except.bind]⟩
+        | true =>
         cases hObs : Spec.observe rt.heap v with
-        | ok ov => exact ⟨.terminates rt.trace rt.world ov, by simp [hObs, bind, Except.bind, pure, Except.pure]⟩
+        | ok ov => exact ⟨.terminates rt.trace rt.world ov, by simp [whole, Spec.ensure, hObs, bind, Except.bind, pure, Except.pure]⟩
         | error err =>
             cases err with
-            | invalid => exact ⟨.goesWrong rt.trace, by simp [hObs, bind, Except.bind]⟩
-            | failure why => exact ⟨.definedFail rt.trace rt.world why, by simp [hObs, bind, Except.bind]⟩
+            | invalid => exact ⟨.goesWrong rt.trace, by simp [whole, Spec.ensure, hObs, bind, Except.bind]⟩
+            | failure why => exact ⟨.definedFail rt.trace rt.world why, by simp [whole, Spec.ensure, hObs, bind, Except.bind]⟩
     | succ d ih =>
         obtain ⟨out, hOut⟩ := ih
         exact ⟨out, by rw [show n + (d + 1) + 1 = (n + d + 1) + 1 by omega, Spec.atTime, hOut]⟩

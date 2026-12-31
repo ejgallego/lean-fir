@@ -1649,6 +1649,38 @@ private theorem observe_reuseBox {h : Spec.Heap .bits32} {loc : Spec.Location}
   rw [hSzEq]
   simp [Spec.observeAt, hLv, hObj, hFields, hObjObs, Bind.bind, Except.bind, pure, Except.pure]
 
+/-- Everything that such a constructor reaches is live. -/
+private theorem deepLive_reuseBox {h : Spec.Heap .bits32} {loc : Spec.Location}
+    {cell : Spec.HeapCell .bits32} {c : Spec.Constructor .bits32} {objVal : Spec.Value .bits32}
+    (hAt : h[loc]? = some cell) (hLive : cell.live = true) (hObj : cell.object = .ctor c)
+    (hFields : c.objectFields = #[objVal]) (hSh : ShallowObjValue h loc objVal) :
+    Spec.deepLive h.size h (.object (.heap loc)) = true := by
+  have hLt : loc < h.size := (Array.getElem?_eq_some_iff.mp hAt).1
+  obtain ⟨d, hSzEq⟩ := Nat.exists_eq_add_of_le' (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) hLt))
+  have field : Spec.deepLive d h objVal = true := by
+    cases objVal with
+    | scalar _ => exact False.elim hSh
+    | erased => exact False.elim hSh
+    | object ref =>
+        cases ref with
+        | tagged _ _ => simp [Spec.deepLive]
+        | heap l =>
+            obtain ⟨hNe, cell', c', hAt', hLive', hObj', leaves⟩ := hSh
+            have hLt' : l < d + 1 := hSzEq ▸ (Array.getElem?_eq_some_iff.mp hAt').1
+            have hLt0 : loc < d + 1 := hSzEq ▸ hLt
+            obtain ⟨d', rfl⟩ : ∃ d', d = d' + 1 := by
+              cases d with
+              | zero => exact False.elim (hNe ((Nat.lt_one_iff.mp hLt').trans (Nat.lt_one_iff.mp hLt0).symm))
+              | succ d' => exact ⟨d', rfl⟩
+            simp only [Spec.deepLive, hAt', hLive', hObj', Spec.HeapObject.fields, Bool.true_and,
+              List.all_eq_true]
+            intro x mem
+            obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp (Array.mem_toList_iff.mp mem)
+            obtain ⟨p, b, eq⟩ := leaves i _ (Array.getElem?_eq_getElem hi)
+            rw [eq]; simp [Spec.deepLive]
+  rw [hSzEq]
+  simp [Spec.deepLive, hAt, hLive, hObj, Spec.HeapObject.fields, hFields, field]
+
 /-- Exact 4-iteration unrolling of `forIn [:4]` in `Spec.Exec` for `UInt32` scalar writes. -/
 private theorem forIn_range4_exec_yield {α : Type} (init : α) (f : Nat → α → α) :
     (forIn (m := Spec.Exec) [:4] init fun i s => .ok (ForInStep.yield (f i s))) =
@@ -2230,6 +2262,7 @@ theorem reuse_exclusive_simulation
             exact ⟨hNe, c1, c2, by rw [array_getElem?_setIfInBounds_other _ _ hNe]; exact h1, h2, h3, h4⟩
   obtain ⟨sObs, hObsFinal⟩ :=
     observe_reuseBox hAtFinal hLive rfl (hObjsF.trans hObjs) hShFinal
+  have hLiveFinal := deepLive_reuseBox hAtFinal hLive rfl (hObjsF.trans hObjs) hShFinal
   -- 1. Source execution (15 steps)
   have hSrc : ReuseSourceBehaves srcOracle
       ⟨boxLoc, newMod, { heap := h, globals := [], world := world, trace := #[] }⟩
@@ -2376,7 +2409,7 @@ theorem reuse_exclusive_simulation
         .inl (.terminates #[] world sObs) := by
       rw [specAtTime_succ hAt14]
       dsimp only [Spec.step, Spec.advance]
-      rw [hObsFinal]; rfl
+      rw [hLiveFinal, hObsFinal]; rfl
     refine ⟨rfl, .terminates #[] world sObs, .finite hAt15, ?_⟩
     simp [Spec.publicBehavior, Spec.publicTrace]
   -- 2. Target execution (35 steps in Talos `StructuredWasmStep`)
@@ -2609,6 +2642,8 @@ theorem reuse_shared_simulation
     array_getElem?_setIfInBounds_same h5 _ hFreshLt5
   obtain ⟨sObs, hObsFinal⟩ :=
     observe_reuseBox hFreshAtFinal rfl rfl (by simp [hObjs3, hObjs2, ctorFresh1, ctorFresh0]) hShFinal
+  have hLiveFinal :=
+    deepLive_reuseBox hFreshAtFinal rfl rfl (by simp [hObjs3, hObjs2, ctorFresh1, ctorFresh0]) hShFinal
   -- SpecBridge concrete prefix (`oproj`, `uproj`, `sproj`, `isShared`, `inc`, `dec`)!
   obtain ⟨objWord, hOproj, hObjWordRel, _⟩ :=
     spec_oproj_refines hHeapRel hBoxRel.toValueRel hCtor hObjAt0
@@ -2838,7 +2873,7 @@ theorem reuse_shared_simulation
         .inl (.terminates #[] world sObs) := by
       rw [specAtTime_succ hAt19]
       dsimp only [Spec.step, Spec.advance]
-      rw [hObsFinal]; rfl
+      rw [hLiveFinal, hObsFinal]; rfl
     refine ⟨rfl, .terminates #[] world sObs, .finite hAt20, ?_⟩
     simp [Spec.publicBehavior, Spec.publicTrace]
   -- 2. Shared target prefix (steps 0..43 up to `.call 6`!)

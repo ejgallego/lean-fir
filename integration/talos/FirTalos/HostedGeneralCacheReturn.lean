@@ -284,7 +284,8 @@ private theorem observe_and_same_of_persistent
     {v : Spec.Value .bits32}
     (own : Spec.Ownership m rt roots o)
     (rootPers : ∀ l, Spec.pointsTo v l → ∃ c, rt.heap[l]? = some c ∧ c.live = true ∧ c.persistent = true) :
-    (∃ obs, Spec.observe rt.heap v = .ok obs) ∧ Same rt.heap rt.heap v v := by
+    (∃ obs, Spec.observe rt.heap v = .ok obs) ∧ Same rt.heap rt.heap v v ∧
+      Spec.deepLive rt.heap.size rt.heap v = true := by
   obtain ⟨rank, hGraph, hBound⟩ := rank_lt_size_of_persistent own
   have hObs : ∃ obs, Spec.observe rt.heap v = .ok obs := by
     unfold Spec.observe
@@ -325,7 +326,9 @@ private theorem observe_and_same_of_persistent
                 exact ⟨dc, hdc, hLiveD, hPersD hPers, by omega⟩
   exact ⟨hObs, hSame rt.heap.size v (fun l pt => by
     obtain ⟨c, hc, hLive, hPers⟩ := rootPers l pt
-    exact ⟨c, hc, hLive, hPers, hBound l c hc hLive hPers⟩)⟩
+    exact ⟨c, hc, hLive, hPers, hBound l c hc hLive hPers⟩), own.deepLive fun l pt => by
+      obtain ⟨c, hc, hLive, hPers⟩ := rootPers l pt
+      exact ⟨⟨c, hc, hLive⟩, persistent_not_opened own hc hPers⟩⟩
 
 private theorem external_shift_trace
     {oracle : Spec.ExternalOracle .bits32} {req : Spec.Request .bits32}
@@ -337,11 +340,12 @@ private theorem external_shift_trace
         Spec.external oracle req { rt with trace := baseTr } =
           .ok ({ rt' with trace := baseTr ++ trTail }, v) := by
   have typed := Spec.external_typed (by rw [hExt]; exact nofun)
+  have alive := Spec.external_live (by rw [hExt]; exact nofun)
   have ran : ∀ baseTr : Array (Spec.Event .bits32),
       Spec.external oracle req { rt with trace := baseTr } =
-        Spec.ask oracle req { rt with trace := baseTr } := fun _ => Spec.external_ask typed
+        Spec.ask oracle req { rt with trace := baseTr } := fun _ => Spec.external_ask typed alive
   simp only [ran]
-  rw [Spec.external_ask typed] at hExt
+  rw [Spec.external_ask typed alive] at hExt
   unfold Spec.ask at hExt ⊢
   by_cases hP : Spec.isPanicCore req.name req.attr = true
   · simp only [hP, ↓reduceIte] at hExt ⊢
@@ -1099,13 +1103,15 @@ private theorem advance_strip_frames_trace
               simp only [pure, Except.pure, Except.ok.injEq, Sum.inr.injEq, Spec.State.mk.injEq] at hEq
               obtain ⟨rfl, rfl, rfl⟩ := hEq
               unfold Spec.cache at hC
+              obtain ⟨_, hD, hC⟩ := bind_success hC
+              have hD := Spec.ensure_ok hD
               obtain ⟨h1, hP, hC⟩ := bind_success hC
               simp only [pure, Except.pure, Except.ok.injEq] at hC
               subst rt1
               refine ⟨rest, #[], rfl, by simp,
                 .pop _ rfl ⟨v, mode, rfl⟩ (fun h => False.elim (h name rfl)),
                 (fun _ _ _ _ h => nomatch h), fun baseTr => ?_⟩
-              simp [Spec.advance, Spec.cache, hP, Bind.bind, Except.bind, pure, Except.pure]
+              simp [Spec.advance, Spec.cache, Spec.ensure, hD, hP, Bind.bind, Except.bind, pure, Except.pure]
           | init n kind ns e xs =>
               exact False.elim (hNoInit (.init n kind ns e xs) List.mem_cons_self n kind ns e xs rfl)
 
@@ -1158,7 +1164,7 @@ private theorem step_weakPersistentPreserved
       · have args := transfer.2.2 q v dispatch ret
         obtain ⟨rfl, d, found, attr, params, ty, io, mode, _⟩ := dispatch
         by_cases hPanic : Spec.isPanicCore q.name q.attr = true
-        · rw [Spec.external_ask (Spec.external_typed (by rw [ext]; exact nofun))] at ext
+        · rw [Spec.external_asked (by rw [ext]; exact nofun)] at ext
           unfold Spec.ask at ext
           simp only [hPanic, ↓reduceIte] at ext
           obtain ⟨reply, hRep, ext⟩ := bind_success ext
@@ -1233,7 +1239,7 @@ private theorem step_weakPersistentPreserved
             rw [← hR1]; exact enter.preserves pre.maintained
           have hOwnQ : Spec.Ownership m st.rt (Spec.requestRoots caller q) r1 :=
             hMaint.ownership rights pre.global
-          rw [Spec.external_ask (Spec.external_typed (by rw [ext]; exact nofun))] at ext
+          rw [Spec.external_asked (by rw [ext]; exact nofun)] at ext
           unfold Spec.ask at ext
           simp only [hWf.1, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Bind.bind, Except.bind] at ext
           cases hResp : oracle q st.rt.heap st.rt.world with
@@ -1452,8 +1458,9 @@ private theorem step_weakPersistentPreserved
       simp only [Spec.advance, hCtrl] at hAdv
       cases hFr : st.frames with
       | nil =>
-          cases hObs : Spec.observe st.rt.heap v <;>
-            simp [hFr, hObs, Bind.bind, Except.bind, pure, Except.pure] at hAdv
+          cases hWhole : Spec.deepLive st.rt.heap.size st.rt.heap v <;>
+            cases hObs : Spec.observe st.rt.heap v <;>
+            simp [hFr, Spec.ensure, hWhole, hObs, Bind.bind, Except.bind, pure, Except.pure] at hAdv
       | cons fr rest =>
           simp only [hFr] at hAdv
           cases fr with
@@ -1468,6 +1475,7 @@ private theorem step_weakPersistentPreserved
           | cache name =>
               obtain ⟨rt1, hC, hEq⟩ := bind_success hAdv; cases hEq
               unfold Spec.cache at hC
+              obtain ⟨_, _, hC⟩ := bind_success hC
               obtain ⟨h1, hP, hC⟩ := bind_success hC; cases hC
               exact weakPersistentPreserved_of_marked (Spec.Marked.persist_at hP).1
           | init n kind ns e xs =>
@@ -1551,7 +1559,8 @@ private theorem genuineCaches_and_frames_of_atTime
             intro v mode hC hEmp
             have hA := hAdv
             simp only [Spec.advance, hC, hEmp, Bind.bind, Except.bind, pure, Except.pure] at hA
-            cases hObs : Spec.observe s.rt.heap v <;> simp [hObs] at hA
+            cases hWhole : Spec.deepLive s.rt.heap.size s.rt.heap v <;>
+              cases hObs : Spec.observe s.rt.heap v <;> simp [Spec.ensure, hWhole, hObs] at hA
           have hAdvFull : Spec.advance mod (Spec.stickyRcPolicy .bits32) oracle
               ⟨s.control, s.frames ++ [], s.rt⟩ = .ok (.inr ⟨s'.control, s'.frames, s'.rt⟩) := by
             simpa using hAdv
@@ -1575,6 +1584,8 @@ private theorem genuineCaches_and_frames_of_atTime
                     obtain ⟨rt1, hCache, hEq⟩ := bind_success hAdv'
                     simp only [pure, Except.pure, Except.ok.injEq, Sum.inr.injEq] at hEq
                     unfold Spec.cache at hCache
+                    obtain ⟨_, hD, hCache⟩ := bind_success hCache
+                    have hD := Spec.ensure_ok hD
                     obtain ⟨persisted, hPers, hCache⟩ := bind_success hCache
                     simp only [pure, Except.pure, Except.ok.injEq] at hCache
                     subst rt1
@@ -1592,7 +1603,7 @@ private theorem genuineCaches_and_frames_of_atTime
                           (Spec.start mod name #[] rt0) (k + 1) =
                           .inr ⟨.ret v mode, [], rtSub⟩ := by
                         rw [Spec.atTime, hAtSub]
-                        simp [hCtrl, Spec.step, Spec.advance, Spec.cache, hPers, rtSub,
+                        simp [hCtrl, Spec.step, Spec.advance, Spec.cache, Spec.ensure, hD, hPers, rtSub,
                           Bind.bind, Except.bind, pure, Except.pure]
                       have hOwnPers : Spec.Ownership mod
                           { s.rt with heap := persisted, globals := (name, v) :: s.rt.globals }
@@ -1602,12 +1613,12 @@ private theorem genuineCaches_and_frames_of_atTime
                       have hRootPers : ∀ l, Spec.pointsTo v l →
                           ∃ c, persisted[l]? = some c ∧ c.live = true ∧ c.persistent = true :=
                         hOwnPers.global (name, v) List.mem_cons_self
-                      obtain ⟨⟨obs, hObs⟩, hSameRefl⟩ :=
+                      obtain ⟨⟨obs, hObs⟩, hSameRefl, hWhole⟩ :=
                         observe_and_same_of_persistent hOwnPers hRootPers
                       have hSubDone : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
                           ⟨.ret v mode, [], rtSub⟩ =
                           .inl (.terminates suffixTr s.rt.world obs) := by
-                        simp [Spec.step, Spec.advance, hObs, rtSub,
+                        simp [Spec.step, Spec.advance, Spec.ensure, hWhole, hObs, rtSub,
                           Bind.bind, Except.bind, pure, Except.pure]
                       have hSubRuns : Spec.Runs mod (Spec.stickyRcPolicy .bits32) oracle
                           (Spec.start mod name #[] rt0) (.terminates suffixTr s.rt.world obs) :=
@@ -2577,6 +2588,15 @@ theorem generalFrameV2_cacheTop_return
       .inr ⟨.ret v, [.cache name], st.rt⟩ := by
     have hS := st.sourceAt; rw [hBody, hSFrames] at hS
     exact source_return_to_ret hS st.resEq hGet hVMatches hNotVoid
+  cases hWhole : Spec.deepLive st.rt.heap.size st.rt.heap v with
+  | false =>
+      have hFault : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+          (Spec.start mod entry input.args input.rt) (st.n + 2) =
+          .inl (.goesWrong st.rt.trace) := by
+        rw [Spec.atTime, hAtRet1]
+        simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, Bind.bind, Except.bind]
+      exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl (.other hAtRet1 trivial)⟩
+  | true =>
   cases hPers : Spec.persistAt st.rt.heap.size st.rt.heap v with
   | error err =>
       have hErrInv : err = .invalid := persistAt_error_eq_invalid _ _ _ err hPers
@@ -2585,7 +2605,7 @@ theorem generalFrameV2_cacheTop_return
           (Spec.start mod entry input.args input.rt) (st.n + 2) =
           .inl (.goesWrong st.rt.trace) := by
         rw [Spec.atTime, hAtRet1]
-        simp [Spec.step, Spec.advance, Spec.cache, hPers, Bind.bind, Except.bind]
+        simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, hPers, Bind.bind, Except.bind]
       exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl (.other hAtRet1 trivial)⟩
   | ok persisted =>
       let finalRt : Spec.Runtime .bits32 :=
@@ -2594,7 +2614,7 @@ theorem generalFrameV2_cacheTop_return
           (Spec.start mod entry input.args input.rt) (st.n + 2) =
           .inr ⟨.ret v, [], finalRt⟩ := by
         rw [Spec.atTime, hAtRet1]
-        simp [Spec.step, Spec.advance, Spec.cache, hPers, finalRt,
+        simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, hPers, finalRt,
           Bind.bind, Except.bind, pure, Except.pure]
       obtain ⟨c, hLocC, hValRel⟩ := st.image.reads trivial hGet
       obtain ⟨xIdx, hXSlot, hXPhys⟩ := st.image.physical hLocC
@@ -2713,6 +2733,15 @@ theorem generalFrameV2_cacheBind_return
       .inr ⟨.ret v, .cache name :: .bind callerSc y letTy tail :: sRest, st.rt⟩ := by
     have hS := st.sourceAt; rw [hBody, hSFrames] at hS
     exact source_return_to_ret hS st.resEq hGet hVMatches hNotVoid
+  cases hWhole : Spec.deepLive st.rt.heap.size st.rt.heap v with
+  | false =>
+      have hFault : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+          (Spec.start mod entry input.args input.rt) (st.n + 2) =
+          .inl (.goesWrong st.rt.trace) := by
+        rw [Spec.atTime, hAtRet1]
+        simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, Bind.bind, Except.bind]
+      exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl (.other hAtRet1 trivial)⟩
+  | true =>
   cases hPers : Spec.persistAt st.rt.heap.size st.rt.heap v with
   | error err =>
       have hErrInv : err = .invalid := persistAt_error_eq_invalid _ _ _ err hPers
@@ -2721,7 +2750,7 @@ theorem generalFrameV2_cacheBind_return
           (Spec.start mod entry input.args input.rt) (st.n + 2) =
           .inl (.goesWrong st.rt.trace) := by
         rw [Spec.atTime, hAtRet1]
-        simp [Spec.step, Spec.advance, Spec.cache, hPers, Bind.bind, Except.bind]
+        simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, hPers, Bind.bind, Except.bind]
       exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl (.other hAtRet1 trivial)⟩
   | ok persisted =>
       let rt' : Spec.Runtime .bits32 :=
@@ -2730,7 +2759,7 @@ theorem generalFrameV2_cacheBind_return
           (Spec.start mod entry input.args input.rt) (st.n + 2) =
           .inr ⟨.ret v, .bind callerSc y letTy tail :: sRest, rt'⟩ := by
         rw [Spec.atTime, hAtRet1]
-        simp [Spec.step, Spec.advance, Spec.cache, hPers, rt',
+        simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, hPers, rt',
           Bind.bind, Except.bind, pure, Except.pure]
       rcases return_frame_progress_or_fault hAtRet2 hCLetKept with ⟨_, hStepPop⟩ | hFaultPop
       · have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -2906,6 +2935,15 @@ theorem generalFrameV2_cacheNested_return
       .inr ⟨.ret v, .cache name :: .bind callerSc y letTy tail :: sRest, st.rt⟩ := by
     have hS := st.sourceAt; rw [hBody, hSFrames] at hS
     exact source_return_to_ret hS st.resEq hGet hVMatches hNotVoid
+  cases hWhole : Spec.deepLive st.rt.heap.size st.rt.heap v with
+  | false =>
+      have hFault : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+          (Spec.start mod entry input.args input.rt) (st.n + 2) =
+          .inl (.goesWrong st.rt.trace) := by
+        rw [Spec.atTime, hAtRet1]
+        simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, Bind.bind, Except.bind]
+      exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl (.other hAtRet1 trivial)⟩
+  | true =>
   cases hPers : Spec.persistAt st.rt.heap.size st.rt.heap v with
   | error err =>
       have hErrInv : err = .invalid := persistAt_error_eq_invalid _ _ _ err hPers
@@ -2914,7 +2952,7 @@ theorem generalFrameV2_cacheNested_return
           (Spec.start mod entry input.args input.rt) (st.n + 2) =
           .inl (.goesWrong st.rt.trace) := by
         rw [Spec.atTime, hAtRet1]
-        simp [Spec.step, Spec.advance, Spec.cache, hPers, Bind.bind, Except.bind]
+        simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, hPers, Bind.bind, Except.bind]
       exact ⟨.sourceFault (st.n + 2) st.rt.trace hFault rfl (.other hAtRet1 trivial)⟩
   | ok persisted =>
       let rt' : Spec.Runtime .bits32 :=
@@ -2923,7 +2961,7 @@ theorem generalFrameV2_cacheNested_return
           (Spec.start mod entry input.args input.rt) (st.n + 2) =
           .inr ⟨.ret v, .bind callerSc y letTy tail :: sRest, rt'⟩ := by
         rw [Spec.atTime, hAtRet1]
-        simp [Spec.step, Spec.advance, Spec.cache, hPers, rt',
+        simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, hPers, rt',
           Bind.bind, Except.bind, pure, Except.pure]
       rcases return_frame_progress_or_fault hAtRet2 hCLetKept with ⟨_, hStepPop⟩ | hFaultPop
       · have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle

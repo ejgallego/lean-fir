@@ -197,7 +197,7 @@ theorem CodeImage.advance_externalCall
     cases io : q.publicIO with
     | true => exact .inl rfl
     | false => exact .inr (post.privateWorld (by simp [io]))
-  have event := external_ok_event rule typed reply checked post.monotone worldOK inputs output
+  have event := external_ok_event rule typed (callState.argsLive ready.binds) reply checked post.monotone worldOK inputs output
   have suspended := source_fap_suspends (policy := Spec.stickyRcPolicy .bits32)
     (oracle := src) (m := mod) ctrl resultType call operands
   obtain ⟨step,bind⟩ := externalCall_success_then_resume (policy := Spec.stickyRcPolicy .bits32)

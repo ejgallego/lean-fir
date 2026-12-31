@@ -279,6 +279,7 @@ private theorem topResultTy_step {mod : Spec.Module} {allowCall : Option Name}
       | «initialize» _ _ _ | apply _ _ => cases hInv
       | ret _ _ =>
           simp only [Spec.advance] at hAdv
+          obtain ⟨_, _, hAdv⟩ := bind_success hAdv
           obtain ⟨_, _, hAdv⟩ := bind_success hAdv; cases hAdv
       | call f xs =>
           dsimp only [TopResultTy] at hInv

@@ -313,7 +313,7 @@ private theorem foldl_roots_add_mem (ps : List (Spec.Param × Spec.Value .bits32
       · exact .inl (Spec.Roots.add_live hPt)
       · exact .inr ⟨p', hTail, hPt⟩
 
-open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 
 private theorem bindParams_lookup_mem_args {ps : Array Spec.Param} {args : Array (Spec.Value .bits32)}
     {env : Spec.Env .bits32} (bound : Spec.bindParams [] ps args = .ok env) :
@@ -555,7 +555,8 @@ theorem NatDecisionDeclarations.privateScalarCalls {mod : Spec.Module} {entry : 
     have hObsRes : Spec.observe st.rt.heap (.scalar (.uint8 (if b then 1 else 0))) =
         .ok (.scalar (.uint8 (if b then 1 else 0))) := by
       simp [Spec.observe, Spec.observeAt]
-    rw [Spec.external_ask hQT]
+    rw [Spec.external_ask hQT (Spec.Request.argsLive_borrowed
+      (Spec.Request.deepLive_leaves hLive hLeafObj) (typed f d found attr ext).2.2.2.1)]
     unfold Spec.ask
     rw [ite_eq_right (by simp [hOrd]), hSrc]
     simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, hChkOk, hEnsSz,
@@ -5387,7 +5388,7 @@ end OperationBridges
 section EndToEndContract
 
 open FirTalos.Binary.ExternalEmbedding
-open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 
 /-! ### 6.1 `CanonicalArgsAt` and `canonicalLiveTarget` bridges -/
 
@@ -6028,6 +6029,7 @@ private structure NatDecisionAnswer (src other : Spec.ExternalOracle .bits32)
   typed_iff : qL.typed h = qR.typed k
   equal : qR.typed k = true →
     ∃ (b : UInt8) (k' : Spec.Heap .bits32) (obs : Array (Spec.ObservableValue .bits32)),
+      qL.argsLive h = true ∧ qR.argsLive k = true ∧
       qR.result = .scalar .uint8 ∧
       qL.args.mapM (Spec.observe h) = .ok obs ∧
       qR.args.mapM (Spec.observe k) = .ok obs ∧
@@ -6061,10 +6063,12 @@ private theorem natDecision_observe_eq {ρ : Spec.Renaming} {h k : Spec.Heap .bi
     (hValR : (∃ n b, v = .object (.tagged n b)) ∨
       ∃ l c, v = .object (.heap l) ∧ k[l]? = some c ∧ c.live = true ∧
         ((∃ n, c.object = .natural n) ∨ (∃ z, c.object = .integer z))) :
-    ∃ ov, Spec.observe h u = .ok ov ∧ Spec.observe k v = .ok ov := by
+    ∃ ov, Spec.observe h u = .ok ov ∧ Spec.observe k v = .ok ov ∧
+      Spec.deepLive h.size h u = true ∧ Spec.deepLive k.size k v = true := by
   cases hv with
   | erased | scalar _ => rcases hValR with ⟨_, _, h⟩ | ⟨_, _, h, _⟩ <;> cases h
-  | tagged n b => exact ⟨.tagged n, by simp [Spec.observe, Spec.observeAt], by simp [Spec.observe, Spec.observeAt]⟩
+  | tagged n b => exact ⟨.tagged n, by simp [Spec.observe, Spec.observeAt], by simp [Spec.observe, Spec.observeAt],
+      by simp [Spec.deepLive], by simp [Spec.deepLive]⟩
   | @heap i j pair =>
     rcases hValR with ⟨_, _, h⟩ | ⟨l, d, hEq, hAtK, hLiveD, hObjD⟩
     · cases h
@@ -6080,14 +6084,16 @@ private theorem natDecision_observe_eq {ρ : Spec.Renaming} {h k : Spec.Heap .bi
     rcases hObjD with ⟨n, hObjD⟩ | ⟨z, hObjD⟩
     · have hObjC : c.object = .natural n := by
         rw [hObjD] at hObjRel; generalize hCO : c.object = oc at hObjRel; cases hObjRel; rfl
-      refine ⟨.natural n, ?_, ?_⟩
+      refine ⟨.natural n, ?_, ?_, by simp [hdH, Spec.deepLive, hAtH, hLiveC, hObjC, Spec.HeapObject.fields],
+        by simp [hdK, Spec.deepLive, hAtK, hLiveD, hObjD, Spec.HeapObject.fields]⟩
       · simp [Spec.observe, hdH, Spec.observeAt, Spec.live, hAtH, hLiveC, Spec.need, Spec.ensure,
           hObjC, Bind.bind, Except.bind, Pure.pure, Except.pure]
       · simp [Spec.observe, hdK, Spec.observeAt, Spec.live, hAtK, hLiveD, Spec.need, Spec.ensure,
           hObjD, Bind.bind, Except.bind, Pure.pure, Except.pure]
     · have hObjC : c.object = .integer z := by
         rw [hObjD] at hObjRel; generalize hCO : c.object = oc at hObjRel; cases hObjRel; rfl
-      refine ⟨.integer z, ?_, ?_⟩
+      refine ⟨.integer z, ?_, ?_, by simp [hdH, Spec.deepLive, hAtH, hLiveC, hObjC, Spec.HeapObject.fields],
+        by simp [hdK, Spec.deepLive, hAtK, hLiveD, hObjD, Spec.HeapObject.fields]⟩
       · simp [Spec.observe, hdH, Spec.observeAt, Spec.live, hAtH, hLiveC, Spec.need, Spec.ensure,
           hObjC, Bind.bind, Except.bind, Pure.pure, Except.pure]
       · simp [Spec.observe, hdK, Spec.observeAt, Spec.live, hAtK, hLiveD, Spec.need, Spec.ensure,
@@ -6106,7 +6112,7 @@ private theorem NatDecisionAnswer.external {src other : Spec.ExternalOracle .bit
   have respond : ∀ (o : Spec.ExternalOracle .bits32) (q : Spec.Request .bits32)
       (r : Spec.Runtime .bits32) (x : UInt8) (h' : Spec.Heap .bits32)
       (obs : Array (Spec.ObservableValue .bits32)),
-      q.typed r.heap = true → Spec.isPanicCore q.name q.attr = false →
+      q.typed r.heap = true → q.argsLive r.heap = true → Spec.isPanicCore q.name q.attr = false →
       q.result = .scalar .uint8 →
       o q r.heap r.world = .ok (.scalar (.uint8 x)) h' r.world none →
       r.heap.size ≤ h'.size →
@@ -6114,8 +6120,8 @@ private theorem NatDecisionAnswer.external {src other : Spec.ExternalOracle .bit
       Spec.external o q r = .ok
         ({ r with heap := h', trace := r.trace.push ⟨q.name, obs, .scalar (.uint8 x), r.world, none⟩ },
           .scalar (.uint8 x)) := by
-    intro o q r x h' obs hT hN hR hOk hLe hObs
-    rw [Spec.external_ask hT]
+    intro o q r x h' obs hT hA hN hR hOk hLe hObs
+    rw [Spec.external_ask hT hA]
     cases io : q.publicIO <;>
       simp [Spec.ask, hN, hOk, hR, io, checkedU8, Spec.ensure, hLe, hObs,
         Spec.observe, Spec.observeAt, Bind.bind, Except.bind, Pure.pure, Except.pure]
@@ -6124,14 +6130,14 @@ private theorem NatDecisionAnswer.external {src other : Spec.ExternalOracle .bit
     rw [Spec.external_untyped hT, Spec.external_untyped (ans.typed_iff.trans hT)]
     exact .error .invalid
   | true =>
-    obtain ⟨x, h', obs, hResR, hObsL, hObsR, hLeft, hRight, hLe, hFrame⟩ := ans.equal hT
+    obtain ⟨x, h', obs, hAliveL, hAliveR, hResR, hObsL, hObsR, hLeft, hRight, hLe, hFrame⟩ := ans.equal hT
     have hLeft' : src qL a.heap a.world = .ok (.scalar (.uint8 x)) a.heap a.world none := by
       rw [rt.world]; exact hLeft
     have hNormL : Spec.isPanicCore qL.name qL.attr = false := by
       rw [hName, hAttr]; exact ans.normal
     have hResL : qL.result = .scalar .uint8 := hRes.trans hResR
-    rw [respond src qL a x a.heap obs (ans.typed_iff.trans hT) hNormL hResL hLeft' (Nat.le_refl _) hObsL,
-      respond other qR b x h' obs hT ans.normal hResR hRight hLe hObsR]
+    rw [respond src qL a x a.heap obs (ans.typed_iff.trans hT) hAliveL hNormL hResL hLeft' (Nat.le_refl _) hObsL,
+      respond other qR b x h' obs hT hAliveR ans.normal hResR hRight hLe hObsR]
     exact .ok ⟨⟨rt.heap.appendRight hLe hFrame, rt.globals, rt.world,
       by simp only [rt.trace, rt.world, hName]⟩, .scalar (.uint8 x)⟩
 
@@ -6553,8 +6559,8 @@ private theorem natDecision_answer_at_call
   obtain ⟨b, k', hSrcR, hOtherR⟩ :=
     natDecision_witness_answer (w := t.rt.world) typed accepted priv hosts hCallR wfR hPrivR hTypedR hLiveR
       (fun l c hAt hLive => (hOwnT.coherent l c hAt hLive).1) hSmallBytes
-  obtain ⟨ov0, hObsL0, hObsR0⟩ := natDecision_observe_eq st.rt.heap hV0 (hValR v0 (by simp [hQRArr]))
-  obtain ⟨ov1, hObsL1, hObsR1⟩ := natDecision_observe_eq st.rt.heap hV1 (hValR v1 (by simp [hQRArr]))
+  obtain ⟨ov0, hObsL0, hObsR0, hAliveL0, hAliveR0⟩ := natDecision_observe_eq st.rt.heap hV0 (hValR v0 (by simp [hQRArr]))
+  obtain ⟨ov1, hObsL1, hObsR1, hAliveL1, hAliveR1⟩ := natDecision_observe_eq st.rt.heap hV1 (hValR v1 (by simp [hQRArr]))
   have hObsL : qL.args.mapM (Spec.observe s.rt.heap) = .ok #[ov0, ov1] := by
     rw [hQLArr]
     simp [hObsL0, hObsL1, Array.mapM_eq_mapM_toList, Bind.bind, Except.bind, Pure.pure, Except.pure]
@@ -6670,7 +6676,11 @@ private theorem natDecision_answer_at_call
     cases hSV
     exact hSrcL2
   have ⟨hLe, hFrame⟩ := hFrameOf b k' hTypedR hOtherR
-  exact ⟨b, k', #[ov0, ov1], hResEq, hObsL, hObsR, hSrcL, hOtherR, hLe, hFrame⟩
+  have hBorrowR : qR.params.toList.all (·.borrow) = true := by rw [hParamsQ]; exact hBorrow
+  have hBorrowL : qL.params.toList.all (·.borrow) = true := by rw [hSameReq]; exact hBorrowR
+  exact ⟨b, k', #[ov0, ov1],
+    Spec.Request.argsLive_borrowed (by simp [hQLArr, hAliveL0, hAliveL1]) hBorrowL,
+    Spec.Request.argsLive_borrowed (by simp [hQRArr, hAliveR0, hAliveR1]) hBorrowR, hResEq, hObsL, hObsR, hSrcL, hOtherR, hLe, hFrame⟩
 
 /-- Witness transfer for ALL 6 `Nat`/`Int` decision primitives (both immediate
 and arbitrary-limb heap `BigNat`/`BigInt` operands), when any witness oracle

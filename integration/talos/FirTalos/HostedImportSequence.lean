@@ -45,13 +45,14 @@ private theorem external_run
     {v : Spec.Value .bits32} {h' : Spec.Heap .bits32} {w' : Nat} {report : Option String}
     {xs : Array (Spec.ObservableValue .bits32)} {r : Spec.ObservableValue .bits32}
     (well : q.wellFormed m) (asks : q.typed rt.heap = true)
+    (alive : q.argsLive rt.heap = true)
     (reply : src q rt.heap rt.world = .ok v h' w' report)
     (post : Spec.LeafPost m rt caller q o v h' w' report)
     (inputs : q.args.mapM (Spec.observe rt.heap) = .ok xs)
     (output : Spec.observe h' v = .ok r) :
     Spec.external src q rt = .ok
       ({ rt with heap := h', world := w', trace := rt.trace.push ⟨q.name,xs,r,w',report⟩ }, v) := by
-  rw [Spec.external_ask asks]
+  rw [Spec.external_ask asks alive]
   have size := post.monotone
   have checked := checked_return post.typed
   by_cases priv : (!q.publicIO) = true
@@ -199,7 +200,7 @@ theorem PublicCalls.run
     rw [List.length_cons, show time + (ids.length + 1) = time + 1 + ids.length by omega]
     constructor
     · have post := admissible.preserves rt caller q o well callState v h' w' report reply
-      have call := external_run well asks reply post inputs output
+      have call := external_run well asks (callState.argsLive well.binds) reply post inputs output
       rw [List.foldlM_cons]
       dsimp only
       rw [call]

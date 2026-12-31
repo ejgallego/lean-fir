@@ -1,6 +1,7 @@
 import Fir.LeanIR.Spec
 import Fir.LeanIR.Spec.Tests.OwnershipCall
 import Fir.LeanIR.Spec.Tests.Soundness
+import Fir.LeanIR.Spec.Tests.DeadObjects
 import Fir.Validation.Corpus
 import Fir.Compiler.LCNF
 import Fir.Compiler.VerticalSliceBits32

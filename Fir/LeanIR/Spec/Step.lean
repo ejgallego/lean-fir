@@ -140,6 +140,39 @@ def observeAt : Nat → Heap a → Value a → Exec (ObservableValue a)
 
 def observe (h : Heap a) (v : Value a) := observeAt h.size h v
 
+/-- Every object that the value reaches is live, up to this depth. It follows closure
+captures, which `observeAt` does not show. As there, a cycle gives `false`. -/
+def deepLive : Nat → Heap a → Value a → Bool
+  | _, _, .erased | _, _, .scalar _ | _, _, .object (.tagged ..) => true
+  | 0, _, .object (.heap _) => false
+  | depth+1, h, .object (.heap l) => match h[l]? with
+    | some c => c.live && c.object.fields.toList.all (deepLive depth h)
+    | none => false
+
+/-- Give back every argument that the call takes over, one after the other. -/
+def payArgs : List (Param × Value a) → Heap a → Exec (Heap a)
+  | [], h => .ok h
+  | (p,v) :: rest, h => match v.loc? with
+    | none => payArgs rest h
+    | some _ => if p.borrow then payArgs rest h else match release h v with
+      | .ok k => payArgs rest k
+      | .error e => .error e
+
+/-- There are enough references for all that the call takes over, and what the caller
+lends survives without them. A call that takes the same object twice needs two
+references, and one that takes and borrows it needs one more than it takes. A
+primitive may release its arguments early, so less would let it read freed memory. -/
+def Request.argsPaid (req : Request a) (h : Heap a) : Bool :=
+  match payArgs (req.params.toList.zip req.args.toList) h with
+  | .ok k => (req.params.toList.zip req.args.toList).all fun (p,v) =>
+      !p.borrow || deepLive k.size k v
+  | .error _ => false
+
+/-- The arguments of an external call reach only live objects, and the lent ones stay
+so while the call gives back what it takes over. -/
+def Request.argsLive (req : Request a) (h : Heap a) : Bool :=
+  req.args.toList.all (deepLive h.size h) && req.argsPaid h
+
 /-- The value has a representation of the type. -/
 def Value.matchesType (v : Value a) (t : ImpureType) : Bool :=
   match v with
@@ -428,11 +461,12 @@ def ask (oracle : ExternalOracle a) (req : Request a) (rt : Runtime a) :
     let event := Event.mk req.name (← req.args.mapM (observe rt.heap)) (← observe h v) w report
     return ({ rt with heap := h, world := w, trace := rt.trace.push event }, v)
 
-/-- Lean's typing excludes a primitive on arguments of other types. The run is
-undefined there and the machine does not ask the host. -/
+/-- Lean's typing excludes a primitive on arguments of other types, and its reference
+counts exclude released objects and missing references. The run is undefined there and
+the machine does not ask the host. -/
 def external (oracle : ExternalOracle a) (req : Request a) (rt : Runtime a) :
     Exec (Runtime a × Value a) := do
-  ensure .fir (req.typed rt.heap)
+  ensure .fir (req.typed rt.heap && req.argsLive rt.heap)
   ask oracle req rt
 
 def invoke (m : Module) (oracle : ExternalOracle a) (st : State a)
@@ -472,7 +506,10 @@ def invoke (m : Module) (oracle : ExternalOracle a) (st : State a)
     let (rt, v) ← external oracle req st.rt
     return ⟨.ret v md.resultMode, frames, rt⟩
 
+/-- Store the value of a constant for good. Everything it reaches must be live and free
+of cycles, as for a result. -/
 def cache (rt : Runtime a) (name : Name) (v : Value a) : Exec (Runtime a) := do
+  ensure .fir (deepLive rt.heap.size rt.heap v)
   let h ← persistAt rt.heap.size rt.heap v
   return { rt with heap := h, globals := (name,v) :: rt.globals }
 
@@ -525,7 +562,8 @@ def advance (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle
   | .code s k => return .inr (← runCode m policy st s k)
   | .ret v _ =>
     let frame :: frames := st.frames
-      | return .inl (.terminates st.rt.trace st.rt.world (← observe st.rt.heap v))
+      | ensure .fir (deepLive st.rt.heap.size st.rt.heap v)
+        return .inl (.terminates st.rt.trace st.rt.world (← observe st.rt.heap v))
     let parent := { st with frames }
     match frame with
     | .bind s x t k => return .inr (← continueLet parent s x t k v)

@@ -43,17 +43,22 @@ theorem cache_more {a b a' : Runtime .bits32} {v w : Val} {n : Name}
     (related : Runtimes ρ a b) (values : V ρ v w)
     (run : Spec.cache a n v = .ok a') :
     ∃ b', Spec.cache b n w = .ok b' ∧ Runtimes ρ a' b' := by
+  cases whole : Spec.deepLive a.heap.size a.heap v with
+  | false => simp [Spec.cache, Spec.ensure, whole, Bind.bind, Except.bind] at run
+  | true =>
+  have wholeRight := deepLive_more a.heap.size b.heap.size a.heap b.heap v w
+    related.heap.size related.heap values whole
   cases persisted : Spec.persistAt a.heap.size a.heap v with
   | error err =>
-      simp [Spec.cache, persisted, Bind.bind, Except.bind] at run
+      simp [Spec.cache, Spec.ensure, whole, persisted, Bind.bind, Except.bind] at run
   | ok h' =>
-      simp [Spec.cache, persisted, Bind.bind, Except.bind, Pure.pure, Except.pure] at run
+      simp [Spec.cache, Spec.ensure, whole, persisted, Bind.bind, Except.bind, Pure.pure, Except.pure] at run
       cases run
       obtain ⟨k', persistedRight, heaps⟩ :=
         persistAt_more a.heap.size b.heap.size a.heap b.heap v w h'
           related.heap.size related.heap values persisted
       refine ⟨{ b with heap := k', globals := (n, w) :: b.globals }, ?_, ?_⟩
-      · simp [Spec.cache, persistedRight, Bind.bind, Except.bind, pure, Pure.pure, Except.pure]
+      · simp [Spec.cache, Spec.ensure, wholeRight, persistedRight, Bind.bind, Except.bind, pure, Pure.pure, Except.pure]
       · exact ⟨heaps, .cons ⟨rfl, values⟩ related.globals, related.world, related.trace⟩
 
 private theorem ctorAt_more {h k : H} {v w : Val} {c : Constructor .bits32}

@@ -138,8 +138,9 @@ theorem zero_run (src) {rt : Spec.Runtime .bits32} (miss : rt.globals.lookup `ze
   have s4 : at_ src rt 4 = .inr ⟨.ret (tag 0) .owned,[.cache `zero],rt⟩ := by rw [at_succ s3]; rfl
   have keep : Spec.persistAt rt.heap.size rt.heap (tag 0) = .ok rt.heap := by
     cases rt.heap.size <;> simp [Spec.persistAt,tag]
+  have whole : Spec.deepLive rt.heap.size rt.heap (tag 0) = true := by simp [Spec.deepLive,tag]
   rw [at_succ s4]
-  simp only [Spec.step,Spec.advance,Spec.cache,keep,Bind.bind,Except.bind]; rfl
+  simp only [Spec.step,Spec.advance,Spec.cache,Spec.ensure,whole,keep,↓reduceIte,Bind.bind,Except.bind]; rfl
 
 theorem zero_result {src} {rt : Spec.Runtime .bits32} (miss : rt.globals.lookup `zero = none) {b}
     (beh : SourceBehaves constMod pol src `zero ⟨#[],[],rt⟩ b) :
@@ -152,7 +153,8 @@ theorem zero_result {src} {rt : Spec.Runtime .bits32} (miss : rt.globals.lookup 
         .inl (.terminates #[] rt.world (.tagged 0)) := by
       have obs : Spec.observe rt.heap (tag 0) = .ok (.tagged 0) := by
         simp [Spec.observe,Spec.observeAt,tag]
-      simp only [Spec.step,Spec.advance,obs,t,Bind.bind,Except.bind]; rfl
+      have whole : Spec.deepLive rt.heap.size rt.heap (tag 0) = true := by simp [Spec.deepLive,tag]
+      simp only [Spec.step,Spec.advance,Spec.ensure,whole,obs,t,↓reduceIte,Bind.bind,Except.bind]; rfl
     exact ⟨beh.1,.terminates #[] rt.world (.tagged 0),.finite (n := 6) ((at_succ (zero_run src miss)).trans last),
       5,_,_,_,zero_run src miss,last,by simp [Spec.publicTrace]⟩
   obtain ⟨c,_,uniq⟩ := sourceBehaves_unique constMod pol src `zero ⟨#[],[],rt⟩ beh.1

@@ -334,6 +334,37 @@ theorem persistAt_more : ∀ (d e : Nat) (h k : H) (v w : Val) (h' : H),
                     simpa [Spec.persistAt, liveK, notAlreadyK, dMarked,
                       Bind.bind, Except.bind, pure, Except.pure, ensure] using targetFold
 
+/-- Whatever a value reaches stays live and free of cycles in a related heap. -/
+theorem deepLive_more : ∀ (d e : Nat) (h k : H) (v w : Val),
+    d ≤ e → Heaps ρ h k → V ρ v w →
+    Spec.deepLive d h v = true → Spec.deepLive e k w = true := by
+  intro d
+  induction d with
+  | zero =>
+      intro e h k v w _ _ values run
+      cases values with
+      | erased | scalar | tagged => simp [Spec.deepLive]
+      | heap => simp [Spec.deepLive] at run
+  | succ d ih =>
+      intro e h k v w depth heaps values run
+      obtain ⟨e, rfl⟩ : ∃ n, e = n + 1 := ⟨e - 1, by omega⟩
+      cases values with
+      | erased | scalar | tagged => simp [Spec.deepLive]
+      | heap pair =>
+          obtain ⟨c, dCell, atH, atK, cells⟩ := heaps.atPair pair
+          simp only [Spec.deepLive, atH, Bool.and_eq_true] at run
+          simp only [Spec.deepLive, atK, Bool.and_eq_true]
+          refine ⟨cells.live ▸ run.1, ?_⟩
+          have fields := ObjRel.fields_pairs (cells.obj run.1)
+          have all := run.2
+          generalize c.object.fields.toList = xs at fields all
+          generalize dCell.object.fields.toList = ys at fields
+          induction fields with
+          | nil => rfl
+          | cons head _ tail =>
+              simp only [List.all_cons, Bool.and_eq_true] at all ⊢
+              exact ⟨ih e h k _ _ (by omega) heaps head all.1, tail all.2⟩
+
 theorem release_more {h k : H} {v w : Val} {h' : H}
     (related : Heaps ρ h k) (values : V ρ v w) (check : Bool) (known : Option Nat)
     (run : Spec.release h v check known = .ok h') :

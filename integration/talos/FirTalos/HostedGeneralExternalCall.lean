@@ -46,7 +46,7 @@ open private PersistentPreserved persistentPreserved_refl persistentPreserved_tr
   from FirTalos.HostedBalancedRC
 open private check_let_tail_dc' from FirTalos.HostedDirectCallContract
 open private readDeclaredCaches readDeclaredCachesFrom from FirTalos.HostedCacheState
-open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private execOne_hostedAtomic_preserves_host from FirTalos.HostedTrace
 open private binderNamesUnique_let_step progress_of_runCode_or_fault
   from FirTalos.HostedGeneralSimulation
@@ -2308,7 +2308,7 @@ theorem panicCore_externalCall_outcome_observed {reuse : FirTalos.Concrete.Hosti
         | failure why =>
             -- Impossible: `reportPanic` and `Spec.external` on `isPanicCore = true` never throw `.failure`.
             exfalso
-            rw [Spec.external_ask (Spec.external_typed (by rw [hExt]; exact nofun))] at hExt
+            rw [Spec.external_asked (by rw [hExt]; exact nofun)] at hExt
             unfold Spec.ask at hExt
             simp only [req, hIsPanic, ↓reduceIte] at hExt
             cases hRep : Spec.reportPanic req st.rt with
@@ -2368,7 +2368,7 @@ theorem panicCore_externalCall_outcome_observed {reuse : FirTalos.Concrete.Hosti
         rcases pair with ⟨nextRt, vRet⟩
         -- Unpack `Spec.external` and `Spec.reportPanic`
         have hExtOrig := hExt
-        rw [Spec.external_ask (Spec.external_typed (by rw [hExt]; exact nofun))] at hExt
+        rw [Spec.external_asked (by rw [hExt]; exact nofun)] at hExt
         unfold Spec.ask at hExt
         simp only [req, hIsPanic, ↓reduceIte] at hExt
         obtain ⟨rep, hRep, hExt⟩ := bind_success hExt
@@ -2967,6 +2967,16 @@ theorem externalCall_obligation_observed {reuse : FirTalos.Concrete.Hosting}
           exact hInvokeEq _ (Spec.external_untyped hTyped)
         exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl (.other hAt1 trivial)⟩
     | true =>
+    -- The same holds for arguments that reach a released object.
+    cases hAlive : q.argsLive st.rt.heap with
+    | false =>
+        have hWrong : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+            (Spec.start mod entry input.args input.rt) (st.n + 2) =
+            .inl (.goesWrong st.rt.trace) := by
+          rw [Spec.atTime, hAt1]
+          exact hInvokeEq _ (Spec.external_dead hAlive)
+        exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl (.other hAt1 trivial)⟩
+    | true =>
     have hPaid : SharesPaid st.rt.heap q := sharesPaid_of_callState hCallState
     -- Case split on the source oracle reply `oracle q st.rt.heap st.rt.world`.
     have hRelReply := ctxExt.oracleRel q st.rt.heap st.store.host.runtime.heap st.am
@@ -2995,7 +3005,7 @@ theorem externalCall_obligation_observed {reuse : FirTalos.Concrete.Hosting}
           rw [Spec.atTime, hAt1]
           have hExtErr : Spec.external oracle q st.rt =
               .error (.failure (.externalRefusal callee reason)) := by
-            rw [Spec.external_ask hTyped]
+            rw [Spec.external_ask hTyped hAlive]
             unfold Spec.ask
             simp [q, hNotPanic, hSrcReply, throw, throwThe, MonadExceptOf.throw,
               Bind.bind, Except.bind, pure, Except.pure]
@@ -3027,7 +3037,7 @@ theorem externalCall_obligation_observed {reuse : FirTalos.Concrete.Hosting}
           rw [Spec.atTime, hAt1]
           have hExtErr : Spec.external oracle q st.rt =
               .error (.failure (.panic message)) := by
-            rw [Spec.external_ask hTyped]
+            rw [Spec.external_ask hTyped hAlive]
             unfold Spec.ask
             simp [q, hNotPanic, hSrcReply, throw, throwThe, MonadExceptOf.throw,
               Bind.bind, Except.bind, pure, Except.pure]
@@ -3074,7 +3084,7 @@ theorem externalCall_obligation_observed {reuse : FirTalos.Concrete.Hosting}
                 exact False.elim (noFail_arrayMapM (noFail_observe st.rt.heap) q.args why hArgsObs)
             | invalid =>
                 have hExtErr : Spec.external oracle q st.rt = .error .invalid := by
-                  rw [Spec.external_ask hTyped]
+                  rw [Spec.external_ask hTyped hAlive]
                   unfold Spec.ask
                   simp only [q, hNotPanic, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind,
                     pure, Except.pure]
@@ -3101,7 +3111,7 @@ theorem externalCall_obligation_observed {reuse : FirTalos.Concrete.Hosting}
                 | failure why => exact False.elim (noFail_observe h v why hResObs)
                 | invalid =>
                     have hExtErr : Spec.external oracle q st.rt = .error .invalid := by
-                      rw [Spec.external_ask hTyped]
+                      rw [Spec.external_ask hTyped hAlive]
                       unfold Spec.ask
                       simp only [q, hNotPanic, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind,
                         pure, Except.pure]
@@ -3127,7 +3137,7 @@ theorem externalCall_obligation_observed {reuse : FirTalos.Concrete.Hosting}
                 let nextSpecRt : Spec.Runtime .bits32 :=
                   ⟨h, st.rt.globals, world, st.rt.trace.push srcEvent⟩
                 have hExtOk : Spec.external oracle q st.rt = .ok (nextSpecRt, v) := by
-                  rw [Spec.external_ask hTyped]
+                  rw [Spec.external_ask hTyped hAlive]
                   unfold Spec.ask
                   simp only [q, hNotPanic, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind,
                     pure, Except.pure]

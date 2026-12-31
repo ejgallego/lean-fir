@@ -110,7 +110,7 @@ theorem LazyCall.miss
   refine ⟨entered,v,type,returned,?_⟩
   apply resume_let
   rw [Spec.atTime, returned]
-  simp [Spec.step, Spec.advance, inside, Spec.cache, Spec.persistAt, cacheScalar,
+  simp [Spec.step, Spec.advance, inside, Spec.cache, Spec.ensure, Spec.deepLive, Spec.persistAt, cacheScalar,
     type, Bind.bind, Except.bind, pure, Except.pure]
 
 end FirTalos.HostedSteps

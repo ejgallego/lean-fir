@@ -158,8 +158,10 @@ theorem GroundRule.progress {ctrl : Control a} {fr : List (Frame a)}
   | @cache v f =>
     obtain ⟨g,act⟩ := pre.heap.maintained.persist_progress (v := v)
       (fun i pt => pre.heap.rootsLive i (Roots.add_live pt))
+    have whole := pre.heap.maintained.deepLive (v := v)
+      (fun i pt => pre.heap.rootsLive i (Roots.add_live pt))
     refine progress_more (next := ⟨.ret v,[],{rt with heap := g, globals := (f,v)::rt.globals}⟩)
       wf adm pre ?_ rfl ⟨rfl,rfl⟩ final_rights
-    simp [advance,Spec.cache,act,Bind.bind,Except.bind,pure,Except.pure]
+    simp [advance,Spec.cache,ensure,whole,act,Bind.bind,Except.bind,pure,Except.pure]
 
 end Fir.LeanIR.Spec

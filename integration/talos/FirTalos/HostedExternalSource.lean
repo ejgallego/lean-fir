@@ -67,7 +67,7 @@ theorem external_ok_event
     {report : Option String} {value : Spec.Value .bits32}
     {argsObserved : Array (Spec.ObservableValue .bits32)}
     {valueObserved : Spec.ObservableValue .bits32}
-    (rule : Spec.HostRule m q) (typed : q.typed rt.heap = true)
+    (rule : Spec.HostRule m q) (typed : q.typed rt.heap = true) (alive : q.argsLive rt.heap = true)
     (reply : oracle q rt.heap rt.world = .ok raw heap world report)
     (checked : Spec.checkedValue raw q.result = .ok value)
     (growth : rt.heap.size ≤ heap.size)
@@ -79,7 +79,7 @@ theorem external_ok_event
         rt.trace.push ⟨q.name, argsObserved, valueObserved, world, report⟩⟩, value) := by
   have sizeOK : (rt.heap.size ≤ heap.size) = true := by
     simpa using (decide_eq_true growth)
-  rw [Spec.external_ask typed]
+  rw [Spec.external_ask typed alive]
   cases pubCase : q.publicIO with
   | false =>
       have sameWorld : world = rt.world := by

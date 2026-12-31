@@ -263,9 +263,13 @@ private theorem hostRules : WellOwned host HostInv := by
     refine ⟨emptyCut,.finish,?_⟩
     intro o _ next e
     simp only [step,advance] at e
-    cases obs : observe rt.heap v with
-    | ok => rw [obs] at e; contradiction
-    | error err => rw [obs] at e; cases err <;> contradiction
+    cases whole : deepLive rt.heap.size rt.heap v with
+    | false => rw [whole] at e; contradiction
+    | true =>
+      rw [whole] at e
+      cases obs : observe rt.heap v with
+      | ok => rw [obs] at e; contradiction
+      | error err => rw [obs] at e; cases err <;> contradiction
 
 example (wf : host.WF .bits32) (oracle : ExternalOracle .bits32)
     (adm : ExternalOracle.Admissible host oracle) (b : Outcome .bits32)

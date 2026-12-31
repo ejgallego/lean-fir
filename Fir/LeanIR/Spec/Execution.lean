@@ -136,6 +136,7 @@ private theorem init_records {name : Name} {kind : DeclInitClass} {v : Value a}
     | (cases run; exact .inl ⟨rfl,rfl⟩)
     | (obtain ⟨_,e,run⟩ := bind_ok run
        unfold cache at e
+       obtain ⟨_,_,e⟩ := bind_ok e
        obtain ⟨_,_,e⟩ := bind_ok e; cases e)
     | obtain ⟨_,_,run⟩ := bind_ok run
     | split at run
@@ -170,6 +171,7 @@ private theorem step_record (act : step m policy oracle st = .inr next) : StepRe
     cases eq : st.frames with
     | nil =>
       rw [eq] at run
+      obtain ⟨_,_,run⟩ := bind_ok run
       obtain ⟨_,_,run⟩ := bind_ok run; cases run
     | cons top rest =>
       cases top <;> simp only [eq] at run
@@ -180,6 +182,7 @@ private theorem step_record (act : step m policy oracle st = .inr next) : StepRe
         obtain ⟨_,_,e⟩ := bind_ok e; cases e; exact .inl ⟨rfl,rfl⟩
       case cache =>
         obtain ⟨_,e,run⟩ := bind_ok run; cases run; unfold cache at e
+        obtain ⟨_,_,e⟩ := bind_ok e
         obtain ⟨_,_,e⟩ := bind_ok e; cases e; exact .inl ⟨rfl,rfl⟩
       all_goals repeat' first
         | obtain ⟨_,_,run⟩ := bind_ok run

@@ -158,7 +158,7 @@ theorem source_of_owned_return
   obtain ⟨value, read⟩ := owned.heap.maintained.observe_progress safe
   have done : Spec.step m (Spec.stickyRcPolicy .bits32) src ⟨.ret v mode, [], rt⟩ =
       .inl (.terminates rt.trace rt.world value) := by
-    simp only [Spec.step, Spec.advance, read]
+    simp only [Spec.step, Spec.advance, Spec.ensure, owned.heap.maintained.deepLive safe, read]
     rfl
   exact ⟨fresh, .terminates rt.trace rt.world value,
     .finite (n := n + 1) (by rw [Spec.atTime, reached]; exact done),

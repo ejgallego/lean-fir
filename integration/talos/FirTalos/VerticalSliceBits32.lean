@@ -2324,9 +2324,10 @@ theorem sliceSource_mode0 (srcOracle : Spec.ExternalOracle .bits32)
     rw [specAtTime_succ hAt18]; rfl
   have hAt20 : Spec.atTime sliceSpecModule (Spec.stickyRcPolicy .bits32) srcOracle st0 20 =
       .inl (.terminates rt.trace rt.world (.tagged p)) := by
+    have hLiveV : Spec.deepLive rt₂.heap.size rt₂.heap v = true := by simp [Spec.deepLive, v]
     rw [specAtTime_succ hAt19]
     dsimp only [Spec.step, Spec.advance]
-    rw [hObsV]; rfl
+    rw [hLiveV, hObsV]; rfl
   refine ⟨hTrace, .terminates rt.trace rt.world (.tagged p), .finite hAt20, ?_⟩
   simp [Spec.publicBehavior, Spec.publicTrace, hTrace]
 
@@ -3500,6 +3501,11 @@ private theorem source_pulse_one_iter
     rw [Spec.external_ask]
     rotate_left
     · exact Spec.Request.typed_of_unconditioned rfl _
+    · apply Spec.Request.argsLive_lent
+      · simp [Spec.deepLive, argVal]
+      · intro p v mem
+        obtain rfl : v = argVal := by simpa using (List.of_mem_zip mem).2
+        exact .inl rfl
     dsimp only [Bind.bind, Except.bind, Spec.ask]
     have hNotPanic : Spec.isPanicCore slicePulseName
         (match sliceProgram.decls[5]!.value with | .extern a => a | _ => { entries := [] }) = false := by

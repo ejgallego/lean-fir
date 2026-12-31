@@ -120,6 +120,7 @@ structure CacheReturn (s : CacheSite mod tables seed ctx source fn labels stack 
   world : store.host.runtime.world = runtime.world
   payload : CachePayload am kind concrete value
   typed : Spec.checkedValue value ty = .ok value
+  whole : Spec.deepLive runtime.heap.size runtime.heap value = true
   persist : Spec.persistAt runtime.heap.size runtime.heap value = .ok persisted
   cold : EmptySlot store name slot kind
   descriptors : store.host.closureDescriptors = tables.descriptors
@@ -143,7 +144,7 @@ theorem CacheReturn.resume {k j : Nat}
       PublishedSlot after.store name slot kind r.concrete ∧
       CodeImage mod tables seed ctx source fn labels stack outer frames view rel src after := by
   obtain ⟨next,cached,shape,lookup,tr,w⟩ :=
-    cache_of_persist (rt := r.runtime) (name := name) r.persist
+    cache_of_persist (rt := r.runtime) (name := name) r.whole r.persist
   have sourceDone := (call.missResume r.sourceAt cached r.typed).2
   obtain ⟨post,op,heap,charge,read,globals,world,trace,ready⟩ :=
     r.payload.write r.heap r.charge r.descriptors r.persist r.cold.empty r.cold.healthy

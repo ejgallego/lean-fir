@@ -74,7 +74,9 @@ theorem external_message {q : Request a} {o : ExternalOracle a} {out : Runtime a
 
 /-- A report of a live string runs, and each step of it keeps the caller. -/
 theorem report_step {v msg : Value a} (ok : Report a m f d attr t) (stack : Stack m base fr σ F hold)
-    (inputs : Inputs d.params.toList [.erased,v,msg]) (kept : Kept rt.heap F) (text : Message rt.heap msg)
+    (inputs : Inputs d.params.toList [.erased,v,msg]) (kept : Kept rt.heap F)
+    (loans : ∀ i ∈ (actuals d.params.toList [.erased,v,msg] (locals σ base)).borrowed,
+      Anchored F (locals σ base).owned (holes σ) i) (text : Message rt.heap msg)
     (pre : Owned m ⟨.call f #[.erased,v,msg],fr,rt⟩ σ (holes σ) base) (p : ExclusivityPolicy a) :
     ∃ out : Runtime a, Kept out.heap F ∧ ∀ o : ExternalOracle a,
       step m p o ⟨.call f #[.erased,v,msg],fr,rt⟩ = .inr ⟨.ret v,fr,out⟩ ∧
@@ -105,6 +107,11 @@ theorem report_step {v msg : Value a} (ok : Report a m f d attr t) (stack : Stac
     cases e : v.loc? <;> simp [Roots.add,Roots.shares,e]
   have init : Ownership m rt (requestRoots caller q) (holes σ) := rootsEq ▸ pre.heap
   have keep : Reserved (holes σ) caller.shares := hc ▸ stack.reserved
+  have liveOwn : ∀ i ∈ (locals σ base).owned, LiveAt rt.heap i := fun i mem => init.rootsLive i
+    (List.mem_append_left _ (requestRoots_owned _ q i (by
+      rw [← hc,codeRoots,stack.saved]; exact List.mem_append_right _ mem)))
+  have back : CallerBacked rt.heap (holes σ) caller q := hc ▸ stack.callerBacked (q := q) fun i mem =>
+    ((loans i mem).caller init.maintained kept liveOwn fun _ h => h).1
   have closed := requestClosed binds keep init
   have shutV : ∀ i, pointsTo v i → Closed (holes σ) i := fun i pt => closed i (.root (by simp [q]) pt)
   have liveV : ∀ i, pointsTo v i → LiveAt rt.heap i := fun i pt => init.rootsLive i (by
@@ -175,7 +182,7 @@ theorem report_step {v msg : Value a} (ok : Report a m f d attr t) (stack : Stac
     obtain ⟨i,c,s,rfl,cell,lc,obj⟩ := text
     have report : reportPanic q rt = .ok (.ok v k rt.world) := by
       simp [reportPanic,q,ps,lent,own,ensure,need,Value.loc?,live_of cell lc,obj,inc,dec,Bind.bind,Except.bind,pure,Except.pure]
-    rw [external_ask typed]
+    rw [external_ask typed (arguments_live binds init keep back)]
     unfold ask
     have fits : checkedValue v t = .ok v := types.1
     simp only [show isPanicCore q.name q.attr = true from ok.panics,↓reduceIte,report,Bind.bind,Except.bind]
@@ -246,7 +253,7 @@ theorem reports (soft : tier = true) (ok : Report a m f d attr t) : Enters R m f
   apply readyWith
   intro pre p
   by_cases text : Message rt.heap msg
-  · obtain ⟨out,keep,run⟩ := report_step ok stack inputs kept text pre p
+  · obtain ⟨out,keep,run⟩ := report_step ok stack inputs kept back text pre p
     refine ⟨cut σ,.inr ⟨soft,border,fun o adm wf => ⟨fun next e => ?_,fun tr e => ?_⟩⟩,fun o _ next e => ?_⟩
     · cases (run o).2 adm wf with
       | done stop => rw [stop] at e; contradiction

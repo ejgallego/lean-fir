@@ -705,9 +705,13 @@ theorem finish (v : Value a) (rt : Runtime a) : Ready R m base ⟨.ret v,[],rt�
   refine ⟨cut [],.finish,?_⟩
   intro o _ next e
   simp only [step,advance] at e
-  cases obs : observe rt.heap v with
-  | ok => rw [obs] at e; contradiction
-  | error fault => rw [obs] at e; cases fault <;> contradiction
+  cases whole : deepLive rt.heap.size rt.heap v with
+  | false => rw [whole] at e; contradiction
+  | true =>
+    rw [whole] at e
+    cases obs : observe rt.heap v with
+    | ok => rw [obs] at e; contradiction
+    | error fault => rw [obs] at e; cases fault <;> contradiction
 
 theorem stopped {p : ExclusivityPolicy a} (soft : tier = true) (guard : ShapeGuard m s)
     (stop : ∀ (o : ExternalOracle a) next, step m p o s ≠ .inr next)

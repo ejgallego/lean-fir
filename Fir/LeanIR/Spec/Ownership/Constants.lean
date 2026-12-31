@@ -61,12 +61,14 @@ private theorem persistStack {frame : Frame a} (soft : tier = true)
   obtain ⟨h,run⟩ := mine.persist_progressAt old.cells fun i pt =>
     ⟨live i pt,fun j => Bool.eq_false_iff.mpr fun opened => away i j opened pt⟩
   have perm := (mine.persist run).2
+  have whole : deepLive out.heap.size out.heap v = true := pre.heap.deepLive fun i pt =>
+    ⟨live i pt,fun j => Bool.eq_false_iff.mpr fun opened => away i j opened pt⟩
   cases plan with
   | ground | load =>
     refine advanceTo (dst := cut σ) (next := ⟨.ret v,fr,{out with heap := h, globals := (f,v)::out.globals}⟩)
       soft ?_ stack.aligned ?_ (cont _ _ (kept.move (.persist run)) perm)
       (.of_code nofun fun _ _ _ final => ?_)
-    · intro o; simp [step,advance,cache,run,Bind.bind,Except.bind,pure,Except.pure]
+    · intro o; simp [step,advance,cache,ensure,whole,run,Bind.bind,Except.bind,pure,Except.pure]
     · refine ⟨⟨_,_,_,_,.refl,⟨rfl,rfl⟩,.refl⟩,?_⟩
       simp only [State.roots,stack.saved]
       have post := (mine.persist run).1

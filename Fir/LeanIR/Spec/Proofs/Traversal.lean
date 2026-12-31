@@ -145,6 +145,39 @@ theorem map_progress {α β : Type} {xs : List α} {f : α → Exec β}
     obtain ⟨ys,hys⟩ := ih fun z hz => each z (by simp [hz])
     exact ⟨y::ys,by rw [List.mapM_cons,hy,hys]; rfl⟩
 
+theorem deepLiveAt {rank : Nat → Nat} {depth : Nat}
+    (ok : Maintained m h o r) (ord : Ordered h o rank)
+    (sealedEdge : ∀ i, 0 < slotCount h o i → Closed o i)
+    (safe : ∀ l, pointsTo v l → LiveAt h l ∧ rank l < depth ∧ Closed o l) :
+    deepLive depth h v = true := by
+  induction depth generalizing v with
+  | zero =>
+    cases v with
+    | object ref =>
+      cases ref with
+      | heap l => exact False.elim (Nat.not_lt_zero _ (safe l rfl).2.1)
+      | tagged => rfl
+    | erased | scalar => rfl
+  | succ n ih =>
+    cases v with
+    | erased | scalar => rfl
+    | object ref =>
+      cases ref with
+      | tagged => rfl
+      | heap l =>
+        obtain ⟨⟨c,cell,lc⟩,lt,cl⟩ := safe l rfl
+        have each : c.object.fields.toList.all (deepLive n h) = true := by
+          rw [List.all_eq_true]
+          intro x mem
+          obtain ⟨j,e⟩ := List.mem_iff_getElem?.mp mem
+          simp only [Array.getElem?_toList] at e
+          apply ih
+          intro i ptr
+          have edge := edge_count cell lc e (cl j) ptr
+          have live := ok.account.liveAt (Nat.add_pos_right _ edge)
+          exact ⟨live,Nat.lt_of_lt_of_le (ord l c j x i cell lc e (cl j) ptr).1 (Nat.le_of_lt_succ lt),sealedEdge _ edge⟩
+        simp [deepLive,cell,lc,each]
+
 theorem snapshotAt {rank : Nat → Nat} {depth : Nat}
     (ok : Maintained m h o r) (ord : Ordered h o rank)
     (sealedEdge : ∀ i, 0 < slotCount h o i → Closed o i)
@@ -181,6 +214,11 @@ theorem snapshotAt {rank : Nat → Nat} {depth : Nat}
         cases obj : c.object <;> try exact ⟨_,rfl⟩
         all_goals rw [obj] at children; simp only [HeapObject.fields] at children
         all_goals simp only [children]; exact ⟨_,rfl⟩
+
+theorem Maintained.deepLive (ok : Maintained m h noSlots r)
+    (safe : ∀ l, pointsTo v l → LiveAt h l) : deepLive h.size h v = true := by
+  obtain ⟨rank,ord,lt⟩ := ok.bounded
+  exact deepLiveAt ok ord (fun _ _ _ => rfl) fun l pt => ⟨safe l pt,lt l (safe l pt),fun _ => rfl⟩
 
 theorem Maintained.observe_progress (ok : Maintained m h noSlots r)
     (safe : ∀ l, pointsTo v l → LiveAt h l) : ∃ y, observe h v = .ok y := by

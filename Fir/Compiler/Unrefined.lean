@@ -433,6 +433,7 @@ private theorem step_within {s next : State a}
         exact ⟨trivial,rest⟩
     next =>
       obtain ⟨_,_,run⟩ := bind_ok run
+      obtain ⟨_,_,run⟩ := bind_ok run
       cases run
 
 private theorem run_within {xs : Array (Value a)} {rt : Runtime a} (init : m.initOrder = []) :

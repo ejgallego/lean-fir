@@ -1342,6 +1342,15 @@ private theorem unslotted_cacheTop_return
         (Spec.start mod entry input.args input.rt) (st.n + 1) =
         .inr ⟨.ret v, [.cache entry], st.rt⟩ := by
       rw [Spec.atTime, hSrcAt]; dsimp only; rw [hStep, hNextEq, hSFrames]
+    cases hWhole : Spec.deepLive st.rt.heap.size st.rt.heap v with
+    | false =>
+        have hFault2 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+            (Spec.start mod entry input.args input.rt) (st.n + 2) =
+            .inl (.goesWrong st.rt.trace) := by
+          rw [show st.n + 2 = (st.n + 1) + 1 by omega, Spec.atTime, hAtRet1]
+          simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, Bind.bind, Except.bind]
+        exact ⟨.inl (.sourceFault (st.n + 2) st.rt.trace hFault2 rfl (.other hAtRet1 trivial))⟩
+    | true =>
     cases hPers : Spec.persistAt st.rt.heap.size st.rt.heap v with
     | error err =>
         have hInv : err = .invalid := persistAt_error_invalid _ _ _ err hPers
@@ -1350,7 +1359,7 @@ private theorem unslotted_cacheTop_return
             (Spec.start mod entry input.args input.rt) (st.n + 2) =
             .inl (.goesWrong st.rt.trace) := by
           rw [show st.n + 2 = (st.n + 1) + 1 by omega, Spec.atTime, hAtRet1]
-          simp [Spec.step, Spec.advance, Spec.cache, hPers, Bind.bind, Except.bind]
+          simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, hPers, Bind.bind, Except.bind]
         exact ⟨.inl (.sourceFault (st.n + 2) st.rt.trace hFault2 rfl (.other hAtRet1 trivial))⟩
     | ok persisted =>
         let srcRt : Spec.Runtime .bits32 :=
@@ -1359,7 +1368,7 @@ private theorem unslotted_cacheTop_return
             (Spec.start mod entry input.args input.rt) (st.n + 2) =
             .inr ⟨.ret v, [], srcRt⟩ := by
           rw [show st.n + 2 = (st.n + 1) + 1 by omega, Spec.atTime, hAtRet1]
-          simp [Spec.step, Spec.advance, Spec.cache, hPers, srcRt,
+          simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, hWhole, hPers, srcRt,
             Bind.bind, Except.bind, pure, Except.pure]
         obtain ⟨c, hLocC, hValRel⟩ := st.image.reads trivial hGet
         obtain ⟨xIdx, hXSlot, hXPhys⟩ := st.image.physical hLocC

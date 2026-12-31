@@ -54,9 +54,7 @@ theorem panicCore_external_report
     (panic : Spec.isPanicCore q.name q.attr = true)
     (run : Spec.external src q rt = .ok (rt', v)) :
     Nonempty (ReportStep q rt rt' v) := by
-  have typed := Spec.external_typed (oracle := src) (q := q) (rt := rt)
-    (by intro invalid; rw [invalid] at run; cases run)
-  rw [Spec.external_ask typed] at run
+  rw [Spec.external_asked (by intro invalid; rw [invalid] at run; cases run)] at run
   unfold Spec.ask at run
   simp only [panic, ↓reduceIte] at run
   obtain ⟨reply, reportRun, run⟩ := Spec.bind_ok run

@@ -27,9 +27,13 @@ theorem ret_step {m : Spec.Module} {src other : ExternalOracle .bits32}
         | nil =>
           constructor
           · intro next more
+            cases whole : deepLive sourceRt.heap.size sourceRt.heap v with
+            | false => simp [step, advance, ensure, whole, Bind.bind, Except.bind] at more
+            | true =>
             cases obs : observe sourceRt.heap v with
-            | error err => cases err <;> simp [step, advance, obs] at more
-            | ok result => simp [step, advance, obs] at more
+            | error err => cases err <;> simp [step, advance, ensure, whole, obs, Bind.bind, Except.bind] at more
+            | ok result =>
+                simp [step, advance, ensure, whole, obs, Bind.bind, Except.bind, pure, Except.pure] at more
           · intro guard trace bad
             cases guard
         | cons targetFrame targetTail => cases st.frames

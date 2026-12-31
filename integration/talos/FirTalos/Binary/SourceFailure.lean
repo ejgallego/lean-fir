@@ -309,7 +309,7 @@ private theorem step (rel : Follows loose a b) (keeps : OnCall m I b st) (h : La
     | code sc k => exact lift (runCode h sc k)
     | ret v mode =>
       cases stack : st.frames with
-      | nil => exact bind (noFail_observe _ _) fun _ => pureOk h.kept
+      | nil => exact bind (noFail_ensure _ _) fun _ => bind (noFail_observe _ _) fun _ => pureOk h.kept
       | cons frame rest =>
         rw [stack] at fs
         cases frame with
@@ -319,7 +319,7 @@ private theorem step (rel : Follows loose a b) (keeps : OnCall m I b st) (h : La
           exact lift (continueLet (st := { st with frames := rest }) ⟨fs, h.kept⟩ s x t k v)
         | cache f =>
           simp only [Spec.cache, bind_assoc, pure_bind]
-          exact bind (persist _ _ _) fun _ => pureOk ⟨fs, h.kept, trivial⟩
+          exact bind (noFail_ensure _ _) fun _ => bind (persist _ _ _) fun _ => pureOk ⟨fs, h.kept, trivial⟩
   unfold Spec.step
   cases right : Spec.advance m π b st with
   | ok t =>
@@ -493,6 +493,9 @@ theorem return_atTime {n k : Nat} {v : Spec.Value .bits32} {mode : Spec.ResultMo
     unfold Spec.step Spec.advance
     dsimp only
     have quiet := noFail_observe rt.heap v
+    cases Spec.deepLive rt.heap.size rt.heap v with
+    | false => exact ⟨_, rfl, fun _ _ _ e => by cases e⟩
+    | true =>
     cases seen : Spec.observe rt.heap v with
     | ok => exact ⟨_, rfl, fun _ _ _ e => by cases e⟩
     | error e => cases e with

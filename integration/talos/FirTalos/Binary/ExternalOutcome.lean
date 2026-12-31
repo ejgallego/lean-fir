@@ -260,7 +260,7 @@ private theorem advance (h : PublicQuiet m w st) (privateImports : PrivateScalar
     have fs := h.frames
     cases stack : st.frames with
     | nil =>
-      exact bind (noFail_observe _ _) fun _ => pureOk ⟨h.trace, h.world⟩
+      exact bind (noFail_ensure _ _) fun _ => bind (noFail_observe _ _) fun _ => pureOk ⟨h.trace, h.world⟩
     | cons frame rest =>
       rw [stack] at fs
       cases frame with
@@ -271,7 +271,7 @@ private theorem advance (h : PublicQuiet m w st) (privateImports : PrivateScalar
           ⟨h.trace, h.world, fs, ctrl⟩ s x t k v)
       | cache f =>
         simp only [Spec.cache, bind_assoc, pure_bind]
-        refine bind (persist _ _ _) fun _ => ?_
+        refine bind (noFail_ensure _ _) fun _ => bind (persist _ _ _) fun _ => ?_
         exact pureOk ⟨h.trace, h.world, fs, trivial⟩
 
 private theorem step (h : PublicQuiet m w st) (privateImports : PrivateScalarImports m)

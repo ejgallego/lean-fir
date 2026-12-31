@@ -245,9 +245,10 @@ theorem Module.WF.mode {f : Name} {d : Decl} (hm : m.WF a)
   simp [Module.validDecl,name,bad] at valid
 
 theorem external_ask {oracle : ExternalOracle a} {q : Request a} {rt : Runtime a}
-    (typed : q.typed rt.heap = true) : external oracle q rt = ask oracle q rt := by
+    (typed : q.typed rt.heap = true) (live : q.argsLive rt.heap = true) :
+    external oracle q rt = ask oracle q rt := by
   unfold external
-  rw [typed]
+  rw [typed,live]
   rfl
 
 /-- Scalars have the same types in every heap. -/
@@ -297,6 +298,21 @@ theorem external_typed {oracle : ExternalOracle a} {q : Request a} {rt : Runtime
   cases typed : q.typed rt.heap with
   | true => rfl
   | false => exact (run (external_untyped typed)).elim
+
+/-- The host is asked only about arguments that reach live objects and are paid for. -/
+theorem external_dead {oracle : ExternalOracle a} {q : Request a} {rt : Runtime a}
+    (bad : q.argsLive rt.heap = false) : external oracle q rt = .error .invalid := by
+  simp [external,ensure,bad,Bind.bind,Except.bind]
+
+theorem external_live {oracle : ExternalOracle a} {q : Request a} {rt : Runtime a}
+    (run : external oracle q rt ≠ .error .invalid) : q.argsLive rt.heap = true := by
+  cases live : q.argsLive rt.heap with
+  | true => rfl
+  | false => exact (run (external_dead live)).elim
+
+theorem external_asked {oracle : ExternalOracle a} {q : Request a} {rt : Runtime a}
+    (run : external oracle q rt ≠ .error .invalid) : external oracle q rt = ask oracle q rt :=
+  external_ask (external_typed run) (external_live run)
 
 /-- Recovery of the exact request from the executable dispatch. -/
 def Dispatched (m : Module) (f : Name) (xs : Array (Value a)) (q : Request a) : Prop :=
@@ -364,6 +380,7 @@ variable {rt out : Runtime a} {v : Value a} {name : Name}
 theorem cache_preserves (pre : Maintained m rt.heap o r) (gl : Globals rt)
     (run : cache rt name v = .ok out) : Maintained m out.heap o r ∧ Globals out := by
   unfold cache at run
+  obtain ⟨_,_,run⟩ := bind_ok run
   obtain ⟨heap,act,run⟩ := bind_ok run
   cases run
   obtain ⟨ok,new⟩ := pre.persist act
@@ -457,6 +474,7 @@ theorem advance_preserves (hm : m.WF a) (adm : ExternalOracle.Admissible m oracl
     cases eq : st.frames with
     | nil =>
       rw [eq] at run
+      obtain ⟨_,_,run⟩ := bind_ok run
       obtain ⟨_,_,run⟩ := bind_ok run
       cases run
     | cons top rest =>

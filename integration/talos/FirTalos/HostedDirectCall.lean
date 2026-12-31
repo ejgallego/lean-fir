@@ -56,8 +56,7 @@ open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
 open private argument_slot bind_success from FirTalos.HostedEntry
 open private validateFunctionWithIndex from Fir.Wasm.Validate
 open private BalancedRCRuntimeOp.concrete_resolves from FirTalos.HostedBalancedRC
-open private Fir.LeanIR.Spec.RC.bindList Fir.LeanIR.Spec.RC.bind_eq
-  from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 
 /-! ## 1. Fragment syntax: multi-function direct calls, recursion, cases, and balanced RC -/
 

@@ -35,7 +35,7 @@ open private literal_compiled from Fir.Compiler.HeapLiterals
 open private alloc_return from FirTalos.HostedAllocation
 open private load_constructor from FirTalos.HostedConstructors
 open private validator_bind_ok from FirTalos.HostedReadResolver
-open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private source_inc_step' source_dec_step from FirTalos.HostedDecrement
 open private ctor_write_sizes exec_binary_void_call
   source_oset_step source_uset_step source_sset_step source_setTag_step source_del_step

@@ -156,6 +156,7 @@ theorem final_progress {v : Value a} {mode : ResultMode}
     ok.heap.rootsLive l (Roots.add_live ptr)
   obtain ⟨obs,act⟩ := ok.heap.maintained.observe_progress safe
   refine .done (b := .terminates rt.trace rt.world obs) ?_ trivial
-  simp only [step,advance,act]; rfl
+  have whole := ok.heap.maintained.deepLive safe
+  simp only [step,advance,ensure,whole,act]; rfl
 
 end Fir.LeanIR.Spec

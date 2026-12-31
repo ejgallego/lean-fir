@@ -1050,12 +1050,18 @@ private theorem step_ret_nil_stops {mod : Spec.Module} {policy : Spec.Exclusivit
     {oracle : Spec.ExternalOracle .bits32} {v : Spec.Value .bits32} {rt : Spec.Runtime .bits32} :
     ∃ b, Spec.step mod policy oracle ⟨.ret v, [], rt⟩ = .inl b := by
   unfold Spec.step Spec.advance
+  cases whole : Spec.deepLive rt.heap.size rt.heap v with
+  | false => exact ⟨.goesWrong rt.trace, by simp [whole, Spec.ensure, bind, Except.bind]⟩
+  | true =>
   cases hObs : Spec.observe rt.heap v with
-  | ok w => exact ⟨.terminates rt.trace rt.world w, by simp [hObs, bind, Except.bind, pure, Except.pure]⟩
+  | ok w =>
+      exact ⟨.terminates rt.trace rt.world w,
+        by simp [whole, Spec.ensure, hObs, bind, Except.bind, pure, Except.pure]⟩
   | error e =>
       cases e with
-      | invalid => exact ⟨.goesWrong rt.trace, by simp [hObs, bind, Except.bind]⟩
-      | failure why => exact ⟨.definedFail rt.trace rt.world why, by simp [hObs, bind, Except.bind]⟩
+      | invalid => exact ⟨.goesWrong rt.trace, by simp [whole, Spec.ensure, hObs, bind, Except.bind]⟩
+      | failure why =>
+          exact ⟨.definedFail rt.trace rt.world why, by simp [whole, Spec.ensure, hObs, bind, Except.bind]⟩
 
 private theorem step_return_next {mod : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
     {oracle : Spec.ExternalOracle .bits32} {sc : Spec.Scope .bits32} {x : FVarId}

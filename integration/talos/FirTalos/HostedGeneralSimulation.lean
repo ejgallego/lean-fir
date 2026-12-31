@@ -123,7 +123,7 @@ open private check_let_tail_dc' check_inc_tail_dc' check_dec_tail_dc'
   step_code_oracle_indep from FirTalos.HostedDirectCallContract
 open private readDeclaredCaches readDeclaredCachesFrom from FirTalos.HostedCacheState
 open private no_fields from FirTalos.HostedInline
-open private bind_eq bindList from Fir.LeanIR.Spec.Ownership.Params
+open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private hostedAtomic_emitted execOne_hostedAtomic_preserves_host from FirTalos.HostedTrace
 
 /-! ## 1. Structural Sub-Code & Label/Join-Point Stack Invariant (`SubCode`, `LabelStackRel`) -/
@@ -5929,6 +5929,7 @@ private theorem general_refines_artifact_core {reuse : FirTalos.Concrete.Hosting
                     cases hFr : s.frames with
                     | nil =>
                         simp only [hFr] at hAdv; obtain ⟨_, _, hAdv⟩ := bind_success hAdv
+                        obtain ⟨_, _, hAdv⟩ := bind_success hAdv
                         cases hAdv; exact ⟨rfl, rfl⟩
                     | cons top rest =>
                         simp only [hFr] at hAdv

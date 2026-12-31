@@ -279,6 +279,12 @@ theorem Ownership.edgeClosed {rt : Runtime a} {s : Roots} (ok : Ownership m rt s
     omega
   · exact Bool.eq_false_iff.mpr op
 
+theorem Ownership.deepLive {rt : Runtime a} {s : Roots} (ok : Ownership m rt s o)
+    (safe : ∀ l, pointsTo v l → LiveAt rt.heap l ∧ Closed o l) : deepLive rt.heap.size rt.heap v = true := by
+  obtain ⟨rank,ord,lt⟩ := ok.maintained.bounded
+  exact deepLiveAt ok.maintained ord ok.edgeClosed fun l pt =>
+    ⟨(safe l pt).1,lt l (safe l pt).1,(safe l pt).2⟩
+
 theorem Ownership.snapshot {rt : Runtime a} {s : Roots} (ok : Ownership m rt s o)
     (safe : ∀ l, pointsTo v l → LiveAt rt.heap l ∧ Closed o l) : ∃ y, observe rt.heap v = .ok y := by
   obtain ⟨rank,ord,lt⟩ := ok.maintained.bounded

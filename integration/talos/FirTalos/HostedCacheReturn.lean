@@ -56,6 +56,7 @@ private theorem Evaluating.advance {st next : Spec.State .bits32}
   cases state with
   | done =>
     simp only [Spec.advance] at run
+    obtain ⟨_,_,run⟩ := Spec.bind_ok run
     obtain ⟨_,_,bad⟩ := Spec.bind_ok run
     cases bad
   | pending type =>

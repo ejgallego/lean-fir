@@ -81,13 +81,13 @@ private theorem checked (x : ScalarValue .bits32) :
 
 private theorem respond {a : Runtime .bits32} {x : ScalarValue .bits32}
     {h : H} {xs : Array (ObservableValue .bits32)}
-    (typed : q.typed a.heap = true) (normal : isPanicCore q.name q.attr = false) (ty : q.result = .scalar x.type)
+    (typed : q.typed a.heap = true) (alive : q.argsLive a.heap = true) (normal : isPanicCore q.name q.attr = false) (ty : q.result = .scalar x.type)
     (ok : src q a.heap a.world = .ok (.scalar x) h a.world none)
     (le : a.heap.size ≤ h.size) (obs : q.args.mapM (observe a.heap) = .ok xs) :
     external src q a = .ok
       ({ a with heap := h, trace := a.trace.push ⟨q.name, xs, .scalar x, a.world, none⟩ },
         .scalar x) := by
-  rw [external_ask typed]
+  rw [external_ask typed alive]
   cases io : q.publicIO <;>
     simp [ask, normal, ok, ty, io, checked, ensure, le, obs, observe, observeAt,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
@@ -111,7 +111,7 @@ theorem Answer.external {a b : Runtime .bits32}
   have ok : src q a.heap a.world = .ok (.scalar x) a.heap a.world none := by
     rw [rt.world]
     exact left _
-  rw [respond (types.trans typed) ans.normal tag ok (Nat.le_refl _) obs', respond typed ans.normal tag right le obs]
+  rw [respond (types.trans typed) (Request.argsLive_scalars ans.args _) ans.normal tag ok (Nat.le_refl _) obs', respond typed (Request.argsLive_scalars ans.args _) ans.normal tag right le obs]
   exact .ok ⟨⟨rt.heap.appendRight le frame, rt.globals, rt.world, by simp only [rt.trace, rt.world]⟩,
     .scalar x⟩
 
