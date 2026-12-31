@@ -1493,7 +1493,7 @@ private theorem routed_internalCallFallback_obligation
           exact erasedCall_fallback_of_entry (art := artN) accepted admissible entryArgs owned
             st hMem hCode hEntry hBody hVal hEmptyArgs hFind hReg hTyDecl hCalleeTy
             hLetVoid hCalleeVoid hEv
-  · exact nonRegular_fap_sourceFault st hBody hVal hEmptyArgs hFind hReg
+  · exact nonRegular_fap_sourceFault accepted.start st hBody hVal hEmptyArgs hFind hReg
 
 /-- Discharges `OpenStepObligations.cachedCall` on the routed pre-tail artifact `artN`
 for BOTH unrouted internal lazy constants (3 target steps → `GeneralFrameV2.cacheBind`)

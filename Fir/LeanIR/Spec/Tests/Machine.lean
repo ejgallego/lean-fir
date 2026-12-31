@@ -219,6 +219,14 @@ private def boot (fail : Bool) : ExternalOracle .bits32 := fun q h w => Id.run d
 #guard (match run initModule (boot true) (stickyRcPolicy _) 16 (start initModule `constant #[]) with
   | some (.definedFail tr 1 (.panic "during init")) => tr.map (·.name) == #[`imported]
   | _ => false)
+-- The program can call an `@[init]` function again after startup, but not the
+-- initializer of a module.
+#guard (match run initModule (boot false) (stickyRcPolicy _) 16 (start initModule `effect #[.erased]) with
+  | some (.terminates tr 4 _) => tr.map (·.name) == #[`imported,`effect,`load,`effect]
+  | _ => false)
+#guard (match run initModule (boot false) (stickyRcPolicy _) 16 (start initModule `imported #[.erased]) with
+  | some (.goesWrong tr) => tr.map (·.name) == #[`imported,`effect,`load]
+  | _ => false)
 
 -- ExplicitRC marks every nullary fap persistent. Duplicating its result
 -- and dropping the pair must leave the permanent string intact.

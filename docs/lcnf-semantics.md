@@ -163,10 +163,7 @@ between the test and the reuse of an object.
 7. **A closure applied to too many arguments** is released before the first call.
    Lean releases it after that call, so `isShared` can answer differently in
    between ([card](../bugs/FIR-BUG-impure-none-overapplication-release-order.md)).
-8. **An `@[init]` function of type `IO Unit`** goes wrong if the program calls it
-   again after initialization. Lean allows the call
-   ([card](../bugs/FIR-BUG-impure-none-init-effect-called-again.md)).
-9. **Not modeled:** threads and tasks, calls from the host back into Lean,
+8. **Not modeled:** threads and tasks, calls from the host back into Lean,
    exhaustion of memory or stack, and the wrapper around `main`.
 
 ## Questions for the Lean developers

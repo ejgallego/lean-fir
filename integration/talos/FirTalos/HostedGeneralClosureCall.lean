@@ -531,7 +531,7 @@ theorem source_call {decl : Spec.Decl} {vs : Array (Spec.Value .bits32)}
         | none => right; simp [found, Spec.need, bound, result, bind, Except.bind]
         | some resTy =>
           cases cls : (mod.metaOf f).initClass with
-          | regular =>
+          | regular | initEffect =>
             left
             refine ⟨resTy, env, rfl, rfl, ?_⟩
             simp [found, Spec.need, Spec.ensure, bound, result, cls, positive, isCode, bind, Except.bind, pure, Except.pure]

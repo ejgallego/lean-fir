@@ -388,4 +388,15 @@ theorem checkModule_sound {a m} (ok : checkModule a m = true) : m.WF a := by
   obtain ⟨⟨⟨ht, hm⟩, hn⟩, hp⟩ := ok
   exact ⟨checkTypedImpureProgram_sound ht, hm, hn, hp⟩
 
+/-- A checked module without an initialization order has no `@[init]` function of
+type `IO Unit`. -/
+theorem checkModule_not_initEffect {a m f d} (ok : checkModule a m = true)
+    (empty : m.initOrder = []) (found : m.program.findDecl? f = some d) :
+    (m.metaOf f).initClass ≠ .initEffect := by
+  intro kind
+  have name : d.name = f := by simpa using Array.find?_some found
+  have valid := (checkModule_sound ok).metadata d (Array.mem_of_find?_eq_some found)
+  subst name
+  simp [Module.validDecl, kind, empty, Id.run] at valid
+
 end Fir.LeanIR.Spec

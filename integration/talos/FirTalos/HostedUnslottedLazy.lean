@@ -839,7 +839,7 @@ private theorem unslotted_internalCallFallback_obligation
           exact unslotted_erasedCall_fallback (art := artN) accepted admissible entryArgs owned
             st hMem hCode hEntry hBody hVal hEmptyArgs hFind hReg hTyDecl hCalleeTy
             hLetVoid hCalleeVoid hEv
-  · exact nonRegular_fap_sourceFault st hBody hVal hEmptyArgs hFind hReg
+  · exact nonRegular_fap_sourceFault accepted.start st hBody hVal hEmptyArgs hFind hReg
 
 /-- Discharges `OpenStepObligations.cachedCall` on the routed pre-tail artifact `artN`
 for `UnslottedFrame` (pushing `UnslottedFrame.cacheBind` or `UnslottedFrame.cacheNested`). -/

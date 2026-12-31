@@ -3,8 +3,8 @@ import Fir.LeanIR.Spec.Step
 
 /-! Lean runs an `@[init]` function of type `IO Unit` at startup, and the program
 can call it again: `InitEffectTwiceNative.lean` prints "setup ran 2 times". FIR's
-machine accepts the call only during initialization. `SpecLcnf.moduleOf` gives
-such a function the class `initEffect`, as here.
+machine used to accept the call only during initialization. `SpecLcnf.moduleOf`
+gives such a function the class `initEffect`, as here.
 See bugs/FIR-BUG-impure-none-init-effect-called-again.md. -/
 
 open Lean Lean.Compiler Fir.LeanIR

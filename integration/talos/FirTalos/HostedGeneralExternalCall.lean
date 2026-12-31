@@ -1819,7 +1819,7 @@ private theorem external_preInvoke_or_fault
       rawVals.isEmpty = false ∧
       Spec.bindParams [] calleeDecl.params rawVals = .ok calleeEnv ∧
       ImpureType.ofExpr? calleeDecl.type = some calleeTy ∧
-      (mod.metaOf callee).initClass = .regular ∧
+      ((mod.metaOf callee).initClass = .regular ∨ (mod.metaOf callee).initClass = .initEffect) ∧
       calleeDecl.params.mapM (fun p => Spec.need (calleeEnv.lookup p.fvarId)) = .ok extArgs ∧
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (n + 1) =
@@ -1912,12 +1912,12 @@ private theorem external_preInvoke_or_fault
                 rw [Spec.atTime, hAt1]
                 simp [Spec.step, Spec.advance, Spec.invoke, hFind, Spec.need, hBind, hCTy,
                   hIC, hRawNonempty, Spec.ensure, Bind.bind, Except.bind]
-            | initEffect | moduleInit =>
+            | moduleInit =>
                 right; refine ⟨n + 2, ?_, .other hAt1 trivial⟩
                 rw [Spec.atTime, hAt1]
                 simp [Spec.step, Spec.advance, Spec.invoke, hFind, Spec.need, hBind, hCTy,
                   hIC, Spec.ensure, Bind.bind, Except.bind]
-            | regular =>
+            | regular | initEffect =>
                 cases hLoad : calleeDecl.params.mapM (fun p => Spec.need (calleeEnv.lookup p.fvarId)) with
                 | error err =>
                     cases err with
@@ -1937,14 +1937,14 @@ private theorem external_preInvoke_or_fault
                           have hN2 : Spec.need (some calleeTy) = .ok calleeTy := rfl
                           rw [hN1]; simp only [Bind.bind, Except.bind]
                           rw [hBind, hCTy, hN2]; simp only [hIC, hRawNonempty, Bool.not_false,
-                            Spec.ensure, ↓reduceIte, hExtern]
+                            Bool.or_true, Spec.ensure, ↓reduceIte, hExtern]
                           change Except.bind (calleeDecl.params.mapM (fun p => Spec.need (calleeEnv.lookup p.fvarId))) _ = _
                           rw [hLoad]; rfl
                         simp [Spec.step, Spec.advance, hInv, Bind.bind, Except.bind]
                 | ok extArgs =>
                     left
                     refine ⟨letTy, rawVals, calleeEnv, calleeTy, extArgs, hLetTy, hRaw,
-                      hRawNonempty, hBind, rfl, rfl, hLoad, hAt1, ?_⟩
+                      hRawNonempty, hBind, rfl, by simp [hIC], hLoad, hAt1, ?_⟩
                     intro extRes hExtRes
                     have hInvEq : Spec.invoke mod oracle
                         ⟨.call callee rawVals, .bind sc d.fvarId letTy tail :: sFrames, rt⟩ callee rawVals =
@@ -1958,7 +1958,7 @@ private theorem external_preInvoke_or_fault
                       have hN2 : Spec.need (some calleeTy) = .ok calleeTy := rfl
                       rw [hN1]; simp only [Bind.bind, Except.bind]
                       rw [hBind, hCTy, hN2]; simp only [hIC, hRawNonempty, Bool.not_false,
-                        Spec.ensure, ↓reduceIte, hExtern]
+                        Bool.or_true, Spec.ensure, ↓reduceIte, hExtern]
                       change Except.bind (calleeDecl.params.mapM (fun p => Spec.need (calleeEnv.lookup p.fvarId))) _ = _
                       rw [hLoad]
                       change Except.bind (Spec.external oracle _ rt) _ = _
@@ -2258,7 +2258,7 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
   rcases external_preInvoke_or_fault hSrcAt hVal hNonempty hFind hExtern with
     ⟨letTy, rawVals, calleeEnv, calleeTy, extArgs, hLetTy, hRaw, hRawNonempty,
-      hBind, hCalleeTy, hReg, hLoad, hAt1, hInvokeEq⟩ | ⟨faultN, hFault, origin⟩
+      hBind, hCalleeTy, _, hLoad, hAt1, hInvokeEq⟩ | ⟨faultN, hFault, origin⟩
   · -- Pre-invoke succeeded; inspect `Spec.external oracle req st.rt` (which runs `reportPanic`)
     let req : Spec.Request .bits32 :=
       ⟨callee, calleeDecl.params, calleeTy, extArgs, (mod.metaOf callee).publicIO,
@@ -2733,8 +2733,10 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
   rcases external_preInvoke_or_fault hSrcAt hVal hNonempty hFind hExtern with
     ⟨letTy, rawVals, calleeEnv, calleeTy, extArgs, hLetTy, hRaw, hRawNonempty,
-      hBind, hCalleeTy, hReg, hLoad, hAt1, hInvokeEq⟩ | ⟨faultN, hFault, origin⟩
-  · have checked := WideCheck.wide_import accepted.1 ctxExt.entryArgs ctxExt.initialOwned admissible
+      hBind, hCalleeTy, hClass, hLoad, hAt1, hInvokeEq⟩ | ⟨faultN, hFault, origin⟩
+  · have hReg := hClass.resolve_right
+      (Spec.checkModule_not_initEffect accepted.start.1 accepted.start.2 hFind)
+    have checked := WideCheck.wide_import accepted.1 ctxExt.entryArgs ctxExt.initialOwned admissible
       hAt1 hFind hExtern hBind
     have hRep := checked_representation accepted ctxExt.entryArgs ctxExt.initialOwned admissible
       (hBody ▸ st.sourceAt)

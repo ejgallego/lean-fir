@@ -60,8 +60,10 @@ the reproduction is written in LCNF.
 
 ## Classification and triage
 
-A difference in the source semantics. The order in FIR's Wasm backend was not
-tested.
+A difference in the source semantics. FIR's Wasm backend appears to have the same
+order as FIR's machine: `closureMatches` consumes the closure and retains its
+captures, and the row then makes the call (`applyCandidateAt` in
+`Fir/Wasm/Lower.lean`). This was read in the code, not tested.
 
 ## Workaround
 
@@ -74,4 +76,5 @@ none
 ## Resolution and regression
 
 unresolved. A repair moves the release of the closure to the return of the first
-call. That changes `Spec` and needs an approved proposal.
+call. That changes `Spec` and needs an approved proposal. The backend would have to
+change in the same way.

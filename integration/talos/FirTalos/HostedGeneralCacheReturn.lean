@@ -772,7 +772,25 @@ private theorem advance_strip_frames_trace
           | none =>
               have hIsIo : (DeclInitClass.ioInit == DeclInitClass.ioInit) = true := rfl
               simp [hLook, hIsIo, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hInv
-      | initEffect | moduleInit =>
+      | initEffect =>
+          simp only [hIC] at hInv
+          obtain ⟨_, hEn, hInv⟩ := bind_success hInv
+          have hArgs : (!xs.isEmpty) = true := by
+            have hB := Spec.ensure_ok hEn
+            cases hF1 : inner ++ outer with
+            | nil => simpa [hF1] using hB
+            | cons fr _ =>
+                cases fr with
+                | init n k ns e xs =>
+                    exact False.elim (hNoInit _ (by rw [hF1]; exact List.mem_cons_self) n k ns e xs rfl)
+                | _ => simpa [hF1] using hB
+          obtain ⟨trTail, hFr, hTr, hGl, hNC, hRun⟩ := hBodyStrip inner hInv
+          refine ⟨inner, trTail, hFr, hTr, .same rfl hGl (fun _ _ h => nomatch h), hNC, fun baseTr => ?_⟩
+          have hEnT : Spec.ensure .fir true = .ok () := rfl
+          simp only [Spec.advance, Spec.invoke, hD, hEnv, hRes, hIC, hArgs, Bool.or_true, hEnT,
+            Bind.bind, Except.bind, pure, Except.pure]
+          exact congrArg (Except.map Sum.inr) (hRun baseTr)
+      | moduleInit =>
           simp only [hIC] at hInv
           obtain ⟨_, hEn, _⟩ := bind_success hInv
           cases hF1 : inner ++ outer with

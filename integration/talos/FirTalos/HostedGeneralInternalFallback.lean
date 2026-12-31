@@ -578,7 +578,8 @@ theorem voidCallee_impossible_at_let
 /-! ## 2. Unconditional Discharges of Disjunct 2, Disjunct 3a, and Disjunct 5a -/
 
 /-- **Disjunct 2** (`(mod.metaOf callee).initClass ≠ .regular`, with `args.isEmpty = false`)
-is unconditionally discharged as `.sourceFault` with ZERO extra hypotheses! -/
+is a source fault. An `@[init]` function can be called again, but a module without an
+initialization order has none (`start`). -/
 theorem nonRegular_fap_sourceFault
     {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -588,6 +589,7 @@ theorem nonRegular_fap_sourceFault
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
+    (start : Spec.checkModule .bits32 mod = true ∧ mod.initOrder = [])
     (st : SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
@@ -699,7 +701,7 @@ theorem nonRegular_fap_sourceFault
               | ioInit =>
                   simp [hRawNonEmpty, Spec.ensure]
               | initEffect =>
-                  simp [Spec.ensure]
+                  exact absurd hClass (Spec.checkModule_not_initEffect start.1 start.2 hFind)
               | moduleInit =>
                   simp [Spec.ensure]
     exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong2 rfl (.other hAt1 trivial)⟩
@@ -1485,6 +1487,6 @@ theorem internalCallFallback_obligation
             · exact False.elim (hCalleeVoid hV)
         exact erasedCall_enter_obligation accepted hChecked hValid hPushErased st hMem hCode hEntry
           hBody hVal hEmptyArgs hFind hReg (hBothEr.1 ▸ hTyDecl) (hBothEr.2 ▸ hCalleeTy) hErArgs
-  · exact nonRegular_fap_sourceFault st hBody hVal hEmptyArgs hFind hReg
+  · exact nonRegular_fap_sourceFault accepted.start st hBody hVal hEmptyArgs hFind hReg
 
 end FirTalos.HostedSteps

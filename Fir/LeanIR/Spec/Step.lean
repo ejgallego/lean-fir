@@ -460,7 +460,10 @@ def invoke (m : Module) (oracle : ExternalOracle a) (st : State a)
     ensure .fir (!md.eager || loading)
     frames := .cache f :: frames
   | .regular => ensure .fir (!args.isEmpty)
-  | .initEffect | .moduleInit => ensure .fir loading
+  -- Lean runs an `@[init]` function of type `IO Unit` at startup. The program can
+  -- also call it like any other function.
+  | .initEffect => ensure .fir (loading || !args.isEmpty)
+  | .moduleInit => ensure .fir loading
   match d.value with
   | .code body => return { st with control := .code { env, result := some result } body, frames }
   | .extern attr =>
