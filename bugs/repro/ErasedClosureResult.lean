@@ -41,16 +41,24 @@ def sourceWord (m : Spec.Module) : Option Nat := Id.run do
     | _ => return none
   return none
 
+/-- The tagged control compiles. The check refuses the erased result. -/
+def report (label : String) (m : Spec.Module) : IO Unit := do
+  let accepted := Spec.checkModule .bits32 m && Unrefined.unrefined m `applyEcho
+  let binary ← match Contract.compileBinaryArtifact m.program #[`applyEcho] with
+    | .error _ => pure "refused"
+    | .ok art => do
+      IO.FS.createDirAll ".deps/erased-closure"
+      IO.FS.writeBinFile s!".deps/erased-closure/{label}.wasm" art.bytes
+      pure "compiled"
+  IO.println s!"{label}: accepted {accepted}, source word {sourceWord m}, {binary}"
+
+/--
+info: tagged: accepted true, source word (some 9), compiled
+erased: accepted false, source word (some 0), compiled
+-/
+#guard_msgs in
 #eval do
-  IO.FS.createDirAll ".deps/erased-closure"
-  for (label, ty) in [("tagged", tagged), ("erased", erased)] do
-    let m := program ty
-    unless Spec.checkModule .bits32 m && m.initOrder.isEmpty && Unrefined.unrefined m `applyEcho do
-      throw (IO.userError "format check failed")
-    let some word := sourceWord m | throw (IO.userError "unexpected source outcome")
-    IO.println s!"{label} source word {word}"
-    match Contract.compileBinaryArtifact m.program #[`applyEcho] with
-    | .error msg => throw (IO.userError msg)
-    | .ok art => IO.FS.writeBinFile s!".deps/erased-closure/{label}.wasm" art.bytes
+  report "tagged" (program tagged)
+  report "erased" (program erased)
 
 end ErasedClosureResult
