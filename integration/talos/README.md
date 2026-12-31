@@ -56,11 +56,10 @@ page. Its parts are in these files under [FirTalos](FirTalos/):
 
 ## Axioms
 
-[TrustInventory.lean](FirTalos/TrustInventory.lean) lists the axioms of selected
-theorems, and [TrustAudit.lean](FirTalos/TrustAudit.lean) fails the build if a
-list changes. These are theorems of the earlier proof. The audit does not cover
-`tableCorrect` and `goal_of_gaps` yet. Check them with `#print axioms`: they
-should use only `propext`, `Classical.choice` and `Quot.sound`.
+[TrustAudit.lean](FirTalos/TrustAudit.lean) fails the build if the axioms of a
+theorem in [TrustInventory.lean](FirTalos/TrustInventory.lean) change. The list
+has `tableCorrect` and `goal_of_gaps`, which use only `propext`,
+`Classical.choice` and `Quot.sound`, and theorems of the earlier proof.
 
 ## Tests on real runs
 

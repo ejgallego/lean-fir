@@ -1,4 +1,5 @@
 import FirTalos.TrustInventory
+import FirTalos.Binary.JointCorrect
 import FirTalos.ConcreteRegionTransport
 import FirTalos.ConcreteRegionEntry
 import FirTalos.ConcreteFreshLazyFrame

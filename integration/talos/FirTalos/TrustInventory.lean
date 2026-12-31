@@ -52,6 +52,9 @@ def literalExampleNativeDebt : Array String := #[]
 def taggedBoxPolicyNativeDebt : Array String := #[]
 
 def endpointInventory : Array (Lean.Name × Array String) := #[
+  -- The main theorems of the current proof. They also cover every proof they use.
+  (`FirTalos.Linking.Joint.tableCorrect, standardAxioms),
+  (`FirTalos.Linking.Joint.goal_of_gaps, standardAxioms),
   (`FirTalos.Concrete.HeapRegionClosed.ofOwnershipFrame, #["propext"]),
   (`FirTalos.Concrete.HeapRegionClosed.markPersistent, standardAxioms),
   (`FirTalos.Concrete.HeapRegionClosed.setGlobal, standardAxioms),
