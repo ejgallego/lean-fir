@@ -156,7 +156,7 @@ theorem stringSize_total {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
   rw [hArgTypes] at typed
   simp only [Bool.false_or, Bool.and_eq_true] at typed
   have hAdm0 : Spec.ArgType.admits h v0 .string = true := by
-    have hAll := typed.1.2
+    have hAll := typed.1.1.2
     change ([Spec.ArgType.string].zip [v0]).all (fun (t, v) => t.admits h v) = true at hAll
     simp only [List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil, Bool.and_true] at hAll
     exact hAll
@@ -1198,7 +1198,7 @@ theorem stringSizeOperates :
         rcases hDecl with rfl | rfl <;> rfl
       rw [hAT] at hTypedQ
       simp only [Bool.false_or, Bool.and_eq_true] at hTypedQ
-      have hAll := hTypedQ.1.2
+      have hAll := hTypedQ.1.1.2
       change ([Spec.ArgType.string].zip [v0]).all (fun (t, v) => t.admits hSpec v) = true at hAll
       simp only [List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil, Bool.and_true] at hAll
       exact hAll

@@ -635,9 +635,9 @@ theorem extractOperates :
     simp only [Spec.Request.typed, hPub, hQArgTypes, hArgsArr, Bool.false_or, Bool.and_eq_true,
       List.length_cons, List.length_nil, List.zip_cons_cons, List.zip_nil_right,
       List.all_cons, List.all_nil, Bool.and_true] at typedQ
-    have hAd0 : Spec.ArgType.string.admits hSpec v0 = true := by simpa using typedQ.1.2.1
-    have hAd1 : Spec.ArgType.nat.admits hSpec v1 = true := by simpa using typedQ.1.2.2.1
-    have hAd2 : Spec.ArgType.nat.admits hSpec v2 = true := by simpa using typedQ.1.2.2.2
+    have hAd0 : Spec.ArgType.string.admits hSpec v0 = true := by simpa using typedQ.1.1.2.1
+    have hAd1 : Spec.ArgType.nat.admits hSpec v1 = true := by simpa using typedQ.1.1.2.2.1
+    have hAd2 : Spec.ArgType.nat.admits hSpec v2 = true := by simpa using typedQ.1.1.2.2.2
     have hLive0 : LiveValue hSpec v0 := fun l hp => hLive l (.root (by simp [hArgsArr]) hp)
     have hLive1 : LiveValue hSpec v1 := fun l hp => hLive l (.root (by simp [hArgsArr]) hp)
     have hLive2 : LiveValue hSpec v2 := fun l hp => hLive l (.root (by simp [hArgsArr]) hp)

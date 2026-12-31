@@ -716,7 +716,7 @@ theorem ofBitVec_gives (op : Op) {mod : Spec.Module} {entry : Name}
   have hArgTypes : Spec.argTypes .bits32 op.declName = some [.below (2 ^ op.bits)] := by
     cases op <;> rfl
   simp only [Spec.Request.typed, facts.private_, name, hArgTypes, args, Bool.false_or, Bool.and_eq_true] at typed
-  have fit : Spec.ArgType.admits h v (.below (2 ^ op.bits)) = true := by simpa using typed.1
+  have fit : Spec.ArgType.admits h v (.below (2 ^ op.bits)) = true := by simpa using typed.1.1
   obtain ⟨c, n, got, read, hLt⟩ := below_content_of_admits fit alive boxed
   have hTab : scalarTable op.declName [c] = some (.scalar (op.evalScalar n)) := by
     cases op with

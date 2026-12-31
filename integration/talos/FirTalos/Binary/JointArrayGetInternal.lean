@@ -166,7 +166,7 @@ private theorem getInternal_extract_typed {m : Spec.Module} {entry : Name} {tabl
     rw [pub, hArgT, hProved, hArgs] at typed
     simp only [Bool.false_or, Bool.and_eq_true, Bool.not_true, List.zip_cons_cons,
       List.zip_nil_right, List.all_cons, List.all_nil] at typed
-    exact ⟨typed.1.2.2.1, typed.1.2.2.2.1, typed.2⟩
+    exact ⟨typed.1.1.2.2.1, typed.1.1.2.2.2.1, typed.1.2⟩
   obtain ⟨l, c, xs, rfl, at_, obj⟩ :
       ∃ l c xs, x1 = .object (.heap l) ∧ h[l]? = some c ∧ c.object = .array xs := by
     have hAdm := hTyped'.1

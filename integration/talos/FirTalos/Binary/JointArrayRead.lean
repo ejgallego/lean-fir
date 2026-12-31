@@ -360,7 +360,7 @@ theorem usize_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m en
     | _ => rfl
   have admitted : Spec.ArgType.admits h y .array = true := by
     simp only [Spec.Request.typed, pub, name, Spec.argTypes, args, Bool.false_or, Bool.and_eq_true] at typed
-    simpa [Spec.ArgType.admits] using typed.1
+    simpa [Spec.ArgType.admits] using typed.1.1
   obtain ⟨l, c, zs, rfl, at_, obj⟩ : ∃ l c zs, y = .object (.heap l) ∧ h[l]? = some c ∧ c.object = .array zs := by
     unfold Spec.ArgType.admits Spec.ArgType.admits.kind at admitted
     cases y with
@@ -605,7 +605,7 @@ private theorem uget_extract_typed {m : Spec.Module} {entry : Name} (prog : Prog
     rw [pub, hArgT, hProved, hArgs] at typed
     simp only [Bool.false_or, Bool.and_eq_true, Bool.not_true, List.zip_cons_cons,
       List.all_cons] at typed
-    exact ⟨typed.1.2.2.1, typed.2⟩
+    exact ⟨typed.1.1.2.2.1, typed.1.2⟩
   obtain ⟨l, c, xs, rfl, at_, obj⟩ :
       ∃ l c xs, x1 = .object (.heap l) ∧ h[l]? = some c ∧ c.object = .array xs := by
     have hAdm := hTyped'.1

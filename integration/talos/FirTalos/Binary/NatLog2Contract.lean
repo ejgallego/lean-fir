@@ -97,7 +97,7 @@ theorem natLog2_typed_meaning {q : Spec.Request .bits32} {h : Spec.Heap .bits32}
   unfold Spec.Request.typed at hTyped
   rw [hName, hPriv] at hTyped
   simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at hTyped
-  obtain ⟨⟨hLen, hAll⟩, _⟩ := hTyped
+  obtain ⟨⟨⟨hLen, hAll⟩, _⟩, _⟩ := hTyped
   have hSz : q.args.size = 1 := by
     have : 1 = q.args.size := by simpa using hLen
     omega

@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-impure-none-string-decodechar-spec-typed
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -8,8 +8,8 @@ phase: impure
 pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-30
-reproduction: none
-regression: none
+reproduction: bugs/repro/DecodeCharPosition.lean
+regression: Fir/LeanIR/Spec/Tests/Soundness.lean
 ---
 
 # Summary
@@ -121,4 +121,17 @@ None.
 
 ## Resolution and regression
 
-Unresolved (planned fix in `Fir/LeanIR/Spec/Model.lean` on `phase2/live-arguments`).
+Fixed. `Spec.Request.typed` in `Fir/LeanIR/Spec/PrimitiveTypes.lean` asks that a
+character starts at the position (`decodes`). `Spec/Tests/Soundness.lean` checks it.
+`bugs/repro/DecodeCharPosition.lean` and `.mjs` run the inputs of this card:
+
+| Input | Source | Binary |
+| --- | --- | --- |
+| `"a"` at 0 | returns 97 | returns 97 |
+| `"é"` at 0 | returns 233 | returns 233 |
+| `"a"` at 1 | goes wrong | traps |
+| `""` at 0 | goes wrong | traps |
+| `"é"` at 1 | goes wrong | returns 169 |
+
+The theorem promises nothing about a source run that goes wrong.
+`String.decodeChar` still has no entry in the table of the Talos proof.

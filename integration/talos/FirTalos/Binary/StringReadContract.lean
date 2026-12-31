@@ -274,7 +274,7 @@ theorem byteArrayUget_typed_meaning {q : Spec.Request .bits32} {h : Spec.Heap .b
   rw [hName, hPriv] at hTyped
   simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes, Spec.provedIndex, beq_self_eq_true,
     Bool.or_true, Bool.true_or, Bool.not_true, Bool.false_or] at hTyped
-  obtain ⟨⟨hLen, hAll⟩, hRange⟩ := hTyped
+  obtain ⟨⟨⟨hLen, hAll⟩, hRange⟩, _⟩ := hTyped
   have hSz : q.args.size = 3 := by
     have : 3 = q.args.size := by simpa using hLen
     omega
@@ -346,7 +346,7 @@ theorem byteArraySize_typed_meaning {q : Spec.Request .bits32} {h : Spec.Heap .b
   unfold Spec.Request.typed at hTyped
   rw [hName, hPriv] at hTyped
   simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at hTyped
-  obtain ⟨⟨hLen, hAll⟩, _⟩ := hTyped
+  obtain ⟨⟨⟨hLen, hAll⟩, _⟩, _⟩ := hTyped
   have hSz : q.args.size = 1 := by
     have : 1 = q.args.size := by simpa using hLen
     omega
@@ -397,7 +397,7 @@ theorem byteArrayGet_typed_meaning {q : Spec.Request .bits32} {h : Spec.Heap .bi
   rw [hName, hPriv] at hTyped
   simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes, Spec.provedIndex, beq_self_eq_true,
     Bool.or_true, Bool.true_or, Bool.not_true, Bool.false_or] at hTyped
-  obtain ⟨⟨hLen, hAll⟩, hRange⟩ := hTyped
+  obtain ⟨⟨⟨hLen, hAll⟩, hRange⟩, _⟩ := hTyped
   have hSz : q.args.size = 3 := by
     have : 3 = q.args.size := by simpa using hLen
     omega
@@ -487,7 +487,7 @@ theorem stringGetUTF8Byte_typed_meaning {q : Spec.Request .bits32} {h : Spec.Hea
   rw [hName, hPriv] at hTyped
   simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes, Spec.provedIndex, beq_self_eq_true,
     Bool.or_true, Bool.not_true] at hTyped
-  obtain ⟨⟨hLen, hAll⟩, hRange⟩ := hTyped
+  obtain ⟨⟨⟨hLen, hAll⟩, hRange⟩, _⟩ := hTyped
   have hSz : q.args.size = 3 := by
     have : 3 = q.args.size := by simpa using hLen
     omega
@@ -578,7 +578,7 @@ theorem stringPair_typed_meaning {q : Spec.Request .bits32} {h : Spec.Heap .bits
   unfold Spec.Request.typed at hTyped
   rw [hPriv, hArgTy] at hTyped
   simp only [Bool.false_or, Bool.and_eq_true] at hTyped
-  obtain ⟨⟨hLen, hAll⟩, _⟩ := hTyped
+  obtain ⟨⟨⟨hLen, hAll⟩, _⟩, _⟩ := hTyped
   have hSz : q.args.size = 2 := by
     have : 2 = q.args.size := by simpa using hLen
     omega
@@ -1474,7 +1474,7 @@ private theorem ugetMod_trace_from_uget {rt : Spec.Runtime .bits32}
     unfold Spec.Request.typed at hTyped
     simp only [Spec.argTypes, Spec.provedIndex, beq_self_eq_true, Bool.or_true,
       Bool.false_or, Bool.and_eq_true] at hTyped
-    have hAll := hTyped.1.2
+    have hAll := hTyped.1.1.2
     change ([Spec.ArgType.bytes, .any, .any].zip [v0, .scalar (.usize i0), .erased]).all
       (fun (t, v) => t.admits rt.heap v) = true at hAll
     simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hAll
@@ -1619,7 +1619,7 @@ theorem ugetControl_meetsContract
               unfold Spec.Request.typed at hTyped
               simp only [q0, Spec.argTypes, Spec.provedIndex, beq_self_eq_true, Bool.or_true,
                 Bool.false_or, Bool.and_eq_true] at hTyped
-              have hAll := hTyped.1.2
+              have hAll := hTyped.1.1.2
               change ([Spec.ArgType.bytes, .any, .any].zip [v0, v1, v2]).all
                 (fun (t, v) => t.admits input.rt.heap v) = true at hAll
               simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hAll
@@ -1658,7 +1658,7 @@ theorem ugetControl_meetsContract
                 unfold Spec.Request.typed at hT0
                 simp only [q0, Spec.argTypes, Spec.provedIndex, beq_self_eq_true, Bool.or_true,
                   Bool.false_or, Bool.and_eq_true] at hT0
-                have hAll := hT0.1.2
+                have hAll := hT0.1.1.2
                 change ([Spec.ArgType.bytes, .any, .any].zip [v0, v1, v2]).all
                   (fun (t, v) => t.admits input.rt.heap v) = true at hAll
                 simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hAll

@@ -407,7 +407,7 @@ theorem two_total {α β γ : Type} [Leaf α] [Leaf β] [Leaf γ] {S T : Spec.Ar
     simpa using this
   obtain ⟨v₀, v₁, args⟩ := array_to_two count
   simp only [Spec.Request.typed, io, types, args, Bool.false_or, Bool.and_eq_true] at typed
-  have both : S.admits h v₀ = true ∧ T.admits h v₁ = true := by simpa using typed.1
+  have both : S.admits h v₀ = true ∧ T.admits h v₁ = true := by simpa using typed.1.1
   obtain ⟨c₀, x, e₀, r₀⟩ := first both.1 fun l at_ => live l (.root (by simp [args]) at_)
   obtain ⟨c₁, y, e₁, r₁⟩ := second both.2 fun l at_ => live l (.root (by simp [args]) at_)
   have got : contents h q.args = some [c₀, c₁] := by simp [contents, args, e₀, e₁]

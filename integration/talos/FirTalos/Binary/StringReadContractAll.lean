@@ -650,7 +650,7 @@ theorem stringUtf8ByteSize_typed_meaning {q : Spec.Request .bits32} {h : Spec.He
   unfold Spec.Request.typed at hTyped
   rw [hName, hPriv] at hTyped
   simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at hTyped
-  obtain ⟨⟨hLen, hAll⟩, _⟩ := hTyped
+  obtain ⟨⟨⟨hLen, hAll⟩, _⟩, _⟩ := hTyped
   have hSz : q.args.size = 1 := by
     have : 1 = q.args.size := by simpa using hLen
     omega
@@ -701,7 +701,7 @@ theorem stringLength_typed_meaning {q : Spec.Request .bits32} {h : Spec.Heap .bi
   unfold Spec.Request.typed at hTyped
   rw [hName, hPriv] at hTyped
   simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at hTyped
-  obtain ⟨⟨hLen, hAll⟩, _⟩ := hTyped
+  obtain ⟨⟨⟨hLen, hAll⟩, _⟩, _⟩ := hTyped
   have hSz : q.args.size = 1 := by
     have : 1 = q.args.size := by simpa using hLen
     omega
@@ -2168,7 +2168,7 @@ private theorem stringEqMod_trace_from_decEq {rt : Spec.Runtime .bits32}
       Spec.ArgType.admits rt.heap v1 .string = true := by
     unfold Spec.Request.typed at hTyped
     simp only [Spec.argTypes, Spec.provedIndex, Bool.false_or, Bool.and_eq_true] at hTyped
-    have hAll := hTyped.1.2
+    have hAll := hTyped.1.1.2
     change ([Spec.ArgType.string, .string].zip [v0, v1]).all
       (fun (t, v) => t.admits rt.heap v) = true at hAll
     simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hAll
@@ -2305,7 +2305,7 @@ theorem stringEqControl_meetsContract
                 Spec.ArgType.admits input.rt.heap v1 .string = true := by
               unfold Spec.Request.typed at hTyped
               simp only [q0, Spec.argTypes, Spec.provedIndex, Bool.false_or, Bool.and_eq_true] at hTyped
-              have hAll := hTyped.1.2
+              have hAll := hTyped.1.1.2
               change ([Spec.ArgType.string, .string].zip [v0, v1]).all
                 (fun (t, v) => t.admits input.rt.heap v) = true at hAll
               simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hAll
@@ -2337,7 +2337,7 @@ theorem stringEqControl_meetsContract
                   Spec.ArgType.admits input.rt.heap v1 .string = true := by
                 unfold Spec.Request.typed at hT0
                 simp only [q0, Spec.argTypes, Spec.provedIndex, Bool.false_or, Bool.and_eq_true] at hT0
-                have hAll := hT0.1.2
+                have hAll := hT0.1.1.2
                 change ([Spec.ArgType.string, .string].zip [v0, v1]).all
                   (fun (t, v) => t.admits input.rt.heap v) = true at hAll
                 simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hAll

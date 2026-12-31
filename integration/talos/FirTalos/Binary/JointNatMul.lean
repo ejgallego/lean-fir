@@ -149,7 +149,7 @@ private theorem typedCall_natMul_facts {mod : Spec.Module} {entry : Name}
   have hArgTypes : Spec.argTypes .bits32 q.name = some [.nat, .nat] := by rw [hQName]; rfl
   simp only [Spec.Request.typed, hIO, hArgTypes, hArgs, Bool.false_or, Bool.and_eq_true] at typed
   have hBoth : Spec.ArgType.nat.admits h v0 = true ∧ Spec.ArgType.nat.admits h v1 = true := by
-    simpa using typed.1
+    simpa using typed.1.1
   have hLive0 : LiveValue h v0 := fun l hp => live l (.root (by simp [hArgs]) hp)
   have hLive1 : LiveValue h v1 := fun l hp => live l (.root (by simp [hArgs]) hp)
   have hDecOf : ∀ {v : Spec.Value .bits32}, Spec.ArgType.nat.admits h v = true → LiveValue h v →

@@ -150,10 +150,10 @@ theorem objects {q : Spec.Request .bits32} (dec : IsNatDecisionDecl q.name) (io 
     rcases dec with ⟨k, name⟩ | ⟨k, name⟩
     · have types : Spec.argTypes .bits32 q.name = some [.nat, .nat] := by rw [name]; cases k <;> rfl
       simp only [Spec.Request.typed, io, types, args, Bool.false_or, Bool.and_eq_true] at typed
-      exact ⟨.nat, .inl rfl, by simpa using typed.1⟩
+      exact ⟨.nat, .inl rfl, by simpa using typed.1.1⟩
     · have types : Spec.argTypes .bits32 q.name = some [.int, .int] := by rw [name]; cases k <;> rfl
       simp only [Spec.Request.typed, io, types, args, Bool.false_or, Bool.and_eq_true] at typed
-      exact ⟨.int, .inr rfl, by simpa using typed.1⟩
+      exact ⟨.int, .inr rfl, by simpa using typed.1.1⟩
   have one {T : Spec.ArgType} (which : T = .nat ∨ T = .int) {v : Spec.Value .bits32} (ok : T.admits h v = true) :
       ∃ r, v = .object r := by
     cases v with

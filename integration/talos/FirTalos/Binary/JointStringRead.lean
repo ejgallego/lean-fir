@@ -2160,7 +2160,7 @@ theorem byteArrayUget_answers {m : Spec.Module} {entry : Name} (prog : ProgramFa
   rw [hName, hPriv, hArgs] at typed
   simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes, Spec.provedIndex, beq_self_eq_true,
     Bool.or_true, Bool.true_or, Bool.not_true, Bool.false_or] at typed
-  obtain ⟨⟨_, hAll⟩, hRange⟩ := typed
+  obtain ⟨⟨⟨_, hAll⟩, hRange⟩, _⟩ := typed
   have hAdm0 : Spec.ArgType.admits h v0 .bytes = true := by
     change ([Spec.ArgType.bytes, .any, .any].zip [v0, .scalar (.usize i), v2]).all
       (fun (t, v) => t.admits h v) = true at hAll

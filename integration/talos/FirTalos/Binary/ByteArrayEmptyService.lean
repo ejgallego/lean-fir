@@ -39,7 +39,7 @@ theorem byteArrayEmpty_natArg {h : Spec.Heap .bits32} {q : Spec.Request .bits32}
   unfold Spec.Request.typed at typed
   rw [name, priv, args] at typed
   simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at typed
-  have hAll := typed.1.2
+  have hAll := typed.1.1.2
   change ([Spec.ArgType.nat].zip [v0]).all (fun (t, v) => t.admits h v) = true at hAll
   simp only [List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil, Bool.and_true] at hAll
   exact hAll

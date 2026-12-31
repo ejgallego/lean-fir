@@ -96,7 +96,7 @@ theorem byteArraySize_total {m : Spec.Module} {entry : Name} (prog : ProgramFact
   rw [hName, hPriv, hArgs] at typed
   simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at typed
   have hAdm0 : Spec.ArgType.admits h v0 .bytes = true := by
-    have hAll := typed.1.2
+    have hAll := typed.1.1.2
     change ([Spec.ArgType.bytes].zip [v0]).all (fun (t, v) => t.admits h v) = true at hAll
     simp only [List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil, Bool.and_true] at hAll
     exact hAll
@@ -319,7 +319,7 @@ theorem byteArraySizeOperates :
       unfold Spec.Request.typed at hTypedQ
       rw [← hQName, hPrivQ, hQArr] at hTypedQ
       simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at hTypedQ
-      have hAll := hTypedQ.1.2
+      have hAll := hTypedQ.1.1.2
       change ([Spec.ArgType.bytes].zip [v0]).all (fun (t, v) => t.admits hSpec v) = true at hAll
       simp only [List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil, Bool.and_true] at hAll
       exact hAll

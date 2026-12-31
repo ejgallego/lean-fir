@@ -92,7 +92,7 @@ theorem push_total
       rfl
     simp only [Spec.Request.typed, privateCall, domain, Bool.false_or,
       Bool.and_eq_true] at typed
-    apply List.all_eq_true.mp typed.1.2 (Spec.ArgType.array, v1)
+    apply List.all_eq_true.mp typed.1.1.2 (Spec.ArgType.array, v1)
     rw [hArgs]
     simp
   obtain ⟨l, c, xs, rfl, cell, obj⟩ := array_of_admission admitted

@@ -391,7 +391,7 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       have hAdm : Spec.ArgType.admits h v0 .nat = true := by
         simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
           hArgs, Bool.false_or, Bool.and_eq_true] at typed
-        simpa using typed.1.2
+        simpa using typed.1.1.2
       obtain ⟨c0, n, hC0, hRead⟩ := nat_content_of_admits hAdm hLive0
       first
         | exact hFinish c0 (.uint8 (UInt8.ofNat n)) hC0
@@ -470,7 +470,7 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       have hAdm : Spec.ArgType.admits h v0 (.below (2 ^ 8)) = true := by
         simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
           hArgs, Bool.false_or, Bool.and_eq_true] at typed
-        exact (by simpa using typed.1.2 : _ ∧ _).1
+        exact (by simpa using typed.1.1.2 : _ ∧ _).1
       obtain ⟨c0, n, hC0, hRead, hLt⟩ := below_content_of_admits hAdm hLive0 hNotSc0
       have hLt' : n < 256 := hLt
       exact hFinish c0 (.uint8 (UInt8.ofNat n)) hC0
@@ -483,7 +483,7 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       have hAdm : Spec.ArgType.admits h v0 (.below (2 ^ 32)) = true := by
         simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
           hArgs, Bool.false_or, Bool.and_eq_true] at typed
-        exact (by simpa using typed.1.2 : _ ∧ _).1
+        exact (by simpa using typed.1.1.2 : _ ∧ _).1
       obtain ⟨c0, n, hC0, hRead, hLt⟩ := below_content_of_admits hAdm hLive0 hNotSc0
       have hLt' : n < 4294967296 := hLt
       exact hFinish c0 (.uint32 (UInt32.ofNat n)) hC0
@@ -496,7 +496,7 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       have hAdm : Spec.ArgType.admits h v0 (.below (2 ^ 64)) = true := by
         simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
           hArgs, Bool.false_or, Bool.and_eq_true] at typed
-        exact (by simpa using typed.1.2 : _ ∧ _).1
+        exact (by simpa using typed.1.1.2 : _ ∧ _).1
       obtain ⟨c0, n, hC0, hRead, hLt⟩ := below_content_of_admits hAdm hLive0 hNotSc0
       have hLt' : n < 18446744073709551616 := hLt
       exact hFinish c0 (.uint64 (UInt64.ofNat n)) hC0
@@ -509,7 +509,7 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       have hAdm : Spec.ArgType.admits h v0 (.below (2 ^ 32)) = true := by
         simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
           WordSize.bits, hArgs, Bool.false_or, Bool.and_eq_true] at typed
-        exact (by simpa using typed.1.2 : _ ∧ _).1
+        exact (by simpa using typed.1.1.2 : _ ∧ _).1
       obtain ⟨c0, n, hC0, hRead, hLt⟩ := below_content_of_admits hAdm hLive0 hNotSc0
       have hLt' : n < 4294967296 := hLt
       exact hFinish c0 (.usize (BitVec.ofNat 32 n)) hC0

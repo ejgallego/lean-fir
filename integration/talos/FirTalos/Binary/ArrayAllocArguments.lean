@@ -81,9 +81,11 @@ theorem arrayAllocNatArg : ArrayAllocNatArg := by
       rfl
   have hNoProvedIndex : Spec.provedIndex q.name = false := by
     rcases hOwn with hName | hName <;> rw [hName] <;> decide
+  have hNotDecode : q.name ≠ ``String.decodeChar := by
+    rcases hOwn with hName | hName <;> rw [hName] <;> decide
   have hCapacity : Spec.ArgType.nat.admits h v1 = true := by
     have hTyped' := hTyped
-    simp [Spec.Request.typed, hPrivate, hArgTypes, hNoProvedIndex, hArgs] at hTyped'
+    simp [Spec.Request.typed, hPrivate, hArgTypes, hNoProvedIndex, hNotDecode, hArgs] at hTyped'
     exact hTyped'.2
   simp only [Bool.and_eq_true] at hEraseGuard
   have hGuardParts := hEraseGuard

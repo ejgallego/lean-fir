@@ -195,7 +195,7 @@ theorem byteArrayPush_served :
       unfold Spec.Request.typed at hT
       rw [hName, hPriv, hArgs] at hT
       simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at hT
-      have hAll := hT.1.2
+      have hAll := hT.1.1.2
       change ([Spec.ArgType.bytes, .any].zip [.object (.heap l), .scalar (.uint8 val)]).all
         (fun (t, v) => t.admits h v) = true at hAll
       simp only [List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil,

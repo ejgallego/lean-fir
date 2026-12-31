@@ -514,7 +514,7 @@ theorem unary_gives {α γ : Type} [Leaf α] [Leaf γ] {S : Spec.ArgType} (first
     | [x] => rw [e] at eq; simp at eq; exact ⟨x, rfl, eq.1, eq.2⟩
     | [] | _ :: _ :: _ => rw [e] at eq; simp at eq
   simp only [Spec.Request.typed, facts.private_, name, types, args, Bool.false_or, Bool.and_eq_true] at typed
-  have fit : S.admits h v = true := by simpa using typed.1
+  have fit : S.admits h v = true := by simpa using typed.1.1
   have alive : LiveValue h v := fun l at_ => live l (.root (by simp [args]) at_)
   obtain ⟨c, x, got, read⟩ := first fit alive
   have boxed : ∀ s, v ≠ .scalar s := by

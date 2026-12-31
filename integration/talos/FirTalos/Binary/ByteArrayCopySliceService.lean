@@ -346,7 +346,7 @@ theorem byteArrayCopySlice_served :
       unfold Spec.Request.typed at hT
       rw [sig.1, hPriv, hArgs] at hT
       simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes] at hT
-      have hAll := hT.1.2
+      have hAll := hT.1.1.2
       change ([Spec.ArgType.bytes, .nat, .bytes, .nat, .nat, .any].zip
           [.object (.heap lSrc), v1, .object (.heap lDst), v3, v4, .scalar (.uint8 exact)]).all
         (fun (t, v) => t.admits h v) = true at hAll

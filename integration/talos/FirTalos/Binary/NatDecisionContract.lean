@@ -227,7 +227,8 @@ theorem natDecision_reply_of_typed {mod : Spec.Module} {entry : Name}
       rw [hName]; cases k <;> rfl
     have hProved : Spec.provedIndex q.name = false := by
       rw [hName]; cases k <;> rfl
-    simp only [Spec.Request.typed, hPriv, hArgTypes, hProved, hArgsArr,
+    have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+    simp only [Spec.Request.typed, hPriv, hArgTypes, hProved, hDc, hArgsArr,
       Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
       List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
       List.all_cons, List.all_nil] at hTyped
@@ -249,7 +250,8 @@ theorem natDecision_reply_of_typed {mod : Spec.Module} {entry : Name}
       rw [hName]; cases k <;> rfl
     have hProved : Spec.provedIndex q.name = false := by
       rw [hName]; cases k <;> rfl
-    simp only [Spec.Request.typed, hPriv, hArgTypes, hProved, hArgsArr,
+    have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+    simp only [Spec.Request.typed, hPriv, hArgTypes, hProved, hDc, hArgsArr,
       Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
       List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
       List.all_cons, List.all_nil] at hTyped
@@ -485,8 +487,10 @@ theorem NatDecisionDeclarations.privateScalarCalls {mod : Spec.Module} {entry : 
               change Spec.argTypes .bits32 f = _; rw [hName]; cases k <;> rfl
             have hPr : Spec.provedIndex q.name = false := by
               change Spec.provedIndex f = _; rw [hName]; cases k <;> rfl
+            have hDc : (q.name != ``String.decodeChar) = true := by
+              change (f != _) = _; rw [hName]; cases k <;> rfl
             have hQT' := hQT
-            simp only [Spec.Request.typed, q, hPriv, hAT, hPr, hXsArr,
+            simp only [Spec.Request.typed, q, hPriv, hAT, hPr, hDc, hXsArr,
               Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
               List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
               List.all_cons, List.all_nil] at hQT'
@@ -501,8 +505,10 @@ theorem NatDecisionDeclarations.privateScalarCalls {mod : Spec.Module} {entry : 
               change Spec.argTypes .bits32 f = _; rw [hName]; cases k <;> rfl
             have hPr : Spec.provedIndex q.name = false := by
               change Spec.provedIndex f = _; rw [hName]; cases k <;> rfl
+            have hDc : (q.name != ``String.decodeChar) = true := by
+              change (f != _) = _; rw [hName]; cases k <;> rfl
             have hQT' := hQT
-            simp only [Spec.Request.typed, q, hPriv, hAT, hPr, hXsArr,
+            simp only [Spec.Request.typed, q, hPriv, hAT, hPr, hDc, hXsArr,
               Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
               List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
               List.all_cons, List.all_nil] at hQT'
@@ -5658,8 +5664,9 @@ private theorem natDecision_witness_answer
     rcases hDec with ⟨k, hName⟩ | ⟨k, hName⟩
     · have hAT : Spec.argTypes .bits32 q.name = some [.nat, .nat] := by rw [hName]; cases k <;> rfl
       have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;> rfl
+      have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
       have hQT := hTyped
-      simp only [Spec.Request.typed, hPriv, hAT, hPr, hArgsArr,
+      simp only [Spec.Request.typed, hPriv, hAT, hPr, hDc, hArgsArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
         List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
         List.all_cons, List.all_nil] at hQT
@@ -5677,8 +5684,9 @@ private theorem natDecision_witness_answer
           exact .inr ⟨l, c, rfl, hAt, hL, .inl ⟨_, hObj⟩⟩
     · have hAT : Spec.argTypes .bits32 q.name = some [.int, .int] := by rw [hName]; cases k <;> rfl
       have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;> rfl
+      have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
       have hQT := hTyped
-      simp only [Spec.Request.typed, hPriv, hAT, hPr, hArgsArr,
+      simp only [Spec.Request.typed, hPriv, hAT, hPr, hDc, hArgsArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
         List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
         List.all_cons, List.all_nil] at hQT
@@ -5732,8 +5740,9 @@ private theorem natDecision_witness_answer
       rcases hDec with ⟨k, hName⟩ | ⟨k, hName⟩
       · have hAT : Spec.argTypes .bits32 q.name = some [.nat, .nat] := by rw [hName]; cases k <;> rfl
         have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;> rfl
+        have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
         have hQT := hTyped
-        simp only [Spec.Request.typed, hPriv, hAT, hPr, hArgsArr,
+        simp only [Spec.Request.typed, hPriv, hAT, hPr, hDc, hArgsArr,
           Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
           List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
           List.all_cons, List.all_nil] at hQT ⊢
@@ -5741,8 +5750,9 @@ private theorem natDecision_witness_answer
           hAdmitsSame hS u1 v1 .nat (.inl rfl) hR1 hQT.2.2⟩
       · have hAT : Spec.argTypes .bits32 q.name = some [.int, .int] := by rw [hName]; cases k <;> rfl
         have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;> rfl
+        have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
         have hQT := hTyped
-        simp only [Spec.Request.typed, hPriv, hAT, hPr, hArgsArr,
+        simp only [Spec.Request.typed, hPriv, hAT, hPr, hDc, hArgsArr,
           Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
           List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
           List.all_cons, List.all_nil] at hQT ⊢
@@ -6457,7 +6467,8 @@ private theorem natDecision_answer_at_call
     rcases hDec with ⟨k, hName⟩ | ⟨k, hName⟩
     · have hAT : Spec.argTypes .bits32 qR.name = some [.nat, .nat] := by rw [hName]; cases k <;> rfl
       have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;> rfl
-      simp only [Spec.Request.typed, hNameL, hPubL, hPrivR, hAT, hPr, hQLArr, hQRArr,
+      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+      simp only [Spec.Request.typed, hNameL, hPubL, hPrivR, hAT, hPr, hDc, hQLArr, hQRArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true,
         List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
         List.all_cons, List.all_nil, List.length_cons, List.length_nil]
@@ -6466,7 +6477,8 @@ private theorem natDecision_answer_at_call
       rfl
     · have hAT : Spec.argTypes .bits32 qR.name = some [.int, .int] := by rw [hName]; cases k <;> rfl
       have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;> rfl
-      simp only [Spec.Request.typed, hNameL, hPubL, hPrivR, hAT, hPr, hQLArr, hQRArr,
+      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+      simp only [Spec.Request.typed, hNameL, hPubL, hPrivR, hAT, hPr, hDc, hQLArr, hQRArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true,
         List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
         List.all_cons, List.all_nil, List.length_cons, List.length_nil]
@@ -6484,8 +6496,9 @@ private theorem natDecision_answer_at_call
     rcases hDec with ⟨k, hName⟩ | ⟨k, hName⟩
     · have hAT : Spec.argTypes .bits32 qR.name = some [.nat, .nat] := by rw [hName]; cases k <;> rfl
       have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;> rfl
+      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
       have hQT := hTypedR
-      simp only [Spec.Request.typed, hPrivR, hAT, hPr, hQRArr,
+      simp only [Spec.Request.typed, hPrivR, hAT, hPr, hDc, hQRArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
         List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
         List.all_cons, List.all_nil] at hQT
@@ -6503,8 +6516,9 @@ private theorem natDecision_answer_at_call
           exact .inr ⟨l, c, rfl, hAt, hL, .inl ⟨_, hObj⟩⟩
     · have hAT : Spec.argTypes .bits32 qR.name = some [.int, .int] := by rw [hName]; cases k <;> rfl
       have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;> rfl
+      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
       have hQT := hTypedR
-      simp only [Spec.Request.typed, hPrivR, hAT, hPr, hQRArr,
+      simp only [Spec.Request.typed, hPrivR, hAT, hPr, hDc, hQRArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
         List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
         List.all_cons, List.all_nil] at hQT

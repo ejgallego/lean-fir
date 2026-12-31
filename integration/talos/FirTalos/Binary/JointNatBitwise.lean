@@ -125,7 +125,7 @@ theorem one_total {α β : Type} [Leaf α] [Leaf β] {S : Spec.ArgType} (first :
     simpa using this
   obtain ⟨v₀, args⟩ := array_to_one count
   simp only [Spec.Request.typed, io, types, args, Bool.false_or, Bool.and_eq_true] at typed
-  have hAd : S.admits h v₀ = true := by simpa using typed.1
+  have hAd : S.admits h v₀ = true := by simpa using typed.1.1
   obtain ⟨c₀, x, e₀, r₀⟩ := first hAd fun l at_ => live l (.root (by simp [args]) at_)
   have got : contents h q.args = some [c₀] := by simp [contents, args, e₀]
   refine ⟨(build h (Leaf.give (f x))).2, (build h (Leaf.give (f x))).1, ?_⟩
@@ -243,7 +243,7 @@ private theorem typedCall_natUnary_facts {mod : Spec.Module} {entry : Name}
   have hSz : q.args.size = 1 := by simpa using vals.1.symm
   obtain ⟨v0, hArgs⟩ := array_to_one hSz
   simp only [Spec.Request.typed, hIO, hArgTypes, hArgs, Bool.false_or, Bool.and_eq_true] at typed
-  have hAd0 : Spec.ArgType.nat.admits h v0 = true := by simpa using typed.1
+  have hAd0 : Spec.ArgType.nat.admits h v0 = true := by simpa using typed.1.1
   have hLive0 : LiveValue h v0 := fun l hp => live l (.root (by simp [hArgs]) hp)
   obtain ⟨c0, x, hC0, hR0⟩ := reads_nat hAd0 hLive0
   have hVal0 : SpecValueRel am (.word32 w0) v0 := by
@@ -312,7 +312,7 @@ private theorem typedCall_natPair_facts {mod : Spec.Module} {entry : Name}
   obtain ⟨v0, v1, hArgs⟩ := array_to_two hSz
   simp only [Spec.Request.typed, hIO, hArgTypes, hArgs, Bool.false_or, Bool.and_eq_true] at typed
   have hBoth : Spec.ArgType.nat.admits h v0 = true ∧ Spec.ArgType.nat.admits h v1 = true := by
-    simpa using typed.1
+    simpa using typed.1.1
   have hLive0 : LiveValue h v0 := fun l hp => live l (.root (by simp [hArgs]) hp)
   have hLive1 : LiveValue h v1 := fun l hp => live l (.root (by simp [hArgs]) hp)
   obtain ⟨c0, x, hC0, hR0⟩ := reads_nat hBoth.1 hLive0

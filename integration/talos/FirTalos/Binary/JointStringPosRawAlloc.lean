@@ -202,8 +202,8 @@ private theorem answers_next_prev {m : Spec.Module} {entry : Name} (p : ProgramF
   simp only [Spec.Request.typed, hPub, hArgTypes, hArgs, Bool.false_or, Bool.and_eq_true,
     List.length_cons, List.length_nil, List.zip_cons_cons, List.zip_nil_right,
     List.all_cons, List.all_nil, Bool.and_true] at typed
-  have hAd0 : Spec.ArgType.string.admits h a0 = true := by simpa using typed.1.2.1
-  have hAd1 : Spec.ArgType.nat.admits h a1 = true := by simpa using typed.1.2.2
+  have hAd0 : Spec.ArgType.string.admits h a0 = true := by simpa using typed.1.1.2.1
+  have hAd1 : Spec.ArgType.nat.admits h a1 = true := by simpa using typed.1.1.2.2
   obtain ⟨s, hC0⟩ := content_of_admits_string hAd0 fun l hp => live l (.root (by simp [hArgs]) hp)
   obtain ⟨c2, n, hC1, hReadN⟩ := content_of_admits_nat hAd1 fun l hp => live l (.root (by simp [hArgs]) hp)
   have hContents : contents h q.args = some [.leaf (.string s), c2] := by
@@ -266,9 +266,9 @@ private theorem answers_extract {m : Spec.Module} {entry : Name} (p : ProgramFac
   simp only [Spec.Request.typed, hPub, hArgTypes, hArgs, Bool.false_or, Bool.and_eq_true,
     List.length_cons, List.length_nil, List.zip_cons_cons, List.zip_nil_right,
     List.all_cons, List.all_nil, Bool.and_true] at typed
-  have hAd0 : Spec.ArgType.string.admits h a0 = true := by simpa using typed.1.2.1
-  have hAd1 : Spec.ArgType.nat.admits h a1 = true := by simpa using typed.1.2.2.1
-  have hAd2 : Spec.ArgType.nat.admits h a2 = true := by simpa using typed.1.2.2.2
+  have hAd0 : Spec.ArgType.string.admits h a0 = true := by simpa using typed.1.1.2.1
+  have hAd1 : Spec.ArgType.nat.admits h a1 = true := by simpa using typed.1.1.2.2.1
+  have hAd2 : Spec.ArgType.nat.admits h a2 = true := by simpa using typed.1.1.2.2.2
   obtain ⟨s, hC0⟩ := content_of_admits_string hAd0 fun l hp => live l (.root (by simp [hArgs]) hp)
   obtain ⟨c1, n1, hC1, hReadN1⟩ := content_of_admits_nat hAd1 fun l hp => live l (.root (by simp [hArgs]) hp)
   obtain ⟨c2, n2, hC2, hReadN2⟩ := content_of_admits_nat hAd2 fun l hp => live l (.root (by simp [hArgs]) hp)
@@ -2551,8 +2551,8 @@ private theorem posRawAlloc_step_operates
     simp only [Spec.Request.typed, hPub, hQArgTypes, hArgsArr, Bool.false_or, Bool.and_eq_true,
       List.length_cons, List.length_nil, List.zip_cons_cons, List.zip_nil_right,
       List.all_cons, List.all_nil, Bool.and_true] at typedQ
-    have hAd0 : Spec.ArgType.string.admits h v0 = true := by simpa using typedQ.1.2.1
-    have hAd1 : Spec.ArgType.nat.admits h v1 = true := by simpa using typedQ.1.2.2
+    have hAd0 : Spec.ArgType.string.admits h v0 = true := by simpa using typedQ.1.1.2.1
+    have hAd1 : Spec.ArgType.nat.admits h v1 = true := by simpa using typedQ.1.1.2.2
     have hLive0 : LiveValue h v0 := fun l hp => hLive l (.root (by simp [hArgsArr]) hp)
     have hLive1 : LiveValue h v1 := fun l hp => hLive l (.root (by simp [hArgsArr]) hp)
     obtain ⟨str, hStrC⟩ := content_of_admits_string hAd0 hLive0

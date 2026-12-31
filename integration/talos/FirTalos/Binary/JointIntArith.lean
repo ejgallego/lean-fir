@@ -155,7 +155,7 @@ theorem one_total {α γ : Type} [Leaf α] [Leaf γ] {S : Spec.ArgType} (first :
     simpa using this
   obtain ⟨v₀, args⟩ := array_to_one count
   simp only [Spec.Request.typed, io, types, args, Bool.false_or, Bool.and_eq_true] at typed
-  have hAdm : S.admits h v₀ = true := by simpa using typed.1
+  have hAdm : S.admits h v₀ = true := by simpa using typed.1.1
   obtain ⟨c₀, x, e₀, r₀⟩ := first hAdm fun l at_ => live l (.root (by simp [args]) at_)
   have got : contents h q.args = some [c₀] := by simp [contents, args, e₀]
   refine ⟨(build h (Leaf.give (f x))).2, (build h (Leaf.give (f x))).1, ?_⟩
@@ -7940,7 +7940,7 @@ private theorem decode_tableHostIn_unary {α γ : Type} [Leaf α] [Leaf γ] {S :
     simpa using this
   obtain ⟨v0, hArgs⟩ := array_to_one count
   simp only [Spec.Request.typed, io, hName ▸ hTypes, hArgs, Bool.false_or, Bool.and_eq_true] at typed
-  have hAdm : S.admits h v0 = true := by simpa using typed.1
+  have hAdm : S.admits h v0 = true := by simpa using typed.1.1
   have hLive0 : LiveValue h v0 := fun l hp => live l (.root (by simp [hArgs]) hp)
   obtain ⟨c0, x, hC0, hR0⟩ := first hAdm hLive0
   have hVal0 : SpecValueRel am (.word32 w) v0 := by
@@ -8002,7 +8002,7 @@ private theorem decode_tableHostIn_binary {α β γ : Type} [Leaf α] [Leaf β] 
     simpa using this
   obtain ⟨v0, v1, hArgs⟩ := array_to_two count
   simp only [Spec.Request.typed, io, hName ▸ hTypes, hArgs, Bool.false_or, Bool.and_eq_true] at typed
-  have hBoth : S.admits h v0 = true ∧ T.admits h v1 = true := by simpa using typed.1
+  have hBoth : S.admits h v0 = true ∧ T.admits h v1 = true := by simpa using typed.1.1
   have hLive0 : LiveValue h v0 := fun l hp => live l (.root (by simp [hArgs]) hp)
   have hLive1 : LiveValue h v1 := fun l hp => live l (.root (by simp [hArgs]) hp)
   obtain ⟨c0, x, hC0, hR0⟩ := first hBoth.1 hLive0

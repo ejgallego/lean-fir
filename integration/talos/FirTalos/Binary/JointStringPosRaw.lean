@@ -211,8 +211,8 @@ theorem answers {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry)
   simp only [Spec.Request.typed, hPub, hArgTypes, hArgs, Bool.false_or, Bool.and_eq_true,
     List.length_cons, List.length_nil, List.zip_cons_cons, List.zip_nil_right,
     List.all_cons, List.all_nil, Bool.and_true] at typed
-  have hAd0 : Spec.ArgType.string.admits h a0 = true := by simpa using typed.1.2.1
-  have hAd1 : Spec.ArgType.nat.admits h a1 = true := by simpa using typed.1.2.2
+  have hAd0 : Spec.ArgType.string.admits h a0 = true := by simpa using typed.1.1.2.1
+  have hAd1 : Spec.ArgType.nat.admits h a1 = true := by simpa using typed.1.1.2.2
   have hLive0 : ∀ l, Spec.pointsTo a0 l → Spec.LiveAt h l :=
     fun l hp => live l (.root (by simp [hArgs]) hp)
   have hLive1 : ∀ l, Spec.pointsTo a1 l → Spec.LiveAt h l :=
