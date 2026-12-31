@@ -1,6 +1,8 @@
-import Fir.LeanIR.Arch
-import Fir.LeanIR.Phase
-import Fir.Compiler.Resource
+module
+
+public import Fir.LeanIR.Arch
+public import Fir.LeanIR.Phase
+public import Fir.Compiler.Resource
 
 /-!
 # Behaviors and the interface of a backend
@@ -18,6 +20,8 @@ also run out of resources (`exhausted`), with evidence.
   deterministic host.
 - `TargetBackend` is what a backend provides. It allows several exported functions.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler
 
