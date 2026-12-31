@@ -99,7 +99,11 @@ const twoAtOnce = label =>
    bash "$Q" ${label} -- bash -c "$job" & bash "$Q" ${label} -- bash -c "$job" & wait`;
 
 test('heavy commands do not overlap', () => {
-  const r = locked(twoAtOnce('build'));
+  // Start the second command only once the first one holds the lock.
+  const r = locked(`job='echo start >>"$ORDER"; sleep 2; echo end >>"$ORDER"'
+    bash "$Q" build -- bash -c "$job" &
+    until [ -s "$ORDER" ]; do sleep 0.02; done
+    bash "$Q" build -- bash -c "$job"; wait`);
   assert.equal(r.order, 'start\nend\nstart\nend\n');
   assert.match(r.stderr, /WAIT build/);
 });
