@@ -17,12 +17,9 @@ Closes the three `Nat`-indexed `stringTable` read externals on top of
    Uses `Spec.provedIndex ``String.getUTF8Byte = true` + `Spec.inRange`, `Leaf Gone.read`,
    and `CanonicalNatLiveCall` from `TypedCall`.
 3. **`String.decodeChar`** — complete `stringDecodeCharInstalled`,
-   `compiled_stringDecodeChar_kept_deps`, `stringDecodeCharOperates` (against `tableHost`),
-   `stringDecodeCharOperatesIn` (against `tableHostIn`), and mechanized counterexamples
-   `stringDecodeChar_not_served_host` / `stringDecodeChar_not_served_hostIn` proving that
-   `Served.total` genuinely fails because `Spec.provedIndex ``String.decodeChar = false`
-   and `Spec.Request.typed` does not enforce `(s.toByteArray.utf8DecodeChar? i).isSome = true`
-   (witnessed on the empty string `""` at byte index `0`).
+   `compiled_stringDecodeChar_kept_deps`, `stringDecodeCharOperates` (against `tableHost`)
+   and `stringDecodeCharOperatesIn` (against `tableHostIn`). `Spec.Request.typed` asks that a
+   character starts at the position. A `HelperEntry` that uses this is still to be written.
 
 `ByteArray.size` has its own entry in `JointByteArraySize.lean`.
 
@@ -1097,7 +1094,7 @@ noncomputable def stringGetUTF8ByteEntry : HelperEntry callPrimitives callHost w
       (.inl ⟨_, _, b, rfl, by rw [replaceHeap_self (store.clean rel)]; exact rel,
         fun b'' ⟨_, after⟩ drops => run b'' (pages_pos_of_allocating store.allocating after) drops⟩)
 
-/-! ## Section 5: `String.decodeChar` (`installed`, `operates`, and Mechanized `¬Served` Witness) -/
+/-! ## Section 5: `String.decodeChar` (`installed` and `operates`) -/
 
 def StringDecodeCharOwn (n : Name) : Prop := n = ``String.decodeChar
 
@@ -1310,176 +1307,5 @@ theorem stringDecodeCharOperatesIn :
         · rfl
     exact hSame
   · simp only [typedTarget, here, ↓reduceIte]
-
-/-! ### Mechanized `¬Served.total` counterexample for `String.decodeChar` -/
-
-private def decodeCharParams : Array Spec.Param :=
-  #[⟨⟨.num `x 0⟩, `s, LCNF.ImpureType.object, true⟩,
-    ⟨⟨.num `x 1⟩, `i, LCNF.ImpureType.tobject, true⟩,
-    ⟨⟨.num `x 2⟩, `h, LCNF.ImpureType.erased, false⟩]
-
-private def decodeCharWitnessProgram : ImpureProgram :=
-  ⟨#[{ name := `main, params := #[⟨⟨.num `x 0⟩, `x, LCNF.ImpureType.uint32, false⟩], levelParams := [],
-       type := LCNF.ImpureType.uint32, inlineAttr? := none,
-       value := .code (.return ⟨.num `x 0⟩) },
-     { name := ``String.decodeChar, params := decodeCharParams, levelParams := [],
-       type := LCNF.ImpureType.uint32, inlineAttr? := none,
-       value := .extern ⟨[]⟩ }]⟩
-
-private def decodeCharWitnessMod : Spec.Module :=
-  Spec.Module.ofProgram decodeCharWitnessProgram fun n =>
-    { initClass := .regular, publicIO := n != ``String.decodeChar }
-
-private theorem decodeCharWitness_wf : Spec.checkModule .bits32 decodeCharWitnessMod = true := by
-  cbv
-
-private theorem decodeCharWitness_accepted : Accepted decodeCharWitnessMod `main := by
-  refine .of_tier1 ?_ (by decide +kernel)
-  unfold Spec.checkTier1Ownership
-  rw [Spec.checkWith, decodeCharWitness_wf]
-  have hChk : (match Spec.RC.certify true .bits32 decodeCharWitnessMod `main with
-      | .ok _ => true | .error _ => false) = true := by decide +kernel
-  cases h : Spec.RC.certify true .bits32 decodeCharWitnessMod `main with
-  | ok _ => simp
-  | error _ => simp [h] at hChk
-
-private theorem decodeCharWitness_priv : PrivatePrimitives decodeCharWitnessMod := by
-  intro f d found attr ext _
-  have hMem : d ∈ decodeCharWitnessProgram.decls := Array.mem_of_find?_eq_some found
-  have hNm : d.name = f := by simpa [Program.findDecl?] using Array.find?_some found
-  subst f
-  simp [decodeCharWitnessProgram, Array.mem_def] at hMem
-  rcases hMem with rfl | rfl
-  · cases ext
-  · rfl
-
-private theorem decodeCharWitness_typed :
-    StringDecodeCharTyped decodeCharWitnessMod ``String.decodeChar := by
-  refine ⟨rfl, decodeCharWitnessProgram.decls[1]!, ⟨[]⟩,
-    decodeCharParams[0]!, decodeCharParams[1]!, decodeCharParams[2]!, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  simp [decodeCharWitnessMod, Spec.Module.ofProgram, Program.findDecl?, decodeCharWitnessProgram]
-
-private theorem memRel_initial (tables : ClosureTables) :
-    MemRel true tables #[] MemoryState.initial AddrMap.empty := by
-  refine ⟨HeapRel.initial, Blocks.none, ?_, ?_⟩
-  · exact ⟨Nat.zero_le _, fun _ _ _ _ cell => by simp at cell⟩
-  · exact fun _ _ _ _ cell => by simp at cell
-
-/-- **Mechanized counterexample to `Served.total` for `String.decodeChar`:**
-there exist an accepted module (`decodeCharWitnessMod`), a valid `MemRel true` heap containing
-the live empty string `""` at location `0`, and a well-formed typed live request `q` calling
-`String.decodeChar "" 0 _` (which satisfies `q.typed h = true` because
-`Spec.provedIndex ``String.decodeChar = false` and `Spec.argTypes` only checks `[.string, .nat, .any]`),
-yet `tablePrimitives.meaning q h 0 = .refuse "unsupported arguments"` because
-`("".toByteArray.utf8DecodeChar? 0).isSome = false`. -/
-theorem stringDecodeChar_refused_on_empty_string :
-    ∃ (m : Spec.Module) (entry : Name) (tables : ClosureTables)
-      (q : Spec.Request .bits32) (h : Spec.Heap .bits32) (s : MemoryState) (am : AddrMap),
-      ProgramFacts m entry ∧
-      StringDecodeCharTyped m q.name ∧
-      q.wellFormed m ∧
-      q.typed h = true ∧
-      LiveArgs h q.args ∧
-      SharesPaid h q ∧
-      MemRel true tables h s am ∧
-      tablePrimitives.meaning q h 0 = .refuse "unsupported arguments" := by
-  let tables : ClosureTables := { dispatch := #[], descriptors := #[], shapes := [] }
-  have hInit : MemRel true tables #[] MemoryState.initial AddrMap.empty := memRel_initial tables
-  have hFresh : Fresh tables AddrMap.empty (#[] : Spec.Heap .bits32).size
-      (cellBytes (.string "")) (.string "") (allocateLeaf · (.string "")) :=
-    leaf_fresh tables AddrMap.empty 0 (by simp [answerable, isLeaf])
-  have hCharge : cellBytes (.string "") ≤ objectBytes (.string "") + 0 := by decide
-  have hPlace := hFresh.place (extra := 0) (what := "empty string") hInit hCharge 0
-  rcases hPlace with ⟨_, _, hOverflow⟩ | ⟨s1, a1, _, _, hMem1, _, _, _⟩
-  · exfalso
-    have h1 : heapBytes (#[] : Spec.Heap .bits32) = 0 := rfl
-    have h2 : heapBytes (Spec.alloc (#[] : Spec.Heap .bits32) (.string "")).1 = objectBytes (.string "") := by
-      rw [heapBytes_alloc]; simp [h1]
-    rw [h1, h2] at hOverflow
-    have hCur : MemoryState.initial.heapCursor = heapBase := rfl
-    have hObjB : objectBytes (.string "") = 56 := by decide
-    rw [hCur, hObjB] at hOverflow
-    simp only [wordModulus, heapBase] at hOverflow
-    omega
-  · let h1 : Spec.Heap .bits32 := (Spec.alloc (#[] : Spec.Heap .bits32) (.string "")).1
-    let q : Spec.Request .bits32 := {
-      name := ``String.decodeChar
-      params := decodeCharParams
-      result := .scalar .uint32
-      args := #[.object (.heap 0), .object (.tagged 0 (by decide)), .erased]
-      publicIO := false
-      attr := ⟨[]⟩
-      resultMode := .owned }
-    have hWf : q.wellFormed decodeCharWitnessMod := by
-      refine ⟨rfl, decodeCharWitnessProgram.decls[1]!, ?_, rfl, rfl, rfl, rfl, rfl,
-        [(⟨.num `x 2⟩, .erased), (⟨.num `x 1⟩, .object (.tagged 0 (by decide))),
-         (⟨.num `x 0⟩, .object (.heap 0))], ?_⟩
-      · simp [q, decodeCharWitnessMod, Spec.Module.ofProgram, Program.findDecl?, decodeCharWitnessProgram]
-      · rfl
-    have hTyped : q.typed h1 = true := by
-      simp [q, h1, Spec.alloc, Spec.Request.typed, Spec.argTypes, Spec.provedIndex,
-        Spec.ArgType.admits, Spec.ArgType.admits.kind]
-    have hLive : LiveArgs h1 q.args := by
-      intro l hReach
-      have hEq0 : l = 0 := by
-        induction hReach with
-        | root hMem hPt =>
-          simp [q] at hMem
-          rcases hMem with rfl | rfl | rfl
-          · cases hPt; rfl
-          · cases hPt
-          · cases hPt
-        | field _ hAt _ hInF _ ih =>
-          subst ih
-          simp [h1, Spec.alloc] at hAt
-          subst hAt
-          simp [Spec.HeapObject.fields] at hInF
-      subst hEq0
-      exact ⟨{ object := .string "" }, by simp [h1, Spec.alloc], rfl⟩
-    have hRefuse : tablePrimitives.meaning q h1 0 = .refuse "unsupported arguments" := by
-      simp only [tablePrimitives, Contract.Primitives.select,
-        show isArrayRead q.name = false from rfl, Bool.false_eq_true, ↓reduceIte]
-      change leafMeaning (fun args => do (← leafTable ``String.decodeChar) args) q h1 0 = _
-      unfold leafMeaning
-      have hLent : allLent q.params q.args = true := by
-        simp [allLent, q, decodeCharParams, Spec.Value.loc?]
-      have hCont : contents h1 q.args =
-          some [.leaf (.string ""), .tagged 0 (by decide), .erased] := by
-        simp [contents, q, h1, Spec.alloc, content, isLeaf]
-      have hNone : (leafTable ``String.decodeChar).bind
-          (fun f => f [.leaf (.string ""), .tagged 0 (by decide), .erased]) = none := by
-        change fn3? (fun (s : String) (i : Nat) (_ : Gone) =>
-          if h : (s.toByteArray.utf8DecodeChar? i).isSome = true then some (s.decodeChar i h) else none)
-          [.leaf (.string ""), .tagged 0 (by decide), .erased] = none
-        have hNoDec : ByteArray.empty.utf8DecodeChar? 0 = none := by decide
-        simp [fn3?, Leaf.read, hNoDec]
-      simp [q, hLent, hCont, hNone,
-        show (Spec.ResultMode.owned == Spec.ResultMode.owned) = true from rfl]
-    have hPaid : SharesPaid h1 q :=
-      ⟨h1, by simp [releaseAll, taken, q, decodeCharParams, Spec.Value.loc?]; rfl⟩
-    exact ⟨decodeCharWitnessMod, `main, tables, q, h1, s1, AddrMap.empty.extend 0 a1,
-      ⟨decodeCharWitness_accepted, decodeCharWitness_priv⟩, decodeCharWitness_typed,
-      hWf, hTyped, hLive, hPaid, hMem1, hRefuse⟩
-
-/-- **`String.decodeChar` is NOT `Served` over `tableHost`** under signature-only `StringDecodeCharTyped`,
-because `Spec.Request.typed` does not enforce UTF-8 boundary validity (`utf8DecodeChar?.isSome`). -/
-theorem stringDecodeChar_not_served_host :
-    ¬ Served tablePrimitives tableHost StringDecodeCharTyped := by
-  intro hServed
-  obtain ⟨m, entry, tables, q, h, s, am, prog, hT, hWf, hTyped, hLive, hPaid, hMem, hRefuse⟩ :=
-    stringDecodeChar_refused_on_empty_string
-  obtain ⟨v, h', hOk⟩ := hServed.total 0 prog hT hWf hTyped hLive hPaid hMem
-  rw [hRefuse] at hOk
-  cases hOk
-
-/-- **`String.decodeChar` is NOT `Served` over `tableHostIn`** under signature-only `StringDecodeCharTyped`. -/
-theorem stringDecodeChar_not_served_hostIn :
-    ¬ Served tablePrimitives tableHostIn StringDecodeCharTyped := by
-  intro hServed
-  obtain ⟨m, entry, tables, q, h, s, am, prog, hT, hWf, hTyped, hLive, hPaid, hMem, hRefuse⟩ :=
-    stringDecodeChar_refused_on_empty_string
-  obtain ⟨v, h', hOk⟩ := hServed.total 0 prog hT hWf hTyped hLive hPaid hMem
-  rw [hRefuse] at hOk
-  cases hOk
 
 end FirTalos.Linking.Joint.ByteArraySizeAndReads
