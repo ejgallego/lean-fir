@@ -6,6 +6,9 @@ import all Init.Prelude
 import all Init.Data.ToString.Name
 import all Init.Data.String.TakeDrop
 import all Init.Meta.Defs
+import all Init.Data.Stream
+import all Init.Data.Repr
+import all Init.Data.Array.Subarray.Split
 import all Lean.Expr
 import all Lean.Compiler.LCNF.Basic
 import all Lean.Compiler.LCNF.Types
@@ -34,7 +37,8 @@ open Lean.Compiler
 
 /-! ## LCNF projections
 
-Hidden: `LCNF.Cases.alts`, `LCNF.FunDecl.value` and `LCNF.Alt.getCode`.
+Hidden: `LCNF.Cases.alts`, `LCNF.Cases.discr`, `LCNF.FunDecl.value` and
+`LCNF.Alt.getCode`.
 
 These are ordinary functions because the types are mutual inductives.
 Recursive functions over `LCNF.Code` need their values on constructors to
@@ -43,6 +47,10 @@ prove termination. -/
 theorem cases_alts_mk {pu : LCNF.Purity} (typeName : Name) (resultType : Expr)
     (discr : FVarId) (alts : Array (LCNF.Alt pu)) :
     (LCNF.Cases.mk typeName resultType discr alts).alts = alts := by rfl
+
+theorem cases_discr_mk {pu : LCNF.Purity} (typeName : Name) (resultType : Expr)
+    (discr : FVarId) (alts : Array (LCNF.Alt pu)) :
+    (LCNF.Cases.mk typeName resultType discr alts).discr = discr := by rfl
 
 theorem funDecl_value_mk {pu : LCNF.Purity} (fvarId : FVarId) (binderName : Name)
     (params : Array (LCNF.Param pu)) (type : Expr) (value : LCNF.Code pu) :
@@ -54,6 +62,10 @@ theorem alt_getCode_ctorAlt {pu : LCNF.Purity} (info : LCNF.CtorInfo)
 
 theorem alt_getCode_default {pu : LCNF.Purity} (code : LCNF.Code pu) :
     (LCNF.Alt.default code).getCode = code := by rfl
+
+theorem alt_getCode_size {pu : LCNF.Purity} (alt : LCNF.Alt pu) :
+    sizeOf alt.getCode < sizeOf alt := by
+  cases alt <;> simp [LCNF.Alt.getCode] <;> omega
 
 /-! ## Constructor descriptions
 
@@ -98,6 +110,31 @@ theorem isObj_erased : isObj LCNF.ImpureType.erased = false := by rfl
 
 theorem constName_const (name : Name) (levels : List Level) :
     (Expr.const name levels).constName = name := by rfl
+
+theorem boxed_cases (type : Expr) :
+    LCNF.ImpureType.Lean.Expr.boxed type = LCNF.ImpureType.object ∨
+      LCNF.ImpureType.Lean.Expr.boxed type = LCNF.ImpureType.tagged ∨
+      LCNF.ImpureType.Lean.Expr.boxed type = LCNF.ImpureType.tobject := by
+  unfold LCNF.ImpureType.Lean.Expr.boxed
+  split <;> simp
+
+/-! ## Decimal digits
+
+Hidden: `Nat.toDigitsCore` and `Nat.toDigits`.
+
+Generated import names end in a printed number. Proofs that these names
+differ read the digits back. -/
+
+theorem nat_toDigitsCore_zero (base n : Nat) (digits : List Char) :
+    Nat.toDigitsCore base 0 n digits = digits := by rfl
+
+theorem nat_toDigitsCore_succ (base fuel n : Nat) (digits : List Char) :
+    Nat.toDigitsCore base (fuel + 1) n digits =
+      if n / base = 0 then Nat.digitChar (n % base) :: digits
+      else Nat.toDigitsCore base fuel (n / base) (Nat.digitChar (n % base) :: digits) := by rfl
+
+theorem nat_toDigits_eq (base n : Nat) :
+    Nat.toDigits base n = Nat.toDigitsCore base (n + 1) n [] := by rfl
 
 /-! ## Comparing names
 
@@ -148,6 +185,32 @@ theorem ctorInfo_lawfulBEq : LawfulBEq LCNF.CtorInfo where
       ((a.size == b.size) && ((a.usize == b.usize) && (a.ssize == b.ssize))))) = true at h
     cases a; cases b
     simpa [Bool.and_eq_true] using h
+
+/-! ## Arrays as streams
+
+Hidden: `Std.Stream.next?` and `Std.toStream` on arrays, and the array
+slices behind them, including `Subarray.drop`.
+
+A loop `for x in xs, y in ys` walks `ys` as a stream. The semantics binds
+parameters to arguments with such a loop. -/
+
+theorem toStream_array {α : Type u} (xs : Array α) :
+    Std.toStream xs = xs[*...*] := by rfl
+
+theorem stream_next?_drop {α : Type u} {s : Subarray α} (h : s.start < s.stop) :
+    Std.Stream.next? s =
+      some (s.array[s.start]'(Nat.lt_of_lt_of_le h s.stop_le_array_size), s.drop 1) := by
+  simp only [Std.Stream.next?, h, ↓reduceDIte]
+  simp [Subarray.drop, Nat.min_eq_left h]
+  rfl
+
+theorem stream_pair_first {α : Type u} (v w : α) :
+    Std.Stream.next? (Std.toStream #[v, w]) =
+      some (v, (Std.toStream #[v, w]).drop 1) := by rfl
+
+theorem stream_pair_second {α : Type u} (v w : α) :
+    Std.Stream.next? ((Std.toStream #[v, w]).drop 1) =
+      some (w, ((Std.toStream #[v, w]).drop 1).drop 1) := by rfl
 
 /-! ## Printing names
 
