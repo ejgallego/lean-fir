@@ -1,13 +1,14 @@
 import FirTalos.Binary.JointTheorem
-import FirTalos.Binary.ExternalWordSource
+import FirTalos.Binary.ImportsCoveredProducer
 
 /-!
 # From the joint contract to `Correct`
 
 `Correct binaryModel callPrimitives` speaks of every accepted program and of every pair of related hosts.
 `tableContract` has premises on the program. `Gaps` lists those that are open: `tableCorrect` is the theorem for each
-program that satisfies them, and `correct_of_gaps` proves that nothing else is missing for `Correct`. A program may declare externals that the table lacks, for example `panicCore`, if no
-run can enter them.
+program that satisfies them, and `correct_of_gaps` proves that nothing else is missing for `Correct`. Runtime imports follow
+from acceptance and compilation. An external declaration needs no helper if the entry and constants cannot
+reach it and no routed function calls it. The name condition still applies.
 -/
 
 set_option autoImplicit false
@@ -21,10 +22,19 @@ open FirTalos.Binary FirTalos.Binary.BinaryModel FirTalos.Binary.ExternalOracleB
 `Correct` does not give. A new entry of `All.entry` makes it true for more programs. -/
 structure Gaps {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry) : Prop where
-  /-- Each import that a function of the program calls has a helper. -/
-  imports : ImportsCovered (fun m t => All.entry.covers m t ∨ ClosureCall t) m entries art.artifact.source
+  /-- Routing retains calls even in functions outside the reach of the entry and constants. -/
+  outside : OutsideCallsCovered (All.entry.scope m) m entry entries art.artifact.source
   /-- The table covers each external declaration that a run can enter, and no import has a name of one part. -/
   externals : InScope (All.entry.scope m) m entry art.artifact.source
+
+/-- All runtime imports are covered by construction. The two external
+premises account for every called external row. -/
+theorem Gaps.imports {m : Spec.Module} {entries : Array Name} {entry : Name}
+    {art : CompiledArtifact typedBinaryBackend m.program entries entry}
+    (gaps : Gaps art) (accepted : Accepted m entry) :
+    ImportsCovered (fun m t => All.entry.covers m t ∨ ClosureCall t) m entries art.artifact.source := by
+  have compiled := (CompilerImports.binaryBackend_compile_ok_decomp CompiledDecode.typedExportLookup art.compiled).1
+  exact (importsCovered_iff (covers := All.entry.covers) accepted compiled gaps.externals.calls).mpr gaps.outside
 
 /-- The binary imports nothing, so `PublicImported` makes every external declaration except `panicCore` private. -/
 theorem private_of_publicImported {m : Spec.Module} {entries : Array Name} {entry : Name}
@@ -46,7 +56,7 @@ theorem meetsContract_of_gaps {m : Spec.Module} {entries : Array Name} {entry : 
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     (hosts : Hosts m callPrimitives (binaryHostRel art.artifact) src tgt) : MeetsContract binaryModel art src tgt := by
   exact tableContract art accepted (private_of_publicImported art visible) hosts.admissible hosts.interprets
-    gaps.externals gaps.imports (warmUnchanged _ _)
+    gaps.externals (gaps.imports accepted) (warmUnchanged _ _)
 
 /-- **The bridge**: if no accepted program has a gap, the compiler is correct for the binary model. -/
 theorem correct_of_gaps

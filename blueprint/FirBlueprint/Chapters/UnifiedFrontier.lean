@@ -67,6 +67,7 @@ import FirTalos.Binary.MarkerLoopRuns
 import FirTalos.Binary.ClosureEntry
 import FirTalos.Binary.JointAll
 import FirTalos.Binary.JointTheorem
+import FirTalos.Binary.JointCorrect
 import FirTalos.Binary.JointCheck
 import FirTalos.Binary.SignatureGaps
 import FirTalos.Binary.MainTheorem
@@ -1229,20 +1230,20 @@ diagnostic probe `Joint.Check.tableContract?` (premises checked by execution,
 not a general proof). `Joint.correct_of_gaps` bridges `Joint.tableContract` to
 `Correct binaryModel callPrimitives` across arbitrary related hosts,
 discharging `PrivatePrimitives` via `private_of_publicImported` and
-`WarmUnchanged` via `FirTalos.Linking.warmUnchanged`. The remaining open
-linking conditions are the fields of `FirTalos.Linking.Joint.Gaps`
-({bpref "open-part3-imports-covered"}[],
-{bpref "open-part3-public-io-and-privacy"}[]).
+`WarmUnchanged` via `FirTalos.Linking.warmUnchanged`. The import proof
+({bpref "open-part3-imports-covered"}[]) leaves only external helper
+coverage and the name condition in `FirTalos.Linking.Joint.Gaps`
+({bpref "open-part3-public-io-and-privacy"}[]).
 :::
 
 :::theorem "v2-table-correct" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.tableCorrect, FirTalos.Linking.Joint.correct_of_tableCorrect, FirTalos.Linking.Joint.goal_of_gaps") (uses := "v2-joint-table-contract, open-part2-warm-unchanged, open-part3-bridge-to-correct")
 *First goal, proved (`Joint.tableCorrect`):* the bytes behave like the source
 for every accepted program that uses only proved helpers, for every entry and
 every pair of related hosts. The only premise beyond those of `Correct` is
-`Joint.Gaps`: each runtime import that the program calls, and each external
-declaration that a run can enter, has an entry in `All.entry`. The theorem does
-not say how many programs satisfy `Accepted` and `Gaps`; the program sweep
-measures that. `Joint.goal_of_gaps` derives `CompilerV2Goal` from `Gaps` for all
+`Joint.Gaps`. The table must cover external declarations reachable from the
+entry or a constant, plus any others called in a routed function. Every
+external import must have a hierarchical name. The program sweep measures
+how many programs satisfy `Accepted` and `Gaps`. `Joint.goal_of_gaps` derives `CompilerV2Goal` from `Gaps` for all
 accepted programs and `Covers typedBinaryBackend`.
 :::
 
@@ -1347,21 +1348,26 @@ memory certificate no longer depends on the target host and `Gaps.certificate`
 is eliminated.
 :::
 
-:::theorem "open-part3-imports-covered" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract")
-*Part 3 import-producer lemma (`count-3-hypotheses`, `Gaps.imports`):*
-`ImportsCovered` is now restricted to imports actually called by functions of
-the routed module (`Linker.targets`). Derive `Gaps.imports` universally from
-helper coverage and the lowered runtime-operation producer classification
-(without requiring `Supported` inside `Correct`).
+:::theorem "open-part3-imports-covered" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.CheckedRuntime.allowed_of_lower, FirTalos.Linking.Joint.runtimeImport_covered, FirTalos.Linking.Joint.importsCovered_iff, FirTalos.Linking.Joint.Gaps.imports") (uses := "v2-joint-table-contract")
+*Part 3 import coverage is proved from external coverage.*
+For every accepted program that compiles, `Joint.runtimeImport_covered`
+classifies every runtime row as a core operation, a cache write or a closure
+operation. The proof follows checked code and generated apply functions
+through lowering. It needs no `Supported` premise. Given reachable external
+coverage, `Joint.importsCovered_iff` reduces `ImportsCovered` exactly to
+`Gaps.outside`. The theorem `Gaps.imports` supplies this result to
+`Joint.meetsContract_of_gaps`.
 :::
 
 :::theorem "open-part3-public-io-and-privacy" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract")
 *Part 3 external coverage & public I/O (`count-3-hypotheses`,
-`Gaps.externals`):* `Joint.private_of_publicImported` derives
+`Gaps.externals` and `Gaps.outside`):* `Joint.private_of_publicImported` derives
 `PrivatePrimitives` from `PublicImported` and `SelfContained` for every
-compiled binary artifact. `Gaps.externals` asks for a table entry only for the
-external declarations that a run can enter, so a declaration that is never
-called, such as `panicCore`, is no obstacle. For reached `panicCore` calls,
+compiled binary artifact. `Gaps.externals` requires hierarchical names for
+all external imports and table entries for the declarations in `CanEnter`.
+`Gaps.outside` requires a helper for any other external import called by a
+routed function, even in code unreachable from the chosen entry. An import
+outside `CanEnter` with no such call needs no helper. For reached `panicCore` calls,
 `Joint.application_refines` now derives hosted trap replay from source
 `.unreach` or earlier exhaustion via `HostedFailure.hosted_unreach` (other
 wrong-shape faults remain excluded per
@@ -1420,7 +1426,6 @@ open obligations ({bpref "open-part1-unrefined-lowering"}[],
 {bpref "open-part3-helper-int-mul"}[],
 {bpref "open-part3-helper-float-and-nat-staged"}[],
 {bpref "open-part3-helper-container-writes"}[],
-{bpref "open-part3-imports-covered"}[],
 {bpref "open-part3-public-io-and-privacy"}[], and
 {bpref "open-covers-stage4-link"}[]) completes the goal.
 :::

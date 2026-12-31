@@ -268,8 +268,8 @@ is the authoritative reference for open linking conditions rather than
 *
   * Part 3: Linking theorem bridge & hypotheses beyond helpers
   * `count-3-hypotheses`
-  * `Joint.tableContract`, `Joint.tableCorrect`, `Joint.correct_of_gaps`, `Joint.private_of_publicImported`, `SelfContained`, `BytesOnlyRuns` proved ({bpref "v2-table-correct"}[], {bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[]); open linking fields tracked in `Joint.Gaps`
-  * {bpref "open-part3-bridge-to-correct"}[], {bpref "open-part3-imports-covered"}[], {bpref "open-part3-public-io-and-privacy"}[]
+  * `Joint.tableContract`, `Joint.tableCorrect`, `Joint.correct_of_gaps`, `Joint.private_of_publicImported`, `SelfContained`, `BytesOnlyRuns` proved ({bpref "v2-table-correct"}[], {bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[]). `Gaps.imports` follows from external coverage ({bpref "open-part3-imports-covered"}[]).
+  * External helpers and names in `Joint.Gaps` ({bpref "open-part3-public-io-and-privacy"}[])
 *
   * Coverage (`Covers`, counted apart)
   * `count-covers`
