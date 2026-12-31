@@ -1002,6 +1002,7 @@ private theorem allowedCalleeNames_eq :
     ResidentNatArithmetic.mulGenericFunction, ResidentNatArithmetic.mulFunction,
     ResidentNatArithmetic.intMulFunction,
     ResidentNatMultiplication.function,
+    ResidentNatMultiplication.integerFunction,
     bigExtName_intOfNat, bigExtName_intNatAbs, bigExtName_intNeg, bigExtName_intNegSucc,
     bigExtName_intAdd, bigExtName_intSub, bigExtName_natAdd,
     natArithExtName_mul, natArithExtName_intMul]
@@ -1513,7 +1514,8 @@ theorem natArithmetic_has_mulHelpers {m out : Fir.Wasm.Module}
     apply hLift
     have hIn0 : ResidentNatArithmetic.intMulFunction ∈ selExt0 := by
       refine Array.mem_filter.mpr ⟨by simp [ResidentNatArithmetic.externalFunctions], ?_⟩
-      exact Array.any_eq_true'.mpr ⟨`Int.mul, hInPres, by simp [ResidentNatArithmetic.intMulFunction]⟩
+      exact Array.any_eq_true'.mpr ⟨`Int.mul, hInPres,
+        by simp [ResidentNatArithmetic.intMulFunction, ResidentNatMultiplication.integerFunction]⟩
     show ResidentNatArithmetic.intMulFunction ∈
       (if needsMul && !selExt0.any (·.name == ResidentNatArithmetic.mulFunction.name)
        then selExt0.push ResidentNatArithmetic.mulFunction else selExt0)
@@ -5303,356 +5305,378 @@ end BigNumericArith
 
 section IntMul
 
-open private leftParam rightParam leftSignLocal rightSignLocal resultSignLocal
-  leftNaturalLocal rightNaturalLocal productLocal integerLocal resultLocal releaseLocal
-  from Fir.Wasm.Emit.ResidentNatArithmetic
+open private wordProduct wideProduct finishSignedLimb asObject
+  a b na nb lo64 negative productLocals
+  from Fir.Wasm.Emit.ResidentNatMultiplication
 
-private def checkedDecProgram (slot decIdx : Nat) : Wasm.Program := [
-  .localGet slot, .const 1, .and,
-  .iff 0 0 [] [.localGet slot, .const 0, .eq, .iff 0 0 [] [.localGet slot, .const 1, .call decIdx]]]
+private def intMulWordBranchProgram (intLoIdx makeIntIdx : Nat) : Wasm.Program := [
+  .localGet 0, .const 0, .call intLoIdx, .extendUI32,
+  .localGet 1, .const 0, .call intLoIdx, .extendUI32,
+  .mulI64, .localSet 27,
+  .localGet 36, .localGet 27, .wrapI64,
+  .localGet 27, .constI64 32, .shrUI64, .wrapI64,
+  .call makeIntIdx, .extendUI32, .wrapI64, .ret]
 
-private def intMulProgram (valIntIdx intSignIdx natAbsIdx natMulIdx ofNatIdx intNegIdx decIdx : Nat) :
-    Wasm.Program :=
-  [.localGet 0, .call valIntIdx,
-   .localGet 1, .call valIntIdx,
-   .localGet 0, .call intSignIdx, .localSet 2,
-   .localGet 1, .call intSignIdx, .localSet 3,
-   .localGet 2, .localGet 3, .xor, .localSet 4,
-   .localGet 0, .call natAbsIdx, .localSet 5,
-   .localGet 1, .call natAbsIdx, .localSet 6,
-   .localGet 5, .localGet 6, .call natMulIdx, .localSet 7] ++
-  checkedDecProgram 5 decIdx ++
-  checkedDecProgram 6 decIdx ++
-  [.localGet 7, .call ofNatIdx, .localSet 8] ++
-  [.localGet 4,
-   .iff 0 0
-     ([.localGet 8, .call intNegIdx, .localSet 9] ++ checkedDecProgram 8 decIdx)
-     [.localGet 8, .localSet 9],
-   .localGet 9, .ret]
+private def intMulProgram (valIntIdx intSignIdx intCntIdx intHiIdx intLoIdx makeIntIdx : Nat)
+    (wideProg : Wasm.Program) : Wasm.Program := [
+  .localGet 0, .call valIntIdx,
+  .localGet 1, .call valIntIdx,
+  .localGet 0, .call intSignIdx,
+  .localGet 1, .call intSignIdx,
+  .xor, .localSet 36,
+  .localGet 0, .call intCntIdx, .localSet 2,
+  .localGet 1, .call intCntIdx, .localSet 3,
+  .localGet 2, .const 1, .eq,
+  .localGet 3, .const 1, .eq, .and,
+  .localGet 0, .const 0, .call intHiIdx,
+  .localGet 1, .const 0, .call intHiIdx,
+  .or, .eqz, .and,
+  .iff 0 0 (intMulWordBranchProgram intLoIdx makeIntIdx) wideProg]
 
-private theorem instructions_intMul {sm : Fir.Wasm.Module}
-    {valIntIdx intSignIdx natAbsIdx natMulIdx ofNatIdx intNegIdx decIdx : Nat}
+private theorem instructions_intMul_wordPrefix {sm : Fir.Wasm.Module} {intMulFn : Wasm.Function}
+    {valIntIdx intSignIdx intCntIdx intHiIdx intLoIdx makeIntIdx : Nat}
+    (hAdapted : FirTalos.function sm ResidentNatArithmetic.intMulFunction = .ok intMulFn)
     (hVal : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.validateIntegerName) = some valIntIdx)
     (hSgn : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.integerSignName) = some intSignIdx)
-    (hAbs : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Int.natAbs)) = some natAbsIdx)
-    (hMul : FirTalos.callIndex? sm (.declaration (ResidentNatArithmetic.externalName `Nat.mul)) = some natMulIdx)
-    (hOf : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Int.ofNat)) = some ofNatIdx)
-    (hNeg : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Int.neg)) = some intNegIdx)
-    (hDec : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx) :
-    FirTalos.instructions sm ResidentNatArithmetic.intMulFunction []
-      ResidentNatArithmetic.intMulFunction.body =
-      .ok (intMulProgram valIntIdx intSignIdx natAbsIdx natMulIdx ofNatIdx intNegIdx decIdx) := by
+    (hCnt : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.integerCountName) = some intCntIdx)
+    (hHi : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.integerHighName) = some intHiIdx)
+    (hLo : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.integerLowName) = some intLoIdx)
+    (hMake : FirTalos.callIndex? sm (.declaration ResidentNumeric.makeIntegerName) = some makeIntIdx) :
+    ∃ wideProg,
+      FirTalos.instructions sm ResidentNatArithmetic.intMulFunction []
+        ResidentNatArithmetic.intMulFunction.body =
+      .ok (intMulProgram valIntIdx intSignIdx intCntIdx intHiIdx intLoIdx makeIntIdx wideProg) := by
   let fn := ResidentNatArithmetic.intMulFunction
-  have h0 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) leftParam = some 0 := by decide
-  have h1 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) rightParam = some 1 := by decide
-  have h2 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) leftSignLocal = some 2 := by decide
-  have h3 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) rightSignLocal = some 3 := by decide
-  have h4 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) resultSignLocal = some 4 := by decide
-  have h5 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) leftNaturalLocal = some 5 := by decide
-  have h6 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) rightNaturalLocal = some 6 := by decide
-  have h7 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) productLocal = some 7 := by decide
-  have h8 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) integerLocal = some 8 := by decide
-  have h9 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) resultLocal = some 9 := by decide
-  have hDecOf : ∀ (v : Lean.FVarId) (slot : Nat) (labs : FirTalos.LabelContext),
-      FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) v = some slot →
-      FirTalos.instructions sm fn labs (releaseLocal v) = .ok (checkedDecProgram slot decIdx) := by
-    intro v slot labs hv
-    have hDef : releaseLocal v = [
-        .localGet v, .i32Const .uint32 1, .i32And,
-        .ifElse [] [.localGet v, .i32Const .tobject 0, .i32Eq,
-          .ifElse [] [.localGet v, .i32Const .uint32 1,
-            .call (.declaration ResidentRelease.decrementOnceName)]]] := rfl
-    rw [hDef]
-    simp only [checkedDecProgram, FirTalos.instructions, FirTalos.instruction, hv, hDec,
+  have h0 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) a = some 0 := by decide
+  have h1 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) b = some 1 := by decide
+  have h2 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) na = some 2 := by decide
+  have h3 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) nb = some 3 := by decide
+  have h27 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) lo64 = some 27 := by decide
+  have h36 : FirTalos.findFVar? (fn.params.toList ++ fn.locals.toList) negative = some 36 := by decide
+  have hWideOk : ∃ wideProg, FirTalos.instructions sm fn [none] wideProduct = .ok wideProg := by
+    unfold FirTalos.function at hAdapted
+    cases hBody : FirTalos.instructions sm fn [] fn.body with
+    | error e => simp [fn, hBody, Bind.bind, Except.bind] at hAdapted
+    | ok prog =>
+      have hDrop : ∃ p, FirTalos.instructions sm fn []
+          [.ifElse wordProduct wideProduct] = .ok p := by
+        have hEq : fn.body = fn.body.take 32 ++ [.ifElse wordProduct wideProduct] := rfl
+        rw [hEq] at hBody
+        clear hAdapted hEq
+        generalize fn.body.take 32 = pre at hBody
+        induction pre generalizing prog with
+        | nil => exact ⟨prog, hBody⟩
+        | cons inst rest ih =>
+          simp only [List.cons_append, FirTalos.instructions, Bind.bind, Except.bind] at hBody
+          cases hI : FirTalos.instruction sm fn [] inst with
+          | error e => rw [hI] at hBody; cases hBody
+          | ok p1 =>
+            rw [hI] at hBody
+            cases hR : FirTalos.instructions sm fn [] (rest ++ [.ifElse wordProduct wideProduct]) with
+            | error e => rw [hR] at hBody; cases hBody
+            | ok p2 => exact ih p2 hR
+      obtain ⟨_, hIf⟩ := hDrop
+      simp only [FirTalos.instructions, FirTalos.instruction, Bind.bind, Except.bind] at hIf
+      cases hW : FirTalos.instructions sm fn [none] wordProduct with
+      | error e => rw [hW] at hIf; cases hIf
+      | ok wp =>
+        rw [hW] at hIf
+        cases hWide : FirTalos.instructions sm fn [none] wideProduct with
+        | error e => rw [hWide] at hIf; cases hIf
+        | ok wideProg => exact ⟨wideProg, rfl⟩
+  obtain ⟨wideProg, hWide⟩ := hWideOk
+  refine ⟨wideProg, ?_⟩
+  have hWord : FirTalos.instructions sm fn [none] wordProduct =
+      .ok (intMulWordBranchProgram intLoIdx makeIntIdx) := by
+    simp only [wordProduct, finishSignedLimb, asObject, intMulWordBranchProgram,
+      List.cons_append, List.nil_append,
+      FirTalos.instructions, FirTalos.instruction,
+      h0, h1, h27, h36, hLo, hMake,
       Bind.bind, Except.bind, pure, Except.pure]
-  have hPre : FirTalos.instructions sm fn [] [
-      .localGet leftParam, .call (.declaration ResidentBigNumeric.validateIntegerName),
-      .localGet rightParam, .call (.declaration ResidentBigNumeric.validateIntegerName),
-      .localGet leftParam, .call (.declaration ResidentBigNumeric.integerSignName), .localSet leftSignLocal,
-      .localGet rightParam, .call (.declaration ResidentBigNumeric.integerSignName), .localSet rightSignLocal,
-      .localGet leftSignLocal, .localGet rightSignLocal, .i32Xor, .localSet resultSignLocal,
-      .localGet leftParam, .call (.declaration (ResidentBigNumeric.externalName `Int.natAbs)), .localSet leftNaturalLocal,
-      .localGet rightParam, .call (.declaration (ResidentBigNumeric.externalName `Int.natAbs)), .localSet rightNaturalLocal,
-      .localGet leftNaturalLocal, .localGet rightNaturalLocal,
-      .call (.declaration (ResidentNatArithmetic.externalName `Nat.mul)), .localSet productLocal] =
-      .ok [.localGet 0, .call valIntIdx, .localGet 1, .call valIntIdx,
-           .localGet 0, .call intSignIdx, .localSet 2,
-           .localGet 1, .call intSignIdx, .localSet 3,
-           .localGet 2, .localGet 3, .xor, .localSet 4,
-           .localGet 0, .call natAbsIdx, .localSet 5,
-           .localGet 1, .call natAbsIdx, .localSet 6,
-           .localGet 5, .localGet 6, .call natMulIdx, .localSet 7] := by
-    simp only [FirTalos.instructions, FirTalos.instruction,
-      h0, h1, h2, h3, h4, h5, h6, h7, hVal, hSgn, hAbs, hMul,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hOfStep : FirTalos.instructions sm fn []
-      [.localGet productLocal, .call (.declaration (ResidentBigNumeric.externalName `Int.ofNat)),
-       .localSet integerLocal] =
-      .ok [.localGet 7, .call ofNatIdx, .localSet 8] := by
-    simp only [FirTalos.instructions, FirTalos.instruction, h7, h8, hOf,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hNegBranch : FirTalos.instructions sm fn [none]
-      ([.localGet integerLocal, .call (.declaration (ResidentBigNumeric.externalName `Int.neg)),
-        .localSet resultLocal] ++ releaseLocal integerLocal) =
-      .ok ([.localGet 8, .call intNegIdx, .localSet 9] ++ checkedDecProgram 8 decIdx) := by
-    refine FirTalos.Linking.instructions_append_ok ?_ (hDecOf integerLocal 8 [none] h8)
-    simp only [FirTalos.instructions, FirTalos.instruction, h8, h9, hNeg,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hTail : FirTalos.instructions sm fn [] [
-      .localGet resultSignLocal,
-      .ifElse
-        ([.localGet integerLocal, .call (.declaration (ResidentBigNumeric.externalName `Int.neg)),
-          .localSet resultLocal] ++ releaseLocal integerLocal)
-        [.localGet integerLocal, .localSet resultLocal],
-      .localGet resultLocal, .ret] =
-      .ok [.localGet 4,
-           .iff 0 0 ([.localGet 8, .call intNegIdx, .localSet 9] ++ checkedDecProgram 8 decIdx)
-             [.localGet 8, .localSet 9],
-           .localGet 9, .ret] := by
-    simp only [FirTalos.instructions, FirTalos.instruction, h4, h8, h9, hNegBranch,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hAll := FirTalos.Linking.instructions_append_ok
-    (FirTalos.Linking.instructions_append_ok
-        (FirTalos.Linking.instructions_append_ok
-          (FirTalos.Linking.instructions_append_ok hPre (hDecOf leftNaturalLocal 5 [] h5))
-          (hDecOf rightNaturalLocal 6 [] h6))
-          hOfStep)
-    hTail
-  simpa [fn, ResidentNatArithmetic.intMulFunction, intMulProgram, List.append_assoc] using hAll
+  change FirTalos.instructions sm fn []
+    (ResidentNatMultiplication.integerFunction (ResidentNatArithmetic.externalName `Int.mul)).body = _
+  simp only [ResidentNatMultiplication.integerFunction,
+    intMulProgram, FirTalos.instructions, FirTalos.instruction,
+    h0, h1, h2, h3, h36, hVal, hSgn, hCnt, hHi, hWord, hWide,
+    Bind.bind, Except.bind, pure, Except.pure]
 
-/-- General compositional execution theorem for `ResidentNatArithmetic.intMulFunction`:
-holds for ANY canonical `Int` operands `(x, y)` given the subcall runs of `Int.natAbs`,
-`Nat.mul`, `Int.ofNat`, `Int.neg`, and the checked decrements on the intermediate words. `Int.ofNat` releases the product itself. -/
-theorem terminatesWith_intMul_of_subcalls
+private theorem naturalLimbs_of_lt_u32 {m : Nat} (hLt : m < 2 ^ 32) :
+    naturalLimbs m = [UInt64.ofNat m] := by
+  unfold naturalLimbs
+  rw [dite_eq_left (by simp [UInt64.size]; omega)]
+
+/-- Bundled installation of the helpers needed by the word-product fast path of `Int.mul`
+(`ResidentNatArithmetic.intMulFunction`). -/
+structure IntMulCoreInstalled (sm : Fir.Wasm.Module) (n : Wasm.Module) where
+  decCore : IntDecisionCoreInstalled sm n
+  smallMake : SmallMakeInstalled sm n
+
+/-- Direct zero-allocation `Int.mul` on any canonical `Int` operands `(x, y)` with
+`x.natAbs < 2 ^ 32`, `y.natAbs < 2 ^ 32`, and `WordSize.bits32.isSmallInt (x * y) = true`
+(covering all immediate pairs with small products, including `(-2^30) * 1 = -2^30` and
+`2^31 * 0 = 0`). Executes entirely through `wordProduct` + `makeInteger` with unchanged store. -/
+theorem intMul_word_immediate_runs
     {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
-    (intCore : IntDecisionCoreInstalled sm n)
-    {natAbsIdx natMulIdx ofNatIdx intNegIdx decIdx intMulIdx : Nat} {intMulFn : Wasm.Function}
-    (hAbs : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Int.natAbs)) = some natAbsIdx)
-    (hMul : FirTalos.callIndex? sm (.declaration (ResidentNatArithmetic.externalName `Nat.mul)) = some natMulIdx)
-    (hOf : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Int.ofNat)) = some ofNatIdx)
-    (hNeg : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Int.neg)) = some intNegIdx)
-    (hDec : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx)
+    (core : IntMulCoreInstalled sm n) {intMulIdx : Nat} {intMulFn : Wasm.Function}
     (hAdapted : FirTalos.function sm ResidentNatArithmetic.intMulFunction = .ok intMulFn)
     (hNotImport : n.imports[intMulIdx]? = none)
     (hInstalled : n.funcs[intMulIdx - n.imports.length]? = some intMulFn)
-    {s : MemoryState} {st0 st1 st2 st3 st4 st5 st7 st8 st9 : Wasm.Store host}
-    {lw rw lNat rNat prodWord intWord resWord : UInt32} {x y : Int} {tail : List Value}
-    (memRel : ResidentMemoryRel s st0.mem)
+    {s : MemoryState} {store : Wasm.Store host}
+    {lw rw : UInt32} {x y : Int} {tail : List Value}
+    (memRel : ResidentMemoryRel s store.mem)
     (lRel : IntWordRel s lw x) (rRel : IntWordRel s rw y)
-    (hAbsL : TerminatesWith env n natAbsIdx st0 [.i32 lw] (fun st vs => st = st1 ∧ vs = [.i32 lNat]))
-    (hAbsR : TerminatesWith env n natAbsIdx st1 [.i32 rw] (fun st vs => st = st2 ∧ vs = [.i32 rNat]))
-    (hMulRun : TerminatesWith env n natMulIdx st2 [.i32 rNat, .i32 lNat] (fun st vs => st = st3 ∧ vs = [.i32 prodWord]))
-    (hDecL : (lNat &&& 1 = 1 ∧ st4 = st3) ∨
-      (lNat &&& 1 = 0 ∧ lNat ≠ 0 ∧ TerminatesWith env n decIdx st3 [.i32 1, .i32 lNat] (fun st vs => st = st4 ∧ vs = [])))
-    (hDecR : (rNat &&& 1 = 1 ∧ st5 = st4) ∨
-      (rNat &&& 1 = 0 ∧ rNat ≠ 0 ∧ TerminatesWith env n decIdx st4 [.i32 1, .i32 rNat] (fun st vs => st = st5 ∧ vs = [])))
-    (hOfRun : TerminatesWith env n ofNatIdx st5 [.i32 prodWord] (fun st vs => st = st7 ∧ vs = [.i32 intWord]))
-    (hSignOut :
-      ((integerSign x ^^^ integerSign y) = 0 ∧ st9 = st7 ∧ resWord = intWord) ∨
-      ((integerSign x ^^^ integerSign y) ≠ 0 ∧
-        TerminatesWith env n intNegIdx st7 [.i32 intWord] (fun st vs => st = st8 ∧ vs = [.i32 resWord]) ∧
-        ((intWord &&& 1 = 1 ∧ st9 = st8) ∨
-          (intWord &&& 1 = 0 ∧ intWord ≠ 0 ∧ TerminatesWith env n decIdx st8 [.i32 1, .i32 intWord] (fun st vs => st = st9 ∧ vs = []))))) :
-    TerminatesWith env n intMulIdx st0 (.i32 rw :: .i32 lw :: tail)
-      (fun final values => final = st9 ∧ values = .i32 resWord :: tail) := by
+    (hX32 : x.natAbs < 2 ^ 32) (hY32 : y.natAbs < 2 ^ 32)
+    (hSmall : WordSize.bits32.isSmallInt (x * y) = true) :
+    TerminatesWith env n intMulIdx store (.i32 rw :: .i32 lw :: tail)
+      (fun final values => final = store ∧ values = .i32 (smallIntWord (x * y) hSmall) :: tail) := by
   obtain ⟨paramsEq, localsEq, resultsEq⟩ :=
     FirTalos.Correctness.function_preserves_signature hAdapted
-  have hBody := ResidentPrimitives.adaptedFunction_body_of_exact hAdapted
-    (instructions_intMul intCore.validateIntegerAt intCore.integerSignAt hAbs hMul hOf hNeg hDec)
+  obtain ⟨wideProg, hIns⟩ := instructions_intMul_wordPrefix hAdapted
+    core.decCore.validateIntegerAt core.decCore.integerSignAt
+    core.decCore.integerCountAt core.decCore.integerHighAt
+    core.decCore.integerLowAt core.smallMake.makeIntegerAt
+  have hBody := ResidentPrimitives.adaptedFunction_body_of_exact hAdapted hIns
   apply FirTalos.Correctness.terminatesWith_of_wp_body_at hNotImport hInstalled
   rw [hBody]
   have hP : intMulFn.params.length = 2 := by rw [paramsEq]; rfl
-  have hL : intMulFn.locals.map Wasm.ValueType.zero =
-      [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0] := by rw [localsEq]; rfl
+  have hLLen : intMulFn.locals.length = 35 := by rw [localsEq]; rfl
   have hR : intMulFn.results.length = 1 := by rw [resultsEq]; rfl
-  have hValL := terminatesWith_validateInteger (env := env) intCore memRel lRel (tail := [])
-  have hValR := terminatesWith_validateInteger (env := env) intCore memRel rRel (tail := [])
-  have hSgnL := terminatesWith_integerSign (env := env) intCore memRel lRel (tail := [])
-  have hSgnR := terminatesWith_integerSign (env := env) intCore memRel rRel (tail := [])
-  have hCheckedDec : ∀ {slot : Nat} {val : UInt32} {stA stB : Wasm.Store host}
-      {loc : Wasm.Locals} {rest : Wasm.Program} {Q : Wasm.Assertion host},
-      loc.get slot = some (.i32 val) → loc.values = [] →
-      ((val &&& 1 = 1 ∧ stB = stA) ∨
-        (val &&& 1 = 0 ∧ val ≠ 0 ∧
-          TerminatesWith env n decIdx stA [.i32 1, .i32 val] (fun st vs => st = stB ∧ vs = []))) →
-      Wasm.wp n rest Q stB loc env →
-      Wasm.wp n (checkedDecProgram slot decIdx ++ rest) Q stA loc env := by
-    intro slot val stA stB loc rest Q hGet hVs hDecStep hCont
-    cases loc with
-    | mk ps ls vs =>
-      cases hVs
-      simp only [checkedDecProgram, List.cons_append, List.nil_append,
-        Wasm.wp_localGet_cons, hGet, Wasm.wp_const_cons, Wasm.wp_and_cons]
-      apply Wasm.wp_iff_cons rfl
-      rcases hDecStep with ⟨hOdd, rfl⟩ | ⟨hEven, hNe0, hCall⟩
-      · have hOdd' : (1 : UInt32) &&& val = 1 := by rw [UInt32.and_comm]; exact hOdd
-        rw [hOdd', ifTrue (by decide : (1 : UInt32) ≠ 0)]
-        simpa [Wasm.wp_nil] using hCont
-      · have hEven' : (1 : UInt32) &&& val = 0 := by rw [UInt32.and_comm]; exact hEven
-        rw [hEven', ifFalse (by decide : ¬((0 : UInt32) ≠ 0))]
-        simp only [Wasm.wp_localGet_cons, hGet, Wasm.wp_const_cons, Wasm.wp_eq_cons]
-        apply Wasm.wp_iff_cons rfl
-        rw [ifFalse hNe0, ifFalse (by decide : ¬((0 : UInt32) ≠ 0))]
-        simp only [Wasm.wp_localGet_cons, hGet, Wasm.wp_const_cons]
-        apply Wasm.wp_call_tw hCall; rintro _ _ ⟨rfl, rfl⟩
-        simpa [Wasm.wp_nil] using hCont
-  have g0 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).get 0 = some (.i32 lw) := fun _ _ _ _ _ _ _ _ _ => rfl
-  have g1 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).get 1 = some (.i32 rw) := fun _ _ _ _ _ _ _ _ _ => rfl
-  have g2 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).get 2 = some (.i32 a2) := fun _ _ _ _ _ _ _ _ _ => rfl
-  have g3 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).get 3 = some (.i32 a3) := fun _ _ _ _ _ _ _ _ _ => rfl
-  have g4 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).get 4 = some (.i32 a4) := fun _ _ _ _ _ _ _ _ _ => rfl
-  have g5 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).get 5 = some (.i32 a5) := fun _ _ _ _ _ _ _ _ _ => rfl
-  have g6 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).get 6 = some (.i32 a6) := fun _ _ _ _ _ _ _ _ _ => rfl
-  have g7 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).get 7 = some (.i32 a7) := fun _ _ _ _ _ _ _ _ _ => rfl
-  have g8 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).get 8 = some (.i32 a8) := fun _ _ _ _ _ _ _ _ _ => rfl
-  have g9 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).get 9 = some (.i32 a9) := fun _ _ _ _ _ _ _ _ _ => rfl
-  have s2 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 v vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).set? 2 (.i32 v) = some { params := [.i32 lw, .i32 rw], locals := [.i32 v, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } := fun _ _ _ _ _ _ _ _ _ _ => rfl
-  have s3 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 v vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).set? 3 (.i32 v) = some { params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 v, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } := fun _ _ _ _ _ _ _ _ _ _ => rfl
-  have s4 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 v vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).set? 4 (.i32 v) = some { params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 v, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } := fun _ _ _ _ _ _ _ _ _ _ => rfl
-  have s5 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 v vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).set? 5 (.i32 v) = some { params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 v, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } := fun _ _ _ _ _ _ _ _ _ _ => rfl
-  have s6 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 v vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).set? 6 (.i32 v) = some { params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 v, .i32 a7, .i32 a8, .i32 a9], values := vs } := fun _ _ _ _ _ _ _ _ _ _ => rfl
-  have s7 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 v vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).set? 7 (.i32 v) = some { params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 v, .i32 a8, .i32 a9], values := vs } := fun _ _ _ _ _ _ _ _ _ _ => rfl
-  have s8 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 v vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).set? 8 (.i32 v) = some { params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 v, .i32 a9], values := vs } := fun _ _ _ _ _ _ _ _ _ _ => rfl
-  have s9 : ∀ a2 a3 a4 a5 a6 a7 a8 a9 v vs, ({ params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 a9], values := vs } : Wasm.Locals).set? 9 (.i32 v) = some { params := [.i32 lw, .i32 rw], locals := [.i32 a2, .i32 a3, .i32 a4, .i32 a5, .i32 a6, .i32 a7, .i32 a8, .i32 v], values := vs } := fun _ _ _ _ _ _ _ _ _ _ => rfl
-  simp only [Wasm.Function.numParams, hP, Wasm.Function.toLocals, hL,
-    List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.cons_append, intMulProgram, List.append_assoc]
-  simp only [Wasm.wp_localGet_cons, g0]
-  apply Wasm.wp_call_tw hValL; rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, g1]
-  apply Wasm.wp_call_tw hValR; rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, g0]
-  apply Wasm.wp_call_tw hSgnL; rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localSet_cons, s2, Wasm.wp_localGet_cons, g1]
-  apply Wasm.wp_call_tw hSgnR; rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localSet_cons, s3, Wasm.wp_localGet_cons, g2, g3, Wasm.wp_xor_cons, s4, g0]
-  apply Wasm.wp_call_tw hAbsL; rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localSet_cons, s5, Wasm.wp_localGet_cons, g1]
-  apply Wasm.wp_call_tw hAbsR; rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localSet_cons, s6, Wasm.wp_localGet_cons, g5, g6]
-  apply Wasm.wp_call_tw hMulRun; rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localSet_cons, s7]
-  refine hCheckedDec (slot := 5) rfl rfl hDecL ?_
-  refine hCheckedDec (slot := 6) rfl rfl hDecR ?_
-  simp only [Wasm.wp_localGet_cons, g7]
-  apply Wasm.wp_call_tw hOfRun; rintro _ _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localSet_cons, s8]
-  simp only [Wasm.wp_localGet_cons, g4]
-  apply Wasm.wp_iff_cons rfl
-  rcases hSignOut with ⟨hZero, rfl, rfl⟩ | ⟨hNe0, hNegRun, hDecInt⟩
-  · rw [hZero, ifFalse (by decide : ¬((0 : UInt32) ≠ 0))]
-    simp [Wasm.wp_localGet_cons, Wasm.wp_localSet_cons,
-      Wasm.wp_nil, Wasm.wp_ret_cons, FirTalos.Correctness.FunctionBodyPost,
-      Wasm.Function.numParams, hP, hR]
-  · rw [ifTrue hNe0]
-    simp only [Wasm.wp_localGet_cons, g8]
-    apply Wasm.wp_call_tw hNegRun; rintro st8' _ ⟨hSt8, rfl⟩; rw [hSt8]
-    simp only [Wasm.wp_localSet_cons, s9]
-    rw [← List.append_nil (checkedDecProgram 8 decIdx)]
-    refine hCheckedDec (slot := 8) rfl rfl hDecInt ?_
-    simp [Wasm.wp_ret_cons,
-      FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hP, hR]
-
-/-- Extract the adapted checked fallback from any `FirTalos.function sm ResidentNatArithmetic.mulFunction = .ok mulFn`. -/
-private theorem natMul_fallback_adapted {sm : Fir.Wasm.Module} {mulFn : Wasm.Function}
-    (hAdapted : FirTalos.function sm ResidentNatArithmetic.mulFunction = .ok mulFn) :
-    ∃ (sourceFallback : List Fir.Wasm.Instruction) (targetFallback : Wasm.Program),
-      ResidentNatArithmetic.mulFunction.body =
-        ResidentBigNumeric.withImmediateNaturalPair
-          ResidentNatArithmetic.mulFunction.params[0]!.1
-          ResidentNatArithmetic.mulFunction.params[1]!.1
-          (ResidentNatMul.immediateMulSource
-            ResidentNatArithmetic.mulFunction.params[0]!.1
-            ResidentNatArithmetic.mulFunction.params[1]!.1
-            ResidentNatArithmetic.mulFunction.locals[18]!.1
-            ResidentNatArithmetic.mulFunction.locals[10]!.1
-            ResidentNatArithmetic.mulFunction.locals[11]!.1
-            ResidentNatArithmetic.mulFunction.locals[17]!.1
-            ResidentNatArithmetic.mulFunction.locals[19]!.1
-            ResidentNatArithmetic.mulFunction.locals[20]!.1)
-          sourceFallback ∧
-      FirTalos.instructions sm ResidentNatArithmetic.mulFunction [none] sourceFallback =
-        .ok targetFallback := by
-  obtain ⟨sourceFallback, hShape⟩ := ResidentNatMul.mulFunction_immediate_shape
-  refine ⟨sourceFallback, ?_⟩
-  unfold FirTalos.function at hAdapted
-  cases hIns : FirTalos.instructions sm ResidentNatArithmetic.mulFunction []
-      ResidentNatArithmetic.mulFunction.body with
-  | error e => rw [hIns] at hAdapted; cases hAdapted
-  | ok bodyProg =>
-    rw [hShape] at hIns
-    simp only [ResidentBigNumeric.withImmediateNaturalPair,
-      ResidentBigNumeric.bothImmediateNaturals, List.cons_append, List.nil_append,
-      FirTalos.instructions, FirTalos.instruction, Bind.bind, Except.bind, Pure.pure, Except.pure] at hIns
-    have h0 : FirTalos.findFVar?
-        (ResidentNatArithmetic.mulFunction.params.toList ++ ResidentNatArithmetic.mulFunction.locals.toList)
-        ResidentNatArithmetic.mulFunction.params[0]!.1 = some 0 := by decide
-    have h1 : FirTalos.findFVar?
-        (ResidentNatArithmetic.mulFunction.params.toList ++ ResidentNatArithmetic.mulFunction.locals.toList)
-        ResidentNatArithmetic.mulFunction.params[1]!.1 = some 1 := by decide
-    simp only [h0, h1] at hIns
-    cases hImm : FirTalos.instructions sm ResidentNatArithmetic.mulFunction [none]
-        (ResidentNatMul.immediateMulSource
-          ResidentNatArithmetic.mulFunction.params[0]!.1
-          ResidentNatArithmetic.mulFunction.params[1]!.1
-          ResidentNatArithmetic.mulFunction.locals[18]!.1
-          ResidentNatArithmetic.mulFunction.locals[10]!.1
-          ResidentNatArithmetic.mulFunction.locals[11]!.1
-          ResidentNatArithmetic.mulFunction.locals[17]!.1
-          ResidentNatArithmetic.mulFunction.locals[19]!.1
-          ResidentNatArithmetic.mulFunction.locals[20]!.1) with
-    | error e => rw [hImm] at hIns; cases hIns
-    | ok immProg =>
-      rw [hImm] at hIns
-      cases hFb : FirTalos.instructions sm ResidentNatArithmetic.mulFunction [none] sourceFallback with
-      | error e => rw [hFb] at hIns; cases hIns
-      | ok fbProg => exact ⟨fbProg, hShape, rfl⟩
-
-/-- Bundled installation of the helpers needed by `Int.mul` (`ResidentNatArithmetic.intMulFunction`). -/
-structure IntMulCoreInstalled (sm : Fir.Wasm.Module) (n : Wasm.Module) where
-  decCore : DecisionCoreInstalled sm n
-  smallMake : SmallMakeInstalled sm n
-  combCore : IntCombineCoreInstalled sm n
-  combIdx : Nat
-  combFn : Wasm.Function
-  combAt : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.integerCombineName) = some combIdx
-  combAdapted : FirTalos.function sm ResidentBigNumeric.integerCombineFunction = .ok combFn
-  combNotImport : n.imports[combIdx]? = none
-  combInstalled : n.funcs[combIdx - n.imports.length]? = some combFn
-  copyFromIdx : Nat
-  copyFromAt : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.copyFromName) = some copyFromIdx
-  natAbsIdx : Nat
-  natAbsFn : Wasm.Function
-  natAbsAt : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Int.natAbs)) = some natAbsIdx
-  natAbsAdapted : FirTalos.function sm ResidentBigNumeric.intNatAbsFunction = .ok natAbsFn
-  natAbsNotImport : n.imports[natAbsIdx]? = none
-  natAbsInstalled : n.funcs[natAbsIdx - n.imports.length]? = some natAbsFn
-  ofNatIdx : Nat
-  ofNatFn : Wasm.Function
-  ofNatAt : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Int.ofNat)) = some ofNatIdx
-  ofNatAdapted : FirTalos.function sm ResidentBigNumeric.intOfNatFunction = .ok ofNatFn
-  ofNatNotImport : n.imports[ofNatIdx]? = none
-  ofNatInstalled : n.funcs[ofNatIdx - n.imports.length]? = some ofNatFn
-  intNegIdx : Nat
-  intNegFn : Wasm.Function
-  intNegAt : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Int.neg)) = some intNegIdx
-  intNegAdapted : FirTalos.function sm ResidentBigNumeric.intNegFunction = .ok intNegFn
-  intNegNotImport : n.imports[intNegIdx]? = none
-  intNegInstalled : n.funcs[intNegIdx - n.imports.length]? = some intNegFn
-  natMulIdx : Nat
-  natMulFn : Wasm.Function
-  natMulAt : FirTalos.callIndex? sm (.declaration (ResidentNatArithmetic.externalName `Nat.mul)) = some natMulIdx
-  natMulAdapted : FirTalos.function sm ResidentNatArithmetic.mulFunction = .ok natMulFn
-  natMulNotImport : n.imports[natMulIdx]? = none
-  natMulInstalled : n.funcs[natMulIdx - n.imports.length]? = some natMulFn
-  decOnceIdx : Nat
-  decOnceAt : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decOnceIdx
+  have hValL := terminatesWith_validateInteger (env := env) core.decCore memRel lRel (tail := [])
+  have hValR := terminatesWith_validateInteger (env := env) core.decCore memRel rRel (tail := [])
+  have hSgnL := terminatesWith_integerSign (env := env) core.decCore memRel lRel (tail := [])
+  have hSgnR := terminatesWith_integerSign (env := env) core.decCore memRel rRel
+    (tail := [.i32 (integerSign x)])
+  have hLimbsX : naturalLimbs (integerMagnitude x) = [UInt64.ofNat x.natAbs] :=
+    naturalLimbs_of_lt_u32 hX32
+  have hLimbsY : naturalLimbs (integerMagnitude y) = [UInt64.ofNat y.natAbs] :=
+    naturalLimbs_of_lt_u32 hY32
+  have hCntL := terminatesWith_integerCount (env := env) core.decCore.toCompareCoreInstalled
+    memRel lRel (tail := [])
+  have hCntR := terminatesWith_integerCount (env := env) core.decCore.toCompareCoreInstalled
+    memRel rRel (tail := [])
+  rw [hLimbsX] at hCntL; rw [hLimbsY] at hCntR
+  simp only [List.length_singleton, show UInt32.ofNat 1 = 1 from rfl] at hCntL hCntR
+  have hHiL := terminatesWith_integerLimb (env := env) core.decCore.toCompareCoreInstalled
+    (idx := 0) (limb := UInt64.ofNat x.natAbs) (part := .high) memRel lRel
+    (by rw [hLimbsX]; rfl) (tail := [.i32 1])
+  have hHiR := terminatesWith_integerLimb (env := env) core.decCore.toCompareCoreInstalled
+    (idx := 0) (limb := UInt64.ofNat y.natAbs) (part := .high) memRel rRel
+    (by rw [hLimbsY]; rfl) (tail := [.i32 0, .i32 1])
+  have hLoL := terminatesWith_integerLimb (env := env) core.decCore.toCompareCoreInstalled
+    (idx := 0) (limb := UInt64.ofNat x.natAbs) (part := .low) memRel lRel
+    (by rw [hLimbsX]; rfl) (tail := [])
+  have hLoR := terminatesWith_integerLimb (env := env) core.decCore.toCompareCoreInstalled
+    (idx := 0) (limb := UInt64.ofNat y.natAbs) (part := .low) memRel rRel
+    (by rw [hLimbsY]; rfl) (tail := [.i64 (UInt64.ofNat x.natAbs)])
+  dsimp only at hHiL hHiR hLoL hLoR
+  have hLimbHi0 : ∀ {m : Nat}, m < 2 ^ 32 → limbHigh (UInt64.ofNat m) = 0 := by
+    intro m hm
+    unfold limbHigh; apply UInt32.toNat_inj.mp
+    have h64 : m < UInt64.size := by simp [UInt64.size]; omega
+    rw [UInt64.toNat_toUInt32, UInt64.toNat_shiftRight, UInt64.toNat_ofNat_of_lt' h64]
+    change (m >>> (32 % 64)) % 2 ^ 32 = 0
+    rw [Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hm]
+  have hLimbLoEq : ∀ {m : Nat}, m < 2 ^ 32 → limbLow (UInt64.ofNat m) = UInt32.ofNat m := by
+    intro m hm
+    unfold limbLow; apply UInt32.toNat_inj.mp
+    have h32 : m < UInt32.size := by simp [UInt32.size]; omega
+    have h64 : m < UInt64.size := by simp [UInt64.size]; omega
+    rw [UInt64.toNat_toUInt32, UInt64.toNat_ofNat_of_lt' h64, UInt32.toNat_ofNat_of_lt' h32,
+      Nat.mod_eq_of_lt hm]
+  rw [hLimbHi0 hX32] at hHiL; rw [hLimbHi0 hY32] at hHiR
+  rw [hLimbLoEq hX32] at hLoL; rw [hLimbLoEq hY32] at hLoR
+  let args := (.i32 rw :: .i32 lw :: tail)
+  let e0 := intMulFn.toLocals (args.take intMulFn.numParams).reverse
+  have hE0P : e0.params.length = 2 := by
+    simp [e0, args, Wasm.Function.toLocals, Wasm.Function.numParams, hP]
+  have hE0L : e0.locals.length = 35 := by
+    simp [e0, Wasm.Function.toLocals, hLLen]
+  have hE0G0 : e0.get 0 = some (.i32 lw) := by
+    simp [e0, args, Wasm.Function.toLocals, Wasm.Function.numParams, hP]
+  have hE0G1 : e0.get 1 = some (.i32 rw) := by
+    simp [e0, args, Wasm.Function.toLocals, Wasm.Function.numParams, hP]
+  let negWord : UInt32 := integerSign x ^^^ integerSign y
+  have hNegBit : negWord = 0 ∨ negWord = 1 := by
+    cases x <;> cases y <;> simp [negWord, integerSign]
+  have hXToNat32 : (UInt32.ofNat x.natAbs).toNat = x.natAbs :=
+    UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+  have hYToNat32 : (UInt32.ofNat y.natAbs).toNat = y.natAbs :=
+    UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+  have hProdSmallRange : -(2 ^ 30 : Int) ≤ x * y ∧ x * y ≤ 2 ^ 30 - 1 :=
+    of_decide_eq_true hSmall
+  have hProdAbs : (x * y).natAbs = x.natAbs * y.natAbs := Int.natAbs_mul x y
+  have hProdLe : x.natAbs * y.natAbs ≤ 2 ^ 30 := by omega
+  have hProd64 : UInt64.ofNat x.natAbs * UInt64.ofNat y.natAbs = UInt64.ofNat (x.natAbs * y.natAbs) := by
+    apply UInt64.toNat_inj.mp
+    have hX64 : x.natAbs < UInt64.size := by simp [UInt64.size]; omega
+    have hY64 : y.natAbs < UInt64.size := by simp [UInt64.size]; omega
+    have hXY64 : x.natAbs * y.natAbs < UInt64.size := by simp [UInt64.size]; omega
+    rw [UInt64.toNat_mul, UInt64.toNat_ofNat_of_lt' hX64, UInt64.toNat_ofNat_of_lt' hY64,
+      UInt64.toNat_ofNat_of_lt' hXY64, Nat.mod_eq_of_lt hXY64]
+  have hProdWrap : UInt32.ofNat ((UInt64.ofNat (x.natAbs * y.natAbs)).toNat % 2 ^ 32) =
+      UInt32.ofNat (x.natAbs * y.natAbs) := by
+    have hLt64 : x.natAbs * y.natAbs < UInt64.size := by simp [UInt64.size]; omega
+    rw [UInt64.toNat_ofNat_of_lt' hLt64, Nat.mod_eq_of_lt (by omega : x.natAbs * y.natAbs < 2 ^ 32)]
+  have hProdHi0 : UInt32.ofNat ((UInt64.ofNat (x.natAbs * y.natAbs) >>> (32 : UInt64)).toNat % 2 ^ 32) = 0 := by
+    have hLt64 : x.natAbs * y.natAbs < UInt64.size := by simp [UInt64.size]; omega
+    rw [UInt64.toNat_shiftRight, UInt64.toNat_ofNat_of_lt' hLt64,
+      show (32 : UInt64).toNat % 64 = 32 from rfl, Nat.shiftRight_eq_div_pow,
+      Nat.div_eq_of_lt (by omega : x.natAbs * y.natAbs < 2 ^ 32)]; rfl
+  have hProdToNat : (UInt32.ofNat (x.natAbs * y.natAbs)).toNat = x.natAbs * y.natAbs :=
+    UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+  have hProdSignEq : (if negWord = 0 then Int.ofNat (UInt32.ofNat (x.natAbs * y.natAbs)).toNat
+      else -(Int.ofNat (UInt32.ofNat (x.natAbs * y.natAbs)).toNat)) = x * y := by
+    rw [hProdToNat]
+    cases x with
+    | ofNat a =>
+      cases y with
+      | ofNat b =>
+        simp [negWord, integerSign]
+      | negSucc b =>
+        simp only [negWord, integerSign, show ((0 : UInt32) ^^^ 1) ≠ 0 by decide, ↓reduceIte]
+        change -(Int.ofNat (a * (b + 1))) = Int.ofNat a * Int.negSucc b
+        rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast, Int.negSucc_eq]
+        push_cast; ring
+    | negSucc a =>
+      cases y with
+      | ofNat b =>
+        simp only [negWord, integerSign, show ((1 : UInt32) ^^^ 0) ≠ 0 by decide, ↓reduceIte]
+        change -(Int.ofNat ((a + 1) * b)) = Int.negSucc a * Int.ofNat b
+        rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast, Int.negSucc_eq]
+        push_cast; ring
+      | negSucc b =>
+        simp only [negWord, integerSign, show ((1 : UInt32) ^^^ 1) = 0 by decide, ↓reduceIte]
+        change Int.ofNat ((a + 1) * (b + 1)) = Int.negSucc a * Int.negSucc b
+        simp [Int.negSucc_mul_negSucc]
+  have hProdBound : (UInt32.ofNat (x.natAbs * y.natAbs)).toNat < 2 ^ 30 + negWord.toNat := by
+    rw [hProdToNat]
+    rcases hNegBit with hZ | hOne
+    · rw [hZ] at hProdSignEq ⊢
+      simp only [↓reduceIte, hProdToNat] at hProdSignEq
+      rw [← hProdSignEq, Int.ofNat_eq_natCast] at hProdSmallRange
+      have h0 : (0 : UInt32).toNat = 0 := rfl
+      rw [h0]; omega
+    · rw [hOne]
+      have h1 : (1 : UInt32).toNat = 1 := rfl
+      omega
+  obtain ⟨hMkSmall, hMkRun⟩ := terminatesWith_makeInteger_immediate (env := env)
+    core.smallMake (store := store) hNegBit hProdBound (tail := [])
+  have hWordEq : smallIntWord _ hMkSmall = smallIntWord (x * y) hSmall :=
+    smallIntWord_congr hMkSmall hSmall hProdSignEq
+  rw [hWordEq] at hMkRun
+  obtain ⟨e1, hSet36⟩ := FirTalos.Correctness.locals_set?_exists
+    (locals := { e0 with values := [.i32 negWord] }) (value := .i32 negWord) (index := 36)
+    (by dsimp only; omega)
+  have hL1 := FirTalos.Correctness.locals_lengths_of_set? hSet36; dsimp only at hL1
+  have hU1 := FirTalos.Correctness.localUpdate_of_set? hSet36
+  obtain ⟨e2, hSet2⟩ := FirTalos.Correctness.locals_set?_exists
+    (locals := { e1 with values := [.i32 1] }) (value := .i32 1) (index := 2)
+    (by dsimp only; omega)
+  have hL2 := FirTalos.Correctness.locals_lengths_of_set? hSet2; dsimp only at hL2
+  have hU2 := FirTalos.Correctness.localUpdate_of_set? hSet2
+  obtain ⟨e3, hSet3⟩ := FirTalos.Correctness.locals_set?_exists
+    (locals := { e2 with values := [.i32 1] }) (value := .i32 1) (index := 3)
+    (by dsimp only; omega)
+  have hL3 := FirTalos.Correctness.locals_lengths_of_set? hSet3; dsimp only at hL3
+  have hU3 := FirTalos.Correctness.localUpdate_of_set? hSet3
+  obtain ⟨e4, hSet27⟩ := FirTalos.Correctness.locals_set?_exists
+    (locals := { e3 with values := [.i64 (UInt64.ofNat (x.natAbs * y.natAbs))] })
+    (value := .i64 (UInt64.ofNat (x.natAbs * y.natAbs))) (index := 27)
+    (by dsimp only; omega)
+  have hL4 := FirTalos.Correctness.locals_lengths_of_set? hSet27; dsimp only at hL4
+  have hU4 := FirTalos.Correctness.localUpdate_of_set? hSet27
+  have hGetV : ∀ (loc : Wasm.Locals) (k : Nat) (vs : List Value),
+      ({ loc with values := vs } : Wasm.Locals).get k = loc.get k := fun _ _ _ => rfl
+  have hGet0_e1 : ∀ vs, ({ e1 with values := vs } : Wasm.Locals).get 0 = some (.i32 lw) := fun _ => by
+    rw [hGetV, hU1.2 (by decide : 0 ≠ 36), hGetV]; exact hE0G0
+  have hGet1_e1 : ∀ vs, ({ e1 with values := vs } : Wasm.Locals).get 1 = some (.i32 rw) := fun _ => by
+    rw [hGetV, hU1.2 (by decide : 1 ≠ 36), hGetV]; exact hE0G1
+  have hGet0_e2 : ∀ vs, ({ e2 with values := vs } : Wasm.Locals).get 0 = some (.i32 lw) := fun _ => by
+    rw [hGetV, hU2.2 (by decide : 0 ≠ 2), hGetV]; exact hGet0_e1 _
+  have hGet1_e2 : ∀ vs, ({ e2 with values := vs } : Wasm.Locals).get 1 = some (.i32 rw) := fun _ => by
+    rw [hGetV, hU2.2 (by decide : 1 ≠ 2), hGetV]; exact hGet1_e1 _
+  have hGet0_e3 : ∀ vs, ({ e3 with values := vs } : Wasm.Locals).get 0 = some (.i32 lw) := fun _ => by
+    rw [hGetV, hU3.2 (by decide : 0 ≠ 3), hGetV]; exact hGet0_e2 _
+  have hGet1_e3 : ∀ vs, ({ e3 with values := vs } : Wasm.Locals).get 1 = some (.i32 rw) := fun _ => by
+    rw [hGetV, hU3.2 (by decide : 1 ≠ 3), hGetV]; exact hGet1_e2 _
+  have hGet2_e3 : ∀ vs, ({ e3 with values := vs } : Wasm.Locals).get 2 = some (.i32 1) := fun _ => by
+    rw [hGetV, hU3.2 (by decide : 2 ≠ 3), hGetV]; exact hU2.1
+  have hGet3_e3 : ∀ vs, ({ e3 with values := vs } : Wasm.Locals).get 3 = some (.i32 1) := fun _ => by
+    rw [hGetV]; exact hU3.1
+  have hGet36_e4 : ∀ vs, ({ e4 with values := vs } : Wasm.Locals).get 36 = some (.i32 negWord) := fun _ => by
+    rw [hGetV, hU4.2 (by decide : 36 ≠ 27), hGetV,
+      hU3.2 (by decide : 36 ≠ 3), hGetV,
+      hU2.2 (by decide : 36 ≠ 2), hGetV]; exact hU1.1
+  have hGet27_e4 : ∀ vs, ({ e4 with values := vs } : Wasm.Locals).get 27 =
+      some (.i64 (UInt64.ofNat (x.natAbs * y.natAbs))) := fun _ => by
+    rw [hGetV]; exact hU4.1
+  have hWp : Wasm.wp n
+      (intMulProgram core.decCore.validateIntegerIdx core.decCore.integerSignIdx
+        core.decCore.integerCountIdx core.decCore.integerHighIdx
+        core.decCore.integerLowIdx core.smallMake.makeIntegerIdx wideProg ++
+        FirTalos.functionTerminal sm ResidentNatArithmetic.intMulFunction)
+      (FirTalos.Correctness.FunctionBodyPost intMulFn args
+        (fun final values => final = store ∧ values = .i32 (smallIntWord (x * y) hSmall) :: tail))
+      store { e0 with values := [] } env := by
+    simp only [intMulProgram, List.cons_append, List.nil_append, Wasm.wp_localGet_cons,
+      show ({ e0 with values := [] } : Wasm.Locals).get 0 = some (.i32 lw) from hE0G0]
+    apply Wasm.wp_call_tw hValL; rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_localGet_cons,
+      show ({ e0 with values := [] } : Wasm.Locals).get 1 = some (.i32 rw) from hE0G1]
+    apply Wasm.wp_call_tw hValR; rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_localGet_cons,
+      show ({ e0 with values := [] } : Wasm.Locals).get 0 = some (.i32 lw) from hE0G0]
+    apply Wasm.wp_call_tw hSgnL; rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_localGet_cons,
+      show ({ e0 with values := [.i32 (integerSign x)] } : Wasm.Locals).get 1 = some (.i32 rw) from hE0G1]
+    apply Wasm.wp_call_tw hSgnR; rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_xor_cons]
+    change Wasm.wp n _ _ _ { e0 with values := [.i32 negWord] } env
+    simp only [Wasm.wp_localSet_cons, hSet36, Wasm.wp_localGet_cons, hGet0_e1]
+    apply Wasm.wp_call_tw hCntL; rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_localSet_cons, hSet2, Wasm.wp_localGet_cons, hGet1_e2]
+    apply Wasm.wp_call_tw hCntR; rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_localSet_cons, hSet3, Wasm.wp_localGet_cons, hGet2_e3, hGet3_e3,
+      Wasm.wp_const_cons, Wasm.wp_eq_cons, ↓reduceIte, Wasm.wp_and_cons,
+      show (1 : UInt32) &&& 1 = 1 from rfl, hGet0_e3]
+    apply Wasm.wp_call_tw hHiL; rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_localGet_cons, hGet1_e3, Wasm.wp_const_cons]
+    apply Wasm.wp_call_tw hHiR; rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_or_cons, show (0 : UInt32) ||| 0 = 0 from rfl,
+      Wasm.wp_eqz_cons, ↓reduceIte, Wasm.wp_and_cons,
+      show (1 : UInt32) &&& 1 = 1 from rfl]
+    apply Wasm.wp_iff_cons rfl
+    rw [ifTrue (by decide : (1 : UInt32) ≠ 0)]
+    simp only [intMulWordBranchProgram, List.take_zero, List.drop_zero, List.nil_append,
+      Wasm.wp_localGet_cons, hGet0_e3, Wasm.wp_const_cons]
+    apply Wasm.wp_call_tw hLoL; rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_extendUI32_cons, hXToNat32, Wasm.wp_localGet_cons, hGet1_e3,
+      Wasm.wp_const_cons]
+    apply Wasm.wp_call_tw hLoR; rintro _ _ ⟨rfl, rfl⟩
+    simp only [Wasm.wp_extendUI32_cons, hYToNat32, Wasm.wp_mulI64_cons, hProd64,
+      Wasm.wp_localSet_cons, hSet27, Wasm.wp_localGet_cons, hGet36_e4, hGet27_e4,
+      Wasm.wp_wrapI64_cons, hProdWrap, Wasm.wp_constI64_cons, Wasm.wp_shrUI64_cons,
+      show (32 % 64 : UInt64) = 32 from rfl, hProdHi0]
+    apply Wasm.wp_call_tw hMkRun; rintro _ _ ⟨rfl, rfl⟩
+    have hId : UInt32.ofNat ((UInt64.ofNat (smallIntWord (x * y) hSmall).toNat).toNat % 2 ^ 32) =
+        smallIntWord (x * y) hSmall := by
+      have hLt32 : (smallIntWord (x * y) hSmall).toNat < 2 ^ 32 :=
+        (smallIntWord (x * y) hSmall).toBitVec.isLt
+      have hLt64 : (smallIntWord (x * y) hSmall).toNat < UInt64.size := by
+        simp [UInt64.size]; omega
+      rw [UInt64.toNat_ofNat_of_lt' hLt64, Nat.mod_eq_of_lt hLt32]
+      exact UInt32.ofNat_toNat
+    simp only [Wasm.wp_extendUI32_cons, Wasm.wp_wrapI64_cons, hId, Wasm.wp_ret_cons,
+      FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hP, hR, args,
+      List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero]
+    exact ⟨trivial, rfl⟩
+  simpa [e0, args, Wasm.Function.toLocals] using hWp
 
 /-- Non-allocating `Int.mul`: for ANY canonical `Int` operands `(x, y)` with
 `x.natAbs ≤ maxTaggedPayload`, `y.natAbs ≤ maxTaggedPayload`, and `x.natAbs * y.natAbs < 2 ^ 30`
 (covering ALL immediate `Int`s AND 1-limb heap `Int`s in `±[2^30, 2^31)` whose product has
 magnitude `< 2 ^ 30`), `ResidentNatArithmetic.intMulFunction` returns `smallIntWord (x * y)`
-with **0 allocations, 0 `decrementOnce` calls, and unchanged store**. -/
+with **0 allocations and unchanged store**. -/
 theorem intMul_immediate_runs
     {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
     (core : IntMulCoreInstalled sm n) {intMulIdx : Nat} {intMulFn : Wasm.Function}
@@ -5662,7 +5686,6 @@ theorem intMul_immediate_runs
     {s : MemoryState} {store : Wasm.Store host}
     {lw rw : UInt32} {x y : Int} {tail : List Value}
     (memRel : ResidentMemoryRel s store.mem)
-    (hPagesPos : 0 < store.mem.pages)
     (lRel : IntWordRel s lw x) (rRel : IntWordRel s rw y)
     (hXImm : x.natAbs ≤ Fir.LeanIR.Impure.maxTaggedPayload)
     (hYImm : y.natAbs ≤ Fir.LeanIR.Impure.maxTaggedPayload)
@@ -5670,111 +5693,13 @@ theorem intMul_immediate_runs
     ∃ hSmall : WordSize.bits32.isSmallInt (x * y) = true,
       TerminatesWith env n intMulIdx store (.i32 rw :: .i32 lw :: tail)
         (fun final values => final = store ∧ values = .i32 (smallIntWord (x * y) hSmall) :: tail) := by
-  have hProdSmall : WordSize.bits32.isSmallInt (Int.ofNat (x.natAbs * y.natAbs)) = true :=
-    (isSmallInt_iff _).mpr (by rw [Int.ofNat_eq_natCast]; omega)
   have hResSmall : WordSize.bits32.isSmallInt (x * y) = true := by
     refine (isSmallInt_iff (x * y)).mpr ?_
     have hAbs : (x * y).natAbs = x.natAbs * y.natAbs := Int.natAbs_mul x y
     omega
-  refine ⟨hResSmall, ?_⟩
-  have hAbsL := intNatAbs_immediate_runs (env := env) core.decCore.toIntDecisionCoreInstalled
-    core.smallMake core.combCore.allocateAt core.copyFromAt core.natAbsAdapted
-    core.natAbsNotImport core.natAbsInstalled memRel hPagesPos lRel hXImm (tail := [])
-  have hAbsR := intNatAbs_immediate_runs (env := env) core.decCore.toIntDecisionCoreInstalled
-    core.smallMake core.combCore.allocateAt core.copyFromAt core.natAbsAdapted
-    core.natAbsNotImport core.natAbsInstalled memRel hPagesPos rRel hYImm (tail := [])
-  obtain ⟨sourceFb, targetFb, hShape, hFbAd⟩ := natMul_fallback_adapted core.natMulAdapted
-  have hMaxEq : Fir.LeanIR.Impure.maxTaggedPayload = maxImmediatePayload := by decide
-  have hMax31 : maxImmediatePayload = 2 ^ 31 - 1 := by decide
-  have hXMax : x.natAbs ≤ maxImmediatePayload := hMaxEq ▸ hXImm
-  have hYMax : y.natAbs ≤ maxImmediatePayload := hMaxEq ▸ hYImm
-  have hProdMax : x.natAbs * y.natAbs ≤ maxImmediatePayload := by omega
-  have hX64 : (UInt64.ofNat x.natAbs).toNat = x.natAbs :=
-    UInt64.toNat_ofNat_of_lt' (by unfold UInt64.size; omega)
-  have hY64 : (UInt64.ofNat y.natAbs).toNat = y.natAbs :=
-    UInt64.toNat_ofNat_of_lt' (by unfold UInt64.size; omega)
-  have hPair : ImmediateNaturalPairRel
-      (Word32.encodeImmediate x.natAbs hXMax) (Word32.encodeImmediate y.natAbs hYMax)
-      (.tagged (UInt64.ofNat x.natAbs)) (.tagged (UInt64.ofNat y.natAbs))
-      (UInt64.ofNat x.natAbs) (UInt64.ofNat y.natAbs) := {
-    leftReferenceEq := rfl
-    rightReferenceEq := rfl
-    leftFits := by rw [hX64]; exact hXMax
-    rightFits := by rw [hY64]; exact hYMax
-    leftWordEq := by simp [Word32.encodeImmediate, hX64]
-    rightWordEq := by simp [Word32.encodeImmediate, hY64] }
-  have hProdFits : (UInt64.ofNat x.natAbs).toNat * (UInt64.ofNat y.natAbs).toNat ≤ maxImmediatePayload := by
-    rw [hX64, hY64]; exact hProdMax
-  have hMulRaw := ResidentNatMul.terminatesWith_mulFunctionImmediate_tagged_of_adapted
-    (env := env) (store := store) (tail := [])
-    core.natMulAdapted core.natMulNotImport core.natMulInstalled hShape
-    core.smallMake.makeNaturalAt hFbAd core.smallMake.makeNaturalAdapted
-    core.smallMake.makeNaturalNotImport core.smallMake.makeNaturalInstalled
-    hPair hProdFits hPagesPos
-  have hProdImm : x.natAbs * y.natAbs ≤ Fir.LeanIR.Impure.maxTaggedPayload := hMaxEq ▸ hProdMax
-  have hMulWordEq : ResidentNatMul.immediateProductWord hPair hProdFits =
-      smallNatWord (x.natAbs * y.natAbs) hProdImm := by
-    apply UInt32.toNat_inj.mp
-    simp only [ResidentNatMul.immediateProductWord, smallNatWord, Word32.encodeImmediate, hX64, hY64]
-  have hXWordEq : UInt32.ofNat (Word32.encodeImmediate x.natAbs hXMax).value =
-      smallNatWord x.natAbs hXImm := rfl
-  have hYWordEq : UInt32.ofNat (Word32.encodeImmediate y.natAbs hYMax).value =
-      smallNatWord y.natAbs hYImm := rfl
-  rw [hXWordEq, hYWordEq, hMulWordEq, List.append_nil] at hMulRaw
-  have hOfRun := intOfNat_immediate_runs (env := env) core.decCore.toNatDecisionCoreInstalled
-    core.smallMake core.combCore.allocateAt core.copyFromAt core.decOnceAt core.ofNatAdapted
-    core.ofNatNotImport core.ofNatInstalled memRel hPagesPos
-    (.immediate _ hProdImm) hProdSmall (tail := [])
-  refine terminatesWith_intMul_of_subcalls (st8 := store) core.decCore.toIntDecisionCoreInstalled
-    core.natAbsAt core.natMulAt core.ofNatAt core.intNegAt core.decOnceAt
-    hAdapted hNotImport hInstalled memRel lRel rRel
-    hAbsL hAbsR hMulRaw
-    (.inl ⟨smallNatWord_and_one _ hXImm, rfl⟩)
-    (.inl ⟨smallNatWord_and_one _ hYImm, rfl⟩)
-    hOfRun
-    ?_
-  by_cases hSame : (integerSign x ^^^ integerSign y) = 0
-  · left
-    have hEqProd : Int.ofNat (x.natAbs * y.natAbs) = x * y := by
-      cases x with
-      | ofNat a =>
-        cases y with
-        | ofNat b => rfl
-        | negSucc b => simp [integerSign] at hSame
-      | negSucc a =>
-        cases y with
-        | ofNat b => simp [integerSign] at hSame
-        | negSucc b =>
-          change Int.ofNat ((a + 1) * (b + 1)) = Int.negSucc a * Int.negSucc b
-          simp [Int.negSucc_mul_negSucc]
-    refine ⟨hSame, rfl, ?_⟩
-    exact smallIntWord_congr hResSmall hProdSmall hEqProd.symm
-  · right
-    have hEqProd : -(Int.ofNat (x.natAbs * y.natAbs)) = x * y := by
-      cases x with
-      | ofNat a =>
-        cases y with
-        | ofNat b => simp [integerSign] at hSame
-        | negSucc b =>
-          change -(Int.ofNat (a * (b + 1))) = Int.ofNat a * Int.negSucc b
-          rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast, Int.negSucc_eq]
-          push_cast; ring
-      | negSucc a =>
-        cases y with
-        | ofNat b =>
-          change -(Int.ofNat ((a + 1) * b)) = Int.negSucc a * Int.ofNat b
-          rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast, Int.negSucc_eq]
-          push_cast; ring
-        | negSucc b => simp [integerSign] at hSame
-    have hNegSmall : WordSize.bits32.isSmallInt (-(Int.ofNat (x.natAbs * y.natAbs))) = true := by
-      rwa [hEqProd]
-    have hNegRun := intNeg_immediate_runs (env := env) core.combCore
-      core.combAt core.combAdapted core.combNotImport core.combInstalled
-      core.intNegAdapted core.intNegNotImport core.intNegInstalled
-      memRel hPagesPos (.immediate _ hProdSmall) hNegSmall (tail := [])
-    have hWordEq := smallIntWord_congr hNegSmall hResSmall hEqProd
-    rw [hWordEq] at hNegRun
-    exact ⟨hSame, hNegRun, .inl ⟨smallIntWord_and_one _ hProdSmall, rfl⟩⟩
+  have hMax31 : Fir.LeanIR.Impure.maxTaggedPayload = 2 ^ 31 - 1 := by decide
+  exact ⟨hResSmall, intMul_word_immediate_runs core hAdapted hNotImport hInstalled
+    memRel lRel rRel (by omega) (by omega) hResSmall⟩
 
 end IntMul
 

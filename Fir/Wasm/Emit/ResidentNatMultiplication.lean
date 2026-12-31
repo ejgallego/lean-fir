@@ -235,12 +235,7 @@ private def determineExactCount : List Instruction := [
       [.localGet capacity, .i32Const .uint32 1, .i32Sub, .localSet count]]
     [.localGet capacity, .localSet count]]
 
-/-- Same generic helper signature and borrowed-input contract as the bit walker. -/
-@[no_expose] def function (name : Name) : Function := {
-  name
-  params := #[(a, .tobject), (b, .tobject)]
-  results := #[.tobject]
-  locals := #[(na, .uint32), (nb, .uint32), (na32, .uint32), (nb32, .uint32),
+private def productLocals : Array (FVarId × AbiKind) := #[(na, .uint32), (nb, .uint32), (na32, .uint32), (nb32, .uint32),
     (count, .uint32), (capacity, .uint32), (nOut32, .uint32), (out, .uint32),
     (i, .uint32), (iEnd, .uint32), (j, .uint32), (k, .uint32),
     (x, .uint32), (y, .uint32),
@@ -251,6 +246,13 @@ private def determineExactCount : List Instruction := [
     (s1, .uint64), (s2, .uint64),
     (accLo, .uint64), (accHi, .uint64), (prod, .uint64), (newLo, .uint64),
     (topNonzero, .uint32)]
+
+/-- Same generic helper signature and borrowed-input contract as the bit walker. -/
+@[no_expose] def function (name : Name) : Function := {
+  name
+  params := #[(a, .tobject), (b, .tobject)]
+  results := #[.tobject]
+  locals := productLocals
   body := [
     .localGet a, .call (.declaration ResidentBigNumeric.validateNaturalName),
     .localGet b, .call (.declaration ResidentBigNumeric.validateNaturalName),
@@ -269,5 +271,76 @@ private def determineExactCount : List Instruction := [
     .localGet count, .i32Const .uint32 1, .i32Shl, .localSet nOut32] ++
     combaPass true colLoop doneCol innerLoop doneInner ++ [
     .localGet out] ++ asObject ++ [.ret] }
+
+private def negative := v "negative"
+
+/-- Only the immediate encoding differs for the digit readers. A negative
+tag w has magnitude (1 - w)/2, so the corresponding natural tag is 2 - w.
+This also covers the most negative small integer. Heap payloads already
+store the unsigned magnitude. Only change the local copy of each tag. -/
+private def magnitudeTag (arg : FVarId) : List Instruction := [
+  .localGet arg, .i32Const .uint32 31, .i32ShrU,
+  .localGet arg, .i32And,
+  .ifElse ([.i32Const .uint32 2, .localGet arg, .i32Sub] ++
+    asObject ++ [.localSet arg]) []]
+
+private def allocateSigned : List Instruction := [
+  .i32Const .uint32 ObjectKind.integer.code,
+  .i32Const .uint32 integerSignMagnitudeMarker,
+  .localGet negative, .localGet count,
+  .call (.declaration ResidentBigNumeric.allocateName), .localSet out]
+
+private def finishSignedLimb : List Instruction :=
+  [
+      .localGet negative, .localGet lo64, .i32WrapI64 .uint32,
+      .localGet lo64, .i64Const .uint64 32, .i64ShrU, .i32WrapI64 .uint32,
+      .call (.declaration ResidentNumeric.makeIntegerName)] ++ asObject ++ [.ret]
+
+/-- Zero annihilates even wide operands. Only the single-limb case can return a tag. -/
+private def wideProduct : List Instruction := [
+    .localGet a, .i32Const .tobject 1, .i32Eq,
+    .localGet b, .i32Const .tobject 1, .i32Eq, .i32Or,
+    .ifElse [.i32Const .tobject 1, .ret] []] ++
+    magnitudeTag a ++ magnitudeTag b ++ [
+    .localGet na, .localGet nb, .i32Add, .localSet capacity,
+    .localGet na, .i32Const .uint32 1, .i32Shl, .localSet na32,
+    .localGet nb, .i32Const .uint32 1, .i32Shl, .localSet nb32] ++
+    determineExactCount ++ [
+    .localGet count, .i32Const .uint32 1, .i32Eq,
+    .ifElse finishSignedLimb []] ++
+    allocateSigned ++ [
+    .localGet count, .i32Const .uint32 1, .i32Shl, .localSet nOut32] ++
+    combaPass true colLoop doneCol innerLoop doneInner ++ [
+    .localGet out] ++ asObject ++ [.ret]
+
+/-- Two 32-bit magnitudes multiply exactly in a register. Use
+makeInteger to handle the asymmetric tag range. -/
+private def wordProduct : List Instruction := [
+  .localGet a, .i32Const .uint32 0, .call (.declaration ResidentBigNumeric.integerLowName),
+  .i64ExtendI32U .uint64,
+  .localGet b, .i32Const .uint32 0, .call (.declaration ResidentBigNumeric.integerLowName),
+  .i64ExtendI32U .uint64, .i64Mul, .localSet lo64] ++ finishSignedLimb
+
+/-- Multiply signed integers without materializing either magnitude.
+Use the same Comba passes as Nat.mul for wide products. -/
+@[no_expose] def integerFunction (name : Name) : Function := {
+  name
+  params := #[(a, .tobject), (b, .tobject)]
+  results := #[.tobject]
+  locals := productLocals.push (negative, .uint32)
+  body := [
+    .localGet a, .call (.declaration ResidentBigNumeric.validateIntegerName),
+    .localGet b, .call (.declaration ResidentBigNumeric.validateIntegerName),
+    .localGet a, .call (.declaration ResidentBigNumeric.integerSignName),
+    .localGet b, .call (.declaration ResidentBigNumeric.integerSignName),
+    .i32Xor, .localSet negative,
+    .localGet a, .call (.declaration ResidentBigNumeric.integerCountName), .localSet na,
+    .localGet b, .call (.declaration ResidentBigNumeric.integerCountName), .localSet nb,
+    .localGet na, .i32Const .uint32 1, .i32Eq,
+    .localGet nb, .i32Const .uint32 1, .i32Eq, .i32And,
+    .localGet a, .i32Const .uint32 0, .call (.declaration ResidentBigNumeric.integerHighName),
+    .localGet b, .i32Const .uint32 0, .call (.declaration ResidentBigNumeric.integerHighName),
+    .i32Or, .i32Eqz, .i32And,
+    .ifElse wordProduct wideProduct] }
 
 end Fir.Wasm.Emit.ResidentNatMultiplication

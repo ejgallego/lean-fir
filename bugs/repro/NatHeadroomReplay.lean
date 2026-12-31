@@ -492,9 +492,40 @@ private def hostCost (m : Spec.Module) (data : Except ConcreteError TargetInit) 
 #guard hostCost div operands == some 48
 #guard hostCost mod operands == some 0
 
--- Executable diagnostics. A successful fix should make these false.
-#guard test intMul (.ok intSeed) 8 128
-#guard test shift (.ok shiftSeed) 64 128
+/-- Check that an unmodified compilation returns the exact immediate or
+single-limb natural result at the counterexample's frontier with no extra
+allocation and no panic reports. -/
+def returns (source : Spec.Module) (data : Except ConcreteError TargetInit)
+    (left expected fuel : Nat) : Bool := Id.run do
+  let .ok art := typedBinaryBackend.compile source.program #[`zero] | return false
+  let .ok seed := data | return false
+  let some (idx, _) := typedBinaryBackend.lookupExport art `zero | return false
+  let .ok m := decodeWasmModule art.bytes | return false
+  let cursor := wordModulus - left
+  unless linkedReportFinish art.linked ≤ start && seed.state.mem.memory.size ≤ cursor &&
+      m.imports.isEmpty && m.funcs.all (fun fn => FirTalos.ExecSteps.fits 0 fn.body) do
+    return false
+  let before := initial m (binarySlots art) seed cursor
+  let .Success [.i32 addr] st :=
+    Wasm.run fuel m idx before (binaryEntryArgs seed) {} | return false
+  let .ok (reports, false) := readPanicReports st.mem (reportDescriptor m) | return false
+  unless reports.isEmpty do return false
+  if expected ≤ maxImmediatePayload then
+    return addr.toNat == 2 * expected + 1 && readFrontier m st 0 == cursor
+  let word := fun off => st.mem.read32 (addr + UInt32.ofNat off)
+  let low := st.mem.read64 (addr + UInt32.ofNat headerBytes)
+  return addr.toNat == cursor && readFrontier m st 0 == cursor + 40 &&
+    word headerKindOffset == ObjectKind.natural.code && word headerFlagsOffset == liveFlag &&
+    word headerRefCountOffset == 1 && word headerAllocationBytesOffset == 40 &&
+    word headerAux0Offset == bigNaturalMarker && word headerAux1Offset == 1 &&
+    word headerAux2Offset == 0 && word headerAux3Offset == 0 &&
+    low.toNat == expected
+
+-- Fixed fallbacks now return exact results at the original counterexample margins.
+#guard returns intMul (.ok intSeed) 8 (2 ^ 30) 128
+#guard returns shift (.ok shiftSeed) 64 (2 ^ 31) 128
+
+-- Remaining wide fallbacks. A successful fix should make these false.
 #guard test pow (.ok tagged) 64 64
 #guard test div operands 64 512
 #guard test mod operands 8 512

@@ -4,8 +4,8 @@ import NatPrivateWorkspace
 # Retained arithmetic layout regressions
 
 Each program-instance is a retain-control test. Every candidate declaration
-exists in each module. Vary only the exported roots, including a shift
-that retains power through a call from another resident helper.
+exists in each module. Vary only the exported roots, including a direct
+shift that needs no power workspace.
 -/
 
 set_option autoImplicit false
@@ -51,7 +51,7 @@ private def matrix : Except String Unit := do
   check base #[`divide, `power] true false true 2098184 2163728 34
   check base #[`remain, `power] false true true 2098184 2163728 34
   check base #[`divide, `remain, `power] true true true 2098184 2163728 34
-  check base #[`shift] false false true 2098184 2163728 34
+  check base #[`shift] false false false 1024 66568 2
 
 #eval IO.ofExcept matrix
 

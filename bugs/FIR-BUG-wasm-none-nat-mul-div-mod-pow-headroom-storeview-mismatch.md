@@ -14,19 +14,21 @@ regression: bugs/repro/nat-headroom.mjs
 
 # Summary
 
-An accepted private `Int.mul (-2^30) 1` exhausts memory with eight bytes
-free. The result is immediate. The emitted helper allocates a 40-byte
-positive integer before negating it. `Nat.shiftLeft 1 31` needs one
-40-byte result but allocates an extra 40-byte factor. Both fail the
-same headroom guarantee as wide division, remainder and general power.
-The [Talos replays](repro/NatHeadroomReplay.lean) check all five on the
-actual compiled bytes. Each successful replay implies failure of
-`Correct binaryModel` for both `tablePrimitives` and `scalarPrimitives`.
+Wide division (`Nat.div`), remainder (`Nat.mod`), and general power
+(`Nat.pow`) still fail the binary headroom guarantee because their
+wide paths allocate temporary heap buffers absent from the source
+charge. The [Talos replays](repro/NatHeadroomReplay.lean) check all
+three remaining traps on the actual compiled bytes, and each implies
+failure of `Correct binaryModel` for both `tablePrimitives` and
+`scalarPrimitives`.
 
-The short-quotient paths and word-sized or single-bit powers now allocate
-only the result. Wider division, remainder and general powers still use
-the heap for temporary objects. See the [allocation analysis](../docs/nat-arithmetic-allocation.md)
-for resource bounds and a separate experiment using private storage.
+Direct Comba `Int.mul` and single-allocation `Nat.shiftLeft` now
+allocate only the final result (0 bytes for `Int.mul (-2^30) 1`, 40
+bytes for `Nat.shiftLeft 1 31`), joining the short-quotient and
+word-sized/single-bit power paths. Their Talos replays now check exact
+returns at the original failing margins (`8` and `64` bytes free). See
+the [allocation analysis](../docs/nat-arithmetic-allocation.md) for
+resource bounds and a separate experiment using private storage.
 
 ## Minimal reproduction
 
@@ -87,18 +89,19 @@ unrepresentable, so filling the remaining bytes exactly also fails.
 | 2⁶⁵ / d | 1 | 0 | 48 | 0 | 16 | Returns |
 | (d + 1) % d | 1 | 0 | 48 | 0 | 16 | Returns |
 | 2³³ | 8,589,934,592 | 52 | 80 | 40 | 56 | Returns |
-| Int.mul (−2³⁰) 1 | −2³⁰ | 0 | — | 40 | 8 | Exhausts |
-| Nat.shiftLeft 1 31 | 2³¹ | 51 | — | 80 | 56 | Exhausts |
+| Int.mul (−2³⁰) 1 | −2³⁰ | 0 | 40 | 0 | 8 | Returns |
+| Nat.shiftLeft 1 31 | 2³¹ | 51 | 80 | 40 | 56 | Returns |
 | x / d | 2⁶⁴ | 56 | — | 96 | 64 | Exhausts |
 | x % d | 1 | 0 | — | 48 | 8 | Exhausts |
 | 3⁴¹ | 36,472,996,377,170,786,403 | 56 | — | 88 | 64 | Exhausts |
 
-The original 28 calls went from ten marked traps to zero. Of 21
-calls on the five failing rows, 11 trap. In row order their result-only
-costs are 0, 40, 48, 0 and 48 bytes. They still trap at exact fits of
-40, 80, 96, 48 and 88, then succeed with eight more bytes each.
-The shift replay uses 64 bytes free so the same aligned budget base
-works for every case. The engine also checks 56.
+All 50 regression trials across the fixed paths (including `Int.mul` and
+`Nat.shiftLeft` on immediate, wide, negative, and zero-shift boundaries)
+pass with 0 marked exhaustion traps, and the V8 mixed sweep checks
+24,256 calls (17,605 allocation bounds). Of 12 trials on the three
+remaining wide fallback rows (`x / d`, `x % d`, `3⁴¹`), 6 trap: their
+result-only costs are 48, 0, and 48 bytes, while they allocate 96, 48,
+and 88 bytes and succeed with eight more bytes each.
 For the remainder even a headerless two-limb buffer needs 16 bytes.
 `mod_wide_no_workspace` proves that an eight-byte margin is possible
 under the full certificate.
@@ -211,6 +214,12 @@ None.
 
 `1316ab1cc` fixed natural multiplication and several operand aliases. `8ffe4bb77`
 removed the remainder buffer for short quotients. `bf0f07f49` added direct
-power construction. Keep the wide probes as diagnostics while these
-fallbacks remain. As each fallback is fixed, replace its trap diagnostic with a
-return check on the same compilation and input.
+power construction. Direct Comba `Int.mul` (`ResidentNatMultiplication.integerFunction`)
+and single-allocation `Nat.shiftLeft` (`shiftLeftLimbs`) eliminate all
+intermediate heap allocations for those two helpers; their Talos replay
+diagnostics in `bugs/repro/NatHeadroomReplay.lean` are now return checks
+and `bugs/repro/nat-headroom.mjs` checks 50 regression trials (0 traps)
+plus 24,256 mixed calls. Keep the three remaining wide probes (`Nat.div`,
+`Nat.mod`, `Nat.pow`) as diagnostics while those fallbacks remain. As each
+fallback is fixed, replace its trap diagnostic with a return check on the
+same compilation and input.

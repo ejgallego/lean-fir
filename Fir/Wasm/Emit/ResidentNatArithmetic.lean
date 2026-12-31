@@ -105,13 +105,7 @@ private def factorLocal : FVarId := ⟨`factor⟩
 private def remainderLocal : FVarId := ⟨`remainder⟩
 private def quotientLocal : FVarId := ⟨`quotient⟩
 private def comparisonLocal : FVarId := ⟨`comparison⟩
-private def leftSignLocal : FVarId := ⟨`leftSign⟩
-private def rightSignLocal : FVarId := ⟨`rightSign⟩
-private def resultSignLocal : FVarId := ⟨`resultSign⟩
-private def leftNaturalLocal : FVarId := ⟨`leftNatural⟩
-private def rightNaturalLocal : FVarId := ⟨`rightNatural⟩
-private def productLocal : FVarId := ⟨`product⟩
-private def integerLocal : FVarId := ⟨`integerValue⟩
+
 
 private def mulSmallLoop : FVarId := ⟨`natMulSmallLoop⟩
 private def landScanLoop : FVarId := ⟨`natLandScanLoop⟩
@@ -349,53 +343,8 @@ private def checkedMulBody : List Instruction :=
   body := ResidentBigNumeric.withImmediateNaturalPair leftParam rightParam
     immediateMulBody checkedMulBody }
 
-@[no_expose] def intMulFunction : Function := {
-  name := externalName `Int.mul
-  params := #[(leftParam, .tobject), (rightParam, .tobject)]
-  results := #[.tobject]
-  locals := #[(leftSignLocal, .uint32), (rightSignLocal, .uint32),
-    (resultSignLocal, .uint32), (leftNaturalLocal, .tobject),
-    (rightNaturalLocal, .tobject), (productLocal, .tobject),
-    (integerLocal, .tobject), (resultLocal, .tobject)]
-  body := [
-    .localGet leftParam,
-    .call (.declaration ResidentBigNumeric.validateIntegerName),
-    .localGet rightParam,
-    .call (.declaration ResidentBigNumeric.validateIntegerName),
-    .localGet leftParam,
-    .call (.declaration ResidentBigNumeric.integerSignName),
-    .localSet leftSignLocal,
-    .localGet rightParam,
-    .call (.declaration ResidentBigNumeric.integerSignName),
-    .localSet rightSignLocal,
-    .localGet leftSignLocal,
-    .localGet rightSignLocal,
-    .i32Xor,
-    .localSet resultSignLocal,
-    .localGet leftParam,
-    .call (.declaration (ResidentBigNumeric.externalName `Int.natAbs)),
-    .localSet leftNaturalLocal,
-    .localGet rightParam,
-    .call (.declaration (ResidentBigNumeric.externalName `Int.natAbs)),
-    .localSet rightNaturalLocal,
-    .localGet leftNaturalLocal,
-    .localGet rightNaturalLocal,
-    .call (.declaration (externalName `Nat.mul)),
-    .localSet productLocal] ++
-    releaseLocal leftNaturalLocal ++ releaseLocal rightNaturalLocal ++ [
-    .localGet productLocal,
-    .call (.declaration (ResidentBigNumeric.externalName `Int.ofNat)),
-    .localSet integerLocal,
-    .localGet resultSignLocal,
-    .ifElse
-      ([.localGet integerLocal,
-          .call (.declaration (ResidentBigNumeric.externalName `Int.neg)),
-          .localSet resultLocal] ++
-        releaseLocal integerLocal)
-      [.localGet integerLocal,
-        .localSet resultLocal],
-    .localGet resultLocal,
-    .ret] }
+@[no_expose] def intMulFunction : Function :=
+  ResidentNatMultiplication.integerFunction (externalName `Int.mul)
 
 private def landParts : List Instruction := [
   .localGet leftParam,
@@ -812,31 +761,82 @@ private def powDispatch : List Instruction :=
     (resultLocal, .tobject), (factorLocal, .tobject), (temporaryLocal, .tobject)]
   body := powDispatch ++ (powSingleBit ++ powGeneric) }
 
-/-- Exact arbitrary-precision left shift, expressed through the already
-resident generic arithmetic rather than a bounded machine-word shortcut.
-A zero left operand short-circuits after input validation so `0 <<< n` returns
-immediate `0` without computing `2 ^ n`. -/
+private def shiftBits : FVarId := ⟨`shiftBits⟩
+private def shiftCarry : FVarId := ⟨`shiftCarry⟩
+
+/-- The carry of the current limb. A Wasm shift by 64 would act as a
+shift by zero, so a whole-limb shift needs its own case. -/
+private def leftCarry : List Instruction := [
+  .localGet shiftBits, .i64Eqz,
+  .ifElse [.i64Const .uint64 0, .localSet shiftCarry] [
+    .localGet raw64Local, .i64Const .uint64 64, .localGet shiftBits,
+    .i64Sub, .i64ShrU, .localSet shiftCarry]]
+
+/-- For nonzero x the exact count is the number of input limbs, plus
+the whole-limb offset, plus a possible carry from the top limb.
+Saturate shifts ≥ 2^35 before narrowing. Even the offset alone then
+exceeds the allocator's Wasm32 limit, and the count sum cannot wrap. -/
+private def shiftLeftLimbs : List Instruction :=
+  let zeros : FVarId := ⟨`shiftZeros⟩
+  let write : FVarId := ⟨`shiftWrite⟩
+  naturalCount rightParam rightCountLocal ++ [
+    .i32Const .uint32 0, .localSet indexLocal,
+    .localGet rightCountLocal, .i32Const .uint32 1, .i32Eq,
+    .ifElse (loadNaturalLimb rightParam indexLocal shiftBits)
+      [.i64Const .uint64 34359738368, .localSet shiftBits],
+    .localGet shiftBits, .i64Const .uint64 34359738368, .i64LtU,
+    .ifElse [
+      .localGet shiftBits, .i64Const .uint64 6, .i64ShrU,
+      .i32WrapI64 .uint32, .localSet partCountLocal]
+      [.i32Const .uint32 536870912, .localSet partCountLocal],
+    .localGet shiftBits, .i64Const .uint64 63, .i64And, .localSet shiftBits] ++
+  naturalCount leftParam leftCountLocal ++ [
+    .localGet leftCountLocal, .i32Const .uint32 1, .i32Sub, .localSet indexLocal] ++
+  loadNaturalLimb leftParam indexLocal raw64Local ++ leftCarry ++ [
+    .localGet leftCountLocal, .localGet partCountLocal, .i32Add,
+    .localGet shiftCarry, .i64Eqz, .i32Eqz, .i32Add, .localSet countLocal,
+    .localGet countLocal, .i32Const .uint32 1, .i32Eq,
+    .ifElse ([
+      .localGet raw64Local, .localGet shiftBits, .i64Shl, .localSet raw64Local] ++
+      returnNatural64 raw64Local) []] ++
+  allocateNaturalLimbs countLocal rawLocal ++ [
+    .i32Const .uint32 0, .localSet partIndexLocal,
+    .loop zeros [
+      .localGet partIndexLocal, .localGet partCountLocal, .i32LtU,
+      .ifElse (limbAddress rawLocal partIndexLocal 3 ++ [
+        .i64Const .uint64 0, .i64Store .uint64 0,
+        .localGet partIndexLocal, .i32Const .uint32 1, .i32Add, .localSet partIndexLocal,
+        .br zeros]) []],
+    .i32Const .uint32 0, .localSet indexLocal,
+    .i64Const .uint64 0, .localSet shiftCarry,
+    .loop write (loadNaturalLimb leftParam indexLocal raw64Local ++
+      limbAddress rawLocal partIndexLocal 3 ++ [
+        .localGet raw64Local, .localGet shiftBits, .i64Shl,
+        .localGet shiftCarry, .i64Or, .i64Store .uint64 0] ++ leftCarry ++ [
+        .localGet partIndexLocal, .i32Const .uint32 1, .i32Add, .localSet partIndexLocal,
+        .localGet indexLocal, .i32Const .uint32 1, .i32Add, .localSet indexLocal,
+        .localGet indexLocal, .localGet leftCountLocal, .i32LtU, .ifElse [.br write] []]),
+    .localGet shiftCarry, .i64Eqz,
+    .ifElse [] (limbAddress rawLocal partIndexLocal 3 ++ [
+      .localGet shiftCarry, .i64Store .uint64 0]),
+    .localGet rawLocal] ++ asNaturalObject ++ [.ret]
+
+/-- Shift directly into a fresh exact-size result, including when a heap
+operand is shifted by zero. No power-of-two object is materialized. -/
 @[no_expose] def shiftLeftFunction : Function := {
   name := externalName `Nat.shiftLeft
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
-  locals := #[(factorLocal, .tobject), (resultLocal, .tobject)]
+  locals := #[(leftCountLocal, .uint32), (rightCountLocal, .uint32),
+    (indexLocal, .uint32), (partIndexLocal, .uint32), (partCountLocal, .uint32),
+    (countLocal, .uint32), (rawLocal, .uint32), (shiftBits, .uint64),
+    (raw64Local, .uint64), (shiftCarry, .uint64)]
   body := validateInputs ++ [
-    .localGet leftParam,
-    .i32Const .tobject 1,
-    .i32Eq,
-    .ifElse
-      (returnImmediate 1)
-      ([.i32Const .tobject 5,
-        .localGet rightParam,
-        .call (.declaration (externalName `Nat.pow)),
-        .localSet factorLocal,
-        .localGet leftParam,
-        .localGet factorLocal,
-        .call (.declaration (externalName `Nat.mul)),
-        .localSet resultLocal] ++ releaseLocal factorLocal ++ [
-        .localGet resultLocal,
-        .ret])] }
+    .localGet leftParam, .i32Const .tobject 1, .i32Eq,
+    .ifElse (returnImmediate 1) [
+      .localGet rightParam, .i32Const .tobject 1, .i32Eq,
+      .localGet leftParam, .i32And,
+      .ifElse [.localGet leftParam, .ret] shiftLeftLimbs]] }
 
 /-- In-place arbitrary-precision division and remainder.
 Single-limb divisors (`nb == 1`) divide in registers with zero remainder-buffer
@@ -1546,20 +1546,13 @@ private def callSiteContains (needle : Instruction) :
 
 -- Regression check (`FIR-BUG-wasm-none-nat-shiftleft-zero-oom`): `Nat.shiftLeft`
 -- must validate both operands and short-circuit `left == 0` (tagged word 1)
--- before calling `Nat.pow 2 right`.
+-- before inspecting the width of the shift count.
 #guard shiftLeftFunction.body.take validateInputs.length == validateInputs
 #guard shiftLeftFunction.body.contains
-  (.ifElse (returnImmediate 1)
-    ([.i32Const .tobject 5,
-      .localGet rightParam,
-      .call (.declaration (externalName `Nat.pow)),
-      .localSet factorLocal,
-      .localGet leftParam,
-      .localGet factorLocal,
-      .call (.declaration (externalName `Nat.mul)),
-      .localSet resultLocal] ++ releaseLocal factorLocal ++ [
-      .localGet resultLocal,
-      .ret]))
+  (.ifElse (returnImmediate 1) [
+    .localGet rightParam, .i32Const .tobject 1, .i32Eq,
+    .localGet leftParam, .i32And,
+    .ifElse [.localGet leftParam, .ret] shiftLeftLimbs])
 
 def externalFunctions : Array Function := #[
   mulFunction, powFunction, landFunction, lorFunction, divFunction, modFunction,

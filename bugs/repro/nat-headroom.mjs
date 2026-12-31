@@ -172,22 +172,20 @@ const wide = samples("wide", wideBudgets)
 if (privateTrial) {
   probe([...fixed, ...controls.filter(c => c.name !== "Nat.mul"), ...wide], false)
 } else {
-  probe([...fixed, ...controls], false)
-  probe([...wide, ...samples("extra", extraBudgets)], true)
-  // The endpoint's temporary can be reused. Releasing it leaves the first
-  // advance in place, so it cannot rescue the cold eight-byte case.
-  const endpoint = instantiate(load("Int.mul"))
-  const min = -(2n ** 30n)
-  const cold = execute(endpoint, min, 1n, 48, min)
-  assert(cold === 40 || cold === 0)
-  assert.equal(execute(endpoint, min, 1n, undefined, min, true), 0)
-  console.log(`Int.mul endpoint growth: first=${cold} repeat=0`)
-  // Returning just the signed endpoint directly would miss boxed operands.
-  probe([
+  probe(wide, true)
+  probe([...fixed, ...controls, ...samples("extra", extraBudgets),
     {name: "Int.mul", x: 2n ** 31n, y: 0n, margins: [8, 256]},
-    {name: "Int.mul", x: -(2n ** 65n), y: 2n ** 65n, margins: [72, 512]},
-    {name: "Nat.shiftLeft", x: 2n ** 64n + 1n, y: 64n, margins: [72, 256]},
-  ], true)
+    {name: "Int.mul", x: -(2n ** 65n), y: 2n ** 65n, margins: [64, 512]},
+    {name: "Int.mul", x: -(2n ** 30n), y: -1n, margins: [48]},
+    {name: "Nat.shiftLeft", x: 2n ** 64n + 1n, y: 64n, margins: [64, 256]},
+    {name: "Nat.shiftLeft", x: 2n ** 65n, y: 0n, margins: [56]},
+  ], false)
+  // Large counts must not wrap on conversion to a Wasm32 limb offset.
+  for (const n of [2n ** 35n, 2n ** 64n + 1n]) {
+    const shift = load("Nat.shiftLeft")
+    assert.equal(execute(instantiate(shift), 0n, n, 8, 0n), 0)
+    assert.equal(execute(instantiate(shift), 1n, n, 56, undefined), "OOM")
+  }
 }
 
 // Reuse a single instance of each operation. In particular every new
@@ -200,7 +198,10 @@ function sweep() {
     if (!states.has(name)) states.set(name, instantiate(load(name)))
     const growth = execute(states.get(name), x, y, undefined, value, true)
     assert.notEqual(growth, "OOM")
-    if (privateTrial || direct) {
+    if (name === "Int.mul" || name === "Nat.shiftLeft") {
+      assert.equal(growth, resultBytes(value, name === "Int.mul"), `${name} with ${x} and ${y}`)
+      ++bounded
+    } else if (privateTrial || direct) {
       // The public fallback may have released a block of this size.
       assert(growth === resultBytes(value) || (!privateTrial && growth === 0),
         `${name} with ${x} and ${y} advanced by ${growth} bytes`)
@@ -229,6 +230,29 @@ function sweep() {
     }
     check("Nat.div", x, y, x / y, short)
     check("Nat.mod", x, y, x % y, short)
+  }
+  if (!privateTrial) {
+    const values = [0n, 1n, 2n]
+    for (const width of [30, 31, 32, 63, 64, 65, 96, 127, 128, 191, 256]) {
+      const n = 1n << BigInt(width)
+      values.push(n - 1n, n, n + 1n)
+    }
+    for (const x of values) {
+      for (const y of values) {
+        for (const a of [x, -x]) for (const b of [y, -y]) check("Int.mul", a, b, a * b, true)
+      }
+      for (const n of [0n, 1n, 30n, 31n, 32n, 63n, 64n, 65n, 127n, 128n, 257n, 4096n]) {
+        check("Nat.shiftLeft", x, n, x << n, true)
+      }
+    }
+    for (let i = 0; i < 500; ++i) {
+      const x = bits(1 + Number(random() % 1024n))
+      const y = bits(1 + Number(random() % 1024n))
+      const n = random() % 1024n
+      check("Int.mul", -x, y, -x * y, true)
+      check("Nat.shiftLeft", x, n, x << n, true)
+    }
+    seed = 0x1234fedcba987650n
   }
   const quotients = [1n, 2n, 0x7fffffffn, 0x80000000n, 0xfffffffdn, 0xffffffffn, 0x100000000n, 0x100000001n]
   for (const width of [65, 66, 95, 96, 97, 125, 126, 127, 128, 129, 130, 191, 192, 193, 259, 384, 512, 1025, 4096]) {

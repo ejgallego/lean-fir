@@ -6853,8 +6853,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
   refine ⟨ResidentPrimitives.adaptedFunction_body_of_exact hAdapted hBodyInstrs, ?_, ?_, ?_⟩
   · simpa [f, ResidentNatArithmetic.mulGenericFunction, ResidentNatMultiplication.function] using
       congrArg List.length hSig.1
-  · simpa [f, ResidentNatArithmetic.mulGenericFunction, ResidentNatMultiplication.function] using
-      congrArg List.length hSig.2.1
+  · exact (congrArg List.length hSig.2.1).trans (by rfl)
   · simpa [f, ResidentNatArithmetic.mulGenericFunction, ResidentNatMultiplication.function] using
       congrArg List.length hSig.2.2
 
