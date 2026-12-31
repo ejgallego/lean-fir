@@ -1,5 +1,7 @@
-import Fir.Wasm.Concrete.SpecHeapOwned
-import Fir.Wasm.Concrete.SpecHeapReuse
+module
+
+public import Fir.Wasm.Concrete.SpecHeapOwned
+public import Fir.Wasm.Concrete.SpecHeapReuse
 
 /-!
 # Sticky RC on a mixed Wasm32 heap
@@ -7,6 +9,8 @@ import Fir.Wasm.Concrete.SpecHeapReuse
 An ownership update changes one header. Live cells retain their payload
 and extent, while a released cell no longer contributes a live block.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

@@ -1,5 +1,7 @@
-import Fir.Wasm.Concrete.SpecHeapMove
-import Fir.Wasm.Concrete.ReleasedBlockReuseCorrectness
+module
+
+public import Fir.Wasm.Concrete.SpecHeapMove
+public import Fir.Wasm.Concrete.ReleasedBlockReuseCorrectness
 
 /-!
 # Allocation in a released block
@@ -12,6 +14,8 @@ has the right size, the operation allocates at the frontier.
 The list of released blocks is ordered like the lists of the emitted
 allocator: the block released last comes first.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Wasm.Concrete

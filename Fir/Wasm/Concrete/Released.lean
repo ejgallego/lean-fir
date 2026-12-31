@@ -1,4 +1,6 @@
-import Fir.Wasm.Concrete.ClosureRuntime
+module
+
+public import Fir.Wasm.Concrete.ClosureRuntime
 
 /-!
 # Operations keep the list of released blocks
@@ -6,6 +8,8 @@ import Fir.Wasm.Concrete.ClosureRuntime
 `MemoryState.released` is changed only by the host functions that reuse blocks.
 Every other operation of the runtime returns a state with the same list.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Wasm.Concrete

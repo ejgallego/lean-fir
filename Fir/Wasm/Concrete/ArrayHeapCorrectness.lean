@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.ArrayAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.ArrayAllocationCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

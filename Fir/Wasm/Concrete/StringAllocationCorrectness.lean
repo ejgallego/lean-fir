@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.FreshAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.FreshAllocationCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

@@ -1,7 +1,11 @@
-import Fir.Wasm.Concrete.Memory
-import Fir.Wasm.Concrete.RuntimeLayout
-import Fir.LeanIR.Spec.Check
-import Fir.Compiler.Resource
+module
+
+public import Fir.Wasm.Concrete.Memory
+public import Fir.Wasm.Concrete.RuntimeLayout
+public import Fir.LeanIR.Spec.Check
+public import Fir.Compiler.Resource
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.BoxingCorrectness
+module
+
+public import Fir.Wasm.Concrete.BoxingCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

@@ -1,5 +1,7 @@
-import Fir.Wasm.Concrete.ClosureRuntime
-import Fir.Wasm.Concrete.SpecHeapReuse
+module
+
+public import Fir.Wasm.Concrete.ClosureRuntime
+public import Fir.Wasm.Concrete.SpecHeapReuse
 
 /-!
 # Closure application with released blocks
@@ -9,6 +11,8 @@ then gives it to the next object of its size. Until then the projections read th
 Here the hosted model takes the same steps call by call, so that both can have the same bytes and the
 same list of released blocks after each of them.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Wasm.Concrete

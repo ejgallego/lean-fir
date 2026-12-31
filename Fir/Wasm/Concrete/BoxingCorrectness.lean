@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.ImmediateTagCorrectness
-import Fir.Wasm.Concrete.NaturalAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.ImmediateTagCorrectness
+public import Fir.Wasm.Concrete.NaturalAllocationCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

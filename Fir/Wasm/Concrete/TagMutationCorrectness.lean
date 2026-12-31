@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.ProjectionCorrectness
-import Fir.Wasm.Concrete.HeaderCorrectness
+module
+
+public import Fir.Wasm.Concrete.ProjectionCorrectness
+public import Fir.Wasm.Concrete.HeaderCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

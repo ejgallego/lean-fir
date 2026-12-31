@@ -1,4 +1,6 @@
-import Fir.Wasm.Concrete.SpecHeapFrame
+module
+
+public import Fir.Wasm.Concrete.SpecHeapFrame
 
 /-!
 # Constructors on a mixed heap
@@ -9,6 +11,8 @@ all indices, addresses and concrete memory. For fresh blocks the same view
 provides the new constructor contents, and the mixed heap frame proof
 preserves every other live cell.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

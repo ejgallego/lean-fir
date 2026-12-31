@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.HeapRefinement
+module
+
+public import Fir.Wasm.Concrete.HeapRefinement
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.TagMutationCorrectness
+module
+
+public import Fir.Wasm.Concrete.TagMutationCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

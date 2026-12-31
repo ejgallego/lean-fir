@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.ConstructorHeapCorrectness
+module
+
+public import Fir.Wasm.Concrete.ConstructorHeapCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

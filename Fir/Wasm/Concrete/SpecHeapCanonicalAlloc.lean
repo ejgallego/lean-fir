@@ -1,6 +1,11 @@
-import Fir.Wasm.Concrete.SpecHeapCanonical
-import Fir.Wasm.Concrete.SpecHeapCapacity
-import Fir.Wasm.Concrete.SpecHeapCtor
+module
+
+public import Fir.Wasm.Concrete.SpecHeapCanonical
+public import Fir.Wasm.Concrete.SpecHeapCapacity
+public import Fir.Wasm.Concrete.SpecHeapCtor
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -129,7 +134,7 @@ theorem CanonicalFrom.alloc_ctor (inv : CanonicalFrom low h s m) (rel : HeapRel 
     exact inv.object rel alloc growth post.size
       (fun off high => post.byteFrame off (.inl (by simpa [objectFieldAddress] using high))) ext val
   · have empty : info.size = 0 ∧ info.usize = 0 ∧ info.ssize = 0 := by
-      simp [Lean.Compiler.LCNF.CtorInfo.isRef] at ref; omega
+      simp [Fir.LeanIR.CoreBodies.ctorInfo_isRef] at ref; omega
     simp only [ref, Bool.false_eq_true, ite_false, Spec.tag] at source
     split at source
     case isFalse => cases source

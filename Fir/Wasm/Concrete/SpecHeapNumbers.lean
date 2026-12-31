@@ -1,4 +1,6 @@
-import Fir.Wasm.Concrete.SpecHeapRC
+module
+
+public import Fir.Wasm.Concrete.SpecHeapRC
 
 /-!
 # Numbers in the form that FIR writes
@@ -7,6 +9,8 @@ import Fir.Wasm.Concrete.SpecHeapRC
 `2^31` could be stored as the limbs `[2^31, 0]`, and the emitted number helpers trap on that
 block. `Numbers` says that the count of limbs is the least one. All count updates keep it.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Wasm.Concrete.SpecHeap

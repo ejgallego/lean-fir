@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.HeapRefinement
-import Fir.Wasm.Concrete.NaturalDispatchCorrectness
+module
+
+public import Fir.Wasm.Concrete.HeapRefinement
+public import Fir.Wasm.Concrete.NaturalDispatchCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

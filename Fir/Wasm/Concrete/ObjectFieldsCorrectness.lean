@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.Runtime
-import Fir.Wasm.Concrete.FrontierCorrectness
+module
+
+public import Fir.Wasm.Concrete.Runtime
+public import Fir.Wasm.Concrete.FrontierCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

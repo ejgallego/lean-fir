@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.Runtime
+module
+
+public import Fir.Wasm.Concrete.Runtime
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

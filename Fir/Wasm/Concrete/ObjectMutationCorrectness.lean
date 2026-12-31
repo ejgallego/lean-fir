@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.PayloadMutationFrameCorrectness
+module
+
+public import Fir.Wasm.Concrete.PayloadMutationFrameCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

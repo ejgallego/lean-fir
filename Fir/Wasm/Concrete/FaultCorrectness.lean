@@ -1,7 +1,11 @@
-import Fir.Wasm.Concrete.ExternalCorrectness
-import Fir.Wasm.Concrete.OwnershipFrameCorrectness
-import Fir.Wasm.Concrete.ResetReuseCorrectness
-import Fir.LeanIR.PassCorrectness
+module
+
+public import Fir.Wasm.Concrete.ExternalCorrectness
+public import Fir.Wasm.Concrete.OwnershipFrameCorrectness
+public import Fir.Wasm.Concrete.ResetReuseCorrectness
+public import Fir.LeanIR.PassCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 
@@ -129,23 +133,17 @@ theorem OwnershipValuesRel.foldlM_fault_refines
             rw [concreteHead]
             exact concreteTail
       · obtain ⟨notHeap, concreteHead⟩ := noOpStep
-        have semanticHead :
-            (match value with
-            | .object (.heap child) =>
-                Fir.LeanIR.Impure.decLocationFuel fuel runtime child
-            | _ => .ok runtime) = .ok runtime := by
-          cases value with
-          | object reference =>
-              cases reference with
-              | heap location => exact False.elim (notHeap location rfl)
-              | tagged payload => rfl
-          | usize usize => rfl
-          | scalar scalar => rfl
-          | erased => rfl
-          | reuseToken location => rfl
-        rw [semanticHead] at semanticOperation
         obtain ⟨failure, concreteTail, faultRelated⟩ :=
-          ih heap faultAdmissible semanticOperation
+          ih heap faultAdmissible (by
+            cases value with
+            | object reference =>
+                cases reference with
+                | heap location => exact False.elim (notHeap location rfl)
+                | tagged payload => exact semanticOperation
+            | usize usize => exact semanticOperation
+            | scalar scalar => exact semanticOperation
+            | erased => exact semanticOperation
+            | reuseToken location => exact semanticOperation)
         refine ⟨failure, ?_, faultRelated⟩
         rw [concreteHead]
         exact concreteTail

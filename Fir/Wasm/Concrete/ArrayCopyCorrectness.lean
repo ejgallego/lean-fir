@@ -1,6 +1,10 @@
-import Fir.Wasm.Concrete.ArrayHeapCorrectness
-import Fir.Wasm.Concrete.ArrayMutationCorrectness
-import Fir.Wasm.Concrete.OwnershipFrameCorrectness
+module
+
+public import Fir.Wasm.Concrete.ArrayHeapCorrectness
+public import Fir.Wasm.Concrete.ArrayMutationCorrectness
+public import Fir.Wasm.Concrete.OwnershipFrameCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

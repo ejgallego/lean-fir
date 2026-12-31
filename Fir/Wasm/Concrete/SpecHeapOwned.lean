@@ -1,4 +1,6 @@
-import Fir.Wasm.Concrete.SpecHeapFrame
+module
+
+public import Fir.Wasm.Concrete.SpecHeapFrame
 
 /-!
 # Ordered release inputs for a mixed heap
@@ -6,6 +8,8 @@ import Fir.Wasm.Concrete.SpecHeapFrame
 `Spec.releaseAt` releases the children in `HeapObject.fields` order. The
 concrete decoder must see precisely those words, including erased slots.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

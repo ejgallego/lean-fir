@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
-import Fir.Wasm.Concrete.ArrayAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
+public import Fir.Wasm.Concrete.ArrayAllocationCorrectness
+
+@[expose] public section
 
 set_option autoImplicit false
 

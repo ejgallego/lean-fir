@@ -1,5 +1,9 @@
-import Fir.LeanIR.Interpreter
-import Fir.LeanIR.Pipeline
+module
+
+public import Fir.LeanIR.Interpreter
+public import Fir.LeanIR.Pipeline
+
+@[expose] public section
 
 namespace Fir.LeanIR
 

@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.FieldMutationCorrectness
+module
+
+public import Fir.Wasm.Concrete.FieldMutationCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

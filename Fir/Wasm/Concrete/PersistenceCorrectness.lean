@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.GlobalCorrectness
-import Fir.Wasm.Concrete.OwnershipFrameCorrectness
+module
+
+public import Fir.Wasm.Concrete.GlobalCorrectness
+public import Fir.Wasm.Concrete.OwnershipFrameCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 
@@ -990,7 +994,8 @@ theorem LiveHeapRel.markPersistentFuel_refines_constructor_step
           refine ⟨result, concreteOperation, ?_,
             parentCapacity.trans foldCapacity⟩
           · rw [foldl_markPersistentValueFuel] at finalRelated
-            simpa [rootHeapEq] using finalRelated
+            simp [rootHeapEq] at finalRelated ⊢
+            exact finalRelated
   | boxed descriptor storedObjectEq objectRelated refCount persistent cellLive =>
       rw [objectEq] at storedObjectEq
       contradiction
@@ -1130,7 +1135,8 @@ theorem LiveHeapRel.markPersistentFuel_refines_array_step
           refine ⟨result, concreteOperation, ?_,
             parentCapacity.trans foldCapacity⟩
           · rw [foldl_markPersistentValueFuel] at finalRelated
-            simpa [rootHeapEq] using finalRelated
+            simp [rootHeapEq] at finalRelated ⊢
+            exact finalRelated
   | closure closureRelated =>
       obtain ⟨function, arity, captures, storedObjectEq⟩ := closureRelated.objectEq
       rw [objectEq] at storedObjectEq
@@ -1350,7 +1356,8 @@ theorem LiveHeapRel.markPersistentFuel_refines_closure_step
               refine ⟨result, concreteOperation, ?_,
                 parentCapacity.trans foldCapacity⟩
               · rw [foldl_markPersistentValueFuel] at filteredRelated
-                simpa [rootHeapEq] using filteredRelated
+                simp [rootHeapEq] at filteredRelated ⊢
+                exact filteredRelated
 
 /-- A semantic cell already carrying the persistent bit is an exact no-op at
 every fuel budget, including zero. -/

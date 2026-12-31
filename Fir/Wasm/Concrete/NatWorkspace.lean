@@ -1,4 +1,6 @@
-import Fir.Wasm.Concrete.FreshAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.FreshAllocationCorrectness
 
 /-!
 # Temporary bytes above the natural arithmetic frontier
@@ -11,6 +13,8 @@ released blocks and every byte of the original memory are restored.
 This is a specification for the wider arithmetic paths. A caller still needs
 to establish a separate address-space budget for the temporary extent.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 
@@ -33,7 +37,7 @@ def start (room : s.AddressSpaceBudget bytes) : NatWorkspace s bytes where
   size := rfl
   frame _ _ := rfl
 
-private theorem index (w : NatWorkspace s bytes) (i : Fin bytes) :
+theorem index (w : NatWorkspace s bytes) (i : Fin bytes) :
     s.heapCursor + i.val < w.memory.size := by
   rw [w.size]
   exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left i.isLt _) (LinearMemory.growToFit_size_ge _ _)
@@ -73,12 +77,12 @@ private theorem scrub_get (m : LinearMemory) (start n i : Nat)
     · rw [Array.getElem?_setIfInBounds_ne h]
       split <;> split <;> first | rfl | omega
 
-def close (w : NatWorkspace s bytes) : MemoryState :=
+@[no_expose] def close (w : NatWorkspace s bytes) : MemoryState :=
   { s with memory := scrub w.memory s.heapCursor bytes }
 
-@[simp] theorem cursor (w : NatWorkspace s bytes) : w.close.heapCursor = s.heapCursor := rfl
+@[simp] theorem cursor (w : NatWorkspace s bytes) : w.close.heapCursor = s.heapCursor := by rfl
 
-@[simp] theorem released (w : NatWorkspace s bytes) : w.close.released = s.released := rfl
+@[simp] theorem released (w : NatWorkspace s bytes) : w.close.released = s.released := by rfl
 
 theorem close_get (w : NatWorkspace s bytes) (i : Nat) :
     w.close.memory[i]? =

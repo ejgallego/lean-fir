@@ -1,6 +1,10 @@
-import Fir.Wasm.Concrete.GlobalCorrectness
-import Fir.Wasm.Concrete.IntegerAllocationCorrectness
-import Fir.LeanIR.Interpreter
+module
+
+public import Fir.Wasm.Concrete.GlobalCorrectness
+public import Fir.Wasm.Concrete.IntegerAllocationCorrectness
+public import Fir.LeanIR.Interpreter
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

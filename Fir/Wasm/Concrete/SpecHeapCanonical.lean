@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.SpecHeapRC
+module
+
+public import Fir.Wasm.Concrete.SpecHeapRC
+
+@[expose] public section
 
 set_option autoImplicit false
 

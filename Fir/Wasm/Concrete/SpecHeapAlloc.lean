@@ -1,6 +1,8 @@
-import Fir.Wasm.Concrete.SpecHeapFrame
-import Fir.Wasm.Concrete.StringAllocationCorrectness
-import Fir.Wasm.Concrete.BoxingCorrectness
+module
+
+public import Fir.Wasm.Concrete.SpecHeapFrame
+public import Fir.Wasm.Concrete.StringAllocationCorrectness
+public import Fir.Wasm.Concrete.BoxingCorrectness
 
 /-!
 # Wasm32 literals and scalar boxes on mixed heaps
@@ -8,6 +10,8 @@ import Fir.Wasm.Concrete.BoxingCorrectness
 Concrete successes supply the new allocation, contents and frontier.
 Old objects and their references are preserved by `HeapRel.alloc`.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

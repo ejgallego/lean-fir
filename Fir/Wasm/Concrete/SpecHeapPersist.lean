@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.SpecHeapCanonical
+module
+
+public import Fir.Wasm.Concrete.SpecHeapCanonical
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -22,7 +26,7 @@ variable {tables : ClosureTables} {s : MemoryState} {m : AddrMap}
 private def pendingCell (c : Spec.HeapCell .bits32) : Spec.HeapCell .bits32 :=
   { c with live := c.live && !c.persistent, persistent := false, frozen := false, rc := 0 }
 
-def unmarked (h : Spec.Heap .bits32) : Nat := liveCount (h.map pendingCell)
+@[no_expose] def unmarked (h : Spec.Heap .bits32) : Nat := liveCount (h.map pendingCell)
 
 theorem unmarked_le : unmarked h ≤ liveCount h := by
   unfold unmarked liveCount

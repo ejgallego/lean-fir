@@ -1,6 +1,8 @@
-import Fir.Wasm.Concrete.NatQuotientEstimate
-import Fir.Wasm.Concrete.NatQuotientDigits
-import Fir.Wasm.Concrete.NaturalAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.NatQuotientEstimate
+public import Fir.Wasm.Concrete.NatQuotientDigits
+public import Fir.Wasm.Concrete.NaturalAllocationCorrectness
 
 /-!
 # Arithmetic of the resident short-quotient path
@@ -10,6 +12,8 @@ write together for every dividend above a multi-limb divisor with bit
 length difference below 32. This proof is about arithmetic, independent
 of a particular memory or the execution of the emitted instructions.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.NatShortDivision
 
@@ -31,7 +35,7 @@ private def top (n : Nat) := n / UInt64.size ^ ((naturalLimbs n).length - 1)
 
 /-- Normalization uses the top limb and, only for a nonzero shift,
 the high bits of the preceding limb. -/
-def normalizedTop (n : Nat) : Nat :=
+@[no_expose] def normalizedTop (n : Nat) : Nat :=
   let skip := (naturalLimbs n).length - 2
   let shift := 64 * (naturalLimbs n).length - (n.log2 + 1)
   if shift = 0 then top n
@@ -98,7 +102,7 @@ private theorem high_eq {x y : Nat} (hxy : y ≤ x) (hy : 2^64 ≤ y)
 
 /-- Every rejected candidate decrements the estimate and retries. Zero
 fuel is an explicit failure, which the three-pass theorem rules out. -/
-def correct (x y q : Nat) : Nat → Option Nat
+@[no_expose] def correct (x y q : Nat) : Nat → Option Nat
   | 0 => none
   | n+1 =>
     if (pass x y q (2 * (naturalLimbs y).length)).borrow ≤ high x y

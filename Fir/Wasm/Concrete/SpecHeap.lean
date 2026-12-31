@@ -1,6 +1,8 @@
-import Fir.Wasm.Concrete.SpecBridge
-import Fir.Wasm.Concrete.ClosureRuntime
-import Fir.Wasm.Emit.ResidentContainerLayout
+module
+
+public import Fir.Wasm.Concrete.SpecBridge
+public import Fir.Wasm.Concrete.ClosureRuntime
+public import Fir.Wasm.Emit.ResidentContainerLayout
 
 /-!
 # Heap relation for all object kinds
@@ -12,6 +14,8 @@ arrays as well. A closure refers to its module's tables, hence `ClosureTables`.
 Every source object is one counted block. There is no promoted tag: a natural
 above `2^31 - 1`, or a boxed `UInt32`, is an ordinary object.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

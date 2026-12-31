@@ -1,6 +1,10 @@
-import Fir.Wasm.Concrete.ClosureCorrectness
-import Fir.Wasm.Concrete.ClosureHeapCorrectness
-import Fir.Wasm.Concrete.ConstructorAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.ClosureCorrectness
+public import Fir.Wasm.Concrete.ClosureHeapCorrectness
+public import Fir.Wasm.Concrete.ConstructorAllocationCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

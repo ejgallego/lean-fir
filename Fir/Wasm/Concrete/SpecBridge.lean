@@ -1,5 +1,8 @@
-import Fir.LeanIR.Spec.HeapWF
-import Fir.Wasm.Concrete.ConstructorAllocationCorrectness
+module
+
+public import Fir.LeanIR.Spec.HeapWF
+public import Fir.Wasm.Concrete.ConstructorAllocationCorrectness
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Track B5: Spec-to-Concrete Pure Wasm32 Bridge (`bits32-vertical-slice`)
@@ -28,6 +31,8 @@ Covers the complete `bits32-vertical-slice` operation set:
      (`spec_setTag_refines`, `spec_oset_refines`, `spec_uset_refines`,
      `spec_sset_refines`, `spec_del_refines`)
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 
@@ -567,7 +572,7 @@ theorem layoutFits_bits32_ref_bounds {info : LCNF.CtorInfo}
   have hScalar : info.usize * 4 + info.ssize ≤ 1023 := of_decide_eq_true hFits.2
   have hNonEmpty : ¬ ((info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0) := by
     intro ⟨⟨h1, h2⟩, h3⟩
-    unfold LCNF.CtorInfo.isRef at hRef
+    rw [Fir.LeanIR.CoreBodies.ctorInfo_isRef] at hRef
     simp [h1, h2, h3] at hRef
   have hU32 : UInt32.size = 4294967296 := rfl
   refine ⟨hNonEmpty, by omega, by omega, by omega, by omega⟩
@@ -800,7 +805,7 @@ theorem spec_allocCtor_refines
     rw [hNotRef] at hFits
     simp only [Bool.false_eq_true, ↓reduceIte, decide_eq_true_eq] at hFits
     have hEmpty : info.size = 0 ∧ info.usize = 0 ∧ info.ssize = 0 := by
-      unfold LCNF.CtorInfo.isRef at hNotRef
+      rw [Fir.LeanIR.CoreBodies.ctorInfo_isRef] at hNotRef
       simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hNotRef
       omega
     have hTagLt : info.cidx < UInt32.size := by

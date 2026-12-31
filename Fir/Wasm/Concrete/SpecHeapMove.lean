@@ -1,4 +1,6 @@
-import Fir.Wasm.Concrete.SpecHeapFrame
+module
+
+public import Fir.Wasm.Concrete.SpecHeapFrame
 
 /-!
 # An object keeps its meaning when its block moves
@@ -6,6 +8,8 @@ import Fir.Wasm.Concrete.SpecHeapFrame
 The payload of an object holds the addresses of other objects, never its own.
 So a copy of the bytes at another address represents the same object.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Wasm.Concrete.SpecHeap

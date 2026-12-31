@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.OwnershipFrameCorrectness
+module
+
+public import Fir.Wasm.Concrete.OwnershipFrameCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

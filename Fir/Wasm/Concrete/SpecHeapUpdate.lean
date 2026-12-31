@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
-import Fir.Wasm.Concrete.SpecHeapNumbers
+module
+
+public import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
+public import Fir.Wasm.Concrete.SpecHeapNumbers
+
+@[expose] public section
 
 set_option autoImplicit false
 

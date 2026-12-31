@@ -1,4 +1,6 @@
-import Fir.Wasm.Concrete.SpecHeapReuse
+module
+
+public import Fir.Wasm.Concrete.SpecHeapReuse
 
 /-!
 # The list of released blocks in the memory state
@@ -6,6 +8,8 @@ import Fir.Wasm.Concrete.SpecHeapReuse
 The field `released` has no part in `HeapRel`. An operation that only writes
 memory keeps the list.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Wasm.Concrete.SpecHeap

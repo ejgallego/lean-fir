@@ -1,6 +1,10 @@
-import Fir.Wasm.Concrete.SharingCorrectness
-import Fir.Wasm.Concrete.HeaderCorrectness
-import Fir.Wasm.Concrete.ConstructorAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.SharingCorrectness
+public import Fir.Wasm.Concrete.HeaderCorrectness
+public import Fir.Wasm.Concrete.ConstructorAllocationCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

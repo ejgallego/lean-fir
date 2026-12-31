@@ -1,5 +1,7 @@
-import Fir.Wasm.Concrete.SpecHeapAlloc
-import Fir.Wasm.Concrete.SpecHeapOwned
+module
+
+public import Fir.Wasm.Concrete.SpecHeapAlloc
+public import Fir.Wasm.Concrete.SpecHeapOwned
 
 /-!
 # Payload reads from live Wasm32 objects
@@ -8,6 +10,8 @@ The relation on a live cell supplies each check of the production decoder.
 In particular a heap box preserves its actual kind and all its bits, even
 for floating point values.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

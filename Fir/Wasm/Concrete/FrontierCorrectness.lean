@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.AllocationCorrectness
-import Fir.Wasm.Concrete.Released
+module
+
+public import Fir.Wasm.Concrete.AllocationCorrectness
+public import Fir.Wasm.Concrete.Released
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

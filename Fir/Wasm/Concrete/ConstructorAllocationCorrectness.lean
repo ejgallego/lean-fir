@@ -1,6 +1,11 @@
-import Fir.Wasm.Concrete.HeapRefinement
-import Fir.Wasm.Concrete.FreshAllocationCorrectness
-import Fir.Wasm.Concrete.NaturalAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.HeapRefinement
+public import Fir.Wasm.Concrete.FreshAllocationCorrectness
+public import Fir.Wasm.Concrete.NaturalAllocationCorrectness
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 
@@ -30,7 +35,7 @@ theorem allocateConstructor_empty_layoutFits_of_success
   · have notTag : ¬ info.cidx ≤ Fir.LeanIR.WordSize.bits32.maxTaggedPayload := by
       intro tagFits
       apply layout
-      simp [Fir.LeanIR.Spec.layoutFits, LCNF.CtorInfo.isRef,
+      simp [Fir.LeanIR.Spec.layoutFits, Fir.LeanIR.CoreBodies.ctorInfo_isRef,
         empty.1.1, empty.1.2, empty.2, tagFits]
     by_cases tagFits : info.cidx < UInt32.size
     · unfold allocateConstructor at allocated
@@ -38,7 +43,7 @@ theorem allocateConstructor_empty_layoutFits_of_success
       simp only [uint32Field, if_pos tagFits] at allocated
       simp only [Bind.bind, Except.bind] at allocated
       rw [if_pos (by simp [empty.1.1, empty.1.2, empty.2])] at allocated
-      simp [Fir.LeanIR.Spec.layoutFits, LCNF.CtorInfo.isRef,
+      simp [Fir.LeanIR.Spec.layoutFits, Fir.LeanIR.CoreBodies.ctorInfo_isRef,
         empty.1.1, empty.1.2, empty.2, notTag] at allocated
     · simp [allocateConstructor, arity, uint32Field, tagFits] at allocated
       simp only [Bind.bind, Except.bind] at allocated
@@ -304,11 +309,11 @@ theorem MemoryState.FrontierInvariant.allocateConstructor_eq_ok_of_budget
   by_cases empty : (info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0
   · have tagged : info.cidx ≤ maxTaggedPayload := by
       have notRef : info.isRef = false := by
-        simp [LCNF.CtorInfo.isRef, empty.1.1, empty.1.2, empty.2]
+        simp [Fir.LeanIR.CoreBodies.ctorInfo_isRef, empty.1.1, empty.1.2, empty.2]
       exact nullaryTagFits notRef
     have layoutFits : Fir.LeanIR.Spec.layoutFits .bits32 .leanC info = true := by
       have notRef : info.isRef = false := by
-        simp [LCNF.CtorInfo.isRef, empty.1.1, empty.1.2, empty.2]
+        simp [Fir.LeanIR.CoreBodies.ctorInfo_isRef, empty.1.1, empty.1.2, empty.2]
       exact nullaryTagFits_implies_layoutFits info notRef tagged
     have naturalFits :
         naturalAllocationBytes info.cidx ≤ remainingBytes := by

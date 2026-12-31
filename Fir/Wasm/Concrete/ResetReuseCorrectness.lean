@@ -1,6 +1,10 @@
-import Fir.Wasm.Concrete.OwnershipFrameCorrectness
-import Fir.Wasm.Concrete.ConstructorHeapCorrectness
-import Fir.Wasm.Concrete.ReuseMemoryCorrectness
+module
+
+public import Fir.Wasm.Concrete.OwnershipFrameCorrectness
+public import Fir.Wasm.Concrete.ConstructorHeapCorrectness
+public import Fir.Wasm.Concrete.ReuseMemoryCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

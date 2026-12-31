@@ -1,5 +1,7 @@
-import Fir.Wasm.Concrete.SpecHeapAlloc
-import Fir.Wasm.Concrete.IntegerAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.SpecHeapAlloc
+public import Fir.Wasm.Concrete.IntegerAllocationCorrectness
 
 /-!
 # Capacity and failure of Wasm32 payload allocations
@@ -7,6 +9,8 @@ import Fir.Wasm.Concrete.IntegerAllocationCorrectness
 Immediate results cost zero bytes. A failed 32-bit header conversion is
 different from a real out-of-address-space failure at the current cursor.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

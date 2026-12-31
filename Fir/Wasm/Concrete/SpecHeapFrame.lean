@@ -1,5 +1,7 @@
-import Fir.Wasm.Concrete.SpecHeap
-import Fir.Wasm.Concrete.ClosureCorrectness
+module
+
+public import Fir.Wasm.Concrete.SpecHeap
+public import Fir.Wasm.Concrete.ClosureCorrectness
 
 /-!
 # Frames for the Wasm32 heap relation
@@ -9,6 +11,8 @@ preserve each live block, even when the block contains references to cells
 of other kinds. The proof uses each header's allocation size, so unused
 capacity does not change the extent needed for disjointness.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

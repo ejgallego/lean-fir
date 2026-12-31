@@ -55,6 +55,17 @@ theorem alt_getCode_ctorAlt {pu : LCNF.Purity} (info : LCNF.CtorInfo)
 theorem alt_getCode_default {pu : LCNF.Purity} (code : LCNF.Code pu) :
     (LCNF.Alt.default code).getCode = code := by rfl
 
+/-! ## Constructor descriptions
+
+Hidden: `LCNF.CtorInfo.isRef`.
+
+A constructor without fields is a tagged number instead of a heap object.
+Layout and allocation proofs need the exact test. -/
+
+theorem ctorInfo_isRef (info : LCNF.CtorInfo) :
+    info.isRef = (decide (info.size > 0) || decide (info.usize > 0) || decide (info.ssize > 0)) := by
+  rfl
+
 /-! ## Impure types
 
 Hidden: `LCNF.ImpureType.Lean.Expr.isScalar`,

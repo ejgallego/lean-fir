@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.ReferenceCountCorrectness
-import Fir.Wasm.Concrete.ClosureOwnershipCorrectness
+module
+
+public import Fir.Wasm.Concrete.ReferenceCountCorrectness
+public import Fir.Wasm.Concrete.ClosureOwnershipCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 
@@ -431,9 +435,10 @@ theorem OwnershipValuesRel.foldlM_refines_with_payload_frame
                 .ok finalState ∧
             LiveHeapRel finalState witness finalRuntime ∧
             MappedPayloadFrameTransport state finalState witness := by
-        simp only [List.foldlM_cons, Bind.bind, Except.bind]
-          at semanticOperation
-        rw [semanticHead] at semanticOperation
+        rw [List.foldlM_cons] at semanticOperation
+        replace semanticOperation :=
+          (congrArg (· >>= _) semanticHead).symm.trans semanticOperation
+        simp only [Bind.bind, Except.bind] at semanticOperation
         obtain ⟨finalState, concreteTail, finalHeap, frameTail⟩ :=
           ih heap semanticOperation
         refine ⟨finalState, ?_, finalHeap, frameTail⟩

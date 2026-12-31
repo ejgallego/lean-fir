@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.ReferenceCountCorrectness
+module
+
+public import Fir.Wasm.Concrete.ReferenceCountCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

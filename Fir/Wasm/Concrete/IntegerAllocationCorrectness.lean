@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.NaturalAllocationCorrectness
+module
+
+public import Fir.Wasm.Concrete.NaturalAllocationCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

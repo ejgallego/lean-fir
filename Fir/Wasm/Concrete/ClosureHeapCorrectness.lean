@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.ClosureCorrectness
+module
+
+public import Fir.Wasm.Concrete.ClosureCorrectness
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 
