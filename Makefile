@@ -25,7 +25,7 @@ $(shell mkdir -p "$(TMPDIR)")
 export FIR_VERBOSE FIR_NICE FIR_TOOL_LOG_DIR TMPDIR
 
 
-.PHONY: help build examples scalar-surface-check private-float-check inspect validate-harness validate validate-direct-lcnf validate-v8 validate-source-from-v8 validate-native-oracle-attestations validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests proof-trust no-placeholders tooling-unit-check tooling-check check beam talos-setup talos-check blueprint blueprint-targets clean
+.PHONY: help build examples build-coverage scalar-surface-check private-float-check inspect validate-harness validate validate-direct-lcnf validate-v8 validate-source-from-v8 validate-native-oracle-attestations validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests proof-trust no-placeholders tooling-unit-check tooling-check check beam talos-setup talos-check blueprint blueprint-targets clean
 
 help:
 	@printf '%s\n' 'FIR commands are concise by default; use FIR_VERBOSE=1 for live tool output.' \
@@ -45,7 +45,14 @@ examples:
 		Fir.LeanIR.Spec.Tests.Machine Fir.LeanIR.Spec.Tests.Soundness Fir.LeanIR.Spec.Tests.OwnershipCall \
 		Fir.Validation.SpecCorpus \
 		Fir.Wasm.Examples \
-		Fir.Wasm.Emit.Examples
+		Fir.Wasm.Emit.Examples \
+		Fir.Compiler.LCNF.CheckpointExamples Fir.Compiler.LCNF.CheckpointReadback \
+		Fir.Compiler.LCNF.CheckpointShadowExamples Fir.Compiler.LCNF.ReifyExamples \
+		Fir.LeanIR.HygieneTests Fir.Validation \
+		Fir.Wasm.ClosureFlowTests Fir.Wasm.LowerCacheTests Fir.Wasm.LowerErasureTests \
+		Fir.Wasm.Concrete Fir.Wasm.Concrete.Examples Fir.Wasm.Concrete.SpecBridgeTests \
+		Fir.Wasm.Emit.ModuleSource Fir.Wasm.Emit.NativeSymbol \
+		Fir.Wasm.Emit.Tests.NatMultiplication Fir.Wasm.Emit.Tests.SymbolicValidatorEquations
 
 scalar-surface-check:
 	@bash scripts/quiet-run.sh scalar-surface-build -- lake exe fir-wasm-scalar-surface _build/wasm-scalar-surface.wasm
@@ -119,6 +126,10 @@ trusted-assumptions:
 	@bash scripts/quiet-run.sh trusted-assumptions -- python3 scripts/validate_trusted_assumptions.py \
 		--profile lean-4.37.1 --lean-project "$(CURDIR)"
 
+build-coverage:
+	@bash scripts/quiet-run.sh build-coverage-tests -- python3 -B scripts/test_check_build_coverage.py
+	@bash scripts/quiet-run.sh build-coverage -- python3 -B scripts/check_build_coverage.py
+
 proof-trust-sources:
 	@bash scripts/quiet-run.sh proof-trust-sources -- python3 integration/talos/check-proof-trust.py --sources-only
 
@@ -147,7 +158,7 @@ check:
 	@if test "$(FIR_KEEP_VALIDATION)" != 1; then $(MAKE) --no-print-directory clean-validation; fi
 
 # Internal gate graph: consumers finish verifying the same run before cleanup.
-check-run: tooling-unit-check build examples scalar-surface-check private-float-check validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests no-placeholders
+check-run: tooling-unit-check build examples scalar-surface-check private-float-check validate-coverage-index bug-cards trusted-assumptions build-coverage proof-trust-sources proof-trust-tests no-placeholders
 
 beam:
 	lean-beam sync Fir/LeanIR.lean
