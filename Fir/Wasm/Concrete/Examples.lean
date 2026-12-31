@@ -261,8 +261,23 @@ def smallTagged : Except ConcreteError (MemoryState × Word32) :=
         | .ok value => value == 42
         | .error _ => false
 
+/- A payload that does not fit in an immediate is rejected. It no longer
+allocates a promoted tag. -/
+#guard match encodeTagged MemoryState.initial (UInt64.ofNat (maxImmediatePayload + 1)) with
+  | .error (.target (.headerValueOverflow _ value)) => value == maxImmediatePayload + 1
+  | _ => false
+
+/-- Build a promoted tag directly. `encodeTagged` no longer creates this object,
+but the readers and the ownership operations still accept it. -/
+def allocatePromotedTag (state : MemoryState) (payload : UInt64) :
+    Except ConcreteError (MemoryState × Word32) := do
+  let (state, address) ← liftMemory <|
+    state.allocateObject .natural boxedPayloadBytes true promotedTagMarker
+  let memory ← liftMemory <| state.memory.writeUInt64 (address.value + headerBytes) payload
+  return ({ state with memory }, address)
+
 def promotedTagged : Except ConcreteError (MemoryState × Word32) :=
-  encodeTagged MemoryState.initial (UInt64.ofNat (maxImmediatePayload + 1))
+  allocatePromotedTag MemoryState.initial (UInt64.ofNat (maxImmediatePayload + 1))
 
 #guard match promotedTagged with
   | .error _ => false
@@ -275,13 +290,13 @@ def promotedTagged : Except ConcreteError (MemoryState × Word32) :=
               value.toNat == maxImmediatePayload + 1
         | _, _ => false
 
-/-- Equal tagged payloads are not interned: both immutable representations
+/-- Equal promoted tags are not interned: both immutable representations
 remain valid concrete values at distinct fresh addresses. -/
 def repeatedPromotedTagged :
     Except ConcreteError (MemoryState × Word32 × Word32) := do
   let payload := UInt64.ofNat (maxImmediatePayload + 1)
-  let (state, first) ← encodeTagged MemoryState.initial payload
-  let (state, second) ← encodeTagged state payload
+  let (state, first) ← allocatePromotedTag MemoryState.initial payload
+  let (state, second) ← allocatePromotedTag state payload
   return (state, first, second)
 
 #guard match repeatedPromotedTagged with
@@ -306,8 +321,8 @@ def boxedUInt8Max : Except ConcreteError (MemoryState × Word32) :=
         | .ok scalar => scalar == .uint8 255
         | .error _ => false
 
-/-- `UInt32.max` is semantically tagged but cannot fit in a wasm32 immediate,
-so boxing reuses the persistent promoted-tag representation. -/
+/-- `UInt32.max` cannot fit in a wasm32 immediate, so boxing allocates an
+ordinary owned heap box. -/
 def boxedUInt32Max : Except ConcreteError (MemoryState × Word32) :=
   boxScalar MemoryState.initial (.uint32 4294967295)
 
@@ -317,7 +332,7 @@ def boxedUInt32Max : Except ConcreteError (MemoryState × Word32) :=
       state.heapCursor == heapBase + 40 &&
         match state.readLiveHeader word, readBoxedScalar state .uint32 word with
         | .ok header, .ok scalar =>
-            header.kind == .natural && header.persistent &&
+            header.kind == .boxed && !header.persistent && header.refCount == 1 &&
               scalar == .uint32 4294967295
         | _, _ => false
 
