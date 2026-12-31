@@ -14,7 +14,7 @@ path = "../talos/interpreter"
 [[lean_lib]]
 name = "FirTalos"
 
-# Match FIR's toolchain. Upstream Talos declares mathlib 4.34.1.
+# Match FIR's toolchain. Upstream Talos declares mathlib 4.36.0.
 [[require]]
 name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4"

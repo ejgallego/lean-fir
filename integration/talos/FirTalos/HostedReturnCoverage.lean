@@ -177,10 +177,23 @@ private theorem ScalarProgram.raw (fragment : ScalarProgram mod.program)
   · rw [names, List.Nodup, List.pairwise_map]
     exact unique
 
+/-- The adapter only produces numeric value types. -/
+private theorem plainTypes_of_function {m : Fir.Wasm.Module} {source : Fir.Wasm.Function}
+    {f : Wasm.Function} (ok : FirTalos.function m source = .ok f) : PlainTypes f := by
+  obtain ⟨params, locals, results⟩ := function_preserves_signature ok
+  have plain : ∀ k : Fir.Wasm.AbiKind, (FirTalos.abiKind k).concreteTypeRef? = none := by
+    intro k; cases k <;> rfl
+  intro type member
+  rw [params, locals, results] at member
+  simp only [List.mem_append, List.mem_map] at member
+  rcases member with (member | member) | member <;>
+    · obtain ⟨_, _, rfl⟩ := member
+      exact plain _
+
 private theorem physicalTable {m : Fir.Wasm.Module} {ds : List Fir.Wasm.Function}
     {fs : List Wasm.Function} (rows : ∀ d ∈ ds, CheckedRow shape d)
     (translated : ds.mapM (function m) = .ok fs) :
-    fs.length = ds.length ∧ ∀ f ∈ fs, shape f := by
+    fs.length = ds.length ∧ ∀ f ∈ fs, shape f ∧ PlainTypes f := by
   induction ds generalizing fs with
   | nil =>
     simp [pure, Except.pure] at translated
@@ -200,7 +213,7 @@ private theorem physicalTable {m : Fir.Wasm.Module} {ds : List Fir.Wasm.Function
         refine ⟨by simp [len], ?_⟩
         intro target h
         rcases List.mem_cons.mp h with rfl | mem
-        · exact (rows d (by simp)).2.2.2.2 _ _ head
+        · exact ⟨(rows d (by simp)).2.2.2.2 _ _ head, plainTypes_of_function head⟩
         · exact good _ mem
 
 open private returnExports from FirTalos.HostedReturnInterface
@@ -209,7 +222,7 @@ private theorem physicalModule {fs : Array Fir.Wasm.Function}
     (checked : validateModule (returnTableModule fs) = .ok ())
     (rows : ∀ f ∈ fs, CheckedRow shape f) :
     ∃ targets : List Wasm.Function, targets.length = fs.size ∧
-      (∀ f ∈ targets, shape f) ∧
+      (∀ f ∈ targets, shape f ∧ PlainTypes f) ∧
       (({ funcs := targets, exports := returnExports fs } : Wasm.Module).validate = .ok () →
         ∃ a, adapt (returnTableModule fs) Fir.Wasm.Symbol.spelling = .ok a) := by
   obtain ⟨targets, ok, eq⟩ := adapt_of_checked Fir.Wasm.Symbol.spelling checked
@@ -243,7 +256,7 @@ theorem ScalarProgram.lowered_of_rows (fragment : ScalarProgram mod.program)
     (lowerRow : ∀ d ∈ mod.program.decls, CompilesRow mod.program shape d)
     (validate : ∀ (fs : List Wasm.Function) (es : List Wasm.Export),
       ({ funcs := fs, exports := es } : Wasm.Module).checkInterface = .ok () →
-      (∀ f ∈ fs, shape f) →
+      (∀ f ∈ fs, shape f) → (∀ f ∈ fs, PlainTypes f) →
       ({ funcs := fs, exports := es } : Wasm.Module).validate = .ok ()) :
     ∃ source, lower mod.program = .ok source ∧ lowerWithTailCalls mod.program = .ok source ∧
       source.initializers = #[] ∧ source.runtimeOperations = #[] ∧
@@ -253,7 +266,8 @@ theorem ScalarProgram.lowered_of_rows (fragment : ScalarProgram mod.program)
     Coverage.validateReturnTable fs names noCalls (fun f h => (rows f h).1)
   refine ⟨_, raw, compiledTable raw checked rows, rfl, rfl, ?_⟩
   obtain ⟨targets, len, good, finish⟩ := physicalModule checked rows
-  exact finish (validate targets (returnExports fs) (checkReturnInterface fs targets len names) good)
+  exact finish (validate targets (returnExports fs) (checkReturnInterface fs targets len names)
+    (fun f h => (good f h).1) fun f h => (good f h).2)
 
 end Tables
 
@@ -314,8 +328,8 @@ theorem ReturnProgram.lowered (fragment : ReturnProgram mod.program)
     obtain ⟨fn, result, validates⟩ := Coverage.lowerDecl_supported_return_validated
       (cachedDeclarations := #[]) (closureCandidates? := none) supported member ret
     exact ⟨fn, result, validates, translatedReturn supported member ret result⟩
-  intro fs es iface good
-  apply validateReturns fs es iface
+  intro fs es iface good plain
+  apply validateReturns fs es iface plain
   · intro f h
     obtain ⟨i, k, body, _, found, _⟩ := good f h
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp found

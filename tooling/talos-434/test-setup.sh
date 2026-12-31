@@ -115,4 +115,27 @@ rg -q 'changes that are not the carried patch' "$test_dir/negative.log"
 test "$(tail -n 1 "$carried/B.lean")" = 'local edit'
 test "$(cat "$carried/A.lean")" = second
 
+# Move to a new pin. The local edit is refused and kept; the carried patch is not in the way.
+git -C "$carried" checkout -q -b next
+git -C "$carried" -c user.name=FIR -c user.email=fir@example.invalid \
+  stash -q
+printf 'three\n' > "$carried/A.lean"
+git -C "$carried" -c commit.gpgsign=false \
+  -c user.name=FIR -c user.email=fir@example.invalid commit -q -a -m next
+next="$(git -C "$carried" rev-parse HEAD)"
+git -C "$carried" checkout -q --detach "$revision"
+git -C "$carried" -c user.name=FIR -c user.email=fir@example.invalid \
+  stash pop -q
+expect_failure move_pinned_checkout "$revision" "$next" "$carried" carried
+rg -q 'changes that are not the carried patch' "$test_dir/negative.log"
+check_revision "$revision" "$carried" carried
+test "$(tail -n 1 "$carried/B.lean")" = 'local edit'
+git -C "$carried" checkout -q -- B.lean
+check_patched_revision "$revision" "$carried" carried "$test_dir/second.patch"
+move_pinned_checkout "$revision" "$next" "$carried" carried
+test "$(cat "$carried/A.lean")" = three
+move_pinned_checkout "$revision" "$next" "$carried" carried
+expect_failure move_pinned_checkout 0000000000000000000000000000000000000000 \
+  "$revision" "$carried" carried
+
 echo "PASS Talos source mirror and pinned identity controls"

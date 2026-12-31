@@ -23,7 +23,7 @@ open FirTalos FirTalos.HostedSteps
 
 open private bind_success from FirTalos.HostedEntry
 open private forIn_list_cons forIn_list_congr forIn_list_except_ok_iff
-  checkInstrImmediates step2_body_eq_checkInstrImmediates
+  checkInstrImmediates step2_body_eq_checkInstrImmediates validateFromElements
   checkBranchDepth_of_function
   from FirTalos.HostedProtocolRoutedAdapt
 open private validateModuleShapeWithIndex firstDuplicateIndexed? firstDuplicateIndexed?_none_nodup
@@ -539,6 +539,33 @@ private theorem validateImportPrefix_of_validateModule {m : Fir.Wasm.Module}
         | obtain ⟨_, _, shape⟩ := validator_bind_ok shape
         | split at shape
 
+set_option maxHeartbeats 1000000 in
+/-- FIR's validator already bounds the declared memory as Talos requires. -/
+private theorem memoryLimits_of_validateModule {m : Fir.Wasm.Module}
+    (checked : Fir.Wasm.validateModule m = .ok ()) {mem : Fir.Wasm.MemoryDecl}
+    (hM : m.memory = some mem) :
+    mem.pagesMin.toNat ≤ 65536 ∧ ∀ most, mem.pagesMax = some most →
+      mem.pagesMin.toNat ≤ most.toNat ∧ most.toNat ≤ 65536 := by
+  unfold Fir.Wasm.validateModule at checked
+  obtain ⟨_, shape, _⟩ := validator_bind_ok checked
+  constructor
+  · by_contra hMin
+    simp only [validateModuleShapeWithIndex, hM, hMin, ↓reduceIte, shape_throw] at shape
+    repeat' first
+      | contradiction
+      | obtain ⟨_, _, shape⟩ := validator_bind_ok shape
+      | split at shape
+  · intro most hMost
+    by_contra hMax
+    have hBad : (decide (mem.pagesMin.toNat ≤ most.toNat) && decide (most.toNat ≤ 65536)) = false := by
+      simpa [← Bool.not_eq_true] using hMax
+    simp only [validateModuleShapeWithIndex, hM, hMost, hBad, Bool.false_eq_true, ↓reduceIte,
+      shape_throw] at shape
+    repeat' first
+      | contradiction
+      | obtain ⟨_, _, shape⟩ := validator_bind_ok shape
+      | split at shape
+
 private theorem import_beq_eq {a b : Fir.Wasm.Import} (h : (a == b) = true) :
     a.key = b.key ∧ a.signature = b.signature := by
   cases a with | mk k1 m1 i1 s1 e1 =>
@@ -741,7 +768,8 @@ private theorem checkInterface_of_valid {m : Fir.Wasm.Module} {spell : Name → 
             simp [target, adaptedModuleOf, Wasm.Module.memoryDecl?, hM, pure, Except.pure]
   have hNamesEq :
       target.exports.map (·.name) ++ target.globalExports.map (·.1) ++
-      target.tableExports.map (·.1) ++ target.memoryExports.map (·.1) =
+      target.tableExports.map (·.1) ++ target.memoryExports.map (·.1) ++
+      target.tagExports.map (·.1) =
       (m.exports.toList.filterMap fun name =>
           (m.functions.findIdx? (·.name == name)).map fun _ => spell name) ++
       (m.memory.toList.filterMap fun memory => memory.exportName) := by
@@ -772,10 +800,12 @@ private theorem checkInterface_of_valid {m : Fir.Wasm.Module} {spell : Name → 
           cases hEN : mem.exportName <;> simp [target, adaptedModuleOf, hM, hEN]
     have hGEEmpty : target.globalExports = [] := rfl
     have hTEEmpty : target.tableExports = [] := rfl
-    rw [hExpNames, hMemNames, hGEEmpty, hTEEmpty]
+    have hTagEmpty : target.tagExports = [] := rfl
+    rw [hExpNames, hMemNames, hGEEmpty, hTEEmpty, hTagEmpty]
     simp
   have hNodup : (target.exports.map (·.name) ++ target.globalExports.map (·.1) ++
-      target.tableExports.map (·.1) ++ target.memoryExports.map (·.1)).Nodup := by
+      target.tableExports.map (·.1) ++ target.memoryExports.map (·.1) ++
+      target.tagExports.map (·.1)).Nodup := by
     rw [hNamesEq]; exact hUnique
   unfold Wasm.Module.checkInterface
   change ((do
@@ -787,11 +817,14 @@ private theorem checkInterface_of_valid {m : Fir.Wasm.Module} {spell : Name → 
       if (target.tableDecl? index).isNone then throw "unknown table"
     for (_, index) in target.memoryExports do
       if (target.memoryDecl? index).isNone then throw "unknown memory"
+    for (_, index) in target.tagExports do
+      if target.tags[index]?.isNone then throw "unknown tag"
     let names :=
       target.exports.map (·.name) ++
       target.globalExports.map (·.1) ++
       target.tableExports.map (·.1) ++
-      target.memoryExports.map (·.1)
+      target.memoryExports.map (·.1) ++
+      target.tagExports.map (·.1)
     if _h : names.Nodup then pure () else throw "duplicate export name"
     target.checkStart) : Except String Unit) = .ok ()
   refine bind_except_ok hExpOk ?_
@@ -804,6 +837,10 @@ private theorem checkInterface_of_valid {m : Fir.Wasm.Module} {spell : Name → 
       pure (.yield PUnit.unit)) = .ok () := rfl
   refine bind_except_ok hTE ?_
   refine bind_except_ok hMemExpOk ?_
+  have hTagE : (forIn (m := Except String) target.tagExports PUnit.unit fun p _ => do
+      if target.tags[p.2]?.isNone then throw "unknown tag"
+      pure (.yield PUnit.unit)) = .ok () := rfl
+  refine bind_except_ok hTagE ?_
   simp only [hNodup, ↓reduceDIte]
   rfl
 
@@ -1006,6 +1043,9 @@ private theorem checkInstrImmediates_unreachable (target : Wasm.Module) (lc : Na
     Wasm.Instruction.checkTableSegmentRefs, Wasm.Instruction.checkGlobalRefs,
     Wasm.Instruction.checkLocalRefs, Wasm.Instruction.checkFunctionRefs,
     Wasm.Instruction.checkSimdImmediates, Wasm.Instruction.checkSelectAnnotation,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes,
     forIn, bind, Except.bind, pure, Except.pure]
 
 set_option maxHeartbeats 1500000 in
@@ -1052,7 +1092,10 @@ private theorem checkInstrImmediates_of_instructions
                 Wasm.Instruction.isSimdMemoryAccess, Wasm.Instruction.checkTableSegmentRefs,
                 Wasm.Instruction.checkGlobalRefs, Wasm.Instruction.checkLocalRefs,
                 Wasm.Instruction.checkFunctionRefs, Wasm.Instruction.checkSimdImmediates,
-                Wasm.Instruction.checkSelectAnnotation, forIn, bind, Except.bind, pure, Except.pure]
+                Wasm.Instruction.checkSelectAnnotation,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes, forIn, bind, Except.bind, pure, Except.pure]
             · exact checkInstrImmediates_of_instructions (spell := spell) checked hRows hSub hWb i hSubMem
         case loop lbl b =>
             simp only [FirTalos.instruction] at hWi
@@ -1066,7 +1109,10 @@ private theorem checkInstrImmediates_of_instructions
                 Wasm.Instruction.isSimdMemoryAccess, Wasm.Instruction.checkTableSegmentRefs,
                 Wasm.Instruction.checkGlobalRefs, Wasm.Instruction.checkLocalRefs,
                 Wasm.Instruction.checkFunctionRefs, Wasm.Instruction.checkSimdImmediates,
-                Wasm.Instruction.checkSelectAnnotation, forIn, bind, Except.bind, pure, Except.pure]
+                Wasm.Instruction.checkSelectAnnotation,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes, forIn, bind, Except.bind, pure, Except.pure]
             · exact checkInstrImmediates_of_instructions (spell := spell) checked hRows hSub hWb i hSubMem
         case ifElse thn els =>
             simp only [FirTalos.instruction] at hWi
@@ -1083,7 +1129,10 @@ private theorem checkInstrImmediates_of_instructions
                 Wasm.Instruction.isSimdMemoryAccess, Wasm.Instruction.checkTableSegmentRefs,
                 Wasm.Instruction.checkGlobalRefs, Wasm.Instruction.checkLocalRefs,
                 Wasm.Instruction.checkFunctionRefs, Wasm.Instruction.checkSimdImmediates,
-                Wasm.Instruction.checkSelectAnnotation, forIn, bind, Except.bind, pure, Except.pure]
+                Wasm.Instruction.checkSelectAnnotation,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes, forIn, bind, Except.bind, pure, Except.pure]
             · rcases List.mem_append.mp hSubMem with hInT | hInE
               · exact checkInstrImmediates_of_instructions (spell := spell) checked hRows hThn hWt i hInT
               · exact checkInstrImmediates_of_instructions (spell := spell) checked hRows hEls hWe i hInE
@@ -1104,7 +1153,10 @@ private theorem checkInstrImmediates_of_instructions
                     Wasm.Instruction.isSimdMemoryAccess, Wasm.Instruction.checkTableSegmentRefs,
                     Wasm.Instruction.checkGlobalRefs, Wasm.Instruction.checkLocalRefs,
                     Wasm.Instruction.checkFunctionRefs, Wasm.Instruction.checkSimdImmediates,
-                    Wasm.Instruction.checkSelectAnnotation, hNotGe, forIn, bind, Except.bind,
+                    Wasm.Instruction.checkSelectAnnotation,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes, hNotGe, forIn, bind, Except.bind,
                     pure, Except.pure]
                 · cases hEmpty
         case globalGet idx k | globalSet idx k =>
@@ -1122,7 +1174,10 @@ private theorem checkInstrImmediates_of_instructions
                     Wasm.Instruction.isSimdMemoryAccess, Wasm.Instruction.checkTableSegmentRefs,
                     Wasm.Instruction.checkGlobalRefs, Wasm.Instruction.checkLocalRefs,
                     Wasm.Instruction.checkFunctionRefs, Wasm.Instruction.checkSimdImmediates,
-                    Wasm.Instruction.checkSelectAnnotation, hGd, hMut, forIn, bind, Except.bind,
+                    Wasm.Instruction.checkSelectAnnotation,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes, hGd, hMut, forIn, bind, Except.bind,
                     pure, Except.pure]
             · cases hEmpty
         case call t =>
@@ -1139,7 +1194,10 @@ private theorem checkInstrImmediates_of_instructions
                     Wasm.Instruction.isSimdMemoryAccess, Wasm.Instruction.checkTableSegmentRefs,
                     Wasm.Instruction.checkGlobalRefs, Wasm.Instruction.checkLocalRefs,
                     Wasm.Instruction.checkFunctionRefs, Wasm.Instruction.checkSimdImmediates,
-                    Wasm.Instruction.checkSelectAnnotation, forIn, bind, Except.bind, pure, Except.pure]
+                    Wasm.Instruction.checkSelectAnnotation,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes, forIn, bind, Except.bind, pure, Except.pure]
                 · cases hEmpty
         case br lbl =>
             simp only [FirTalos.instruction] at hWi
@@ -1154,7 +1212,10 @@ private theorem checkInstrImmediates_of_instructions
                     Wasm.Instruction.isSimdMemoryAccess, Wasm.Instruction.checkTableSegmentRefs,
                     Wasm.Instruction.checkGlobalRefs, Wasm.Instruction.checkLocalRefs,
                     Wasm.Instruction.checkFunctionRefs, Wasm.Instruction.checkSimdImmediates,
-                    Wasm.Instruction.checkSelectAnnotation, forIn, bind, Except.bind, pure, Except.pure]
+                    Wasm.Instruction.checkSelectAnnotation,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes, forIn, bind, Except.bind, pure, Except.pure]
                 · cases hEmpty
         case i32Load _ _ | i32Load8S _ _ | i32Load8U _ _ | i32Load16S _ _ | i32Load16U _ _
            | i64Load _ _ | i64Load8S _ _ | i64Load8U _ _ | i64Load16S _ _ | i64Load16U _ _
@@ -1182,6 +1243,9 @@ private theorem checkInstrImmediates_of_instructions
                     Wasm.Instruction.checkTableSegmentRefs, Wasm.Instruction.checkGlobalRefs,
                     Wasm.Instruction.checkLocalRefs, Wasm.Instruction.checkFunctionRefs,
                     Wasm.Instruction.checkSimdImmediates, Wasm.Instruction.checkSelectAnnotation,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes,
                     forIn, bind, Except.bind, pure, Except.pure]
             · cases hEmpty
         all_goals
@@ -1193,7 +1257,10 @@ private theorem checkInstrImmediates_of_instructions
                 Wasm.Instruction.isSimdMemoryAccess, Wasm.Instruction.checkTableSegmentRefs,
                 Wasm.Instruction.checkGlobalRefs, Wasm.Instruction.checkLocalRefs,
                 Wasm.Instruction.checkFunctionRefs, Wasm.Instruction.checkSimdImmediates,
-                Wasm.Instruction.checkSelectAnnotation, forIn, bind, Except.bind, pure, Except.pure]
+                Wasm.Instruction.checkSelectAnnotation,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes, forIn, bind, Except.bind, pure, Except.pure]
             · cases hEmpty
       · exact ihRest i hInRest
 termination_by sizeOf body
@@ -1201,6 +1268,123 @@ decreasing_by
   all_goals subst_vars
   all_goals simp_wf
   all_goals omega
+
+/-! ### Value types and default values -/
+
+private theorem checkValueTypeRef_of_numeric (target : Wasm.Module) {t : Wasm.ValueType}
+    (hNum : isNumeric t) : target.checkValueTypeRef t = .ok () := by
+  rcases hNum with rfl | rfl | rfl | rfl <;> rfl
+
+private theorem checkValueTypeRefs_of_numeric (target : Wasm.Module) {ts : List Wasm.ValueType}
+    (hNum : ∀ t ∈ ts, isNumeric t) : target.checkValueTypeRefs ts = .ok () := by
+  unfold Wasm.Module.checkValueTypeRefs
+  exact bind_except_ok ((forIn_list_except_ok_iff ts _).mpr fun t ht =>
+    checkValueTypeRef_of_numeric target (hNum t ht)) rfl
+
+private theorem abiKinds_numeric {α : Type} (xs : List α) (kind : α → Fir.Wasm.AbiKind) :
+    ∀ t ∈ xs.map (fun x => abiKind (kind x)), isNumeric t := by
+  intro t ht
+  obtain ⟨x, _, rfl⟩ := List.mem_map.mp ht
+  exact abiKind_isNumeric _
+
+private theorem allInstrs_empty : Wasm.Program.allInstrs [] = [] := by
+  simp [Wasm.Program.allInstrs]
+
+/-- The adapter emits no garbage-collected default constructor. -/
+private theorem checkDefaultInit_of_instructions (target : Wasm.Module)
+    {m : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {ls : LabelContext}
+    {body : List Fir.Wasm.Instruction} {prog : Wasm.Program}
+    (hInst : FirTalos.instructions m fn ls body = .ok prog) :
+    ∀ i ∈ prog.allInstrs, i.checkDefaultInit target = .ok () := by
+  cases hBody : body with
+  | nil =>
+      rw [hBody, FirTalos.instructions] at hInst
+      cases hInst
+      intro i hi; simp [Wasm.Program.allInstrs] at hi
+  | cons inst rest =>
+      rw [hBody, FirTalos.instructions] at hInst
+      obtain ⟨wi, hWi, hInst2⟩ := bind_success hInst
+      obtain ⟨wrest, hWrest, hEq⟩ := bind_success hInst2
+      cases hEq
+      have ihRest := checkDefaultInit_of_instructions target hWrest
+      intro i hi
+      rw [allInstrs_cons, List.mem_append] at hi
+      rcases hi with hHead | hInRest
+      · cases inst
+        case block lbl b | loop lbl b =>
+            simp only [FirTalos.instruction] at hWi
+            obtain ⟨wb, hWb, hWiEq⟩ := bind_success hWi
+            cases hWiEq
+            rcases List.mem_cons.mp hHead with rfl | hSub
+            · rfl
+            · exact checkDefaultInit_of_instructions target hWb i hSub
+        case ifElse thn els =>
+            simp only [FirTalos.instruction] at hWi
+            obtain ⟨wt, hWt, hWi1⟩ := bind_success hWi
+            obtain ⟨we, hWe, hWiEq⟩ := bind_success hWi1
+            cases hWiEq
+            rcases List.mem_cons.mp hHead with rfl | hSub
+            · rfl
+            · rcases List.mem_append.mp hSub with hInT | hInE
+              · exact checkDefaultInit_of_instructions target hWt i hInT
+              · exact checkDefaultInit_of_instructions target hWe i hInE
+        case localGet x | localGetObject x | localSet x =>
+            simp only [FirTalos.instruction] at hWi
+            cases hFV : findFVar? (fn.params.toList ++ fn.locals.toList) x with
+            | none => simp [hFV, throw, throwThe, MonadExceptOf.throw] at hWi
+            | some idx =>
+                simp only [hFV, pure, Except.pure, Except.ok.injEq] at hWi
+                subst hWi
+                rcases List.mem_cons.mp hHead with rfl | hEmpty
+                · rfl
+                · cases hEmpty
+        case call t =>
+            simp only [FirTalos.instruction] at hWi
+            cases hCI : callIndex? m t with
+            | none => simp [hCI, throw, throwThe, MonadExceptOf.throw] at hWi
+            | some idx =>
+                simp only [hCI, pure, Except.pure, Except.ok.injEq] at hWi
+                subst hWi
+                rcases List.mem_cons.mp hHead with rfl | hEmpty
+                · rfl
+                · cases hEmpty
+        case br lbl =>
+            simp only [FirTalos.instruction] at hWi
+            cases hFL : findLabel? ls lbl with
+            | none => simp [hFL, throw, throwThe, MonadExceptOf.throw] at hWi
+            | some d =>
+                simp only [hFL, pure, Except.pure, Except.ok.injEq] at hWi
+                subst hWi
+                rcases List.mem_cons.mp hHead with rfl | hEmpty
+                · rfl
+                · cases hEmpty
+        all_goals
+            simp only [FirTalos.instruction, pure, Except.pure, Except.ok.injEq] at hWi
+            subst hWi
+            rcases List.mem_cons.mp hHead with rfl | hEmpty
+            · rfl
+            · cases hEmpty
+      · exact ihRest i hInRest
+termination_by sizeOf body
+decreasing_by
+  all_goals subst_vars
+  all_goals simp_wf
+  all_goals omega
+
+private theorem functionTerminal_cases (m : Fir.Wasm.Module) (fn : Fir.Wasm.Function) :
+    functionTerminal m fn = [] ∨ functionTerminal m fn = [.unreachable] := by
+  unfold functionTerminal
+  dsimp only
+  cases hCheck : checkInstructions _ (some []) fn.body with
+  | error _ => exact Or.inl rfl
+  | ok fl =>
+      dsimp only
+      cases fl.fallthrough.isNone
+      · simp
+      · simp only [↓reduceIte]
+        cases fn.body.getLast? with
+        | none => exact Or.inr rfl
+        | some last => cases last <;> simp
 
 /-! ### Step 4b: `Wasm.Module.checkFuncStraight` from `StrictBody` -/
 
@@ -1308,7 +1492,7 @@ private theorem checkTypes_flat_step
         | .brOnNull _ | .brOnNonNull _ | .tryTable .. | .block .. | .loop .. | .iff ..
         | .br _ | .br_if _ | .brTable .. | .ret | .throwI _ | .throwRef
         | .returnCall _ | .returnCallIndirect .. | .returnCallRef _
-        | .localGet _ | .localSet _ | .localTee _ => False
+        | .localGet _ | .localSet _ | .localTee _ | .gc _ => False
         | _ => True) →
       ∃ next,
         Wasm.Program.checkTypes target locals results labels (wi :: rest) state =
@@ -1528,7 +1712,8 @@ private theorem checkTypes_of_strictFlow
         have hApp0 : state.applySig target ([], []) = .ok state := by
           unfold Wasm.CheckState.applySig; rfl
         dsimp only [target, locals, results, inner, mid] at hApp0 hBState hReq ⊢
-        simp only [Wasm.declaredTypes?, List.length_nil, ↓reduceIte, hApp0, hBState, hReq,
+        simp only [Wasm.CheckState.enterBlock, Wasm.CheckState.exitBlock, Wasm.declaredTypes?,
+          List.length_nil, ↓reduceIte, hApp0, hBState, hReq,
           bind, Except.bind, pure, Except.pure, List.reverse_nil, List.map_nil]
       obtain ⟨fin, hFin, hFinStack, hFinEnd⟩ := ihR hWrest hLbls tail mid (by simpa [mid] using hStack)
       refine ⟨fin, hOne.trans hFin, hFinStack, ?_⟩
@@ -1573,7 +1758,8 @@ private theorem checkTypes_of_strictFlow
         have hApp0 : state.applySig target ([], []) = .ok state := by
           unfold Wasm.CheckState.applySig; rfl
         dsimp only [target, locals, results, inner, mid] at hApp0 hBState hReq ⊢
-        simp only [Wasm.declaredTypes?, List.length_nil, ↓reduceIte, hApp0, hBState, hReq,
+        simp only [Wasm.CheckState.enterBlock, Wasm.CheckState.exitBlock, Wasm.declaredTypes?,
+          List.length_nil, ↓reduceIte, hApp0, hBState, hReq,
           bind, Except.bind, pure, Except.pure, List.reverse_nil, List.map_nil]
       obtain ⟨fin, hFin, hFinStack, hFinEnd⟩ := ihR hWrest hLbls tail mid (by simpa [mid] using hStack)
       refine ⟨fin, hOne.trans hFin, hFinStack, ?_⟩
@@ -2449,7 +2635,19 @@ private theorem checkFuncStraight_of_strict
       wBody initState = .ok (some bodyState) := by
     have hEq := hBodyStepNil.trans (checkTypes_nil target _ _ _ bodyState)
     simpa [target, List.append_nil, Function.comp_def] using hEq
+  have hInit : ∀ i ∈ Wasm.Program.allInstrs (wBody ++ functionTerminal m fn),
+      i.checkDefaultInit target = .ok () := by
+    intro i hi
+    rw [allInstrs_append, List.mem_append] at hi
+    rcases hi with hi | hi
+    · exact checkDefaultInit_of_instructions target hWBody i hi
+    · rcases functionTerminal_cases m fn with hT | hT <;> rw [hT] at hi
+      · simp [Wasm.Program.allInstrs] at hi
+      · rw [allInstrs_cons] at hi
+        have hEq : i = .unreachable := by simpa [Wasm.Program.allInstrs] using hi
+        subst hEq; rfl
   unfold Wasm.Module.checkFuncStraight
+  refine bind_except_ok ((forIn_list_except_ok_iff _ _).mpr hInit) ?_
   dsimp only
   have hTermDef : functionTerminal m fn =
       if flowIdx.fallthrough.isNone then
@@ -2640,13 +2838,8 @@ theorem validate_of_strict {m : Fir.Wasm.Module} {spell : Name → String}
         | some _ =>
             let some selectedMemory := target.memoryDecl? segment.memIdx
               | throw "unknown memory"
-            let addressType := selectedMemory.addressType
-            match segment.offsetType with
-            | some sourceType =>
-                if !target.vtCompat sourceType addressType then throw "type mismatch"
-            | none => pure ()
-            if segment.offsetExprPresent then
-              target.checkConstProgram segment.offsetExpr addressType
+            target.checkSegmentOffset segment.offsetType segment.offsetExpr
+              segment.offsetExprPresent selectedMemory.addressType
         pure (.yield PUnit.unit)) = .ok () := by
     intro memory hMemEq
     cases hM : m.memory with
@@ -2667,13 +2860,8 @@ theorem validate_of_strict {m : Fir.Wasm.Module} {spell : Name → String}
               | some _ =>
                   let some selectedMemory := target.memoryDecl? segment.memIdx
                     | throw "unknown memory"
-                  let addressType := selectedMemory.addressType
-                  match segment.offsetType with
-                  | some sourceType =>
-                      if !target.vtCompat sourceType addressType then throw "type mismatch"
-                  | none => pure ()
-                  if segment.offsetExprPresent then
-                    target.checkConstProgram segment.offsetExpr addressType
+                  target.checkSegmentOffset segment.offsetType segment.offsetExpr
+                    segment.offsetExprPresent selectedMemory.addressType
               pure (.yield PUnit.unit)) =
             (forIn (m := Except String) (m.dataSegments.toList.map dataSegment) PUnit.unit
               fun _ _ => do (pure () : Except String Unit); pure (.yield PUnit.unit)) := by
@@ -2681,7 +2869,7 @@ theorem validate_of_strict {m : Fir.Wasm.Module} {spell : Name → String}
           intro seg hSeg _
           obtain ⟨ds, _, rfl⟩ := List.mem_map.mp hSeg
           simp [dataSegment, Wasm.DataSegment.checkMemoryRef, Wasm.Module.memoryDecl?,
-            Wasm.MemDecl.addressType, Wasm.Module.vtCompat, target, adaptedModuleOf, hM,
+            Wasm.MemDecl.addressType, Wasm.Module.vtCompat, Wasm.Module.checkSegmentOffset, target, adaptedModuleOf, hM,
             bind, Except.bind, pure, Except.pure]
         rw [hEq]
         have hYieldOk : ∀ (xs : List Wasm.DataSegment),
@@ -2697,7 +2885,8 @@ theorem validate_of_strict {m : Fir.Wasm.Module} {spell : Name → String}
         | none => pure ()
         | some index =>
             if (target.funcSig? index).isNone then throw "unknown function"
-      let segmentType := segment.elemType.getD .funcref
+      let segmentType := segment.valueType
+      if !segment.plainItemsFit target segmentType then throw "type mismatch"
       for expression in segment.exprs do
         target.checkConstProgram expression segmentType
       match segment.offset with
@@ -2705,14 +2894,9 @@ theorem validate_of_strict {m : Fir.Wasm.Module} {spell : Name → String}
       | some _ =>
           let some tableIndex := segment.tableIdx | throw "unknown table"
           let some table := target.tableDecl? tableIndex | throw "unknown table"
-          if !target.vtCompat segmentType table.elemType then throw "type mismatch"
-          let addressType := table.addressType
-          match segment.offsetType with
-          | some sourceType =>
-              if !target.vtCompat sourceType addressType then throw "type mismatch"
-          | none => pure ()
-          if segment.offsetExprPresent then
-            target.checkConstProgram segment.offsetExpr addressType
+          if !target.storedRefCompat segmentType table.elemType then throw "type mismatch"
+          target.checkSegmentOffset segment.offsetType segment.offsetExpr
+            segment.offsetExprPresent table.addressType
       pure (.yield PUnit.unit)) = .ok () := rfl
   have hYieldOk : ∀ {α : Type} (xs : List α),
       (forIn (m := Except String) xs PUnit.unit fun _ _ => pure (.yield PUnit.unit)) = .ok () := by
@@ -2791,19 +2975,22 @@ theorem validate_of_strict {m : Fir.Wasm.Module} {spell : Name → String}
       for i in f.body.allInstrs do
         for t in i.gcTypeRefs do
           if t ≥ target.gcTypes.length then throw "unknown type"
+        target.checkValueTypeRefs i.valueTypeRefs
         i.checkBulkMemoryRefs target
         i.checkTableSegmentRefs target
         i.checkGlobalRefs target
         i.checkLocalRefs (f.params.length + f.locals.length)
         i.checkFunctionRefs target
+        i.checkIndirectCallTable target
+        i.checkElementTypes target
         i.checkSimdImmediates
-        i.checkSelectAnnotation target
+        i.checkSelectAnnotation
         match i with
         | .gc (.structSet t fld) =>
           match target.structField? t fld with
           | some ft => if !ft.isMut then throw "immutable field"
           | none    => throw "unknown type"
-        | .gc (.arraySet t) =>
+        | .gc (.arraySet t) | .gc (.arrayFill t) | .gc (.arrayInitElem t _) =>
           match target.arrayElem? t with
           | some ft => if !ft.isMut then throw "immutable array"
           | none    => throw "unknown type"
@@ -2844,20 +3031,7 @@ theorem validate_of_strict {m : Fir.Wasm.Module} {spell : Name → String}
     rw [allInstrs_append, List.mem_append] at hi
     rcases hi with hInBody | hInTerm
     · exact checkInstrImmediates_of_instructions (spell := spell) checked hRows hChk hWBody i hInBody
-    · have hTermCases : functionTerminal m fn = [] ∨ functionTerminal m fn = [.unreachable] := by
-        unfold functionTerminal
-        dsimp only
-        cases hCheck : checkInstructions _ (some []) fn.body with
-        | error _ => exact Or.inl rfl
-        | ok fl =>
-            dsimp only
-            cases fl.fallthrough.isNone
-            · simp
-            · simp only [↓reduceIte]
-              cases fn.body.getLast? with
-              | none => exact Or.inr rfl
-              | some last => cases last <;> simp
-      rcases hTermCases with hNil | hUnr
+    · rcases functionTerminal_cases m fn with hNil | hUnr
       · rw [hNil] at hInTerm; simp [Wasm.Program.allInstrs] at hInTerm
       · rw [hUnr] at hInTerm
         have hEqUnr : i = .unreachable := by
@@ -2894,235 +3068,8 @@ theorem validate_of_strict {m : Fir.Wasm.Module} {spell : Name → String}
     have hStraight := checkFuncStraight_of_strict (spell := spell) checked hRows hFnMem hFnOk
       (hStrict fn hFnMem)
     exact bind_except_ok hDepth hStraight
-  unfold Wasm.Module.validate
-  change (do
-    target.checkInterface
-    for (table, index) in target.tables.zipIdx do
-      table.checkLimits
-      if index ≥ target.importedTables.length then table.checkDefaultableElement
-    if target.dataWithoutMemory then throw "unknown memory"
-    match target.memory with
-    | none => pure ()
-    | some memory =>
-        for segment in memory.data do
-          segment.checkMemoryRef target
-          match segment.offset with
-          | none => pure ()
-          | some _ =>
-              let some selectedMemory := target.memoryDecl? segment.memIdx
-                | throw "unknown memory"
-              let addressType := selectedMemory.addressType
-              match segment.offsetType with
-              | some sourceType =>
-                  if !target.vtCompat sourceType addressType then throw "type mismatch"
-              | none => pure ()
-              if segment.offsetExprPresent then
-                target.checkConstProgram segment.offsetExpr addressType
-    for segment in target.elements do
-      segment.checkTableRef target
-      for functionIndex in segment.funcs do
-        match functionIndex with
-        | none => pure ()
-        | some index =>
-            if (target.funcSig? index).isNone then throw "unknown function"
-      let segmentType := segment.elemType.getD .funcref
-      for expression in segment.exprs do
-        target.checkConstProgram expression segmentType
-      match segment.offset with
-      | none => pure ()
-      | some _ =>
-          let some tableIndex := segment.tableIdx | throw "unknown table"
-          let some table := target.tableDecl? tableIndex | throw "unknown table"
-          if !target.vtCompat segmentType table.elemType then throw "type mismatch"
-          let addressType := table.addressType
-          match segment.offsetType with
-          | some sourceType =>
-              if !target.vtCompat sourceType addressType then throw "type mismatch"
-          | none => pure ()
-          if segment.offsetExprPresent then
-            target.checkConstProgram segment.offsetExpr addressType
-    let nTypes := target.gcTypes.length
-    for global in target.globals do
-      if global.sourceInit.isNone && global.initExpr.isEmpty &&
-          !target.vtCompat global.init.toValueType global.valueType then
-        throw "type mismatch"
-      match global.init with
-      | .funcref (some functionIndex) =>
-          if (target.funcSig? functionIndex).isNone then throw "unknown function"
-      | _ => pure ()
-    for (global, index) in target.globals.zipIdx do
-      match global.sourceInit with
-      | none => pure ()
-      | some program =>
-        if !program.isConstExpr then throw "constant expression required"
-        target.checkFuncStraight { body := program, results := [global.valueType] }
-        for instruction in program.allInstrs do
-          match instruction with
-          | .globalGet referencedIndex =>
-            if referencedIndex ≥ index then throw "unknown global"
-            match target.globals[referencedIndex]? with
-            | some referenced =>
-              if referenced.isMut then throw "constant expression required"
-            | none => throw "unknown global"
-          | _ => pure ()
-    for td in target.gcTypes do
-      match td.super with
-      | none => pure ()
-      | some s =>
-        if s ≥ nTypes then throw "unknown type"
-        let sup := target.gcTypes[s]!
-        if sup.«final» then throw "sub type"
-        if !td.comp.structSubtype sup.comp then throw "sub type"
-    for f in target.funcs do
-      for i in f.body.allInstrs do
-        for t in i.gcTypeRefs do
-          if t ≥ nTypes then throw "unknown type"
-        i.checkBulkMemoryRefs target
-        i.checkTableSegmentRefs target
-        i.checkGlobalRefs target
-        i.checkLocalRefs (f.params.length + f.locals.length)
-        i.checkFunctionRefs target
-        i.checkSimdImmediates
-        i.checkSelectAnnotation target
-        match i with
-        | .gc (.structSet t fld) =>
-          match target.structField? t fld with
-          | some ft => if !ft.isMut then throw "immutable field"
-          | none    => throw "unknown type"
-        | .gc (.arraySet t) =>
-          match target.arrayElem? t with
-          | some ft => if !ft.isMut then throw "immutable array"
-          | none    => throw "unknown type"
-        | .gc (.arrayInitData t _) =>
-          match target.arrayElem? t with
-          | none => throw "unknown type"
-          | some ft =>
-            if !ft.isMut then throw "immutable array"
-            match ft.storage with
-            | .packed _ => pure ()
-            | .val .i32 | .val .i64 | .val .f32 | .val .f64 | .val .v128 => pure ()
-            | _ => throw "array type is not numeric or vector"
-        | .gc (.arrayCopy destinationType sourceType) =>
-          let destination ← match target.arrayElem? destinationType with
-            | some fieldType => pure fieldType
-            | none => throw "unknown type"
-          let source ← match target.arrayElem? sourceType with
-            | some fieldType => pure fieldType
-            | none => throw "unknown type"
-          if !destination.isMut then throw "immutable array"
-          if destination.storage != source.storage then
-            throw "array types do not match"
-        | _ => pure ()
-    for g in target.globals do
-      if !g.initExpr.isEmpty && !g.initExpr.isConstExpr then
-        throw "constant expression required"
-    for f in target.funcs do
-      Wasm.Program.checkBranchDepth 0 f.body
-      target.checkFuncStraight f) = .ok ()
-  refine bind_except_ok hIf (bind_except_ok hTabs ?_)
-  have hTail :
-      ((do
-        for segment in target.elements do
-          segment.checkTableRef target
-          for functionIndex in segment.funcs do
-            match functionIndex with
-            | none => pure ()
-            | some index =>
-                if (target.funcSig? index).isNone then throw "unknown function"
-          let segmentType := segment.elemType.getD .funcref
-          for expression in segment.exprs do
-            target.checkConstProgram expression segmentType
-          match segment.offset with
-          | none => pure ()
-          | some _ =>
-              let some tableIndex := segment.tableIdx | throw "unknown table"
-              let some table := target.tableDecl? tableIndex | throw "unknown table"
-              if !target.vtCompat segmentType table.elemType then throw "type mismatch"
-              let addressType := table.addressType
-              match segment.offsetType with
-              | some sourceType =>
-                  if !target.vtCompat sourceType addressType then throw "type mismatch"
-              | none => pure ()
-              if segment.offsetExprPresent then
-                target.checkConstProgram segment.offsetExpr addressType
-        let nTypes := target.gcTypes.length
-        for global in target.globals do
-          if global.sourceInit.isNone && global.initExpr.isEmpty &&
-              !target.vtCompat global.init.toValueType global.valueType then
-            throw "type mismatch"
-          match global.init with
-          | .funcref (some functionIndex) =>
-              if (target.funcSig? functionIndex).isNone then throw "unknown function"
-          | _ => pure ()
-        for (global, index) in target.globals.zipIdx do
-          match global.sourceInit with
-          | none => pure ()
-          | some program =>
-            if !program.isConstExpr then throw "constant expression required"
-            target.checkFuncStraight { body := program, results := [global.valueType] }
-            for instruction in program.allInstrs do
-              match instruction with
-              | .globalGet referencedIndex =>
-                if referencedIndex ≥ index then throw "unknown global"
-                match target.globals[referencedIndex]? with
-                | some referenced =>
-                  if referenced.isMut then throw "constant expression required"
-                | none => throw "unknown global"
-              | _ => pure ()
-        for td in target.gcTypes do
-          match td.super with
-          | none => pure ()
-          | some s =>
-            if s ≥ nTypes then throw "unknown type"
-            let sup := target.gcTypes[s]!
-            if sup.«final» then throw "sub type"
-            if !td.comp.structSubtype sup.comp then throw "sub type"
-        for f in target.funcs do
-          for i in f.body.allInstrs do
-            for t in i.gcTypeRefs do
-              if t ≥ nTypes then throw "unknown type"
-            i.checkBulkMemoryRefs target
-            i.checkTableSegmentRefs target
-            i.checkGlobalRefs target
-            i.checkLocalRefs (f.params.length + f.locals.length)
-            i.checkFunctionRefs target
-            i.checkSimdImmediates
-            i.checkSelectAnnotation target
-            match i with
-            | .gc (.structSet t fld) =>
-              match target.structField? t fld with
-              | some ft => if !ft.isMut then throw "immutable field"
-              | none    => throw "unknown type"
-            | .gc (.arraySet t) =>
-              match target.arrayElem? t with
-              | some ft => if !ft.isMut then throw "immutable array"
-              | none    => throw "unknown type"
-            | .gc (.arrayInitData t _) =>
-              match target.arrayElem? t with
-              | none => throw "unknown type"
-              | some ft =>
-                if !ft.isMut then throw "immutable array"
-                match ft.storage with
-                | .packed _ => pure ()
-                | .val .i32 | .val .i64 | .val .f32 | .val .f64 | .val .v128 => pure ()
-                | _ => throw "array type is not numeric or vector"
-            | .gc (.arrayCopy destinationType sourceType) =>
-              let destination ← match target.arrayElem? destinationType with
-                | some fieldType => pure fieldType
-                | none => throw "unknown type"
-              let source ← match target.arrayElem? sourceType with
-                | some fieldType => pure fieldType
-                | none => throw "unknown type"
-              if !destination.isMut then throw "immutable array"
-              if destination.storage != source.storage then
-                throw "array types do not match"
-            | _ => pure ()
-        for g in target.globals do
-          if !g.initExpr.isEmpty && !g.initExpr.isConstExpr then
-            throw "constant expression required"
-        for f in target.funcs do
-          Wasm.Program.checkBranchDepth 0 f.body
-          target.checkFuncStraight f) : Except String Unit) = .ok () := by
+  have hTail : validateFromElements target = .ok () := by
+    unfold validateFromElements
     refine bind_except_ok hElems ?_
     dsimp only
     refine bind_except_ok hGlob1 (bind_except_ok hGlob2 (bind_except_ok hGc
@@ -3131,7 +3078,86 @@ theorem validate_of_strict {m : Fir.Wasm.Module} {spell : Name → String}
       intro e; cases e with | error _ => rfl | ok u => cases u; rfl
     rw [hDoUnit]
     exact hStep4
+  have hIndices : target.checkValueTypeIndices = .ok () := by
+    unfold Wasm.Module.checkValueTypeIndices
+    refine bind_except_ok (x := PUnit.unit) rfl (bind_except_ok (x := PUnit.unit) rfl
+      (bind_except_ok (x := PUnit.unit) rfl
+        (bind_except_ok ((forIn_list_except_ok_iff target.imports _).mpr ?_)
+          (bind_except_ok ((forIn_list_except_ok_iff target.funcs _).mpr ?_)
+            (bind_except_ok (x := PUnit.unit) ?_ (bind_except_ok (x := PUnit.unit) rfl
+              (bind_except_ok (x := PUnit.unit) rfl ?_)))))))
+    · intro imp hImp
+      obtain ⟨source, _, rfl⟩ := List.mem_map.mp hImp
+      apply checkValueTypeRefs_of_numeric
+      intro t ht
+      rcases List.mem_append.mp ht with ht | ht
+      · exact abiKinds_numeric source.signature.params.toList (fun k => k) t
+          (by simpa [importDecl] using ht)
+      · exact abiKinds_numeric source.signature.results.toList (fun k => k) t
+          (by simpa [importDecl] using ht)
+    · intro f hf
+      obtain ⟨fn, _, hFnOk⟩ := mapM_mem_source hRows hf
+      unfold FirTalos.function at hFnOk
+      obtain ⟨_, _, hFEq⟩ := bind_success hFnOk
+      cases hFEq
+      apply checkValueTypeRefs_of_numeric
+      intro t ht
+      rcases List.mem_append.mp ht with ht | ht
+      · rcases List.mem_append.mp ht with ht | ht <;> exact abiKinds_numeric _ _ t ht
+      · exact abiKinds_numeric _ (fun k => k) t ht
+    · refine (forIn_list_congr target.globals PUnit.unit _
+        (fun _ _ => pure (.yield PUnit.unit)) ?_).trans (hYieldOk _)
+      intro g hg _
+      obtain ⟨hSI, hIE, hDT, _, hNum, _⟩ := globalDecls_fields hg
+      have hVT : g.valueType = g.init.toValueType := by simp [Wasm.GlobalDecl.valueType, hDT]
+      have hRef : target.checkValueTypeRef g.valueType = .ok () :=
+        checkValueTypeRef_of_numeric target (hVT ▸ hNum)
+      simp [hSI, hIE, hRef, allInstrs_empty, bind, Except.bind, pure, Except.pure]
+    · refine bind_except_ok (x := PUnit.unit) ?_ rfl
+      cases hM : m.memory with
+      | none =>
+          have hMemList : target.memory.toList = [] := by simp [target, adaptedModuleOf, hM]
+          rw [hMemList]; rfl
+      | some mem =>
+          have hSegs := (forIn_list_congr (m.dataSegments.toList.map dataSegment) PUnit.unit
+            (fun segment _ => do
+              for instruction in segment.offsetExpr.allInstrs do
+                target.checkValueTypeRefs instruction.valueTypeRefs
+              pure (.yield PUnit.unit))
+            (fun _ _ => pure (.yield PUnit.unit)) (fun segment hSeg _ => by
+              obtain ⟨_, _, rfl⟩ := List.mem_map.mp hSeg
+              simp [dataSegment, allInstrs_empty, bind, Except.bind, pure, Except.pure])).trans (hYieldOk _)
+          have hMemList : target.memory.toList =
+              [{ pagesMin := mem.pagesMin, pagesMax := mem.pagesMax,
+                 data := m.dataSegments.toList.map dataSegment }] := by
+            simp [target, adaptedModuleOf, hM]
+          rw [hMemList, forIn_list_cons]
+          simp only [bind, Except.bind, pure, Except.pure] at hSegs ⊢
+          rw [hSegs]; rfl
+  have hMems : (forIn (m := Except String) (target.memory.toList ++ target.extraMemories)
+      PUnit.unit fun memory _ => do
+        memory.checkLimits
+        pure (.yield PUnit.unit)) = .ok () := by
+    rw [forIn_list_except_ok_iff]
+    intro memory hMemory
+    cases hM : m.memory with
+    | none => simp [target, adaptedModuleOf, hM] at hMemory
+    | some mem =>
+        obtain ⟨hMin, hMax⟩ := memoryLimits_of_validateModule checked hM
+        simp only [target, adaptedModuleOf, hM, Option.map_some, Option.toList_some,
+          List.append_nil, List.mem_singleton] at hMemory
+        subst hMemory
+        cases hMost : mem.pagesMax with
+        | none => simp [Wasm.MemDecl.checkLimits, Nat.not_lt.mpr hMin]
+        | some most =>
+            obtain ⟨hLe, hMost'⟩ := hMax most hMost
+            simp [Wasm.MemDecl.checkLimits, Nat.not_lt.mpr hMin, Nat.not_lt.mpr hLe,
+              Nat.not_lt.mpr hMost']
   have hDWM : target.dataWithoutMemory = false := rfl
+  change target.validate = .ok ()
+  unfold Wasm.Module.validate
+  refine bind_except_ok hIf (bind_except_ok hIndices (bind_except_ok hTabs
+    (bind_except_ok hMems ?_)))
   simp only [hDWM, Bool.false_eq_true, ↓reduceIte]
   cases hMemOpt : target.memory with
   | none =>

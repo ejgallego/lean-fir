@@ -1,5 +1,6 @@
 import FirTalos.TailCallRefinementSim
 import FirTalos.HostedExecution
+import FirTalos.HostedReturnInterface
 
 /-!
 # Pure Wasm-to-Wasm Refinement for `Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls`
@@ -1358,15 +1359,18 @@ private theorem forIn_ok_of_all {α : Type} (xs : List α)
 private theorem validate_single_func_module
     (f : Wasm.Function) (nm : String)
     (hInstrs : ∀ i ∈ f.body.allInstrs,
-      i.gcTypeRefs = [] ∧
+      i.gcTypeRefs = [] ∧ i.valueTypeRefs = [] ∧
       i.checkBulkMemoryRefs ({ funcs := [f], exports := [{ name := nm, funcIdx := 0 }] } : Wasm.Module) = .ok () ∧
       i.checkTableSegmentRefs ({ funcs := [f], exports := [{ name := nm, funcIdx := 0 }] } : Wasm.Module) = .ok () ∧
       i.checkGlobalRefs ({ funcs := [f], exports := [{ name := nm, funcIdx := 0 }] } : Wasm.Module) = .ok () ∧
       i.checkLocalRefs (f.params.length + f.locals.length) = .ok () ∧
       i.checkFunctionRefs ({ funcs := [f], exports := [{ name := nm, funcIdx := 0 }] } : Wasm.Module) = .ok () ∧
+      i.checkIndirectCallTable ({ funcs := [f], exports := [{ name := nm, funcIdx := 0 }] } : Wasm.Module) = .ok () ∧
+      i.checkElementTypes ({ funcs := [f], exports := [{ name := nm, funcIdx := 0 }] } : Wasm.Module) = .ok () ∧
       i.checkSimdImmediates = .ok () ∧
-      i.checkSelectAnnotation ({ funcs := [f], exports := [{ name := nm, funcIdx := 0 }] } : Wasm.Module) = .ok () ∧
+      i.checkSelectAnnotation = .ok () ∧
       (∀ gc, i ≠ .gc gc))
+    (hPlain : HostedSteps.PlainTypes f)
     (hDepth : Wasm.Program.checkBranchDepth 0 f.body = .ok ())
     (hStraight : ({ funcs := [f], exports := [{ name := nm, funcIdx := 0 }] } : Wasm.Module).checkFuncStraight f = .ok ()) :
     ({ funcs := [f], exports := [{ name := nm, funcIdx := 0 }] } : Wasm.Module).validate = .ok () := by
@@ -1374,13 +1378,15 @@ private theorem validate_single_func_module
     simp [Wasm.Module.checkInterface, Wasm.Module.funcSig?, Wasm.Module.checkStart,
       Bind.bind, Except.bind, pure, Except.pure]
   unfold Wasm.Module.validate
-  simp only [hIface, List.zipIdx_nil, List.forIn_nil, Bool.false_eq_true, ↓reduceIte,
+  simp only [hIface, HostedSteps.checkPlainTypes [f] _ (by simpa using hPlain),
+    Option.toList_none, List.append_nil, List.zipIdx_nil, List.forIn_nil, Bool.false_eq_true, ↓reduceIte,
     List.forIn_cons, List.length_nil, Bind.bind, Except.bind, pure, Except.pure]
   rw [forIn_ok_of_all f.body.allInstrs]
   · simp only [hDepth, hStraight]
   · intro i hi
-    obtain ⟨hGc, hBulk, hTab, hGlob, hLoc, hFn, hSimd, hSel, hNotGc⟩ := hInstrs i hi
-    simp only [hGc, List.forIn_nil, hBulk, hTab, hGlob, hLoc, hFn, hSimd, hSel]
+    obtain ⟨hGc, hRefs, hBulk, hTab, hGlob, hLoc, hFn, hCall, hElem, hSimd, hSel, hNotGc⟩ := hInstrs i hi
+    simp only [hGc, hRefs, Wasm.Module.checkValueTypeRefs, List.forIn_nil, hBulk, hTab, hGlob,
+      hLoc, hFn, hCall, hElem, hSimd, hSel, Bind.bind, Except.bind, pure, Except.pure]
     cases i with
     | gc g => exact False.elim (hNotGc g rfl)
     | _ => rfl
@@ -1484,7 +1490,16 @@ private theorem checkTypes_step_i32 (m : Wasm.Module) (f : Wasm.Function)
       Wasm.CheckState.branchTo, Wasm.CheckState.popExpected, Wasm.checkedCompat, hCompat,
       Bind.bind, Except.bind, pure, Except.pure])
   rcases hLocs with ⟨hP, hL, hR⟩
+  have hInit : ∀ i ∈ f.body.allInstrs, i.checkDefaultInit m = .ok () := by
+    intro i hi
+    rcases hBody with hB | hB <;> rw [hB] at hi <;>
+      repeat' first
+        | (rcases mem_allInstrs_cons hi with rfl | hi | hi; · rfl)
+        | (rcases hi with hi | hi)
+        | (rw [allInstrs_nil] at hi; cases hi)
   unfold Wasm.Module.checkFuncStraight
+  simp only [Bind.bind, Except.bind, pure, Except.pure]
+  rw [forIn_ok_of_all _ _ (fun i hi => by rw [hInit i hi])]
   simp only [hP, hL, hR, List.cons_append, List.nil_append, List.length_singleton, List.range_succ,
     List.range_zero]
   rcases hBody with hPre | hPost
@@ -1506,7 +1521,8 @@ private theorem checkTypes_step_i32 (m : Wasm.Module) (f : Wasm.Function)
       simp [Wasm.Instruction.straightSig, Wasm.CheckState.applySig, Wasm.CheckState.popExpected,
         Wasm.checkedCompat, hCompat, Bind.bind, Except.bind, pure, Except.pure]
       rw [Wasm.Program.checkTypes.eq_def]
-      simp [Wasm.declaredTypes?, Wasm.lowerTransfers, Wasm.CheckState.applySig,
+      simp [Wasm.CheckState.enterBlock, Wasm.CheckState.exitBlock, Wasm.declaredTypes?,
+        Wasm.lowerTransfers, Wasm.CheckState.applySig,
         Wasm.CheckState.popExpected, Wasm.CheckState.requireTypes, Wasm.CheckState.requireArity,
         Wasm.checkedCompat, hCompat, hCheckThen _ _ rfl, hCheckElsePre _ _ rfl,
         Bind.bind, Except.bind, pure, Except.pure]
@@ -1533,7 +1549,8 @@ private theorem checkTypes_step_i32 (m : Wasm.Module) (f : Wasm.Function)
       simp [Wasm.Instruction.straightSig, Wasm.CheckState.applySig, Wasm.CheckState.popExpected,
         Wasm.checkedCompat, hCompat, Bind.bind, Except.bind, pure, Except.pure]
       rw [Wasm.Program.checkTypes.eq_def]
-      simp [Wasm.declaredTypes?, Wasm.lowerTransfers, Wasm.CheckState.applySig,
+      simp [Wasm.CheckState.enterBlock, Wasm.CheckState.exitBlock, Wasm.declaredTypes?,
+        Wasm.lowerTransfers, Wasm.CheckState.applySig,
         Wasm.CheckState.popExpected, Wasm.CheckState.requireTypes, Wasm.CheckState.requireArity,
         Wasm.checkedCompat, hCompat, hCheckThen _ _ rfl, hCheckElsePost _ rfl, hCheckNil,
         Bind.bind, Except.bind, pure, Except.pure]
@@ -1546,7 +1563,8 @@ private theorem checkTypes_step_i32 (m : Wasm.Module) (f : Wasm.Function)
         (Wasm.CheckState.mk [] false [] [0]) =
         .ok (some (Wasm.CheckState.mk [] true [] [0])) := by
       rw [Wasm.Program.checkTypes.eq_def]
-      simp [Wasm.declaredTypes?, Wasm.lowerTransfers, Wasm.CheckState.applySig,
+      simp [Wasm.CheckState.enterBlock, Wasm.CheckState.exitBlock, Wasm.declaredTypes?,
+        Wasm.lowerTransfers, Wasm.CheckState.applySig,
         Wasm.CheckState.requireTypes, Wasm.CheckState.requireArity, hLoopBody,
         Bind.bind, Except.bind, pure, Except.pure]
       rw [Wasm.Program.checkTypes.eq_def]
@@ -1593,9 +1611,11 @@ private theorem exampleModule_adapt_pre :
       dsimp only [fPre] at hi
       repeat' first
         | (rcases mem_allInstrs_cons hi with rfl | hi | hi;
-           · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => by cases h⟩)
+           · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => by cases h⟩)
         | (rcases hi with hi | hi)
         | (rw [allInstrs_nil] at hi; cases hi)
+    · intro type member
+      fin_cases member <;> rfl
     · exact checkBranchDepth_example.1
     · exact checkTypes_step_i32 _ fPre rfl ⟨rfl, rfl, rfl⟩ (Or.inl rfl)
   have hMapPre : exampleModule.functions.toList.mapM (FirTalos.function exampleModule) = .ok [fPre] := by
@@ -1736,9 +1756,11 @@ theorem tailCall_nonVacuity_exampleModule :
         dsimp only [fPostConcrete] at hi
         repeat' first
           | (rcases mem_allInstrs_cons hi with rfl | hi | hi;
-             · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => by cases h⟩)
+             · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => by cases h⟩)
           | (rcases hi with hi | hi)
           | (rw [allInstrs_nil] at hi; cases hi)
+      · intro type member
+        fin_cases member <;> rfl
       · exact checkBranchDepth_example.2
       · exact checkTypes_step_i32 _ fPostConcrete rfl ⟨rfl, rfl, rfl⟩ (Or.inr rfl)
     have hMapPost : res.module.functions.toList.mapM (FirTalos.function res.module) = .ok [fPostConcrete] := by

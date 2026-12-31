@@ -1,5 +1,5 @@
 diff --git a/interpreter/Interpreter/Wasm/Continuation.lean b/interpreter/Interpreter/Wasm/Continuation.lean
-index de8f1ae33..4e68ca775 100644
+index de8f1ae..4e68ca7 100644
 --- a/interpreter/Interpreter/Wasm/Continuation.lean
 +++ b/interpreter/Interpreter/Wasm/Continuation.lean
 @@ -1,5 +1,7 @@
@@ -22,7 +22,7 @@ index de8f1ae33..4e68ca775 100644
  
  inductive Continuation (α : Type) where
 diff --git a/interpreter/Interpreter/Wasm/Decoder/ProofEval.lean b/interpreter/Interpreter/Wasm/Decoder/ProofEval.lean
-index eca0425e6..f7070ceba 100644
+index eca0425..f7070ce 100644
 --- a/interpreter/Interpreter/Wasm/Decoder/ProofEval.lean
 +++ b/interpreter/Interpreter/Wasm/Decoder/ProofEval.lean
 @@ -1,6 +1,13 @@
@@ -122,7 +122,7 @@ index eca0425e6..f7070ceba 100644
    liftTermElabM do
      let sig ← getConstInfoDefn ``Wasm.Instruction.straightSig
 diff --git a/interpreter/Interpreter/Wasm/Decoder/Wat.lean b/interpreter/Interpreter/Wasm/Decoder/Wat.lean
-index dc264e697..b9bda69d6 100644
+index 0a03ea2..5f1437f 100644
 --- a/interpreter/Interpreter/Wasm/Decoder/Wat.lean
 +++ b/interpreter/Interpreter/Wasm/Decoder/Wat.lean
 @@ -1,7 +1,11 @@
@@ -371,15 +371,15 @@ index dc264e697..b9bda69d6 100644
      | '+' :: rest => (false, rest)
 @@ -444,7 +448,7 @@ their own constructor; the GC abstract reference types (`anyref`,
  nullable `ValueType.ref` form over the matching `GcHeapType`.
- `nullfuncref` / `nullexternref` collapse onto `funcref` / `externref`,
- which already carry their own null. -/
+ `nullfuncref` / `nullexternref` / `nullexnref` map to the nullable bottom
+ types `nofunc` / `noextern` / `noexn`. -/
 -private def atomToValueType? : String → Option Wasm.ValueType
 +def atomToValueType? : String → Option Wasm.ValueType
    | "i32"       => some .i32
    | "i64"       => some .i64
    | "f32"       => some .f32
-@@ -463,10 +467,10 @@ private def atomToValueType? : String → Option Wasm.ValueType
-   | "nullexternref" => some .externref
+@@ -464,10 +468,10 @@ private def atomToValueType? : String → Option Wasm.ValueType
+   | "nullexnref"    => some (.ref true .noExn)
    | _     => none
  
 -private def isNullFuncrefHeapType (ht : String) : Bool :=
@@ -391,7 +391,7 @@ index dc264e697..b9bda69d6 100644
    ht == "extern" || ht == "noextern"
  
  /-- Decode a heap-type atom: the `func` of `(ref func)`, the `extern` of
-@@ -474,7 +478,7 @@ private def isNullExternrefHeapType (ht : String) : Bool :=
+@@ -475,7 +479,7 @@ private def isNullExternrefHeapType (ht : String) : Bool :=
  map to their own `GcHeapType` constructor; symbolic (`$t`) and numeric
  atoms refer to the module's type table and become `.named` / `.concrete`,
  resolved to an index during validation. -/
@@ -400,7 +400,7 @@ index dc264e697..b9bda69d6 100644
    if ht == "any" then .any
    else if ht == "eq" then .eq
    else if ht == "i31" then .i31
-@@ -492,7 +496,7 @@ private def atomToHeapType (ht : String) : Wasm.GcHeapType :=
+@@ -493,7 +497,7 @@ private def atomToHeapType (ht : String) : Wasm.GcHeapType :=
      | some index => .concrete index
      | none => .named ht
  
@@ -409,7 +409,7 @@ index dc264e697..b9bda69d6 100644
    match xs with
    | [.atom "ref", .atom ht] =>
        .ref false (atomToHeapType ht)
-@@ -503,7 +507,7 @@ private def listToValueType (xs : List Sexpr) : Wasm.ValueType :=
+@@ -504,7 +508,7 @@ private def listToValueType (xs : List Sexpr) : Wasm.ValueType :=
  /-- The heap type of an explicit `(ref …)`, or `none` when the atom is not
  one. Unlike `atomToHeapType`, a bare atom that is neither an abstract heap
  type, a `$t` name nor a decimal index is rejected, not read as a type name. -/
@@ -418,7 +418,7 @@ index dc264e697..b9bda69d6 100644
    match atomToHeapType ht with
    | .named name => if startsWith ht "$" then some (.named name) else none
    | heap => some heap
-@@ -511,7 +515,7 @@ private def atomToHeapType? (ht : String) : Option Wasm.GcHeapType :=
+@@ -512,7 +516,7 @@ private def atomToHeapType? (ht : String) : Option Wasm.GcHeapType :=
  /-- Decode one value-type token strictly: an atom accepted by
  `atomToValueType?`, `(ref ht)` or `(ref null ht)`. Anything else is `none`
  rather than a default type, so a caller can report it as malformed. -/
@@ -427,7 +427,7 @@ index dc264e697..b9bda69d6 100644
    | .atom a => atomToValueType? a
    | .list [.atom "ref", .atom ht] => (.ref false ·) <$> atomToHeapType? ht
    | .list [.atom "ref", .atom "null", .atom ht] => (.ref true ·) <$> atomToHeapType? ht
-@@ -529,7 +533,7 @@ abbrev BlockTypeResolver :=
+@@ -530,7 +534,7 @@ abbrev BlockTypeResolver :=
  /-- Skip block/loop/if type annotations and collect explicit param/result
  types. `(type N)` references are resolved through the module type table so
  the structured instruction retains both exact types and cached arities. -/
@@ -436,7 +436,7 @@ index dc264e697..b9bda69d6 100644
      List Wasm.ValueType → List Wasm.ValueType → List Sexpr →
      List Wasm.ValueType × List Wasm.ValueType × List Sexpr
    | ps, rs, .list (.atom "result" :: ts) :: r =>
-@@ -574,7 +578,7 @@ present (the untyped `select`). A token inside `(result …)` that is not a
+@@ -575,7 +579,7 @@ present (the untyped `select`). A token inside `(result …)` that is not a
  value type is malformed and fails decoding: dropping it, or defaulting it to
  `i32`, would hand validation an annotation other than the one written. The
  number of types is left to validation (`invalid result arity`). -/
@@ -445,7 +445,7 @@ index dc264e697..b9bda69d6 100644
      List Sexpr → Except Err (Option (List Wasm.ValueType) × List Sexpr)
    | .list (.atom "result" :: ts) :: r => do
      let here ← ts.mapM fun t => match sexprToValueType? t with
-@@ -590,7 +594,7 @@ Returns the label (if any), parameter types, result types, and the
+@@ -591,7 +595,7 @@ Returns the label (if any), parameter types, result types, and the
  remaining tokens. `resolveType` looks up `(type N)` references against
  the module's type table; pass `fun _ => none` (or `Ctx.empty`'s default)
  when no type table is available. -/
@@ -454,7 +454,7 @@ index dc264e697..b9bda69d6 100644
      : Option String × List Wasm.ValueType × List Wasm.ValueType × List Sexpr :=
    match xs with
    | .atom a :: r =>
-@@ -608,7 +612,7 @@ private def parseBlockHeader (resolveType : BlockTypeResolver) (xs : List Sexpr)
+@@ -609,7 +613,7 @@ private def parseBlockHeader (resolveType : BlockTypeResolver) (xs : List Sexpr)
  the signature, if it has one we can model. Pulled up before `Ctx` so the
  ctx can carry the collected type table for `call_indirect (type N)`
  resolution. -/
@@ -463,7 +463,7 @@ index dc264e697..b9bda69d6 100644
    symId : Option String
    sig   : Option (List Wasm.ValueType × List Wasm.ValueType)
    /-- GC composite type (struct/array/func) for this entry, if recognised
-@@ -665,7 +669,7 @@ def Ctx.empty : Ctx := { funcIds := {}, localIds := {} }
+@@ -666,7 +670,7 @@ def Ctx.empty : Ctx := { funcIds := {}, localIds := {} }
  def Ctx.pushLabel (ctx : Ctx) (name : Option String) : Ctx :=
    { ctx with labelNames := name :: ctx.labelNames }
  
@@ -472,7 +472,7 @@ index dc264e697..b9bda69d6 100644
      (s : String) : Except Err Nat :=
    if startsWith s "$" then
      match table.find? (s.drop 1).toString with
-@@ -676,7 +680,7 @@ private def resolveNamed (table : NameMap) (kind : String)
+@@ -677,7 +681,7 @@ private def resolveNamed (table : NameMap) (kind : String)
  /-- Decode a `ref.null ht` heap-type immediate into the matching null-ref
  push. Heap types from proposals we don't model decode to `unreachable`
  (consistent with their other instructions). -/
@@ -481,9 +481,20 @@ index dc264e697..b9bda69d6 100644
    let staticType := Wasm.ValueType.ref true (atomToHeapType ht)
    if isNullFuncrefHeapType ht then .refNull staticType
    else if isNullExternrefHeapType ht then .refNullExtern staticType
-@@ -699,11 +703,11 @@ private def refNullInstr (types : Array TypeEntry) (ht : String) : Wasm.Instruct
-     | _ => .refNull staticType
-   else .unreachable
+@@ -703,20 +707,20 @@ private def refNullInstr (types : Array TypeEntry) (ht : String) : Wasm.Instruct
+ /-- The source type of an element item `(ref.null ht)`, `(ref null ht)`, as
+ `refNullInstr` types the instruction. The item itself is stored as a bare
+ null in `ElementSegment.funcs`; this type is kept for validation. -/
+-private def nullItemType? : Sexpr → Option Wasm.ValueType
++def nullItemType? : Sexpr → Option Wasm.ValueType
+   | .atom ht => some (.ref true (atomToHeapType ht))
+   | _ => none
+ 
+ /-- Whether an element item is a bare function index (`$f`, `0`). -/
+-private def isAtom : Sexpr → Bool
++def isAtom : Sexpr → Bool
+   | .atom _ => true
+   | .list _ => false
  
 -private def dropTrailingLabel : List Sexpr → List Sexpr
 +def dropTrailingLabel : List Sexpr → List Sexpr
@@ -495,7 +506,7 @@ index dc264e697..b9bda69d6 100644
    if startsWith s "$" then
      let name := (s.drop 1).toString
      match ctx.labelNames.findIdx? (fun n => n = some name) with
-@@ -712,7 +716,7 @@ private def resolveLabel (ctx : Ctx) (s : String) : Except Err Nat :=
+@@ -725,7 +729,7 @@ private def resolveLabel (ctx : Ctx) (s : String) : Except Err Nat :=
    else parseNat s
  
  /-- Parse a single bare-op atom (no immediate, no folded operands). -/
@@ -504,7 +515,7 @@ index dc264e697..b9bda69d6 100644
    | "i32.add"   => .ok .add
    | "i32.sub"   => .ok .sub
    | "i32.mul"   => .ok .mul
-@@ -897,7 +901,7 @@ private def parsePlainOp (rejectUnsupported : Bool) : String → Except Err Wasm
+@@ -910,7 +914,7 @@ private def parsePlainOp (rejectUnsupported : Bool) : String → Except Err Wasm
  /-- Memory ops that take an offset immediate, mapped to their natural
  alignment (byte width). `offset=`/`align=` attributes are parsed off the
  token stream; `memOpToInstruction` then emits the real load/store. -/
@@ -513,7 +524,7 @@ index dc264e697..b9bda69d6 100644
    match op with
    | "i32.load"     => some 4
    | "i32.load8_u"  | "i32.load8_s"  => some 1
-@@ -931,7 +935,7 @@ private def isMemOp (op : String) : Option Nat :=
+@@ -944,7 +948,7 @@ private def isMemOp (op : String) : Option Nat :=
    | "v128.load64_lane" | "v128.store64_lane" => some 8
    | _              => none
  
@@ -522,7 +533,7 @@ index dc264e697..b9bda69d6 100644
    if startsWith s pref then
      let body := stripUnderscores (s.drop pref.length).toString
      match parseUnsignedNat body with
-@@ -939,12 +943,12 @@ private def parseEqImmediate (pref : String) (s : String) : Option Nat :=
+@@ -952,12 +956,12 @@ private def parseEqImmediate (pref : String) (s : String) : Option Nat :=
      | .error _ => none
    else none
  
@@ -537,7 +548,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (UInt32 × List Sexpr) :=
    let rec loop (offset : UInt32) (toks : List Sexpr) : Except Err (UInt32 × List Sexpr) :=
      match toks with
-@@ -969,7 +973,7 @@ Shape-prefixed mnemonics (`i8x16.add`, `f64x2.pmin`, …) decode through
+@@ -982,7 +986,7 @@ Shape-prefixed mnemonics (`i8x16.add`, `f64x2.pmin`, …) decode through
  `simdOp?`; the per-shape availability of an op (e.g. `mul` only on
  i16x8/i32x4/i64x2) is validation's concern, not the decoder's. -/
  
@@ -546,7 +557,7 @@ index dc264e697..b9bda69d6 100644
    | "i8x16" => some .i8x16
    | "i16x8" => some .i16x8
    | "i32x4" => some .i32x4
-@@ -978,11 +982,11 @@ private def simdShapeOfPrefix? : String → Option Wasm.Simd.Shape
+@@ -991,11 +995,11 @@ private def simdShapeOfPrefix? : String → Option Wasm.Simd.Shape
    | "f64x2" => some .f64x2
    | _ => none
  
@@ -560,7 +571,7 @@ index dc264e697..b9bda69d6 100644
    | "eq" => some .eq | "ne" => some .ne
    | "lt_s" => some .ltS | "lt_u" => some .ltU
    | "gt_s" => some .gtS | "gt_u" => some .gtU
-@@ -990,14 +994,14 @@ private def simdICmp? : String → Option Wasm.Simd.ICmp
+@@ -1003,14 +1007,14 @@ private def simdICmp? : String → Option Wasm.Simd.ICmp
    | "ge_s" => some .geS | "ge_u" => some .geU
    | _ => none
  
@@ -577,7 +588,7 @@ index dc264e697..b9bda69d6 100644
    match op with
    | "v128.not"       => some (.vUnOp .not)
    | "v128.and"       => some (.vBinOp .and)
-@@ -1093,7 +1097,7 @@ private def simdOp? (op : String) : Option Wasm.Instruction :=
+@@ -1106,7 +1110,7 @@ private def simdOp? (op : String) : Option Wasm.Instruction :=
  
  /-- Parse the immediates of a `v128.const`: a shape atom followed by the
  shape's lane count of literals. -/
@@ -586,7 +597,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (BitVec 128 × List Sexpr) := do
    match toks with
    | .atom shapeName :: r =>
-@@ -1121,7 +1125,7 @@ private def parseV128Const (toks : List Sexpr)
+@@ -1134,7 +1138,7 @@ private def parseV128Const (toks : List Sexpr)
  
  /-- Decode the lane-immediate SIMD ops (`extract_lane`, `replace_lane`):
  returns the constructor to apply to the parsed lane index. -/
@@ -595,7 +606,7 @@ index dc264e697..b9bda69d6 100644
    match splitChar '.' op with
    | [pre, name] =>
      match simdShapeOfPrefix? pre with
-@@ -1136,7 +1140,7 @@ private def simdLaneOp? (op : String) : Option (Nat → Wasm.Instruction) :=
+@@ -1149,7 +1153,7 @@ private def simdLaneOp? (op : String) : Option (Nat → Wasm.Instruction) :=
    | _ => none
  
  /-- Map a memory op name and byte offset to the appropriate instruction. -/
@@ -604,7 +615,7 @@ index dc264e697..b9bda69d6 100644
    match op with
    | "i32.load"     => .load32  offset
    | "i32.load8_u"  => .load8U  offset
-@@ -1179,7 +1183,7 @@ private def memOpToInstruction (op : String) (offset : UInt32) : Wasm.Instructio
+@@ -1192,7 +1196,7 @@ private def memOpToInstruction (op : String) (offset : UInt32) : Wasm.Instructio
  
  /-- Map a lane-indexed v128 memory op (`v128.load8_lane` …) to its
  instruction. Returns `none` for non-lane ops. -/
@@ -613,7 +624,7 @@ index dc264e697..b9bda69d6 100644
      : Option Wasm.Instruction :=
    match op with
    | "v128.load8_lane"   => some (.v128LoadLane  8  lane offset)
-@@ -1192,7 +1196,7 @@ private def memLaneOpToInstruction (op : String) (offset : UInt32) (lane : Nat)
+@@ -1205,7 +1209,7 @@ private def memLaneOpToInstruction (op : String) (offset : UInt32) (lane : Nat)
    | "v128.store64_lane" => some (.v128StoreLane 64 lane offset)
    | _ => none
  
@@ -622,7 +633,7 @@ index dc264e697..b9bda69d6 100644
    if startsWith s "$" then true
    else if s.isEmpty then false
    else if startsWith s "0x" || startsWith s "0X" then
-@@ -1206,7 +1210,7 @@ private def looksLikeLabel (s : String) : Bool :=
+@@ -1219,7 +1223,7 @@ private def looksLikeLabel (s : String) : Bool :=
  or a numeric literal when present and defaults to table `0` when omitted;
  we only consume a leading atom that `looksLikeLabel` (so an immediately
  following bare instruction op is left for the next parse step). -/
@@ -631,7 +642,7 @@ index dc264e697..b9bda69d6 100644
      : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
    | .atom a :: rest' =>
      if looksLikeLabel a then do
-@@ -1216,7 +1220,7 @@ private def parseOptTableIdx (ctx : Ctx) (mk : Nat → Wasm.Instruction)
+@@ -1229,7 +1233,7 @@ private def parseOptTableIdx (ctx : Ctx) (mk : Nat → Wasm.Instruction)
  
  /-- `table.copy` carries 0 or 2 table-index immediates: none for the
  default `(0, 0)` pair, or `dst src` when either table is non-default. -/
@@ -640,7 +651,7 @@ index dc264e697..b9bda69d6 100644
      : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
    | .atom a :: .atom b :: rest' =>
      if looksLikeLabel a && looksLikeLabel b then do
-@@ -1228,7 +1232,7 @@ private def parseTableCopy (ctx : Ctx)
+@@ -1241,7 +1245,7 @@ private def parseTableCopy (ctx : Ctx)
  
  /-- `table.init` carries 1 or 2 immediates: `elemIdx` alone for the
  default table, or `tableIdx elemIdx` when the table is non-default. -/
@@ -649,7 +660,7 @@ index dc264e697..b9bda69d6 100644
      : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
    | .atom a :: .atom b :: rest' =>
      if looksLikeLabel a && looksLikeLabel b then do
-@@ -1246,7 +1250,7 @@ private def parseTableInit (ctx : Ctx)
+@@ -1259,7 +1263,7 @@ private def parseTableInit (ctx : Ctx)
  
  /-- Resolve a type-index immediate (`$t` or numeric) against the
  module's type table. Used by `call_ref` / `return_call_ref`. -/
@@ -658,7 +669,7 @@ index dc264e697..b9bda69d6 100644
    if startsWith n "$" then
      let name := (n.drop 1).toString
      match ctx.types.findIdx? (fun te => te.symId = some name) with
-@@ -1257,7 +1261,7 @@ private def resolveTypeIdx (ctx : Ctx) (n : String) : Except Err Nat :=
+@@ -1270,7 +1274,7 @@ private def resolveTypeIdx (ctx : Ctx) (n : String) : Except Err Nat :=
  /-- Resolve a heap-type token (`any`/`eq`/`i31`/`struct`/`array`/`none`,
  the `func`/`extern` families, or a concrete `$t`/index) to a
  `GcHeapType`. -/
@@ -667,7 +678,7 @@ index dc264e697..b9bda69d6 100644
    match a with
    | "any"      => .ok .any
    | "eq"       => .ok .eq
-@@ -1274,7 +1278,7 @@ private def heapTypeOfAtom (ctx : Ctx) (a : String) : Except Err Wasm.GcHeapType
+@@ -1287,7 +1291,7 @@ private def heapTypeOfAtom (ctx : Ctx) (a : String) : Except Err Wasm.GcHeapType
  /-- Parse a `ref.test`/`ref.cast` target reference-type immediate into its
  nullability and heap type. Accepts the `…ref` abbreviations (all nullable),
  the explicit `(ref ht)` (non-nullable), and `(ref null ht)` (nullable). -/
@@ -676,7 +687,7 @@ index dc264e697..b9bda69d6 100644
    | .atom "anyref"        => .ok (true, .any)
    | .atom "eqref"         => .ok (true, .eq)
    | .atom "i31ref"        => .ok (true, .i31)
-@@ -1290,13 +1294,13 @@ private def parseRefTypeImmediate (ctx : Ctx) : Sexpr → Except Err (Bool × Wa
+@@ -1303,13 +1307,13 @@ private def parseRefTypeImmediate (ctx : Ctx) : Sexpr → Except Err (Bool × Wa
    | _ => .error "unsupported ref-type immediate"
  
  /-- Wrap a memory instruction for a non-default memory (multi-memory). -/
@@ -692,7 +703,7 @@ index dc264e697..b9bda69d6 100644
      : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
    | .atom a :: rest' =>
      if looksLikeLabel a then do
-@@ -1306,7 +1310,7 @@ private def parseOptMemIdx (ctx : Ctx) (i : Wasm.Instruction)
+@@ -1319,7 +1323,7 @@ private def parseOptMemIdx (ctx : Ctx) (i : Wasm.Instruction)
  
  /-- `memory.copy` carries 0 or 2 memory-index immediates. Distinct (or
  non-default) memories decode to the cross-memory instruction. -/
@@ -701,7 +712,7 @@ index dc264e697..b9bda69d6 100644
      : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
    | .atom a :: .atom b :: rest' =>
      if looksLikeLabel a && looksLikeLabel b then do
-@@ -1319,7 +1323,7 @@ private def parseMemCopy (ctx : Ctx)
+@@ -1332,7 +1336,7 @@ private def parseMemCopy (ctx : Ctx)
  
  /-- `memory.init` carries 1 or 2 immediates: `dataIdx` alone for the
  default memory, or `memIdx dataIdx`. -/
@@ -710,7 +721,7 @@ index dc264e697..b9bda69d6 100644
      : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
    | .atom a :: .atom b :: rest' =>
      if looksLikeLabel a && looksLikeLabel b then do
-@@ -1363,7 +1367,7 @@ local instance : MonoBind (Except Err) where
+@@ -1376,7 +1380,7 @@ local instance : MonoBind (Except Err) where
  
  mutual
  
@@ -719,7 +730,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.Instruction × List Sexpr) :=
    match toks with
    | [] => .error "unexpected end of instruction stream"
-@@ -1582,7 +1586,7 @@ private def parseInstr (ctx : Ctx) (toks : List Sexpr)
+@@ -1597,7 +1601,7 @@ private def parseInstr (ctx : Ctx) (toks : List Sexpr)
          | .ok i => .ok ([i], rest)
  partial_fixpoint
  
@@ -728,7 +739,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.Instruction) :=
    match xs with
    | [] => .error "empty folded form"
-@@ -1685,7 +1689,7 @@ element of `ops` must be a `(...)` form; each is parsed as a nested folded
+@@ -1700,7 +1704,7 @@ element of `ops` must be a `(...)` form; each is parsed as a nested folded
  form and the results are concatenated in source order, yielding the operand
  prefix that precedes the folded head instruction. `what` names the form
  being parsed in the error message for a stray atom operand. -/
@@ -737,7 +748,7 @@ index dc264e697..b9bda69d6 100644
      (ops : List Sexpr) : Except Err (List Wasm.Instruction) := do
    let mut acc : List Wasm.Instruction := []
    for s in ops do
-@@ -1697,7 +1701,7 @@ private def foldedOperands (ctx : Ctx) (what : String)
+@@ -1712,7 +1716,7 @@ private def foldedOperands (ctx : Ctx) (what : String)
    .ok acc
  partial_fixpoint
  
@@ -746,7 +757,7 @@ index dc264e697..b9bda69d6 100644
      (mk : List Wasm.ValueType → List Wasm.ValueType →
        List Wasm.Instruction → Wasm.Instruction)
      (xs : List Sexpr) : Except Err (List Wasm.Instruction) := do
-@@ -1706,7 +1710,7 @@ private def foldedStructured (ctx : Ctx)
+@@ -1721,7 +1725,7 @@ private def foldedStructured (ctx : Ctx)
    .ok [mk ps rs body]
  partial_fixpoint
  
@@ -755,7 +766,7 @@ index dc264e697..b9bda69d6 100644
      (acc : List Wasm.Instruction) : Except Err (List Wasm.Instruction × List Sexpr) := do
    match xs with
    | .list (.atom "then" :: _) :: _ => return (acc, xs)
-@@ -1717,7 +1721,7 @@ private def foldedIfCondition (ctx : Ctx) (xs : List Sexpr)
+@@ -1732,7 +1736,7 @@ private def foldedIfCondition (ctx : Ctx) (xs : List Sexpr)
    | .atom a :: _ => throw s!"folded if: unexpected atom '{a}' before (then …)"
  partial_fixpoint
  
@@ -764,7 +775,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.Instruction) := do
    let (label, ps, rs, xs') := parseBlockHeader ctx.resolveBlockType xs
    let bodyCtx := ctx.pushLabel label
-@@ -1736,7 +1740,7 @@ private def foldedIf (ctx : Ctx) (xs : List Sexpr)
+@@ -1751,7 +1755,7 @@ private def foldedIf (ctx : Ctx) (xs : List Sexpr)
    | _ => .error "folded if: missing (then …)"
  partial_fixpoint
  
@@ -773,7 +784,7 @@ index dc264e697..b9bda69d6 100644
      (resolve : String → Except Err Nat)
      (mkInstrs : Nat → List Wasm.Instruction)
      : List Sexpr → Except Err (List Wasm.Instruction)
-@@ -1749,7 +1753,7 @@ partial_fixpoint
+@@ -1764,7 +1768,7 @@ partial_fixpoint
  /-- Folded form of `table.get` / `table.size`. The table-index immediate is
  optional (a leading `$name`/numeric atom, default 0); everything after it
  is the folded index-operand sub-expression(s). -/
@@ -782,7 +793,7 @@ index dc264e697..b9bda69d6 100644
      (xs : List Sexpr) : Except Err (List Wasm.Instruction) := do
    match xs with
    | .atom a :: rest =>
-@@ -1763,7 +1767,7 @@ private def foldedOptTableIdx (ctx : Ctx) (mk : Nat → Wasm.Instruction)
+@@ -1778,7 +1782,7 @@ private def foldedOptTableIdx (ctx : Ctx) (mk : Nat → Wasm.Instruction)
      .ok (acc ++ [mk 0])
  partial_fixpoint
  
@@ -791,7 +802,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.Instruction × List Sexpr) := do
    let mut labels : List Nat := []
    let mut cur := toks
-@@ -1780,7 +1784,7 @@ private def parseBrTable (ctx : Ctx) (toks : List Sexpr)
+@@ -1795,7 +1799,7 @@ private def parseBrTable (ctx : Ctx) (toks : List Sexpr)
    | [] => .error "br_table requires at least one label"
    | dflt :: revRest => .ok ([.brTable revRest.reverse dflt], cur)
  
@@ -800,7 +811,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.Instruction) := do
    let mut labels : List Nat := []
    let mut cur := xs
-@@ -1804,14 +1808,14 @@ private def foldedBrTable (ctx : Ctx) (xs : List Sexpr)
+@@ -1819,14 +1823,14 @@ private def foldedBrTable (ctx : Ctx) (xs : List Sexpr)
    .ok (acc ++ [.brTable targets dflt])
  partial_fixpoint
  
@@ -817,7 +828,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.Instruction × List Sexpr) := do
    match toks with
    | .atom n :: rest => do
-@@ -1819,13 +1823,13 @@ private def parseLocalTee (ctx : Ctx) (toks : List Sexpr)
+@@ -1834,13 +1838,13 @@ private def parseLocalTee (ctx : Ctx) (toks : List Sexpr)
      .ok ([.localTee i], rest)
    | _ => .error "local.tee expects an immediate"
  
@@ -833,7 +844,7 @@ index dc264e697..b9bda69d6 100644
      (mk : Nat → Wasm.Instruction) (op : String)
      : List Sexpr → Except Err (List Wasm.Instruction × List Sexpr)
    | .atom n :: rest' => do .ok ([mk (← resolve n)], rest')
-@@ -1836,7 +1840,7 @@ are `call_indirect [$t | (table T)] (type N)`; raw `.wat` may instead
+@@ -1851,7 +1855,7 @@ are `call_indirect [$t | (table T)] (type N)`; raw `.wat` may instead
  carry an inline `(param …)* (result …)*` signature, which we resolve to
  the first matching entry of the module's type table (wasm-tools'
  canonical encoding always materialises such an entry). -/
@@ -842,7 +853,7 @@ index dc264e697..b9bda69d6 100644
      (mk : Nat → Nat → Wasm.Instruction) (toks : List Sexpr)
      : Except Err (List Wasm.Instruction × List Sexpr) := do
    let mut rest := toks
-@@ -1908,7 +1912,7 @@ depths relative to the scope *enclosing* the `try_table` (label 0 is the
+@@ -1923,7 +1927,7 @@ depths relative to the scope *enclosing* the `try_table` (label 0 is the
  construct surrounding it), matching the binary format: a caught
  exception behaves like a branch executed at the position of the
  `try_table` instruction itself. -/
@@ -851,7 +862,7 @@ index dc264e697..b9bda69d6 100644
      : List Sexpr → Except Err (List Wasm.CatchClause × List Sexpr)
    | .list (.atom "catch" :: .atom t :: .atom l :: _) :: r => do
      let tag ← resolveNamed ctx.tagNames "tag" t
-@@ -1931,7 +1935,7 @@ private def parseCatchClauses (ctx bodyCtx : Ctx)
+@@ -1946,7 +1950,7 @@ private def parseCatchClauses (ctx bodyCtx : Ctx)
    | r => .ok ([], r)
  partial_fixpoint
  
@@ -860,7 +871,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.Instruction × List Sexpr) := do
    let (label, ps, rs, toks') := parseBlockHeader ctx.resolveBlockType toks
    let bodyCtx := ctx.pushLabel label
-@@ -1944,7 +1948,7 @@ private def parseTryTable (ctx : Ctx) (toks : List Sexpr)
+@@ -1959,7 +1963,7 @@ private def parseTryTable (ctx : Ctx) (toks : List Sexpr)
    | [] => .error "unterminated try_table"
  partial_fixpoint
  
@@ -869,7 +880,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.Instruction) := do
    let (label, ps, rs, xs') := parseBlockHeader ctx.resolveBlockType xs
    let bodyCtx := ctx.pushLabel label
-@@ -1953,7 +1957,7 @@ private def foldedTryTable (ctx : Ctx) (xs : List Sexpr)
+@@ -1968,7 +1972,7 @@ private def foldedTryTable (ctx : Ctx) (xs : List Sexpr)
    .ok [.tryTable ps.length rs.length clauses body ps rs]
  partial_fixpoint
  
@@ -878,7 +889,7 @@ index dc264e697..b9bda69d6 100644
      (mk : List Wasm.ValueType → List Wasm.ValueType →
        List Wasm.Instruction → Wasm.Instruction)
      (stops : List String) (toks : List Sexpr)
-@@ -1965,7 +1969,7 @@ private def parseStructured (ctx : Ctx)
+@@ -1980,7 +1984,7 @@ private def parseStructured (ctx : Ctx)
    | [] => .error "unterminated structured instruction"
  partial_fixpoint
  
@@ -887,7 +898,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.Instruction × List Sexpr) := do
    let (label, ps, rs, toks') := parseBlockHeader ctx.resolveBlockType toks
    let bodyCtx := ctx.pushLabel label
-@@ -1983,7 +1987,7 @@ private def parseIf (ctx : Ctx) (toks : List Sexpr)
+@@ -1998,7 +2002,7 @@ private def parseIf (ctx : Ctx) (toks : List Sexpr)
    | _ => .error "if without else/end"
  partial_fixpoint
  
@@ -896,7 +907,7 @@ index dc264e697..b9bda69d6 100644
      (stops : List String) (acc : List Wasm.Instruction := [])
      : Except Err (List Wasm.Instruction × List Sexpr) := do
    match toks with
-@@ -1998,7 +2002,7 @@ private def parseInstrsUntil (ctx : Ctx) (toks : List Sexpr)
+@@ -2013,7 +2017,7 @@ private def parseInstrsUntil (ctx : Ctx) (toks : List Sexpr)
      parseInstrsUntil ctx rest stops (acc ++ is)
  partial_fixpoint
  
@@ -905,7 +916,7 @@ index dc264e697..b9bda69d6 100644
      (acc : List Wasm.Instruction := []) : Except Err (List Wasm.Instruction) := do
    match toks with
    | [] => return acc
-@@ -2012,14 +2016,14 @@ end
+@@ -2027,14 +2031,14 @@ end
  
  end
  
@@ -922,7 +933,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err Nat :=
    if startsWith s "$" then
      let name := (s.drop 1).toString
-@@ -2029,7 +2033,7 @@ private def resolveTypeIdxRef (types : Array TypeEntry) (s : String)
+@@ -2044,7 +2048,7 @@ private def resolveTypeIdxRef (types : Array TypeEntry) (s : String)
    else
      parseNat s
  
@@ -931,7 +942,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.ValueType × List Wasm.ValueType) := do
    let idx ← resolveTypeIdxRef types s
    match types[idx]? with
-@@ -2040,7 +2044,7 @@ private def resolveTypeRef (types : Array TypeEntry) (s : String)
+@@ -2055,7 +2059,7 @@ private def resolveTypeRef (types : Array TypeEntry) (s : String)
  
  /-- Parse a storage type (`i8`/`i16` packed, a numeric/value type, or a
  reference type) for a struct field or array element (GC proposal). -/
@@ -940,7 +951,7 @@ index dc264e697..b9bda69d6 100644
    | .atom "i8"  => .packed 8
    | .atom "i16" => .packed 16
    | .atom a     => match atomToValueType? a with
-@@ -2050,27 +2054,27 @@ private def parseStorageType : Sexpr → Wasm.StorageType
+@@ -2065,27 +2069,27 @@ private def parseStorageType : Sexpr → Wasm.StorageType
    | .list l                  => .val (listToValueType l)
  
  /-- Parse a field type `st` or `(mut st)` into a `FieldType`. -/
@@ -972,7 +983,7 @@ index dc264e697..b9bda69d6 100644
    | .list (.atom "struct" :: fieldForms) =>
      (some (.struct (fieldForms.flatMap parseFields)), none)
    | .list [.atom "array", ft] =>
-@@ -2087,7 +2091,7 @@ private def parseComposite : Sexpr → Option Wasm.CompositeType × Option Strin
+@@ -2102,7 +2106,7 @@ private def parseComposite : Sexpr → Option Wasm.CompositeType × Option Strin
  /-- The `(func …)` signature forms of a type body, peeling a `(sub …)`
  wrapper. In GC modules `wasm-tools print` wraps function types as
  `(sub final (func …))`, so a bare-`(func …)` match alone misses them. -/
@@ -981,7 +992,7 @@ index dc264e697..b9bda69d6 100644
    | .list (.atom "func" :: sigForms) => some sigForms
    | .list [.atom "sub", .atom "final", _, comp]
    | .list [.atom "sub", _, comp]
-@@ -2095,7 +2099,7 @@ private def funcSigForms? : Sexpr → Option (List Sexpr)
+@@ -2110,7 +2114,7 @@ private def funcSigForms? : Sexpr → Option (List Sexpr)
    | _ => none
  
  /-- Positional field names of a struct composite (peeling any `(sub …)`). -/
@@ -990,7 +1001,7 @@ index dc264e697..b9bda69d6 100644
    | .list (.atom "struct" :: fieldForms) =>
      fieldForms.flatMap (fun f => (parseFieldDecl f).map (·.1))
    | .list [.atom "sub", .atom "final", _, comp]
-@@ -2103,7 +2107,7 @@ private def compositeFieldNames : Sexpr → List (Option String)
+@@ -2118,7 +2122,7 @@ private def compositeFieldNames : Sexpr → List (Option String)
    | .list [.atom "sub", comp] => compositeFieldNames comp
    | _ => []
  
@@ -999,7 +1010,7 @@ index dc264e697..b9bda69d6 100644
    let mut symId : Option String := none
    let mut rest := xs
    match rest with
-@@ -2160,19 +2164,19 @@ private def parseTypeField (xs : List Sexpr) : TypeEntry := Id.run do
+@@ -2175,19 +2179,19 @@ private def parseTypeField (xs : List Sexpr) : TypeEntry := Id.run do
      | none => none
    return { symId, sig, comp, superRef, fieldNames, isFinal }
  
@@ -1022,7 +1033,7 @@ index dc264e697..b9bda69d6 100644
    match cs with
    | []                       => ""
    | '\\' :: 'n'  :: r       => "\n" ++ decodeWatStringChars r
-@@ -2202,12 +2206,12 @@ private def decodeWatStringChars (cs : List Char) : String :=
+@@ -2217,12 +2221,12 @@ private def decodeWatStringChars (cs : List Char) : String :=
  termination_by cs.length
  decreasing_by all_goals simp_all <;> omega
  
@@ -1037,7 +1048,7 @@ index dc264e697..b9bda69d6 100644
      (globalIds : NameMap)
      (tableNames : NameMap)
      (elemNames : NameMap)
-@@ -2342,7 +2346,7 @@ private def parseFunc (funcIds : NameMap)
+@@ -2357,7 +2361,7 @@ private def parseFunc (funcIds : NameMap)
               typeIdx := declaredTypeIdx
             } }
  
@@ -1046,7 +1057,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err Nat := do
    if startsWith s "$" then
      match idOf.find? (s.drop 1).toString with
-@@ -2351,7 +2355,7 @@ private def resolveFuncRef (idOf : NameMap) (s : String)
+@@ -2366,7 +2370,7 @@ private def resolveFuncRef (idOf : NameMap) (s : String)
    else
      parseNat s
  
@@ -1055,25 +1066,29 @@ index dc264e697..b9bda69d6 100644
      : Except Err (NameMap) := do
    let mut idOf : NameMap := {}
    let mut i := 0
-@@ -2367,7 +2371,7 @@ private def collectFuncNames (fields : List Sexpr)
+@@ -2386,7 +2390,7 @@ private def collectFuncNames (fields : List Sexpr)
+ import order, occupying the low indices) then declarations, both in source
+ order. Shared by `collectGlobalNames`, `collectTableNames`, `collectMemNames`,
+ `collectTagNames`. -/
+-private def collectNamesFor (keyword : String) (fields : List Sexpr)
++def collectNamesFor (keyword : String) (fields : List Sexpr)
+     : NameMap := Id.run do
+   let mut idOf : NameMap := {}
+   let mut i := 0
+@@ -2414,10 +2418,10 @@ private def collectNamesFor (keyword : String) (fields : List Sexpr)
      | _ => pure ()
    return idOf
  
--private def collectGlobalNames (fields : List Sexpr)
-+def collectGlobalNames (fields : List Sexpr)
-     : Except Err (NameMap) := do
-   let mut idOf : NameMap := {}
-   let mut i := 0
-@@ -2394,7 +2398,7 @@ private def collectGlobalNames (fields : List Sexpr)
-     | _ => pure ()
-   return idOf
+-private def collectGlobalNames (fields : List Sexpr) : NameMap :=
++def collectGlobalNames (fields : List Sexpr) : NameMap :=
+   collectNamesFor "global" fields
  
 -private def decodeWatBytes : List Char → Except Err (List UInt8)
 +def decodeWatBytes : List Char → Except Err (List UInt8)
    | []                   => .ok []
    | '\\' :: 'n'  :: r   => (0x0A :: ·) <$> decodeWatBytes r
    | '\\' :: 't'  :: r   => (0x09 :: ·) <$> decodeWatBytes r
-@@ -2409,7 +2413,7 @@ private def decodeWatBytes : List Char → Except Err (List UInt8)
+@@ -2432,7 +2436,7 @@ private def decodeWatBytes : List Char → Except Err (List UInt8)
    | '\\' :: c :: _ => .error s!"invalid escape '\\{c}' in data string"
    | c :: r               => (c.toNat.toUInt8 :: ·) <$> decodeWatBytes r
  
@@ -1082,7 +1097,7 @@ index dc264e697..b9bda69d6 100644
    if !startsWith s "\"" then .error s!"expected string literal, got: {s}"
    else decodeWatBytes (stripQuotes s).toList
  
-@@ -2447,7 +2451,7 @@ def initExprAllocates : Sexpr → Bool :=
+@@ -2470,7 +2474,7 @@ def initExprAllocates : Sexpr → Bool :=
            "array.new", "array.new_default", "array.new_fixed",
            "array.new_data", "array.new_elem"]
  
@@ -1091,7 +1106,7 @@ index dc264e697..b9bda69d6 100644
      Except Err Wasm.GlobalDecl := do
    let xs := match xs with
      | .atom a :: r => if startsWith a "$" then r else xs
-@@ -2548,7 +2552,7 @@ private def parseGlobalDecl (ctx : Ctx) (xs : List Sexpr) :
+@@ -2571,7 +2575,7 @@ private def parseGlobalDecl (ctx : Ctx) (xs : List Sexpr) :
          isMut := isMut
          sourceInit := some sourceInit }
  
@@ -1100,7 +1115,7 @@ index dc264e697..b9bda69d6 100644
    let xs := match xs with
      | .atom a :: r => if startsWith a "$" then r else xs
      | _ => xs
-@@ -2582,7 +2586,7 @@ private def parseMemDecl (xs : List Sexpr) : Except Err Wasm.MemDecl := do
+@@ -2616,7 +2620,7 @@ private def parseMemDecl (xs : List Sexpr) : Except Err Wasm.MemDecl := do
  
  /-- Parse a `(data ...)` body. Active segments produce `offset := some n`;
  passive segments (no offset expression) produce `offset := none`. -/
@@ -1109,25 +1124,22 @@ index dc264e697..b9bda69d6 100644
      (xs : List Sexpr) : Except Err Wasm.DataSegment := do
    let memNames := ctx.memNames
    -- Strip an optional segment id ($name).
-@@ -2651,7 +2655,7 @@ private def parseDataSegment (ctx : Ctx)
+@@ -2685,12 +2689,12 @@ private def parseDataSegment (ctx : Ctx)
  
  /-- Collect names declared by `(table $name ...)` forms in source order.
  Same pattern as `collectFuncNames` / `collectGlobalNames`. -/
--private def collectTableNames (fields : List Sexpr) : NameMap := Id.run do
-+def collectTableNames (fields : List Sexpr) : NameMap := Id.run do
-   let mut idOf : NameMap := {}
-   let mut i := 0
-   -- Imported tables occupy the low indices, in import order.
-@@ -2679,7 +2683,7 @@ private def collectTableNames (fields : List Sexpr) : NameMap := Id.run do
+-private def collectTableNames (fields : List Sexpr) : NameMap :=
++def collectTableNames (fields : List Sexpr) : NameMap :=
+   collectNamesFor "table" fields
  
  /-- Collect names declared by `(memory $name ...)` forms in source order
  (multi-memory). -/
--private def collectMemNames (fields : List Sexpr) : NameMap := Id.run do
-+def collectMemNames (fields : List Sexpr) : NameMap := Id.run do
-   let mut idOf : NameMap := {}
-   let mut i := 0
-   -- Imported memorys occupy the low indices, in import order.
-@@ -2710,7 +2714,7 @@ way `parseModule` numbers element segments: an inline `(table … (elem …))`
+-private def collectMemNames (fields : List Sexpr) : NameMap :=
++def collectMemNames (fields : List Sexpr) : NameMap :=
+   collectNamesFor "memory" fields
+ 
+ /-- Collect names declared by `(elem $name ...)` forms, numbering them the
+@@ -2698,7 +2702,7 @@ way `parseModule` numbers element segments: an inline `(table … (elem …))`
  initializer occupies one (anonymous) slot in the element index space at
  the table's source position, exactly as the spec's inline-elem
  abbreviation expands to a leading active segment. -/
@@ -1136,7 +1148,7 @@ index dc264e697..b9bda69d6 100644
    let mut idOf : NameMap := {}
    let mut i := 0
    for f in fields do
-@@ -2744,7 +2748,7 @@ The second value returned is an inline element segment (for the third
+@@ -2732,7 +2736,7 @@ The second value returned is an inline element segment (for the third
  form) or `none`. Non-funcref element types are accepted lexically with
  a zero-size declaration so unrelated modules still decode; nothing
  references those tables. -/
@@ -1145,7 +1157,7 @@ index dc264e697..b9bda69d6 100644
      (xs : List Sexpr) : Except Err (Wasm.TableDecl × Option Wasm.ElementSegment) := do
    let xs := match xs with
      | .atom a :: r => if startsWith a "$" then r else xs
-@@ -2831,7 +2835,7 @@ element types keep the funcref/externref `funcs` path; every other ref
+@@ -2825,7 +2829,7 @@ element types keep the funcref/externref `funcs` path; every other ref
  type (GC abstract heap types and concrete `$t` typed references) takes the
  const-expr path, whose evaluator handles `ref.func`/`ref.i31`/`struct.new`
  uniformly. -/
@@ -1154,7 +1166,7 @@ index dc264e697..b9bda69d6 100644
    match inner with
    | [.atom ht] | [.atom "null", .atom ht] =>
      !(isNullFuncrefHeapType ht || isNullExternrefHeapType ht)
-@@ -2847,7 +2851,7 @@ Inside the function-ref list each entry is one of:
+@@ -2841,7 +2845,7 @@ Inside the function-ref list each entry is one of:
  * `(ref.null func)` — null entry
  * `(item …)` — canonical wrapper; we look one level inside
  -/
@@ -1163,7 +1175,7 @@ index dc264e697..b9bda69d6 100644
      (xs : List Sexpr) : Except Err Wasm.ElementSegment := do
    let funcIds := ctx.funcIds
    let tableNames := ctx.tableNames
-@@ -2981,7 +2985,7 @@ import, so resolving it here is the difference between a typed import
+@@ -2988,7 +2992,7 @@ import, so resolving it here is the difference between a typed import
  and a `params := [], results := []` stub. Named param/local ids inside
  an import are ignored (they're never referenced by id from the wasm
  body — imports have no body). -/
@@ -1172,16 +1184,13 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.ValueType × List Wasm.ValueType) := do
    let mut params : List Wasm.ValueType := []
    let mut results : List Wasm.ValueType := []
-@@ -3016,7 +3020,7 @@ private def parseImportSig (types : Array TypeEntry) (xs : List Sexpr)
+@@ -3023,12 +3027,12 @@ private def parseImportSig (types : Array TypeEntry) (xs : List Sexpr)
    return (params, results)
  
  /-- Collect `$name → tag index` (imports first, then declarations). -/
--private def collectTagNames (fields : List Sexpr) : NameMap := Id.run do
-+def collectTagNames (fields : List Sexpr) : NameMap := Id.run do
-   let mut idOf : NameMap := {}
-   let mut i := 0
-   for f in fields do
-@@ -3041,7 +3045,7 @@ private def collectTagNames (fields : List Sexpr) : NameMap := Id.run do
+-private def collectTagNames (fields : List Sexpr) : NameMap :=
++def collectTagNames (fields : List Sexpr) : NameMap :=
+   collectNamesFor "tag" fields
  
  /-- Parse a tag's signature: `(tag $id? (type N))` or inline
  `(param …)*` forms (tags have no results). -/
@@ -1190,7 +1199,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err Wasm.FuncType := do
    let xs := match xs with
      | .atom a :: r => if startsWith a "$" then r else xs
-@@ -3069,7 +3073,7 @@ private def parseTagSig (types : Array TypeEntry) (xs : List Sexpr)
+@@ -3056,7 +3060,7 @@ private def parseTagSig (types : Array TypeEntry) (xs : List Sexpr)
  
  /-- Parse the type body of an imported global (`(global $id? <gt>)`) into
  a zero-initialised `GlobalDecl`. -/
@@ -1199,7 +1208,7 @@ index dc264e697..b9bda69d6 100644
    let xs := match xs with
      | .atom a :: r => if startsWith a "$" then r else xs
      | _ => xs
-@@ -3087,7 +3091,7 @@ private def parseImportedGlobal (xs : List Sexpr) : Wasm.GlobalDecl :=
+@@ -3074,7 +3078,7 @@ private def parseImportedGlobal (xs : List Sexpr) : Wasm.GlobalDecl :=
  /-- Collect imported non-function entities, in import order: zero-content
  decl slots for the low indices of each index space, plus the
  (module, name) pairs the harness uses to substitute real values. -/
@@ -1208,7 +1217,7 @@ index dc264e697..b9bda69d6 100644
      (fields : List Sexpr)
      : Except Err (List ((String × String) × Wasm.GlobalDecl)
                  × List ((String × String) × Wasm.TableDecl)
-@@ -3113,7 +3117,7 @@ private def collectEntityImports (funcIds : NameMap)
+@@ -3100,7 +3104,7 @@ private def collectEntityImports (funcIds : NameMap)
  forms. Each function import gets a positional unified-index `0 … N-1`
  and is recorded in `idOf` if it carries a `$name`. Imports of memory,
  global, and table are silently dropped (unsupported). -/
@@ -1217,7 +1226,7 @@ index dc264e697..b9bda69d6 100644
      : Except Err (List Wasm.ImportDecl × NameMap) := do
    let mut imports : List Wasm.ImportDecl := []
    let mut idOf : NameMap := {}
-@@ -3153,7 +3157,7 @@ Function imports occupy the low end of the unified function index space
+@@ -3140,7 +3144,7 @@ Function imports occupy the low end of the unified function index space
  are collected by `collectEntityImports` into placeholder decls at the low
  end of the global/table/memory index spaces and recorded in
  `importedGlobals`/`importedTables`/`importedMemories`. -/
@@ -1226,7 +1235,7 @@ index dc264e697..b9bda69d6 100644
      (xs : List Sexpr) : Except Err Wasm.Module := do
    let mut rest := xs
    match rest with
-@@ -3412,7 +3416,7 @@ private def parseModuleWith (rejectUnsupported : Bool)
+@@ -3399,7 +3403,7 @@ private def parseModuleWith (rejectUnsupported : Bool)
  def parseModule (xs : List Sexpr) : Except Err Wasm.Module :=
    parseModuleWith false xs
  
@@ -1236,7 +1245,7 @@ index dc264e697..b9bda69d6 100644
    match xs with
    | [.list (.atom "module" :: body)] => parseModuleWith rejectUnsupported body
 diff --git a/interpreter/Interpreter/Wasm/Examples/Harness.lean b/interpreter/Interpreter/Wasm/Examples/Harness.lean
-index 6b0495ec3..f7abf3091 100644
+index 6b0495e..f7abf30 100644
 --- a/interpreter/Interpreter/Wasm/Examples/Harness.lean
 +++ b/interpreter/Interpreter/Wasm/Examples/Harness.lean
 @@ -1,5 +1,7 @@
@@ -1276,7 +1285,7 @@ index 6b0495ec3..f7abf3091 100644
    | .ok m => m
    | .error _ => default
 diff --git a/interpreter/Interpreter/Wasm/Float.lean b/interpreter/Interpreter/Wasm/Float.lean
-index c50e4d270..4c5fb88d5 100644
+index c50e4d2..4c5fb88 100644
 --- a/interpreter/Interpreter/Wasm/Float.lean
 +++ b/interpreter/Interpreter/Wasm/Float.lean
 @@ -1,10 +1,14 @@
@@ -1296,7 +1305,7 @@ index c50e4d270..4c5fb88d5 100644
  
  def f32CanonicalNaN : UInt32 := 0x7FC00000
 diff --git a/interpreter/Interpreter/Wasm/Host.lean b/interpreter/Interpreter/Wasm/Host.lean
-index 81cc3c8c9..65f1658d5 100644
+index 34c14d0..2099db1 100644
 --- a/interpreter/Interpreter/Wasm/Host.lean
 +++ b/interpreter/Interpreter/Wasm/Host.lean
 @@ -1,4 +1,6 @@
@@ -1317,7 +1326,7 @@ index 81cc3c8c9..65f1658d5 100644
  
  inductive HostResult (α : Type) where
 diff --git a/interpreter/Interpreter/Wasm/IEEE754.lean b/interpreter/Interpreter/Wasm/IEEE754.lean
-index fc8486b17..b1d4e6e91 100644
+index fc8486b..b1d4e6e 100644
 --- a/interpreter/Interpreter/Wasm/IEEE754.lean
 +++ b/interpreter/Interpreter/Wasm/IEEE754.lean
 @@ -1,5 +1,7 @@
@@ -1340,7 +1349,7 @@ index fc8486b17..b1d4e6e91 100644
  
  structure Format where
 diff --git a/interpreter/Interpreter/Wasm/Locals.lean b/interpreter/Interpreter/Wasm/Locals.lean
-index b9f36ba82..541666606 100644
+index b9f36ba..5416666 100644
 --- a/interpreter/Interpreter/Wasm/Locals.lean
 +++ b/interpreter/Interpreter/Wasm/Locals.lean
 @@ -1,4 +1,6 @@
@@ -1361,7 +1370,7 @@ index b9f36ba82..541666606 100644
  
  /-- Per-call frame: parameter slots, non-param local slots, and the operand
 diff --git a/interpreter/Interpreter/Wasm/Mem.lean b/interpreter/Interpreter/Wasm/Mem.lean
-index 4381a1e79..1ced30205 100644
+index 4381a1e..1ced302 100644
 --- a/interpreter/Interpreter/Wasm/Mem.lean
 +++ b/interpreter/Interpreter/Wasm/Mem.lean
 @@ -1,3 +1,5 @@
@@ -1379,29 +1388,8 @@ index 4381a1e79..1ced30205 100644
  namespace Wasm
  
  /-- A function-model linear memory. `pages` counts 64 KiB pages; `bytes`
-diff --git a/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean b/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean
-index 5ace9fe2f..6cb91b3fc 100644
---- a/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean
-+++ b/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean
-@@ -1,4 +1,6 @@
--import Interpreter.Wasm.Semantics
-+module
-+
-+public import Interpreter.Wasm.Semantics
- 
- /-!
- # Bridge lemmas between the interpreter and the wp framework
-@@ -7,6 +9,8 @@ Operational facts about `exec`, `execOne`, and `run` that the wp framework
- factors through.
- -/
- 
-+@[expose] public section
-+
- namespace Wasm
- 
- /-! ## Fuel monotonicity
 diff --git a/interpreter/Interpreter/Wasm/Semantics.lean b/interpreter/Interpreter/Wasm/Semantics.lean
-index 8d4561d65..97eb373c7 100644
+index c350490..df20cec 100644
 --- a/interpreter/Interpreter/Wasm/Semantics.lean
 +++ b/interpreter/Interpreter/Wasm/Semantics.lean
 @@ -1,8 +1,12 @@
@@ -1422,8 +1410,29 @@ index 8d4561d65..97eb373c7 100644
  
  namespace Wasm
  
+diff --git a/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean b/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean
+index 5ace9fe..6cb91b3 100644
+--- a/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean
++++ b/interpreter/Interpreter/Wasm/Semantics/Lemmas.lean
+@@ -1,4 +1,6 @@
+-import Interpreter.Wasm.Semantics
++module
++
++public import Interpreter.Wasm.Semantics
+ 
+ /-!
+ # Bridge lemmas between the interpreter and the wp framework
+@@ -7,6 +9,8 @@ Operational facts about `exec`, `execOne`, and `run` that the wp framework
+ factors through.
+ -/
+ 
++@[expose] public section
++
+ namespace Wasm
+ 
+ /-! ## Fuel monotonicity
 diff --git a/interpreter/Interpreter/Wasm/Simd.lean b/interpreter/Interpreter/Wasm/Simd.lean
-index 91fe7aeaf..fc0e2d84b 100644
+index b7864a6..2d66928 100644
 --- a/interpreter/Interpreter/Wasm/Simd.lean
 +++ b/interpreter/Interpreter/Wasm/Simd.lean
 @@ -1,4 +1,6 @@
@@ -1471,7 +1480,7 @@ index 91fe7aeaf..fc0e2d84b 100644
    | n + 1 => (n + 1) % 2 + popcntNat ((n + 1) / 2)
  
 diff --git a/interpreter/Interpreter/Wasm/SmallStep.lean b/interpreter/Interpreter/Wasm/SmallStep.lean
-index 503f51900..82e26c92a 100644
+index 860853e..a9180e6 100644
 --- a/interpreter/Interpreter/Wasm/SmallStep.lean
 +++ b/interpreter/Interpreter/Wasm/SmallStep.lean
 @@ -1,4 +1,8 @@
@@ -1484,7 +1493,7 @@ index 503f51900..82e26c92a 100644
  
  set_option maxHeartbeats 2000000
  
-@@ -237,7 +241,7 @@ structure InternalError where
+@@ -265,7 +269,7 @@ structure InternalError where
    message : String
  deriving Repr, Inhabited, DecidableEq
  
@@ -1493,7 +1502,7 @@ index 503f51900..82e26c92a 100644
    | "null i31 reference" => .nullI31Reference
    | "null structure reference" => .nullStructureReference
    | "null array reference" => .nullArrayReference
-@@ -247,7 +251,7 @@ private def gcTrapReasonOfMessage : String → TrapReason
+@@ -275,7 +279,7 @@ private def gcTrapReasonOfMessage : String → TrapReason
    | "out of bounds table access" => .outOfBoundsTable
    | message => .gc message
  
@@ -1502,7 +1511,7 @@ index 503f51900..82e26c92a 100644
    thread.locals.values.take thread.resultArity ++ thread.callerRemainder
  
  /-- Restore a suspended caller and prepend the callee's declared results to
-@@ -265,7 +269,7 @@ def resumeCaller (callee : ThreadState α) (caller : CallFrame)
+@@ -293,7 +297,7 @@ def resumeCaller (callee : ThreadState α) (caller : CallFrame)
      control := caller.control
      calls }
  
@@ -1511,7 +1520,7 @@ index 503f51900..82e26c92a 100644
      (throwingFrame : ControlFrame) (caller : CallFrame)
      (calls : List CallFrame) : ThreadState α :=
    { locals := caller.locals
-@@ -298,7 +302,7 @@ def globalAt? (store : MachineStore α) (index : Nat) : Option Value :=
+@@ -326,7 +330,7 @@ def globalAt? (store : MachineStore α) (index : Nat) : Option Value :=
  @[simp] theorem canonicalGlobalIndex_zero (store : MachineStore α) :
      canonicalGlobalIndex store 0 = 0 := rfl
  
@@ -1520,7 +1529,7 @@ index 503f51900..82e26c92a 100644
    match store.wasm.tagIds[index]? with
    | some id => (store.wasm.tagIds.findIdx? (· = id)).getD index
    | none => index
-@@ -309,7 +313,7 @@ theorem canonicalTagIndex_eq (store : MachineStore α) (index : Nat) :
+@@ -337,7 +341,7 @@ theorem canonicalTagIndex_eq (store : MachineStore α) (index : Nat) :
      | some id => (store.wasm.tagIds.findIdx? (· = id)).getD index
      | none => index := rfl
  
@@ -1529,7 +1538,7 @@ index 503f51900..82e26c92a 100644
      MachineStore α :=
    let index := canonicalGlobalIndex store index
    { store with wasm :=
-@@ -331,7 +335,7 @@ theorem setGlobal_eq_of_canonical
+@@ -359,7 +363,7 @@ theorem setGlobal_eq_of_canonical
                { globals := store.wasm.globals.globals.set index value } } } := by
    simp [setGlobal, h]
  
@@ -1538,7 +1547,7 @@ index 503f51900..82e26c92a 100644
    { store with wasm := { store.wasm with mem := memory } }
  
  /-- Public unfolding equation for proof layers that frame the primary memory.
-@@ -342,11 +346,11 @@ theorem setMemory_eq (store : MachineStore α) (memory : Mem) :
+@@ -370,11 +374,11 @@ theorem setMemory_eq (store : MachineStore α) (memory : Mem) :
        { store with wasm := { store.wasm with mem := memory } } :=
    rfl
  
@@ -1552,7 +1561,7 @@ index 503f51900..82e26c92a 100644
    match store.wasm.memoryIds[index]? with
    | some id => (store.wasm.memoryIds.findIdx? (· = id)).getD index
    | none => index
-@@ -363,7 +367,7 @@ def setMemoryAt
+@@ -391,7 +395,7 @@ def setMemoryAt
          { store.wasm with
            extraMems := store.wasm.extraMems.set (index - 1) memory } }
  
@@ -1561,7 +1570,7 @@ index 503f51900..82e26c92a 100644
      (store : MachineStore α) (index : Nat) : Option (MachineStore α) :=
    match memoryAt? store index,
        store.runtime.currentModule.extraMemories[index - 1]? with
-@@ -383,7 +387,7 @@ private def enterIndexedMemory?
+@@ -411,7 +415,7 @@ private def enterIndexedMemory?
                memoryIds := selectedId.toList } }
    | _, _ => none
  
@@ -1570,7 +1579,7 @@ index 503f51900..82e26c92a 100644
      (original stepped : MachineStore α) (index : Nat) : MachineStore α :=
    let restored : MachineStore α :=
      { runtime := original.runtime
-@@ -395,7 +399,7 @@ private def leaveIndexedMemory
+@@ -423,7 +427,7 @@ private def leaveIndexedMemory
            extraMems := original.wasm.extraMems } }
    setMemoryAt restored index stepped.wasm.mem
  
@@ -1579,7 +1588,7 @@ index 503f51900..82e26c92a 100644
      (rest : Program) (original : MachineStore α) (index : Nat)
      (config : Config α) : Config α :=
    let expr :=
-@@ -405,26 +409,26 @@ private def resumeAfterIndexedMemory
+@@ -433,26 +437,26 @@ private def resumeAfterIndexedMemory
      | .trapped reason => .trapped reason
    { expr, store := leaveIndexedMemory original config.store index }
  
@@ -1611,7 +1620,7 @@ index 503f51900..82e26c92a 100644
      (segments : List (Option (List (Option Nat)))) : MachineStore α :=
    { store with wasm := { store.wasm with elementSegments := segments } }
  
-@@ -436,7 +440,7 @@ def elementSegmentValues (store : MachineStore α) (elementIndex : Nat)
+@@ -464,7 +468,7 @@ def elementSegmentValues (store : MachineStore α) (elementIndex : Nat)
      (store.runtime.currentModule.elements[elementIndex]?.map
        ElementSegment.values).getD []
  
@@ -1620,7 +1629,7 @@ index 503f51900..82e26c92a 100644
    let count := count % 32
    if count = 0 then value
    else (value <<< count) ||| (value >>> (32 - count))
-@@ -446,7 +450,7 @@ theorem rotateLeft32_eq (value count : UInt32) : rotateLeft32 value count =
+@@ -474,7 +478,7 @@ theorem rotateLeft32_eq (value count : UInt32) : rotateLeft32 value count =
      if count = 0 then value
      else (value <<< count) ||| (value >>> (32 - count)) := rfl
  
@@ -1629,7 +1638,7 @@ index 503f51900..82e26c92a 100644
    let count := count % 32
    if count = 0 then value
    else (value >>> count) ||| (value <<< (32 - count))
-@@ -456,7 +460,7 @@ theorem rotateRight32_eq (value count : UInt32) : rotateRight32 value count =
+@@ -484,7 +488,7 @@ theorem rotateRight32_eq (value count : UInt32) : rotateRight32 value count =
      if count = 0 then value
      else (value >>> count) ||| (value <<< (32 - count)) := rfl
  
@@ -1638,7 +1647,7 @@ index 503f51900..82e26c92a 100644
    let count := count % 64
    if count = 0 then value
    else (value <<< count) ||| (value >>> (64 - count))
-@@ -466,7 +470,7 @@ theorem rotateLeft64_eq (value count : UInt64) : rotateLeft64 value count =
+@@ -494,7 +498,7 @@ theorem rotateLeft64_eq (value count : UInt64) : rotateLeft64 value count =
      if count = 0 then value
      else (value <<< count) ||| (value >>> (64 - count)) := rfl
  
@@ -1647,7 +1656,7 @@ index 503f51900..82e26c92a 100644
    let count := count % 64
    if count = 0 then value
    else (value >>> count) ||| (value <<< (64 - count))
-@@ -476,77 +480,77 @@ theorem rotateRight64_eq (value count : UInt64) : rotateRight64 value count =
+@@ -504,77 +508,77 @@ theorem rotateRight64_eq (value count : UInt64) : rotateRight64 value count =
      if count = 0 then value
      else (value >>> count) ||| (value <<< (64 - count)) := rfl
  
@@ -1737,16 +1746,16 @@ index 503f51900..82e26c92a 100644
    (Int64.ofInt (signExtend (value.toNat % 2 ^ 32) 32)).toUInt64
  
  theorem extend32To64_eq (value : UInt64) : extend32To64 value =
-@@ -555,7 +559,7 @@ theorem extend32To64_eq (value : UInt64) : extend32To64 value =
- /-- The mathematical address used for bounds checks and the current reference
- memory's physical UInt32 index. Memory64 addresses above the implementation
- limit fail the bounds check before the truncated physical index is observed. -/
+@@ -586,7 +590,7 @@ at most `Module.memoryHardCap` pages, where every address at or above `2^32`
+ fails the bounds check before the physical index is observed. Growth keeps
+ that bound, and the runner and testsuite driver refuse to instantiate a module
+ whose declared minimum exceeds it (`Module.memoriesWithinLimit`). -/
 -private def memoryAddress? : Value → Option (Nat × UInt32)
 +def memoryAddress? : Value → Option (Nat × UInt32)
    | .i32 address => some (address.toNat, address)
    | .i64 address => some (address.toNat, address.toUInt32)
    | _ => none
-@@ -652,7 +656,7 @@ def evalScalarTrunc? :
+@@ -683,7 +687,7 @@ def evalScalarTrunc? :
              .invalidConversionToInteger else .integerOverflow)
    | _, _ => none
  
@@ -1755,7 +1764,7 @@ index 503f51900..82e26c92a 100644
      (shape : Simd.Shape) (signed : Bool) (lane : Nat)
      (value : BitVec 128) : Value :=
    let laneValue := Simd.getLane shape.laneBits lane value
-@@ -683,7 +687,7 @@ theorem simdExtractLane_eq (shape : Simd.Shape) (signed : Bool) (lane : Nat)
+@@ -714,7 +718,7 @@ theorem simdExtractLane_eq (shape : Simd.Shape) (signed : Bool) (lane : Nat)
      | .f32x4 => .f32 (UInt32.ofNat laneValue)
      | .f64x2 => .f64 (UInt64.ofNat laneValue) := rfl
  
@@ -1764,7 +1773,7 @@ index 503f51900..82e26c92a 100644
    let lo := memory.read64 address
    let hi := memory.read64 (address + 8)
    BitVec.ofNat 128 (lo.toNat + hi.toNat * 2 ^ 64)
-@@ -693,7 +697,7 @@ theorem readV128_eq (memory : Mem) (address : UInt32) : readV128 memory address
+@@ -724,7 +728,7 @@ theorem readV128_eq (memory : Mem) (address : UInt32) : readV128 memory address
      let hi := memory.read64 (address + 8)
      BitVec.ofNat 128 (lo.toNat + hi.toNat * 2 ^ 64) := rfl
  
@@ -1773,7 +1782,7 @@ index 503f51900..82e26c92a 100644
      (memory : Mem) (address : UInt32) (value : BitVec 128) : Mem :=
    let lo := UInt64.ofNat (value.toNat % 2 ^ 64)
    let hi := UInt64.ofNat (value.toNat / 2 ^ 64)
-@@ -705,7 +709,7 @@ theorem writeV128_eq (memory : Mem) (address : UInt32) (value : BitVec 128) :
+@@ -736,7 +740,7 @@ theorem writeV128_eq (memory : Mem) (address : UInt32) (value : BitVec 128) :
      let hi := UInt64.ofNat (value.toNat / 2 ^ 64)
      (memory.write64 address lo).write64 (address + 8) hi := rfl
  
@@ -1782,7 +1791,7 @@ index 503f51900..82e26c92a 100644
    match bits with
    | 8 => (memory.read8 address).toNat
    | 16 => (memory.read16 address).toNat
-@@ -720,7 +724,7 @@ theorem readLaneNat_eq (memory : Mem) (address : UInt32) (bits : Nat) :
+@@ -751,7 +755,7 @@ theorem readLaneNat_eq (memory : Mem) (address : UInt32) (bits : Nat) :
      | 32 => (memory.read32 address).toNat
      | _ => (memory.read64 address).toNat := rfl
  
@@ -1791,7 +1800,7 @@ index 503f51900..82e26c92a 100644
      (memory : Mem) (address : UInt32) (bits value : Nat) : Mem :=
    match bits with
    | 8 => memory.write8 address (UInt8.ofNat value)
-@@ -740,7 +744,7 @@ theorem writeLaneNat_eq_32 (memory : Mem) (address : UInt32) (value : Nat) :
+@@ -771,7 +775,7 @@ theorem writeLaneNat_eq_32 (memory : Mem) (address : UInt32) (value : Nat) :
  theorem writeLaneNat_eq_64 (memory : Mem) (address : UInt32) (value : Nat) :
      writeLaneNat memory address 64 value = memory.write64 address (UInt64.ofNat value) := rfl
  
@@ -1800,7 +1809,7 @@ index 503f51900..82e26c92a 100644
      (memory : Mem) (address : UInt32) (srcBits : Nat) (signed : Bool) :
      BitVec 128 :=
    let word := memory.read64 address
-@@ -889,7 +893,7 @@ theorem prepareCatch_eq (tag : Nat) (arguments : List Value) (clause : CatchClau
+@@ -991,7 +995,7 @@ theorem prepareCatch_eq (tag : Nat) (arguments : List Value) (clause : CatchClau
  /-- Checked executable presentation. Unsupported and malformed configurations
  remain diagnostic errors until validation and the corresponding `Step`
  constructors are added. -/
@@ -1809,7 +1818,7 @@ index 503f51900..82e26c92a 100644
      (config : Config α) : Except InternalError (Option (StepKind × Config α)) :=
    match config with
    | ⟨.done _, _⟩ | ⟨.trapped _, _⟩ => .ok none
-@@ -3375,7 +3379,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3509,7 +3513,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
            store⟩
    | callCrossInstance
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1818,7 +1827,7 @@ index 503f51900..82e26c92a 100644
        (hnoHost : store.runtime.currentHost.funcs.length ≤ functionIndex)
        (hresolved : store.runtime.currentInstance.resolvedImports[functionIndex]? =
            some (.wasm calleeId localIdx))
-@@ -3556,7 +3560,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3690,7 +3694,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
              arity, remainder, targetControl, calls⟩, store⟩
    | callHostReturn
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1827,7 +1836,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -3572,7 +3576,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3706,7 +3710,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
            { store with wasm }⟩
    | callHostTrap
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1836,7 +1845,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -3584,7 +3588,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3718,7 +3722,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
          ⟨.trapped (.host message), { store with wasm }⟩
    | callHostThrow
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1845,7 +1854,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -3625,7 +3629,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3759,7 +3763,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
            store⟩
    | returnCallHostReturn
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1854,7 +1863,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -3640,7 +3644,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3774,7 +3778,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
            { store with wasm }⟩
    | returnCallHostTrap
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1863,7 +1872,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -3652,7 +3656,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3786,7 +3790,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
          ⟨.trapped (.host message), { store with wasm }⟩
    | returnCallHostThrow
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1872,7 +1881,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -3795,7 +3799,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3929,7 +3933,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
        (htable : store.wasm.tables[tableIndex]? = some table)
        (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1881,7 +1890,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
        (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
-@@ -3811,7 +3815,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3945,7 +3949,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
        (htable : store.wasm.tables[tableIndex]? = some table)
        (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1890,7 +1899,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
        (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
-@@ -3833,7 +3837,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3967,7 +3971,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
        (htable : store.wasm.tables[tableIndex]? = some table)
        (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1899,7 +1908,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
        (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
-@@ -3852,7 +3856,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -3986,7 +3990,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
        (htable : store.wasm.tables[tableIndex]? = some table)
        (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1908,7 +1917,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
        (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
-@@ -3882,7 +3886,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4016,7 +4020,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
        (htable : store.wasm.tables[tableIndex]? = some table)
        (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1917,7 +1926,7 @@ index 503f51900..82e26c92a 100644
        (hnoHost : store.runtime.currentHost.funcs.length ≤ functionIndex)
        (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
        (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
-@@ -3900,7 +3904,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4034,7 +4038,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
        (htable : store.wasm.tables[tableIndex]? = some table)
        (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1926,7 +1935,7 @@ index 503f51900..82e26c92a 100644
        (hnoHost : store.runtime.currentHost.funcs.length ≤ functionIndex)
        (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
        (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
-@@ -3993,7 +3997,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4127,7 +4131,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
        (htable : store.wasm.tables[tableIndex]? = some table)
        (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1935,7 +1944,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
        (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
-@@ -4009,7 +4013,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4143,7 +4147,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
        (htable : store.wasm.tables[tableIndex]? = some table)
        (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1944,7 +1953,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
        (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
-@@ -4031,7 +4035,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4165,7 +4169,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
        (htable : store.wasm.tables[tableIndex]? = some table)
        (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1953,7 +1962,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
        (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
-@@ -4050,7 +4054,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4184,7 +4188,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
        (htable : store.wasm.tables[tableIndex]? = some table)
        (helement : table[elementIndex]? = some (.funcref (some functionIndex)))
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1962,7 +1971,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hsignature : store.runtime.currentModule.funcSig? functionIndex = some signature)
        (hexpected : store.runtime.currentModule.types[typeIndex]? = some expected)
-@@ -4144,7 +4148,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4278,7 +4282,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
          ⟨.trapped .nullFunctionReference, store⟩
    | callRefHostReturn
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1971,7 +1980,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -4159,7 +4163,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4293,7 +4297,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
            { store with wasm }⟩
    | callRefHostTrap
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1980,7 +1989,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -4171,7 +4175,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4305,7 +4309,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
          ⟨.trapped (.host message), { store with wasm }⟩
    | callRefHostThrow
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1989,7 +1998,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -4218,7 +4222,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4352,7 +4356,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
          ⟨.trapped .nullFunctionReference, store⟩
    | returnCallRefHostReturn
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -1998,7 +2007,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -4234,7 +4238,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4368,7 +4372,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
            { store with wasm }⟩
    | returnCallRefHostTrap
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -2007,7 +2016,7 @@ index 503f51900..82e26c92a 100644
        (hhost : store.runtime.currentHost.funcs[functionIndex]? = some hostFunction)
        (hinvoke :
          hostFunction.invoke store.wasm
-@@ -4247,7 +4251,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
+@@ -4381,7 +4385,7 @@ inductive Step : Config α → StepKind → Config α → Prop where
          ⟨.trapped (.host message), { store with wasm }⟩
    | returnCallRefHostThrow
        (himports : functionIndex < store.runtime.currentModule.imports.length)
@@ -2017,7 +2026,7 @@ index 503f51900..82e26c92a 100644
        (hinvoke :
          hostFunction.invoke store.wasm
 diff --git a/interpreter/Interpreter/Wasm/Spec/Defs.lean b/interpreter/Interpreter/Wasm/Spec/Defs.lean
-index 49e5ae3d5..3436b92f1 100644
+index 49e5ae3..3436b92 100644
 --- a/interpreter/Interpreter/Wasm/Spec/Defs.lean
 +++ b/interpreter/Interpreter/Wasm/Spec/Defs.lean
 @@ -1,5 +1,7 @@
@@ -2040,7 +2049,7 @@ index 49e5ae3d5..3436b92f1 100644
  
  /-! ## Definitions -/
 diff --git a/interpreter/Interpreter/Wasm/Spec/Termination.lean b/interpreter/Interpreter/Wasm/Spec/Termination.lean
-index b26f488bb..4d379da7b 100644
+index b26f488..4d379da 100644
 --- a/interpreter/Interpreter/Wasm/Spec/Termination.lean
 +++ b/interpreter/Interpreter/Wasm/Spec/Termination.lean
 @@ -1,5 +1,7 @@
@@ -2063,7 +2072,7 @@ index b26f488bb..4d379da7b 100644
  
  /-- A `FuncSpec` instantiated at concrete args satisfying its precondition
 diff --git a/interpreter/Interpreter/Wasm/Syntax.lean b/interpreter/Interpreter/Wasm/Syntax.lean
-index c4de86a8d..6f28a2d66 100644
+index 5b0e3fd..e9a89b9 100644
 --- a/interpreter/Interpreter/Wasm/Syntax.lean
 +++ b/interpreter/Interpreter/Wasm/Syntax.lean
 @@ -1,5 +1,9 @@
@@ -2078,7 +2087,7 @@ index c4de86a8d..6f28a2d66 100644
  
  namespace Wasm
  
-@@ -1126,29 +1130,29 @@ def Module.gcRecGroup (m : Module) (x : Nat) : List Nat :=
+@@ -1161,29 +1165,29 @@ def Module.gcRecGroup (m : Module) (x : Nat) : List Nat :=
        | none   => false
    | _ => [x]
  
@@ -2114,7 +2123,7 @@ index c4de86a8d..6f28a2d66 100644
    | .func a, .func b =>
        a.params.length == b.params.length &&
 diff --git a/interpreter/Interpreter/Wasm/Validate.lean b/interpreter/Interpreter/Wasm/Validate.lean
-index 581c972c0..5954083fd 100644
+index beb0e5c..546d98a 100644
 --- a/interpreter/Interpreter/Wasm/Validate.lean
 +++ b/interpreter/Interpreter/Wasm/Validate.lean
 @@ -1,4 +1,6 @@
@@ -2135,7 +2144,7 @@ index 581c972c0..5954083fd 100644
  
  /-- Whether composite `a` is a structural subtype of composite `b`
 diff --git a/interpreter/Interpreter/Wasm/Wp/Atomic.lean b/interpreter/Interpreter/Wasm/Wp/Atomic.lean
-index 090fcb2d3..ac19b7d1f 100644
+index a9c2fa4..22106df 100644
 --- a/interpreter/Interpreter/Wasm/Wp/Atomic.lean
 +++ b/interpreter/Interpreter/Wasm/Wp/Atomic.lean
 @@ -1,4 +1,6 @@
@@ -2156,7 +2165,7 @@ index 090fcb2d3..ac19b7d1f 100644
  
  /-- Solve a `wp` atomic-instruction goal whose RHS may contain `match`/`if`
 diff --git a/interpreter/Interpreter/Wasm/Wp/Block.lean b/interpreter/Interpreter/Wasm/Wp/Block.lean
-index d32d1b5e2..b7467bdde 100644
+index 3af91a2..6e1972c 100644
 --- a/interpreter/Interpreter/Wasm/Wp/Block.lean
 +++ b/interpreter/Interpreter/Wasm/Wp/Block.lean
 @@ -1,5 +1,7 @@
@@ -2179,7 +2188,7 @@ index d32d1b5e2..b7467bdde 100644
  
  theorem wp_block_cons {ps rs : Nat} {body rest : Program} {Q : Assertion α}
 diff --git a/interpreter/Interpreter/Wasm/Wp/Call.lean b/interpreter/Interpreter/Wasm/Wp/Call.lean
-index 8bd7cd7c3..575b5897c 100644
+index 8bd7cd7..575b589 100644
 --- a/interpreter/Interpreter/Wasm/Wp/Call.lean
 +++ b/interpreter/Interpreter/Wasm/Wp/Call.lean
 @@ -1,6 +1,8 @@
@@ -2204,7 +2213,7 @@ index 8bd7cd7c3..575b5897c 100644
  
  def FuncSpec (env : HostEnv α) (m : Module) (id : Nat)
 diff --git a/interpreter/Interpreter/Wasm/Wp/Defs.lean b/interpreter/Interpreter/Wasm/Wp/Defs.lean
-index 22eca678b..76a5dded8 100644
+index 22eca67..76a5dde 100644
 --- a/interpreter/Interpreter/Wasm/Wp/Defs.lean
 +++ b/interpreter/Interpreter/Wasm/Wp/Defs.lean
 @@ -1,5 +1,9 @@
@@ -2220,7 +2229,7 @@ index 22eca678b..76a5dded8 100644
  /-- Simp set used by the `wp_run` tactic to symbolically execute straight-line
      code. Tag each new atomic `wp_*_cons` lemma with `@[wp_simp]` so it is
 diff --git a/interpreter/Interpreter/Wasm/Wp/Loop.lean b/interpreter/Interpreter/Wasm/Wp/Loop.lean
-index 927981212..0375f21e9 100644
+index da49e24..210c0a1 100644
 --- a/interpreter/Interpreter/Wasm/Wp/Loop.lean
 +++ b/interpreter/Interpreter/Wasm/Wp/Loop.lean
 @@ -1,5 +1,7 @@
@@ -2243,7 +2252,7 @@ index 927981212..0375f21e9 100644
  
  /-- One-step unfolding of `exec` on a `.loop ps rs body :: rest` program.
 diff --git a/interpreter/Interpreter/Wasm/Wp/Structural.lean b/interpreter/Interpreter/Wasm/Wp/Structural.lean
-index e5dadeb8e..558af68c7 100644
+index 67c20b4..f215953 100644
 --- a/interpreter/Interpreter/Wasm/Wp/Structural.lean
 +++ b/interpreter/Interpreter/Wasm/Wp/Structural.lean
 @@ -1,5 +1,7 @@
@@ -2266,7 +2275,7 @@ index e5dadeb8e..558af68c7 100644
  
  /-- The continuations a structured construct forwards unchanged.
 diff --git a/interpreter/Interpreter/Wasm/Wp/Tactic.lean b/interpreter/Interpreter/Wasm/Wp/Tactic.lean
-index 0649dd817..70b1c6d43 100644
+index 0649dd8..70b1c6d 100644
 --- a/interpreter/Interpreter/Wasm/Wp/Tactic.lean
 +++ b/interpreter/Interpreter/Wasm/Wp/Tactic.lean
 @@ -1,5 +1,7 @@

@@ -7,12 +7,13 @@ legacy="$root/tooling/talos-434"
 scratch="$root/.deps/talos-434"
 talos="$scratch/talos"
 project="$scratch/project"
-talos_rev=80644390de3ad4db3055445259a034413ae41577
+talos_rev=8c960320a884695df55f43ab49fb9c2126d4a190
+previous_talos_rev=80644390de3ad4db3055445259a034413ae41577
 mathlib_rev=58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf
 source "$legacy/identity-checks.sh"
 
 check_hash b45cdb52a2573023f0b3ce8e8e2bf15c799993ee91fb511dc65cf884ef647f6f "$legacy/float-normalization.patch"
-check_hash 2a6ac79be3ee6f09af1ff1a0b7d6447442c2c8163e3d8369efca1a0525e3f671 "$legacy/interpreter-lake-manifest.json"
+check_hash b4c8e3b182a67537cbf6a490a22da3f5f5b4008b5538358105bbdb001f81e2f3 "$legacy/interpreter-lake-manifest.json"
 check_hash c6736023120bdac3799ab5e8ac32982b21e28894c1881c317da2f91cfd133765 "$overlay/lake-manifest.json"
 float_source="$root/integration/talos/FirTalos/ConcreteResidentFloat.lean"
 float_hash="$(sha256sum "$float_source" | cut -d' ' -f1)"
@@ -35,13 +36,14 @@ if [[ ! -e "$talos/.git" ]]; then
   git -C "$talos" fetch origin "$talos_rev"
   git -C "$talos" checkout --detach "$talos_rev"
 fi
+move_pinned_checkout "$previous_talos_rev" "$talos_rev" "$talos" Talos
 apply_carried_patch "$talos_rev" "$talos" Talos "$overlay/talos-modules.patch"
 
 tc="$talos/interpreter/lean-toolchain"
 lakefile="$talos/interpreter/lakefile.toml"
-check_hash d5edba4e4b8faad9c1baeadb265716d20d03be4d1a2647dc5e35b0c0325bea7b "$tc"
-check_hash 75a680e8b6726f82caebabb184f188411c7cad72c7dcd8e6f1990112337023e4 "$lakefile"
-check_hash 2a6ac79be3ee6f09af1ff1a0b7d6447442c2c8163e3d8369efca1a0525e3f671 \
+check_hash 582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a "$tc"
+check_hash 239e8f65c3b0be89c8378a3cae7eabe447a6519e2cbb55e974545354c943bd82 "$lakefile"
+check_hash b4c8e3b182a67537cbf6a490a22da3f5f5b4008b5538358105bbdb001f81e2f3 \
   "$talos/interpreter/lake-manifest.json"
 
 # An outer Blueprint Lake workspace has its own override file. Only the
@@ -68,14 +70,13 @@ fi
 
 mkdir -p "$project/.lake" "$talos/interpreter/.lake"
 
-# Avoid repeating the legacy-module advisory from Interpreter.Wasm.Wp.Defs.
 # Derive the local config from the verified upstream lakefile and isolate
 # the build outputs.
 derived="$(mktemp "$project/.lake/fir-437-lakefile.XXXXXX")"
 trap 'rm -f -- "$derived"' EXIT
-sed '/^packagesDir = /a\allowNonModules = true\nbuildDir = ".lake/build-fir-437-nonmodule"' \
+sed '/^packagesDir = /a\buildDir = ".lake/build-fir-437-nonmodule"' \
   "$lakefile" > "$derived"
-check_hash 697c204f8c95ccce875b3ec758915f10b6f0b07ab1af0ada99d8103221dd6f93 "$derived"
+check_hash b41715af83b5049e318fc34db9f2671a421467fc5d0c7e0ed61c615e43d4abb6 "$derived"
 
 inputs=("$derived" "$overlay/interpreter-package-overrides.json")
 outputs=("$talos/interpreter/.lake/fir-437-lakefile.toml"
@@ -83,6 +84,12 @@ outputs=("$talos/interpreter/.lake/fir-437-lakefile.toml"
 if [[ -n "$blueprint_override" ]]; then
   inputs+=("$overlay/blueprint-interpreter-package-overrides.json")
   outputs+=("$blueprint_override")
+fi
+# The local config that setup derived for the previous Talos revision.
+previous_config=697c204f8c95ccce875b3ec758915f10b6f0b07ab1af0ada99d8103221dd6f93
+if [[ -f "${outputs[0]}" && ! -L "${outputs[0]}" ]] &&
+    check_hash "$previous_config" "${outputs[0]}" 2> /dev/null; then
+  rm -f -- "${outputs[0]}"
 fi
 for i in "${!outputs[@]}"; do
   if [[ -L "${outputs[i]}" ]] || { [[ -e "${outputs[i]}" ]] &&

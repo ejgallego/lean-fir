@@ -85,6 +85,32 @@ apply_carried_patch() {
   check_patched_revision "$@"
 }
 
+# move_pinned_checkout PREVIOUS REVISION CHECKOUT NAME
+# Move a checkout of the previous pin to the current one. Refuse any local
+# change other than the recorded carried patch, so that edits are never lost.
+move_pinned_checkout() {
+  local record
+  if check_revision "$2" "$3" "$4" 2> /dev/null; then return; fi
+  check_revision "$1" "$3" "$4" || return 1
+  record="$(git -C "$3" rev-parse --absolute-git-dir)/fir-carried.patch" || return 1
+  if ! check_pristine_revision "$1" "$3" "$4" 2> /dev/null; then
+    if [[ ! -f "$record" ]] ||
+        ! check_patched_revision "$1" "$3" "$4" "$record" 2> /dev/null; then
+      echo "$4 source has changes that are not the carried patch" >&2
+      return 1
+    fi
+  fi
+  if ! git -C "$3" cat-file -e "$2^{commit}" 2> /dev/null; then
+    git -C "$3" fetch origin "$2" || return 1
+  fi
+  if ! check_pristine_revision "$1" "$3" "$4" 2> /dev/null; then
+    git -C "$3" apply -R "$record" || return 1
+  fi
+  git -C "$3" checkout -q --detach "$2" || return 1
+  rm -f -- "$record"
+  check_pristine_revision "$2" "$3" "$4"
+}
+
 check_toolchain() {
   local actual
   actual="$(tr -d '\r\n' < "$2")" || return 1

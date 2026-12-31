@@ -84,30 +84,6 @@ private theorem scalarResultForm (locals results body) (shape : PhysicalScalar l
   | set32 n i found tail ih => exact ih
   | set64 n i found tail ih => exact ih
 
-private theorem checkFuncStraight_of_scalar (m : Wasm.Module) (f : Wasm.Function)
-    (shape : PhysicalScalar (f.params ++ f.locals) f.results f.body) :
-    m.checkFuncStraight f = .ok () := by
-  obtain ⟨finalInitialized, checked⟩ := checkScalarTypes m (f.params ++ f.locals)
-    f.results f.body shape (List.range f.params.length)
-  obtain ⟨k, resultForm⟩ := scalarResultForm (f.params ++ f.locals) f.results f.body shape
-  have resultLength := scalarResultLength (f.params ++ f.locals) f.results f.body shape
-  have checked' : Wasm.Program.checkTypes m (f.params ++ f.locals) f.results
-      [(1, some f.results)] f.body (Wasm.CheckState.mk [] false [] (List.range f.params.length)) =
-      .ok (some (Wasm.CheckState.mk [] true [0] finalInitialized)) := by
-    simpa [scalarResultLength (f.params ++ f.locals) f.results f.body shape] using checked
-  have required : (Wasm.CheckState.mk [] true [0] finalInitialized).requireArity 1 =
-      .ok [none] := by
-    simp [Wasm.CheckState.requireArity]
-  unfold Wasm.Module.checkFuncStraight
-  dsimp only
-  rw [resultLength]
-  rw [checked']
-  simp only [bind, Except.bind, pure, Except.pure]
-  rw [required]
-  dsimp only
-  simp [resultForm, Wasm.checkedCompat, Wasm.Module.vtCompat]
-  rfl
-
 private theorem scalarLocalRefs (locals : List Wasm.ValueType) (body : Wasm.Program)
     (shape : PhysicalScalar locals results body) :
     ∀ ins ∈ body, ins.checkLocalRefs locals.length = .ok () := by
@@ -282,14 +258,44 @@ private theorem scalarBranchDepth (locals results body)
           (.set64 n i found tail) ins member
         cases form <;> simp [pure, Except.pure]
 
+private theorem checkFuncStraight_of_scalar (m : Wasm.Module) (f : Wasm.Function)
+    (shape : PhysicalScalar (f.params ++ f.locals) f.results f.body) :
+    m.checkFuncStraight f = .ok () := by
+  obtain ⟨finalInitialized, checked⟩ := checkScalarTypes m (f.params ++ f.locals)
+    f.results f.body shape (List.range f.params.length)
+  obtain ⟨k, resultForm⟩ := scalarResultForm (f.params ++ f.locals) f.results f.body shape
+  have resultLength := scalarResultLength (f.params ++ f.locals) f.results f.body shape
+  have checked' : Wasm.Program.checkTypes m (f.params ++ f.locals) f.results
+      [(1, some f.results)] f.body (Wasm.CheckState.mk [] false [] (List.range f.params.length)) =
+      .ok (some (Wasm.CheckState.mk [] true [0] finalInitialized)) := by
+    simpa [scalarResultLength (f.params ++ f.locals) f.results f.body shape] using checked
+  have required : (Wasm.CheckState.mk [] true [0] finalInitialized).requireArity 1 =
+      .ok [none] := by
+    simp [Wasm.CheckState.requireArity]
+  have initialized : ∀ ins ∈ f.body, ins.checkDefaultInit m = .ok () := by
+    intro ins member
+    cases scalarMember _ _ _ shape ins member <;> rfl
+  unfold Wasm.Module.checkFuncStraight
+  simp only [scalarAllInstrs _ _ _ shape, bind, Except.bind, pure, Except.pure]
+  rw [successfulList _ _ (fun ins member => by rw [initialized ins member])]
+  dsimp only
+  rw [resultLength]
+  rw [checked']
+  simp only [bind, Except.bind, pure, Except.pure]
+  rw [required]
+  dsimp only
+  simp [resultForm, Wasm.checkedCompat, Wasm.Module.vtCompat]
+  rfl
+
 /-- Every module whose function bodies are physical scalar literal chains
 passes the full Talos Wasm module validator. -/
 theorem validateScalars (fs : List Wasm.Function) (es : List Wasm.Export)
     (iface : ({ funcs := fs, exports := es } : Wasm.Module).checkInterface = .ok ())
-    (shape : ∀ f ∈ fs, PhysicalScalar (f.params ++ f.locals) f.results f.body) :
+    (shape : ∀ f ∈ fs, PhysicalScalar (f.params ++ f.locals) f.results f.body)
+    (plain : ∀ f ∈ fs, PlainTypes f) :
     ({ funcs := fs, exports := es } : Wasm.Module).validate = .ok () := by
   unfold Wasm.Module.validate
-  simp only [iface, List.zipIdx_nil, List.forIn_nil, Bool.false_eq_true, ite_false,
+  simp only [iface, checkPlainTypes fs es plain, Option.toList_none, List.append_nil, List.zipIdx_nil, List.forIn_nil, Bool.false_eq_true, ite_false,
     bind, Except.bind, pure, Except.pure]
   rw [successfulList]
   · rw [successfulList]
@@ -308,7 +314,10 @@ theorem validateScalars (fs : List Wasm.Function) (es : List Wasm.Export)
     simpa only [List.length_append] using localRef
   cases form <;> rw [localRef']
   all_goals
-    simp [pure, Except.pure, Wasm.Instruction.gcTypeRefs,
+    simp [pure, Except.pure, bind, Except.bind, Wasm.Instruction.gcTypeRefs,
+      Wasm.Instruction.valueTypeRefs, Wasm.Module.checkValueTypeRefs,
+      Wasm.Instruction.scalarMemorySig, Wasm.Instruction.simdMemorySig,
+      Wasm.Instruction.checkIndirectCallTable, Wasm.Instruction.checkElementTypes,
       Wasm.Instruction.checkBulkMemoryRefs,
       Wasm.Instruction.isScalarMemoryAccess, Wasm.Instruction.isSimdMemoryAccess,
       Wasm.Instruction.checkTableSegmentRefs, Wasm.Instruction.checkGlobalRefs,

@@ -73,6 +73,28 @@ private theorem successfulList {α : Type} (xs : List α)
     rw [List.forIn_cons, all _ (by simp)]
     exact ih fun x member => all x (List.mem_cons_of_mem _ member)
 
+/-- No value type of the function refers to a declared type by its index. -/
+def PlainTypes (f : Wasm.Function) : Prop :=
+  ∀ type ∈ f.params ++ f.locals ++ f.results, type.concreteTypeRef? = none
+
+/-- Talos's type-index check passes for a module of plain functions and exports. -/
+theorem checkPlainTypes (fs : List Wasm.Function) (es : List Wasm.Export)
+    (plain : ∀ f ∈ fs, PlainTypes f) :
+    ({ funcs := fs, exports := es } : Wasm.Module).checkValueTypeIndices = .ok () := by
+  unfold Wasm.Module.checkValueTypeIndices
+  simp only [List.append_nil, List.zipIdx_nil, List.forIn_nil, Option.toList_none,
+    bind, Except.bind, pure, Except.pure]
+  rw [successfulList]
+  intro f member
+  have refs : ({ funcs := fs, exports := es } : Wasm.Module).checkValueTypeRefs
+      (f.params ++ f.locals ++ f.results) = .ok () := by
+    unfold Wasm.Module.checkValueTypeRefs
+    simp only [bind, Except.bind, pure, Except.pure]
+    rw [successfulList]
+    intro type typeMember
+    simp only [Wasm.Module.checkValueTypeRef, plain f member type typeMember]
+  rw [refs]
+
 private theorem interfaceOfBounds (fs : List Wasm.Function) (exports : List Wasm.Export)
     (unique : (exports.map (·.name)).Nodup)
     (bounded : ∀ exp ∈ exports, exp.funcIdx < fs.length) :

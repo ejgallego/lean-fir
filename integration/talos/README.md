@@ -6,7 +6,7 @@ is a fast-moving AGPL-3.0 project, while FIR's semantic core should not force
 that dependency on every consumer.
 
 The [bridge setup](../../tooling/talos-435/README.md) verifies Talos
-at `80644390de3ad4db3055445259a034413ae41577` and builds the interpreter
+at `8c960320a884695df55f43ab49fb9c2126d4a190` and builds the interpreter
 with FIR's toolchain. It mirrors the proof tree into the worktree's
 `.deps/talos-434/project` for the proof, trust, Blueprint and retained
 initializer targets.

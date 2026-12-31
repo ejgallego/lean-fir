@@ -42,8 +42,12 @@ theorem checkReturnTypes (m : Wasm.Module) (f : Wasm.Function) (i : Nat)
     by cases k <;> rfl
   have checked := directReturnCheckTypes m f.params i (FirTalos.abiKind k)
     defaultable compatible found
+  have flat : Wasm.Program.allInstrs [.localGet i, .ret] = [.localGet i, .ret] := by
+    rw [Wasm.Program.allInstrs]
+    rfl
   unfold Wasm.Module.checkFuncStraight
-  simp only [body, locals, List.append_nil, res, List.length_singleton, checked]
+  simp only [body, flat, List.forIn_cons, List.forIn_nil, Wasm.Instruction.checkDefaultInit,
+    bind, Except.bind, pure, Except.pure, locals, List.append_nil, res, List.length_singleton, checked]
   rfl
 
 end FirTalos.HostedSteps

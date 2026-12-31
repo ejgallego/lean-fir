@@ -8,9 +8,11 @@ It then applies [our carried patch](talos-modules.patch), which converts the
 The patch contains Talos code and is under Talos's license, the AGPL version 3,
 not FIR's Apache license. See [the notice](talos-modules.NOTICE).
 Setup accepts the pinned source or an earlier version of the patch, and
-refuses any other local change.
+refuses any other local change. It moves a checkout of the previous Talos
+revision to the current one under the same rule.
 To set up an older FIR commit in the same worktree, first run
-`git checkout -- .` in `.deps/talos-434/talos`.
+`git checkout -- . && git checkout --detach <older Talos revision>` in
+`.deps/talos-434/talos`, and remove `interpreter/.lake/fir-437-lakefile.toml` there.
 
 The script mirrors FIR proof sources into the worktree's `.deps/talos-434/project`.
 The directory suffixes are historical. The toolchain file selects Lean.

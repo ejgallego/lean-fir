@@ -2,7 +2,7 @@ talos-modules.patch is NOT under FIR's Apache License 2.0.
 
 It contains and modifies source code of Talos:
   https://github.com/cajal-technologies/talos
-  commit 80644390de3ad4db3055445259a034413ae41577
+  commit 8c960320a884695df55f43ab49fb9c2126d4a190
 Talos is licensed under the GNU Affero General Public License, version 3.
 The patch is distributed under the same license. The full text is in
 LICENSE.AGPL-3.0 in this directory.

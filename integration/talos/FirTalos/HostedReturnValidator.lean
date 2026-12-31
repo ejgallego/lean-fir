@@ -10,12 +10,13 @@ open private successfulList from FirTalos.HostedReturnInterface
 parameter reads pass the actual Talos module validator. -/
 theorem validateReturns (fs : List Wasm.Function) (es : List Wasm.Export)
     (iface : ({ funcs := fs, exports := es } : Wasm.Module).checkInterface = .ok ())
+    (plain : ∀ f ∈ fs, PlainTypes f)
     (shape : ∀ f ∈ fs, ∃ i, f.body = [.localGet i, .ret] ∧ i < f.params.length)
     (types : ∀ f ∈ fs,
       ({ funcs := fs, exports := es } : Wasm.Module).checkFuncStraight f = .ok ()) :
     ({ funcs := fs, exports := es } : Wasm.Module).validate = .ok () := by
   unfold Wasm.Module.validate
-  simp only [iface, List.zipIdx_nil, List.forIn_nil, Bool.false_eq_true, ite_false,
+  simp only [iface, checkPlainTypes fs es plain, Option.toList_none, List.append_nil, List.zipIdx_nil, List.forIn_nil, Bool.false_eq_true, ite_false,
     bind, Except.bind, pure, Except.pure]
   rw [successfulList]
   · rw [successfulList]
