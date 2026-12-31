@@ -297,7 +297,9 @@ def Request.wellFormed (m : Module) (q : Request a) : Prop :=
     ∃ env, bindParams [] q.params q.args = .ok env
 
 /-- What the theorems assume about a host. `preserves` concerns only replies, so a
-host may refuse any call: a refusal is a defined end of the run. `equivariant`
+host may refuse any call: a refusal is a defined end of the run. No host that
+writes to `ST.Ref` or `IO.Ref` satisfies it: `LeafPost.immutable` forbids changing
+an object that the program only lent. `equivariant`
 says that a host cannot depend on the numbering of locations. -/
 structure ExternalOracle.Admissible (m : Module) (oracle : ExternalOracle a) : Prop where
   preserves : ∀ rt caller (q : Request a) o, q.wellFormed m →

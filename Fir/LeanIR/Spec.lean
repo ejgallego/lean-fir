@@ -8,8 +8,9 @@ is what `EmitC` receives. This is FIR's semantics of that language, for 32-bit
 and 64-bit targets. The compiler theorems start from it.
 
 Not modeled: threads and tasks, calls from the host back into the program,
-`IO.Ref` contents that the runtime marks as shared between threads, exhaustion of
-memory or stack, and the wrapper around `main`.
+exhaustion of memory or stack, and the wrapper around `main`. The safety theorems
+do not cover a host that writes to `ST.Ref` or `IO.Ref`; see
+`ExternalOracle.Admissible`.
 
 The definitions, in reading order:
 

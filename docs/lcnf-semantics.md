@@ -25,19 +25,24 @@ Choices to know about:
 
 - **Word size is a parameter.** `UInt32` is boxed on 32 bits and immediate on
   64 bits. Small `Nat` limits and `USize` follow the word size as well.
-- **Freed cells stay in the heap, marked dead.** Any use of a dangling reference
-  is therefore detected.
+- **Freed cells stay in the heap, marked dead.** The machine detects a dangling
+  reference when it is dereferenced, passed to the host or returned from the
+  program. Copying or storing one is not detected.
 - **Scalar fields are bytes.** A byte is undefined until it is written.
 - **Counts freeze on overflow**, as in `lean.h`.
 - **`isShared` asks a policy.** The policy may call an exclusive object shared,
   never the opposite.
 - **The host is a function** from request, heap and world to a reply. The machine
-  runs `panicCore` itself: it reports the message and continues.
+  runs `panicCore` itself: it reports the message and continues. The host can
+  also report a panic with its reply, as array reads out of bounds do, or abort.
+- **Primitives have types.** A call to a listed primitive with arguments that
+  Lean's types exclude goes wrong.
 - **No fuel.** A run ends, diverges silently, or reacts forever. Each start has
   exactly one behavior (`executes_unique`).
 
 Undefined behavior has one form, `goesWrong`. It covers C's undefined behavior
-and all conditions of the machine that C does not check.
+and all conditions of the machine that C does not check. A reply that breaks the
+host's rules, such as a value of the wrong type, also counts as `goesWrong`.
 
 ## Where to start reading
 
@@ -45,12 +50,15 @@ and all conditions of the machine that C does not check.
 | --- | --- |
 | [Arch.lean](../Fir/LeanIR/Arch.lean) | word size, which scalars are immediate, `ImpureType` |
 | [Model.lean](../Fir/LeanIR/Spec/Model.lean) | `Value`, `HeapObject`, `HeapCell`, `Frame`, `Control`, `State` |
+| [PrimitiveTypes.lean](../Fir/LeanIR/Spec/PrimitiveTypes.lean) | which arguments a primitive accepts |
 | [Step.lean](../Fir/LeanIR/Spec/Step.lean) | `runCode`, `applyClosure`, `invoke`, `step` |
-| [Execution.lean](../Fir/LeanIR/Spec/Execution.lean) | finite and infinite runs |
+| [Execution.lean](../Fir/LeanIR/Spec/Execution.lean) | finite and infinite runs, and lemmas about them |
+| [Behavior.lean](../Fir/LeanIR/Spec/Behavior.lean) | the public behavior of a run |
+| [Target.lean](../Fir/Compiler/Target.lean) | `Behavior`, the outcomes of a run, shared with the Wasm side |
 | [Check.lean](../Fir/LeanIR/Spec/Check.lean) | the structural check of a program |
 | [HeapWF.lean](../Fir/LeanIR/Spec/HeapWF.lean) | the ownership invariant and what the theorems assume about the host |
 
-The first three files define the language. The others are about it. The proofs are
+The first four files define the language. The others are about it. The proofs are
 in the subfolders `Ownership` and `Proofs`, and the tests in `Tests`.
 
 ## An example
@@ -114,9 +122,12 @@ is what a proof of `Lean → LCNF` would have to supply.
 
 [SpecCorpus.lean](../Fir/Validation/SpecCorpus.lean) compiles 725 Lean programs,
 runs them with `step` at 64 bits and compares the results with native values. All
-agree. The check also exchanges the arms of two-way `cases`, and must then report
-differences. The programs are small (at most 216 steps each), and none contains
-`reset`, `reuse` or a reached `unreach`.
+agree. As a control, the check exchanges the arms of two-way `cases`; at least 80
+programs must then give a different result. The programs are small. Lean expands
+`reset` and `reuse` before this phase, so the machine runs their expansion.
+
+Building that file also counts the programs that each check accepts, and fails if
+a count changes:
 
 | Check, at 64 bits | Accepted, of 725 |
 | --- | ---: |
@@ -124,10 +135,11 @@ differences. The programs are small (at most 216 steps each), and none contains
 | `checkOwnership` | 448 |
 | `checkTier1Wide` | 643 |
 
-The 82 rejections of `checkTier1Wide` are 47 programs with an initialization
-order, 30 with unsupported call arguments, and 5 that free an object of unknown
-size. **Of 13 real applications, it accepted none** in the sweep of 2026-12-30. The
-main reason is code between the test and the reuse of an object.
+Of the 82 programs that `checkTier1Wide` rejects, 47 have an initialization order.
+In a separate analysis on 2026-12-30, 30 of the others had unsupported call
+arguments, and 5 freed an object of unknown size. A sweep of 13 real applications
+on the same day found that **it accepts none of them**, mainly because of code
+between the test and the reuse of an object.
 
 ## Known limits
 
@@ -144,7 +156,17 @@ main reason is code between the test and the reuse of an object.
    for reuse does not depend on the policy. The corpus shows no difference.
 5. **`unreach` and a missing case arm** go wrong. In C they abort, or take the last
    arm. Only an unsound proof leads there.
-6. **Not modeled:** threads and tasks, calls from the host back into Lean,
+6. **Writes to references are not covered by the safety theorems.** They assume a
+   host that never changes an object it was lent (`ExternalOracle.Admissible`).
+   `ST.Ref` and `IO.Ref` writes do, so the theorems do not apply to a program that
+   uses them. The machine itself can run it.
+7. **A closure applied to too many arguments** is released before the first call.
+   Lean releases it after that call, so `isShared` can answer differently in
+   between ([card](../bugs/FIR-BUG-impure-none-overapplication-release-order.md)).
+8. **An `@[init]` function of type `IO Unit`** goes wrong if the program calls it
+   again after initialization. Lean allows the call
+   ([card](../bugs/FIR-BUG-impure-none-init-effect-called-again.md)).
+9. **Not modeled:** threads and tasks, calls from the host back into Lean,
    exhaustion of memory or stack, and the wrapper around `main`.
 
 ## Questions for the Lean developers

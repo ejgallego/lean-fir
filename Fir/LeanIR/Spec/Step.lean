@@ -10,8 +10,14 @@ without cycles.
 
 A run goes wrong when `advance` returns `Fault.invalid`. That covers C's undefined
 behavior and every condition of this machine that C does not check; see `Guard`.
-In two such cases, `unreach` and a `cases` without a matching arm, the C code is
-defined: it aborts, or takes the last arm. Only an unsound proof leads there.
+In some of these cases the C code is defined:
+
+- `unreach` aborts, and a `cases` without a matching arm takes the last arm. Only
+  an unsound proof leads there.
+- Applying an erased function returns it; see `applyClosure`.
+- `cases` and `unbox` read an erased value as 0.
+- An argument for a void parameter is dropped, even if it is a heap object.
+- `inc` by 0 does nothing, and `dec` on a shared object ignores the field count.
 
 The references are to `EmitC.lean` in Lean v4.37.1.
 
