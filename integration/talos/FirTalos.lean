@@ -27,6 +27,7 @@ import FirTalos.Correctness.Semantics
 import FirTalos.Correctness.Function
 import FirTalos.Correctness.SupportedExport
 import FirTalos.Correctness.Program
+import FirTalos.Correctness.FunctionExamples
 import FirTalos.ConcreteRuntime
 import FirTalos.ConcreteResidentMemory
 import FirTalos.ConcreteResidentScalarBox

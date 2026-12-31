@@ -143,8 +143,8 @@ the reusing host.
   * `reuseStep?` now covers both closure operations and proves reusing-host closure application follows the source (`1160d7e5a`).
 *
   * `FIR-BUG-wasm-none-closure-matches-guard-and-globals`
-  * `confirmed` (guard fixed, globals open)
-  * Guard half closed at `d5671a6c3` (`hostedStoreRel_closureMatches_unjustified_mismatch_rejected`); untracked stale closure-application globals (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) remain open in {bpref "probe-closure-matches-obstructions"}[].
+  * `fixed`
+  * Guard closed at `d5671a6c3` (`hostedStoreRel_closureMatches_unjustified_mismatch_rejected`). For the final binary, `Binary/ClosureEntry.lean` tracks both globals and `tableContract` composes it through all calls. `HostedStoreRel` alone still leaves the globals unconstrained; {bpref "probe-closure-matches-obstructions"}[] keeps that counterexample (`hostedStoreRel_closureMatches_dirtyGlobal_traps`).
 *
   * `FIR-BUG-wasm-none-erased-cached-call-admission` & `FIR-BUG-wasm-none-fvar-erased-guarded-join-admission`
   * `fixed`
@@ -171,8 +171,8 @@ the reusing host.
   * `Spec` prepends newly cached globals while Wasm reads occupied slots in declaration order; multi-slot cold cache simulations cannot require positional equality on raw source globals.
 *
   * `FIR-BUG-wasm-none-hosted-allocation-ignores-released-blocks`
-  * `confirmed`
-  * Motivates `Hosting.lists` (free-list-aware hosted allocation) used in `HostedModel` and `HostedStoreRel` instead of frontier-only `.frontier` hosting for binary linking.
+  * `fixed`
+  * `Hosting.lists` gives the hosted model a list of released blocks. `compiled_meetsContract_hosted` holds with and without reuse, and `tableContract` uses the model with reuse.
 *
   * `FIR-BUG-wasm-none-fixed-width-ofbitvec-owned-leak` (`bugs/repro/FixedWidthOfBitVecOwnedLeak.lean`)
   * `fixed`
