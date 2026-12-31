@@ -1,5 +1,9 @@
-import Fir.Compiler.ArrayReads
-import Fir.LeanIR.Spec.Ownership.Soundness
+module
+
+public import Fir.Compiler.ArrayReads
+public import Fir.LeanIR.Spec.Ownership.Soundness
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,4 +1,9 @@
-import Fir.LeanIR.Runtime.Tests
+module
+
+public import Fir.LeanIR.Runtime.Tests
+meta import Fir.LeanIR.Runtime.Tests
+
+@[expose] public section
 
 namespace Fir.LeanIR.RuntimeCanonicalTests
 

@@ -1,6 +1,8 @@
-import Fir.Compiler.HeapRepresents
-import Fir.Wasm.Concrete.SpecHeapCapacity
-import Fir.Wasm.Concrete.SpecHeapCtor
+module
+
+public import Fir.Compiler.HeapRepresents
+public import Fir.Wasm.Concrete.SpecHeapCapacity
+public import Fir.Wasm.Concrete.SpecHeapCtor
 
 /-!
 # Heap headroom at entry and across payload allocations
@@ -10,6 +12,8 @@ The target cursor starts after a reserved prefix. Each allocation spends at
 most its source charge. This file concerns the linear heap only. Stack and
 report-buffer capacity are separate obligations.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

@@ -1,6 +1,8 @@
-import Fir.Compiler.HeapHeadroom
-import Fir.Compiler.HeapLiterals
-import Fir.Wasm.ValidateLaws
+module
+
+public import Fir.Compiler.HeapHeadroom
+public import Fir.Compiler.HeapLiterals
+public import Fir.Wasm.ValidateLaws
 
 /-!
 # Checked scalar box bindings and the mixed heap
@@ -10,6 +12,8 @@ only when the checker’s `RC.fits` relation accepts its declared result type.
 The fit is kept explicit here because the public ownership checker does not
 currently expose a site-specific certificate accessor.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

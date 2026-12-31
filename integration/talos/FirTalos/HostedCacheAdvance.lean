@@ -19,7 +19,8 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
 
-open private concreteOfScalar scalar_related from Fir.Compiler.EmptyStart
+open private scalar_related from Fir.Compiler.EmptyStart
+open Fir.Compiler (concreteOfScalar)
 
 variable {mod : Spec.Module} {tables : ClosureTables} {seed : AddrMap}
   {ctx : Fir.Wasm.Context} {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function}

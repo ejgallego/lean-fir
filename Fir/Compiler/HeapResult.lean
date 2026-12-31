@@ -1,4 +1,6 @@
-import Fir.Compiler.Simulation.Paths
+module
+
+public import Fir.Compiler.Simulation.Paths
 
 /-!
 # Returning an exact heap to the caller
@@ -8,6 +10,8 @@ result and the caller's shares. Follow these edges to establish the full
 content comparison, including hidden closure captures. The next invocation
 uses an empty trace on the same heap.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Contract
 

@@ -1,6 +1,9 @@
-import Fir.Compiler.Primitives
-import Fir.Compiler.HeapRepresents
-import Fir.Wasm.Concrete.SpecHeapRead
+module
+
+public import Fir.Compiler.Primitives
+public import Fir.Compiler.HeapRepresents
+public import Fir.Wasm.Concrete.SpecHeapRead
+import Fir.LeanIR.CoreBodies
 
 /-!
 # String primitive target bridge
@@ -8,6 +11,8 @@ import Fir.Wasm.Concrete.SpecHeapRead
 The host meaning of `String.decEq` is defined once in `Primitives`. This file
 relates it to the concrete string payload decoder used by the Wasm runtime.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Primitives
 
@@ -149,6 +154,8 @@ theorem stringDecEqTarget_live
     apply Bool.eq_iff_iff.mpr
     simp only [beq_iff_eq, bytesEqIff]
   rw [name, tArgsEq]
+  unfold stringDecEqTargetOracle
+  rw [if_pos (by simp)]
   change (match readStringPayload mem leftAddr, readStringPayload mem rightAddr with
     | .ok leftBytes, .ok rightBytes =>
         TargetReply.ok (.word32 (Word32.ofUInt8 (if leftBytes == rightBytes then 1 else 0)))
@@ -590,6 +597,8 @@ theorem stringDecEqOracleRel
       have targetRefuse : stringDecEqTargetOracle req.name tArgs mem world =
           .refuse "String.decEq: expected two live String objects" := by
         rw [name, tArgsEq]
+        unfold stringDecEqTargetOracle
+        rw [if_pos (by simp)]
         change (match readStringPayload mem leftAddr, readStringPayload mem rightAddr with
           | .ok leftBytes, .ok rightBytes =>
             TargetReply.ok (.word32 (Word32.ofUInt8 (if leftBytes == rightBytes then 1 else 0))) mem world none
@@ -865,9 +874,11 @@ private theorem two_object_args {args : Array (Spec.Value .bits32)}
   unfold Spec.bindParams at ok
   rw [show Spec.ensure .fir (#[p,q].size == #[v,w].size) = .ok () by rfl] at ok
   have one : Std.Stream.next? (Std.toStream #[v,w]) =
-      some (v, (Std.toStream #[v,w]).drop 1) := rfl
+      some (v, (Std.toStream #[v,w]).drop 1) :=
+    Fir.LeanIR.CoreBodies.stream_pair_first v w
   have two : Std.Stream.next? ((Std.toStream #[v,w]).drop 1) =
-      some (w, ((Std.toStream #[v,w]).drop 1).drop 1) := rfl
+      some (w, ((Std.toStream #[v,w]).drop 1).drop 1) :=
+    Fir.LeanIR.CoreBodies.stream_pair_second v w
   simp only [← Array.forIn_toList, one, List.forIn_cons, left, right,
     Spec.need, Bind.bind, Except.bind, pure, Except.pure] at ok
   cases a : Spec.checkedValue v .object with

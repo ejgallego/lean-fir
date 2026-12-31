@@ -1,7 +1,9 @@
-import Fir.Compiler.Target
-import Fir.Compiler.Contract
-import Fir.LeanIR.Spec.Execution
-import Fir.LeanIR.Spec.Ownership.Check
+module
+
+public import Fir.Compiler.Target
+public import Fir.Compiler.Contract
+public import Fir.LeanIR.Spec.Execution
+public import Fir.LeanIR.Spec.Ownership.Check
 
 /-! Generic trace facts for lifting state simulations to infinite behaviors.
 
@@ -10,6 +12,8 @@ also need a result when a path never reaches a terminal state. This module
 derives that result from the trace carried by each configuration, rather than
 assuming a whole behavior correspondence.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Simulation
 
@@ -156,7 +160,7 @@ private theorem grows
 
 /-- The behavior induced by an infinite trace path: either the visible trace
 eventually stops growing, or it defines an infinite reactive stream. -/
-noncomputable def behavior {Result Exhaust : Type}
+@[no_expose] noncomputable def behavior {Result Exhaust : Type}
     (path : TracePath machine start) : Behavior machine.Event Result Exhaust := by
   classical
   by_cases stable : ∃ n, ∀ k, n ≤ k →
@@ -387,7 +391,7 @@ private theorem interval_endpoint (chain : FiniteTraceSegmentChain machine start
 /-- Flatten adjacent segments into one infinite path. Strictly increasing
 endpoints cover every natural target-step index; a boundary uses the explicit
 join equality between the two neighboring finite segments. -/
-noncomputable def toPath (chain : FiniteTraceSegmentChain machine start) :
+@[no_expose] noncomputable def toPath (chain : FiniteTraceSegmentChain machine start) :
     TracePath machine start := by
   classical
   let states := fun k => (chain.segments (chain.interval k)).states k
@@ -826,7 +830,7 @@ def specPublicTracePath {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits
 
 /-- Public filtering preserves the source world across a private event by the
 actual `Spec.external` guard, proved for every successful `Spec.step`. -/
-private theorem specStepPrivateWorld {m : Spec.Module}
+theorem specStepPrivateWorld {m : Spec.Module}
     {policy : Spec.ExclusivityPolicy .bits32}
     {oracle : Spec.ExternalOracle .bits32} {before after : Spec.State .bits32}
     {event : Spec.Event .bits32}

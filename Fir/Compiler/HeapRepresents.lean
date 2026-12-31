@@ -1,7 +1,9 @@
-import Fir.Wasm.Concrete.SpecHeapCanonical
-import Fir.Wasm.Concrete.SpecHeapNumbers
-import Fir.Compiler.Contract
-import Fir.Wasm.Concrete.SpecHeap
+module
+
+public import Fir.Wasm.Concrete.SpecHeapCanonical
+public import Fir.Wasm.Concrete.SpecHeapNumbers
+public import Fir.Compiler.Contract
+public import Fir.Wasm.Concrete.SpecHeap
 
 /-!
 # Small heaps are representable
@@ -10,6 +12,8 @@ Proof of the law `TargetModel.represents` for `HeapRel`. The memory image is
 written down as a list of bytes: a reserved prefix, then one block for every
 live cell. Dead cells take no space.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

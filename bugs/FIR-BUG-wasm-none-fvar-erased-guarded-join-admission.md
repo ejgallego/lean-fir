@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-12-26
-reproduction: Fir/Compiler/GeneralCoverage.lean
-regression: Fir/Compiler/GeneralCoverage.lean
+reproduction: Fir/Compiler/GeneralCoverageExamples.lean
+regression: Fir/Compiler/GeneralCoverageExamples.lean
 ---
 
 # Summary
@@ -21,8 +21,8 @@ rejects `.fvar e` with `CompileError.malformed`.
 
 ## Minimal reproduction
 
-In `Fir/Compiler/GeneralCoverage.lean` (`fvarErasedJumpProgram` /
-`fvarErasedGuardedJump_counterexample`):
+In `Fir/Compiler/GeneralCoverageExamples.lean` (`fvarErasedJumpProgram` /
+`fvarErasedGuardedJump_rejected_by_wasmSupported`):
 
 - `entry (x : uint32) : uint32 := return x`
 - `deadJoin (obj : object) : uint32 :=`
@@ -40,11 +40,12 @@ fvarErasedJumpProgram` fails with
 ## Exact commands
 
 ```text
-LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true lake build Fir.Compiler.GeneralCoverage
+LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true lake build Fir.Compiler.GeneralCoverageExamples
 ```
 
-The theorem `Fir.Compiler.GeneralCoverage.fvarErasedGuardedJump_counterexample`
-proves the discrepancy directly in Lean with only standard axioms.
+The theorem `Fir.Compiler.GeneralCoverage.fvarErasedGuardedJump_rejected_by_wasmSupported`
+proves, with only standard axioms, that this accepted program still fails to lower
+and that `WasmSupported` now rejects it.
 
 ## Expected semantics
 
@@ -66,9 +67,10 @@ fails both `actual == .tobject` and `actual.leanCompatible .object`.
 
 ## Proof or differential evidence
 
-Proved in `Fir/Compiler/GeneralCoverage.lean`:
-`fvarErasedGuardedJump_counterexample` establishes:
-`Accepted m `entry ∧ SupportedEntries m.program #[`entry] ∧ Fir.Wasm.lower m.program = .error (.malformed "jump argument is not Lean-compatible with its join parameter ABI")`.
+Proved in `Fir/Compiler/GeneralCoverageExamples.lean`:
+`fvarErasedGuardedJump_rejected_by_wasmSupported` establishes:
+`Accepted m `entry ∧ ¬ WasmSupported m.program ∧ ¬ SupportedEntries m.program #[`entry] ∧ Fir.Wasm.lower m.program = .error (.malformed "jump argument is not Lean-compatible with its join parameter ABI")`.
+Before the fix, `SupportedEntries` accepted the program.
 
 ## Semantic impact
 

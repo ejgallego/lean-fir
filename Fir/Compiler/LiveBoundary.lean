@@ -1,6 +1,8 @@
-import Fir.Compiler.PrimitiveString
-import Fir.Compiler.HeapHeadroom
-import Fir.Compiler.WideCheck
+module
+
+public import Fir.Compiler.PrimitiveString
+public import Fir.Compiler.HeapHeadroom
+public import Fir.Compiler.WideCheck
 
 /-!
 # Live address maps at call and return
@@ -10,6 +12,8 @@ live leaves the sets of legal inputs, related starts and related results
 unchanged. Transport the existing witnesses, including caches and caller
 addresses. No map extension across the discarded entries is asserted.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Primitives
 

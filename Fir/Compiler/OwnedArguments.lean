@@ -1,7 +1,10 @@
-import Fir.Compiler.ArrayHost
-import Fir.Compiler.ArrayWrites
-import Fir.LeanIR.Spec.Proofs.Liveness
-import Fir.LeanIR.Spec.Ownership.Params
+module
+
+public import Fir.Compiler.ArrayHost
+public import Fir.Compiler.ArrayWrites
+public import Fir.LeanIR.Spec.Proofs.Liveness
+public import Fir.LeanIR.Spec.Ownership.Params
+import all Fir.LeanIR.FloatPrimitives
 
 /-!
 # Primitives that consume arguments
@@ -14,6 +17,8 @@ Empty-array constructors borrow their capacity and share the array planner.
 
 `CallState` provides the ownership and loan invariants used by both paths.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Compiler.Primitives
@@ -1690,7 +1695,7 @@ private theorem byteArrayCopySliceMeaning_agree (q : Request .bits32) (ys : Arra
             | _ => .refuse "unsupported arguments"
           else .refuse "unsupported ownership"
         else .refuse "unsupported ownership" := by
-      unfold byteArrayCopySliceMeaning; rw [hPs, hVs]
+      unfold byteArrayCopySliceMeaning; rw [hPs, hVs]; rfl
     have hRight : byteArrayCopySliceMeaning { q with args := ys } k z =
         if q.resultMode == .owned then
           if p0.borrow && !p1.borrow && !p2.borrow && !p3.borrow && !p4.borrow && !p5.borrow then
@@ -1717,7 +1722,7 @@ private theorem byteArrayCopySliceMeaning_agree (q : Request .bits32) (ys : Arra
             | _ => .refuse "unsupported arguments"
           else .refuse "unsupported ownership"
         else .refuse "unsupported ownership" := by
-      unfold byteArrayCopySliceMeaning; dsimp only; rw [hPs, hUs]
+      unfold byteArrayCopySliceMeaning; dsimp only; rw [hPs, hUs]; rfl
     by_cases hMode : (q.resultMode == .owned) = true
     · rw [ite_eq_left hMode] at hLeft hRight
       by_cases hBor : (p0.borrow && !p1.borrow && !p2.borrow && !p3.borrow && !p4.borrow && !p5.borrow) = true
@@ -2100,17 +2105,24 @@ theorem callRoute_alloc {n : Name} (alloc : isArrayAlloc n = true) :
 theorem callRoute_byteArrayEmpty {n : Name} (eq : n = ``ByteArray.emptyWithCapacity) :
     callRoute n true = .byteArrayEmpty eq := by
   subst n
-  rfl
+  have other : isArrayAlloc ``ByteArray.emptyWithCapacity = false := by rfl
+  simp [callRoute, other]
 
 theorem callRoute_byteArrayPush {n : Name} (eq : n = ``ByteArray.push) :
     callRoute n false = .byteArrayPush eq := by
   subst n
-  rfl
+  have other : consumingArrayWrite ``ByteArray.push = false := by rfl
+  simp [callRoute, other]
 
 theorem callRoute_byteArrayCopySlice {n : Name} (eq : n = ``ByteArray.copySlice) :
     callRoute n false = .byteArrayCopySlice eq := by
   subst n
-  rfl
+  have other : ¬ consumingArrayWrite ``ByteArray.copySlice = true := by
+    intro push; cases push
+  have notPush : ¬ ``ByteArray.copySlice = ``ByteArray.push := by
+    intro same; exact absurd (Name.str.inj same).2 (by decide)
+  unfold callRoute
+  rw [if_neg Bool.false_ne_true, dif_neg other, dif_neg notPush, dif_pos rfl]
 
 theorem callRoute_push {n : Name} (push : n = ``Array.push) :
     callRoute n false = .array (.inr push) := by
@@ -2126,6 +2138,12 @@ theorem callRoute_scalar {n : Name} {cs : List Content} {c : Content}
     rw [isArrayAlloc_iff]
     intro array
     have absent : leafTable n = none := by
+      have noFloat : Fir.LeanIR.FloatPrimitives.find? n = none := by
+        rcases array with (rfl | rfl) | rfl | rfl | rfl | rfl <;>
+          simp [Fir.LeanIR.FloatPrimitives.find?, Fir.LeanIR.FloatPrimitives.all,
+            Fir.LeanIR.FloatPrimitives.Op.entry]
+      unfold leafTable
+      rw [noFloat]
       rcases array with (rfl | rfl) | rfl | rfl | rfl | rfl <;> rfl
     simp [scalarTable, absent] at row
   have noAlloc : ¬ isArrayAlloc n = true := fun a => other (.inl a)

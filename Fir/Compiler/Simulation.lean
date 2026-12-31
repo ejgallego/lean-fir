@@ -1,2 +1,6 @@
-import Fir.Compiler.Simulation.Paths
-import Fir.Compiler.Simulation.Ranked
+module
+
+public import Fir.Compiler.Simulation.Paths
+public import Fir.Compiler.Simulation.Ranked
+
+@[expose] public section

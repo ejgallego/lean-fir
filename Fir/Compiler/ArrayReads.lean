@@ -1,6 +1,11 @@
-import Fir.Compiler.LeafPrimitives
-import Fir.LeanIR.Spec.Ownership.Soundness
-import Fir.Wasm.Emit.ResidentPanicReport
+module
+
+public import Fir.Compiler.LeafPrimitives
+public import Fir.LeanIR.Spec.Ownership.Soundness
+public import Fir.Wasm.Emit.ResidentPanicReport
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -510,7 +515,7 @@ theorem readOp_bang {f : Name} {loan : Bool} (e : readOp f = some (.bang loan)) 
 theorem readOp_get {f : Name} {loan : Bool} (e : readOp f = some (.get loan)) :
     (f == `Array.get!InternalBorrowed) = false := by
   unfold readOp at e
-  split at e <;> cases e <;> rfl
+  split at e <;> cases e <;> (rw [Fir.LeanIR.CoreBodies.name_beq_str]; rfl)
 
 theorem readOp_bounds {f : Name} {op : ReadOp} (e : readOp f = some op) (other : op ≠ .bang false)
     (q : Request .bits32) (name : q.name = f) (h : Heap .bits32) : q.boundsPanic h = false := by
@@ -642,7 +647,7 @@ theorem array_preserves (m : Spec.Module) (rt : Runtime .bits32) (caller : Roots
             rcases which with ⟨rfl, rfl, elem, report⟩ | ⟨rfl, rfl, inside⟩
             · simp only [readOp_get name, Bool.false_eq_true, ite_false]
               exact ⟨l, c, xs, idx, n, arr, arrLent, cell, live, obj, index, pos, .inl ⟨elem, report⟩⟩
-            · have bang : (q.name == `Array.get!InternalBorrowed) = true := by rw [readOp_bang name]; rfl
+            · have bang : (q.name == `Array.get!InternalBorrowed) = true := by simp [readOp_bang name]
               simp only [bang, ite_true]
               refine ⟨l, c, xs, idx, n, arr, arrLent, cell, live, obj, index, pos, ?_⟩
               rcases inside with ⟨elem, report⟩ | ⟨out, dflt, dLent, report⟩

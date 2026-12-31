@@ -1,5 +1,7 @@
-import Fir.Compiler.HeapArguments
-import Fir.Compiler.RuntimeOps
+module
+
+public import Fir.Compiler.HeapArguments
+public import Fir.Compiler.RuntimeOps
 
 /-!
 # Partial applications from checked source and compiled arguments
@@ -8,6 +10,8 @@ The original values captured by `Spec.evalLet` can differ from the
 environment produced by binding erased parameters. The closure proof needs
 the original values and the descriptor emitted by `compilePartialArguments`.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

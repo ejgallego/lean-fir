@@ -1,7 +1,13 @@
-import Fir.Compiler.GeneralCoverage
-import Fir.Wasm.Emit.CachedExport
-import Std.Data.HashSet.Lemmas
-import Std.Data.HashMap.Lemmas
+module
+
+public import Fir.Compiler.GeneralCoverage
+public import Fir.Wasm.Emit.CachedExport
+public import Std.Data.HashSet.Lemmas
+public import Std.Data.HashMap.Lemmas
+import Fir.LeanIR.CoreBodies
+import all Fir.Wasm.Validate
+import all Fir.Wasm.Lower
+import all Fir.Wasm.Emit.CachedExport
 
 /-!
 # Export-routing lowering and symbolic validation coverage (`Fir.Compiler.RoutedCoverage`)
@@ -28,6 +34,8 @@ that `Fir.Wasm.Emit.CachedExport.route`:
    defined function in `routed.functions` with its original lowered signature.
 -/
 
+@[expose] public section
+
 namespace Fir.Compiler.RoutedCoverage
 
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler.Contract Fir.Compiler.Coverage
@@ -35,9 +43,8 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler.Contract Fir.Compiler.Coverage
 
 /-! ## Section 1: Mirror definitions (`rfl`-equal to private internals) and structural helpers -/
 
-local instance : LawfulBEq FVarId where
-  rfl := by intro x; cases x with | mk name => exact (show (name == name) = true by simp)
-  eq_of_beq := by rintro ⟨a⟩ ⟨b⟩ h; exact congrArg FVarId.mk (eq_of_beq h)
+local instance : LawfulBEq FVarId :=
+  Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
 
 private def freshEvaluatorSpec (module : Fir.Wasm.Module) (name : Name) : Name :=
   let stem := evaluateName name
@@ -2748,8 +2755,8 @@ private theorem collectCachedCallsCode_mem_iff
                 HasNullaryFap q alt.getCode ∨ HasNullaryFapAlts q rest := by
               cases alt with
               | alt _ _ _ h => nomatch h
-              | ctorAlt _ _ => simp [HasNullaryFapAlts, LCNF.Alt.getCode]
-              | default _ => simp [HasNullaryFapAlts, LCNF.Alt.getCode]
+              | ctorAlt _ _ => simp [HasNullaryFapAlts, Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
+              | default _ => simp [HasNullaryFapAlts, Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
             rw [hHasCons, ih _ (fun x hx => hStep x (List.mem_cons_of_mem _ hx)),
               hStep alt List.mem_cons_self a]
             exact ⟨fun h => by rcases h with (h | h) | h; exact Or.inl h; exact Or.inr (Or.inl h); exact Or.inr (Or.inr h),
@@ -2775,10 +2782,10 @@ private theorem collectCachedCallsCode_mem_iff
       cases hAltEq : alt with
       | alt _ _ _ h => nomatch h
       | ctorAlt info body hP =>
-          simp only [collectCachedCallsAlt, LCNF.Alt.getCode]
+          simp only [collectCachedCallsAlt, Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
           exact collectCachedCallsCode_mem_iff body s q
       | default body =>
-          simp only [collectCachedCallsAlt, LCNF.Alt.getCode]
+          simp only [collectCachedCallsAlt, Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
           exact collectCachedCallsCode_mem_iff body s q
   | .oset _ _ _ cont | .uset _ _ _ cont | .sset _ _ _ _ _ cont
   | .setTag _ _ cont | .inc _ _ _ _ cont | .dec _ _ _ _ _ cont | .del _ cont =>
@@ -2790,16 +2797,16 @@ termination_by sizeOf code
 decreasing_by
   all_goals simp_wf
   all_goals try omega
-  · cases decl; simp_wf; simp only [LCNF.FunDecl.value]; omega
+  · cases decl; simp_wf; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; omega
   · have h1 := List.sizeOf_lt_of_mem hAlt
     rcases cases with ⟨tN, rT, dc, ⟨xs⟩⟩
-    simp only [LCNF.Cases.alts, hAltEq] at h1
+    simp only [Fir.LeanIR.CoreBodies.cases_alts_mk, hAltEq] at h1
     have h2 : sizeOf body < sizeOf (LCNF.Alt.ctorAlt info body hP) := by simp; omega
     have h3 : sizeOf xs < sizeOf (LCNF.Cases.mk tN rT dc { toList := xs }) := by simp; omega
     omega
   · have h1 := List.sizeOf_lt_of_mem hAlt
     rcases cases with ⟨tN, rT, dc, ⟨xs⟩⟩
-    simp only [LCNF.Cases.alts, hAltEq] at h1
+    simp only [Fir.LeanIR.CoreBodies.cases_alts_mk, hAltEq] at h1
     have h2 : sizeOf body < sizeOf (LCNF.Alt.default body) := by simp
     have h3 : sizeOf xs < sizeOf (LCNF.Cases.mk tN rT dc { toList := xs }) := by simp; omega
     omega
@@ -2863,11 +2870,12 @@ termination_by code => sizeOf code
 decreasing_by
   all_goals simp_wf
   all_goals try omega
-  · cases decl; simp_wf; simp only [LCNF.FunDecl.value]; omega
+  · cases decl; simp_wf; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; omega
   · have h1 := List.sizeOf_lt_of_mem ‹_›
     rcases cases with ⟨_, _, _, ⟨xs⟩⟩
-    simp only [LCNF.Cases.alts] at h1 ⊢
-    cases alt <;> simp_all [LCNF.Alt.getCode] <;> omega
+    simp only [Fir.LeanIR.CoreBodies.cases_alts_mk] at h1 ⊢
+    have h2 := Fir.LeanIR.CoreBodies.alt_getCode_size alt
+    simp_all <;> omega
 
 private theorem allCasesNormalized_of_supported
     {program : ImpureProgram} {joins : JoinPoints} {locals : LocalKinds}
@@ -2916,14 +2924,16 @@ private theorem allCasesNormalized_of_supported
                       hSub _ List.mem_cons_self
                     simp only [supportedAltsWithJoins, Bool.and_eq_true] at hA
                     rcases List.mem_cons.mp hx with rfl | hx
-                    · exact allCasesNormalized_of_supported hA.1.2
+                    · rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]
+                      exact allCasesNormalized_of_supported hA.1.2
                     · exact ih (fun a ha => hSub a (List.mem_cons_of_mem _ ha)) hA.2 x hx
                 | default body =>
                     have hInXs : LCNF.Alt.default body ∈ cases.alts.toList :=
                       hSub _ List.mem_cons_self
                     simp only [supportedAltsWithJoins, Bool.and_eq_true] at hA
                     rcases List.mem_cons.mp hx with rfl | hx
-                    · exact allCasesNormalized_of_supported hA.1
+                    · rw [Fir.LeanIR.CoreBodies.alt_getCode_default]
+                      exact allCasesNormalized_of_supported hA.1
                     · exact ih (fun a ha => hSub a (List.mem_cons_of_mem _ ha)) hA.2 x hx
           exact goAlts cases.alts.toList (fun _ ha => ha) hAlts
         · simp at hAlts
@@ -2979,20 +2989,18 @@ termination_by sizeOf code
 decreasing_by
   all_goals simp_wf
   all_goals try omega
-  · cases decl; simp_wf; simp only [LCNF.FunDecl.value]; omega
+  · cases decl; simp_wf; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; omega
   · have h1 := List.sizeOf_lt_of_mem hInXs
     rcases cases with ⟨tN, rT, dc, ⟨xs⟩⟩
-    simp only [LCNF.Cases.alts] at h1
+    simp only [Fir.LeanIR.CoreBodies.cases_alts_mk] at h1
     have h2 : sizeOf body < sizeOf (LCNF.Alt.ctorAlt info body rfl) := by simp; omega
     have h3 : sizeOf xs < sizeOf (LCNF.Cases.mk tN rT dc { toList := xs }) := by simp; omega
-    simp only [LCNF.Alt.getCode]
     omega
   · have h1 := List.sizeOf_lt_of_mem hInXs
     rcases cases with ⟨tN, rT, dc, ⟨xs⟩⟩
-    simp only [LCNF.Cases.alts] at h1
+    simp only [Fir.LeanIR.CoreBodies.cases_alts_mk] at h1
     have h2 : sizeOf body < sizeOf (LCNF.Alt.default body) := by simp
     have h3 : sizeOf xs < sizeOf (LCNF.Cases.mk tN rT dc { toList := xs }) := by simp; omega
-    simp only [LCNF.Alt.getCode]
     omega
 
 private theorem caseAltsNormalized_find_default
@@ -3167,13 +3175,13 @@ private theorem compileCode_emits_cacheSet
               | ctorAlt info b =>
                   simp only [HasNullaryFapAlts] at h
                   rcases h with h1 | h2
-                  · exact ⟨.ctorAlt info b, List.mem_cons_self, h1⟩
+                  · exact ⟨.ctorAlt info b, List.mem_cons_self, by rwa [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]⟩
                   · obtain ⟨x, hx, hfx⟩ := ih h2
                     exact ⟨x, List.mem_cons_of_mem _ hx, hfx⟩
               | default b =>
                   simp only [HasNullaryFapAlts] at h
                   rcases h with h1 | h2
-                  · exact ⟨.default b, List.mem_cons_self, h1⟩
+                  · exact ⟨.default b, List.mem_cons_self, by rwa [Fir.LeanIR.CoreBodies.alt_getCode_default]⟩
                   · obtain ⟨x, hx, hfx⟩ := ih h2
                     exact ⟨x, List.mem_cons_of_mem _ hx, hfx⟩
         exact go cases.alts.toList hHas
@@ -3183,7 +3191,10 @@ private theorem compileCode_emits_cacheSet
       | ctorAlt info altCode =>
           subst hAltEq
           obtain ⟨thenBody, hThen, hThenOps⟩ := hCtorOps info altCode hAltIn
-          have hAltNorm : AllCasesNormalized altCode := hNorm.2 (.ctorAlt info altCode) hAltIn
+          rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt] at hAltHas
+          have hAltNorm : AllCasesNormalized altCode := by
+            have hNormAlt := hNorm.2 (.ctorAlt info altCode) hAltIn
+            rwa [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt] at hNormAlt
           exact hThenOps _ (compileCode_emits_cacheSet hAltNorm hAltHas
             (finishCompileResult_eq_ok_iff.mpr hThen) hFind hParams hEff)
       | default altCode =>
@@ -3191,7 +3202,10 @@ private theorem compileCode_emits_cacheSet
           have hFindDef := caseAltsNormalized_find_default hNorm.1 hAltIn
           unfold compileCaseFallbackWithM at hFB
           rw [hFindDef] at hFB
-          have hAltNorm : AllCasesNormalized altCode := hNorm.2 (.default altCode) hAltIn
+          rw [Fir.LeanIR.CoreBodies.alt_getCode_default] at hAltHas
+          have hAltNorm : AllCasesNormalized altCode := by
+            have hNormAlt := hNorm.2 (.default altCode) hAltIn
+            rwa [Fir.LeanIR.CoreBodies.alt_getCode_default] at hNormAlt
           exact hFBOps _ (compileCode_emits_cacheSet hAltNorm hAltHas
             (finishCompileResult_eq_ok_iff.mpr hFB) hFind hParams hEff)
   | .oset _ _ _ cont =>
@@ -3292,16 +3306,16 @@ termination_by sizeOf code
 decreasing_by
   all_goals simp_wf
   all_goals try omega
-  · cases decl; simp_wf; simp only [LCNF.FunDecl.value]; omega
+  · cases decl; simp_wf; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; omega
   · have h1 := List.sizeOf_lt_of_mem hAltIn
     rcases cases with ⟨tN, rT, dc, ⟨xs⟩⟩
-    simp only [LCNF.Cases.alts] at h1
+    simp only [Fir.LeanIR.CoreBodies.cases_alts_mk] at h1
     have h2 : sizeOf altCode < sizeOf (LCNF.Alt.ctorAlt info altCode rfl) := by simp; omega
     have h3 : sizeOf xs < sizeOf (LCNF.Cases.mk tN rT dc { toList := xs }) := by simp; omega
     omega
   · have h1 := List.sizeOf_lt_of_mem hAltIn
     rcases cases with ⟨tN, rT, dc, ⟨xs⟩⟩
-    simp only [LCNF.Cases.alts] at h1
+    simp only [Fir.LeanIR.CoreBodies.cases_alts_mk] at h1
     have h2 : sizeOf altCode < sizeOf (LCNF.Alt.default altCode) := by simp
     have h3 : sizeOf xs < sizeOf (LCNF.Cases.mk tN rT dc { toList := xs }) := by simp; omega
     omega

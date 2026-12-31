@@ -214,7 +214,7 @@ theorem ScalarProgram.meetsContract
   · intro input init legal related tr w ev cut
     exact hostedModel.cut_real cut
 
-open private concreteOfScalar from Fir.Compiler.EmptyStart
+open Fir.Compiler (concreteOfScalar)
 
 /-- The contract applies to a real input at every unary scalar signature.
 Every scalar value has a physical lane, and execution from the initial

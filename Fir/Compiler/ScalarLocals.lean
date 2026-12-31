@@ -1,4 +1,6 @@
-import Fir.Compiler.Coverage
+module
+
+public import Fir.Compiler.Coverage
 
 /-!
 # Scalar compiler local lookup bridge
@@ -6,6 +8,8 @@ import Fir.Compiler.Coverage
 This file connects the source local table used by scalar lowering with the
 parameter and effective-row tables emitted by Wasm lowering.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Coverage
 

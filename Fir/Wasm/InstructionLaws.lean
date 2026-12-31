@@ -1,15 +1,20 @@
-import Fir.Wasm.RuntimeOpLaws
-import Fir.Wasm.ValidateLaws
-import Lean.Meta.Constructions.CasesOnSameCtor
+module
+
+public import Fir.Wasm.RuntimeOpLaws
+public import Fir.Wasm.ValidateLaws
+public import Lean.Meta.Constructions.CasesOnSameCtor
+meta import Lean.Meta.Constructions.CasesOnSameCtor
+import Fir.LeanIR.CoreBodies
 
 /-! # The equality test of instructions and functions is equality -/
+
+@[expose] public section
 
 namespace Fir.Wasm
 open Lean
 
-local instance : LawfulBEq FVarId where
-  eq_of_beq {a b} h := by cases a; cases b; exact congrArg _ (eq_of_beq (α := Name) h)
-  rfl {a} := by cases a; exact beq_self_eq_true (α := Name) _
+local instance : LawfulBEq FVarId :=
+  Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
 
 run_meta mkCasesOnSameCtor `Fir.Wasm.Instruction.sameConstructor ``Instruction
 

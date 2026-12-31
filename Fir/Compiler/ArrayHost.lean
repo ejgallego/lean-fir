@@ -1,7 +1,11 @@
-import Fir.Compiler.ArrayReads
-import Fir.Compiler.PrimitiveHost
-import Fir.Wasm.Concrete.Released
-import Fir.Wasm.Concrete.SpecHeapRC
+module
+
+public import Fir.Compiler.ArrayReads
+public import Fir.Compiler.PrimitiveHost
+public import Fir.Wasm.Concrete.Released
+public import Fir.Wasm.Concrete.SpecHeapRC
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,7 +1,9 @@
-import Fir.Compiler.HeapClosures
-import Fir.Compiler.HeapHeadroom
-import Fir.Wasm.Concrete.ClosureAllocationCorrectness
-import Fir.Wasm.Concrete.SpecHeapOwned
+module
+
+public import Fir.Compiler.HeapClosures
+public import Fir.Compiler.HeapHeadroom
+public import Fir.Wasm.Concrete.ClosureAllocationCorrectness
+public import Fir.Wasm.Concrete.SpecHeapOwned
 
 /-!
 # Partial application in a mixed Wasm32 heap
@@ -10,6 +12,8 @@ The closure descriptor fixes the type of every slot. The ordinary argument
 relation supplies its bits, and the module's two tables supply its indices.
 The heap charge covers the header and all aligned slots.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

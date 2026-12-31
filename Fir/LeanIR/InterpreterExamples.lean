@@ -1,5 +1,11 @@
-import Fir.LeanIR.Interpreter
-import Fir.LeanIR.RuntimeCanonicalTests
+module
+
+public import Fir.LeanIR.Interpreter
+public import Fir.LeanIR.RuntimeCanonicalTests
+meta import Fir.LeanIR.Interpreter
+meta import Fir.LeanIR.RuntimeCanonicalTests
+
+@[expose] public section
 
 namespace Fir.LeanIR
 

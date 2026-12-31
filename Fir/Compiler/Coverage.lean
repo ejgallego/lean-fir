@@ -1,6 +1,10 @@
-import Fir.Compiler.WideCheck
-import Fir.Wasm.Validate
-import Fir.Wasm.LowerInversion
+module
+
+public import Fir.Compiler.WideCheck
+public import Fir.Wasm.Validate
+public import Fir.Wasm.LowerInversion
+import all Fir.Wasm.Validate
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Coverage obligations for the Tier 1 and compiler-v2 backends
@@ -10,6 +14,8 @@ and export coverage proofs.  In particular, the public ownership checker
 retains the upstream unique-declaration-name invariant, and the Wasm
 admission predicate discharges the preliminary supported-declaration scan.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Coverage
 

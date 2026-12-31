@@ -1,5 +1,7 @@
-import Fir.Compiler.HeapClosureSteps
-import Fir.Wasm.Concrete.SpecHeapCanonical
+module
+
+public import Fir.Compiler.HeapClosureSteps
+public import Fir.Wasm.Concrete.SpecHeapCanonical
 
 /-!
 # Closure application and capture transfer
@@ -9,6 +11,8 @@ invalidate its header before those reads. On a shared closure the spec retains
 captures first and the runtime decrements the parent first. The heap ranking
 prevents a captured reference to the parent, so the two orders agree.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

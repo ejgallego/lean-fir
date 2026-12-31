@@ -1,5 +1,7 @@
-import Fir.Compiler.HeapClosureCall
-import Fir.LeanIR.Spec.Ownership.Params
+module
+
+public import Fir.Compiler.HeapClosureCall
+public import Fir.LeanIR.Spec.Ownership.Params
 
 /-!
 # Operand loads for boxed calls
@@ -9,6 +11,8 @@ imposed on dead variables or on erased parameters that are never read.
 An erased *argument* emits the Wasm32 zero word. A live argument passed
 to an erased parameter still reads the original local before binding.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 
@@ -92,14 +96,16 @@ theorem checked_boxed_param {p : Spec.Param}
     (obj : (ImpureType.ofExpr? p.type).any (·.isObjectField) = true) :
     ∃ expected, checkedAbiKind? p.type = .ok (some expected) ∧
       expected.isObjectField = true := by
+  have kind {ty : Expr} {k : AbiKind} (h : abiKind? ty = .ok (some k)) :
+      checkedAbiKind? ty = .ok (some k) := by rw [checkedAbiKind?, h]; rfl
   generalize p.type = ty at obj ⊢
   unfold ImpureType.ofExpr? at obj
   split at obj <;> first
     | contradiction
-    | exact ⟨.object, rfl, rfl⟩
-    | exact ⟨.tagged, rfl, rfl⟩
-    | exact ⟨.tobject, rfl, rfl⟩
-    | exact ⟨.erased, rfl, rfl⟩
+    | exact ⟨.object, kind abiKind?_object, rfl⟩
+    | exact ⟨.tagged, kind abiKind?_tagged, rfl⟩
+    | exact ⟨.tobject, kind abiKind?_tobject, rfl⟩
+    | exact ⟨.erased, kind abiKind?_erased, rfl⟩
 
 theorem compileArg_operand {ctx : Fir.Wasm.Context} {arg : Spec.Arg}
     {code : List Instruction} {k : AbiKind}

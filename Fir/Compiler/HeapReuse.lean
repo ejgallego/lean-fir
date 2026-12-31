@@ -1,11 +1,13 @@
-import Fir.Compiler.PrimitiveHeap
-import Fir.Compiler.HeapClosureCall
-import Fir.Compiler.HeapNumbers
-import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
-import Fir.Wasm.Concrete.SpecHeapPersist
-import Fir.Wasm.Concrete.SpecHeapReleased
-import Fir.Wasm.Concrete.SpecHeapReuse
-import Fir.Wasm.Concrete.SpecHeapUpdate
+module
+
+public import Fir.Compiler.PrimitiveHeap
+public import Fir.Compiler.HeapClosureCall
+public import Fir.Compiler.HeapNumbers
+public import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
+public import Fir.Wasm.Concrete.SpecHeapPersist
+public import Fir.Wasm.Concrete.SpecHeapReleased
+public import Fir.Wasm.Concrete.SpecHeapReuse
+public import Fir.Wasm.Concrete.SpecHeapUpdate
 
 /-!
 # Which operations may allocate in a released block
@@ -14,6 +16,8 @@ import Fir.Wasm.Concrete.SpecHeapUpdate
 leaf objects, constructors and closures. An operation that returns a tagged
 value allocates nothing.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Wasm.Concrete.SpecHeap

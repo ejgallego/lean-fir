@@ -1,8 +1,13 @@
-import Fir.LeanIR.Runtime
+module
+
+public import Fir.LeanIR.Runtime
+meta import Fir.LeanIR.Runtime
 
 /-!
 # Executable reference runtime checks
 -/
+
+@[expose] public section
 
 namespace Fir.LeanIR.Impure
 

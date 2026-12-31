@@ -1,4 +1,6 @@
-import Fir.Compiler.Simulation.Paths
+module
+
+public import Fir.Compiler.Simulation.Paths
 
 /-!
 # What the general proof uses of the wide ownership check
@@ -9,6 +11,8 @@ call, and how the bound values fit their declared types. They are stated here
 for every entry that `checkTier1Wide` accepts. The proofs use preservation and
 do not open the certificate, except for the start.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.WideCheck
 open Lean Lean.Compiler Fir.LeanIR Fir.LeanIR.Spec

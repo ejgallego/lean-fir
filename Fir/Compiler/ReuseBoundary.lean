@@ -1,6 +1,8 @@
-import Fir.Compiler.LiveBoundary
-import Fir.Compiler.HeapReuse
-import Fir.Wasm.Concrete.SpecHeapReleased
+module
+
+public import Fir.Compiler.LiveBoundary
+public import Fir.Compiler.HeapReuse
+public import Fir.Wasm.Concrete.SpecHeapReleased
 
 /-!
 # The heap relation of hosts that reuse released blocks
@@ -9,6 +11,8 @@ With reuse, a related memory state also lists its released blocks correctly: no
 block overlaps a live object. A start and the answer of an external host must
 satisfy this too, because the next allocation uses the list.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Compiler.Primitives

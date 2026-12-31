@@ -1,7 +1,9 @@
-import Fir.Compiler.PrimitiveHeap
-import Fir.Wasm.Concrete.SpecHeapNumbers
-import Fir.Wasm.Concrete.SpecHeapReleased
-import Fir.Wasm.Concrete.SpecHeapReuse
+module
+
+public import Fir.Compiler.PrimitiveHeap
+public import Fir.Wasm.Concrete.SpecHeapNumbers
+public import Fir.Wasm.Concrete.SpecHeapReleased
+public import Fir.Wasm.Concrete.SpecHeapReuse
 
 /-!
 # Allocations keep the numbers canonical
@@ -9,6 +11,8 @@ import Fir.Wasm.Concrete.SpecHeapReuse
 An allocation in a released block copies the header that the operation wrote at the frontier.
 The allocators of numbers write the least count of limbs, and the other objects are no numbers.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Wasm.Concrete.SpecHeap

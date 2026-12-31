@@ -1,5 +1,7 @@
-import Fir.Compiler.HeapRepresents
-import Fir.Wasm.RuntimeOpLaws
+module
+
+public import Fir.Compiler.HeapRepresents
+public import Fir.Wasm.RuntimeOpLaws
 
 /-!
 # Closure shapes of an actual symbolic module
@@ -9,6 +11,8 @@ from the module's partial applications, and the exact checked identifiers
 that the allocator puts in the header. A successful allocation witnesses
 both lookups, even for tables larger than the addressable index space.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 
@@ -168,7 +172,7 @@ private def shape? (t : ClosureTables) : RuntimeOp → Option (Name × Array Abi
 
 /-- Keep the target and capture descriptor paired as in the original
 operation. Pairing unrelated entries could invent unused shapes. -/
-def moduleClosures (m : Fir.Wasm.Module) : List (Name × Array AbiKind) :=
+@[no_expose] def moduleClosures (m : Fir.Wasm.Module) : List (Name × Array AbiKind) :=
   m.runtimeOperations.toList.filterMap (shape? (.ofModule m))
 
 theorem mem_moduleClosures {m : Fir.Wasm.Module} {f : Name} {ks : Array AbiKind} :

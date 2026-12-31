@@ -1,4 +1,10 @@
-import Fir.Compiler.WideCheck
+module
+
+public import Fir.Compiler.WideCheck
+meta import Fir.Compiler.WideCheck
+import all Fir.LeanIR.FloatPrimitives
+import all Fir.Wasm.Emit.ExternalRuntime
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Contract probes
@@ -7,6 +13,8 @@ Regression checks for `Contract.lean`: wrong caches, wrong reference counts,
 hidden closure captures and starving hosts are rejected, the laws of
 `TargetModel` are consistent, and `Correct` has consequences under every model.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.ContractProbes
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Wasm.Concrete
@@ -77,21 +85,83 @@ def externCall (name : Name) (params : List Expr) (result : Expr) : ImpureProgra
 
 def unaryCall (name : Name) := externCall name [tobject] tobject
 
+private theorem unary_signature {i : Fir.Wasm.Import} {name : Name}
+    (ok : Fir.Wasm.externalImport { constDecl with
+      name, params := #[⟨⟨.num `x 0⟩, `x, tobject, false⟩], value := .extern ⟨[]⟩ } = .ok i) :
+    i.signature.params.size = 1 := by
+  simp [Fir.Wasm.externalImport,Fir.Wasm.ExternalTypes.signature,Fir.Wasm.abiKind,
+    Fir.Wasm.resultKinds,constDecl,Fir.Wasm.abiKind?_tobject,Bind.bind,Except.bind,pure,Except.pure] at ok
+  subst ok; rfl
+
+private theorem signature_size {s t : Fir.Wasm.Signature} (same : (some s == some t) = true) :
+    s.params.size = t.params.size := by
+  cases s; cases t
+  rw [Option.some_beq_some] at same
+  simp only [BEq.beq,Fir.Wasm.instBEqSignature.beq,Bool.and_eq_true] at same
+  have same := same.1
+  simp only [Array.isEqv] at same
+  split at same
+  · assumption
+  · contradiction
+
+private theorem unary_excluded {name : Name} {a b : Fir.Wasm.AbiKind} {results}
+    (known : Fir.Wasm.Emit.ResidentLinker.residentSignature? name =
+      some { params := #[a,b], results }) :
+    residentExtern { constDecl with
+      name, params := #[⟨⟨.num `x 0⟩, `x, tobject, false⟩], value := .extern ⟨[]⟩ } = false := by
+  unfold residentExtern
+  split
+  · next i ok =>
+    have one := unary_signature ok
+    apply Bool.eq_false_iff.mpr
+    intro same
+    simp only [Fir.Wasm.Emit.ResidentLinker.implements,known] at same
+    have two := signature_size same
+    rw [one] at two
+    exact absurd two (by simp)
+  · rfl
+
 theorem unary_not_binary {Export Abi : Type} (lookup : ByteArray → Name → Option (Export × Abi))
     {name : Name} (no : residentExtern { constDecl with
       name, params := #[⟨⟨.num `x 0⟩, `x, tobject, false⟩], value := .extern ⟨[]⟩ } = false) :
     ¬ (binaryBackend lookup).Supported (unaryCall name) #[`zero] := fun h =>
   Bool.false_ne_true (no.symm.trans (h.2 _ (Array.mem_def.mpr (.tail _ (.head _))) _ rfl))
 
+open Fir.Wasm.Emit in
+private theorem natAdd_signature : ResidentLinker.residentSignature? `Nat.add =
+    some { params := #[.tobject,.tobject], results := #[.tobject] } := by
+  simp [ResidentLinker.residentSignature?,ResidentLinker.residentFamilies,
+    ExternalRuntime.mathDeclarations,ExternalRuntime.coreOps,
+    ExternalRuntime.compiledDeclarations,FloatPrimitives.Op.entry,FloatPrimitives.all,
+    ResidentNumeric.externalDeclarations,ResidentNumeric.requiredExternalDeclarations,
+    ResidentNumeric.expectedSignature?]
+
+open Fir.Wasm.Emit in
+private theorem stringDecEq_signature : ResidentLinker.residentSignature? `String.decEq =
+    some { params := #[.object,.object], results := #[.uint8] } := by
+  simp [ResidentLinker.residentSignature?,ResidentLinker.residentFamilies,
+    ExternalRuntime.mathDeclarations,ExternalRuntime.coreOps,
+    ExternalRuntime.compiledDeclarations,FloatPrimitives.Op.entry,FloatPrimitives.all,
+    FloatPrimitives.names,
+    ResidentNumeric.externalDeclarations,ResidentNumeric.requiredExternalDeclarations,
+    ResidentNumeric.additionalExternalDeclarations,ResidentNatArithmetic.externalDeclarations,
+    ResidentFixedWidth.externalDeclarations,ResidentFloat.externalDeclarations,
+    ResidentRuntime.getObjTagNatDeclaration,ResidentArray.availableExternalDeclarations,
+    ResidentArray.externalDeclarations,ResidentByteArray.externalDeclarations,
+    ResidentNatMod.declaration,ResidentNatShift.declaration,ResidentNatShift.log2Declaration,
+    ResidentPlatform.declaration,ResidentUSize.externalDeclarations,
+    ResidentString.availableExternalDeclarations,ResidentString.externalDeclarations,
+    ResidentString.expectedSignature?]
+
 theorem unary_natAdd_excluded {Export Abi : Type}
     (lookup : ByteArray → Name → Option (Export × Abi)) :
     ¬ (binaryBackend lookup).Supported (unaryCall `Nat.add) #[`zero] :=
-  unary_not_binary lookup (by decide +kernel)
+  unary_not_binary lookup (unary_excluded natAdd_signature)
 
 theorem unary_stringDecEq_excluded {Export Abi : Type}
     (lookup : ByteArray → Name → Option (Export × Abi)) :
     ¬ (binaryBackend lookup).Supported (unaryCall `String.decEq) #[`zero] :=
-  unary_not_binary lookup (by decide +kernel)
+  unary_not_binary lookup (unary_excluded stringDecEq_signature)
 
 theorem unary_hosted {A Export Abi : Type} (adapt : Fir.Wasm.Module → Except String A)
     (lookup : A → Name → Option (Export × Abi)) {name : Name}
@@ -119,10 +189,18 @@ def at_ (src) (rt : Spec.Runtime .bits32) := Spec.atTime constMod pol src (start
 theorem at_succ {src rt n s} (h : at_ src rt n = .inr s) : at_ src rt (n+1) = Spec.step constMod pol src s := by
   simp only [at_,Spec.atTime] at h ⊢; rw [h]
 
-/-- `zero` returns 0 from every runtime in which it is not cached yet. -/
-theorem zero_run (src) {rt : Spec.Runtime .bits32} (miss : rt.globals.lookup `zero = none) :
+private theorem zero_found : constMod.program.findDecl? `zero = some constDecl := by
+  simp [constMod,Spec.Module.ofProgram,Program.findDecl?,constDecl]
+
+/-- The first five states of `zero` from a runtime in which it is not cached yet. -/
+private theorem zero_states (src) {rt : Spec.Runtime .bits32} (miss : rt.globals.lookup `zero = none) :
+    at_ src rt 1 = .inr ⟨.call `zero #[],[],rt⟩ ∧
+    at_ src rt 2 = .inr ⟨.code {env := [],result := some .tobject}
+      (.let ⟨y,`y,tobject,.lit (.nat 0)⟩ (.return y)),[.cache `zero],rt⟩ ∧
+    at_ src rt 3 = .inr ⟨.code {env := [(y,tag 0)],result := some .tobject} (.return y),[.cache `zero],rt⟩ ∧
+    at_ src rt 4 = .inr ⟨.ret (tag 0) .owned,[.cache `zero],rt⟩ ∧
     at_ src rt 5 = .inr ⟨.ret (tag 0) .owned,[],{ rt with globals := (`zero,tag 0) :: rt.globals }⟩ := by
-  have found : constMod.program.findDecl? `zero = some constDecl := rfl
+  have found := zero_found
   have kind : (constMod.metaOf `zero).initClass = .closedLazy := rfl
   have eager : (constMod.metaOf `zero).eager = false := rfl
   have ty : ImpureType.ofExpr? constDecl.type = some .tobject := rfl
@@ -135,12 +213,22 @@ theorem zero_run (src) {rt : Spec.Runtime .bits32} (miss : rt.globals.lookup `ze
     rfl
   have s3 : at_ src rt 3 = .inr ⟨.code {env := [(y,tag 0)],result := some .tobject} (.return y),[.cache `zero],rt⟩ := by
     rw [at_succ s2]; rfl
-  have s4 : at_ src rt 4 = .inr ⟨.ret (tag 0) .owned,[.cache `zero],rt⟩ := by rw [at_succ s3]; rfl
+  have s4 : at_ src rt 4 = .inr ⟨.ret (tag 0) .owned,[.cache `zero],rt⟩ := by
+    have same : (y == y) = true := (@beq_self_eq_true _ _ CoreBodies.fvarId_lawfulBEq.toReflBEq y)
+    rw [at_succ s3]
+    simp only [Spec.step,Spec.advance,Spec.runCode,Spec.Scope.get,List.lookup,same,Spec.need,Bind.bind,Except.bind]
+    rfl
   have keep : Spec.persistAt rt.heap.size rt.heap (tag 0) = .ok rt.heap := by
     cases rt.heap.size <;> simp [Spec.persistAt,tag]
   have whole : Spec.deepLive rt.heap.size rt.heap (tag 0) = true := by simp [Spec.deepLive,tag]
+  refine ⟨s1,s2,s3,s4,?_⟩
   rw [at_succ s4]
   simp only [Spec.step,Spec.advance,Spec.cache,Spec.ensure,whole,keep,↓reduceIte,Bind.bind,Except.bind]; rfl
+
+/-- `zero` returns 0 from every runtime in which it is not cached yet. -/
+theorem zero_run (src) {rt : Spec.Runtime .bits32} (miss : rt.globals.lookup `zero = none) :
+    at_ src rt 5 = .inr ⟨.ret (tag 0) .owned,[],{ rt with globals := (`zero,tag 0) :: rt.globals }⟩ :=
+  (zero_states src miss).2.2.2.2
 
 theorem zero_result {src} {rt : Spec.Runtime .bits32} (miss : rt.globals.lookup `zero = none) {b}
     (beh : SourceBehaves constMod pol src `zero ⟨#[],[],rt⟩ b) :
@@ -282,7 +370,7 @@ theorem zero_legal {H : HeapRelation} {Abi} {M : Abi → Spec.Module → Name �
     (a : M abi constMod `zero) (r : ∃ mem am, H #[] mem am) :
     LegalInput constMod `zero slots src H M abi ⟨#[],[],{}⟩ :=
   { abi := a, trace := rfl
-    args := ⟨⟨constDecl,rfl,.nil⟩,by intro i h; rw [args0] at h; cases h⟩
+    args := ⟨⟨constDecl,zero_found,.nil⟩,by intro i h; rw [args0] at h; cases h⟩
     owned := ⟨rfl,by
       show Spec.Ownership _ _ (Spec.Roots.arguments {owned := []} constMod `zero #[]) _
       rw [args0]; exact empty_owned _⟩
@@ -291,9 +379,10 @@ theorem zero_legal {H : HeapRelation} {Abi} {M : Abi → Spec.Module → Name �
     representable := r }
 
 theorem zero_small (src) : SmallRun constMod src `zero ⟨#[],[],{}⟩ := by
+  obtain ⟨s1,s2,s3,s4,s5⟩ := zero_states src (rt := {}) rfl
   have stop : ∀ k, at_ src {} (k+6) = .inl (.terminates #[] 0 (.tagged 0)) := by
     intro k; induction k with
-    | zero => rfl
+    | zero => exact (at_succ s5).trans rfl
     | succ k ih =>
       show Spec.atTime constMod pol src (start {}) (k+6+1) = _
       rw [Spec.atTime,show Spec.atTime constMod pol src (start {}) (k+6) = _ from ih]
@@ -301,12 +390,22 @@ theorem zero_small (src) : SmallRun constMod src `zero ⟨#[],[],{}⟩ := by
   · intro n t h
     change at_ src {} n = .inl (.goesWrong t) at h
     rcases n with _|_|_|_|_|_|n
-    iterate 6 (cases h)
+    · cases h
+    · cases s1.symm.trans h
+    · cases s2.symm.trans h
+    · cases s3.symm.trans h
+    · cases s4.symm.trans h
+    · cases s5.symm.trans h
     rw [stop] at h; cases h
   · intro n s h
     change at_ src {} n = .inr s at h
     rcases n with _|_|_|_|_|_|n
-    iterate 6 (cases h; decide)
+    · cases h; decide
+    · cases s1.symm.trans h; decide
+    · cases s2.symm.trans h; decide
+    · cases s3.symm.trans h; decide
+    · cases s4.symm.trans h; decide
+    · cases s5.symm.trans h; decide
     rw [stop] at h; cases h
 
 /-- Under every model that satisfies the laws, a correct compiler returns 0

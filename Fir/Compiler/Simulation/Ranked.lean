@@ -1,4 +1,6 @@
-import Fir.Compiler.Simulation.Paths
+module
+
+public import Fir.Compiler.Simulation.Paths
 
 /-!
 # Simulation through erased instructions
@@ -8,6 +10,8 @@ Allow the same target state and time in that case, but require a strict
 decrease in a natural number associated to the source. Thus every infinite
 execution still covers every target time, including on a silent suffix.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Simulation
 

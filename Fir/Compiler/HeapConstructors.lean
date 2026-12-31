@@ -1,6 +1,8 @@
-import Fir.Compiler.HeapArguments
-import Fir.Compiler.WideCheck
-import Fir.Compiler.HeapLiterals
+module
+
+public import Fir.Compiler.HeapArguments
+public import Fir.Compiler.WideCheck
+public import Fir.Compiler.HeapLiterals
 
 /-!
 # Checked constructor lets and the precise operands they emit
@@ -10,6 +12,8 @@ invariant after that step ensures every stored field is object-shaped.
 It therefore suffices to relate individual local reads to recover the
 complete ordered list of Wasm32 operands.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

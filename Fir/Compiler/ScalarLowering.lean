@@ -1,7 +1,11 @@
-import Fir.Compiler.Coverage
-import Fir.Compiler.HeapLiterals
-import Fir.Compiler.ScalarLocals
-import Fir.Wasm.Validate
+module
+
+public import Fir.Compiler.Coverage
+public import Fir.Compiler.HeapLiterals
+public import Fir.Compiler.ScalarLocals
+public import Fir.Wasm.Validate
+
+@[expose] public section
 
 open Fir.Wasm
 namespace Fir.Compiler.Coverage

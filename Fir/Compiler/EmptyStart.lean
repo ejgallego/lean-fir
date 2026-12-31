@@ -1,8 +1,12 @@
-import Fir.Compiler.Contract
-import Fir.Wasm.Concrete.SpecHeap
+module
+
+public import Fir.Compiler.Contract
+public import Fir.Wasm.Concrete.SpecHeap
 
 /-! A concrete empty caller and its initial hosted heap represent any
 nullary declaration's input roots. -/
+
+@[expose] public section
 
 namespace Fir.Compiler
 
@@ -28,7 +32,7 @@ private theorem emptyOwnership :
     intro l cell j value child present live field closed points
     simp at present
 
-private def concreteOfScalar : Spec.ScalarValue .bits32 → ConcreteValue
+def concreteOfScalar : Spec.ScalarValue .bits32 → ConcreteValue
   | .uint8 value => .word32 (Word32.ofUInt8 value)
   | .uint16 value => .word32 (Word32.ofUInt16 value)
   | .uint32 value => .word32 (Word32.ofUInt32 value)

@@ -1,4 +1,6 @@
-import Fir.Compiler.HeapHeadroom
+module
+
+public import Fir.Compiler.HeapHeadroom
 
 /-!
 # Literal bindings in the checked source and the mixed heap
@@ -9,6 +11,8 @@ a tagged literal at its destination. Naturals and strings are the two
 literal forms implemented by runtime calls. Other literals compile to
 constants.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 
@@ -55,10 +59,20 @@ private theorem keeps_result {ty : Expr} {t : ImpureType} {k : AbiKind}
     (t == .erased || t == .void) = false := by
   unfold ImpureType.ofExpr? at source
   split at source <;> cases source <;> try rfl
-  · change Except.ok AbiKind.erased = (.ok k : Except CompileError _) at abi
+  · have kind : checkedAbiKind (.const ``lcErased []) = .ok .erased := by
+      simp only [checkedAbiKind, abiKind]
+      rw [show abiKind? (.const ``lcErased []) = _ from abiKind?_erased]
+      rfl
+    rw [kind] at abi
     cases abi
     cases lit <;> contradiction
-  · contradiction
+  · have none : ∃ e, checkedAbiKind (.const ``lcVoid []) = .error e := by
+      simp only [checkedAbiKind, abiKind]
+      rw [show abiKind? (.const ``lcVoid []) = _ from abiKind?_void]
+      exact ⟨_, rfl⟩
+    obtain ⟨e, none⟩ := none
+    rw [none] at abi
+    contradiction
 
 theorem step_literal (literal : decl.value = .lit lit)
     (ctrl : st.control = .code sc (.let decl tail))

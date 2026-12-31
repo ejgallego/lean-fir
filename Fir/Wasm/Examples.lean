@@ -1,9 +1,19 @@
-import Fir.Wasm.Lower
-import Fir.Wasm.CanonicalAbiTests
-import Fir.Wasm.Handle
-import Fir.Wasm.Validate
-import Fir.Wasm.WellFormed
-import Fir.LeanIR.InterpreterExamples
+module
+
+public import Fir.Wasm.Lower
+public import Fir.Wasm.CanonicalAbiTests
+public import Fir.Wasm.Handle
+public import Fir.Wasm.Validate
+public import Fir.Wasm.WellFormed
+public import Fir.LeanIR.InterpreterExamples
+meta import Fir.Wasm.Lower
+meta import Fir.Wasm.CanonicalAbiTests
+meta import Fir.Wasm.Handle
+meta import Fir.Wasm.Validate
+meta import Fir.Wasm.WellFormed
+meta import Fir.LeanIR.InterpreterExamples
+
+@[expose] public section
 
 namespace Fir.Wasm
 

@@ -1,5 +1,10 @@
-import Fir.LeanIR.Spec
-import Fir.Wasm.Lower
+module
+
+public import Fir.LeanIR.Spec
+public import Fir.Wasm.Lower
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 namespace Fir.Compiler.CacheArity
 
@@ -348,13 +353,19 @@ private theorem checkedCode_noNullary (name : Name) (g : Check.Context)
       (motive_4 := motiveCode) (motive_5 := motiveArray) (motive_6 := motiveList)
       (by intro ctorName params body h bodyIH ctx nonempty bodyOk; nomatch h)
       (by intro info body h bodyIH ctx nonempty bodyOk
+          rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt] at bodyOk
           exact NoNullaryCallAlt.ctorAltCode (bodyIH ctx nonempty bodyOk))
       (by intro body bodyIH ctx nonempty bodyOk
+          rw [Fir.LeanIR.CoreBodies.alt_getCode_default] at bodyOk
           exact NoNullaryCallAlt.defaultCode (bodyIH ctx nonempty bodyOk))
       (by intro fvar binder params ty body bodyIH ctx nonempty bodyOk
+          rw [Fir.LeanIR.CoreBodies.funDecl_value_mk] at bodyOk ⊢
           exact bodyIH ctx nonempty bodyOk)
       (by intro typeName resultType discr alts altsIH ctx nonempty altsOk
-          exact NoNullaryCall.casesCode (altsIH ctx discr none nonempty altsOk))
+          rw [Fir.LeanIR.CoreBodies.cases_discr_mk, Fir.LeanIR.CoreBodies.cases_alts_mk] at altsOk
+          exact NoNullaryCall.casesCode (by
+            rw [Fir.LeanIR.CoreBodies.cases_alts_mk]
+            exact altsIH ctx discr none nonempty altsOk))
       (by intro d k tailIH ctx nonempty codeOk
           obtain ⟨t, _, letOk, tailOk⟩ := codeLet_parts codeOk
           have nextNonempty : TargetNonempty name (afterLet ctx d t) :=
@@ -416,7 +427,8 @@ private theorem checkedCode_noNullary (name : Name) (g : Check.Context)
           cases head with
           | ctorAlt info body =>
             obtain ⟨bodyOk, restOk⟩ := alternativesCtor_parts altsOk
-            have headSafe := headIH (ctx.branch x info.cidx info.isRef) nonempty bodyOk
+            have headSafe := headIH (ctx.branch x info.cidx info.isRef) nonempty
+              (by rwa [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt])
             let next := if ((ctx.tested.lookup x).isSome || (ctx.tokens.lookup x).isSome) && info.cidx ≤ 1
               then some (1 - info.cidx) else fallback
             have restSafe := tailIH ctx x next nonempty restOk
@@ -427,7 +439,7 @@ private theorem checkedCode_noNullary (name : Name) (g : Check.Context)
             obtain ⟨bodyOk, restOk⟩ := alternativesDefault_parts altsOk
             cases fallback with
             | none =>
-              have headSafe := headIH ctx nonempty (by simpa [LCNF.Alt.getCode] using bodyOk)
+              have headSafe := headIH ctx nonempty (by simpa [Fir.LeanIR.CoreBodies.alt_getCode_default] using bodyOk)
               have restSafe := tailIH ctx x none nonempty (by simpa using restOk)
               rcases (List.mem_cons.mp mem) with eq | tailMem
               · subst alt; exact headSafe
@@ -437,7 +449,7 @@ private theorem checkedCode_noNullary (name : Name) (g : Check.Context)
               have branchSame : branchCtx.program = ctx.program := by rfl
               have headSafe := headIH branchCtx
                 (targetNonempty_of_program_eq branchSame nonempty)
-                (by simpa [branchCtx, LCNF.Alt.getCode] using bodyOk)
+                (by simpa [branchCtx, Fir.LeanIR.CoreBodies.alt_getCode_default] using bodyOk)
               have restSafe := tailIH ctx x (some n) nonempty (by simpa using restOk)
               rcases (List.mem_cons.mp mem) with eq | tailMem
               · subst alt; exact headSafe

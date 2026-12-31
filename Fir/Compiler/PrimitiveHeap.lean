@@ -1,6 +1,10 @@
-import Fir.Compiler.LeafPrimitives
-import Fir.Compiler.HeapHeadroom
-import Fir.Compiler.PrimitiveString
+module
+
+public import Fir.Compiler.LeafPrimitives
+public import Fir.Compiler.HeapHeadroom
+public import Fir.Compiler.PrimitiveString
+
+@[expose] public section
 
 set_option autoImplicit false
 

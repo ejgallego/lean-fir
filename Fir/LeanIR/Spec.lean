@@ -1,4 +1,6 @@
-import Fir.LeanIR.Spec.Ownership.Check
+module
+
+public import Fir.LeanIR.Spec.Ownership.Check
 
 /-!
 # Semantics of Final Impure LCNF
@@ -45,3 +47,5 @@ regression tests.
 compares the results with native values. `make examples` builds it together with
 the regression tests.
 -/
+
+@[expose] public section

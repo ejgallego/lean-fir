@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.SpecHeapPersist
-import Fir.LeanIR.Spec.Proofs.Forest
+module
+
+public import Fir.Wasm.Concrete.SpecHeapPersist
+public import Fir.LeanIR.Spec.Proofs.Forest
+
+@[expose] public section
 
 set_option autoImplicit false
 

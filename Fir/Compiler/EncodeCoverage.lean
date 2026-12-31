@@ -1,12 +1,23 @@
-import Lean.Elab.Command
-import Fir.Compiler.RoutedCoverage
-import Fir.Wasm.Emit.Binary
-import Fir.Wasm.Emit.BinaryNames
-import Fir.Wasm.Emit.ResidentLinker
-import Fir.Wasm.RuntimeOpLaws
-import Fir.Wasm.ValidateLaws
-import Std.Data.HashSet.Lemmas
-import Std.Data.HashMap.Lemmas
+module
+
+public import Lean.Elab.Command
+meta import Lean.Elab.Command
+public import Fir.Compiler.RoutedCoverage
+public import Fir.Wasm.Emit.Binary
+public import Fir.Wasm.Emit.BinaryNames
+public import Fir.Wasm.Emit.ResidentLinker
+public import Fir.Wasm.RuntimeOpLaws
+public import Fir.Wasm.ValidateLaws
+public import Std.Data.HashSet.Lemmas
+public import Std.Data.HashMap.Lemmas
+import Fir.LeanIR.CoreBodies
+import all Fir.LeanIR.FloatPrimitives
+import all Fir.Compiler.RoutedCoverage
+import all Fir.Wasm.Emit.Binary
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Emit.CachedExport
+import all Fir.Wasm.Symbol
+import all Fir.Wasm.Validate
 
 /-!
 # Stage 3 of `Covers (binaryBackend)`: Binary Encoding & Name-Preparation Coverage
@@ -36,6 +47,8 @@ of `Fir.Compiler.Contract.compileBinaryArtifact`:
    `compileBinaryArtifact`'s exact
    `lowerWithTailCalls → BinaryNames.prepare → CachedExport.route → encode` order.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.EncodeCoverage
 
@@ -124,19 +137,11 @@ open Internal
 
 /-! ## Local lawfulness instances -/
 
-local instance : ReflBEq FVarId where
-  rfl := by
-    intro x
-    cases x with
-    | mk n =>
-        change (n == n) = true
-        exact beq_self_eq_true n
+local instance : ReflBEq FVarId :=
+  Fir.LeanIR.CoreBodies.fvarId_lawfulBEq.toReflBEq
 
-local instance : LawfulBEq FVarId where
-  eq_of_beq := by
-    rintro ⟨a⟩ ⟨b⟩ h
-    change (a == b) = true at h
-    exact congrArg FVarId.mk (beq_iff_eq.mp h)
+local instance : LawfulBEq FVarId :=
+  Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
 
 local instance : LawfulHashable FVarId where
   hash_eq _ _ h := by cases LawfulBEq.eq_of_beq h; rfl
@@ -4328,7 +4333,7 @@ private theorem compileCodeCore_declRefOp (code : LCNF.Code .impure) :
                       have hValLt : sizeOf decl.value < sizeOf (LCNF.Code.jp decl cont) := by
                         cases decl with
                         | mk f b p t v =>
-                            change sizeOf v < sizeOf (LCNF.Code.jp (LCNF.FunDecl.mk f b p t v) cont)
+                            rw [Fir.LeanIR.CoreBodies.funDecl_value_mk]
                             simp only [LCNF.Code.jp.sizeOf_spec, LCNF.FunDecl.mk.sizeOf_spec]
                             omega
                       apply instrRuntimeOpProp_append
@@ -4372,7 +4377,8 @@ private theorem compileCodeCore_declRefOp (code : LCNF.Code .impure) :
                           | mk tn rt d alts =>
                               cases alts with
                               | mk as =>
-                                  have h1 := List.sizeOf_lt_of_mem (show LCNF.Alt.default dcode ∈ as from hAltMem)
+                                  have h1 := List.sizeOf_lt_of_mem (show LCNF.Alt.default dcode ∈ as by
+                                    rwa [Fir.LeanIR.CoreBodies.cases_alts_mk] at hAltMem)
                                   simp only [LCNF.Code.cases.sizeOf_spec, LCNF.Cases.mk.sizeOf_spec,
                                     Array.mk.sizeOf_spec, LCNF.Alt.default.sizeOf_spec] at h1 ⊢
                                   omega
@@ -4423,7 +4429,8 @@ private theorem compileCodeCore_declRefOp (code : LCNF.Code .impure) :
                                             | mk tn rt d alts =>
                                                 cases alts with
                                                 | mk as =>
-                                                    have h1 := List.sizeOf_lt_of_mem (show LCNF.Alt.ctorAlt info ccode ∈ as from hAltMem)
+                                                    have h1 := List.sizeOf_lt_of_mem (show LCNF.Alt.ctorAlt info ccode ∈ as by
+                                                      rwa [Fir.LeanIR.CoreBodies.cases_alts_mk] at hAltMem)
                                                     simp only [LCNF.Code.cases.sizeOf_spec, LCNF.Cases.mk.sizeOf_spec,
                                                       Array.mk.sizeOf_spec, LCNF.Alt.ctorAlt.sizeOf_spec] at h1 ⊢
                                                     omega

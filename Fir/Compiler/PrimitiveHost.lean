@@ -1,6 +1,10 @@
-import Fir.Compiler.PrimitiveHeap
-import Fir.Compiler.PrimitiveTable
-import Fir.LeanIR.Spec.Ownership.Params
+module
+
+public import Fir.Compiler.PrimitiveHeap
+public import Fir.Compiler.PrimitiveTable
+public import Fir.LeanIR.Spec.Ownership.Params
+
+@[expose] public section
 
 set_option autoImplicit false
 

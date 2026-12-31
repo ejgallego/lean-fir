@@ -1,5 +1,7 @@
-import Fir.Compiler.Coverage
-import Fir.Wasm.RuntimeOpLaws
+module
+
+public import Fir.Compiler.Coverage
+public import Fir.Wasm.RuntimeOpLaws
 
 /-!
 # Runtime calls in generated code
@@ -8,6 +10,8 @@ The collector scans nested branches as well as top-level code. Its hash
 set only suppresses calls already represented in the ordered array. The
 tail-call pass retains that array from the original function bodies.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Coverage
 

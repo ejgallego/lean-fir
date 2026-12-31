@@ -1,6 +1,10 @@
-import Fir.Compiler.HeapResult
+module
+
+public import Fir.Compiler.HeapResult
 
 /-! Facts for direct returns that leave the source heap untouched. -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Contract
 

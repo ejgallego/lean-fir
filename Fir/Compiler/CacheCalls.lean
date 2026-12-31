@@ -1,5 +1,7 @@
-import Fir.Compiler.RuntimeOps
-import Fir.Wasm.LowerInversion
+module
+
+public import Fir.Compiler.RuntimeOps
+public import Fir.Wasm.LowerInversion
 
 /-!
 # Cached call operations in lowered functions
@@ -9,6 +11,8 @@ Successful lowering emits the matching cache-set operation in that call's
 function body; the runtime-operation table then carries it through the
 tail-call pass.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Coverage
 

@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-12-26
-reproduction: Fir/Compiler/GeneralCoverage.lean
-regression: Fir/Compiler/GeneralCoverage.lean
+reproduction: Fir/Compiler/GeneralCoverageExamples.lean
+regression: Fir/Compiler/GeneralCoverageExamples.lean
 ---
 
 # Summary
@@ -21,8 +21,8 @@ rejects it via `RuntimeOp.abiWellFormed` (`value != .erased`).
 
 ## Minimal reproduction
 
-In `Fir/Compiler/GeneralCoverage.lean` (`erasedCachedProgram` /
-`erasedCachedCall_counterexample`):
+In `Fir/Compiler/GeneralCoverageExamples.lean` (`erasedCachedProgram` /
+`erasedCachedCall_rejected_by_wasmSupported`):
 
 - `entry (x : uint32) : uint32 := return x`
 - `erasedConst : erased := let e : erased := .erased; return e`
@@ -37,11 +37,12 @@ erasedCachedProgram` fails with
 ## Exact commands
 
 ```text
-LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true lake build Fir.Compiler.GeneralCoverage
+LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true lake build Fir.Compiler.GeneralCoverageExamples
 ```
 
-The theorem `Fir.Compiler.GeneralCoverage.erasedCachedCall_counterexample` proves
-the discrepancy directly in Lean with only standard axioms.
+The theorem `Fir.Compiler.GeneralCoverage.erasedCachedCall_rejected_by_wasmSupported`
+proves, with only standard axioms, that this accepted program still fails to lower
+and that `WasmSupported` now rejects it.
 
 ## Expected semantics
 
@@ -61,9 +62,10 @@ whole-module check in `lowerWithClosureTargetFilter`.
 
 ## Proof or differential evidence
 
-Proved in `Fir/Compiler/GeneralCoverage.lean`:
-`erasedCachedCall_counterexample` establishes:
-`Accepted m `entry ∧ SupportedEntries m.program #[`entry] ∧ Fir.Wasm.lower m.program = .error (.malformed "generated runtime operation violates the semantic ABI")`.
+Proved in `Fir/Compiler/GeneralCoverageExamples.lean`:
+`erasedCachedCall_rejected_by_wasmSupported` establishes:
+`Accepted m `entry ∧ ¬ WasmSupported m.program ∧ ¬ SupportedEntries m.program #[`entry] ∧ Fir.Wasm.lower m.program = .error (.malformed "generated runtime operation violates the semantic ABI")`.
+Before the fix, `SupportedEntries` accepted the program.
 
 ## Semantic impact
 

@@ -5,6 +5,7 @@ import FirBlueprint.Chapters.WasmAndBinary
 import Fir.Compiler.TargetProbes
 import Fir.Compiler.PrimitiveHeadroom
 import Fir.Compiler.GeneralCoverage
+import Fir.Compiler.GeneralCoverageExamples
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -148,7 +149,7 @@ the reusing host.
 *
   * `FIR-BUG-wasm-none-erased-cached-call-admission` & `FIR-BUG-wasm-none-fvar-erased-guarded-join-admission`
   * `fixed`
-  * Both are now rejected by `Fir.Wasm.WasmSupported` and witnessed by {bpref "probe-general-coverage-admissions"}[] in `GeneralCoverage.lean`, making Stages 1–3 of `Covers` ({bpref "v2-general-coverage"}[]) unconditional.
+  * Both are now rejected by `Fir.Wasm.WasmSupported` and witnessed by {bpref "probe-general-coverage-admissions"}[] in `GeneralCoverageExamples.lean`, making Stages 1–3 of `Covers` ({bpref "v2-general-coverage"}[]) unconditional.
 *
   * `FIR-BUG-wasm-none-spec-heap-big-numeric-canonical` & `FIR-BUG-wasm-none-string-pos-multilimb-nat`
   * `fixed`
