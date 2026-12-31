@@ -1,4 +1,6 @@
-import Fir.LeanIR.Runtime
+module
+
+public import Fir.LeanIR.Runtime
 
 /-!
 # The earlier machine
@@ -6,6 +8,8 @@ import Fir.LeanIR.Runtime
 A 64-bit machine that runs with fuel. `make validate` and older proofs still use
 it. The semantics of the compiler theorems is `Fir.LeanIR.Spec`.
 -/
+
+@[expose] public section
 
 namespace Fir.LeanIR
 

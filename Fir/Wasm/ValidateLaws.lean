@@ -1,11 +1,17 @@
-import Fir.LeanIR.Arch
-import Fir.Wasm.Validate
-import Std.Data.HashSet.Lemmas
-import Std.Data.HashMap.Lemmas
+module
+
+public import Fir.LeanIR.Arch
+public import Fir.Wasm.Validate
+public import Std.Data.HashSet.Lemmas
+public import Std.Data.HashMap.Lemmas
+import all Fir.Wasm.ABI
+import all Fir.Wasm.Validate
 
 /-!
 Reusable symbolic-validator equations and index-folding laws for `Fir.Wasm`.
 -/
+
+@[expose] public section
 
 open Lean
 

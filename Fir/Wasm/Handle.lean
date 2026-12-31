@@ -1,5 +1,11 @@
-import Fir.Wasm.ABI
-import Fir.LeanIR.Runtime
+module
+
+public import Fir.Wasm.ABI
+public import Fir.LeanIR.Runtime
+meta import Fir.Wasm.ABI
+meta import Fir.LeanIR.Runtime.Model
+
+@[expose] public section
 
 namespace Fir.Wasm
 

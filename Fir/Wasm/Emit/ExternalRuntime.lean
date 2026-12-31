@@ -1,5 +1,10 @@
-import Fir.Wasm.ABI
-import Fir.LeanIR.FloatPrimitives
+module
+
+public import Fir.Wasm.ABI
+public import Fir.LeanIR.FloatPrimitives
+meta import Fir.LeanIR.FloatPrimitives
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ExternalRuntime
 
@@ -12,7 +17,7 @@ def sourceDeclarations : Array Name := #[
 
 private def coreOps := FloatPrimitives.all.filter (·.entry.core)
 
-def coreScalarDeclarations : Array Name :=
+@[no_expose] def coreScalarDeclarations : Array Name :=
   (coreOps.map (·.entry.name)).toArray
 
 /-- Genuine libm externals supplied by the separately compiled runtime. -/
@@ -31,7 +36,7 @@ FIR compiles their real exposed Lean bodies. Resident linking first consumes
 `coreScalarDeclarations`; the separately compiled math runtime then supplies
 only `compiledDeclarations` before producing a zero-import module.
 -/
-def mathDeclarations : Array Name :=
+@[no_expose] def mathDeclarations : Array Name :=
   -- Preserve the capture order. The libm entries precede floor.
   (coreOps.flatMap fun op =>
     if op = .floor then compiledDeclarations.toList ++ [op.entry.name]

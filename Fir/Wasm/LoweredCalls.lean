@@ -1,4 +1,7 @@
-import Fir.Wasm.LowerInversion
+module
+
+public import Fir.Wasm.LowerInversion
+import Fir.LeanIR.CoreBodies
 
 /-!
 # The calls in lowered code
@@ -7,6 +10,8 @@ A call in lowered code names a declaration of the program, or the apply function
 that a closure application asks for. So a program without closure applications
 gets no apply functions.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -443,12 +448,12 @@ private theorem alt_sizeOf {cs : LCNF.Cases .impure} {a : LCNF.Alt .impure}
     (h : a ∈ cs.alts.toList) : sizeOf a < sizeOf (LCNF.Code.cases cs) := by
   have := Array.sizeOf_lt_of_mem (Array.mem_toList_iff.mp h)
   rcases cs with ⟨n, t, x, as⟩
-  simp only [LCNF.Cases.alts] at this
+  simp only [Fir.LeanIR.CoreBodies.cases_alts_mk] at this
   simp_wf; omega
 
 private theorem fun_sizeOf (d : LCNF.FunDecl .impure) (k : LCNF.Code .impure) :
     sizeOf d.value < sizeOf (LCNF.Code.jp d k) := by
-  cases d; simp only [LCNF.FunDecl.value]; simp_wf; omega
+  cases d; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; simp_wf; omega
 
 private theorem caseTagTest_calls (mode : CaseDiscriminatorMode) (x : FVarId) (i : LCNF.CtorInfo) :
     CallsOnly P (caseTagTest mode x i) := by
@@ -512,13 +517,15 @@ theorem compileCodeCore_calls (code : LCNF.Code .impure) {ctx : Context} (T : ct
     obtain ⟨fb, hf, ok⟩ := core_bind ok
     refine chainWith_calls (fun i c o mem h => ?_) ?_ ok
     · have : sizeOf c < sizeOf (LCNF.Code.cases cs) := Nat.lt_trans (by simp_wf; omega) (alt_sizeOf mem)
-      exact compileCodeCore_calls c T decls (fun h => applied (.arm mem h)) h
+      exact compileCodeCore_calls c T decls (fun h => applied (.arm mem
+        (by rwa [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]))) h
     · unfold compileCaseFallbackWithM at hf
       split at hf
       · next d found =>
         have mem := List.mem_of_find?_eq_some found
         have : sizeOf d < sizeOf (LCNF.Code.cases cs) := Nat.lt_trans (by simp_wf) (alt_sizeOf mem)
-        exact compileCodeCore_calls d T decls (fun h => applied (.arm mem h)) hf
+        exact compileCodeCore_calls d T decls (fun h => applied (.arm mem
+          (by rwa [Fir.LeanIR.CoreBodies.alt_getCode_default]))) hf
       · contradiction
       · cases hf; exact .flat rfl
       · cases hf; exact .flat rfl

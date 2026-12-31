@@ -1,4 +1,10 @@
-import Fir.Wasm.Validate
+module
+
+public import Fir.Wasm.Validate
+meta import Fir.Wasm.Lower
+meta import Fir.Wasm.ABI
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ClosureDispatch
 
@@ -150,7 +156,7 @@ this generation-only optimization. Runtime imports are rebuilt from the
 rewritten functions, while external declaration imports preserve their
 existing order and signatures.
 -/
-def pruneClosedProgram (program : Fir.LeanIR.ImpureProgram) (module : Module)
+@[no_expose] def pruneClosedProgram (program : Fir.LeanIR.ImpureProgram) (module : Module)
     (validate : Bool := true) : Except PruneError (Module × PruneStats) := do
   if validate then
     match Fir.Wasm.validateModule module with

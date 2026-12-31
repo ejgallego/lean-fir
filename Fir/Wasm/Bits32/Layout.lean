@@ -1,5 +1,7 @@
-import Fir.LeanIR.Arch
-import Fir.Wasm.ABI
+module
+
+public import Fir.LeanIR.Arch
+public import Fir.Wasm.ABI
 
 /-!
 # Pure Wasm32 (`arch = .bits32`) Concrete Data Layout
@@ -27,6 +29,8 @@ Key differences from the retired `wasm32-lean64` hybrid:
   closures, bignums, and constructors); shrinking it is an orthogonal future
   optimization.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Bits32
 

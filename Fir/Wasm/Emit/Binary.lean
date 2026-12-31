@@ -1,4 +1,8 @@
-import Fir.Wasm.Validate
+module
+
+public import Fir.Wasm.Validate
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit
 
@@ -722,12 +726,12 @@ instruction origins. The ordinary binary is produced by the unchanged
 `encodeCore` path; tracing then checks every body and opcode against those
 already-produced bytes and fails closed on layout drift.
 -/
-def encodeWithOrigins (module : Module) : Except EncodeError OriginEncoding := do
+@[no_expose] def encodeWithOrigins (module : Module) : Except EncodeError OriginEncoding := do
   let bytes ← encodeCore module true
   return { bytes, origins := ← traceOrigins module bytes }
 
 /-- Validate and serialize one FIR symbolic module. -/
-def encode (module : Module) : Except EncodeError ByteArray :=
+@[no_expose] def encode (module : Module) : Except EncodeError ByteArray :=
   encodeCore module true
 
 /--
@@ -736,7 +740,7 @@ per-function flow check needed to emit explicit unreachable terminals, but
 does not repeat the module's entry/exit validation. Keep this at a composition
 boundary that has the validated module as its immediate input.
 -/
-def encodeValidated (module : Module) : Except EncodeError ByteArray :=
+@[no_expose] def encodeValidated (module : Module) : Except EncodeError ByteArray :=
   encodeCore module false
 
 end Fir.Wasm.Emit

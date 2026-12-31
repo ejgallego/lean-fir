@@ -1,4 +1,8 @@
-import Fir.Wasm.Validate
+module
+
+public import Fir.Wasm.Validate
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.BitExactFloat
 
@@ -73,7 +77,7 @@ Install an integer-lane wrapper only when the selected source signature
 contains an `f32` or `f64` parameter/result. Reinterpret instructions execute
 inside Wasm, so JavaScript never coerces a signaling NaN through `number`.
 -/
-def install (module : Module) (entry : Name) : Except String Module := do
+@[no_expose] def install (module : Module) (entry : Name) : Except String Module := do
   let source ← sourceFunction module entry
   let result ← entryResultKind entry source
   unless source.params.any (requiresTransport ·.snd) || requiresTransport result do
@@ -94,7 +98,7 @@ def install (module : Module) (entry : Name) : Except String Module := do
 Recover and verify the generated facade. Manifest emission fails closed if the
 export exists with a signature or body other than the canonical wrapper.
 -/
-def descriptor? (module : Module) (entry : Name) : Except String (Option Descriptor) := do
+@[no_expose] def descriptor? (module : Module) (entry : Name) : Except String (Option Descriptor) := do
   let source ← sourceFunction module entry
   let result ← entryResultKind entry source
   unless source.params.any (requiresTransport ·.snd) || requiresTransport result do
