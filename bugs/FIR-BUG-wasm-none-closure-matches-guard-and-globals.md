@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-closure-matches-guard-and-globals
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-25
 reproduction: integration/talos/FirTalos/Binary/HostedClosureMatches.lean
-regression: none
+regression: integration/talos/FirTalos/Binary/JointTheorem.lean
 ---
 
 # Summary
@@ -151,9 +151,8 @@ none
 
 ## Resolution and regression
 
-The [joint closure entry](../integration/talos/FirTalos/Binary/ClosureEntry.lean)
-now tracks both globals using the idle and pending states of the match and
-projection operations. It covers shared, exclusive and persistent hits,
-including final recycling. The counterexample for untracked globals in
-`HostedStoreRel` still holds. Composing the joint entry through all calls
-of a program remains open, so this card stays confirmed.
+Fixed for the final binary. The [joint closure entry](../integration/talos/FirTalos/Binary/ClosureEntry.lean)
+tracks both globals through the match and the projections, for shared, exclusive
+and persistent closures. `tableContract` composes this entry through all calls of
+a program. `HostedStoreRel` alone still does not constrain the globals, and
+`hostedStoreRel_closureMatches_dirtyGlobal_traps` keeps that counterexample.

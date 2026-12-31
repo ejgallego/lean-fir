@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-contract-oracle-rel-dead-alias-string-deceq
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -73,6 +73,6 @@ Local proof obligation. No upstream issue filed.
 
 ## Resolution and regression
 
-Draft for the maintainer's approval, on branch `phase2/open-field-draft`:
-`OracleRel` and `Frugal` cover the requests whose reachable objects are live.
-A request with a released argument is outside the law.
+Fixed in `261bd426e`. `OracleRel` and `Frugal` cover only the requests whose
+reachable objects are live (`LiveArgs`). A request with a released argument is
+outside the law. `stringDecEqOracleRel` proves the repaired law.

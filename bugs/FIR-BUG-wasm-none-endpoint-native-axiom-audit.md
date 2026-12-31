@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-endpoint-native-axiom-audit
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.33.0
 lean-revision: d8b18978322de05a8f3dba51ef03cf5461676c17
@@ -76,7 +76,8 @@ none
 
 ## Resolution and regression
 
-The W6 compiled audit compares exact dependency sets and rejects missing
-endpoints, unregistered axioms, and `sorryAx`. A source audit additionally
-covers the Talos integration tree. Eliminating the recorded native-evaluation
-dependencies remains unresolved; this card stays confirmed.
+Fixed. Commits up to `7855a3b75` removed the generated axioms. Every list in
+`TrustInventory.lean` now has only the three standard axioms. The audit compares
+exact sets and rejects a missing theorem, a new axiom and `sorryAx`. It also
+covers `Joint.tableCorrect` and `Joint.goal_of_gaps`, the main theorems of the
+current proof. The text above describes the state before the repair.

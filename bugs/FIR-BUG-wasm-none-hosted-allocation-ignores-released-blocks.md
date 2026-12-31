@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-hosted-allocation-ignores-released-blocks
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-25
 reproduction: integration/talos/artifact/resident-recycling-release-client.mjs
-regression: none
+regression: integration/talos/FirTalos/HostedSimpleGround.lean
 ---
 
 # Summary
@@ -70,11 +70,8 @@ none
 
 ## Resolution and regression
 
-The hosted model gets a list of released blocks. `Fir.Wasm.Concrete.allocateIn`
-takes the first block of the exact size and `releaseOnce` returns the blocks in
-the order of the emitted release. `HeapRel.alloc_in` and `HeapRel.dec_blocks`
-prove that both keep the heap relation. `resolveHostsIn true` selects the
-reusing host functions. `FirTalos.HostedReuse` proves their individual
-steps. The general simulation still uses the original frontier allocator.
-It must carry the released blocks through every operation before switching
-the resolver.
+Fixed. The hosted model has a list of released blocks. `allocateIn` takes the
+first block of the exact size, and `releaseOnce` returns blocks in the order of
+the emitted release. The general theorem `compiled_meetsContract_hosted` holds
+for the model with and without reuse, and the linking theorem `tableContract`
+uses the model with reuse.

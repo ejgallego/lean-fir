@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-impure-none-usize-slot-index
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.32.0
 lean-revision: 8c9756b28d64dab099da31a4c09229a9e6a2ef35
@@ -114,14 +114,10 @@ a runtime-adapter consumer change, not Wasm generation work.
 
 ## Resolution and regression
 
-The integration-owned runtime now exposes `getUSizeSlot` and `setUSizeSlot`,
-which translate Lean's absolute coordinate through the object-field prefix
-while retaining type-local semantic storage. The LCNF interpreter and real-V8
-semantic host use that contract. `absoluteUSizeSlotGuard` checks a three-object,
-one-`USize` layout directly, and the five `mixed-layout-*` differential cases
-cover object, `USize`, and scalar projections across native Lean, LCNF, and V8.
-
-The generated Wasm lowering already preserves the correct absolute index and
-needs no compiler change. Talos's symbolic and concrete hosts still need to
-consume the new slot operation before this card can move from `confirmed` to
-`fixed` for every downstream interpreter.
+Fixed. `getUSizeSlot` and `setUSizeSlot` translate Lean's absolute coordinate.
+The interpreter, the V8 host and the concrete Wasm runtime use this contract:
+`readUSizeSlot_refines` and `writeUSizeSlot_refines_with_capacity` relate the
+concrete operations to the source. `Spec` uses the absolute coordinate from the
+start. `absoluteUSizeSlotGuard` checks a layout with three objects and one
+`USize`, and the `mixed-layout-*` cases compare native Lean, the interpreter and
+V8.
