@@ -1,5 +1,9 @@
-import Fir.Compiler.Primitives
-import Fir.LeanIR.Spec.Proofs.Preservation
+module
+
+public import Fir.Compiler.Primitives
+public import Fir.LeanIR.Spec.Proofs.Preservation
+
+@[expose] public section
 
 set_option autoImplicit false
 

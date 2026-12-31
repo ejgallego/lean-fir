@@ -1,4 +1,6 @@
-import Fir.Compiler.Contract
+module
+
+public import Fir.Compiler.Contract
 
 /-!
 # Fixed semantics for nonnumeric private primitives
@@ -8,6 +10,8 @@ covers Lean's `String.decEq`, the real external used by compiled `String`
 comparison code.  The imported function takes two borrowed strings and returns
 its decision as a `UInt8` (`0` or `1`).
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Primitives
 
@@ -355,7 +359,7 @@ private theorem stringPair_hasRenamedSource
   rw [argsEq]
   exact stringPair_complete hc' hd' live0 live1 string0 string1
 
-private theorem stringDecEq_admissible (m : Spec.Module) :
+theorem stringDecEq_admissible (m : Spec.Module) :
     Spec.ExternalOracle.Admissible m stringDecEqMeaning := by
   constructor
   · intro rt caller req o reqWf call v h w report reply
@@ -463,7 +467,7 @@ private theorem stringDecEq_admissible (m : Spec.Module) :
         cases eq : stringEqRequestShape req <;> simp_all
       simp [stringDecEqMeaning, Spec.Renaming.reply, supported, supported']
 
-private theorem stringDecEqPure :
+theorem stringDecEqPure :
     ∀ (req : Spec.Request .bits32) ys h k w z,
       TraceRel (Same h k) req.args ys →
       match stringDecEqMeaning req h w,
