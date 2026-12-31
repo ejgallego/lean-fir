@@ -1,4 +1,6 @@
-import Fir.LeanIR.Spec.PrimitiveTypes
+module
+
+public import Fir.LeanIR.Spec.PrimitiveTypes
 
 /-!
 # The transition function
@@ -39,6 +41,8 @@ The references are to `EmitC.lean` in Lean v4.37.1.
 invalid here. Lean emits simple ground constants as static data. The machine
 evaluates such a constant at its first use, with the same value.
 -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 

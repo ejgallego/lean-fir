@@ -1,4 +1,6 @@
-import Fir.LeanIR.Spec.Model
+module
+
+public import Fir.LeanIR.Spec.Model
 
 /-!
 # Argument types of private primitives
@@ -9,6 +11,8 @@ and the compiler relies on it without a run-time check. `Request.typed` states
 this guarantee for the primitives that FIR implements itself. A run that violates
 it is undefined, and the machine stops before it asks the host.
 -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 

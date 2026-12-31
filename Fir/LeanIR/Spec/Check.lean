@@ -1,4 +1,7 @@
-import Fir.LeanIR.Spec.Model
+module
+
+public import Fir.LeanIR.Spec.Model
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Structural check of a captured program
@@ -11,6 +14,8 @@ The check does not make a run safe. Impure types do not say which constructor or
 which kind of object a value is, and they do not track ownership. The second is
 the task of `checkOwnership`.
 -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 
 open Lean Lean.Compiler
@@ -246,8 +251,8 @@ termination_by c => sizeOf c
 decreasing_by
   all_goals simp_all <;> try omega
   all_goals first
-    | cases d; simp_wf; simp only [LCNF.FunDecl.value]; omega
-    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+    | cases d; simp_wf; simp only [CoreBodies.funDecl_value_mk]; omega
+    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [CoreBodies.cases_alts_mk]; omega
 
 def alternatives (g : Context) (x : FVarId) (fallback : Option Nat) :
     List (LCNF.Alt .impure) → Result

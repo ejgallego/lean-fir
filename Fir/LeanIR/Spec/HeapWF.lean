@@ -1,4 +1,6 @@
-import Fir.LeanIR.Spec.Step
+module
+
+public import Fir.LeanIR.Spec.Step
 
 /-!
 # Ownership invariant and host assumptions
@@ -17,6 +19,8 @@ Terms used here and in the proofs:
 closed fields. Roots and open slots are not part of the state: the proofs supply
 them. `ExternalOracle.Admissible` is the assumption about the host.
 -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean
 

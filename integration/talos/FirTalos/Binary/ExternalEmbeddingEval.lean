@@ -63,7 +63,7 @@ theorem evalLet_both {ρ : Renaming} {s t : St} {sc tc : Sc}
       · have notRef : info.isRef = false := by
           cases h : info.isRef <;> simp_all
         simp only [ite_eq_right isRef]
-        simpa [Spec.evalLet.match_7, Bind.bind, Except.bind, Pure.pure, Except.pure] using
+        simpa [Bind.bind, Except.bind, Pure.pure, Except.pure] using
           (tagLet_both (x := d.fvarId) (ty := ty) (body := k) states scopes info.cidx)
   | oproj i x _ =>
       simpa only [bind_assoc, pure_bind] using

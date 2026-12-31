@@ -1,5 +1,7 @@
-import Fir.Compiler.Target
-import Fir.LeanIR.Spec.PanicCore
+module
+
+public import Fir.Compiler.Target
+public import Fir.LeanIR.Spec.PanicCore
 
 /-!
 # Machine state of Final Impure LCNF
@@ -15,6 +17,8 @@ Ownership is a matter of the proofs (`HeapWF`), not of the machine. The one trac
 of it in the state is the `ResultMode` of a returned value, which no transition
 reads.
 -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 
 open Lean Lean.Compiler
