@@ -126,6 +126,7 @@ proof-trust-sources:
 
 proof-trust-tests:
 	@bash scripts/quiet-run.sh proof-trust-tests -- python3 integration/talos/test_proof_trust.py
+	@bash scripts/quiet-run.sh axiom-walk-tests -- python3 -B scripts/test_axiom_walk.py
 
 # Prepares the official Talos project and forces its compiled inventory audit.
 proof-trust:

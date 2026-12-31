@@ -27,6 +27,27 @@ PROOF_ROOTS = (
     "integration/talos/retained-initializer",
 )
 
+# Declarations that may use a further axiom. No theorem of the project depends on them.
+NATIVE_PROBE = "_private.FirTalos.TrustAuditTests.0.FirTalos.TrustAudit.nativeProbe"
+WALK_EXCEPTIONS = (
+    # The audit's own test of a native axiom.
+    (NATIVE_PROBE, f"{NATIVE_PROBE}._native.native_decide.ax_1_1"),
+    (f"{NATIVE_PROBE}._native.native_decide.ax_1_1",
+     f"{NATIVE_PROBE}._native.native_decide.ax_1_1"),
+    # Implementations that only run in the validation corpus.
+    ("Fir.Validation.Corpus.NativeEffects.recordImpl", "lcProof"),
+    ("Fir.Validation.Corpus.NativeEffects.recordByteArrayImpl", "lcProof"),
+)
+
+
+def walk_command(root: Path) -> list[str]:
+    """Follow all types and bodies of FIR and FirTalos; Lean's stored lists can be too short."""
+    command = ["lake", "env", "lean", "--run", str(root / "scripts/axiom_walk.lean"),
+               "--prefix", "Fir", "--prefix", "FirTalos"]
+    for declaration, axiom in WALK_EXCEPTIONS:
+        command += ["--except", f"{declaration}={axiom}"]
+    return command + ["FirTalos"]
+
 
 def source_files(root: Path) -> list[Path]:
     files = set(root.glob("*.lean"))
@@ -90,11 +111,14 @@ def audit_compiled(root: Path, already_prepared: bool = False) -> int:
         # Refresh the dependency cone before forcing the audit itself. This prevents
         # a stale audit olean from turning the gate green without checking endpoints.
         subprocess.run(
-            ["lake", "build", "FirTalos.TrustAudit"], cwd=project, env=env, check=True
+            ["lake", "build", "FirTalos"], cwd=project, env=env, check=True
         )
-    return subprocess.run(
+    inventory = subprocess.run(
         ["lake", "env", "lean", "FirTalos/TrustAudit.lean"], cwd=project, env=env
     ).returncode
+    if inventory != 0:
+        return inventory
+    return subprocess.run(walk_command(root), cwd=project, env=env).returncode
 
 
 def main() -> int:
