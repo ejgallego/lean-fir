@@ -287,8 +287,7 @@ Cross-cutting W6.5 state:
   over the generated local-load/call/local-set sequence; the source and
   concrete implementations report the same `RuntimeFault`, and the
   result-local write plus continuation remain unreachable;
-- source-fault preservation and target safety are audited separately in
-  `W6-FAULT-AUDIT.md`. Target memory/layout/global/ABI failures cannot satisfy
+- source-fault preservation and target safety are separate obligations. Target memory/layout/global/ABI failures cannot satisfy
   `ConcreteErrorSourceRel`; they require impossibility proofs under the
   runtime relation and explicit wasm32 resource premises;
 - pure external responses now expose `ConcretePureExternalPost`: result

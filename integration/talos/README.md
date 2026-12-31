@@ -75,5 +75,6 @@ git keeps it before the commit that retired it. The current proof still builds o
 parts of it: the remaining `Concrete*` files, such as the helper proofs in
 `ConcreteResident*`, and most of `FirTalos/Correctness/`.
 
-The `W6-*.md` documents describe the earlier proof as it was when they were
-written. The artifact checks still read [W6-COVERAGE.md](W6-COVERAGE.md).
+[W6-COVERAGE.md](W6-COVERAGE.md) describes the earlier proof as it was when it was
+written. The artifact checks still read it. Its other documents are
+[at the last commit that had them](https://github.com/ejgallego/lean-fir/tree/10275d471/integration/talos).
