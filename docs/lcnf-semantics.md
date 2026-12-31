@@ -163,8 +163,16 @@ between the test and the reuse of an object.
 7. **A closure applied to too many arguments** is released before the first call.
    Lean releases it after that call, so `isShared` can answer differently in
    between ([card](../bugs/FIR-BUG-impure-none-overapplication-release-order.md)).
-8. **Not modeled:** threads and tasks, calls from the host back into Lean,
-   exhaustion of memory or stack, and the wrapper around `main`.
+8. **`String.decodeChar` at a position where no character starts.** Lean's types
+   exclude this call. The machine asks the host, and should go wrong
+   ([card](../bugs/FIR-BUG-impure-none-string-decodechar-spec-typed.md)).
+9. **An erased result of a projection or a closure call.** The structural check
+   accepts it and the machine gives the erased value, but the compiled code
+   returns the original word or traps. No program of the corpus does this
+   ([projection](../bugs/FIR-BUG-contract-erased-object-projection.md),
+   [closure](../bugs/FIR-BUG-contract-erased-closure-result.md)).
+10. **Not modeled:** threads and tasks, calls from the host back into Lean,
+    exhaustion of memory or stack, and the wrapper around `main`.
 
 ## Questions for the Lean developers
 
