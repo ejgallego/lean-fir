@@ -26,11 +26,16 @@ def empty : MemoryState where
   memory := Array.replicate start 0
   heapCursor := start
 
-def tagged : TargetInit where
-  args := #[.word32 (.encodeImmediate 3 (by decide)), .word32 (.encodeImmediate 41 (by decide))]
+def immediates (x y : Nat) (hx : x ≤ WordSize.bits32.maxTaggedPayload := by decide)
+    (hy : y ≤ WordSize.bits32.maxTaggedPayload := by decide) : TargetInit where
+  args := #[.word32 (.encodeImmediate x hx), .word32 (.encodeImmediate y hy)]
   world := 0
   hostAddrs := []
   state := { mem := empty }
+
+def tagged := immediates 3 41
+def intSeed := immediates (2^30) 1
+def shiftSeed := immediates 1 31
 
 def lent (s : MemoryState) (x y : Word32) : TargetInit where
   args := #[.word32 x, .word32 y]
@@ -159,15 +164,17 @@ private theorem blank (art : BinaryArtifact) (b : ByteArray)
      ⟨Nat.zero_le _, fun l c _ _ at_ live => (deadOnly l c at_ live).elim⟩,
      fun l c _ _ at_ live => (deadOnly l c at_ live).elim⟩⟩
 
-private theorem tagged_related (art : CompiledArtifact typedBinaryBackend pow.program #[`zero] `zero)
+private theorem tagged_related {source : Spec.Module} {b : ByteArray} {x y : Nat}
+    {hx : x ≤ WordSize.bits32.maxTaggedPayload} {hy : y ≤ WordSize.bits32.maxTaggedPayload}
+    (art : CompiledArtifact typedBinaryBackend source.program #[`zero] `zero)
     (low : linkedReportFinish art.artifact.linked ≤ start) :
-    RelatedStart (binaryHeapRel art.artifact) art powWide tagged := by
+    RelatedStart (binaryHeapRel art.artifact) art (powInput b x y hx hy) (immediates x y hx hy) := by
   refine ⟨rfl, AddrMap.empty, ⟨blank art.artifact _ low, ⟨rfl, fun i h => (Nat.not_lt_zero i h).elim⟩,
     ⟨rfl, fun i h => (Nat.not_lt_zero i h).elim⟩⟩, rfl, ?_⟩
   intro i hi _
   rcases i with _|_|k
-  · exact .tagged 3 (by decide)
-  · exact .tagged 41 (by decide)
+  · exact .tagged x hx
+  · exact .tagged y hy
   · change k + 2 < 2 at hi
     omega
 
@@ -252,13 +259,48 @@ private def Prepared (source : Spec.Module) (input : SourceInput)
     linkedReportFinish art.artifact.linked ≤ start →
     ∀ seed, data = .ok seed → RelatedStart (binaryHeapRel art.artifact) art input seed
 
+/-- The wrapper has a single private scalar primitive. For every well-formed
+request its actual table host uses the leaf branch, including for Int.mul. -/
+private theorem table_hosts {name : Name} {borrow : Bool} (ordinary : isArrayRead name = false)
+    (art : BinaryArtifact) :
+    Hosts (call name borrow) tablePrimitives (binaryHostRel art) scalarPrimitives.meaning
+      (tableHostIn (call name borrow)) := by
+  have only (q : Spec.Request .bits32) (wf : q.wellFormed (call name borrow)) :
+      isArrayRead q.name = false ∧ q.publicIO = false := by
+    obtain ⟨_, d, found, ext, _, _, pub, _⟩ := wf
+    refine ⟨?_, pub.symm⟩
+    unfold Program.findDecl? at found
+    have named := Array.find?_some found
+    change (d.name == q.name) = true at named
+    rw [beq_iff_eq] at named
+    have mem := Array.mem_of_find?_eq_some found
+    simp [call, Spec.Module.ofProgram] at mem
+    rcases mem with rfl | rfl
+    · cases ext
+    · rw [← named]
+      exact ordinary
+  refine ⟨scalarPrimitives.admissible _, ?_, ?_⟩
+  · intro q h w wf _
+    simp only [tablePrimitives, Contract.Primitives.select, (only _ wf).1, Bool.false_eq_true, ↓reduceIte]
+  intro q h s am args w wf _ live rel vals
+  simp only [tableHostIn, (only _ wf).1, Bool.false_eq_true, ↓reduceIte]
+  rcases leafHostIn_agrees (call name borrow) scalarTable w wf live rel.heap vals with
+    ⟨r, src, tgt⟩ | ⟨c, fine, src, tgt⟩
+  · rw [show scalarPrimitives.meaning q h w = .refuse r from src, tgt]
+  rw [show scalarPrimitives.meaning q h w = .ok (build h c).2 (build h c).1 w from src, tgt]
+  rcases answerIn_related rel w fine with ⟨e, out, _⟩ | ⟨x, t, am', out, size, ext, next, val, _⟩
+  · exact .inl ⟨e, out⟩
+  · exact .inr ⟨x, t, am', none, out, size, ext, next, val, by simp [(only _ wf).2]⟩
+
 private theorem refutes {a : BinaryArtifact} {m : Wasm.Module}
     {idx : Nat} {abi : FirTalos.HostedAbi} {fuel cursor : Nat}
     {source : Spec.Module} {input : SourceInput} {data : Except ConcreteError TargetInit}
     {seed : TargetInit} (bytes : Nat) (eq : bytes = wordModulus)
     (accepted : Accepted source `zero)
     (privateCall : ∀ imports, PublicImported source imports)
-    (ops : NatHost.PrivateNat source) (legal : Legal source input)
+    {host : TargetOracle}
+    (laws : ∀ art, Hosts source tablePrimitives (binaryHostRel art) scalarPrimitives.meaning host)
+    (legal : Legal source input)
     (small : SmallRun source scalarPrimitives.meaning `zero input)
     (ready : Prepared source input data)
     (fits : cursor < wordModulus) (aligned : cursor % 8 = 0)
@@ -270,41 +312,46 @@ private theorem refutes {a : BinaryArtifact} {m : Wasm.Module}
     (low : linkedReportFinish a.linked ≤ start) (size : seed.state.mem.memory.size ≤ cursor)
     (emitted : FirTalos.ExecSteps.Emitted m) (closed : m.imports = [])
     (hit : replay fuel m (binarySlots a) idx seed cursor = true) :
-    ¬ Correct binaryModel scalarPrimitives := by
+    (¬ Correct binaryModel scalarPrimitives) ∧ (¬ Correct binaryModel tablePrimitives) := by
   let art : CompiledArtifact typedBinaryBackend source.program #[`zero] `zero :=
     ⟨a, idx, abi, compiled, exported⟩
-  have hosts := NatHost.hosts_in (art := a) ops
+  have hosts := laws a
   have bound : binaryHeadroom scalarPrimitives.meaning source `zero input (fill seed bytes cursor) :=
     ⟨⟨wordModulus - floorBytes - 8, by decide, budget⟩, small⟩
   have related := extend_start (source := source) eq (ready art low seed built) size fits aligned
   obtain ⟨tr, ev, actual⟩ := exhausted eq (by omega) emitted closed hit
-  have run : binaryRuns (leafHostIn source scalarTable) a idx (fill seed bytes cursor)
+  have run : binaryRuns host a idx (fill seed bytes cursor)
       (.exhausted tr seed.world ev) := by
     rw [binaryRuns, decoded]
     exact actual
-  intro correct
-  have meets := correct source `zero #[`zero] accepted (by simp) art (privateCall _) _ _ hosts
+  suffices fail : ∀ {prims}, Hosts source prims (binaryHostRel a) scalarPrimitives.meaning host →
+      ¬ Correct binaryModel prims from
+    ⟨fail ⟨hosts.admissible, fun _ _ _ _ _ => rfl, hosts.related⟩, fail hosts⟩
+  intro prims laws' correct
+  have meets := correct source `zero #[`zero] accepted (by simp) art (privateCall _) _ _ laws'
   exact meets.2.1 input _ (legal binaryModel art accepted _) related bound tr seed.world ev ⟨_, run, rfl⟩
 
 private theorem not_correct {source : Spec.Module} {input : SourceInput}
     {data : Except ConcreteError TargetInit} {left fuel : Nat}
     (accepted : Accepted source `zero)
     (privateCall : ∀ imports, PublicImported source imports)
-    (ops : NatHost.PrivateNat source) (legal : Legal source input)
+    {host : TargetOracle}
+    (laws : ∀ art, Hosts source tablePrimitives (binaryHostRel art) scalarPrimitives.meaning host)
+    (legal : Legal source input)
     (small : SmallRun source scalarPrimitives.meaning `zero input)
     (ready : Prepared source input data)
     (fits : wordModulus - left < wordModulus)
     (aligned : (wordModulus - left) % 8 = 0)
     (budget : wordModulus - left ≤ wordModulus - floorBytes - 8 + heapBytes input.rt.heap)
     (witness : test source data left fuel = true) :
-    ¬ Correct binaryModel scalarPrimitives := by
+    (¬ Correct binaryModel scalarPrimitives) ∧ (¬ Correct binaryModel tablePrimitives) := by
   unfold test at witness
   split at witness
   next _ _ seed compiled =>
     split at witness
     next idx abi m exported decoded =>
       simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, List.all_eq_true] at witness
-      exact refutes wordModulus rfl accepted privateCall ops legal small ready fits aligned budget
+      exact refutes wordModulus rfl accepted privateCall laws legal small ready fits aligned budget
         compiled rfl exported decoded witness.1.1.1.1 witness.1.1.1.2 witness.1.2 witness.1.1.2 witness.2
     · contradiction
   · contradiction
@@ -313,9 +360,6 @@ private theorem not_correct {source : Spec.Module} {input : SourceInput}
 
 private theorem got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
     Spec.RC.get opt msg = .ok ⟨u, h⟩ := by cases h; rfl
-
-open private Fir.LeanIR.Spec.RC.checkLet from Fir.LeanIR.Spec.Ownership.Check
-attribute [local cbv_opaque] Fir.LeanIR.Spec.RC.checkLet
 
 /-- The declarations have identical shape for every primitive tested.
 Keep the proof about the checker common and evaluate only four facts
@@ -365,13 +409,7 @@ local macro "check_call" : tactic => `(tactic| (
   · cbv
   · rw [Spec.RC.reach]; cbv
   · cbv
-  · cbv
-    all_goals rw [Spec.RC.checkCode.eq_def]
-    all_goals cbv
-    all_goals delta Fir.LeanIR.Spec.RC.checkLet
-    all_goals cbv
-    all_goals rw [Spec.RC.checkCode.eq_def]
-    all_goals cbv
+  · decide +kernel
   · exact Unrefined.unrefined_of_program (by decide_cbv)))
 
 set_option maxHeartbeats 3200000 in
@@ -383,35 +421,80 @@ private theorem accepted_div : Accepted (call ``Nat.div true) `zero := by check_
 set_option maxHeartbeats 3200000 in
 private theorem accepted_mod : Accepted (call ``Nat.mod true) `zero := by check_call
 
-open private ops from NatHeadroomBinary
-
-/-- Kernel-checked implications from three independent replays to the
+/-- Kernel-checked implications from independent replays to the
 failure of the no-exhaustion clause. Each test includes compilation, typed
 lookup, decoding, the initial image, and the actual Talos execution. -/
 theorem power_not_correct {fuel : Nat} (hit : test pow (.ok tagged) 64 fuel = true) :
-    ¬ Correct binaryModel scalarPrimitives := by
+    (¬ Correct binaryModel scalarPrimitives) ∧ (¬ Correct binaryModel tablePrimitives) := by
   refine not_correct (source := pow) (input := powWide) accepted_pow
-    (private_call _ _) (ops Nat.pow false rfl) pow_wide_legal pow_wide_small.1 ?_
+    (private_call _ _) (table_hosts (name := ``Nat.pow) (borrow := false) rfl)
+    pow_wide_legal pow_wide_small.1 ?_
     (by decide) (by decide) (by rw [pow_wide_charge]; decide) hit
   intro art low seed ready
   cases ready
-  exact tagged_related art low
+  exact tagged_related (source := pow) art low
 
 theorem division_not_correct {fuel : Nat} (hit : test div operands 64 fuel = true) :
-    ¬ Correct binaryModel scalarPrimitives := by
+    (¬ Correct binaryModel scalarPrimitives) ∧ (¬ Correct binaryModel tablePrimitives) := by
   refine not_correct (source := div) (input := divWide) accepted_div
-    (private_call _ _) (ops Nat.div true rfl) div_wide_legal div_wide_small.1 ?_
+    (private_call _ _) (table_hosts (name := ``Nat.div) (borrow := true) rfl)
+    div_wide_legal div_wide_small.1 ?_
     (by decide) (by decide) (by rw [div_wide_charge]; decide) hit
   exact fun art low _ ready => lent_related (source := div) _ art low ready
 
 theorem remainder_not_correct {fuel : Nat} (hit : test mod operands 8 fuel = true) :
-    ¬ Correct binaryModel scalarPrimitives := by
+    (¬ Correct binaryModel scalarPrimitives) ∧ (¬ Correct binaryModel tablePrimitives) := by
   refine not_correct (source := mod) (input := modWide) accepted_mod
-    (private_call _ _) (ops Nat.mod true rfl) mod_wide_legal mod_wide_small.1 ?_
+    (private_call _ _) (table_hosts (name := ``Nat.mod) (borrow := true) rfl)
+    mod_wide_legal mod_wide_small.1 ?_
     (by decide) (by decide) (by rw [mod_wide_charge]; decide) hit
   exact fun art low _ ready => lent_related (source := mod) _ art low ready
 
+set_option maxHeartbeats 3200000 in
+private theorem accepted_int : Accepted (call ``Int.mul true) `zero := by check_call
+
+set_option maxHeartbeats 3200000 in
+private theorem accepted_shift : Accepted (call ``Nat.shiftLeft true) `zero := by check_call
+
+/-- All host, input and budget premises are proved. The remaining Boolean
+executes the real compiler, decoder and marked-exhaustion replay. -/
+theorem int_not_correct {fuel : Nat} (hit : test intMul (.ok intSeed) 8 fuel = true) :
+    (¬ Correct binaryModel scalarPrimitives) ∧ (¬ Correct binaryModel tablePrimitives) := by
+  refine not_correct (source := intMul) (input := intStart) accepted_int (private_call _ _)
+    (table_hosts (name := ``Int.mul) (borrow := true) rfl) int_legal int_small.1 ?_
+    (by decide) (by decide) (by rw [int_charge]; decide) hit
+  intro art low seed ready
+  cases ready
+  exact tagged_related (source := intMul) art low
+
+theorem shift_not_correct {fuel : Nat} (hit : test shift (.ok shiftSeed) 64 fuel = true) :
+    (¬ Correct binaryModel scalarPrimitives) ∧ (¬ Correct binaryModel tablePrimitives) := by
+  refine not_correct (source := shift) (input := shiftStart) accepted_shift (private_call _ _)
+    (table_hosts (name := ``Nat.shiftLeft) (borrow := true) rfl) shift_legal shift_small.1 ?_
+    (by decide) (by decide) (by rw [shift_charge]; decide) hit
+  intro art low seed ready
+  cases ready
+  exact tagged_related (source := shift) art low
+
+/-- Compare the table host from the same seed before extending the store
+to the boundary. The five replies must fit in their result space alone. -/
+private def hostCost (m : Spec.Module) (data : Except ConcreteError TargetInit) : Option Nat := do
+  let seed ← data.toOption
+  let op ← m.program.decls[1]?
+  let s := seed.state.mem
+  match tableHostIn m op.name seed.args s seed.world with
+  | .ok (.word32 _) next _ _ => some (next.heapCursor - s.heapCursor)
+  | _ => none
+
+#guard hostCost intMul (.ok intSeed) == some 0
+#guard hostCost shift (.ok shiftSeed) == some 40
+#guard hostCost pow (.ok tagged) == some 48
+#guard hostCost div operands == some 48
+#guard hostCost mod operands == some 0
+
 -- Executable diagnostics. A successful fix should make these false.
+#guard test intMul (.ok intSeed) 8 128
+#guard test shift (.ok shiftSeed) 64 128
 #guard test pow (.ok tagged) 64 64
 #guard test div operands 64 512
 #guard test mod operands 8 512

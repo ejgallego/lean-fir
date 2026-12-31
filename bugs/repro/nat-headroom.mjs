@@ -26,6 +26,11 @@ const wideBudgets = new Map([
   ["Nat.pow", [64, 88, 96]],
 ])
 
+const extraBudgets = new Map([
+  ["Int.mul", [8, 40, 48]],
+  ["Nat.shiftLeft", [56, 64, 80, 88]],
+])
+
 // Each input and result here comes directly from the source run in Lean.
 function samples(file, limits) {
   const rows = readFileSync(`${directory}/${file}.tsv`, "utf8").trimEnd().split("\n")
@@ -47,8 +52,9 @@ const controls = [
   {name: "Nat.mod", x: 2n ** 32n + 2n, y: 2n ** 32n + 1n, margins: [16, 96]},
 ]
 
-function resultBytes(value) {
-  if (value < 2n ** 31n) return 0
+function resultBytes(value, signed = false) {
+  if (signed ? value >= -(2n ** 30n) && value < 2n ** 30n : value < 2n ** 31n) return 0
+  if (value < 0n) value = -value
   return 32 + 8 * Math.ceil(value.toString(2).length / 64)
 }
 
@@ -80,11 +86,12 @@ function instantiate({module, name, layout}) {
     low.fill(0x5a, report + 8)
     frame = [[0, low.slice(0, tableEnd)], [report, low.slice(report)]]
   }
-  return {e, host, frame}
+  return {e, host, frame, signed: name === "Int.mul"}
 }
 
-function execute({e, host, frame}, x, y, slack, expected, repeated = false) {
-  const a = host.allocateNatural(x), b = host.allocateNatural(y)
+function execute({e, host, frame, signed}, x, y, slack, expected, repeated = false) {
+  const allocate = v => signed ? host.allocateInteger(v) : host.allocateNatural(v)
+  const a = allocate(x), b = allocate(y)
   host.synchronizeResidentFrontierBeforeImport()
   if (slack !== undefined) {
     assert.equal(slack % 8, 0)
@@ -110,10 +117,10 @@ function execute({e, host, frame}, x, y, slack, expected, repeated = false) {
   }
   host.synchronizeResidentFrontierBeforeImport()
   const actual = host.classify(reply) === "immediate"
-    ? host.decodeImmediate(reply)
-    : host.readNatural(reply, host.readHeader(reply))
+    ? (signed ? BigInt.asIntN(31, host.decodeImmediate(reply)) : host.decodeImmediate(reply))
+    : (signed ? host.readInteger(reply) : host.readNatural(reply))
   assert.equal(actual, expected)
-  if (resultBytes(expected) === 0) {
+  if (resultBytes(expected, signed) === 0) {
     assert.equal(host.classify(reply), "immediate")
   } else {
     assert.notEqual(reply, a)
@@ -122,7 +129,7 @@ function execute({e, host, frame}, x, y, slack, expected, repeated = false) {
     if (privateTrial) assert.equal(reply, start)
     const header = host.readHeader(reply)
     assert.equal(header.rc, 1)
-    assert.equal(header.bytes, resultBytes(expected))
+    assert.equal(header.bytes, resultBytes(expected, signed))
   }
   for (const [p, copy] of kept.concat(frame ?? [])) {
     assert.deepEqual(new Uint8Array(e.memory.buffer, p, copy.length), copy, "protected bytes changed")
@@ -135,10 +142,12 @@ function probe(inputs, diagnostic) {
   for (const {name, x, y, margins, result} of inputs) {
     const module = load(name)
     const value = {
+      "Int.mul": () => x * y, "Nat.shiftLeft": () => x << y,
       "Nat.div": () => x / y, "Nat.mod": () => x % y,
       "Nat.pow": () => x ** y, "Nat.mul": () => x * y,
     }[name]()
     if (result !== undefined) assert.equal(result, value, "source disagrees with BigInt")
+    const bytes = resultBytes(value, name === "Int.mul")
     const results = []
     for (const margin of [undefined, ...margins]) {
       const growth = execute(instantiate(module), x, y, margin, value)
@@ -147,9 +156,9 @@ function probe(inputs, diagnostic) {
         ++traps
         assert(diagnostic && margin < margins.at(-1), "unexpected exhaustion")
       } else if (diagnostic) {
-        assert(growth >= resultBytes(value) && growth < margins.at(-1))
+        assert(growth >= bytes && growth < margins.at(-1))
       } else {
-        assert.equal(growth, resultBytes(value), "extra frontier growth")
+        assert.equal(growth, bytes, "extra frontier growth")
       }
       results.push(`${margin ?? "normal"}=${growth}`)
     }
@@ -164,7 +173,21 @@ if (privateTrial) {
   probe([...fixed, ...controls.filter(c => c.name !== "Nat.mul"), ...wide], false)
 } else {
   probe([...fixed, ...controls], false)
-  probe(wide, true)
+  probe([...wide, ...samples("extra", extraBudgets)], true)
+  // The endpoint's temporary can be reused. Releasing it leaves the first
+  // advance in place, so it cannot rescue the cold eight-byte case.
+  const endpoint = instantiate(load("Int.mul"))
+  const min = -(2n ** 30n)
+  const cold = execute(endpoint, min, 1n, 48, min)
+  assert(cold === 40 || cold === 0)
+  assert.equal(execute(endpoint, min, 1n, undefined, min, true), 0)
+  console.log(`Int.mul endpoint growth: first=${cold} repeat=0`)
+  // Returning just the signed endpoint directly would miss boxed operands.
+  probe([
+    {name: "Int.mul", x: 2n ** 31n, y: 0n, margins: [8, 256]},
+    {name: "Int.mul", x: -(2n ** 65n), y: 2n ** 65n, margins: [72, 512]},
+    {name: "Nat.shiftLeft", x: 2n ** 64n + 1n, y: 64n, margins: [72, 256]},
+  ], true)
 }
 
 // Reuse a single instance of each operation. In particular every new

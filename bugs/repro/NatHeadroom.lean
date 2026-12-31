@@ -5,7 +5,7 @@ import Fir.Compiler.PrimitiveHost
 Reproduce the headroom examples from the wide arithmetic bug card.
 The dead byte array charges prior allocation to the source heap. It has no
 fields, roots or target address. The two live inputs to division and remainder
-are lent by the caller, which keeps both shares. Power uses two tagged values.
+are lent by the caller, which keeps both shares. The other calls use two tagged values.
 -/
 
 open Lean Fir.LeanIR Fir.Compiler.Contract Fir.Compiler.ContractProbes Fir.Compiler.Primitives
@@ -148,29 +148,47 @@ theorem pow_wide_small : SmallRun pow scalarPrimitives.meaning `zero powWide ∧
     Returns pow powWide (3^41) :=
   checked (by decide +kernel)
 
+-- The negative endpoint has immediate payload 2^30. The shifted result
+-- is the first heap natural. Both start with an empty target free list.
+def intMul := call ``Int.mul true
+def shift := call ``Nat.shiftLeft true
+def intStart := powInput (bytes 524264) (2^30) 1
+def shiftStart := powInput (bytes 524238) 1 31
+
+set_option maxHeartbeats 2000000 in
+theorem int_small : SmallRun intMul scalarPrimitives.meaning `zero intStart ∧
+    Returns intMul intStart (2^30) :=
+  checked (by decide +kernel)
+
+set_option maxHeartbeats 2000000 in
+theorem shift_small : SmallRun shift scalarPrimitives.meaning `zero shiftStart ∧
+    Returns shift shiftStart (2^31) :=
+  checked (by decide +kernel)
+
 section
-variable (b : ByteArray) (x y : Nat) (hx : x ≤ WordSize.bits32.maxTaggedPayload)
+variable (name : Name) (lent : Bool) (b : ByteArray) (x y : Nat) (hx : x ≤ WordSize.bits32.maxTaggedPayload)
   (hy : y ≤ WordSize.bits32.maxTaggedPayload)
 
-private theorem pow_roots :
-    Spec.Roots.arguments {} pow `zero (powInput b x y hx hy).args = {} := by
-  have valid : 0 < pow.program.decls.size := Nat.zero_lt_succ 1
-  have decl : pow.program.findDecl? `zero = some pow.program.decls[0] := rfl
+private theorem tagged_roots :
+    Spec.Roots.arguments {} (call name lent) `zero (powInput b x y hx hy).args = {} := by
+  have valid : 0 < (call name lent).program.decls.size := Nat.zero_lt_succ 1
+  have decl : (call name lent).program.findDecl? `zero = some (call name lent).program.decls[0] := rfl
   unfold Spec.Roots.arguments
   rw [decl]
-  change ((#[(⟨⟨.num `x 0⟩, `x, tobject, false⟩ : Spec.Param), ⟨⟨.num `x 1⟩, `x, tobject, false⟩].zip
+  change ((#[(⟨⟨.num `x 0⟩, `x, tobject, lent⟩ : Spec.Param), ⟨⟨.num `x 1⟩, `x, tobject, lent⟩].zip
     (#[tag x hx, tag y hy] : Array V)).foldl
       (fun r p => Spec.Roots.add r p.2 p.1.borrow) {}) = {}
   rw [← Array.foldl_toList, Array.toList_zip]
-  rfl
+  cases lent <;> rfl
 
-private theorem pow_args : Spec.EntryArgs pow `zero (powInput b x y hx hy).args (powInput b x y hx hy).base := by
+private theorem tagged_args :
+    Spec.EntryArgs (call name lent) `zero (powInput b x y hx hy).args (powInput b x y hx hy).base := by
   constructor
   · refine ⟨_, rfl, ?_⟩
     refine .cons (t := .tobject) ?_ ?_ (.cons (t := .tobject) ?_ ?_ .nil) <;> rfl
   · intro l h
-    change l ∈ (Spec.Roots.arguments {} pow `zero (powInput b x y hx hy).args).borrowed at h
-    rw [pow_roots] at h
+    change l ∈ (Spec.Roots.arguments {} (call name lent) `zero (powInput b x y hx hy).args).borrowed at h
+    rw [tagged_roots] at h
     cases h
 
 private theorem pow_dead {l : Nat} {c : Spec.HeapCell .bits32}
@@ -183,11 +201,13 @@ private theorem pow_dead {l : Nat} {c : Spec.HeapCell .bits32}
     rw [Array.getElem?_eq_none (show (powInput b x y hx hy).rt.heap.size ≤ l+1 from Nat.succ_le_succ (Nat.zero_le _))] at at_
     cases at_
 
-private theorem pow_owned :
-    Spec.Owned pow (Spec.start pow `zero (powInput b x y hx hy).args (powInput b x y hx hy).rt) [] Spec.noSlots (powInput b x y hx hy).base := by
+private theorem tagged_owned :
+    Spec.Owned (call name lent) (Spec.start (call name lent) `zero
+      (powInput b x y hx hy).args (powInput b x y hx hy).rt) [] Spec.noSlots
+      (powInput b x y hx hy).base := by
   refine ⟨rfl, ?_⟩
-  change Spec.Ownership pow (powInput b x y hx hy).rt (Spec.Roots.arguments {} pow `zero (powInput b x y hx hy).args) _
-  rw [pow_roots]
+  change Spec.Ownership (call name lent) (powInput b x y hx hy).rt (Spec.Roots.arguments {} (call name lent) `zero (powInput b x y hx hy).args) _
+  rw [tagged_roots]
   refine ⟨?_, ?_, ?_, fun _ _ f l => (pow_dead b x y hx hy f l).elim, ?_,
     ⟨fun _ => 0, fun _ _ _ _ _ f l => (pow_dead b x y hx hy f l).elim⟩⟩
   · intro l h; cases h
@@ -291,6 +311,12 @@ theorem mod_wide_charge : heapBytes modWide.rt.heap = floorBytes := by
 theorem pow_wide_charge : heapBytes powWide.rt.heap = floorBytes - 56 := by
   rw [powWide, tagged_bytes]; rfl
 
+theorem int_charge : heapBytes intStart.rt.heap = floorBytes := by
+  rw [intStart, tagged_bytes]; rfl
+
+theorem shift_charge : heapBytes shiftStart.rt.heap = floorBytes - 52 := by
+  rw [shiftStart, tagged_bytes]; rfl
+
 /-- Every accepted compilation has a legal source input for this example.
 Representability concerns some memory. The near-limit instance is separate. -/
 def Legal (m : Spec.Module) (input : SourceInput) : Prop :=
@@ -314,11 +340,11 @@ private theorem legal_of {m : Spec.Module} {input : SourceInput}
     entrySlot := .inl (by rw [globals]; rfl)
     representable := T.represents owned.heap bound (known _) }
 
-private theorem tagged_legal {n x y : Nat} {hx : x ≤ WordSize.bits32.maxTaggedPayload}
+private theorem tagged_legal {name : Name} {lent : Bool} {n x y : Nat} {hx : x ≤ WordSize.bits32.maxTaggedPayload}
     {hy : y ≤ WordSize.bits32.maxTaggedPayload}
     (size : heapBytes (powInput (bytes n) x y hx hy).rt.heap ≤ floorBytes) :
-    Legal pow (powInput (bytes n) x y hx hy) := by
-  refine legal_of (pow_args _ _ _ _ _) (pow_owned _ _ _ _ _) rfl rfl size ?_
+    Legal (call name lent) (powInput (bytes n) x y hx hy) := by
+  refine legal_of (tagged_args name lent _ _ _ _ _) (tagged_owned name lent _ _ _ _ _) rfl rfl size ?_
   exact fun _ _ _ a l => (pow_dead _ _ _ _ _ a l).elim
 
 private theorem wide_legal {name : Name} {n x : Nat} (hx : x > WordSize.bits32.maxTaggedPayload)
@@ -328,6 +354,8 @@ private theorem wide_legal {name : Name} {n x : Nat} (hx : x > WordSize.bits32.m
   intro tbl l c a live
   rcases wide_live a live with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact True.intro
 
+theorem int_legal : Legal intMul intStart := tagged_legal (by rw [tagged_bytes]; decide)
+theorem shift_legal : Legal shift shiftStart := tagged_legal (by rw [tagged_bytes]; decide)
 theorem pow_legal : Legal pow powStart := tagged_legal (by rw [tagged_bytes]; decide)
 theorem div_legal : Legal div divStart := wide_legal (by decide) (by rw [wide_bytes]; decide)
 theorem mod_legal : Legal mod modStart := wide_legal (by decide) (by rw [wide_bytes]; decide)
@@ -354,15 +382,23 @@ def sample (m : Spec.Module) (input : SourceInput) : IO String := do
     | throw (IO.userError s!"{name} expected two natural numbers")
   let some out := result (run m input 7)
     | throw (IO.userError s!"{name} did not return a natural number")
-  return s!"{name}\t{x}\t{y}\t{out}\t{heapBytes input.rt.heap}\n"
+  -- Interpret the immediate payloads of this signed control as 31-bit integers.
+  let decode := fun (n : Nat) =>
+    if name == ``Int.mul && n ≥ 2^30 then (n : Int) - 2^31 else (n : Int)
+  return s!"{name}\t{decode x}\t{decode y}\t{decode out}\t{heapBytes input.rt.heap}\n"
 
 end NatHeadroom
 
 def main : IO Unit := do
   let dir : System.FilePath := ".deps/nat-headroom"
   IO.FS.createDirAll dir
-  for m in [NatHeadroom.div, NatHeadroom.mod, NatHeadroom.pow, NatHeadroom.call ``Nat.mul true] do
+  for m in [NatHeadroom.div, NatHeadroom.mod, NatHeadroom.pow, NatHeadroom.call ``Nat.mul true,
+      NatHeadroom.intMul, NatHeadroom.shift] do
     NatHeadroom.emit dir m.program.decls[1]!.name m
+  let extra ← NatHeadroom.sample NatHeadroom.intMul NatHeadroom.intStart
+  let extra := extra ++ (← NatHeadroom.sample NatHeadroom.shift NatHeadroom.shiftStart)
+  IO.FS.writeFile (dir / "extra.tsv") extra
+  IO.print extra
   for (file, inputs) in [("samples.tsv", [NatHeadroom.divStart, NatHeadroom.modStart, NatHeadroom.powStart]),
       ("wide.tsv", [NatHeadroom.divWide, NatHeadroom.modWide, NatHeadroom.powWide])] do
     let mut rows := ""
