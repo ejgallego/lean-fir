@@ -1,4 +1,8 @@
-import Fir.Wasm.Emit.ResidentNumeric
+module
+
+public import Fir.Wasm.Emit.ResidentNumeric
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentNatMod
 
@@ -65,7 +69,7 @@ private def retypeNatural : List Instruction := [
   .localGet resultLocal,
   .ret]
 
-def function : Function := {
+@[no_expose] def function : Function := {
   name := helperName
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -107,7 +111,7 @@ def function : Function := {
 private def rewriteInstruction : Instruction → Instruction :=
   Instruction.mapCalls (fun n => if n == declaration then helperName else n) (fun _ => none)
 
-def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do
+@[no_expose] def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
     | .ok () => pure ()

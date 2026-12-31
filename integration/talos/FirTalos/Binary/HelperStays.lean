@@ -2279,7 +2279,9 @@ section
 open private trapWhenTrue requireAligned pagesForEnd from Fir.Wasm.Emit.ResidentAllocator
 open ResidentRelease ResidentAllocator
 open FirTalos.Linker (bind_ok regl reglOne place prune_shape Free installBounds_keeps reserveRange_keeps installBounds_names reserveRange_names)
-open private applyStepsPlanned sourceTailCalls helperTailCalls availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+open private applyStepsPlanned helperTailCalls availableCallSiteRewrites
+  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 
 /-- The code does not use a global. -/
 def Still (p : List Instruction) : Prop := ∀ ρ, regl ρ p = p

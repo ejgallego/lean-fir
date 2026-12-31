@@ -1,5 +1,9 @@
-import Fir.Wasm.Emit.Binary
-import Fir.Wasm.RuntimeOpLaws
+module
+
+public import Fir.Wasm.Emit.Binary
+public import Fir.Wasm.RuntimeOpLaws
+meta import Fir.Wasm.Emit.Binary
+meta import Fir.Wasm.RuntimeOpLaws
 
 /-!
 # Exports of cached constants
@@ -16,6 +20,8 @@ marking an object persistent is idempotent.
 A constant without a slot keeps its body. Nothing caches it, so each call
 evaluates it.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.CachedExport
 
@@ -172,7 +178,7 @@ example : singletonResult? #[] = none := rfl
 example : singletonResult? #[.tobject] = some .tobject := rfl
 example : singletonResult? #[.tobject, .uint32] = none := rfl
 
-private def routeOne (module : Module) (name : Name) : Except String Module := do
+@[no_expose] def routeOne (module : Module) (name : Name) : Except String Module := do
   let some slot := module.initializers.findIdx? (· == name) | return module
   -- An imported constant has no body here.
   let some index := module.functions.findIdx? (·.name == name) | return module
@@ -192,7 +198,7 @@ private def routeOne (module : Module) (name : Name) : Except String Module := d
       { function with name := evaluator } }
 
 /-- Route the given exports through their cache slots. -/
-def route (module : Module) (exports : Array Name) : Except String Module :=
+@[no_expose] def route (module : Module) (exports : Array Name) : Except String Module :=
   exports.foldlM routeOne module
 
 def RouteNamesHaveRows (module : Module) (names : List Name) : Prop :=
@@ -274,7 +280,7 @@ results. -/
 private def functionShape (function : Fir.Wasm.Function) :=
   (function.name, function.params, function.results)
 
-private def functionShapeAt (functions : Array Fir.Wasm.Function) (index : Nat) :=
+@[no_expose] def functionShapeAt (functions : Array Fir.Wasm.Function) (index : Nat) :=
   functions[index]?.map functionShape
 
 /-- A route step cannot fail when every matching internal initializer already

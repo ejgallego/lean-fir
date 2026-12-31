@@ -1,4 +1,10 @@
-import Fir.Wasm.Emit.Binary
+module
+
+public import Fir.Wasm.Emit.Binary
+meta import Fir.Wasm.Emit.Binary
+import all Fir.Wasm.Validate
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.TailCall
 
@@ -173,7 +179,7 @@ private def localInitializations (function : Function) : List Instruction :=
     else
       []
 
-private def restartInstructions (function : Function) (loopLabel : FVarId) :
+@[no_expose] def restartInstructions (function : Function) (loopLabel : FVarId) :
     List Instruction :=
   parameterAssignments function ++ localInitializations function ++ [.br loopLabel]
 
@@ -305,7 +311,7 @@ termination_by structural instruction => instruction
 
 end
 
-def rewriteFunction (function : Function) : Function × Nat :=
+@[no_expose] def rewriteFunction (function : Function) : Function × Nat :=
   if !containsDirectSelfTailCall function function.body then
     (function, 0)
   else

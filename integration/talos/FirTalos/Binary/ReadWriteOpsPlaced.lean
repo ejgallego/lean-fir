@@ -212,8 +212,9 @@ open private immediateBody checkedHeapBody alignedHeapBody requireFlag loadFlags
   rewriteRuntimeFunction internalizeOperationWithCallSiteRewrites
   internalizeOperationUnchecked validateInput validateOutput from Fir.Wasm.Emit.ResidentRuntime
 open private rewriteInstructions rewriteInstruction rewriteFunction
-  RefinementState RefinementState.function refineFunctionLocalsOnce
   from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function)
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 
 /-- The `.getTag` runtime operation. -/
 def IsGetTag (op : RuntimeOp) : Prop := op = .getTag

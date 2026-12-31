@@ -1,4 +1,6 @@
-import Fir.Wasm.Bits32.Layout
+module
+
+public import Fir.Wasm.Bits32.Layout
 
 /-!
 # Pure Wasm32 Single-Threaded Sticky Reference Counting (`m_rc : i32`)
@@ -15,6 +17,8 @@ header reference-count word (`m_rc`) matching `ObjectLayoutLimits.leanC`
 Bulk increments past `2^31 - 1` transition permanently to the sticky frozen state
 without 32-bit wraparound or trapping.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Bits32
 

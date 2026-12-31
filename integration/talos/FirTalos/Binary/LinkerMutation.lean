@@ -41,7 +41,7 @@ open private objectParam valueParam addressLocal savedScratchLocal
   objectSetFunction usizeSetFunction scalarBytes scalarStore scalarSetFunction
   from Fir.Wasm.Emit.ResidentMutation
 open FirTalos.Concrete.ResidentRelease (writeUInt32sMemoryRel residentHeaderWord)
-open private byte16 from Fir.Wasm.Concrete.Memory
+open Fir.Wasm.Concrete.LinearMemory (byte16)
 
 /-! ## 1. Shared low-level memory & header helpers -/
 

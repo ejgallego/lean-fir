@@ -1,4 +1,8 @@
-import Init.Data.Format.Basic
+module
+
+public import Init.Data.Format.Basic
+
+@[expose] public section
 
 /--
 Define a low-level `Std.Format.prettyM` facade in the caller's module.

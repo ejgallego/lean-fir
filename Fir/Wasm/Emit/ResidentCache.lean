@@ -1,6 +1,13 @@
-import Fir.Wasm.Emit.ResidentAllocator
-import Fir.Wasm.Emit.ResidentConstructor
-import Fir.Wasm.Emit.ResidentContainerLayout
+module
+
+public import Fir.Wasm.Emit.ResidentAllocator
+public import Fir.Wasm.Emit.ResidentConstructor
+public import Fir.Wasm.Emit.ResidentContainerLayout
+meta import Fir.Wasm.Emit.ResidentAllocator
+meta import Fir.Wasm.Emit.ResidentConstructor
+meta import Fir.Wasm.Emit.ResidentContainerLayout
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentCache
 
@@ -354,7 +361,7 @@ physical result and initialized flag in module globals; these helpers replace
 the host call that marks the complete reachable object graph persistent and
 returns the physical lane unchanged.
 -/
-def internalizeCacheSets (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeCacheSets (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -464,7 +471,7 @@ the original lazy miss sequence and use the cache-aware rewind floor instead.
 The existing `eliminateLazyInitializers` path remains available for packages
 that deliberately reconstruct closed values in each scratch call.
 -/
-def installUnsafeEagerPersistentInitializer
+@[no_expose] def installUnsafeEagerPersistentInitializer
     (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
@@ -573,7 +580,7 @@ preserving the persistent ownership contract already assumed by final LCNF
 without retaining a module-global root. Run this before cache-set
 internalization; no initializer or cache global remains.
 -/
-def eliminateLazyInitializers (module : Module) (validate : Bool := true) :
+@[no_expose] def eliminateLazyInitializers (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -648,7 +655,7 @@ private def persistentObjectCaller : Function := {
     .globalGet 1 .object,
     .ret] }
 
-def exampleCaller : Function := {
+@[no_expose] def exampleCaller : Function := {
   name := `resident_cache_set
   params := #[(objectParam, .object)]
   results := #[.object]
@@ -658,7 +665,7 @@ def exampleCaller : Function := {
     .call (.runtime exampleOperation),
     .ret] }
 
-def exampleModule : Module := {
+@[no_expose] def exampleModule : Module := {
   imports := #[exampleOperation, persistentObjectAllocation,
     persistentObjectCacheSet].mapIdx Fir.Wasm.runtimeImport
   functions := #[exampleCaller, persistentObjectInitializer,

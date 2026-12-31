@@ -70,7 +70,8 @@ open private specializeCheckedDecrementInstructions decrementWrapper deleteWrapp
 open private rewriteInstructions rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentCallSite
 open private BinaryNames.instructions from Fir.Wasm.Emit.BinaryNames
 open private installPanic ResidentPanicReport.validateOutput from Fir.Wasm.Emit.ResidentPanicReport
-open private routeOne singletonResult? freshEvaluator from Fir.Wasm.Emit.CachedExport
+open private singletonResult? freshEvaluator from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private core_bind fun_sizeOf alt_sizeOf from Fir.Wasm.LoweredCalls
 open private ResidentConstructor.installBinding ResidentConstructor.Binding
   ResidentConstructor.Binding.operation ResidentConstructor.Binding.name ResidentConstructor.Binding.function

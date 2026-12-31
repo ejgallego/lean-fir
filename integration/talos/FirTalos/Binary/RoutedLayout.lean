@@ -147,7 +147,8 @@ namespace FirTalos.Routed
 open Lean Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
 open FirTalos.Binary.HelperExports FirTalos.Linker FirTalos.ExportRoutingRefinement
 open FirTalos.Linking (RuntimeOnly)
-open private routeOne freshEvaluator freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open private freshEvaluator freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 open private validated_function_no_y noSelf_list from FirTalos.ExportRoutingRefinementFresh
 open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall

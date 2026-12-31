@@ -1,5 +1,11 @@
-import Fir.Wasm.Emit.Binary
-import Fir.Wasm.Emit.ResidentRuntime
+module
+
+public import Fir.Wasm.Emit.Binary
+public import Fir.Wasm.Emit.ResidentRuntime
+meta import Fir.Wasm.Emit.Binary
+meta import Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentPlatform
 
@@ -32,7 +38,7 @@ def helperName : Name := `fir_ext_System_Platform_getNumBits
 
 private def unitParam : FVarId := ⟨`unit⟩
 
-def function : Function := {
+@[no_expose] def function : Function := {
   name := helperName
   params := #[(unitParam, .tagged)]
   results := #[.tobject]
@@ -43,7 +49,7 @@ def function : Function := {
 private def rewriteInstruction : Instruction → Instruction :=
   Instruction.mapCalls (fun n => if n == declaration then helperName else n) (fun _ => none)
 
-def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do
+@[no_expose] def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
     | .ok () => pure ()
@@ -92,7 +98,7 @@ private def externalImport : Import := {
     params := #[Lean.Compiler.LCNF.ImpureType.tagged]
     result := Lean.Compiler.LCNF.ImpureType.tobject } }
 
-def residentExampleModule : Except LinkError Module :=
+@[no_expose] def residentExampleModule : Except LinkError Module :=
   internalize {
     imports := #[externalImport]
     functions := #[]

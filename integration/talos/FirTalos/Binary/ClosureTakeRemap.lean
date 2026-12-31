@@ -9,12 +9,13 @@ open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Linker (regl reglOne bind_ok)
 
 open private takeClosureApplicationFunction closureDescriptorApplicationBody
-  beginClosureApplication checkedClosureWord projectedCaptureCount
-  closureHeapBody liveClosureBody requireFlag loadFlags equalsConst offset
-  clearClosureApplication retainClosureCaptures retainClosureCapture
-  ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining
+  beginClosureApplication checkedClosureWord projectedCaptureCount closureHeapBody
+  liveClosureBody requireFlag loadFlags equalsConst clearClosureApplication
+  retainClosureCaptures retainClosureCapture ClosureApplicationGlobals
+  ClosureApplicationGlobals.mk ClosureApplicationGlobals.object
+  ClosureApplicationGlobals.remaining
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 private theorem retainClosureCaptures_regl
     (ρ : Nat → Nat) (descriptor : Array AbiKind) :

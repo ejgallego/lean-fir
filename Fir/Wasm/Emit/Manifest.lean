@@ -1,7 +1,11 @@
-import Fir.LeanIR.Runtime
-import Fir.Wasm.Emit.Binary
-import Fir.Wasm.Emit.BitExactFloat
-import Fir.Wasm.Handle
+module
+
+public import Fir.LeanIR.Runtime
+public import Fir.Wasm.Emit.Binary
+public import Fir.Wasm.Emit.BitExactFloat
+public import Fir.Wasm.Handle
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.Manifest
 
@@ -33,7 +37,7 @@ private def ctorInfoJsonFields (info : Compiler.LCNF.CtorInfo) : List (String ×
    ("usize", info.usize),
    ("ssize", info.ssize)]
 
-def operationJson : RuntimeOp → Except String Json
+@[no_expose] def operationJson : RuntimeOp → Except String Json
   | .literal (.nat value) result =>
       return Json.mkObj [
         ("kind", "naturalLiteral"),
@@ -187,7 +191,7 @@ private def boxedScalarAbiKind (type : Expr) : Except String AbiKind :=
   else if type == Compiler.LCNF.ImpureType.float then return .float
   else throw s!"boxed initial-runtime value has unsupported scalar type {type}"
 
-def heapObjectJson : HeapObject → Except String Json
+@[no_expose] def heapObjectJson : HeapObject → Except String Json
   | .ctor object =>
       return Json.mkObj [
         ("kind", "ctor"),
@@ -268,7 +272,7 @@ private def validateHeapObjectReferences (runtime : RuntimeState) : HeapObject �
   | .array elements _ => elements.forM (validateRuntimeValue runtime)
   | _ => pure ()
 
-def runtimeJson (runtime : RuntimeState) : Except String Json := do
+@[no_expose] def runtimeJson (runtime : RuntimeState) : Except String Json := do
   unless runtime.globals.isEmpty do
     throw "initial runtime globals are outside the A0 artifact contract"
   unless runtime.world == 0 do
@@ -287,7 +291,7 @@ private def requireLiveLocation (runtime : RuntimeState) (location : Location) :
     |>.map (fun _ => ())
     |>.mapError fun _ => s!"argument refers to dead or unknown heap location {location}"
 
-def argumentJsonWithRuntime (runtime : RuntimeState) (kind : AbiKind)
+@[no_expose] def argumentJsonWithRuntime (runtime : RuntimeState) (kind : AbiKind)
     (value : Value) : Except String Json := do
   unless kind.acceptsValue value do
     throw s!"argument {repr value} does not match ABI kind {repr kind}"
@@ -316,7 +320,7 @@ def argumentJsonWithRuntime (runtime : RuntimeState) (kind : AbiKind)
       requireLiveLocation runtime location
       return Json.mkObj [("kind", "reuseToken"), ("location", location)]
 
-def argumentJson (kind : AbiKind) (value : Value) : Except String Json := do
+@[no_expose] def argumentJson (kind : AbiKind) (value : Value) : Except String Json := do
   unless kind.acceptsValue value do
     throw s!"argument {repr value} does not match ABI kind {repr kind}"
   match value with
@@ -371,7 +375,7 @@ private def bitExactFloatTransportField (module : Fir.Wasm.Module) (entry : Name
     ("params", abiKindsJson descriptor.params)])]
 
 /-- Describe a reusable module without attaching any particular invocation. -/
-def moduleJson (sourceEntry entry : Name) (module : Fir.Wasm.Module) : Except String Json := do
+@[no_expose] def moduleJson (sourceEntry entry : Name) (module : Fir.Wasm.Module) : Except String Json := do
   let function ← entryFunction module entry
   let result ← entryResultKind entry function
   let params := function.params.map (·.snd)
@@ -386,7 +390,7 @@ def moduleJson (sourceEntry entry : Name) (module : Fir.Wasm.Module) : Except St
     ("imports", Json.arr imports.toArray)]
   return Json.mkObj <| fields ++ (← bitExactFloatTransportField module entry)
 
-def artifactJson (artifactName : String) (sourceEntry entry : Name)
+@[no_expose] def artifactJson (artifactName : String) (sourceEntry entry : Name)
     (module : Fir.Wasm.Module) (args : Array Value) : Except String Json := do
   let function ← entryFunction module entry
   let result ← entryResultKind entry function
@@ -408,7 +412,7 @@ def artifactJson (artifactName : String) (sourceEntry entry : Name)
     ("imports", Json.arr imports.toArray)]
   return Json.mkObj <| fields ++ (← bitExactFloatTransportField module entry)
 
-def artifactJsonWithRuntime (artifactName : String) (sourceEntry entry : Name)
+@[no_expose] def artifactJsonWithRuntime (artifactName : String) (sourceEntry entry : Name)
     (module : Fir.Wasm.Module) (runtime : RuntimeState) (args : Array Value) : Except String Json := do
   let function ← entryFunction module entry
   let result ← entryResultKind entry function

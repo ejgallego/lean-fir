@@ -262,9 +262,10 @@ private theorem wp_headerWord_sp {a val : UInt32} {x i : Nat}
 
 section RuntimeScalarProj
 
-open private offset equalsConst loadFlags requireFlag liveConstructorProjectionBody
-  projectionHeapBody checkedProjectionOffset scalarProjectionFunction scalarProjectionSuffix?
+open private equalsConst loadFlags requireFlag liveConstructorProjectionBody projectionHeapBody
+  checkedProjectionOffset scalarProjectionFunction scalarProjectionSuffix?
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-- Exact Wasm program emitted by `ResidentRuntime.projectionHeapBody load ++ [.localGet 1, .ret]`. -/
 def runtimeProjProgram (load : Wasm.Program) : Wasm.Program :=

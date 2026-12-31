@@ -14,8 +14,9 @@ open private applyStep
   from Fir.Wasm.Emit.ResidentLinker
 open private ClosureApplicationGlobals ClosureApplicationGlobals.mk closureHeapBody
   closureMatchFunction takeClosureApplicationName takeClosureApplicationFunction equalsConst
-  offset RuntimeBinding.name validateInput validateOutput
+  RuntimeBinding.name validateInput validateOutput
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 open private calls_append array_mapM_mem_exists noTailCall_of_calls_ne runtime_batch_puts_rooted
   closureHeapBody_noGlobals closureHeapBody_calls

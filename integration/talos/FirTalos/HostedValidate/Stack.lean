@@ -32,11 +32,12 @@ open private validateModuleShapeWithIndex firstDuplicateIndexed? firstDuplicateI
   from Fir.Wasm.Validate
 open private checkInstructions_unindexed_eq_indexed from FirTalos.TailCallRefinementSim
 open private AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.needsInitialization
-  parameterAssignments zeroValue localInitializations localsNeedingInitialization
-  restartInstructions freshLoopLabel rewriteInstructions rewriteInstruction
-  containsDirectSelfTailCall functionBodyFallsThrough analyzeInstructions analyzeInstruction
+  parameterAssignments zeroValue localInitializations localsNeedingInitialization freshLoopLabel
+  rewriteInstructions rewriteInstruction containsDirectSelfTailCall functionBodyFallsThrough
+  analyzeInstructions analyzeInstruction
   from Fir.Wasm.Emit.TailCall
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.TailCall (restartInstructions)
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private hostedLookupExport_exists_of_sourceFunction from FirTalos.HostedBackend
 
 /-! ## Part 1: `Wasm.Module.validate` from `Fir.Wasm.validateModule` + `StrictBody` -/

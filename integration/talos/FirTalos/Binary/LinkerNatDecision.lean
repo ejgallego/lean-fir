@@ -2021,9 +2021,10 @@ section Shipping
 open FirTalos.Binary.HelperStays
 open FirTalos.Linker (Free bind_ok prune_shape place regl reglOne
   installBounds_keeps installBounds_names reserveRange_keeps reserveRange_names)
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan
-  sourceTailCalls helperTailCalls isTailCallStep requiresMaterializedBodies
-  availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+open private applyStep applySteps applyStepsPlanned applyPersistentPlan helperTailCalls
+  isTailCallStep requiresMaterializedBodies availableCallSiteRewrites
+  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
 
 /-- All 15 internal comparison/validation/accessor helpers from `ResidentBigNumeric`. -/

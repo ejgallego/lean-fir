@@ -62,14 +62,13 @@ open Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
   FirTalos.ExecSteps FirTalos.ResidentUnbox
 open Fir.Wasm.Emit.ResidentRuntime
 open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining
-  offset equalsConst loadFlags requireFlag
-  liveClosureBody closureHeapBody
-  requireActiveClosureApplication clearClosureApplication finishClosureProjection
-  checkedProjectionOffset checkedClosureWord
-  closureProjectionSuffix? closureProjectionFunction
-  takeClosureApplicationName closureMatchFunction
+  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining equalsConst loadFlags
+  requireFlag liveClosureBody closureHeapBody requireActiveClosureApplication
+  clearClosureApplication finishClosureProjection checkedProjectionOffset checkedClosureWord
+  closureProjectionSuffix? closureProjectionFunction takeClosureApplicationName
+  closureMatchFunction
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-! ## Shared closure-header and capture-load helpers (no `ExactWords`) -/
 

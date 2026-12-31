@@ -20,7 +20,8 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
 open FirTalos.Linker (targets targetsOne)
 open FirTalos.ExportRoutingRefinement
-open private routeOne freshEvaluator from Fir.Wasm.Emit.CachedExport
+open private freshEvaluator from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 
 /-! ### What the collector collects -/

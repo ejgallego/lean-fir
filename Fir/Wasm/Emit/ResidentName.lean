@@ -1,4 +1,9 @@
-import Fir.Wasm.Emit.ResidentHash
+module
+
+public import Fir.Wasm.Emit.ResidentHash
+meta import Fir.Wasm.Emit.ResidentHash
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentName
 
@@ -101,7 +106,7 @@ private def compareCurrentComponent : List Instruction := [
   .i32Eqz,
   .ifElse (returnDecision 0) []]
 
-def beqFunction : Function := {
+@[no_expose] def beqFunction : Function := {
   name := helperName
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.uint8]
@@ -154,7 +159,7 @@ def beqFunction : Function := {
 private def rewriteInstruction : Instruction → Instruction :=
   Instruction.mapCalls (fun n => if n == declaration then helperName else n) (fun _ => none)
 
-def internalizeAvailable (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -197,7 +202,7 @@ private def exampleImport : Import := {
     params := #[LCNF.ImpureType.tobject, LCNF.ImpureType.tobject]
     result := LCNF.ImpureType.uint8 } }
 
-def residentExampleModule : Except String Module := do
+@[no_expose] def residentExampleModule : Except String Module := do
   let module ← ResidentHash.residentExampleModule
   internalizeAvailable { module with imports := module.imports.push exampleImport }
     |>.mapError fun error => s!"Name: {repr error}"

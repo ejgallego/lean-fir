@@ -400,9 +400,11 @@ end
 /-! ## The linker -/
 
 section
-open private availableCallSiteRewrites applySteps applyPersistentPlan applyStepsPlanned sourceTailCalls helperTailCalls
-  requiresMaterializedBodies from Fir.Wasm.Emit.ResidentLinker
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open private availableCallSiteRewrites applySteps applyPersistentPlan applyStepsPlanned
+  helperTailCalls requiresMaterializedBodies
+  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
 open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
 open CompiledAbi (mapError_ok transform_ok)

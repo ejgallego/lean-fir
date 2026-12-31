@@ -1,8 +1,17 @@
-import Fir.Wasm.ConstructorField
-import Fir.Wasm.Concrete.RuntimeLayout
-import Fir.Wasm.Emit.Binary
-import Fir.Wasm.Emit.MapCalls
-import Fir.Wasm.Emit.ResidentCallSite
+module
+
+public import Fir.Wasm.ConstructorField
+public import Fir.Wasm.Concrete.RuntimeLayout
+public import Fir.Wasm.Emit.Binary
+public import Fir.Wasm.Emit.MapCalls
+public import Fir.Wasm.Emit.ResidentCallSite
+meta import Fir.Wasm.ConstructorField
+meta import Fir.Wasm.Concrete.RuntimeLayout
+meta import Fir.Wasm.Emit.Binary
+meta import Fir.Wasm.Emit.MapCalls
+meta import Fir.Wasm.Emit.ResidentCallSite
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentRuntime
 
@@ -39,7 +48,7 @@ private def inlineGetTagObjectLocal : FVarId :=
 private def inlineGetTagResultLocal : FVarId :=
   ⟨`_fir_inline_getTag_result⟩
 
-private def offset (value : Nat) : UInt32 := UInt32.ofNat value
+def offset (value : Nat) : UInt32 := UInt32.ofNat value
 
 private def equalsConst (kind : AbiKind) (value : UInt32) : List Instruction :=
   [.i32Const kind value, .i32Eq]
@@ -111,7 +120,7 @@ intentionally owned by the proof lane. This generation definition traps on
 the checked invalid cases it recognizes and relies on the W6 refinement
 precondition for the remaining header-allocation invariants.
 -/
-def getTagFunction : Function := {
+@[no_expose] def getTagFunction : Function := {
   name := getTagName
   params := #[(objectParam, .tobject)]
   results := #[.uint64]
@@ -233,8 +242,10 @@ private def getTagCallSiteRewrite : ResidentCallSite.Rewrite := {
   body := getTagCallSiteBody }
 
 /-- Typed call-site rules required when the resident `.getTag` step is linked. -/
-def callSiteRewrites : Array ResidentCallSite.Rewrite :=
+@[no_expose] def callSiteRewrites : Array ResidentCallSite.Rewrite :=
   #[getTagCallSiteRewrite]
+
+theorem callSiteRewrites_nonempty : 0 < callSiteRewrites.size := by decide
 
 private def instructionCallsGetTag : Instruction → Bool
   | .call (.runtime .getTag) => true
@@ -292,7 +303,7 @@ exactly when its reference count is one.
 As with `getTagFunction`, the proof that this helper implements the W6
 contract on related states remains a separate proof-lane theorem.
 -/
-def isSharedFunction : Function := {
+@[no_expose] def isSharedFunction : Function := {
   name := isSharedName
   params := #[(objectParam, .tobject)]
   results := #[.uint8]
@@ -364,7 +375,7 @@ Reserved declaration/export name for one supported resident projection.
 The full semantic descriptor is encoded in the name so two distinct runtime
 imports can never alias one helper.
 -/
-def readProjectionName? (operation : RuntimeOp) : Option Name :=
+@[no_expose] def readProjectionName? (operation : RuntimeOp) : Option Name :=
   match operation.constructorAccess with
   | .read (.object index result) =>
       (objectProjectionSuffix? result).map fun suffix =>
@@ -494,7 +505,7 @@ private def validateOutput (validate : Bool) (module : Module) : Except LinkErro
   else return module
 
 /-- Replace the optional RC1 declaration import with a local definition. -/
-def internalizeGetObjTagNat (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeGetObjTagNat (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   validateInput validate module
   let imports := module.imports.filter (·.declaration? == some getObjTagNatDeclaration)
@@ -652,11 +663,11 @@ private def internalizeOperationWithCallSiteRewrites
   validateOutput validate
     (← internalizeOperationUnchecked operation name function rewritten)
 
-def internalizeGetTag (module : Module) (validate : Bool := true) : Except LinkError Module :=
+@[no_expose] def internalizeGetTag (module : Module) (validate : Bool := true) : Except LinkError Module :=
   internalizeOperationWithCallSiteRewrites callSiteRewrites .getTag getTagName
     getTagFunction module validate
 
-def internalizeIsShared (module : Module) (validate : Bool := true) : Except LinkError Module :=
+@[no_expose] def internalizeIsShared (module : Module) (validate : Bool := true) : Except LinkError Module :=
   internalizeOperation .isShared isSharedName isSharedFunction module validate
 
 private def getTagCallSiteProbeName : Name :=
@@ -714,7 +725,7 @@ inputs. Their generation relies on the W6 related-state precondition for
 descriptor bounds and packed-coordinate validity; proving that implication is
 separate proof-lane work.
 -/
-def internalizeReadProjections (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeReadProjections (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   validateInput validate module
   let operations := module.runtimeOperations.filter supportsReadProjection
@@ -745,7 +756,7 @@ def prettyFormatReadProjections : Array RuntimeOp :=
 Import-free module exposing the reviewed read-projection family independently
 of compiler linking.
 -/
-def prettyFormatReadProjectionModule : Except LinkError Module := do
+@[no_expose] def prettyFormatReadProjectionModule : Except LinkError Module := do
   let functions ← prettyFormatReadProjections.mapM readProjectionFunction
   return {
     imports := #[]
@@ -804,7 +815,7 @@ private def existingClosureApplicationGlobals (module : Module) :
   let physicalBase := module.cacheGlobalCount + base
   return { object := physicalBase, remaining := physicalBase + 1 }
 
-def closureProjectionCoordinate? : RuntimeOp → Option (Nat × AbiKind)
+@[no_expose] def closureProjectionCoordinate? : RuntimeOp → Option (Nat × AbiKind)
   | .closureProj _ _ _ index result =>
       if (closureProjectionSuffix? result).isSome then
         some (index, result)
@@ -818,7 +829,7 @@ physical slot and result kind. Function/arity/fixed metadata is guaranteed by
 the compiler call site and the W6 related-state precondition; the later
 correctness theorem recovers those semantic checks.
 -/
-def closureProjectionName? (operation : RuntimeOp) : Option Name := do
+@[no_expose] def closureProjectionName? (operation : RuntimeOp) : Option Name := do
   let (index, result) ← closureProjectionCoordinate? operation
   let suffix ← closureProjectionSuffix? result
   return Name.mkSimple s!"fir_cproj_{index}_{suffix}"
@@ -866,7 +877,7 @@ private def clearClosureApplication
 /-- Mark only the closure header dead, preserving its retained allocation and
 every capture lane. The application has transferred those lanes to the callee,
 so recursively releasing them here would consume the same ownership twice. -/
-def canonicalClosureApplicationRelease (recycle : Bool := false) :
+@[no_expose] def canonicalClosureApplicationRelease (recycle : Bool := false) :
     List Instruction := [
   .localGet objectParam,
   .i32Const .uint32 0,
@@ -961,7 +972,7 @@ private def closureProjectionFunction (globals : ClosureApplicationGlobals)
       [.localSet resultLocal]) ++ applicationSuffix ++
       [.localGet resultLocal, .ret] }
 
-def internalizeClosureProjections (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeClosureProjections (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   validateInput validate module
   let hasApplicationOperations :=
@@ -1023,7 +1034,7 @@ def prettyFormatClosureProjectionCoordinates : Array (Nat × AbiKind) :=
     (8, .uint64),
     (9, .usize)]
 
-def prettyFormatClosureProjectionModule : Except LinkError Module := do
+@[no_expose] def prettyFormatClosureProjectionModule : Except LinkError Module := do
   let globals : ClosureApplicationGlobals := { object := 0, remaining := 1 }
   let functions ← prettyFormatClosureProjectionCoordinates.mapM fun coordinate =>
     closureProjectionFunction globals false coordinate.1 coordinate.2
@@ -1223,7 +1234,7 @@ The W6 related-state precondition remains responsible for target-table and
 capture-descriptor validity. The separate proof theorem must establish that
 these physical header comparisons implement semantic `closureMatches`.
 -/
-def internalizeClosureMatches (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeClosureMatches (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   validateInput validate module
   let operations := module.runtimeOperations.filter isClosureMatch
@@ -1265,7 +1276,7 @@ def closureMatchExampleOperations : Array RuntimeOp := #[
 /-- Standalone physical-discriminator fixture. Linked source artifacts enable
 application ownership after a successful discriminator and test that protocol
 through their complete execution smoke. -/
-def closureMatchExampleModule : Except LinkError Module := do
+@[no_expose] def closureMatchExampleModule : Except LinkError Module := do
   let functions ← closureMatchExampleOperations.mapM
     (closureMatchFunction closureMatchExampleDispatch false)
   return {
@@ -1320,7 +1331,7 @@ private def readProjectionEntryJson (operation : RuntimeOp) : Json :=
             | other => other)]
   | _ => Json.mkObj [("kind", "unsupported")]
 
-def prettyFormatReadProjectionManifest : Json :=
+@[no_expose] def prettyFormatReadProjectionManifest : Json :=
   Json.mkObj [
     ("entries", Json.arr <| prettyFormatReadProjections.map readProjectionEntryJson),
     ("memory", "memory"),
@@ -1336,7 +1347,7 @@ private def closureProjectionEntryJson (coordinate : Nat × AbiKind) : Json :=
     ("index", coordinate.1),
     ("result", (closureProjectionSuffix? coordinate.2).getD "unsupported")]
 
-def prettyFormatClosureProjectionManifest : Json :=
+@[no_expose] def prettyFormatClosureProjectionManifest : Json :=
   Json.mkObj [
     ("entries", Json.arr <|
       prettyFormatClosureProjectionCoordinates.map closureProjectionEntryJson),
@@ -1356,7 +1367,7 @@ private def closureMatchEntryJson (dispatch : Array Name)
         ("fixed", fixed)]
   | _ => Json.mkObj [("kind", "unsupported")]
 
-def closureMatchExampleManifest : Json :=
+@[no_expose] def closureMatchExampleManifest : Json :=
   Json.mkObj [
     ("entries", Json.arr <| closureMatchExampleOperations.map
       (closureMatchEntryJson closureMatchExampleDispatch)),

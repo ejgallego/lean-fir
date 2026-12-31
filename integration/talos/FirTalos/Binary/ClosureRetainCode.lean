@@ -10,8 +10,9 @@ open Lean Wasm Fir.Wasm Fir.Wasm.Emit
 open Fir.Wasm.Concrete.SpecHeap hiding offset
 open Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Binary.HelperStays (Rewriter)
-open private retainClosureCapture retainClosureCaptures equalsConst offset
+open private retainClosureCapture retainClosureCaptures equalsConst
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 open private rewriter_noncall_fixed from FirTalos.Binary.HostedClosureMatches
 open private instructions_append_eq from FirTalos.Binary.HostedClosureMatches
 

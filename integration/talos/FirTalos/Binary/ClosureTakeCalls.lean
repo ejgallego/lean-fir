@@ -11,11 +11,11 @@ open FirTalos.Binary.HelperStays
 open FirTalos.Binary.CoreHelperStays (CallsRuntime CallsRuntimeOne)
 
 open private takeClosureApplicationFunction closureDescriptorApplicationBody
-  beginClosureApplication checkedClosureWord projectedCaptureCount
-  retainClosureCaptures retainClosureCapture clearClosureApplication
-  ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  closureHeapBody liveClosureBody requireFlag loadFlags equalsConst offset
+  beginClosureApplication checkedClosureWord projectedCaptureCount retainClosureCaptures
+  retainClosureCapture clearClosureApplication ClosureApplicationGlobals
+  ClosureApplicationGlobals.mk closureHeapBody liveClosureBody requireFlag loadFlags equalsConst
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 open private callsRuntime_append from FirTalos.Binary.CoreHelperStays
 
 private theorem callsRuntime_of_mem {xs : List Instruction} {op : RuntimeOp}

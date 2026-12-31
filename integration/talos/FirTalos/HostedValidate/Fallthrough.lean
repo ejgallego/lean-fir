@@ -11,10 +11,11 @@ open FirTalos FirTalos.HostedSteps
 
 open private bind_success from FirTalos.HostedEntry
 open private AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.needsInitialization
-  parameterAssignments zeroValue localInitializations localsNeedingInitialization
-  restartInstructions freshLoopLabel sameFVar rewriteInstructions rewriteInstruction
-  containsDirectSelfTailCall functionBodyFallsThrough analyzeInstructions analyzeInstruction
+  parameterAssignments zeroValue localInitializations localsNeedingInitialization freshLoopLabel
+  sameFVar rewriteInstructions rewriteInstruction containsDirectSelfTailCall
+  functionBodyFallsThrough analyzeInstructions analyzeInstruction
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 private theorem compileJump_code_shape {ctx : Fir.Wasm.Context} {j : FVarId}
     {args : Array Spec.Arg} {code : List Fir.Wasm.Instruction}

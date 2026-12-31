@@ -369,11 +369,13 @@ private theorem fir_const_facts (s : String)
 section ReadHelpers
 open ResidentRuntime
 open private immediateBody checkedHeapBody alignedHeapBody heapKindBody promotedTagBody
-  requireFlag loadFlags equalsConst offset setShared isSharedHeapBody isSharedAlignedHeapBody
-  sharingHeaderBody refCountSharingBody objectProjectionFunction usizeProjectionFunction scalarProjectionFunction
-  readProjectionFunction projectionHeapBody liveConstructorProjectionBody
-  objectProjectionSuffix? scalarProjectionSuffix? checkedProjectionOffset
+  requireFlag loadFlags equalsConst setShared isSharedHeapBody isSharedAlignedHeapBody
+  sharingHeaderBody refCountSharingBody objectProjectionFunction usizeProjectionFunction
+  scalarProjectionFunction readProjectionFunction projectionHeapBody
+  liveConstructorProjectionBody objectProjectionSuffix? scalarProjectionSuffix?
+  checkedProjectionOffset
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-- Use the facts proved when placing the helper. In particular there is
 only one proof about the code shared by object and USize word loads. -/
@@ -1126,11 +1128,13 @@ open FirTalos.Binary.CompiledAbi (mapError_ok output_same)
 open FirTalos.Linker (Code subst substOne subst_flatMap planCode batch_subst
   PlanResult persistentPlan planTargets probeModule)
 open private validateModuleShapeWithIndex firstDuplicateIndexed? from Fir.Wasm.Validate
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned
-  sourceTailCalls helperTailCalls isTailCallStep requiresMaterializedBodies
-  availableCallSiteRewrites transform rewriteFunctionBatch rewriteProbeName rewriteProbeLabel
+open private applyStep applySteps applyPersistentPlan applyStepsPlanned helperTailCalls
+  isTailCallStep requiresMaterializedBodies availableCallSiteRewrites transform
+  rewriteFunctionBatch rewriteProbeName rewriteProbeLabel
   from Fir.Wasm.Emit.ResidentLinker
-open private routeOne freshEvaluator from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
+open private freshEvaluator from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
 open private rewrite operation table table_reference from Fir.Wasm.Emit.BinaryNames
 

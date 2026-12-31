@@ -1,6 +1,10 @@
-import Fir.Wasm.ABI
-import Fir.LeanIR.Runtime
-import Fir.Wasm.Bits32.StickyRC
+module
+
+public import Fir.Wasm.ABI
+public import Fir.LeanIR.Runtime
+public import Fir.Wasm.Bits32.StickyRC
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

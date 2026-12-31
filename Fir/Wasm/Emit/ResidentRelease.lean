@@ -1,5 +1,11 @@
-import Fir.Wasm.Emit.ResidentAllocator
-import Fir.Wasm.Emit.ResidentContainerLayout
+module
+
+public import Fir.Wasm.Emit.ResidentAllocator
+public import Fir.Wasm.Emit.ResidentContainerLayout
+meta import Fir.Wasm.Emit.ResidentAllocator
+meta import Fir.Wasm.Emit.ResidentContainerLayout
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentRelease
 
@@ -63,10 +69,10 @@ def equalsConst (kind : AbiKind) (value : UInt32) :
     List Instruction :=
   [.i32Const kind value, .i32Eq]
 
-def checkedNoop : List Instruction :=
+@[no_expose] def checkedNoop : List Instruction :=
   [.localGet checkParam, .ifElse [.ret] [.unreachable]]
 
-def releaseHeaderBody (_recycle : Bool := false) : List Instruction := [
+@[no_expose] def releaseHeaderBody (_recycle : Bool := false) : List Instruction := [
     .localGet addressLocal,
     .i32Const .uint32 ObjectKind.freed.code,
     .i32Store .uint32 (u32 headerKindOffset),
@@ -94,7 +100,7 @@ def releaseHeaderBody (_recycle : Bool := false) : List Instruction := [
 The standalone header-release helper used when no resident allocator has been
 installed. This definition remains public for the existing concrete proof.
 -/
-def releaseHeaderFunction : Function := {
+@[no_expose] def releaseHeaderFunction : Function := {
   name := releaseHeaderName
   params := #[(addressLocal, .uint32)]
   results := #[]
@@ -106,7 +112,7 @@ Compatibility shape for the allocator-aware path. Recycling happens only
 after recursive child descent, because the allocator-private link occupies an
 ignored dead payload word that may still contain an owned child before descent.
 -/
-def recyclingReleaseHeaderFunction : Function := {
+@[no_expose] def recyclingReleaseHeaderFunction : Function := {
   name := releaseHeaderName
   params := #[(addressLocal, .uint32)]
   results := #[]
@@ -117,20 +123,20 @@ def recyclingReleaseHeaderFunction : Function := {
 been consumed. The standalone proof path retains its original return; the
 allocator-aware production path offers the now-ignored payload to the private
 reuse index first. -/
-def finishReleaseBody (recycle : Bool := false) : List Instruction :=
+@[no_expose] def finishReleaseBody (recycle : Bool := false) : List Instruction :=
   (if recycle then [
     .localGet addressLocal,
     .call (.declaration ResidentAllocator.recycleName)]
   else []) ++ [.ret]
 
-def releaseCaptureChild (index : Nat) : List Instruction :=
+@[no_expose] def releaseCaptureChild (index : Nat) : List Instruction :=
   [.localGet addressLocal,
     .i32Load .tobject (u32 (headerBytes + captureSlotBytes * index)),
     .i32Const .uint32 1,
     .call (.declaration decrementOnceName)]
 
 /-- Release the first `countLocal` slots behind the header, then the block. -/
-def slotReleaseBody (loop : FVarId) (recycle : Bool := false) : List Instruction := [
+@[no_expose] def slotReleaseBody (loop : FVarId) (recycle : Bool := false) : List Instruction := [
   .localGet addressLocal,
   .i32Const .uint32 (u32 headerBytes),
   .i32Add,
@@ -156,15 +162,15 @@ def slotReleaseBody (loop : FVarId) (recycle : Bool := false) : List Instruction
       .localSet arrayIndexLocal,
       .br loop] []]] ++ finishReleaseBody recycle
 
-def arrayReleaseBody (recycle : Bool := false) : List Instruction :=
+@[no_expose] def arrayReleaseBody (recycle : Bool := false) : List Instruction :=
   slotReleaseBody arrayReleaseLoop recycle
 
 /-- Constructor fields and array elements have the same slots, and `aux1` is the
 count of both. -/
-def constructorReleaseBody (recycle : Bool := false) : List Instruction :=
+@[no_expose] def constructorReleaseBody (recycle : Bool := false) : List Instruction :=
   slotReleaseBody constructorReleaseLoop recycle
 
-def opaqueReleaseBody (recycle : Bool := false) : List Instruction :=
+@[no_expose] def opaqueReleaseBody (recycle : Bool := false) : List Instruction :=
   [.localGet markerLocal] ++
   equalsConst .uint32 ResidentContainerLayout.arrayMarker ++
   [.ifElse (arrayReleaseBody recycle) (finishReleaseBody recycle)]
@@ -174,7 +180,7 @@ def descriptorOwnedFields (descriptor : Array AbiKind) :
   descriptor.toList.zipIdx.flatMap fun (kind, index) =>
     if kind.isObjectField then releaseCaptureChild index else []
 
-def descriptorReleaseBody (recycle : Bool := false) :
+@[no_expose] def descriptorReleaseBody (recycle : Bool := false) :
     List (Array AbiKind) → Nat → Except LinkError (List Instruction)
   | [], _ => pure [.unreachable]
   | descriptor :: descriptors, index => do
@@ -192,7 +198,7 @@ def descriptorReleaseBody (recycle : Bool := false) :
             [.unreachable]])
         rest])
 
-def ownedReleaseBody (descriptors : Array (Array AbiKind))
+@[no_expose] def ownedReleaseBody (descriptors : Array (Array AbiKind))
     (recycle : Bool := false) :
     Except LinkError (List Instruction) := do
   let closureBody ← descriptorReleaseBody recycle descriptors.toList 0
@@ -209,7 +215,7 @@ def ownedReleaseBody (descriptors : Array (Array AbiKind))
             [.ifElse (opaqueReleaseBody recycle)
               (finishReleaseBody recycle)])])])
 
-def decrementAboveOneBody : List Instruction :=
+@[no_expose] def decrementAboveOneBody : List Instruction :=
   [.i32Const .uint32 stickyRefCountThresholdU32,
     .localGet refCountLocal,
     .i32LtU,
@@ -228,12 +234,12 @@ full-header memory-boundary check. It also caches the closure descriptor for
 the cold last-reference path. The ordinary shared-reference path deliberately
 does not interpret object kind or auxiliary metadata.
 -/
-def probeCompleteHeader : List Instruction :=
+@[no_expose] def probeCompleteHeader : List Instruction :=
   [.localGet addressLocal,
     .i32Load .uint32 (u32 headerAux3Offset),
     .localSet descriptorLocal]
 
-def lastReferenceReleaseBody
+@[no_expose] def lastReferenceReleaseBody
     (descriptors : Array (Array AbiKind)) (recycle : Bool := false) :
     Except LinkError (List Instruction) := do
   let owned ← ownedReleaseBody descriptors recycle
@@ -253,7 +259,7 @@ def lastReferenceReleaseBody
       .localGet addressLocal,
       .call (.declaration releaseHeaderName)] ++ owned)
 
-def ordinaryReleaseBody
+@[no_expose] def ordinaryReleaseBody
     (descriptors : Array (Array AbiKind)) (recycle : Bool := false) :
     Except LinkError (List Instruction) := do
   let lastReference ← lastReferenceReleaseBody descriptors recycle
@@ -272,7 +278,7 @@ def ordinaryReleaseBody
           decrementAboveOneBody
           lastReference])])
 
-def persistentReleaseBody : List Instruction :=
+@[no_expose] def persistentReleaseBody : List Instruction :=
   [.localGet addressLocal,
     .i32Load .uint32 (u32 headerKindOffset),
     .localSet kindLocal,
@@ -288,7 +294,7 @@ def persistentReleaseBody : List Instruction :=
       [.ifElse checkedNoop [.ret]])
     [.ret]]
 
-def liveReleaseBody
+@[no_expose] def liveReleaseBody
     (descriptors : Array (Array AbiKind)) (recycle : Bool := false) :
     Except LinkError (List Instruction) := do
   let ordinary ← ordinaryReleaseBody descriptors recycle
@@ -300,7 +306,7 @@ def liveReleaseBody
     equalsConst .uint32 persistentFlag ++
     [.ifElse persistentReleaseBody ordinary])
 
-def alignedReleaseBody
+@[no_expose] def alignedReleaseBody
     (descriptors : Array (Array AbiKind)) (recycle : Bool := false) :
     Except LinkError (List Instruction) := do
   let live ← liveReleaseBody descriptors recycle
@@ -324,7 +330,7 @@ public proof surface for production decrement control flow: it is assembled by
 the same staged builders as the executable emitter and remains parameterized by
 the supplied closure-descriptor table.
 -/
-def decrementOnceBody
+@[no_expose] def decrementOnceBody
     (descriptors : Array (Array AbiKind)) (recycle : Bool := false) :
     Except LinkError (List Instruction) := do
   let aligned ← alignedReleaseBody descriptors recycle
@@ -348,7 +354,7 @@ Build the production nonrecursive decrement helper installed by
 `internalizeReleases`. This definition is public so the concrete-runtime proof
 can unfold the exact generated function rather than duplicate its body.
 -/
-def decrementOnceFunction
+@[no_expose] def decrementOnceFunction
     (descriptors : Array (Array AbiKind)) (recycle : Bool := false) :
     Except LinkError Function := do
   if UInt32.size ≤ descriptors.size then
@@ -423,7 +429,7 @@ Emit upstream-shaped `lean_dec` control flow for a checked resident value.
 Tagged immediates and the erased-zero sentinel stay in the caller; only heap
 references enter the stable `fir_dec_once` helper boundary.
 -/
-def checkedDecrementLocal (value : FVarId) : List Instruction :=
+@[no_expose] def checkedDecrementLocal (value : FVarId) : List Instruction :=
   checkedDecrementLocalCalls value
     [.localGet value,
       .i32Const .uint32 1,
@@ -476,7 +482,7 @@ def droppableKinds (_function : Function) : LocalKinds := []
 /-- Specialize only compiler-shaped checked decrement sites using their exact
 symbolic local kind. This is deliberately independent of declaration names and
 physical Wasm indices. -/
-def specializeCheckedDecrementFunction (function : Function) : Function :=
+@[no_expose] def specializeCheckedDecrementFunction (function : Function) : Function :=
   { function with
     body := specializeCheckedDecrementInstructions (droppableKinds function) function.body }
 
@@ -628,7 +634,7 @@ Internalize recursive `dec` and nonrecursive `delete`. Parent headers are
 marked freed before descending into constructor fields or statically described
 closure captures, so cycles fail on a dead header rather than recurring.
 -/
-def internalizeReleases (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeReleases (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -688,7 +694,7 @@ def exampleOperations : Array RuntimeOp := #[
   .dec 1 false (some 2),
   .delete]
 
-def exampleCheckedCaller : Function := {
+@[no_expose] def exampleCheckedCaller : Function := {
   name := `resident_dec_checked
   params := #[(objectParam, .tobject)]
   results := #[]
@@ -698,7 +704,7 @@ def exampleCheckedCaller : Function := {
     .call (.runtime exampleOperations[0]!),
     .ret] }
 
-def examplePreciseObjectCheckedCaller : Function := {
+@[no_expose] def examplePreciseObjectCheckedCaller : Function := {
   name := `resident_dec_checked_object
   params := #[(objectParam, .object)]
   results := #[]
@@ -708,7 +714,7 @@ def examplePreciseObjectCheckedCaller : Function := {
     .call (.runtime (.dec 1 true none)),
     .ret] }
 
-def examplePreciseTaggedCheckedCaller : Function := {
+@[no_expose] def examplePreciseTaggedCheckedCaller : Function := {
   name := `resident_dec_checked_tagged
   params := #[(objectParam, .tagged)]
   results := #[]
@@ -720,7 +726,7 @@ def examplePreciseTaggedCheckedCaller : Function := {
         .call (.runtime (.dec 1 true (some 2)))]],
     .ret] }
 
-def exampleSpecializationModule : Module := {
+@[no_expose] def exampleSpecializationModule : Module := {
   imports := #[Fir.Wasm.runtimeImport 0 (.dec 1 true none)]
   functions := #[
     examplePreciseObjectCheckedCaller,
@@ -741,7 +747,7 @@ def residentSpecializationExample : Except String Module :=
   internalizeReleases exampleSpecializationModule
     |>.mapError fun error => s!"release specialization: {repr error}"
 
-def exampleUncheckedCaller : Function := {
+@[no_expose] def exampleUncheckedCaller : Function := {
   name := `resident_dec_unchecked
   params := #[(objectParam, .tobject)]
   results := #[]
@@ -751,7 +757,7 @@ def exampleUncheckedCaller : Function := {
     .call (.runtime exampleOperations[1]!),
     .ret] }
 
-def exampleDeleteCaller : Function := {
+@[no_expose] def exampleDeleteCaller : Function := {
   name := `resident_delete
   params := #[(objectParam, .object)]
   results := #[]
@@ -787,7 +793,7 @@ def residentRecyclingExampleModule : Except String Module := do
   internalizeReleases allocated
     |>.mapError fun error => s!"recycling releases: {repr error}"
 
-def manifest : Json :=
+@[no_expose] def manifest : Json :=
   Json.mkObj [
     ("entries", Json.arr #[
       Json.mkObj [("entry", exampleCheckedCaller.name.toString)],

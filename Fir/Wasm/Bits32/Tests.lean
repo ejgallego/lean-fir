@@ -1,5 +1,9 @@
-import Fir.Wasm.Bits32.Layout
-import Fir.Wasm.Bits32.StickyRC
+module
+
+public import Fir.Wasm.Bits32.Layout
+public import Fir.Wasm.Bits32.StickyRC
+meta import Fir.Wasm.Bits32.Layout
+meta import Fir.Wasm.Bits32.StickyRC
 
 /-!
 # Sanity and Boundary Tests for Pure Wasm32 Layout and Sticky RC
@@ -9,6 +13,8 @@ Covers boundary values for 31-bit tagged immediates, signed small `Int`s,
 `ObjectLayoutLimits.leanC`, and 32-bit sticky RC transitions including bulk
 overflow.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Bits32.Tests
 

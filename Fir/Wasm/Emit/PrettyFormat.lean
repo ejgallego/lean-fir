@@ -1,5 +1,9 @@
-import Fir.Wasm.Emit.Source
-import Fir.Wasm.PrettyFormat
+module
+
+public import Fir.Wasm.Emit.Source
+public import Fir.Wasm.PrettyFormat
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.PrettyFormat
 

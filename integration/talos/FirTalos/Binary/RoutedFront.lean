@@ -16,7 +16,8 @@ set_option autoImplicit false
 namespace FirTalos.Routed
 
 open Lean Fir.Wasm Fir.Wasm.Emit.CachedExport FirTalos.ExportRoutingRefinement
-open private routeOne freshEvaluator evaluatorSuffixStep from Fir.Wasm.Emit.CachedExport
+open private freshEvaluator evaluatorSuffixStep from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 open private routeOne_success from FirTalos.ExportRoutingRefinementCommute
 

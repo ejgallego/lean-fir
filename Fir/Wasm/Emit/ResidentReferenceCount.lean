@@ -1,4 +1,9 @@
-import Fir.Wasm.Emit.ResidentRuntime
+module
+
+public import Fir.Wasm.Emit.ResidentRuntime
+meta import Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentReferenceCount
 
@@ -113,7 +118,7 @@ private def heapBody (amount : Nat) (check : Bool) : List Instruction :=
       equalsConst .uint32 0 ++
       [.ifElse (alignedHeapBody amount check) [.unreachable]])]
 
-def incrementFunction (ordinal amount : Nat) (check : Bool) :
+@[no_expose] def incrementFunction (ordinal amount : Nat) (check : Bool) :
     Except LinkError Function :=
   pure {
     name := incrementName ordinal
@@ -156,7 +161,7 @@ promoted-tag, and erased zero-sentinel representations are no-ops; their
 unchecked variants trap. Persistent heap objects are no-ops, while ordinary
 live heap objects receive an overflow-checked direct reference-count update.
 -/
-def internalizeIncrements (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeIncrements (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -209,7 +214,7 @@ def exampleOperations : Array RuntimeOp := #[
   .inc 1 true,
   .inc 3 false]
 
-def exampleCheckedCaller : Function := {
+@[no_expose] def exampleCheckedCaller : Function := {
   name := `resident_inc_checked
   params := #[(objectParam, .tobject)]
   results := #[]
@@ -219,7 +224,7 @@ def exampleCheckedCaller : Function := {
     .call (.runtime exampleOperations[0]!),
     .ret] }
 
-def exampleUncheckedCaller : Function := {
+@[no_expose] def exampleUncheckedCaller : Function := {
   name := `resident_inc_unchecked
   params := #[(objectParam, .tobject)]
   results := #[]

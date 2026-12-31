@@ -12,7 +12,8 @@ index and their full executable body throughout the fold.
 namespace FirTalos.HostedSteps
 
 open Lean Fir.Wasm Fir.Wasm.Emit.CachedExport
-open private routeOne singletonResult? from Fir.Wasm.Emit.CachedExport
+open private singletonResult? from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 
 private theorem route_one_uncached
     {src out : Fir.Wasm.Module} {name : Name} {i : Nat} {fn : Fir.Wasm.Function}

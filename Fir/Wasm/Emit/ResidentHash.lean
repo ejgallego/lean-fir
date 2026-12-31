@@ -1,4 +1,9 @@
-import Fir.Wasm.Emit.ResidentString
+module
+
+public import Fir.Wasm.Emit.ResidentString
+meta import Fir.Wasm.Emit.ResidentString
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentHash
 
@@ -61,7 +66,7 @@ private def mixKey (key : FVarId) : List Instruction := [
   .i64Xor,
   .localSet key]
 
-def mixHashFunction : Function := {
+@[no_expose] def mixHashFunction : Function := {
   name := externalName `mixHash
   params := #[(hashParam, .uint64), (keyParam, .uint64)]
   results := #[.uint64]
@@ -133,7 +138,7 @@ private def hashTail : List Instruction := [
     .localSet shiftLocal,
     .br tailLoop]]
 
-def stringHashFunction : Function := {
+@[no_expose] def stringHashFunction : Function := {
   name := externalName `String.hash
   params := #[(sourceParam, .object)]
   results := #[.uint64]
@@ -207,7 +212,7 @@ private def rewriteInstruction (declarations : Array Name) :
     Instruction → Instruction :=
   Instruction.mapCalls (fun n => if declarations.contains n then externalName n else n) (fun _ => none)
 
-def internalizeAvailable (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -268,7 +273,7 @@ private def exampleImport (declaration : Name) : Import := {
   signature := (expectedSignature? declaration).get!
   externalTypes? := externalTypes? declaration }
 
-def residentExampleModule : Except String Module := do
+@[no_expose] def residentExampleModule : Except String Module := do
   let module ← ResidentString.residentExampleModule
   let module := { module with
     imports := module.imports ++ externalDeclarations.map exampleImport }

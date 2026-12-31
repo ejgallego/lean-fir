@@ -20,12 +20,12 @@ open FirTalos.Concrete.ResidentRelease
 open Fir.Wasm.Concrete.SpecHeap hiding offset
 open Fir.Wasm.Emit.ResidentRuntime
 
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  offset equalsConst loadFlags requireFlag
-  liveClosureBody closureHeapBody clearClosureApplication
-  projectedCaptureCount checkedClosureWord beginClosureApplication
-  retainClosureCaptures closureDescriptorApplicationBody
+open private ClosureApplicationGlobals ClosureApplicationGlobals.mk equalsConst loadFlags
+  requireFlag liveClosureBody closureHeapBody clearClosureApplication projectedCaptureCount
+  checkedClosureWord beginClosureApplication retainClosureCaptures
+  closureDescriptorApplicationBody
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 open private instructions_append_eq instructions_ifElse_eq rewriter_noncall_fixed
   from FirTalos.Binary.HostedClosureMatches

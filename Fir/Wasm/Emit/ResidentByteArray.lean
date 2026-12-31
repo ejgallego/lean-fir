@@ -1,5 +1,11 @@
-import Fir.Wasm.Emit.ResidentArray
-import Fir.Wasm.Emit.ResidentScalarBox
+module
+
+public import Fir.Wasm.Emit.ResidentArray
+public import Fir.Wasm.Emit.ResidentScalarBox
+meta import Fir.Wasm.Emit.ResidentArray
+meta import Fir.Wasm.Emit.ResidentScalarBox
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentByteArray
 
@@ -241,7 +247,7 @@ private def retypeRaw (result : AbiKind) (resultLocal : FVarId) :
   .localGet resultLocal,
   .ret]
 
-def expectedAllocationFunction : Function := {
+@[no_expose] def expectedAllocationFunction : Function := {
   name := expectedAllocationName
   params := #[(capacityParam, .uint32)]
   results := #[.uint32]
@@ -272,7 +278,7 @@ def expectedAllocationFunction : Function := {
     .i32Add,
     .ret] }
 
-def validateFunction : Function := {
+@[no_expose] def validateFunction : Function := {
   name := validateName
   params := #[(sourceParam, .object)]
   results := #[]
@@ -319,7 +325,7 @@ private def validateByteArrayInput (validation : InputValidation)
       .call (.declaration validateName)]
   | .trusted => []
 
-def allocateFunction : Function := {
+@[no_expose] def allocateFunction : Function := {
   name := allocateName
   params := #[(sizeParam, .uint32), (capacityParam, .uint32)]
   results := #[.uint32]
@@ -377,7 +383,7 @@ def allocateFunction : Function := {
     .localGet addressLocal,
     .ret] }
 
-def retypeObjectFunction : Function := {
+@[no_expose] def retypeObjectFunction : Function := {
   name := retypeObjectName
   params := #[(rawParam, .uint32)]
   results := #[.object]
@@ -385,7 +391,7 @@ def retypeObjectFunction : Function := {
     (objectResultLocal, .object)]
   body := [.localGet rawParam] ++ retypeRaw .object objectResultLocal }
 
-def decodeNatural32Function : Function := {
+@[no_expose] def decodeNatural32Function : Function := {
   name := decodeNatural32Name
   params := #[(rawParam, .tobject)]
   results := #[.uint32]
@@ -402,7 +408,7 @@ def decodeNatural32Function : Function := {
     .call (.declaration ResidentNumeric.naturalLowName),
     .ret] }
 
-def copyBytesFunction : Function := {
+@[no_expose] def copyBytesFunction : Function := {
   name := copyBytesName
   params := #[(destinationParam, .uint32), (sourceParam, .uint32),
     (countParam, .uint32)]
@@ -516,7 +522,7 @@ private def releaseConsumedFunctionFor (validation : InputValidation) : Function
     .call (.declaration ResidentAllocator.recycleName),
     .ret] }
 
-def releaseConsumedFunction : Function := releaseConsumedFunctionFor .checked
+@[no_expose] def releaseConsumedFunction : Function := releaseConsumedFunctionFor .checked
 
 private def sizeFunctionFor (validation : InputValidation) : Function := {
   name := externalName `ByteArray.size
@@ -533,7 +539,7 @@ private def sizeFunctionFor (validation : InputValidation) : Function := {
     .call (.declaration ResidentNumeric.makeNaturalName)] ++
     retypeRaw .tagged taggedResultLocal }
 
-def sizeFunction : Function := sizeFunctionFor .checked
+@[no_expose] def sizeFunction : Function := sizeFunctionFor .checked
 
 private def requireLiveNatural (value : FVarId) : List Instruction :=
   requireHeapAddress value ++
@@ -577,7 +583,7 @@ private def decodeRequestedCapacity : List Instruction := [
             [.call (.declaration ResidentAllocator.oomTrapName)]])
         [.call (.declaration ResidentAllocator.oomTrapName)]])]
 
-def emptyWithCapacityFunction : Function := {
+@[no_expose] def emptyWithCapacityFunction : Function := {
   name := externalName `ByteArray.emptyWithCapacity
   params := #[(capacityParam, .tobject)]
   results := #[.object]
@@ -622,7 +628,7 @@ private def captureArrayTobject : List Instruction := [
   .localGet savedScratchLocal,
   .i32Store .uint32 0]
 
-def mkFunction : Function := {
+@[no_expose] def mkFunction : Function := {
   name := externalName `ByteArray.mk
   params := #[(arrayParam, .object)]
   results := #[.object]
@@ -767,7 +773,7 @@ private def getFunctionFor (inputValidation : InputValidation)
       .i32Load8U .uint8 0,
       .ret] }
 
-def getFunction : Function := getFunctionFor .checked .checked
+@[no_expose] def getFunction : Function := getFunctionFor .checked .checked
 
 private def ugetFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation)
@@ -1227,7 +1233,7 @@ private def functionsFor (validation : CallValidation) : Array Function := #[
   emptyWithCapacityFunction]
 
 /-- Checked helper bodies used by the standalone/public ByteArray surface. -/
-def functions : Array Function := functionsFor checkedCalls
+@[no_expose] def functions : Array Function := functionsFor checkedCalls
 
 private def inputValidatorDelta (param : FVarId)
     (checked trusted : Function) : Bool :=
@@ -1409,7 +1415,7 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
   else return result
 
 /-- Internalize exactly the supported ByteArray operations present. -/
-def internalizeAvailable (module : Module) (validate : Bool := true) : Except LinkError Module :=
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) : Except LinkError Module :=
   let declarations := externalDeclarations.filter fun declaration =>
     module.imports.any (·.declaration? == some declaration)
   if declarations.isEmpty then pure module else do
@@ -1427,7 +1433,7 @@ The generated bodies consume the resident ByteArray invariant and erased proof
 premises, while retaining dynamic slice, overflow, ownership, uniqueness, and
 copy-on-write behavior. Raw/public callers use `internalizeAvailable`.
 -/
-def internalizeAvailableTrusted (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeAvailableTrusted (module : Module) (validate : Bool := true) :
     Except LinkError Module :=
   let declarations := externalDeclarations.filter fun declaration =>
     module.imports.any (·.declaration? == some declaration)
@@ -1512,12 +1518,12 @@ private def residentExampleInput : Except String Module := do
     scalar with
     imports := scalar.imports ++ externalDeclarations.map externalImport }
 
-def residentExampleModule : Except String Module := do
+@[no_expose] def residentExampleModule : Except String Module := do
   let module ← residentExampleInput
   internalizeSelected module externalDeclarations checkedCalls true
     |>.mapError fun error => s!"byte-array: {repr error}"
 
-def residentTrustedExampleModule : Except String Module := do
+@[no_expose] def residentTrustedExampleModule : Except String Module := do
   let module ← residentExampleInput
   internalizeSelected module externalDeclarations trustedCalls true
     |>.mapError fun error => s!"trusted byte-array: {repr error}"

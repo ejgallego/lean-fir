@@ -25,8 +25,9 @@ open Lean (Name FVarId)
 open Lean.Compiler Fir.LeanIR Fir.Wasm.Emit
 open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
   rewriteInstructions rewriteInstruction localInitializations parameterAssignments
-  restartInstructions functionBodyFallsThrough freshLoopLabel sameFVar
+  functionBodyFallsThrough freshLoopLabel sameFVar
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 /-- The second tail call pass has no direct self call left to rewrite. -/
 def TailStable (f : Fn) : Prop := containsDirectSelfTailCall f f.body = false

@@ -1,5 +1,11 @@
-import Fir.Wasm.Validate
-import Fir.Wasm.Concrete.Layout
+module
+
+public import Fir.Wasm.Validate
+public import Fir.Wasm.Concrete.Layout
+meta import Fir.Wasm.Validate
+meta import Fir.Wasm.Concrete.Layout
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentCallSite
 
@@ -115,7 +121,7 @@ private def instructionCalls (target : CallTarget) : Instruction → Bool
   | _ => false
 termination_by instruction => sizeOf instruction
 
-private abbrev LocalFacts := Array (FVarId × ValueFact)
+abbrev LocalFacts := Array (FVarId × ValueFact)
 
 private def hasFact (facts : LocalFacts) (localId : FVarId)
     (fact : ValueFact) : Bool :=
@@ -125,7 +131,7 @@ private def addFact (facts : LocalFacts) (localId : FVarId)
     (fact : ValueFact) : LocalFacts :=
   if hasFact facts localId fact then facts else facts.push (localId, fact)
 
-private def intrinsicFacts (locals : LocalKinds) : LocalFacts :=
+@[no_expose] def intrinsicFacts (locals : LocalKinds) : LocalFacts :=
   locals.foldl (init := #[]) fun facts entry =>
     if entry.2 == .tagged then addFact facts entry.1 .fitsTaggedNat else facts
 
@@ -245,7 +251,7 @@ decreasing_by
 private def occurrenceCount (values : Array FVarId) (target : FVarId) : Nat :=
   (values.filter fun value => value.name == target.name).size
 
-private structure RefinementState where
+structure RefinementState where
   function : Function
   facts : LocalFacts
 
@@ -263,7 +269,7 @@ private def refinementFact? (refinement : ConditionalResultRefinement) :
   if refinement.kind == .tagged then some .fitsTaggedNat
   else refinement.resultFact?
 
-private def refineFunctionLocalsOnce (rewrites : Array Rewrite)
+@[no_expose] def refineFunctionLocalsOnce (rewrites : Array Rewrite)
     (state : RefinementState) : RefinementState :=
   let function := state.function
   let localKinds := function.params.toList ++ function.locals.toList
@@ -322,7 +328,7 @@ def refineFunctionLocals (rewrites : Array Rewrite)
   (loop (function.locals.size * (rewrites.size + 1)) initial).function
 
 /-- Add only the rule locals needed by calls actually present in `function`. -/
-def reserveLocals (rewrites : Array Rewrite) (function : Function) :
+@[no_expose] def reserveLocals (rewrites : Array Rewrite) (function : Function) :
     Except Error Function := do
   let mut required : Array (FVarId × AbiKind) := #[]
   for rewrite in rewrites do
@@ -369,7 +375,7 @@ private def rewriteFunction (rewrites : Array Rewrite) (function : Function) :
   return { function with body := rewriteInstructions rewrites function.body }
 
 /-- Validate one typed rewrite registry and apply it to every module function. -/
-def rewriteModuleFunctions (rewrites : Array Rewrite) (module : Module) :
+@[no_expose] def rewriteModuleFunctions (rewrites : Array Rewrite) (module : Module) :
     Except Error (Array Function) := do
   validateRewrites rewrites module
   module.functions.mapM (rewriteFunction rewrites)

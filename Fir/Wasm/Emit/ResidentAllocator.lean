@@ -1,4 +1,9 @@
-import Fir.Wasm.Emit.ResidentRuntime
+module
+
+public import Fir.Wasm.Emit.ResidentRuntime
+meta import Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentAllocator
 
@@ -110,7 +115,7 @@ private def pagesForEnd (fvarId : FVarId) : List Instruction := [
   .i32Const .uint32 1,
   .i32Add]
 
-def bucketAddressBody (bytes result : FVarId) : List Instruction := [
+@[no_expose] def bucketAddressBody (bytes result : FVarId) : List Instruction := [
   .localGet bytes,
   .i32Const .uint32 3,
   .i32ShrU,
@@ -123,7 +128,7 @@ def bucketAddressBody (bytes result : FVarId) : List Instruction := [
   .localSet result]
 
 /-- Conservatively invalidate every reuse entry after an arena rewind. -/
-def clearFreeListsBody : List Instruction := [
+@[no_expose] def clearFreeListsBody : List Instruction := [
   .i32Const .uint32 0,
   .localSet freeListCursor,
   .loop freeListClearLoop [
@@ -147,7 +152,7 @@ def frontierFunction (frontierIndex : Nat) : Function := {
   locals := #[]
   body := [.globalGet frontierIndex .uint32, .ret] }
 
-def setFrontierFunction (frontierIndex : Nat) : Function := {
+@[no_expose] def setFrontierFunction (frontierIndex : Nat) : Function := {
   name := setFrontierName
   params := #[(address, .uint32)]
   results := #[]
@@ -184,7 +189,7 @@ Restores a previously observed aligned frontier without shrinking linear
 memory. This is deliberately separate from `fir_heap_set_frontier`, whose
 monotonic synchronization contract remains unchanged.
 -/
-def rewindFunction (frontierIndex : Nat) : Function := {
+@[no_expose] def rewindFunction (frontierIndex : Nat) : Function := {
   name := rewindName
   params := #[(address, .uint32)]
   results := #[]
@@ -213,7 +218,7 @@ of a lazily populated persistent cache. A cold cache miss may therefore retain
 the scratch prefix preceding its cached graph; later warm calls rewind flat to
 the advanced floor.
 -/
-def cacheAwareRewindFunction
+@[no_expose] def cacheAwareRewindFunction
     (frontierIndex persistentFloorIndex : Nat) : Function := {
   name := rewindName
   params := #[(address, .uint32)]
@@ -255,7 +260,7 @@ Fail closed unless a free-list entry denotes a complete, aligned, canonically
 dead allocation within the current arena. Its recorded extent remains the
 authoritative exact-size discriminator.
 -/
-def validateCandidateBody : List Instruction :=
+@[no_expose] def validateCandidateBody : List Instruction :=
   trapWhenTrue [
     .localGet candidate,
     .i32Const .uint32 (u32 heapBase),
@@ -318,7 +323,7 @@ def validateCandidateBody : List Instruction :=
     .i32LtU]
 
 /-- The exact production free-list search preceding the bump fallback. -/
-def reuseSearchBody : List Instruction :=
+@[no_expose] def reuseSearchBody : List Instruction :=
   bucketAddressBody requestedBytes bucketAddress ++ [
     .localGet bucketAddress,
     .i32Load .uint32 0,
@@ -354,7 +359,7 @@ def reuseSearchBody : List Instruction :=
             .br freeListSearchLoop]])
         []]]
 
-def allocateFunction (frontierIndex : Nat) : Function := {
+@[no_expose] def allocateFunction (frontierIndex : Nat) : Function := {
   name := allocateName
   params := #[(requestedBytes, .uint32)]
   results := #[.uint32]
@@ -417,7 +422,7 @@ Link one canonically dead allocation into the private reuse index. This helper
 is deliberately not part of the public application export surface; the
 resident release helper is its only production caller.
 -/
-def recycleFunction (frontierIndex : Nat) : Function := {
+@[no_expose] def recycleFunction (frontierIndex : Nat) : Function := {
   name := recycleName
   params := #[(address, .uint32)]
   results := #[]
@@ -446,7 +451,7 @@ def recycleFunction (frontierIndex : Nat) : Function := {
       .i32Store .uint32 0,
       .ret] }
 
-def store8Function : Function := {
+@[no_expose] def store8Function : Function := {
   name := store8Name
   params := #[(address, .uint32), (value32, .uint8)]
   results := #[]
@@ -457,7 +462,7 @@ def store8Function : Function := {
     .i32Store8 .uint8 0,
     .ret] }
 
-def store16Function : Function := {
+@[no_expose] def store16Function : Function := {
   name := store16Name
   params := #[(address, .uint32), (value32, .uint16)]
   results := #[]
@@ -468,7 +473,7 @@ def store16Function : Function := {
     .i32Store16 .uint16 0,
     .ret] }
 
-def store32Function : Function := {
+@[no_expose] def store32Function : Function := {
   name := store32Name
   params := #[(address, .uint32), (value32, .uint32)]
   results := #[]
@@ -479,7 +484,7 @@ def store32Function : Function := {
     .i32Store .uint32 0,
     .ret] }
 
-def store64Function : Function := {
+@[no_expose] def store64Function : Function := {
   name := store64Name
   params := #[(address, .uint32), (value64, .uint64)]
   results := #[]
@@ -502,7 +507,7 @@ def functions (frontierIndex : Nat) : Array Function := #[
   store32Function,
   store64Function]
 
-def allocatorModule : Module := {
+@[no_expose] def allocatorModule : Module := {
   imports := #[]
   functions := functions 0
   exports := installedFunctionNames
@@ -524,7 +529,7 @@ raw stores without rewriting semantic runtime operations. The resident global
 is appended after every lazy-cache global and prior resident global, so all
 existing physical indices remain stable.
 -/
-def install (module : Module) (validate : Bool := true) : Except LinkError Module := do
+@[no_expose] def install (module : Module) (validate : Bool := true) : Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
     | .ok () => pure ()
@@ -555,7 +560,7 @@ def install (module : Module) (validate : Bool := true) : Except LinkError Modul
     | .error error => throw (.invalidOutput error)
   else return result
 
-def manifest : Json :=
+@[no_expose] def manifest : Json :=
   Json.mkObj [
     ("entries", Json.arr <| helperNames.map fun name => (name.toString : Json)),
     ("memory", "memory"),

@@ -1,8 +1,12 @@
-import Fir.Wasm.Concrete.Layout
+module
+
+public import Fir.Wasm.Concrete.Layout
 
 /-! Constructor coordinates shared by the source fragment and resident helpers.
 A USize slot has an absolute index after the object prefix. A packed scalar
 starts at a byte offset after the full fixed-width prefix. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace Fir.Wasm

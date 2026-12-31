@@ -234,7 +234,7 @@ open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (Code Front HeapStart)
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
 open private boundOk from FirTalos.HostedAdapterCoverage
 open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract

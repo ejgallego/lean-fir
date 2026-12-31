@@ -1,6 +1,13 @@
-import Fir.Wasm.Emit.ResidentCallSite
-import Fir.Wasm.Emit.ResidentNumeric
-import Fir.Wasm.Emit.ResidentRelease
+module
+
+public import Fir.Wasm.Emit.ResidentCallSite
+public import Fir.Wasm.Emit.ResidentNumeric
+public import Fir.Wasm.Emit.ResidentRelease
+meta import Fir.Wasm.Emit.ResidentCallSite
+meta import Fir.Wasm.Emit.ResidentNumeric
+meta import Fir.Wasm.Emit.ResidentRelease
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentBigNumeric
 
@@ -199,7 +206,7 @@ private def expectedExtent : List Instruction :=
     .localGet scaledLocal,
     .i32Add]
 
-def validateCommonFunction : Function := {
+@[no_expose] def validateCommonFunction : Function := {
   name := validateCommonName
   params := #[(valueParam, .tobject)]
   results := #[.uint32]
@@ -275,7 +282,7 @@ private def naturalBigValidation : List Instruction :=
           []])
       []]
 
-def validateNaturalFunction : Function := {
+@[no_expose] def validateNaturalFunction : Function := {
   name := validateNaturalName
   params := #[(valueParam, .tobject)]
   results := #[]
@@ -328,7 +335,7 @@ private def integerHeapValidation : List Instruction :=
   requireTopNonzero ++
   requireCanonicalIntegerOneLimb
 
-def validateIntegerFunction : Function := {
+@[no_expose] def validateIntegerFunction : Function := {
   name := validateIntegerName
   params := #[(valueParam, .tobject)]
   results := #[]
@@ -349,7 +356,7 @@ def validateIntegerFunction : Function := {
         integerHeapValidation ++
         [.ret])] }
 
-def naturalCountFunction : Function := {
+@[no_expose] def naturalCountFunction : Function := {
   name := naturalCountName
   params := #[(valueParam, .tobject)]
   results := #[.uint32]
@@ -386,10 +393,10 @@ private def naturalLimbFunction (name : Name) (offset : Nat) : Function := {
           [.i32Const .uint32 0, .ret]])
       (dynamicLimbLoad valueParam indexParam scaledLocal offset ++ [.ret])] }
 
-def naturalLowFunction : Function := naturalLimbFunction naturalLowName 0
-def naturalHighFunction : Function := naturalLimbFunction naturalHighName 4
+@[no_expose] def naturalLowFunction : Function := naturalLimbFunction naturalLowName 0
+@[no_expose] def naturalHighFunction : Function := naturalLimbFunction naturalHighName 4
 
-def integerCountFunction : Function := {
+@[no_expose] def integerCountFunction : Function := {
   name := integerCountName
   params := #[(valueParam, .tobject)]
   results := #[.uint32]
@@ -402,7 +409,7 @@ def integerCountFunction : Function := {
       [.i32Const .uint32 1, .ret]
       (load32 valueParam headerAux1Offset ++ [.ret])] }
 
-def integerSignFunction : Function := {
+@[no_expose] def integerSignFunction : Function := {
   name := integerSignName
   params := #[(valueParam, .tobject)]
   results := #[.uint32]
@@ -436,10 +443,10 @@ private def integerLimbFunction (name : Name) (offset : Nat) : Function := {
           [.i32Const .uint32 0, .ret]])
       (dynamicLimbLoad valueParam indexParam scaledLocal offset ++ [.ret])] }
 
-def integerLowFunction : Function := integerLimbFunction integerLowName 0
-def integerHighFunction : Function := integerLimbFunction integerHighName 4
+@[no_expose] def integerLowFunction : Function := integerLimbFunction integerLowName 0
+@[no_expose] def integerHighFunction : Function := integerLimbFunction integerHighName 4
 
-def magnitudeCountFunction : Function := {
+@[no_expose] def magnitudeCountFunction : Function := {
   name := magnitudeCountName
   params := #[(valueParam, .tobject), (flavorParam, .uint32)]
   results := #[.uint32]
@@ -479,10 +486,10 @@ private def magnitudeLimbFunction (name natural integer : Name) : Function := {
             .ret]]
       [.i32Const .uint32 0, .ret]] }
 
-def magnitudeLowFunction : Function :=
+@[no_expose] def magnitudeLowFunction : Function :=
   magnitudeLimbFunction magnitudeLowName naturalLowName integerLowName
 
-def magnitudeHighFunction : Function :=
+@[no_expose] def magnitudeHighFunction : Function :=
   magnitudeLimbFunction magnitudeHighName naturalHighName integerHighName
 
 def validationAndAccessFunctions : Array Function := #[
@@ -503,7 +510,7 @@ def validationAndAccessFunctions : Array Function := #[
 private def kindParam : FVarId := ⟨`kind⟩
 private def markerParam : FVarId := ⟨`marker⟩
 
-def allocateFunction : Function := {
+@[no_expose] def allocateFunction : Function := {
   name := allocateName
   params := #[
     (kindParam, .uint32),
@@ -568,7 +575,7 @@ private def loadMagnitude (object flavor index low high : FVarId) :
   .call (.declaration magnitudeHighName),
   .localSet high]
 
-def compareAtFunction : Function := {
+@[no_expose] def compareAtFunction : Function := {
   name := compareAtName
   params := #[
     (leftParam, .tobject),
@@ -619,7 +626,7 @@ def compareAtFunction : Function := {
               [.i32Const .uint32 1, .ret]
               [.i32Const .uint32 2, .ret]]]] }
 
-def compareFunction : Function := {
+@[no_expose] def compareFunction : Function := {
   name := compareName
   params := #[
     (leftParam, .tobject),
@@ -659,7 +666,7 @@ def compareFunction : Function := {
           [.i32Const .uint32 1, .ret]
           [.i32Const .uint32 2, .ret]]] }
 
-def copyFromFunction : Function := {
+@[no_expose] def copyFromFunction : Function := {
   name := copyFromName
   params := #[
     (valueParam, .tobject),
@@ -744,7 +751,7 @@ private def arithmeticLocals : Array (FVarId × AbiKind) := #[
   (carryExtraLocal, .uint32),
   (scaledLocal, .uint32)]
 
-def sumCarryFromFunction : Function := {
+@[no_expose] def sumCarryFromFunction : Function := {
   name := sumCarryFromName
   params := #[
     (leftParam, .tobject),
@@ -771,7 +778,7 @@ def sumCarryFromFunction : Function := {
         .localSet indexParam,
         .br sumCarryFromLoop]] }
 
-def writeSumFromFunction : Function := {
+@[no_expose] def writeSumFromFunction : Function := {
   name := writeSumFromName
   params := #[
     (leftParam, .tobject),
@@ -853,7 +860,7 @@ private def differenceLocals : Array (FVarId × AbiKind) :=
     (borrowExtraLocal, .uint32),
     (nextLastLocal, .uint32)]
 
-def differenceScanFromFunction : Function := {
+@[no_expose] def differenceScanFromFunction : Function := {
   name := differenceScanFromName
   params := #[
     (leftParam, .tobject),
@@ -899,7 +906,7 @@ def differenceScanFromFunction : Function := {
         .localSet indexParam,
         .br differenceScanFromLoop]] }
 
-def writeDifferenceFromFunction : Function := {
+@[no_expose] def writeDifferenceFromFunction : Function := {
   name := writeDifferenceFromName
   params := #[
     (leftParam, .tobject),
@@ -935,7 +942,7 @@ def writeDifferenceFromFunction : Function := {
         .localSet indexParam,
         .br writeDifferenceFromLoop]] }
 
-def differenceLowFunction : Function := {
+@[no_expose] def differenceLowFunction : Function := {
   name := differenceLowName
   params := #[
     (leftParam, .tobject),
@@ -962,7 +969,7 @@ def differenceLowFunction : Function := {
     .i32Sub,
     .ret] }
 
-def differenceHighFunction : Function := {
+@[no_expose] def differenceHighFunction : Function := {
   name := differenceHighName
   params := #[
     (leftParam, .tobject),
@@ -1211,7 +1218,7 @@ private def callDifferencePart (name : Name) (left leftFlavor right rightFlavor 
   .localGet rightFlavor,
   .call (.declaration name)]
 
-def intOfNatFunction : Function := {
+@[no_expose] def intOfNatFunction : Function := {
   name := externalName `Int.ofNat
   params := #[(valueParam, .tobject)]
   results := #[.tobject]
@@ -1246,7 +1253,7 @@ def intOfNatFunction : Function := {
         .localGet rawLocal] ++
         retypeRawResult .tobject objectResultLocal)] }
 
-def intNatAbsFunction : Function := {
+@[no_expose] def intNatAbsFunction : Function := {
   name := externalName `Int.natAbs
   params := #[(valueParam, .tobject)]
   results := #[.tobject]
@@ -1461,12 +1468,14 @@ private def natDecisionCallSiteRewriteFor (target fallback : Name)
 original typed callers. Sums which no longer fit the wasm32 tagged payload,
 and decisions over any non-immediate pair, retain the complete resident
 helper. Canonical tagged Nat words preserve equality and unsigned order. -/
-def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
+@[no_expose] def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
   natAddCallSiteRewriteFor `Nat.add (externalName `Nat.add),
   natSubCallSiteRewriteFor `Nat.sub (externalName `Nat.sub),
   natDecisionCallSiteRewriteFor `Nat.decEq (externalName `Nat.decEq) .i32Eq,
   natDecisionCallSiteRewriteFor `Nat.decLt (externalName `Nat.decLt) .i32LtU,
   natDecisionCallSiteRewriteFor `Nat.decLe (externalName `Nat.decLe) .i32LeU]
+
+theorem callSiteRewrites_nonempty : 0 < callSiteRewrites.size := by decide
 
 private def internalCallSiteRewrites : Array ResidentCallSite.Rewrite := #[
   natAddCallSiteRewriteFor (ResidentNumeric.externalName `Nat.add)
@@ -1516,7 +1525,7 @@ private partial def instructionUsesObjectScratchRetype : Instruction → Bool
         elseBody.any instructionUsesObjectScratchRetype
   | _ => false
 
-def natAddFunction : Function := {
+@[no_expose] def natAddFunction : Function := {
   name := externalName `Nat.add
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -1634,7 +1643,7 @@ private def checkedNaturalDifference : List Instruction := [
       .call (.declaration ResidentNumeric.makeNaturalName)] ++
       retypeRawResult .tobject objectResultLocal)]
 
-def natSubFunction : Function := {
+@[no_expose] def natSubFunction : Function := {
   name := externalName `Nat.sub
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -1736,7 +1745,7 @@ private def finishIntegerOppositeSigns : List Instruction := [
           .localSet countLocal]] ++
       finishIntegerDifference)]
 
-def integerCombineFunction : Function := {
+@[no_expose] def integerCombineFunction : Function := {
   name := integerCombineName
   params := #[
     (leftParam, .tobject),
@@ -1781,7 +1790,7 @@ def integerCombineFunction : Function := {
         finishIntegerSum)
       finishIntegerOppositeSigns] }
 
-def intAddFunction : Function := {
+@[no_expose] def intAddFunction : Function := {
   name := externalName `Int.add
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -1793,7 +1802,7 @@ def intAddFunction : Function := {
     .call (.declaration integerCombineName)] ++
     retypeRawResult .tobject objectResultLocal }
 
-def intSubFunction : Function := {
+@[no_expose] def intSubFunction : Function := {
   name := externalName `Int.sub
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -1808,7 +1817,7 @@ def intSubFunction : Function := {
 /-- An immediate Int is the word `2 * value + 1`, so its negation is `2 - word`.
 Only `-2^30`, the word `2147483649`, has no immediate negation. Heap Integers
 take the generic path. -/
-def intNegFunction : Function := {
+@[no_expose] def intNegFunction : Function := {
   name := externalName `Int.neg
   params := #[(valueParam, .tobject)]
   results := #[.tobject]
@@ -1840,7 +1849,7 @@ def intNegFunction : Function := {
 /-- `-(value + 1)`. An immediate argument uses `makeInteger`, while a heap
 `Natural` (`≥ 2^31`) allocates its single negative `Integer` result directly
 without leaking intermediate `Nat.add` or `Int.ofNat` objects. -/
-def intNegSuccFunction : Function := {
+@[no_expose] def intNegSuccFunction : Function := {
   name := externalName `Int.negSucc
   params := #[(valueParam, .tobject)]
   results := #[.tobject]
@@ -1966,28 +1975,28 @@ private def naturalDecisionBody (kind : DecisionKind) : List Instruction :=
 private def naturalDecisionLocals : Array (FVarId × AbiKind) :=
   #[(rawLocal, .uint32), (compareLocal, .uint32)]
 
-def natDecEqFunction : Function := {
+@[no_expose] def natDecEqFunction : Function := {
   name := externalName `Nat.decEq
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.uint8]
   locals := naturalDecisionLocals
   body := naturalDecisionBody .eq }
 
-def natDecLtFunction : Function := {
+@[no_expose] def natDecLtFunction : Function := {
   name := externalName `Nat.decLt
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.uint8]
   locals := naturalDecisionLocals
   body := naturalDecisionBody .lt }
 
-def natDecLeFunction : Function := {
+@[no_expose] def natDecLeFunction : Function := {
   name := externalName `Nat.decLe
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.uint8]
   locals := naturalDecisionLocals
   body := naturalDecisionBody .le }
 
-def intDecLtFunction : Function := {
+@[no_expose] def intDecLtFunction : Function := {
   name := externalName `Int.decLt
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.uint8]
@@ -2031,7 +2040,7 @@ def intDecLtFunction : Function := {
     .localGet rawLocal] ++
     retypeRawResult .uint8 decisionResultLocal }
 
-def intDecEqFunction : Function := {
+@[no_expose] def intDecEqFunction : Function := {
   name := externalName `Int.decEq
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.uint8]
@@ -2062,7 +2071,7 @@ def intDecEqFunction : Function := {
     .i32And] ++
     retypeRawResult .uint8 decisionResultLocal }
 
-def intDecLeFunction : Function := {
+@[no_expose] def intDecLeFunction : Function := {
   name := externalName `Int.decLe
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.uint8]
@@ -2167,7 +2176,7 @@ private def rewriteInstruction
 private def rewriteFunction (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction replacementNames) }
 
-def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do
+@[no_expose] def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
     | .ok () => pure ()
@@ -2239,7 +2248,7 @@ private def natDecLeCallerFunction : Function :=
   binaryCallerFunction natDecLeCallerName
     (ResidentNumeric.externalName `Nat.decLe) .uint8
 
-def withExampleCallers (module : Module) : Module := {
+@[no_expose] def withExampleCallers (module : Module) : Module := {
   module with
   functions := module.functions ++ #[natAddCallerFunction,
     natSubCallerFunction, natDecEqCallerFunction, natDecLtCallerFunction,
@@ -2253,7 +2262,7 @@ def residentExampleModule : Except String Module := do
   internalize (withExampleCallers numeric)
     |>.mapError fun error => s!"big numeric: {repr error}"
 
-def manifest : Json :=
+@[no_expose] def manifest : Json :=
   Json.mkObj [
     ("sourceEntry", externalName `Nat.add |>.toString),
     ("entry", externalName `Nat.add |>.toString),

@@ -18,10 +18,11 @@ open private StrictFlow.push_flat from FirTalos.HostedValidate.Stack
 open private strictFlow_congr list_filterMapM_mem_source lower_functions_and_imports
   from FirTalos.HostedValidate.StackLaws
 open private AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.needsInitialization
-  parameterAssignments localInitializations localsNeedingInitialization
-  restartInstructions freshLoopLabel sameFVar rewriteInstructions rewriteInstruction
-  containsDirectSelfTailCall functionBodyFallsThrough analyzeInstructions analyzeInstruction
+  parameterAssignments localInitializations localsNeedingInitialization freshLoopLabel sameFVar
+  rewriteInstructions rewriteInstruction containsDirectSelfTailCall functionBodyFallsThrough
+  analyzeInstructions analyzeInstruction
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 private theorem tailZeroValue_def (k : AbiKind) :
     tailZeroValue k = match k with

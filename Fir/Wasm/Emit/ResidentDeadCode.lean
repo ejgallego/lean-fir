@@ -1,5 +1,10 @@
-import Fir.Wasm.Emit.Binary
-import Std.Data.HashMap.Lemmas
+module
+
+public import Fir.Wasm.Emit.Binary
+public import Std.Data.HashMap.Lemmas
+meta import Fir.Wasm.Emit.Binary
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentDeadCode
 
@@ -112,7 +117,7 @@ Remove declarations with no direct-call path from a public export. Lazy-cache
 global indices are compacted and rewritten as one checked operation; resident
 globals retain their declaration order after the shorter cache prefix.
 -/
-def prune (module : Module) (validate : Bool := true) : Except PruneError Module := do
+@[no_expose] def prune (module : Module) (validate : Bool := true) : Except PruneError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
     | .ok () => pure ()

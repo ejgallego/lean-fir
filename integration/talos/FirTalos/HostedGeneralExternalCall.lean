@@ -51,7 +51,8 @@ open private execOne_hostedAtomic_preserves_host from FirTalos.HostedTrace
 open private binderNamesUnique_let_step progress_of_runCode_or_fault
   from FirTalos.HostedGeneralSimulation
 open private hostedCompile_lower_and_route from FirTalos.HostedBackend
-open private routeOne singletonResult? from Fir.Wasm.Emit.CachedExport
+open private singletonResult? from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private validateModuleShapeWithIndex firstDuplicateIndexed?
   firstDuplicateIndexed?_none_nodup insertDeclarationCall shape_throw
   declarationNames_nodup from Fir.Wasm.Validate

@@ -1,32 +1,65 @@
-import Fir.Wasm.Emit.ResidentArray
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentByteArray
-import Fir.Wasm.Emit.ResidentCache
-import Fir.Wasm.Emit.ResidentClosureAllocation
-import Fir.Wasm.Emit.ResidentConstructor
-import Fir.Wasm.Emit.ResidentDeadCode
-import Fir.Wasm.Emit.ExternalRuntime
-import Fir.Wasm.Emit.ResidentFallback
-import Fir.Wasm.Emit.ResidentFloat
-import Fir.Wasm.Emit.ResidentFixedWidth
-import Fir.Wasm.Emit.ResidentHash
-import Fir.Wasm.Emit.ResidentLiteral
-import Fir.Wasm.Emit.ResidentMutation
-import Fir.Wasm.Emit.ResidentName
-import Fir.Wasm.Emit.ResidentNatArithmetic
-import Fir.Wasm.Emit.ResidentNatMod
-import Fir.Wasm.Emit.ResidentNatShift
-import Fir.Wasm.Emit.ResidentNumeric
-import Fir.Wasm.Emit.ResidentPlatform
-import Fir.Wasm.Emit.ResidentReferenceCount
-import Fir.Wasm.Emit.ResidentRelease
-import Fir.Wasm.Emit.ResidentRuntime
-import Fir.Wasm.Emit.ResidentScalarBox
-import Fir.Wasm.Emit.ResidentString
-import Fir.Wasm.Emit.ResidentUSize
-import Fir.Wasm.Emit.Source
-import Fir.Wasm.Emit.CachedExport
-import Fir.Wasm.Emit.TailCall
+module
+
+public import Fir.Wasm.Emit.ResidentArray
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentByteArray
+public import Fir.Wasm.Emit.ResidentCache
+public import Fir.Wasm.Emit.ResidentClosureAllocation
+public import Fir.Wasm.Emit.ResidentConstructor
+public import Fir.Wasm.Emit.ResidentDeadCode
+public import Fir.Wasm.Emit.ExternalRuntime
+public import Fir.Wasm.Emit.ResidentFallback
+public import Fir.Wasm.Emit.ResidentFloat
+public import Fir.Wasm.Emit.ResidentFixedWidth
+public import Fir.Wasm.Emit.ResidentHash
+public import Fir.Wasm.Emit.ResidentLiteral
+public import Fir.Wasm.Emit.ResidentMutation
+public import Fir.Wasm.Emit.ResidentName
+public import Fir.Wasm.Emit.ResidentNatArithmetic
+public import Fir.Wasm.Emit.ResidentNatMod
+public import Fir.Wasm.Emit.ResidentNatShift
+public import Fir.Wasm.Emit.ResidentNumeric
+public import Fir.Wasm.Emit.ResidentPlatform
+public import Fir.Wasm.Emit.ResidentReferenceCount
+public import Fir.Wasm.Emit.ResidentRelease
+public import Fir.Wasm.Emit.ResidentRuntime
+public import Fir.Wasm.Emit.ResidentScalarBox
+public import Fir.Wasm.Emit.ResidentString
+public import Fir.Wasm.Emit.ResidentUSize
+public import Fir.Wasm.Emit.Source
+public import Fir.Wasm.Emit.CachedExport
+public import Fir.Wasm.Emit.TailCall
+meta import Fir.Wasm.Emit.ResidentArray
+meta import Fir.Wasm.Emit.ResidentBigNumeric
+meta import Fir.Wasm.Emit.ResidentByteArray
+meta import Fir.Wasm.Emit.ResidentCache
+meta import Fir.Wasm.Emit.ResidentClosureAllocation
+meta import Fir.Wasm.Emit.ResidentConstructor
+meta import Fir.Wasm.Emit.ResidentDeadCode
+meta import Fir.Wasm.Emit.ExternalRuntime
+meta import Fir.Wasm.Emit.ResidentFallback
+meta import Fir.Wasm.Emit.ResidentFloat
+meta import Fir.Wasm.Emit.ResidentFixedWidth
+meta import Fir.Wasm.Emit.ResidentHash
+meta import Fir.Wasm.Emit.ResidentLiteral
+meta import Fir.Wasm.Emit.ResidentMutation
+meta import Fir.Wasm.Emit.ResidentName
+meta import Fir.Wasm.Emit.ResidentNatArithmetic
+meta import Fir.Wasm.Emit.ResidentNatMod
+meta import Fir.Wasm.Emit.ResidentNatShift
+meta import Fir.Wasm.Emit.ResidentNumeric
+meta import Fir.Wasm.Emit.ResidentPlatform
+meta import Fir.Wasm.Emit.ResidentReferenceCount
+meta import Fir.Wasm.Emit.ResidentRelease
+meta import Fir.Wasm.Emit.ResidentRuntime
+meta import Fir.Wasm.Emit.ResidentScalarBox
+meta import Fir.Wasm.Emit.ResidentString
+meta import Fir.Wasm.Emit.ResidentUSize
+meta import Fir.Wasm.Emit.Source
+meta import Fir.Wasm.Emit.CachedExport
+meta import Fir.Wasm.Emit.TailCall
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentLinker
 
@@ -342,23 +375,23 @@ cannot compile with an empty rewrite registry. -/
 private def callSitePolicyForStep : Step → CallSitePolicy
   | .getTag => .inlineCold {
       rewrites := ResidentRuntime.callSiteRewrites
-      nonempty := by decide }
+      nonempty := ResidentRuntime.callSiteRewrites_nonempty }
   | .bigNumeric => .inlineCold {
       rewrites := ResidentBigNumeric.callSiteRewrites
-      nonempty := by decide }
+      nonempty := ResidentBigNumeric.callSiteRewrites_nonempty }
   | .natArithmeticAvailable => .inlineCold {
       rewrites := ResidentNatArithmetic.callSiteRewrites
-      nonempty := by decide }
+      nonempty := ResidentNatArithmetic.callSiteRewrites_nonempty }
   | .arraysTrustedStrict
   | .arraysTrustedAvailable => .inlineCold {
       rewrites := ResidentArray.trustedCallSiteRewrites
-      nonempty := by decide }
+      nonempty := ResidentArray.trustedCallSiteRewrites_nonempty }
   | .natShiftAvailable => .inlineCold {
       rewrites := ResidentNatShift.callSiteRewrites
-      nonempty := by decide }
+      nonempty := ResidentNatShift.callSiteRewrites_nonempty }
   | .usizeAvailable => .inlineCold {
       rewrites := ResidentUSize.callSiteRewrites
-      nonempty := by decide }
+      nonempty := ResidentUSize.callSiteRewrites_nonempty }
   | .isShared
   | .getObjTagNatAvailable
   | .readProjections
@@ -578,7 +611,7 @@ private theorem checkPostconditions_imports_empty_of_zero
 
 /-- Remove direct self tail calls from the functions of the program, if the
 policy has such a step. -/
-private def sourceTailCalls (steps : Array Step) (module : Module) :
+@[no_expose] def sourceTailCalls (steps : Array Step) (module : Module) :
     Except Source.CompileError Module :=
   if steps.any isTailCallStep then do
     let result ← TailCall.eliminateDirectSelfCalls module false
@@ -602,7 +635,7 @@ theorem sourceTailCalls_ok {steps : Array Step} {module out : Module}
   · cases ok; exact .inl rfl
 
 /-- Apply a resident-link policy to one symbolic module and validate its closure. -/
-def linkModule (policy : Policy) (module : Module) :
+@[no_expose] def linkModule (policy : Policy) (module : Module) :
     Except Source.CompileError Module := do
   validatePolicy policy
   match Fir.Wasm.validateModule module with
@@ -807,7 +840,7 @@ helper family or left in `ExternalRuntime.mathDeclarations` for the separately
 compiled standard math runtime.  This inventory is independent of source entry
 names and replaces per-application retained-external lists.
 -/
-def closedApplicationExternalDeclarations : Array Name :=
+@[no_expose] def closedApplicationExternalDeclarations : Array Name :=
   let declarations :=
     ResidentNumeric.externalDeclarations ++
     ResidentNatArithmetic.externalDeclarations ++
@@ -923,7 +956,7 @@ def closedApplicationAvailablePolicy (module : Module)
 The same generic resident closure with standard math externals deliberately
 left for the checked external-runtime linker.
 -/
-def closedApplicationFrontierPolicy (sourceExports : Array Name) : Policy := {
+@[no_expose] def closedApplicationFrontierPolicy (sourceExports : Array Name) : Policy := {
   closedApplicationPolicy sourceExports with
   allowedExternalImports := some ExternalRuntime.mathDeclarations
   requireZeroImports := false }

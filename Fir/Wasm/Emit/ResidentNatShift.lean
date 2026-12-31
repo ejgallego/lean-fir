@@ -1,5 +1,11 @@
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentCallSite
+module
+
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentCallSite
+meta import Fir.Wasm.Emit.ResidentBigNumeric
+meta import Fir.Wasm.Emit.ResidentCallSite
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentNatShift
 
@@ -232,7 +238,7 @@ private def finishShift : List Instruction := [
     .localSet resultIndexLocal,
     .br shiftWriteLoop])]
 
-def function : Function := {
+@[no_expose] def function : Function := {
   name := helperName
   params := #[(valueParam, .tobject), (countParam, .tobject)]
   results := #[.tobject]
@@ -290,7 +296,7 @@ def function : Function := {
     .ifElse returnZero []] ++ finishShift }
 
 /-- Exact floor-log2 over the arbitrary-limb resident Natural layout. -/
-def log2Function : Function := {
+@[no_expose] def log2Function : Function := {
   name := log2HelperName
   params := #[(valueParam, .tobject)]
   results := #[.tobject]
@@ -414,8 +420,10 @@ private def shiftRightCallSiteRewrite : ResidentCallSite.Rewrite := {
     .localGet inlineResultLocal]
 }
 
-def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
+@[no_expose] def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
   shiftRightCallSiteRewrite]
+
+theorem callSiteRewrites_nonempty : 0 < callSiteRewrites.size := by decide
 
 #guard shiftRightCallSiteRewrite.locals == #[(inlineValueLocal, .tobject),
   (inlineCountParamLocal, .tobject), (inlineCountLocal, .uint32),
@@ -443,7 +451,7 @@ private def rewriteInstruction (shiftRight log2 : Bool) : Instruction → Instru
     else n) (fun _ => none)
 
 /-- Internalize the available generic Nat bit-position operations. -/
-def internalizeAvailable (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with

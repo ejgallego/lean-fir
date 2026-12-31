@@ -1,5 +1,12 @@
-import Fir.Wasm.Emit.ExternalRuntime
-import Fir.Wasm.Emit.ResidentNumeric
+module
+
+public import Fir.Wasm.Emit.ExternalRuntime
+public import Fir.Wasm.Emit.ResidentNumeric
+meta import Fir.Wasm.Emit.ExternalRuntime
+meta import Fir.Wasm.Emit.ResidentNumeric
+import all Fir.LeanIR.FloatPrimitives
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentFloat
 
@@ -181,7 +188,7 @@ private def retypeNatural : List Instruction := [
   .localGet objectResultLocal,
   .ret]
 
-def boxFunction : Function :=
+@[no_expose] def boxFunction : Function :=
   let allocationBytes := align8 (headerBytes + boxedPayloadBytes)
   {
     name := boxName
@@ -214,7 +221,7 @@ def boxFunction : Function :=
 
 /-- Upstream `lean_box_float32`: allocate one ordinary owned object and store
 the exact binary32 payload bits in the low half of its semantic slot. -/
-def float32BoxFunction : Function :=
+@[no_expose] def float32BoxFunction : Function :=
   let allocationBytes := align8 (headerBytes + boxedPayloadBytes)
   {
     name := float32BoxName
@@ -245,7 +252,7 @@ def float32BoxFunction : Function :=
         .i32Store .uint32 (u32 headerBytes)] ++
       retypeAddress .object }
 
-def unboxFunction : Function := {
+@[no_expose] def unboxFunction : Function := {
   name := unboxName
   params := #[(objectParam, .tobject)]
   results := #[.float]
@@ -258,7 +265,7 @@ def unboxFunction : Function := {
 
 /-- Upstream `lean_unbox_float32`: accept only the canonical Float32 heap
 layout and recover its exact binary32 payload bits. -/
-def float32UnboxFunction : Function := {
+@[no_expose] def float32UnboxFunction : Function := {
   name := float32UnboxName
   params := #[(objectParam, .tobject)]
   results := #[.float32]
@@ -269,7 +276,7 @@ def float32UnboxFunction : Function := {
     .f32ReinterpretI32 .float32,
     .ret] }
 
-def scalarProjectionFunction (width byteOffset : Nat) : Except LinkError Function := do
+@[no_expose] def scalarProjectionFunction (width byteOffset : Nat) : Except LinkError Function := do
   let offset := ConstructorField.scalarOffset width byteOffset
   unless offset < UInt32.size do
     throw (.projectionOffsetOverflow offset)
@@ -370,7 +377,7 @@ private def decisionFloatFunction (declaration : Name) (instruction : Instructio
     instruction,
     .localSet raw32Local] ++ retypeUInt8 }
 
-def uint64ToFloatFunction : Function := {
+@[no_expose] def uint64ToFloatFunction : Function := {
   name := externalName `UInt64.toFloat
   params := #[(valueParam, .uint64)]
   results := #[.float]
@@ -384,21 +391,21 @@ private def bitsToFloatFunction (declaration : Name) : Function := {
   locals := #[]
   body := [.localGet valueParam, .f64ReinterpretI64 .float, .ret] }
 
-def ofModelFunction : Function := bitsToFloatFunction `Float.ofModel
-def ofBitsFunction : Function := bitsToFloatFunction `Float.ofBits
-def addFunction : Function := binaryFloatFunction `Float.add .f64Add
-def subFunction : Function := binaryFloatFunction `Float.sub .f64Sub
-def divFunction : Function := binaryFloatFunction `Float.div .f64Div
-def mulFunction : Function := binaryFloatFunction `Float.mul .f64Mul
-def negFunction : Function := unaryFloatFunction `Float.neg .f64Neg
-def beqFunction : Function := decisionFloatFunction `Float.beq .f64Eq
-def decLtFunction : Function := decisionFloatFunction `Float.decLt .f64Lt
-def decLeFunction : Function := decisionFloatFunction `Float.decLe .f64Le
-def absFunction : Function := unaryFloatFunction `Float.abs .f64Abs
-def sqrtFunction : Function := unaryFloatFunction `Float.sqrt .f64Sqrt
-def floorFunction : Function := unaryFloatFunction `Float.floor .f64Floor
+@[no_expose] def ofModelFunction : Function := bitsToFloatFunction `Float.ofModel
+@[no_expose] def ofBitsFunction : Function := bitsToFloatFunction `Float.ofBits
+@[no_expose] def addFunction : Function := binaryFloatFunction `Float.add .f64Add
+@[no_expose] def subFunction : Function := binaryFloatFunction `Float.sub .f64Sub
+@[no_expose] def divFunction : Function := binaryFloatFunction `Float.div .f64Div
+@[no_expose] def mulFunction : Function := binaryFloatFunction `Float.mul .f64Mul
+@[no_expose] def negFunction : Function := unaryFloatFunction `Float.neg .f64Neg
+@[no_expose] def beqFunction : Function := decisionFloatFunction `Float.beq .f64Eq
+@[no_expose] def decLtFunction : Function := decisionFloatFunction `Float.decLt .f64Lt
+@[no_expose] def decLeFunction : Function := decisionFloatFunction `Float.decLe .f64Le
+@[no_expose] def absFunction : Function := unaryFloatFunction `Float.abs .f64Abs
+@[no_expose] def sqrtFunction : Function := unaryFloatFunction `Float.sqrt .f64Sqrt
+@[no_expose] def floorFunction : Function := unaryFloatFunction `Float.floor .f64Floor
 
-def roundFunction : Function := {
+@[no_expose] def roundFunction : Function := {
   name := externalName `Float.round
   params := #[(valueParam, .float)]
   results := #[.float]
@@ -423,14 +430,14 @@ def roundFunction : Function := {
       [],
     .localGet floatLocal] ++ numericReturn valueParam }
 
-def toUInt64Function : Function := {
+@[no_expose] def toUInt64Function : Function := {
   name := externalName `Float.toUInt64
   params := #[(valueParam, .float)]
   results := #[.uint64]
   locals := #[]
   body := [.localGet valueParam, .i64TruncSatF64U .uint64, .ret] }
 
-def uint64ToNatFunction : Function := {
+@[no_expose] def uint64ToNatFunction : Function := {
   name := externalName `UInt64.toNat
   params := #[(valueParam, .uint64)]
   results := #[.tobject]
@@ -477,7 +484,7 @@ private def emissionOrder : Op → Op
   | .mul => .div
   | op => op
 
-def externalFunctions : Array Function :=
+@[no_expose] def externalFunctions : Array Function :=
   (Fir.LeanIR.FloatPrimitives.all.map (helper ∘ emissionOrder)).toArray.push uint64ToNatFunction
 
 theorem helper_mem (op : Op) : helper op ∈ externalFunctions := by
@@ -510,10 +517,13 @@ theorem helper_spec (op : Op) :
   have mapped (ps : Array (FVarId × AbiKind)) : ps.map (·.snd) = (ps.toList.map (·.snd)).toArray := by
     rw [← Array.toList_map, Array.toArray_toList]
   simp only [Function.signature, mapped]
+  have notToNat : (op.entry.name == `UInt64.toNat) = false := by
+    cases op <;> simp [Op.entry]
+  rw [notToNat]
   cases op <;> exact ⟨rfl, rfl⟩
 
 /-- Internalize the exact declaration-and-signature-checked Float frontier. -/
-def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do
+@[no_expose] def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
     | .ok () => pure ()
@@ -561,7 +571,7 @@ def internalize (module : Module) (validate : Bool := true) : Except LinkError M
 
 /-- Internalize the supported Float/runtime operations present in a source
 closure while retaining the strict historical `internalize` inventory above. -/
-def internalizeAvailable (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -705,7 +715,7 @@ private def boxBitProbes : Array Function := #[
   floatBoxBitsRoundtrip]
 
 /-- Complete executable Float helper inventory used by the artifact gate. -/
-def residentExampleModule : Except String Module := do
+@[no_expose] def residentExampleModule : Except String Module := do
   let numeric ← ResidentNumeric.residentExampleModule
   let boxImports := boxProbeOperations.mapIdx fun index operation =>
     Fir.Wasm.runtimeImport (numeric.runtimeOperations.size + index) operation
@@ -720,13 +730,13 @@ def residentExampleModule : Except String Module := do
   internalize module |>.mapError fun error => s!"float: {repr error}"
 
 /-- Available linking must add only the helper requested by the source closure. -/
-def selectedExampleModule : Except String Module := do
+@[no_expose] def selectedExampleModule : Except String Module := do
   let module : Module := {
     ResidentAllocator.allocatorModule with
     imports := #[externalImport `Float.add] }
   internalizeAvailable module |>.mapError fun error => s!"selected float: {repr error}"
 
-def manifest : Json :=
+@[no_expose] def manifest : Json :=
   Json.mkObj [
     ("entries", Json.arr <| externalDeclarations.map fun declaration =>
       Json.mkObj [

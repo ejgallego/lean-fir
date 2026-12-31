@@ -1,4 +1,9 @@
-import Fir.Wasm.Emit.ResidentNumeric
+module
+
+public import Fir.Wasm.Emit.ResidentNumeric
+meta import Fir.Wasm.Emit.ResidentNumeric
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentFallback
 
@@ -51,7 +56,7 @@ private def externalTypes? (declaration : Name) : Option ExternalTypes :=
 
 /-- The parameters follow final LCNF, `panicCore ◾ default msg`: the erased
 type, the borrowed default and the owned message String. -/
-def panicFunction : Function := {
+@[no_expose] def panicFunction : Function := {
   name := externalName `panicCore
   params := #[
     (panicErasedParam, .erased),
@@ -109,7 +114,7 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
   else return result
 
 /-- Internalize the explicit resident panic policy, rejecting omissions. -/
-def internalize (module : Module) (validate : Bool := true) : Except LinkError Module :=
+@[no_expose] def internalize (module : Module) (validate : Bool := true) : Except LinkError Module :=
   internalizeSelected module externalDeclarations validate
 
 /--
@@ -117,7 +122,7 @@ Install the fail-closed panic operation retained by a captured closure. The
 strict `internalize` entry above requires `panicCore`; generic closed
 applications use this capability-sensitive entry.
 -/
-def internalizeAvailable (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   let declarations := externalDeclarations.filter fun declaration =>
     module.imports.any (·.declaration? == some declaration)
@@ -131,7 +136,7 @@ private def exampleImport (declaration : Name) : Import := {
   signature := (expectedSignature? declaration).get!
   externalTypes? := externalTypes? declaration }
 
-def exampleModule : Module := {
+@[no_expose] def exampleModule : Module := {
   imports := externalDeclarations.map exampleImport
   functions := #[]
   exports := #[]

@@ -56,7 +56,8 @@ theorem applySteps_append (first rest : List ResidentLinker.Step) (m : Fir.Wasm.
     | error err => rfl
     | ok m' => exact ih m'
 
-open private RefinementState RefinementState.function refineFunctionLocalsOnce from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function)
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 
 private theorem emptyRefineOnce (s : RefinementState) :
     RefinementState.function (refineFunctionLocalsOnce #[] s) = RefinementState.function s := by

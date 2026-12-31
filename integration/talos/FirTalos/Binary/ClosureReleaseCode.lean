@@ -11,7 +11,7 @@ open Lean Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRu
 open FirTalos.Concrete
 open FirTalos.Concrete.ResidentRelease
 open FirTalos.Linker (targets targetsOne targets_found)
-open private offset from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-- Physical code for the seven header-word stores followed by the recycler
 call in the exclusive closure-application branch. -/

@@ -6,7 +6,7 @@ set_option autoImplicit false
 namespace FirTalos.Linking
 
 open Fir.Wasm Fir.Wasm.Emit.CachedExport
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private validateModule_facts has_fragment_of_collectRuntimeOps
   from FirTalos.Binary.HostedClosureStart
 

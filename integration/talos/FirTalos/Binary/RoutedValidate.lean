@@ -15,7 +15,7 @@ namespace FirTalos.RoutedOps
 
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit.CachedExport FirTalos.ExportRoutingRefinement
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 open private validateModuleShapeWithIndex validateLazyCacheInitializers
   forM_ok_of_all from Fir.Wasm.Validate

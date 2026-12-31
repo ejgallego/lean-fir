@@ -20,8 +20,8 @@ namespace FirTalos
 
 open Lean Lean.Compiler Fir.Compiler
 open private functionShape from Fir.Wasm.Emit.CachedExport
-open private functionShapeAt from Fir.Wasm.Emit.CachedExport
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (functionShapeAt)
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private singletonResult? from Fir.Wasm.Emit.CachedExport
 
 /-- The symbolic input and the concrete output of the designated adapter. -/

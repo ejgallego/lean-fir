@@ -48,7 +48,6 @@ open private
   analyzeInstruction
   localsNeedingInitialization
   functionBodyFallsThrough
-  restartInstructions
   containsLabel
   labels_bound
   freshLoopLabel

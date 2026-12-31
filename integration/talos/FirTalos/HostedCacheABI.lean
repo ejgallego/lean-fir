@@ -19,7 +19,8 @@ open private hostedCompile_lower_and_route lower_success_has_code_row
   from FirTalos.HostedBackend
 open private filterMapM_source_of_mem from FirTalos.HostedBackend
 open private declaredParameterKinds? straightLineResultKind? from Fir.Wasm.Lower
-open private routeOne singletonResult? from Fir.Wasm.Emit.CachedExport
+open private singletonResult? from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 
 private def lowerExternalImport (decl : LCNF.Decl .impure) : Except CompileError (Option Fir.Wasm.Import) :=
   match decl.value with

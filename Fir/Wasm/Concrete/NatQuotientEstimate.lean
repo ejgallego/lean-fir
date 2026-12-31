@@ -1,5 +1,9 @@
-import Init
-import Lean.Elab.Tactic.Omega
+module
+
+public import Init
+public import Lean.Elab.Tactic.Omega
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.NatQuotientEstimate
 

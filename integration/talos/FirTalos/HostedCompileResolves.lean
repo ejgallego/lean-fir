@@ -36,7 +36,7 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit.CachedExport
 open FirTalos.Concrete FirTalos.Correctness
 open private representedKind from FirTalos.ConcreteResolver
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private hostedCompile_lower_and_route filterMapM_source_of_mem
   from FirTalos.HostedBackend
 open private validateOperations_ok_of_validateModule validateOperations_abiWellFormed

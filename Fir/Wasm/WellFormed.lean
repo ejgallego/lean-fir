@@ -1,5 +1,10 @@
-import Fir.Wasm.Lower
-import Fir.Wasm.ConstructorField
+module
+
+public import Fir.Wasm.Lower
+public import Fir.Wasm.ConstructorField
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 namespace Fir.Wasm
 
@@ -359,7 +364,7 @@ private theorem supportedCode_caseAlts_sizeOf_lt (cases : LCNF.Cases .impure) :
     sizeOf cases.alts.toList < sizeOf (LCNF.Code.cases cases) := by
   rcases cases with ⟨typeName, resultType, discr, alts⟩
   rcases alts with ⟨alts⟩
-  simp [LCNF.Cases.alts]
+  simp [Fir.LeanIR.CoreBodies.cases_alts_mk]
   omega
 
 private theorem supportedCode_funDeclValue_sizeOf_lt
@@ -369,7 +374,7 @@ private theorem supportedCode_funDeclValue_sizeOf_lt
       sizeOf (LCNF.Code.jp declaration continuation) := by
   cases declaration
   simp_wf
-  simp only [LCNF.FunDecl.value]
+  simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]
   omega
 
 mutual
@@ -606,7 +611,7 @@ private theorem closureFlowSafeCode_alt_sizeOf_lt
     sizeOf alternative < sizeOf (LCNF.Code.cases cases) := by
   have smaller := Array.sizeOf_lt_of_mem member
   cases cases
-  simp [LCNF.Cases.alts] at *
+  simp [Fir.LeanIR.CoreBodies.cases_alts_mk] at *
   omega
 
 mutual
@@ -832,7 +837,7 @@ private theorem reuseCapacity_caseAlts_sizeOf_lt (cases : LCNF.Cases .impure) :
     sizeOf cases.alts.toList < sizeOf (LCNF.Code.cases cases) := by
   rcases cases with ⟨typeName, resultType, discr, alts⟩
   rcases alts with ⟨alts⟩
-  simp [LCNF.Cases.alts]
+  simp [Fir.LeanIR.CoreBodies.cases_alts_mk]
   omega
 
 private theorem reuseCapacity_funDeclValue_sizeOf_lt
@@ -842,7 +847,7 @@ private theorem reuseCapacity_funDeclValue_sizeOf_lt
       sizeOf (LCNF.Code.jp declaration continuation) := by
   cases declaration
   simp_wf
-  simp only [LCNF.FunDecl.value]
+  simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]
   omega
 
 /-- Authoritative static fact transfer for one result-producing `let`.

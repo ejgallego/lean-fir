@@ -91,15 +91,13 @@ open Fir.Wasm.Concrete.SpecHeap hiding offset
 open Fir.Wasm.Emit.ResidentRuntime
 
 open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining
-  offset equalsConst loadFlags requireFlag
-  liveClosureBody closureHeapBody clearClosureApplication
-  projectedCaptureCount checkedClosureWord beginClosureApplication
-  retainClosureCaptures
-  closureDescriptorApplicationBody
-  takeClosureApplicationName takeClosureApplicationFunction
+  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining equalsConst loadFlags
+  requireFlag liveClosureBody closureHeapBody clearClosureApplication projectedCaptureCount
+  checkedClosureWord beginClosureApplication retainClosureCaptures
+  closureDescriptorApplicationBody takeClosureApplicationName takeClosureApplicationFunction
   closureMatchFunction
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 open private closureHeader_facts closureMetadata_facts wp_weaken wp_closureHeapBody
   closureMatchCompareProgram closureHeapProgram closureMatchLinkedProgram

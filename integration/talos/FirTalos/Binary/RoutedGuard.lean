@@ -15,8 +15,9 @@ namespace FirTalos.RoutedOps
 
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
-open private functionShape functionShapeAt from Fir.Wasm.Emit.CachedExport
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open private functionShape from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (functionShapeAt)
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 
 private theorem listRoute_preserves_initializers {names : List Name}

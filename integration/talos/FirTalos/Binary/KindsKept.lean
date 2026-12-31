@@ -34,7 +34,8 @@ open FirTalos.Binary.HelperStays (FloorLinked valid_declarations compiled_valid 
 open Fir.Wasm.Emit
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open Fir.Wasm.Symbol (binaryName)
-open private functionShape functionShapeAt from Fir.Wasm.Emit.CachedExport
+open private functionShape from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (functionShapeAt)
 
 variable {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
   {dsc : ResidentPanicReport.Descriptor} {code : Linker.Code} {ρ : Nat → Nat}

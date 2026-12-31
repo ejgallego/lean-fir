@@ -20,9 +20,10 @@ namespace FirTalos.Linking
 open Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
   FirTalos.ExecSteps FirTalos.ResidentArrayReads
 open Fir.Wasm.Emit.ResidentRuntime
-open private offset equalsConst loadFlags requireFlag setShared
-  refCountSharingBody sharingHeaderBody isSharedAlignedHeapBody isSharedHeapBody
+open private equalsConst loadFlags requireFlag setShared refCountSharingBody sharingHeaderBody
+  isSharedAlignedHeapBody isSharedHeapBody
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-! ## Adapted body of `isSharedFunction` -/
 

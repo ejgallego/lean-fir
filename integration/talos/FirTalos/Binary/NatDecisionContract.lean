@@ -2148,7 +2148,8 @@ open FirTalos.Binary.HelperExports (Post)
 open private applyStep applySteps applyPersistentPlan applyStepsPlanned isTailCallStep
   requiresMaterializedBodies rewriteProbeName rewriteProbeLabel RewritePlan helperTailCalls
   availableCallSiteRewrites rewriteFunctionBatch callSiteRewritesForStep callSitePolicyForStep
-  sourceTailCalls from Fir.Wasm.Emit.ResidentLinker
+  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private natDecisionCallSiteBody natDecisionCallSiteRewriteFor internalCallSiteRewrites
   natAddCallSiteRewriteFor natSubCallSiteRewriteFor
   inlineDecisionLeftLocal inlineDecisionRightLocal inlineDecisionResultLocal
@@ -2167,7 +2168,7 @@ open private internalizeOperationUnchecked internalizeOperationsUnchecked intern
 open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
 open private internalizeBindings from Fir.Wasm.Emit.ResidentMutation
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 
 /-- Comparison instruction used in the inline fast path of `Nat.decEq/Lt/Le`. -/

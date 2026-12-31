@@ -43,7 +43,6 @@ open private
   rewriteInstruction
   containsDirectSelfTailCall
   instructionContainsDirectSelfTailCall
-  restartInstructions
   parameterAssignments
   localInitializations
   localsNeedingInitialization

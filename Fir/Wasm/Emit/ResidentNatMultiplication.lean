@@ -1,4 +1,8 @@
-import Fir.Wasm.Emit.ResidentBigNumeric
+module
+
+public import Fir.Wasm.Emit.ResidentBigNumeric
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentNatMultiplication
 open Lean Fir.Wasm Fir.Wasm.Concrete
@@ -232,7 +236,7 @@ private def determineExactCount : List Instruction := [
     [.localGet capacity, .localSet count]]
 
 /-- Same generic helper signature and borrowed-input contract as the bit walker. -/
-def function (name : Name) : Function := {
+@[no_expose] def function (name : Name) : Function := {
   name
   params := #[(a, .tobject), (b, .tobject)]
   results := #[.tobject]

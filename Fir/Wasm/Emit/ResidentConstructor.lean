@@ -1,4 +1,9 @@
-import Fir.Wasm.Emit.ResidentAllocator
+module
+
+public import Fir.Wasm.Emit.ResidentAllocator
+meta import Fir.Wasm.Emit.ResidentAllocator
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentConstructor
 
@@ -86,7 +91,7 @@ private def typedAddressResult (result : AbiKind) : List Instruction := [
   .i32WrapI64 result,
   .ret]
 
-def constructorFunction (ordinal : Nat) (operation : RuntimeOp) :
+@[no_expose] def constructorFunction (ordinal : Nat) (operation : RuntimeOp) :
     Except LinkError Function := do
   let .allocCtor info fields result := operation |
     throw .unsupportedOperation
@@ -149,7 +154,7 @@ allocator has been installed. Each metadata-distinct compiler import gets one
 helper; calls are rewritten to direct Wasm declarations and the runtime import
 prefix is rebuilt from the remaining operations.
 -/
-def internalizeConstructors (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeConstructors (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -214,7 +219,7 @@ def exampleEmptyCaller : Function := {
   locals := #[]
   body := [.call (.runtime exampleOperations[0]!), .ret] }
 
-def examplePairCaller : Function := {
+@[no_expose] def examplePairCaller : Function := {
   name := `resident_ctor_pair
   params := #[(fieldId 0, .tobject), (fieldId 1, .tobject)]
   results := #[.object]
@@ -238,7 +243,7 @@ def residentExampleModule : Except String Module := do
   internalizeConstructors allocated
     |>.mapError fun error => s!"constructors: {repr error}"
 
-def manifest (operations : Array RuntimeOp) : Json :=
+@[no_expose] def manifest (operations : Array RuntimeOp) : Json :=
   Json.mkObj [
     ("entries", Json.arr <| operations.mapIdx fun ordinal _operation =>
       Json.mkObj [

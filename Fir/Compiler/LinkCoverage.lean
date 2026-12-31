@@ -78,9 +78,10 @@ section PrivateAliases
 open Lean Elab Command in
 local elab "open_priv " mod:ident decl:ident " as " localName:ident : command => do
   let env ← getEnv
-  let full := mkPrivateNameCore mod.getId decl.getId
+  let hidden := mkPrivateNameCore mod.getId decl.getId
+  let full := if env.contains hidden then hidden else decl.getId
   unless env.contains full do
-    throwError "private declaration not found: {full}"
+    throwError "declaration not found: {full}"
   let ns ← getCurrNamespace
   modifyEnv fun e => addAlias e (ns ++ localName.getId) full
 

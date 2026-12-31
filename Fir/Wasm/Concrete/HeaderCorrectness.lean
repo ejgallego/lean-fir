@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.Memory
+module
+
+public import Fir.Wasm.Concrete.Memory
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

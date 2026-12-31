@@ -1,4 +1,9 @@
-import Fir.Wasm.Emit.ResidentLinker
+module
+
+public import Fir.Wasm.Emit.ResidentLinker
+meta import Fir.Wasm.Emit.ResidentLinker
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentPanicReport
 
@@ -109,7 +114,7 @@ Place the range after the provider prefix, every static data segment and the
 allocator's free-list table, which ends at `heapBase`. The arithmetic is exact;
 the only possible failure is a range that wasm32 addresses cannot represent.
 -/
-def place (config : Config) (dataSegments : Array DataSegment) :
+@[no_expose] def place (config : Config) (dataSegments : Array DataSegment) :
     Except Error Descriptor := do
   let low := dataSegments.foldl (fun low segment => max low (segmentEnd segment))
     (max heapBase config.reservedPrefix)
@@ -195,7 +200,7 @@ Record the bytes of one live String object. The caller keeps ownership and
 releases the message afterwards. The String layout has no final NUL; interior
 zero bytes are copied.
 -/
-def appendFunction (descriptor : Descriptor) : Function := {
+@[no_expose] def appendFunction (descriptor : Descriptor) : Function := {
   name := appendName
   params := #[(messageParam, .object)]
   results := #[]
@@ -244,7 +249,7 @@ private def storeConstant (offset : Nat) : List UInt8 → List Instruction
   | [] => []
 
 /-- Record `boundsMessage` without a String object. -/
-def appendBoundsFunction (descriptor : Descriptor) : Function :=
+@[no_expose] def appendBoundsFunction (descriptor : Descriptor) : Function :=
   let bytes := boundsMessage.toUTF8.toList
   { name := appendBoundsName
     params := #[]
@@ -254,7 +259,7 @@ def appendBoundsFunction (descriptor : Descriptor) : Function :=
       (storeConstant recordHeaderBytes bytes) }
 
 /-- Discard every record and clear the overflow flag. -/
-def resetFunction (descriptor : Descriptor) : Function := {
+@[no_expose] def resetFunction (descriptor : Descriptor) : Function := {
   name := resetName
   params := #[]
   results := #[]
@@ -278,7 +283,7 @@ release it, return the default. Retaining first keeps the default live even if
 it is the message object. The ordinary linker closes the two reference-count
 operations. The function keeps the source name, so calls need no rewriting.
 -/
-def panicFunction : Function := {
+@[no_expose] def panicFunction : Function := {
   name := `panicCore
   params := #[
     (⟨`panicErased⟩, .erased),
@@ -327,7 +332,7 @@ Choose the range, add the append and reset functions and make `panicCore`
 report. Only reset becomes an export; a linker policy with explicit public
 exports must list `resetName`.
 -/
-def installFunctions (config : Config) (module : Module) :
+@[no_expose] def installFunctions (config : Config) (module : Module) :
     Except Error (Module × Descriptor) := do
   validateInput module
   unless module.memory.all (· == ResidentRuntime.residentMemory) do
@@ -417,7 +422,7 @@ same address and only grows. The cache step must already have run, since it
 replaces the rewind function. A module that still contains the trapping
 `panicCore` or a silent array operation is rejected.
 -/
-def reserveRange (descriptor : Descriptor) (module : Module) :
+@[no_expose] def reserveRange (descriptor : Descriptor) (module : Module) :
     Except Error Module := do
   validateInput module
   if module.runtimeOperations.any (fun operation => operation matches .cacheSet ..) then

@@ -45,7 +45,7 @@ open private return_compiled return_source return_adapted execute_return from Fi
 open private literal_compiled from Fir.Compiler.HeapLiterals
 open private projection_compiled usize_compiled scalar_compiled unbox_compiled shared_compiled
   from FirTalos.HostedReads
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private hostedCompile_lower_and_route lower_functions_of_success filterMapM_source_of_mem
   findDecl_of_nameUnique_mem list_mapM_getElem? checkedParamRows addDeclarationParams_checkedRows
   from FirTalos.HostedBackend

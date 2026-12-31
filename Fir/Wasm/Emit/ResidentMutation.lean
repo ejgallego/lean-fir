@@ -1,4 +1,9 @@
-import Fir.Wasm.Emit.ResidentRuntime
+module
+
+public import Fir.Wasm.Emit.ResidentRuntime
+meta import Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentMutation
 
@@ -205,7 +210,7 @@ private def usizeSetFunction (ordinal index : Nat) :
           [.unreachable],
         .ret] }
 
-def setterFunction (ordinal : Nat) (operation : RuntimeOp) :
+@[no_expose] def setterFunction (ordinal : Nat) (operation : RuntimeOp) :
     Except LinkError Function := do
   unless operation.abiWellFormed do
     throw .unsupportedOperation
@@ -216,7 +221,7 @@ def setterFunction (ordinal : Nat) (operation : RuntimeOp) :
       scalarSetFunction ordinal width byteOffset field
   | .read _ | .other => throw .unsupportedOperation
 
-def tagSetterFunction (ordinal : Nat) (operation : RuntimeOp) :
+@[no_expose] def tagSetterFunction (ordinal : Nat) (operation : RuntimeOp) :
     Except LinkError Function := do
   unless operation.abiWellFormed do
     throw .unsupportedOperation
@@ -272,7 +277,7 @@ helpers validate the recognized live-constructor boundary and the exact W6
 header coordinates before writing module-owned memory. They intentionally do
 not perform ownership updates: LCNF emits `inc`/`dec` as separate operations.
 -/
-def internalizeSetters (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeSetters (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -299,7 +304,7 @@ Internalize constructor-tag writes. Each helper accepts the physical `.object`
 word used by LCNF mutation calls, validates the aligned live-constructor
 boundary, and writes the operation's fixed tag to header `aux0`.
 -/
-def internalizeTagSetters (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeTagSetters (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -327,7 +332,7 @@ def exampleOperations : Array RuntimeOp := #[
   .scalarSet 2 4 .float32,
   .scalarSet 2 8 .float]
 
-def exampleObjectSetCaller : Function := {
+@[no_expose] def exampleObjectSetCaller : Function := {
   name := `resident_set_object
   params := #[(objectParam, .object), (valueParam, .tobject)]
   results := #[]
@@ -338,7 +343,7 @@ def exampleObjectSetCaller : Function := {
     .call (.runtime exampleOperations[0]!),
     .ret] }
 
-def exampleScalarSetCaller : Function := {
+@[no_expose] def exampleScalarSetCaller : Function := {
   name := `resident_set_scalar
   params := #[(objectParam, .object), (valueParam, .uint8)]
   results := #[]
@@ -349,7 +354,7 @@ def exampleScalarSetCaller : Function := {
     .call (.runtime exampleOperations[1]!),
     .ret] }
 
-def exampleFloat32SetCaller : Function := {
+@[no_expose] def exampleFloat32SetCaller : Function := {
   name := `resident_set_float32
   params := #[(objectParam, .object), (valueParam, .float32)]
   results := #[]
@@ -360,7 +365,7 @@ def exampleFloat32SetCaller : Function := {
     .call (.runtime exampleOperations[2]!),
     .ret] }
 
-def exampleFloatSetCaller : Function := {
+@[no_expose] def exampleFloatSetCaller : Function := {
   name := `resident_set_float
   params := #[(objectParam, .object), (valueParam, .float)]
   results := #[]
@@ -387,7 +392,7 @@ def residentExampleModule : Except String Module :=
 
 def exampleTagOperation : RuntimeOp := .setTag 14
 
-def exampleTagCaller : Function := {
+@[no_expose] def exampleTagCaller : Function := {
   name := `resident_set_tag
   params := #[(objectParam, .object)]
   results := #[]
@@ -409,7 +414,7 @@ def residentTagExampleModule : Except String Module :=
   internalizeTagSetters tagExampleModule
     |>.mapError fun error => s!"tag setter: {repr error}"
 
-def manifest : Json :=
+@[no_expose] def manifest : Json :=
   Json.mkObj [
     ("entries", Json.arr #[
       Json.mkObj [("entry", exampleObjectSetCaller.name.toString)],

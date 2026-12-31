@@ -58,8 +58,9 @@ open FirTalos.Linker (PlanResult persistentPlan probeModule bind_ok linkModule_r
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
 open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCallStep
-  requiresMaterializedBodies helperTailCalls rewriteFunctionBatch RewritePlan sourceTailCalls
-  transform from Fir.Wasm.Emit.ResidentLinker
+  requiresMaterializedBodies helperTailCalls rewriteFunctionBatch RewritePlan transform
+  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open private calls_of_declCalls declCalls from FirTalos.Binary.LinkerStringRead
 open private implementationHelperNames from Fir.Wasm.Emit.ResidentString
@@ -68,7 +69,7 @@ open private installPanic validateOutput_preservesImports from Fir.Wasm.Emit.Res
 open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
 open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
 open private internalizeBindings Binding from Fir.Wasm.Emit.ResidentMutation
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private RuntimeBinding validateInput validateOutput internalizeOperation
   internalizeOperationUnchecked internalizeOperationsUnchecked
   internalizeOperationWithCallSiteRewrites from Fir.Wasm.Emit.ResidentRuntime

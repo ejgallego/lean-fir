@@ -1,9 +1,19 @@
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentNatMultiplication
-import Fir.Wasm.Emit.ResidentCallSite
-import Fir.Wasm.Emit.ResidentNatShift
-import Fir.Wasm.Emit.ResidentReferenceCount
-import Fir.Wasm.Emit.ResidentRelease
+module
+
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentNatMultiplication
+public import Fir.Wasm.Emit.ResidentCallSite
+public import Fir.Wasm.Emit.ResidentNatShift
+public import Fir.Wasm.Emit.ResidentReferenceCount
+public import Fir.Wasm.Emit.ResidentRelease
+meta import Fir.Wasm.Emit.ResidentBigNumeric
+meta import Fir.Wasm.Emit.ResidentNatMultiplication
+meta import Fir.Wasm.Emit.ResidentCallSite
+meta import Fir.Wasm.Emit.ResidentNatShift
+meta import Fir.Wasm.Emit.ResidentReferenceCount
+meta import Fir.Wasm.Emit.ResidentRelease
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentNatArithmetic
 
@@ -321,7 +331,7 @@ private def checkedMulBody : List Instruction :=
       .i32And,
       .ifElse smallMulBody callGenericMul]) callGenericMul]
 
-def mulFunction : Function := {
+@[no_expose] def mulFunction : Function := {
   name := externalName `Nat.mul
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -339,7 +349,7 @@ def mulFunction : Function := {
   body := ResidentBigNumeric.withImmediateNaturalPair leftParam rightParam
     immediateMulBody checkedMulBody }
 
-def intMulFunction : Function := {
+@[no_expose] def intMulFunction : Function := {
   name := externalName `Int.mul
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -463,7 +473,7 @@ private def landScanBody : List Instruction := [
   .localSet indexLocal,
   .br landScanLoop]
 
-def landFunction : Function := {
+@[no_expose] def landFunction : Function := {
   name := externalName `Nat.land
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -547,7 +557,7 @@ private def lorWriteBody : List Instruction := [
   .localSet indexLocal,
   .br lorWriteLoop]
 
-def lorFunction : Function := {
+@[no_expose] def lorFunction : Function := {
   name := externalName `Nat.lor
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -790,7 +800,7 @@ private def powDispatch : List Instruction :=
     .localGet rightParam, .i32And,
     .ifElse powTryWord []]
 
-def powFunction : Function := {
+@[no_expose] def powFunction : Function := {
   name := externalName `Nat.pow
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -806,7 +816,7 @@ def powFunction : Function := {
 resident generic arithmetic rather than a bounded machine-word shortcut.
 A zero left operand short-circuits after input validation so `0 <<< n` returns
 immediate `0` without computing `2 ^ n`. -/
-def shiftLeftFunction : Function := {
+@[no_expose] def shiftLeftFunction : Function := {
   name := externalName `Nat.shiftLeft
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -1320,7 +1330,7 @@ private def divCommonLocals : Array (FVarId × AbiKind) := #[
   (divCur64Local, .uint64), (divTmp64Local, .uint64),
   (divAux64Local, .uint64)]
 
-def divGenericFunction : Function := {
+@[no_expose] def divGenericFunction : Function := {
   name := divGenericName
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -1328,7 +1338,7 @@ def divGenericFunction : Function := {
     (divQ64Local, .uint64)]
   body := genericDivBody true }
 
-def modGenericFunction : Function := {
+@[no_expose] def modGenericFunction : Function := {
   name := modGenericName
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -1372,7 +1382,7 @@ private def rightIsCanonicalZero : List Instruction := [
 /-- Checked arbitrary-precision fallback for mixed and heap-backed operands. -/
 private def checkedModFallback : List Instruction := callGenericMod
 
-def divFunction : Function := {
+@[no_expose] def divFunction : Function := {
   name := externalName `Nat.div
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -1380,7 +1390,7 @@ def divFunction : Function := {
   body := validateInputs ++ rightIsCanonicalZero ++ [
     .ifElse (returnImmediate 1) callGenericDiv] }
 
-def modFunction : Function := {
+@[no_expose] def modFunction : Function := {
   name := externalName `Nat.mod
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
@@ -1503,10 +1513,12 @@ private def mulCallSiteRewrite : ResidentCallSite.Rewrite := {
 
 /-- Upstream-shaped scalar gates for the profiled Nat bitwise/remainder
 operations. Heap-backed pairs retain the complete resident helpers. -/
-def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
+@[no_expose] def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
   landCallSiteRewrite,
   modCallSiteRewrite,
   mulCallSiteRewrite]
+
+theorem callSiteRewrites_nonempty : 0 < callSiteRewrites.size := by decide
 
 private def callSiteContains (needle : Instruction) :
     Instruction → Bool
@@ -1577,7 +1589,7 @@ def expectedSignature? (declaration : Name) : Option Signature :=
     some { params := #[.tobject, .tobject], results := #[.tobject] }
   else none
 
-def internalizeAvailable (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -1743,7 +1755,7 @@ private def modLiteralCallers : Array Function := #[
     -- `droppableKinds` is empty: every checked decrement stays.
     #[true, true, true, true]
 
-def residentExampleModule : Except String Module := do
+@[no_expose] def residentExampleModule : Except String Module := do
   let module ← ResidentAllocator.install ResidentNumeric.exampleModule
     |>.mapError fun error => s!"allocator: {repr error}"
   let module := { module with
@@ -1802,7 +1814,7 @@ private def manifestEntries : Array Json :=
       ("params", Json.arr #["tobject", "tobject"]),
       ("result", "tobject")]]
 
-def manifest : Json := Json.mkObj [
+@[no_expose] def manifest : Json := Json.mkObj [
   ("sourceEntry", `Nat.mul |>.toString),
   ("entry", externalName `Nat.mul |>.toString),
   ("params", Json.arr #["tobject", "tobject"]),

@@ -15,12 +15,13 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.Binary.Endless
 open FirTalos.ResidentUnbox
 open FirTalos.Binary.HelperStays (Rewriter)
 open Fir.Wasm.Emit.ResidentRuntime
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  offset equalsConst loadFlags requireFlag liveClosureBody closureHeapBody
-  clearClosureApplication projectedCaptureCount checkedClosureWord
-  beginClosureApplication retainClosureCaptures closureDescriptorApplicationBody
-  takeClosureApplicationName takeClosureApplicationFunction closureMatchFunction
+open private ClosureApplicationGlobals ClosureApplicationGlobals.mk equalsConst loadFlags
+  requireFlag liveClosureBody closureHeapBody clearClosureApplication projectedCaptureCount
+  checkedClosureWord beginClosureApplication retainClosureCaptures
+  closureDescriptorApplicationBody takeClosureApplicationName takeClosureApplicationFunction
+  closureMatchFunction
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 open private instructions_append_eq rewriter_noncall_fixed from FirTalos.Binary.HostedClosureMatches
 open private closureHeader_facts closureMetadata_facts wp_closureHeapBody
   closureMatchFunction_fields closureMatchLinked_adapted closureMatch_eq_bool

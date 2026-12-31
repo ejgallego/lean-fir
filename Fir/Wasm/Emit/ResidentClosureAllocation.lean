@@ -1,5 +1,11 @@
-import Fir.Wasm.Emit.Manifest
-import Fir.Wasm.Emit.ResidentAllocator
+module
+
+public import Fir.Wasm.Emit.Manifest
+public import Fir.Wasm.Emit.ResidentAllocator
+meta import Fir.Wasm.Emit.Manifest
+meta import Fir.Wasm.Emit.ResidentAllocator
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentClosureAllocation
 
@@ -51,7 +57,7 @@ private def store32 (kind : AbiKind) (value : List Instruction)
 /-- The header and full-width captures are completely overwritten below.
 Only the upper word of a physical i32/f32 capture slot remains unwritten.
 The current 32-byte header plus eight-byte slots has no alignment suffix. -/
-def zeroUnwrittenBytes (fields : Array AbiKind) : List Instruction :=
+@[no_expose] def zeroUnwrittenBytes (fields : Array AbiKind) : List Instruction :=
   fields.toList.zipIdx.flatMap fun (kind, index) =>
     match kind.valueType with
     | .i32 | .f32 =>
@@ -59,7 +65,7 @@ def zeroUnwrittenBytes (fields : Array AbiKind) : List Instruction :=
           (u32 (headerBytes + captureSlotBytes * index + 4))
     | .i64 | .f64 => []
 
-def headerStores (fixed descriptorId allocationBytes : UInt32) :
+@[no_expose] def headerStores (fixed descriptorId allocationBytes : UInt32) :
     List Instruction :=
   store32 .uint32 [.i32Const .uint32 ObjectKind.closure.code]
       (u32 headerKindOffset) ++
@@ -78,7 +84,7 @@ def headerStores (fixed descriptorId allocationBytes : UInt32) :
     store32 .uint32 [.i32Const .uint32 descriptorId]
       (u32 headerAux3Offset)
 
-def captureStore (kind : AbiKind) (index : Nat) :
+@[no_expose] def captureStore (kind : AbiKind) (index : Nat) :
     Except LinkError (List Instruction) := do
   let offset := u32 (headerBytes + captureSlotBytes * index)
   match kind.valueType with
@@ -139,11 +145,11 @@ private def collectHelperKeys (operations : Array RuntimeOp) : Array HelperKey :
           else (keys.push key, seen.insert key)).1
 
 /-- Number of typed resident helpers needed for a partial-application inventory. -/
-def partialApplicationHelperCount (operations : Array RuntimeOp) : Nat :=
+@[no_expose] def partialApplicationHelperCount (operations : Array RuntimeOp) : Nat :=
   (collectHelperKeys operations).size
 
 /-- Stable first-shape-order helper names for a partial-application inventory. -/
-def partialApplicationHelperNames (operations : Array RuntimeOp) : Array Name :=
+@[no_expose] def partialApplicationHelperNames (operations : Array RuntimeOp) : Array Name :=
   (collectHelperKeys operations).mapIdx fun ordinal _ => partialApplicationName ordinal
 
 private def partialApplicationFunctionForKey
@@ -178,7 +184,7 @@ private def partialApplicationFunctionForKey
 /-- Public-input entry to the same checked builder used by installation.
 The helper-sharing key remains private; this is an evolvable source/proof
 boundary, not a new runtime ABI or an allocation-refinement theorem. -/
-def partialApplicationFunction
+@[no_expose] def partialApplicationFunction
     (descriptorIndices : Std.HashMap (Array AbiKind) Nat) (ordinal : Nat)
     (fields : Array AbiKind) (result : AbiKind) : Except LinkError Function :=
   partialApplicationFunctionForKey descriptorIndices ordinal { fields, result }
@@ -192,7 +198,7 @@ theorem zeroUnwrittenBytes_eq (fields : Array AbiKind) :
       | .i32 | .f32 => [
           .localGet addressLocal, .i32Const .uint32 0,
           .i32Store .uint32 (UInt32.ofNat (headerBytes + captureSlotBytes * index + 4))]
-      | .i64 | .f64 => []) := rfl
+      | .i64 | .f64 => []) := by rfl
 
 theorem headerStores_eq (fixed descriptorId allocationBytes : UInt32) :
     headerStores fixed descriptorId allocationBytes = [
@@ -203,7 +209,7 @@ theorem headerStores_eq (fixed descriptorId allocationBytes : UInt32) :
       .localGet addressLocal, .localGet targetIdLocal, .i32Store .uint32 16,
       .localGet addressLocal, .localGet arityLocal, .i32Store .uint32 20,
       .localGet addressLocal, .i32Const .uint32 fixed, .i32Store .uint32 24,
-      .localGet addressLocal, .i32Const .uint32 descriptorId, .i32Store .uint32 28] := rfl
+      .localGet addressLocal, .i32Const .uint32 descriptorId, .i32Store .uint32 28] := by rfl
 
 theorem captureStore_eq (kind : AbiKind) (index : Nat) :
     captureStore kind index = .ok (
@@ -307,7 +313,7 @@ object values. Floating lanes use the symbolic reinterpret operations before
 the existing integer stores, so this helper does not introduce a second
 physical closure layout.
 -/
-def internalizePartialApplications (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizePartialApplications (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with
@@ -488,13 +494,13 @@ private def exampleMixedBitsCallerFor (name : Name) (operation : Nat)
       | .float => [.f64ReinterpretI64 .float]
       | _ => [])) ++ [.call (.runtime exampleOperations[operation]!), .ret] }
 
-def exampleMixedBitsCaller : Function :=
+@[no_expose] def exampleMixedBitsCaller : Function :=
   exampleMixedBitsCallerFor `resident_closure_mixed_bits 5 .object
 
-def exampleMixedTobjectBitsCaller : Function :=
+@[no_expose] def exampleMixedTobjectBitsCaller : Function :=
   exampleMixedBitsCallerFor `resident_closure_mixed_tobject_bits 6 .tobject
 
-def exampleMixedTaggedBitsCaller : Function :=
+@[no_expose] def exampleMixedTaggedBitsCaller : Function :=
   exampleMixedBitsCallerFor `resident_closure_mixed_tagged_bits 7 .tagged
 
 def exampleModule : Module := {

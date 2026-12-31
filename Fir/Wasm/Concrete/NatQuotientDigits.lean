@@ -1,5 +1,7 @@
-import Init
-import Lean.Elab.Tactic.Omega
+module
+
+public import Init
+public import Lean.Elab.Tactic.Omega
 
 /-!
 # Subtraction in the short-quotient division loop
@@ -11,6 +13,8 @@ outgoing borrow. `Scan.value` records the resulting digits for the proof.
 Only the borrow and the index of the last nonzero digit are needed to
 check the quotient and measure the output.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.NatQuotientDigits
 
@@ -54,7 +58,7 @@ unless all higher digits are zero. -/
 private def prepend (d : Nat) (r : Scan) : Scan :=
   ⟨d + base * r.value, r.borrow, if r.used = 0 ∧ d = 0 then 0 else r.used + 1⟩
 
-def passAux (x y q : Nat) : Nat → Nat → Scan
+@[no_expose] def passAux (x y q : Nat) : Nat → Nat → Scan
   | 0, c => ⟨0, c, 0⟩
   | k + 1, c =>
     let step := digitStep (x % base) (y % base) q c

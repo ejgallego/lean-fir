@@ -65,7 +65,6 @@ open private
   localsNeedingInitialization
   functionBodyFallsThrough
   localInitializations
-  restartInstructions
   boundLabels
   containsLabel
   freshLoopLabel

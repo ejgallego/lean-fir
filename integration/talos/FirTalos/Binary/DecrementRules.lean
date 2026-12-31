@@ -18,8 +18,11 @@ namespace FirTalos.DecrementPass
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentCallSite FirTalos.Correctness FirTalos.HostedTrace
 open FirTalos.GenericTargetMachine FirTalos.SilentRuns Fir.Compiler
 open Lean (FVarId)
-open private callArgumentsMatch LocalFacts positiveNaturalLiteral literalFactAt hasFact refinementFact? factConditionAt
-  refineFunctionLocalsOnce RefinementState RefinementState.function RefinementState.facts from Fir.Wasm.Emit.ResidentCallSite
+open private callArgumentsMatch positiveNaturalLiteral literalFactAt hasFact refinementFact?
+  factConditionAt
+  from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (LocalFacts RefinementState.function RefinementState.facts)
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 
 def shapeOf (usize : Bool) : Shape := if usize then .range else .small
 

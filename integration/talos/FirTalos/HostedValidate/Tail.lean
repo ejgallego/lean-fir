@@ -11,9 +11,10 @@ open Fir.Wasm Fir.Wasm.Emit.TailCall Fir.Wasm.Emit.CachedExport
 open FirTalos FirTalos.HostedSteps
 
 open private strictFlow_congr physSig?_congr from FirTalos.HostedValidate.StackLaws
-open private functionBodyFallsThrough freshLoopLabel restartInstructions
-  rewriteInstructions rewriteInstruction
-  containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open private functionBodyFallsThrough freshLoopLabel rewriteInstructions rewriteInstruction
+  containsDirectSelfTailCall
+  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 private theorem rewriteInstructions_shape
     (fn : Fir.Wasm.Function) (loopLabel : FVarId) (restart : List Fir.Wasm.Instruction)

@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.Layout
+module
+
+public import Fir.Wasm.Concrete.Layout
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

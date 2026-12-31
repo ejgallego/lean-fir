@@ -1,6 +1,10 @@
-import Fir.Wasm.Concrete.Refinement
-import Fir.Wasm.Concrete.RuntimeLayout
-import Std.Tactic.BVDecide
+module
+
+public import Fir.Wasm.Concrete.Refinement
+public import Fir.Wasm.Concrete.RuntimeLayout
+public import Std.Tactic.BVDecide
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 
@@ -54,7 +58,7 @@ def writeByte (memory : LinearMemory) (address : Nat) (value : UInt8) :
   else
     .error (.outOfBounds address 1 memory.size)
 
-private def byte16 (value : UInt16) (shift : Nat) : UInt8 :=
+def byte16 (value : UInt16) (shift : Nat) : UInt8 :=
   (value >>> UInt16.ofNat shift).toUInt8
 
 def readUInt16 (memory : LinearMemory) (address : Nat) : Except MemoryError UInt16 := do
@@ -62,7 +66,7 @@ def readUInt16 (memory : LinearMemory) (address : Nat) : Except MemoryError UInt
   let b1 ← memory.readByte (address + 1)
   return b0.toUInt16 + b1.toUInt16 * 256
 
-def writeUInt16 (memory : LinearMemory) (address : Nat) (value : UInt16) :
+@[no_expose] def writeUInt16 (memory : LinearMemory) (address : Nat) (value : UInt16) :
     Except MemoryError LinearMemory := do
   let memory ← memory.writeByte address (byte16 value 0)
   memory.writeByte (address + 1) (byte16 value 8)

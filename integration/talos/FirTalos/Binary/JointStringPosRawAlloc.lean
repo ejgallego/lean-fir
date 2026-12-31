@@ -65,9 +65,10 @@ open FirTalos.Resident.Reuse FirTalos.Linking FirTalos.Linking.Headroom FirTalos
 open FirTalos.Linking.Joint.StringPosRaw
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private applyStep applySteps applyStepsPlanned sourceTailCalls checkPostconditions
-  transform isTailCallStep helperTailCalls applyPersistentPlan
+open private applyStep applySteps applyStepsPlanned checkPostconditions transform isTailCallStep
+  helperTailCalls applyPersistentPlan
   from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private boundOk from FirTalos.HostedAdapterCoverage
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open private HasExtImport hasExtImport_of_runtime_filter hasExtImport_of_decl_filter

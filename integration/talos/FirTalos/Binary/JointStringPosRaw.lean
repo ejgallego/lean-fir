@@ -46,8 +46,9 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linking.Joint
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open private applyStep applySteps isTailCallStep callSiteRewritesForStep helperTailCalls
-  applyPersistentPlan sourceTailCalls
+  applyPersistentPlan
   from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open private HasExtImport hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
   from FirTalos.Binary.NatDecisionContract
@@ -2235,7 +2236,7 @@ private theorem hasExtImport_of_installFunctions {config : ResidentPanicReport.C
     exact hPanic m m1 hIns
   exact hP (p, d) ok
 
-open private routeOne from Fir.Wasm.Emit.CachedExport in
+open Fir.Wasm.Emit.CachedExport (routeOne) in
 private theorem hasExtImport_of_front {policy : ResidentLinker.Policy}
     {p s : FwModule} {n : Name} (front : Linker.Front policy p s) :
     HasExtImport s n ↔ HasExtImport p n := by

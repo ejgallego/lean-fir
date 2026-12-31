@@ -8,8 +8,8 @@ open Lean Fir.Wasm.Emit
 open Fir.Wasm (Instruction Function CallTarget RuntimeOp AbiKind)
 open private rewriteFunctionBatch RewritePlan rewriteInstructionsBatch rewriteInstructionBatch
   from Fir.Wasm.Emit.ResidentLinker
-open private RefinementState RefinementState.function refineFunctionLocalsOnce RefinementState.mk
-  from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function RefinementState.mk)
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 
 /-- What the code sees of the locals: names, and value types without kinds. -/
 def slots (xs : Array (FVarId × AbiKind)) : List (FVarId × Fir.Wasm.ValueType) :=

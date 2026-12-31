@@ -1,5 +1,11 @@
-import Fir.Wasm.Concrete.RuntimeLayout
-import Fir.Wasm.Lower
+module
+
+public import Fir.Wasm.Concrete.RuntimeLayout
+public import Fir.Wasm.Lower
+meta import Fir.Wasm.Concrete.RuntimeLayout
+meta import Fir.Wasm.Lower
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentContainerLayout
 

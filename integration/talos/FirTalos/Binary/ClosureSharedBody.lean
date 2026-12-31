@@ -9,9 +9,10 @@ namespace FirTalos.Linking
 open Lean Wasm Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Concrete
 open Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Binary.HelperStays (Rewriter)
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  clearClosureApplication projectedCaptureCount
-  retainClosureCaptures offset from Fir.Wasm.Emit.ResidentRuntime
+open private ClosureApplicationGlobals ClosureApplicationGlobals.mk clearClosureApplication
+  projectedCaptureCount retainClosureCaptures
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 open private rewriter_noncall_fixed instructions_append_eq
   from FirTalos.Binary.HostedClosureMatches
 

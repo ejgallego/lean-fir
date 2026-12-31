@@ -20,8 +20,10 @@ open private markPersistentName markPersistentFunction descriptorBody ownedBody 
   canonicalFreedBody opaqueBody descriptorOwnedFields markCaptureChild markSlots equalsConst trapWhenTrue requireTrue
   u32 constructorLoop arrayLoop objectParam addressLocal flagsLocal kindLocal countLocal captureCountLocal
   descriptorLocal allocationBytesLocal allocationEndLocal cursorLocal indexLocal from Fir.Wasm.Emit.ResidentCache
-open private rewriteInstructions rewriteInstruction restartInstructions freshLoopLabel containsDirectSelfTailCall
-  functionBodyFallsThrough localsNeedingInitialization containsFVar from Fir.Wasm.Emit.TailCall
+open private rewriteInstructions rewriteInstruction freshLoopLabel containsDirectSelfTailCall
+  functionBodyFallsThrough localsNeedingInitialization containsFVar
+  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 /-! ## The rewriting, one instruction at a time -/
 

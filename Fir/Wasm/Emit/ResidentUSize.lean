@@ -1,5 +1,11 @@
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentCallSite
+module
+
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentCallSite
+meta import Fir.Wasm.Emit.ResidentBigNumeric
+meta import Fir.Wasm.Emit.ResidentCallSite
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentUSize
 
@@ -99,13 +105,13 @@ private def decisionFunction (declaration : Name) (comparison : Instruction) : F
   locals := #[]
   body := [.localGet leftParam, .localGet rightParam, comparison] ++ retypeUInt8 }
 
-def decLtFunction : Function :=
+@[no_expose] def decLtFunction : Function :=
   decisionFunction `USize.decLt .i32LtU
 
-def addFunction : Function :=
+@[no_expose] def addFunction : Function :=
   binaryFunction `USize.add .i32Add
 
-def subFunction : Function :=
+@[no_expose] def subFunction : Function :=
   binaryFunction `USize.sub .i32Sub
 
 private def immediateNatToUSize : List Instruction := [
@@ -126,21 +132,21 @@ private def ofNatBody : List Instruction := [
   .i32And,
   .ifElse immediateNatToUSize checkedNatToUSize]
 
-def ofNatFunction : Function := {
+@[no_expose] def ofNatFunction : Function := {
   name := externalName `USize.ofNat
   params := #[(valueParam, .tobject)]
   results := #[.usize]
   locals := #[]
   body := ofNatBody }
 
-def ofNatLTFunction : Function := {
+@[no_expose] def ofNatLTFunction : Function := {
   name := externalName `USize.ofNatLT
   params := #[(valueParam, .tobject), (erasedParam, .erased)]
   results := #[.usize]
   locals := #[]
   body := ofNatBody }
 
-def toUInt32Function : Function := {
+@[no_expose] def toUInt32Function : Function := {
   name := externalName `USize.toUInt32
   params := #[(valueParam, .usize)]
   results := #[.uint32]
@@ -169,7 +175,7 @@ private def checkedUSizeToNat : List Instruction := [
   .i32Const .uint32 0,
   .call (.declaration ResidentNumeric.makeNaturalName)] ++ retypeObject
 
-def toNatFunction : Function := {
+@[no_expose] def toNatFunction : Function := {
   name := externalName `USize.toNat
   params := #[(valueParam, .usize)]
   results := #[.tobject]
@@ -180,22 +186,22 @@ def toNatFunction : Function := {
     .i32LtU,
     .ifElse immediateUSizeToNat checkedUSizeToNat] }
 
-def landFunction : Function :=
+@[no_expose] def landFunction : Function :=
   binaryFunction `USize.land .i32And
 
-def shiftLeftFunction : Function :=
+@[no_expose] def shiftLeftFunction : Function :=
   binaryFunction `USize.shiftLeft .i32Shl
 
-def shiftRightFunction : Function :=
+@[no_expose] def shiftRightFunction : Function :=
   binaryFunction `USize.shiftRight .i32ShrU
 
-def decLeFunction : Function :=
+@[no_expose] def decLeFunction : Function :=
   decisionFunction `USize.decLe .i32LeU
 
-def decEqFunction : Function :=
+@[no_expose] def decEqFunction : Function :=
   decisionFunction `USize.decEq .i32Eq
 
-def complementFunction : Function := {
+@[no_expose] def complementFunction : Function := {
   name := externalName `USize.complement
   params := #[(valueParam, .usize)]
   results := #[.usize]
@@ -203,7 +209,7 @@ def complementFunction : Function := {
   body := [.localGet valueParam, .i32Const .usize 0xffffffff,
     .i32Xor] ++ retypeUSize }
 
-def modFunction : Function := {
+@[no_expose] def modFunction : Function := {
   name := externalName `USize.mod
   params := #[(leftParam, .usize), (rightParam, .usize)]
   results := #[.usize]
@@ -313,9 +319,11 @@ static-inline scalar tests around cold out-of-line helpers. The resident
 helpers retain the complete checked semantics; these caller rules reproduce
 the common scalar and tagged-object arms without relying on a global inliner.
 -/
-def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
+@[no_expose] def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
   ofNatCallSiteRewrite,
   toNatCallSiteRewrite]
+
+theorem callSiteRewrites_nonempty : 0 < callSiteRewrites.size := by decide
 
 #guard toNatCallSiteRewrite.locals == #[(inlineToNatLocal, .usize),
   (inlineToNatResultLocal, .tobject)]
@@ -367,7 +375,7 @@ def expectedSignature? (declaration : Name) : Option Signature :=
     none
 
 /-- Internalize exactly the `USize` operations imported by the source closure. -/
-def internalizeAvailable (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
     match Fir.Wasm.validateModule module with

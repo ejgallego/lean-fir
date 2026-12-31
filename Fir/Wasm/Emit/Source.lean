@@ -1,10 +1,18 @@
-import Fir.Compiler.LCNF
-import Fir.Wasm.Emit.BitExactFloat
-import Fir.Wasm.Emit.ClosureDispatch
-import Fir.Wasm.Emit.CompilerPrivate
-import Fir.Wasm.Emit.Manifest
-import Fir.Wasm.WellFormed
-import Lean.CoreM
+module
+
+public import Fir.Compiler.LCNF
+public import Fir.Wasm.Emit.BitExactFloat
+public import Fir.Wasm.Emit.ClosureDispatch
+public import Fir.Wasm.Emit.CompilerPrivate
+public import Fir.Wasm.Emit.Manifest
+public import Fir.Wasm.WellFormed
+public import Lean.CoreM
+import Lean.Compiler.ExportAttr
+import Lean.Compiler.IR.CompilerM
+import Lean.Compiler.Options
+import Lean.Meta.Match.MatcherInfo
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.Source
 
@@ -172,7 +180,7 @@ private def recordFinalImpureGroup (decls : Array (LCNF.Decl .impure)) :
     LCNF.CompilerM Unit := do
   modifyEnv fun env => finalImpureCaptureExt.modifyState env (·.push decls)
 
-def finalImpureCapturePass : LCNF.Pass where
+@[no_expose] def finalImpureCapturePass : LCNF.Pass where
   phase := .impure
   phaseOut := .impure
   name := `firCaptureFinalImpure
@@ -232,7 +240,7 @@ plus their transitive named-call closure. This removes source ancestors pulled
 in while internalizing final LCNF when no generated declaration actually
 references them.
 -/
-def pruneUnreachableDeclarations (artifact : Fir.Compiler.Lcnf.Artifact)
+@[no_expose] def pruneUnreachableDeclarations (artifact : Fir.Compiler.Lcnf.Artifact)
     (retainedRoots : Array Name := #[]) :
     Except String Fir.Compiler.Lcnf.Artifact := do
   let reachable ← reachableDeclarations artifact.program
@@ -275,7 +283,7 @@ captured raw signatures and replace only matching unresolved adapters. This
 keeps boxed ABI policy upstream-owned and does not teach FIR about a producer's
 custom attribute.
 -/
-def internalizeExternalBoxedAdapters (artifact : Fir.Compiler.Lcnf.Artifact)
+@[no_expose] def internalizeExternalBoxedAdapters (artifact : Fir.Compiler.Lcnf.Artifact)
     (externalNames : Array Name) : CoreM Fir.Compiler.Lcnf.Artifact := do
   let boxedSource? := declaredExternalBehindBoxedAdapter? externalNames
   let boxedExternalNames := artifact.externalNames.filter (boxedSource? · |>.isSome)
@@ -529,7 +537,7 @@ roots together preserves their shared specialization and closed-value unit,
 while the entry boundary mirrors Lean's ordinary cross-module compilation and
 prevents imported helpers from joining its specialization/SCC unit.
 -/
-def compileEntrySeparatelyInternalized (entry : Name)
+@[no_expose] def compileEntrySeparatelyInternalized (entry : Name)
     (retainedExternalNames : Array String := #[]) : CoreM Fir.Compiler.Lcnf.Artifact := do
   let entryArtifact ← withoutModifyingEnv <|
     Fir.Compiler.Lcnf.compileEntry entry
@@ -781,7 +789,7 @@ olean data. Prebuilt Lean/runtime modules without such groups remain explicit
 external declarations. The explicit module and source-root parameters let a
 package façade remain independent of the source module's native IR artifacts.
 -/
-def compileEntryModuleWiseInternalizedFrom
+@[no_expose] def compileEntryModuleWiseInternalizedFrom
     (moduleName sourceRoot entry : Name)
     (retainedExternalNames : Array String := #[]) :
     CoreM Fir.Compiler.Lcnf.Artifact := do
@@ -790,7 +798,7 @@ def compileEntryModuleWiseInternalizedFrom
     #[(moduleName, sourceRoot, true)] #[] #[]
 
 /-- Derive an imported entry's source module, then replay its postponed final LCNF. -/
-def compileEntryModuleWiseInternalized (entry : Name)
+@[no_expose] def compileEntryModuleWiseInternalized (entry : Name)
     (retainedExternalNames : Array String := #[]) :
     CoreM Fir.Compiler.Lcnf.Artifact := do
   let environment ← getEnv
@@ -811,7 +819,7 @@ one-declaration units. Prebuilt modules without deferred groups retain the
 individual-root path, which avoids synthesizing a larger cross-module compiler
 unit around macro-inlined helpers.
 -/
-def compileEntryIndividuallyInternalized (entry : Name)
+@[no_expose] def compileEntryIndividuallyInternalized (entry : Name)
     (retainedExternalNames : Array String := #[]) :
     CoreM Fir.Compiler.Lcnf.Artifact := do
   let environment ← getEnv
@@ -847,7 +855,7 @@ of `compileEntryIndividuallyInternalized`; it avoids synthesizing one larger
 compiler unit around roots that Lean originally compiled in ordinary source
 modules.
 -/
-def compileEntriesIndividuallyInternalized (entries : Array Name)
+@[no_expose] def compileEntriesIndividuallyInternalized (entries : Array Name)
     (retainedExternalNames : Array String := #[]) :
     CoreM Fir.Compiler.Lcnf.Artifact := do
   let some entry := entries[0]? |
@@ -905,7 +913,7 @@ private partial def compileEntryFinalCapturedInternalizedAux (entry : Name)
   compileEntryFinalCapturedInternalizedAux entry (roots ++ additions) additions
     retainedExternalNames
 
-def compileEntryFinalCapturedInternalized (entry : Name)
+@[no_expose] def compileEntryFinalCapturedInternalized (entry : Name)
     (dependencies : Array Name := #[]) (retainedExternalNames : Array String := #[]) :
     CoreM Fir.Compiler.Lcnf.Artifact := withoutModifyingEnv do
   resetFinalImpureCapture
@@ -919,7 +927,7 @@ their recursively discovered source dependencies, and discard declarations
 that are not reachable from one of the requested entries. The first entry is
 the artifact's canonical entry; all entries remain ordinary local declarations.
 -/
-def compileEntriesFinalCapturedInternalized (entries : Array Name)
+@[no_expose] def compileEntriesFinalCapturedInternalized (entries : Array Name)
     (retainedExternalNames : Array String := #[]) :
     CoreM Fir.Compiler.Lcnf.Artifact := do
   let some entry := entries[0]? |
@@ -1101,7 +1109,7 @@ native specialization/SCC identities; only unresolved declarations from
 prebuilt modules without postponed groups are recompiled. Explicit runtime
 frontier names remain external.
 -/
-def internalizeFinalDependencies (artifact : Fir.Compiler.Lcnf.Artifact)
+@[no_expose] def internalizeFinalDependencies (artifact : Fir.Compiler.Lcnf.Artifact)
     (retainedExternalNames : Array String := #[])
     (retainedRoots : Array Name := #[]) :
     CoreM Fir.Compiler.Lcnf.Artifact := do
@@ -1158,7 +1166,7 @@ available in the environment. Generated helper suffixes are rooted at their
 nearest source declaration; retaining a name leaves that helper as an explicit
 semantic Wasm import.
 -/
-partial def compileEntryInternalized (entry : Name) (dependencies : Array Name := #[])
+@[no_expose] partial def compileEntryInternalized (entry : Name) (dependencies : Array Name := #[])
     (retainedExternalNames : Array String := #[]) : CoreM Fir.Compiler.Lcnf.Artifact := do
   let artifact ← withoutModifyingEnv <|
     Fir.Compiler.Lcnf.compileEntry entry dependencies
@@ -1213,7 +1221,7 @@ private def compileModuleArtifactWithExportsUsing
   let formattedLcnf ← source.format
   return .ok { source, module, bytes, formattedLcnf }
 
-def compileModuleArtifactWithExports (source : Fir.Compiler.Lcnf.Artifact)
+@[no_expose] def compileModuleArtifactWithExports (source : Fir.Compiler.Lcnf.Artifact)
     (exports : Array Name)
     (transform : Fir.Wasm.Module → Except CompileError Fir.Wasm.Module) :
     CoreM (Except CompileError ModuleArtifact) :=
@@ -1242,7 +1250,7 @@ remain module-local and no opaque closure ID crosses this boundary. The final
 structural pass validates that no non-source target survived before the
 caller's resident-link transform runs.
 -/
-def compileModuleArtifactWithClosedClosuresAndExports
+@[no_expose] def compileModuleArtifactWithClosedClosuresAndExports
     (source : Fir.Compiler.Lcnf.Artifact) (exports : Array Name)
     (transform : Fir.Wasm.Module → Except CompileError Fir.Wasm.Module) :
     CoreM (Except CompileError ModuleArtifact) :=
@@ -1349,7 +1357,7 @@ private def writeArtifactFiles (artifact : ModuleArtifact) (manifest : Json)
   IO.FS.writeFile (path.toString ++ ".lcnf") (artifact.formattedLcnf ++ "\n")
 
 /-- Write reusable Wasm, its invocation-free ABI descriptor, and captured LCNF. -/
-def ModuleArtifact.write (artifact : ModuleArtifact) (path : System.FilePath) :
+@[no_expose] def ModuleArtifact.write (artifact : ModuleArtifact) (path : System.FilePath) :
     IO (Except CompileError Unit) := do
   let manifest ← match artifact.moduleManifest with
     | .ok manifest => pure manifest
@@ -1357,7 +1365,7 @@ def ModuleArtifact.write (artifact : ModuleArtifact) (path : System.FilePath) :
   writeArtifactFiles artifact manifest path
   return .ok ()
 
-def Artifact.write (artifact : Artifact) (path : System.FilePath) : IO Unit := do
+@[no_expose] def Artifact.write (artifact : Artifact) (path : System.FilePath) : IO Unit := do
   writeArtifactFiles artifact.toModuleArtifact artifact.manifest path
 
 private def ModuleArtifact.functionInventory (artifact : ModuleArtifact) :
@@ -1377,7 +1385,7 @@ Return the exact emitter-final function inventory consumed by generic Wasm
 function-index tooling. This inventory is meaningful only for `artifact.bytes`,
 whose defined functions have the same order as `artifact.module.functions`.
 -/
-def ModuleArtifact.functionInventoryJson (artifact : ModuleArtifact) : Json :=
+@[no_expose] def ModuleArtifact.functionInventoryJson (artifact : ModuleArtifact) : Json :=
   let (functions, sourceFunctions, residentHelpers) := artifact.functionInventory
   Json.mkObj [
     ("schemaVersion", "fir.wasm.emitter-function-inventory/v1"),
@@ -1406,7 +1414,7 @@ private def compactInstructionOriginJson (origin : InstructionOrigin) : Json :=
 Return opt-in, release-byte-checked symbolic instruction provenance for a
 compiled source artifact. The ordinary artifact writer remains unchanged.
 -/
-def ModuleArtifact.instructionOriginsJson (artifact : ModuleArtifact) :
+@[no_expose] def ModuleArtifact.instructionOriginsJson (artifact : ModuleArtifact) :
     Except CompileError Json := do
   let encoding ← match Fir.Wasm.Emit.encodeWithOrigins artifact.module with
     | .ok encoding => pure encoding

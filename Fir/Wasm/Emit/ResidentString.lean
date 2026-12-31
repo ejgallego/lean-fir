@@ -1,10 +1,21 @@
-import Fir.Wasm.Emit.ResidentContainerLayout
-import Fir.Wasm.Emit.ResidentLiteral
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentNumeric
-import Fir.Wasm.Emit.ResidentReferenceCount
-import Fir.Wasm.Emit.ResidentRelease
-import Fir.Wasm.Emit.ResidentScalarBox
+module
+
+public import Fir.Wasm.Emit.ResidentContainerLayout
+public import Fir.Wasm.Emit.ResidentLiteral
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentNumeric
+public import Fir.Wasm.Emit.ResidentReferenceCount
+public import Fir.Wasm.Emit.ResidentRelease
+public import Fir.Wasm.Emit.ResidentScalarBox
+meta import Fir.Wasm.Emit.ResidentContainerLayout
+meta import Fir.Wasm.Emit.ResidentLiteral
+meta import Fir.Wasm.Emit.ResidentBigNumeric
+meta import Fir.Wasm.Emit.ResidentNumeric
+meta import Fir.Wasm.Emit.ResidentReferenceCount
+meta import Fir.Wasm.Emit.ResidentRelease
+meta import Fir.Wasm.Emit.ResidentScalarBox
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentString
 
@@ -283,7 +294,7 @@ private def retypeRaw (result : AbiKind) (resultLocal : FVarId) :
   .localGet resultLocal,
   .ret]
 
-def expectedAllocationFunction : Function := {
+@[no_expose] def expectedAllocationFunction : Function := {
   name := expectedAllocationName
   params := #[(byteCountParam, .uint32)]
   results := #[.uint32]
@@ -316,7 +327,7 @@ def expectedAllocationFunction : Function := {
     .i32Add,
     .ret] }
 
-def validateFunction : Function := {
+@[no_expose] def validateFunction : Function := {
   name := validateName
   params := #[(sourceParam, .object)]
   results := #[]
@@ -353,14 +364,14 @@ def validateFunction : Function := {
           trapWhenTrue (load32 sourceParam headerRefCountOffset) ++
           [.ret])] }
 
-def byteLengthFunction : Function := {
+@[no_expose] def byteLengthFunction : Function := {
   name := byteLengthName
   params := #[(sourceParam, .object)]
   results := #[.uint32]
   locals := #[]
   body := load32 sourceParam headerAux1Offset ++ [.ret] }
 
-def capacityFunction : Function := {
+@[no_expose] def capacityFunction : Function := {
   name := capacityName
   params := #[(sourceParam, .object)]
   results := #[.uint32]
@@ -380,7 +391,7 @@ def capacityFunction : Function := {
     .localGet capacityLocal,
     .ret] }
 
-def allocateCapacityFunction : Function := {
+@[no_expose] def allocateCapacityFunction : Function := {
   name := allocateCapacityName
   params := #[(byteCountParam, .uint32), (capacityParam, .uint32)]
   results := #[.uint32]
@@ -440,7 +451,7 @@ def allocateCapacityFunction : Function := {
     .localGet addressLocal,
     .ret] }
 
-def allocateFunction : Function := {
+@[no_expose] def allocateFunction : Function := {
   name := allocateName
   params := #[(byteCountParam, .uint32)]
   results := #[.uint32]
@@ -451,7 +462,7 @@ def allocateFunction : Function := {
     .call (.declaration allocateCapacityName),
     .ret] }
 
-def retypeObjectFunction : Function := {
+@[no_expose] def retypeObjectFunction : Function := {
   name := retypeObjectName
   params := #[(rawParam, .uint32)]
   results := #[.object]
@@ -461,7 +472,7 @@ def retypeObjectFunction : Function := {
     (objectResultLocal, .object)]
   body := [.localGet rawParam] ++ retypeRaw .object objectResultLocal }
 
-def makeNatural32Function : Function := {
+@[no_expose] def makeNatural32Function : Function := {
   name := makeNatural32Name
   params := #[(rawParam, .uint32)]
   results := #[.tobject]
@@ -475,7 +486,7 @@ def makeNatural32Function : Function := {
     .call (.declaration ResidentNumeric.makeNaturalName)] ++
     retypeRaw .tobject tobjectResultLocal }
 
-def copyBytesFunction : Function := {
+@[no_expose] def copyBytesFunction : Function := {
   name := copyBytesName
   params := #[
     (destinationParam, .uint32),
@@ -507,7 +518,7 @@ def copyBytesFunction : Function := {
       .localSet countParam,
       .br copyBytesLoop]] }
 
-def countLeadingFunction : Function := {
+@[no_expose] def countLeadingFunction : Function := {
   name := countLeadingName
   params := #[
     (sourceParam, .uint32),
@@ -557,7 +568,7 @@ private def widthBranch (threshold width : UInt32)
   .i32LtU,
   .ifElse [.i32Const .uint32 width, .ret] fallback]
 
-def utf8WidthFunction : Function := {
+@[no_expose] def utf8WidthFunction : Function := {
   name := utf8WidthName
   params := #[(byte0Param, .uint32)]
   results := #[.uint32]
@@ -569,7 +580,7 @@ def utf8WidthFunction : Function := {
     widthBranch 240 3 <|
     widthBranch 248 4 [.i32Const .uint32 1, .ret] }
 
-def isBoundaryFunction : Function := {
+@[no_expose] def isBoundaryFunction : Function := {
   name := isBoundaryName
   params := #[
     (sourceParam, .object),
@@ -665,7 +676,7 @@ private def selectEncodedCodePoint : List Instruction := [
       .i32LtU,
       .ifElse encodeThreeBytes encodeFourBytes]]]
 
-def encodeCodePointFunction : Function := {
+@[no_expose] def encodeCodePointFunction : Function := {
   name := encodeCodePointName
   params := #[(codePointParam, .uint32)]
   results := #[
@@ -738,7 +749,7 @@ private def scaleBranch (width : UInt32) (value fallback : List Instruction) :
   .i32Eq,
   .ifElse value fallback]
 
-def scaledCountFunction : Function := {
+@[no_expose] def scaledCountFunction : Function := {
   name := scaledCountName
   params := #[
     (countParam, .uint32),
@@ -759,7 +770,7 @@ private def storeEncodedByte (byte : FVarId) (offset : Nat) :
   .localGet byte,
   .i32Store8 .uint32 (u32 offset)]
 
-def fillCodePointFunction : Function := {
+@[no_expose] def fillCodePointFunction : Function := {
   name := fillCodePointName
   params := #[
     (destinationParam, .uint32),
@@ -813,7 +824,7 @@ private def compareDynamicByte (offset : Nat) (expected : FVarId) :
   .i32And,
   .localSet matchLocal]
 
-def findCodePointFunction : Function := {
+@[no_expose] def findCodePointFunction : Function := {
   name := findCodePointName
   params := #[
     (sourceParam, .object),
@@ -863,7 +874,7 @@ def findCodePointFunction : Function := {
             .localSet indexParam,
             .br findCodePointLoop]]] }
 
-def stringCompareFunction : Function := {
+@[no_expose] def stringCompareFunction : Function := {
   name := externalName `String.compare
   params := #[(leftParam, .object), (rightParam, .object)]
   results := #[.uint8]
@@ -945,10 +956,10 @@ private def stringDecisionFunction (name : Name) (expected : UInt32) : Function 
     .i32Eq] ++
     retypeRaw .uint8 decisionResultLocal }
 
-def stringDecEqFunction : Function :=
+@[no_expose] def stringDecEqFunction : Function :=
   stringDecisionFunction `String.decEq 1
 
-def stringDecidableLTFunction : Function :=
+@[no_expose] def stringDecidableLTFunction : Function :=
   stringDecisionFunction `String.decidableLT 0
 
 private def encodedLocals : Array (FVarId × AbiKind) := #[
@@ -1102,7 +1113,7 @@ private def setInputLength : List Instruction := [
 private def releaseOwnedInput : List Instruction :=
   ResidentRelease.checkedDecrementLocal inputTobjectLocal
 
-def appendFunction : Function := {
+@[no_expose] def appendFunction : Function := {
   name := externalName `String.Internal.append
   params := #[
     (leftParam, .object),
@@ -1170,7 +1181,7 @@ def appendFunction : Function := {
     releaseOwnedInput ++
     [.localGet addressLocal] ++ retypeRaw .object objectResultLocal }
 
-def pushnFunction : Function := {
+@[no_expose] def pushnFunction : Function := {
   name := externalName `String.Internal.pushn
   params := #[
     (sourceParam, .object),
@@ -1258,7 +1269,7 @@ def pushnFunction : Function := {
     .localGet addressLocal] ++
     retypeRaw .object objectResultLocal }
 
-def lengthFunction : Function := {
+@[no_expose] def lengthFunction : Function := {
   name := externalName `String.Internal.length
   params := #[(sourceParam, .object)]
   results := #[.tobject]
@@ -1277,7 +1288,7 @@ def lengthFunction : Function := {
     .call (.declaration makeNatural32Name),
     .ret] }
 
-def posOfFunction : Function := {
+@[no_expose] def posOfFunction : Function := {
   name := externalName `String.Internal.posOf
   params := #[
     (sourceParam, .object),
@@ -1312,7 +1323,7 @@ def posOfFunction : Function := {
     .call (.declaration makeNatural32Name),
     .ret] }
 
-def offsetOfPosFunction : Function := {
+@[no_expose] def offsetOfPosFunction : Function := {
   name := externalName `String.Internal.offsetOfPos
   params := #[
     (sourceParam, .object),
@@ -1357,7 +1368,7 @@ def offsetOfPosFunction : Function := {
     .call (.declaration makeNatural32Name),
     .ret] }
 
-def utf8ByteSizeFunction : Function := {
+@[no_expose] def utf8ByteSizeFunction : Function := {
   name := externalName `String.utf8ByteSize
   params := #[(sourceParam, .object)]
   results := #[.tagged]
@@ -1382,7 +1393,7 @@ private def allocateEmptyResult : List Instruction := [
   .call (.declaration allocateName)] ++
   retypeRaw .object objectResultLocal
 
-def extractFunction : Function := {
+@[no_expose] def extractFunction : Function := {
   name := externalName `String.Internal.extract
   params := #[
     (sourceParam, .object),
@@ -1462,7 +1473,7 @@ def extractFunction : Function := {
       copyLengthLocal ++
     [.localGet addressLocal] ++ retypeRaw .object objectResultLocal }
 
-def nextFunction : Function := {
+@[no_expose] def nextFunction : Function := {
   name := externalName `String.Internal.next
   params := #[
     (sourceParam, .object),
@@ -1517,13 +1528,13 @@ private def extractAliasFunction (declaration : Name) : Function := {
     .call (.declaration (externalName `String.Internal.extract)),
     .ret] }
 
-def rawExtractFunction : Function :=
+@[no_expose] def rawExtractFunction : Function :=
   extractAliasFunction `String.Pos.Raw.extract
 
-def publicExtractFunction : Function :=
+@[no_expose] def publicExtractFunction : Function :=
   extractAliasFunction `String.extract
 
-def rawNextFunction : Function := {
+@[no_expose] def rawNextFunction : Function := {
   name := externalName `String.Pos.Raw.next
   params := #[(sourceParam, .object), (positionParam, .tobject)]
   results := #[.tobject]
@@ -1534,7 +1545,7 @@ def rawNextFunction : Function := {
     .call (.declaration (externalName `String.Internal.next)),
     .ret] }
 
-def getUTF8ByteFunction : Function := {
+@[no_expose] def getUTF8ByteFunction : Function := {
   name := externalName `String.getUTF8Byte
   params := #[(sourceParam, .object), (positionParam, .tobject),
     (proofParam, .erased)]
@@ -1563,7 +1574,7 @@ def getUTF8ByteFunction : Function := {
     .localGet rawLocal] ++
     retypeRaw .uint8 decisionResultLocal }
 
-def rawIsValidFunction : Function := {
+@[no_expose] def rawIsValidFunction : Function := {
   name := externalName `String.Pos.Raw.isValid
   params := #[(sourceParam, .object), (positionParam, .tobject)]
   results := #[.uint8]
@@ -1604,7 +1615,7 @@ def rawIsValidFunction : Function := {
     .localGet rawLocal] ++
     retypeRaw .uint8 decisionResultLocal }
 
-def rawGetFunction : Function := {
+@[no_expose] def rawGetFunction : Function := {
   name := externalName `String.Pos.Raw.get
   params := #[(sourceParam, .object), (positionParam, .tobject)]
   results := #[.uint32]
@@ -1637,7 +1648,7 @@ def rawGetFunction : Function := {
     .call (.declaration (externalName `String.decodeChar)),
     .ret] }
 
-def rawPrevFunction : Function := {
+@[no_expose] def rawPrevFunction : Function := {
   name := externalName `String.Pos.Raw.prev
   params := #[(sourceParam, .object), (positionParam, .tobject)]
   results := #[.tobject]
@@ -1690,7 +1701,7 @@ def rawPrevFunction : Function := {
           .localSet lowLocal,
           .br stringPrevLoop]]] }
 
-def containsFunction : Function := {
+@[no_expose] def containsFunction : Function := {
   name := externalName `String.Internal.contains
   params := #[(sourceParam, .object), (codePointParam, .uint32)]
   results := #[.uint8]
@@ -1717,7 +1728,7 @@ def containsFunction : Function := {
     .i32LtU] ++
     retypeRaw .uint8 decisionResultLocal }
 
-def memcmpStrFunction : Function := {
+@[no_expose] def memcmpStrFunction : Function := {
   name := externalName `String.Slice.Pattern.Internal.memcmpStr
   params := #[(leftParam, .object), (rightParam, .object),
     (leftPositionParam, .tobject), (rightPositionParam, .tobject),
@@ -1809,7 +1820,7 @@ def memcmpStrFunction : Function := {
 
 /-- Exposed `String.append` delegates to the same resident implementation as
 the historical `String.Internal.append` primitive. -/
-def publicAppendFunction : Function := {
+@[no_expose] def publicAppendFunction : Function := {
   name := externalName `String.append
   params := #[(leftParam, .object), (rightParam, .object)]
   results := #[.object]
@@ -1821,7 +1832,7 @@ def publicAppendFunction : Function := {
     .ret] }
 
 /-- Exposed `String.push` is the one-character specialization of `pushn`. -/
-def publicPushFunction : Function := {
+@[no_expose] def publicPushFunction : Function := {
   name := externalName `String.push
   params := #[(sourceParam, .object), (codePointParam, .uint32)]
   results := #[.object]
@@ -1854,7 +1865,7 @@ walker as the historical `String.Internal.length` primitive. Upstream marks
 the public declaration `tagged_return`, while a direct final-LCNF capture may
 retain the coarser `tobject` result. Returning the precise tagged value refines
 either compiler-produced object-family surface. -/
-def publicLengthFunction : Function := {
+@[no_expose] def publicLengthFunction : Function := {
   name := externalName `String.length
   params := #[(sourceParam, .object)]
   results := #[.tagged]
@@ -1866,7 +1877,7 @@ def publicLengthFunction : Function := {
     .localSet tobjectResultLocal] ++ retypeTobjectAsTagged }
 
 /-- Proof-carrying `String.Pos.next` shares the resident UTF-8 walker. -/
-def positionNextFunction : Function := {
+@[no_expose] def positionNextFunction : Function := {
   name := externalName `String.Pos.next
   params := #[(sourceParam, .object), (positionParam, .tobject),
     (proofParam, .erased)]
@@ -1950,7 +1961,7 @@ private def decodeWidthBranch (width : UInt32) (value fallback : List Instructio
   .ifElse value fallback]
 
 /-- Decode the Unicode scalar at a proof-carrying Lean String position. -/
-def decodeCharFunction : Function := {
+@[no_expose] def decodeCharFunction : Function := {
   name := externalName `String.decodeChar
   params := #[(sourceParam, .object), (positionParam, .tobject),
     (proofParam, .erased)]
@@ -1992,7 +2003,7 @@ length (`1..10`), allocates an exact-size resident String via
 `allocateCapacityName` (`40` bytes for `1..8` digits, `48` bytes for `9..10`
 digits, matching `Concrete.allocateString`), and pass 2 writes the ASCII digits
 backward from `len - 1` down to `0`. -/
-def usizeReprFunction : Function := {
+@[no_expose] def usizeReprFunction : Function := {
   name := externalName `USize.repr
   params := #[(usizeParam, .usize)]
   results := #[.object]
@@ -2152,7 +2163,7 @@ private def encodeAndConsumeListChars : List Instruction := [
 /-- Upstream `lean_string_mk`: consume a resident `List Char`, compute its
 UTF-8 extent without an intermediate ByteArray, then encode into one exactly
 sized resident String allocation. -/
-def ofListFunction : Function := {
+@[no_expose] def ofListFunction : Function := {
   name := externalName `String.ofList
   params := #[(listParam, .tobject)]
   results := #[.object]
@@ -2416,13 +2427,13 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
   else return result
 
 /-- Internalize the complete historical String frontier, rejecting omissions. -/
-def internalize (module : Module) (validate : Bool := true) : Except LinkError Module :=
+@[no_expose] def internalize (module : Module) (validate : Bool := true) : Except LinkError Module :=
   internalizeSelected module externalDeclarations validate
 
 /-- Internalize exactly the supported String operations imported by a source
 closure, including any resident implementation dependencies of exposed API
 wrappers. Each source import retains fail-closed signature checking. -/
-def internalizeAvailable (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   let declarations := availableExternalDeclarations.filter fun declaration =>
     module.imports.any (·.declaration? == some declaration)
@@ -2433,7 +2444,7 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
 module does not have yet. A helper family calls this for the String helpers in
 its own bodies, since the source program need not use a String operation.
 `String.ofList` has more prerequisites and is not available here. -/
-def ensureHelpers (module : Module) (declarations : Array Name := #[]) :
+@[no_expose] def ensureHelpers (module : Module) (declarations : Array Name := #[]) :
     Except LinkError Module := do
   if declarations.contains `String.ofList then
     throw (.missingOwnershipHelper ResidentReferenceCount.incrementOnceName)
@@ -2546,11 +2557,11 @@ private def exampleStringCaller (index : Nat) (name : Name) : Function := {
     .call (.runtime exampleStringOperations[index]!),
     .ret] }
 
-def exampleStringFunctions : Array Function := #[
+@[no_expose] def exampleStringFunctions : Array Function := #[
   exampleStringCaller 0 `resident_string_empty_literal,
   exampleStringCaller 1 `resident_string_unicode_literal]
 
-def exampleModule : Module := {
+@[no_expose] def exampleModule : Module := {
   imports :=
     exampleStringOperations.mapIdx Fir.Wasm.runtimeImport ++
     ResidentNumeric.externalDeclarations.map

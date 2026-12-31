@@ -66,8 +66,9 @@ open FirTalos.Linker (PlanResult persistentPlan probeModule bind_ok
   prune_shape place)
 
 open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCallStep
-  requiresMaterializedBodies helperTailCalls sourceTailCalls callSiteRewritesForStep
-  callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+  requiresMaterializedBodies helperTailCalls callSiteRewritesForStep callSitePolicyForStep
+  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private landCallSiteRewrite inlineLeftLocal inlineRightLocal
   retypeTaggedWord binaryImmediateTest binaryFallback binaryPrefix
   from Fir.Wasm.Emit.ResidentNatArithmetic

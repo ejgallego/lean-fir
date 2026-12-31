@@ -1,4 +1,10 @@
-import Fir.Wasm.Emit.ResidentAllocator
+module
+
+public import Fir.Wasm.Emit.ResidentAllocator
+meta import Fir.Wasm.Emit.ResidentAllocator
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentScalarBox
 
@@ -40,6 +46,22 @@ private def uint8ResultLocal : FVarId := ⟨`uint8Result⟩
 private def uint16ResultLocal : FVarId := ⟨`uint16Result⟩
 private def objectResultLocal : FVarId := ⟨`objectResult⟩
 private def addressLocal : FVarId := ⟨`address⟩
+
+private theorem raw_ne_result : (rawLocal == objectResultLocal) = false := by
+  have := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
+  simp [rawLocal, objectResultLocal]
+
+private theorem address_ne_result : (addressLocal == objectResultLocal) = false := by
+  have := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
+  simp [addressLocal, objectResultLocal]
+
+private theorem saved_ne_result : (savedScratchLocal == objectResultLocal) = false := by
+  have := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
+  simp [savedScratchLocal, objectResultLocal]
+
+private theorem result_eq_self : (objectResultLocal == objectResultLocal) = true := by
+  have := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
+  simp
 
 def boxUInt8Name : Name := `fir_box_uint8
 def boxUInt16Name : Name := `fir_box_uint16
@@ -99,7 +121,7 @@ private def returnRetypedUInt8Raw (result : AbiKind) : List Instruction := [
   .ret]
 
 /-- Upstream `lean_box` specialized to the complete `UInt8` range. -/
-def boxUInt8Function : Function := {
+@[no_expose] def boxUInt8Function : Function := {
   name := boxUInt8Name
   params := #[(valueParam, .uint8)]
   results := #[.tagged]
@@ -115,7 +137,7 @@ def boxUInt8Function : Function := {
 
 /-- Upstream `lean_box` specialized to the complete `UInt16` range, retaining
 the generic polymorphic result annotation. -/
-def boxUInt16Function : Function := {
+@[no_expose] def boxUInt16Function : Function := {
   name := boxUInt16Name
   params := #[(valueParam, .uint16)]
   results := #[.tobject]
@@ -155,7 +177,7 @@ end
 executable Wasm operation and recursively traverses structured instruction
 bodies, exposing the exact source transformation shared by the production
 scalar aliases. -/
-def retypeTObjectResultInstruction (result : AbiKind)
+@[no_expose] def retypeTObjectResultInstruction (result : AbiKind)
     (instruction : Instruction) : Instruction :=
   retypeTObjectResultInstructionAux result instruction
 
@@ -175,7 +197,7 @@ private def exactObjectResultAlias (function : Function) (name : Name)
 
 /-- The same physical `UInt16` box for Lean's exact generated `_boxed`
 adapter result. -/
-def boxUInt16TaggedFunction : Function :=
+@[no_expose] def boxUInt16TaggedFunction : Function :=
   exactObjectResultAlias boxUInt16Function boxUInt16TaggedName .tagged
 
 /-- Exact source shape of the production `UInt16` tagged-result alias. The
@@ -191,8 +213,8 @@ theorem boxUInt16TaggedFunction_exactSourceShape :
     boxUInt16TaggedFunction.body =
       boxUInt16Function.body.map
         (retypeTObjectResultInstruction .tagged) := by
-  simp [boxUInt16TaggedFunction, exactObjectResultAlias,
-    boxUInt16Function]
+  simp [boxUInt16TaggedFunction, exactObjectResultAlias, boxUInt16Function,
+    raw_ne_result, saved_ne_result, result_eq_self]
   decide
 
 /-- Closed executable source body of the production `UInt16` tagged-result
@@ -220,17 +242,17 @@ theorem boxUInt16TaggedFunction_body :
       .i32Store .uint32 0,
       .localGet boxUInt16TaggedFunction.locals[2]!.1,
       .ret] := by
-  have rawNotResult : (rawLocal == objectResultLocal) = false := by decide
+  have rawNotResult : (rawLocal == objectResultLocal) = false := raw_ne_result
   have savedNotResult :
-      (savedScratchLocal == objectResultLocal) = false := by decide
-  have resultSelf : (objectResultLocal == objectResultLocal) = true := by decide
+      (savedScratchLocal == objectResultLocal) = false := saved_ne_result
+  have resultSelf : (objectResultLocal == objectResultLocal) = true := result_eq_self
   have kindSelf : (AbiKind.tobject == .tobject) = true := by decide
   simp [boxUInt16TaggedFunction, exactObjectResultAlias, boxUInt16Function,
     retypeTObjectResultInstruction, retypeTObjectResultInstructionAux,
     retypeRaw, rawNotResult, savedNotResult, resultSelf, kindSelf]
 
 /-- Upstream `lean_unbox` specialized to a tagged `UInt8`. -/
-def unboxUInt8Function : Function := {
+@[no_expose] def unboxUInt8Function : Function := {
   name := unboxUInt8Name
   params := #[(objectParam, .tobject)]
   results := #[.uint8]
@@ -247,7 +269,7 @@ def unboxUInt8Function : Function := {
     returnRetypedUInt8Raw .uint8 }
 
 /-- Upstream `lean_unbox` specialized to a tagged `UInt16`. -/
-def unboxUInt16Function : Function := {
+@[no_expose] def unboxUInt16Function : Function := {
   name := unboxUInt16Name
   params := #[(objectParam, .tobject)]
   results := #[.uint16]
@@ -291,7 +313,7 @@ private def heapUInt32Body : List Instruction :=
 
 /-- `lean_unbox_uint32` on a 32-bit target: accept only the heap object
 produced by `lean_box_uint32`. -/
-def unboxUInt32Function : Function := {
+@[no_expose] def unboxUInt32Function : Function := {
   name := unboxUInt32Name
   params := #[(objectParam, .tobject)]
   results := #[.uint32]
@@ -331,7 +353,7 @@ private def heapUInt32BoxBody : List Instruction :=
 
 /-- `lean_box_uint32` on a 32-bit target: every payload is an ordinary counted
 heap object, including values that would fit an immediate word. -/
-def boxUInt32Function : Function := {
+@[no_expose] def boxUInt32Function : Function := {
   name := boxUInt32Name
   params := #[(valueParam, .uint32)]
   results := #[.tobject]
@@ -362,7 +384,7 @@ private def heapUInt64BoxBody : List Instruction :=
 /-- Upstream `lean_box_uint64`: every payload uses an ordinary refcounted
 heap constructor, even when its value would fit another integer kind's tagged
 representation. -/
-def boxUInt64Function : Function := {
+@[no_expose] def boxUInt64Function : Function := {
   name := boxUInt64Name
   params := #[(valueParam, .uint64)]
   results := #[.tobject]
@@ -372,7 +394,7 @@ def boxUInt64Function : Function := {
 
 /-- The same physical `UInt64` allocation for Lean's exact generated `_boxed`
 adapter result. -/
-def boxUInt64ObjectFunction : Function :=
+@[no_expose] def boxUInt64ObjectFunction : Function :=
   exactObjectResultAlias boxUInt64Function boxUInt64ObjectName .object
 
 /-- Exact source shape of the production `UInt64` object-result alias. The
@@ -389,8 +411,8 @@ theorem boxUInt64ObjectFunction_exactSourceShape :
     boxUInt64ObjectFunction.body =
       boxUInt64Function.body.map
         (retypeTObjectResultInstruction .object) := by
-  simp [boxUInt64ObjectFunction, exactObjectResultAlias,
-    boxUInt64Function]
+  simp [boxUInt64ObjectFunction, exactObjectResultAlias, boxUInt64Function,
+    raw_ne_result, address_ne_result, saved_ne_result, result_eq_self]
   decide
 
 /-- Closed executable source body of the production `UInt64` object-result
@@ -444,12 +466,11 @@ theorem boxUInt64ObjectFunction_body :
       .i32Store .uint32 0,
       .localGet boxUInt64ObjectFunction.locals[3]!.1,
       .ret] := by
-  have rawNotResult : (rawLocal == objectResultLocal) = false := by decide
-  have addressNotResult : (addressLocal == objectResultLocal) = false := by
-    decide
+  have rawNotResult : (rawLocal == objectResultLocal) = false := raw_ne_result
+  have addressNotResult : (addressLocal == objectResultLocal) = false := address_ne_result
   have savedNotResult :
-      (savedScratchLocal == objectResultLocal) = false := by decide
-  have resultSelf : (objectResultLocal == objectResultLocal) = true := by decide
+      (savedScratchLocal == objectResultLocal) = false := saved_ne_result
+  have resultSelf : (objectResultLocal == objectResultLocal) = true := result_eq_self
   have kindSelf : (AbiKind.tobject == .tobject) = true := by decide
   simp [boxUInt64ObjectFunction, exactObjectResultAlias, boxUInt64Function,
     heapUInt64BoxBody, storeAddress32, storeAddress64, retypeRaw, u32,
@@ -472,7 +493,7 @@ private def heapUInt64Body : List Instruction :=
 /-- Upstream `lean_unbox_uint64`: accept only the ordinary heap constructor
 produced by `lean_box_uint64`; tagged immediates and promoted tags are invalid
 at this type-specific boundary. -/
-def unboxUInt64Function : Function := {
+@[no_expose] def unboxUInt64Function : Function := {
   name := unboxUInt64Name
   params := #[(objectParam, .tobject)]
   results := #[.uint64]
@@ -505,7 +526,7 @@ private def heapUSizeBoxBody : List Instruction :=
 
 /-- Upstream `lean_box_usize`: every payload uses an ordinary refcounted heap
 constructor, including values that fit the target's tagged-object payload. -/
-def boxUSizeFunction : Function := {
+@[no_expose] def boxUSizeFunction : Function := {
   name := boxUSizeName
   params := #[(valueParam, .usize)]
   results := #[.tobject]
@@ -534,7 +555,7 @@ private def heapUSizeBody : List Instruction :=
 /-- Upstream `lean_unbox_usize`: accept only the ordinary heap constructor
 produced by `lean_box_usize`; tagged object words are invalid at this
 type-specific boundary. -/
-def unboxUSizeFunction : Function := {
+@[no_expose] def unboxUSizeFunction : Function := {
   name := unboxUSizeName
   params := #[(objectParam, .tobject)]
   results := #[.usize]
@@ -544,7 +565,7 @@ def unboxUSizeFunction : Function := {
     heapUSizeBody }
 
 /-- Upstream fixed-width equality is physical wasm32 equality. -/
-def uint32DecEqFunction : Function := {
+@[no_expose] def uint32DecEqFunction : Function := {
   name := uint32DecEqName
   params := #[(leftParam, .uint32), (rightParam, .uint32)]
   results := #[.uint8]
@@ -607,7 +628,7 @@ private def installBinding (functions : Array Function) (binding : Binding) :
       return functions
 
 /-- Internalize an explicit dependency-closed set of small-scalar operations. -/
-def internalizeOperations (module : Module) (operations : Array RuntimeOp)
+@[no_expose] def internalizeOperations (module : Module) (operations : Array RuntimeOp)
     (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
@@ -663,7 +684,7 @@ def internalizeOperations (module : Module) (operations : Array RuntimeOp)
   else return result
 
 /-- Internalize exactly the supported small-scalar operations present. -/
-def internalizeAvailable (module : Module) (validate : Bool := true) : Except LinkError Module :=
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) : Except LinkError Module :=
   internalizeOperations module
     (module.runtimeOperations.filter (runtimeName? · |>.isSome)) validate
 
@@ -755,7 +776,7 @@ private def roundtripUSizeFunction : Function := {
   body := [.localGet valueParam, .call (.runtime exampleOperations[10]!),
     .call (.runtime exampleOperations[11]!), .ret] }
 
-def exampleModule : Module := {
+@[no_expose] def exampleModule : Module := {
   imports := exampleOperations.mapIdx Fir.Wasm.runtimeImport ++ #[{
     key := .external `UInt32.decEq
     moduleName := "lean.extern"
@@ -781,7 +802,7 @@ def residentExampleModule : Except String Module := do
   internalizeAvailable module
     |>.mapError fun error => s!"scalar box: {repr error}"
 
-def manifest : Json :=
+@[no_expose] def manifest : Json :=
   Json.mkObj [
     ("entries", Json.arr #[
       Json.mkObj [

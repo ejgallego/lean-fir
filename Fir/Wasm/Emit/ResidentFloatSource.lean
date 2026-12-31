@@ -1,4 +1,9 @@
-import Fir.Wasm.Emit.ResidentLinker
+module
+
+public import Fir.Wasm.Emit.ResidentLinker
+meta import Fir.Wasm.Emit.ResidentLinker
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentFloatSource
 

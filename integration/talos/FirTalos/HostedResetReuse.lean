@@ -40,7 +40,7 @@ open private projection_compiled usize_compiled scalar_compiled unbox_compiled s
 open private Push Push.step scalar_shape from FirTalos.HostedConstants
 open private load_constructor from FirTalos.HostedConstructors
 open private alloc_return from FirTalos.HostedAllocation
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private hostedCompile_lower_and_route lower_functions_of_success filterMapM_source_of_mem
   findDecl_of_nameUnique_mem checkedParamRows addDeclarationParams_checkedRows
   from FirTalos.HostedBackend

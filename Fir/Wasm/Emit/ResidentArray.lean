@@ -1,8 +1,17 @@
-import Fir.Wasm.Emit.ResidentCallSite
-import Fir.Wasm.Emit.ResidentNumeric
-import Fir.Wasm.Emit.ResidentReferenceCount
-import Fir.Wasm.Emit.ResidentRelease
-import Fir.Wasm.Emit.ResidentContainerLayout
+module
+
+public import Fir.Wasm.Emit.ResidentCallSite
+public import Fir.Wasm.Emit.ResidentNumeric
+public import Fir.Wasm.Emit.ResidentReferenceCount
+public import Fir.Wasm.Emit.ResidentRelease
+public import Fir.Wasm.Emit.ResidentContainerLayout
+meta import Fir.Wasm.Emit.ResidentCallSite
+meta import Fir.Wasm.Emit.ResidentNumeric
+meta import Fir.Wasm.Emit.ResidentReferenceCount
+meta import Fir.Wasm.Emit.ResidentRelease
+meta import Fir.Wasm.Emit.ResidentContainerLayout
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentArray
 
@@ -153,7 +162,7 @@ private def load32 (object : FVarId) (offset : Nat) : List Instruction :=
 /--
 Publish one four-byte FIR object lane (`objectSlotBytes = 4`).
 -/
-def storeObjectWord (address value : FVarId) (offset : Nat := 0) :
+@[no_expose] def storeObjectWord (address value : FVarId) (offset : Nat := 0) :
     List Instruction := [
   .localGet address,
   .localGet value,
@@ -546,7 +555,7 @@ private def decodeAllocationCount (param destination : FVarId) :
 private def decodeCapacity : List Instruction :=
   decodeAllocationCount capacityParam capacityLocal
 
-def allocateEmptyFunction : Function := {
+@[no_expose] def allocateEmptyFunction : Function := {
   name := allocateEmptyName
   params := #[(capacityParam, .uint32)]
   results := #[.object]
@@ -564,7 +573,7 @@ def allocateEmptyFunction : Function := {
 
 /-- Allocate the ordinary resident representation of `List.cons`. The helper
 consumes the owned head and tail references supplied by its caller. -/
-def allocateListConsFunction : Function := {
+@[no_expose] def allocateListConsFunction : Function := {
   name := allocateListConsName
   params := #[(valueParam, .tobject), (tailParam, .tobject)]
   results := #[.tobject]
@@ -603,7 +612,7 @@ private def sizeFunctionFor (validation : InputValidation) : Function := {
     .i32Add,
     .localSet rawLocal] ++ retypeTagged }
 
-def sizeFunction : Function := sizeFunctionFor .checked
+@[no_expose] def sizeFunction : Function := sizeFunctionFor .checked
 
 private def usizeFunctionFor (validation : InputValidation) : Function := {
   name := externalName `Array.usize
@@ -616,7 +625,7 @@ private def usizeFunctionFor (validation : InputValidation) : Function := {
     .i32WrapI64 .usize,
     .ret] }
 
-def usizeFunction : Function := usizeFunctionFor .checked
+@[no_expose] def usizeFunction : Function := usizeFunctionFor .checked
 
 private def countInputList : List Instruction := [
   .localGet listParam,
@@ -687,7 +696,7 @@ private def consumeListIntoArray : List Instruction := [
   trapUnless ([.localGet listLocal] ++ equalsConst .tobject 1)
 
 /-- Resident implementation of the upstream `Array.mk` extern. -/
-def mkFunction : Function := {
+@[no_expose] def mkFunction : Function := {
   name := externalName `Array.mk
   params := #[(erasedParam, .erased), (listParam, .tobject)]
   results := #[.object]
@@ -878,10 +887,10 @@ private def getBangFunction (validation : InputValidation)
     (elementLocal, .tobject)]
   body := getBangBody validation owned report? }
 
-def getBangBorrowedFunction : Function :=
+@[no_expose] def getBangBorrowedFunction : Function :=
   getBangFunction .checked `Array.get!InternalBorrowed false
 
-def getBangOwnedFunction : Function :=
+@[no_expose] def getBangOwnedFunction : Function :=
   getBangFunction .checked `Array.get!Internal true
 
 private def getBorrowedFunctionFor (inputValidation : InputValidation)
@@ -895,7 +904,7 @@ private def getBorrowedFunctionFor (inputValidation : InputValidation)
     (elementLocal, .tobject)]
   body := proofGetBody inputValidation proofIndexValidation false }
 
-def getBorrowedFunction : Function :=
+@[no_expose] def getBorrowedFunction : Function :=
   getBorrowedFunctionFor .checked .checked
 
 private def getFunctionFor (inputValidation : InputValidation)
@@ -909,7 +918,7 @@ private def getFunctionFor (inputValidation : InputValidation)
     (elementLocal, .tobject)]
   body := proofGetBody inputValidation proofIndexValidation true }
 
-def getFunction : Function := getFunctionFor .checked .checked
+@[no_expose] def getFunction : Function := getFunctionFor .checked .checked
 
 private def ugetBorrowedFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) : Function := {
@@ -929,7 +938,7 @@ private def ugetBorrowedFunctionFor (inputValidation : InputValidation)
     .i32Load .tobject 0,
     .ret] }
 
-def ugetBorrowedFunction : Function :=
+@[no_expose] def ugetBorrowedFunction : Function :=
   ugetBorrowedFunctionFor .checked .checked
 
 private def ugetFunctionFor (inputValidation : InputValidation)
@@ -955,7 +964,7 @@ private def ugetFunctionFor (inputValidation : InputValidation)
     .localGet elementLocal,
     .ret] }
 
-def ugetFunction : Function := ugetFunctionFor .checked .checked
+@[no_expose] def ugetFunction : Function := ugetFunctionFor .checked .checked
 
 private def validatorDelta (checked trusted : Function)
     (validation : List Instruction := requireArray arrayParam) : Bool :=
@@ -987,10 +996,10 @@ private def emptyWrapper (declaration : Name) : Function := {
     .call (.declaration allocateEmptyName),
     .ret] }
 
-def emptyWithCapacityFunction : Function :=
+@[no_expose] def emptyWithCapacityFunction : Function :=
   emptyWrapper `Array.emptyWithCapacity
 
-def mkEmptyFunction : Function := emptyWrapper `Array.mkEmpty
+@[no_expose] def mkEmptyFunction : Function := emptyWrapper `Array.mkEmpty
 
 private def copyElementsBody (retain : Bool)
     (loopLabel : FVarId := copyLoopLabel) : List Instruction := [
@@ -1065,7 +1074,7 @@ allocation.  This is header-only retirement: the payload must not be released
 recursively, but the complete dead allocation remains eligible for resident
 exact-size reuse.
 -/
-def retireTransferredArray : List Instruction := [
+@[no_expose] def retireTransferredArray : List Instruction := [
   .localGet inputAddressLocal,
   .i32Const .uint32 ObjectKind.freed.code,
   .i32Store .uint32 (u32 headerKindOffset),
@@ -1508,8 +1517,10 @@ private def trustedSetBangCallSiteRewrite : ResidentCallSite.Rewrite := {
 /-- Typed final-LCNF callers mirror upstream's inline exclusive update. Shared
 and persistent arrays, and the unchecked `set!` index cases, retain the
 complete copy-on-write helper. -/
-def trustedCallSiteRewrites : Array ResidentCallSite.Rewrite := #[
+@[no_expose] def trustedCallSiteRewrites : Array ResidentCallSite.Rewrite := #[
   trustedSetCallSiteRewrite, trustedSetBangCallSiteRewrite]
+
+theorem trustedCallSiteRewrites_nonempty : 0 < trustedCallSiteRewrites.size := by decide
 
 private partial def callSiteContains (needle : Instruction) :
     Instruction → Bool
@@ -1597,11 +1608,11 @@ aliases and equations below are only a stable source-shape boundary for W6.
 -/
 
 /-- Proof-visible value of the production trusted `Array.uset` helper. -/
-def trustedUsetFunction : Function :=
+@[no_expose] def trustedUsetFunction : Function :=
   usetFunctionFor .trusted .trusted
 
 @[simp] theorem trustedUsetFunction_name :
-    trustedUsetFunction.name = externalName `Array.uset := rfl
+    trustedUsetFunction.name = externalName `Array.uset := by rfl
 
 @[simp] theorem trustedUsetFunction_signature :
     trustedUsetFunction.signature = {
@@ -1610,11 +1621,11 @@ def trustedUsetFunction : Function :=
   simp [trustedUsetFunction, Function.signature, usetFunctionFor]
 
 /-- Proof-visible value of the production trusted `Array.set` helper. -/
-def trustedSetFunction : Function :=
+@[no_expose] def trustedSetFunction : Function :=
   setFunctionFor .trusted .trusted
 
 @[simp] theorem trustedSetFunction_name :
-    trustedSetFunction.name = externalName `Array.set := rfl
+    trustedSetFunction.name = externalName `Array.set := by rfl
 
 @[simp] theorem trustedSetFunction_signature :
     trustedSetFunction.signature = {
@@ -1624,11 +1635,11 @@ def trustedSetFunction : Function :=
 
 /-- Proof-visible value of the trusted `Array.set!` helper that modules without
 a report range link. It never reports a failed bounds check. -/
-def trustedSetBangFunction : Function :=
+@[no_expose] def trustedSetBangFunction : Function :=
   setBangFunctionFor .trusted
 
 @[simp] theorem trustedSetBangFunction_name :
-    trustedSetBangFunction.name = externalName `Array.set! := rfl
+    trustedSetBangFunction.name = externalName `Array.set! := by rfl
 
 @[simp] theorem trustedSetBangFunction_signature :
     trustedSetBangFunction.signature = {
@@ -1638,7 +1649,7 @@ def trustedSetBangFunction : Function :=
 
 /-- Proof-visible value of the trusted `Array.set!` helper that modules with a
 report range link: the same body, calling `report` on a failed bounds check. -/
-def trustedReportingSetBangFunction (report : Name) : Function :=
+@[no_expose] def trustedReportingSetBangFunction (report : Name) : Function :=
   setBangFunctionFor .trusted (some report)
 
 private def swapDecodedElementsFunction : Function := {
@@ -1826,7 +1837,7 @@ private def fillElementsBody : List Instruction := [
         .localSet countLocal,
         .br copyLoopLabel])) []])]
 
-def replicateFunction : Function := {
+@[no_expose] def replicateFunction : Function := {
   name := externalName `Array.replicate
   params := #[(erasedParam, .erased), (indexParam, .tobject),
     (valueParam, .tobject)]
@@ -1882,7 +1893,7 @@ Without an argument these are the silent bodies that the linker installs. With
 the name of a report function they are the same bodies calling it on failure,
 in the same order.
 -/
-def boundsFunctions (report? : Option Name := none) : Array Function :=
+@[no_expose] def boundsFunctions (report? : Option Name := none) : Array Function :=
   #[.checked, .trusted].flatMap fun validation => #[
     getBangFunction validation `Array.get!InternalBorrowed false report?,
     getBangFunction validation `Array.get!Internal true report?,
@@ -1892,7 +1903,7 @@ def boundsFunctions (report? : Option Name := none) : Array Function :=
   (functionsFor checkedCalls ++ functionsFor trustedCalls).contains function
 
 /-- Checked helper bodies used by the standalone/public resident Array surface. -/
-def functions : Array Function := functionsFor checkedCalls
+@[no_expose] def functions : Array Function := functionsFor checkedCalls
 
 private def rewriteInstruction (declarations : Array Name) : Instruction → Instruction :=
   Instruction.mapCalls (fun n => if declarations.contains n then externalName n else n) (fun _ => none)
@@ -2035,7 +2046,7 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
   else return result
 
 /-- Internalize the complete historical array frontier, rejecting omissions. -/
-def internalize (module : Module) (validate : Bool := true) : Except LinkError Module :=
+@[no_expose] def internalize (module : Module) (validate : Bool := true) : Except LinkError Module :=
   internalizeSelected module externalDeclarations checkedCalls validate
 
 /--
@@ -2044,7 +2055,7 @@ LCNF. This mirrors Lean's native runtime: the operation trusts the Array
 representation invariant, while retaining bounds, ownership, uniqueness, and
 copy-on-write behavior. Raw/public callers use `internalize` instead.
 -/
-def internalizeTrusted (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeTrusted (module : Module) (validate : Bool := true) :
     Except LinkError Module :=
   internalizeSelected module externalDeclarations trustedCalls validate
 
@@ -2053,7 +2064,7 @@ Internalize exactly the array operations imported by a source closure.  This
 keeps narrowly linked resident packages independent of unrelated array APIs
 while preserving the same fail-closed signature checks as `internalize`.
 -/
-def internalizeAvailable (module : Module) (validate : Bool := true) : Except LinkError Module :=
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) : Except LinkError Module :=
   let declarations := availableExternalDeclarations.filter fun declaration =>
     module.imports.any (·.declaration? == some declaration)
   internalizeSelected module declarations checkedCalls validate
@@ -2063,7 +2074,7 @@ Internalize exactly the Array operations imported by a typed closed
 application, consuming the resident Array invariant rather than repeating the
 raw-address validator at every compiled call.
 -/
-def internalizeAvailableTrusted (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeAvailableTrusted (module : Module) (validate : Bool := true) :
     Except LinkError Module :=
   let declarations := availableExternalDeclarations.filter fun declaration =>
     module.imports.any (·.declaration? == some declaration)
@@ -2190,18 +2201,18 @@ private def residentExampleInput : Except String Module := do
   pure module
 
 /-- Closed checked/public probe for the resident Array surface. -/
-def residentExampleModule : Except String Module := do
+@[no_expose] def residentExampleModule : Except String Module := do
   let module ← residentExampleInput
   internalizeSelected module exampleDeclarations checkedCalls true
     |>.mapError fun error => s!"array: {repr error}"
 
 /-- Closed typed-application probe for the upstream-trusted Array surface. -/
-def residentTrustedExampleModule : Except String Module := do
+@[no_expose] def residentTrustedExampleModule : Except String Module := do
   let module ← residentExampleInput
   internalizeSelected module exampleDeclarations trustedCalls true
     |>.mapError fun error => s!"trusted array: {repr error}"
 
-def manifest : Json :=
+@[no_expose] def manifest : Json :=
   Json.mkObj [
     ("entries", Json.arr <| exampleDeclarations.map fun declaration =>
       Json.mkObj [
@@ -2268,7 +2279,7 @@ def sharedCopyCapacity (newSize : Nat) : Nat := newSize
 
 /-- Shared-copy capacity chosen by `sharedPushCapacityBody` when pushing onto a
 shared array of `size` elements (resulting in `size + 1` elements). -/
-def sharedPushCapacity (size : Nat) : Nat := 2 * (size + 1)
+@[no_expose] def sharedPushCapacity (size : Nat) : Nat := 2 * (size + 1)
 
 #guard !sharedPushCapacityBody.any (callSiteContains (.localGet capacityLocal))
 #guard replaceSharedArrayBody.take 2 ==

@@ -1,5 +1,11 @@
-import Fir.Wasm.Emit.ExternalRuntime
-import Fir.Wasm.Emit.ResidentRuntime
+module
+
+public import Fir.Wasm.Emit.ExternalRuntime
+public import Fir.Wasm.Emit.ResidentRuntime
+meta import Fir.Wasm.Emit.ExternalRuntime
+meta import Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentLibm
 
@@ -37,7 +43,7 @@ private def externalTypes (signature : Signature) : ExternalTypes := {
   params := signature.params.map fun _ => Compiler.LCNF.ImpureType.float
   result := Compiler.LCNF.ImpureType.float }
 
-def externalImport (declaration : Name) : Import :=
+@[no_expose] def externalImport (declaration : Name) : Import :=
   let signature := (signature declaration).get!
   {
     key := .external declaration
@@ -75,7 +81,7 @@ private def binaryProbe (declaration : Name) : Function := {
     .i64ReinterpretF64 .uint64,
     .ret] }
 
-def probes : Array Function := declarations.map fun declaration =>
+@[no_expose] def probes : Array Function := declarations.map fun declaration =>
   if declaration == `Float.atan2 then binaryProbe declaration
   else unaryProbe declaration
 

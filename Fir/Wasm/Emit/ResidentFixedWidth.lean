@@ -1,5 +1,11 @@
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentUSize
+module
+
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentUSize
+meta import Fir.Wasm.Emit.ResidentBigNumeric
+meta import Fir.Wasm.Emit.ResidentUSize
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentFixedWidth
 
@@ -230,7 +236,7 @@ private def binaryI64Function (declaration : Name) (param : AbiKind)
     .localGet rightParam,
     operation]
 
-def shiftRightFunction : Function :=
+@[no_expose] def shiftRightFunction : Function :=
   retypedI32Function `UInt16.shiftRight
     #[(leftParam, .uint16), (rightParam, .uint16)] .uint16 [
     .localGet leftParam,
@@ -239,22 +245,22 @@ def shiftRightFunction : Function :=
     .i32RemU,
     .i32ShrU]
 
-def ofNatFunction : Function :=
+@[no_expose] def ofNatFunction : Function :=
   ofNat32Function `UInt16.ofNat .uint16 0xffff
 
-def toUInt8Function : Function :=
+@[no_expose] def toUInt8Function : Function :=
   retypedI32Function `UInt16.toUInt8 #[(valueParam, .uint16)] .uint8 [
     .localGet valueParam,
     .i32Const .uint32 0xff,
     .i32And]
 
-def landFunction : Function :=
+@[no_expose] def landFunction : Function :=
   binaryI32Function `UInt16.land .uint16 .i32And
 
-def xorFunction : Function :=
+@[no_expose] def xorFunction : Function :=
   binaryI32Function `UInt16.xor .uint16 .i32Xor
 
-def shiftLeftFunction : Function :=
+@[no_expose] def shiftLeftFunction : Function :=
   retypedI32Function `UInt16.shiftLeft
     #[(leftParam, .uint16), (rightParam, .uint16)] .uint16 [
     .localGet leftParam,
@@ -265,49 +271,49 @@ def shiftLeftFunction : Function :=
     .i32Const .uint32 0xffff,
     .i32And]
 
-def lorFunction : Function :=
+@[no_expose] def lorFunction : Function :=
   binaryI32Function `UInt16.lor .uint16 .i32Or
 
-def uint8OfNatFunction : Function :=
+@[no_expose] def uint8OfNatFunction : Function :=
   ofNat32Function `UInt8.ofNat .uint8 0xff
 
 /-- Proof arguments are erased by final LCNF, so the physical provider is the
 same checked natural-to-byte conversion as `UInt8.ofNat`. -/
-def uint8OfNatLTFunction : Function :=
+@[no_expose] def uint8OfNatLTFunction : Function :=
   ofNatLT32Function `UInt8.ofNatLT .uint8 0xff
 
-def uint8OfBitVecFunction : Function :=
+@[no_expose] def uint8OfBitVecFunction : Function :=
   ofBitVec32Function `UInt8.ofBitVec .uint8 0xff
 
-def uint8ToNatFunction : Function :=
+@[no_expose] def uint8ToNatFunction : Function :=
   boundedToNat32Function `UInt8.toNat .uint8 .tagged
 
-def uint8ToBitVecFunction : Function :=
+@[no_expose] def uint8ToBitVecFunction : Function :=
   boundedToNat32Function `UInt8.toBitVec .uint8 .tobject
 
-def uint8ToUInt32Function : Function :=
+@[no_expose] def uint8ToUInt32Function : Function :=
   widenI32Function `UInt8.toUInt32 .uint8 .uint32
 
-def uint8ToUInt64Function : Function :=
+@[no_expose] def uint8ToUInt64Function : Function :=
   extendI32Function `UInt8.toUInt64 .uint8 .uint64
 
-def uint8ToUSizeFunction : Function :=
+@[no_expose] def uint8ToUSizeFunction : Function :=
   widenI32Function `UInt8.toUSize .uint8 .usize
 
-def uint8DecEqFunction : Function :=
+@[no_expose] def uint8DecEqFunction : Function :=
   decisionI32Function `UInt8.decEq .uint8 .i32Eq
 
-def uint8DecLtFunction : Function :=
+@[no_expose] def uint8DecLtFunction : Function :=
   decisionI32Function `UInt8.decLt .uint8 .i32LtU
 
-def uint8DecLeFunction : Function :=
+@[no_expose] def uint8DecLeFunction : Function :=
   retypedI32Function `UInt8.decLe
     #[(leftParam, .uint8), (rightParam, .uint8)] .uint8 [
       .localGet leftParam,
       .localGet rightParam,
       .i32LeU]
 
-def uint8ShiftRightFunction : Function :=
+@[no_expose] def uint8ShiftRightFunction : Function :=
   retypedI32Function `UInt8.shiftRight
     #[(leftParam, .uint8), (rightParam, .uint8)] .uint8 [
       .localGet leftParam,
@@ -316,36 +322,36 @@ def uint8ShiftRightFunction : Function :=
       .i32RemU,
       .i32ShrU]
 
-def uint8LandFunction : Function :=
+@[no_expose] def uint8LandFunction : Function :=
   binaryI32Function `UInt8.land .uint8 .i32And
 
-def uint8LorFunction : Function :=
+@[no_expose] def uint8LorFunction : Function :=
   binaryI32Function `UInt8.lor .uint8 .i32Or
 
-def uint16ToNatFunction : Function :=
+@[no_expose] def uint16ToNatFunction : Function :=
   boundedToNat32Function `UInt16.toNat .uint16 .tagged
 
-def uint16ToUInt32Function : Function :=
+@[no_expose] def uint16ToUInt32Function : Function :=
   widenI32Function `UInt16.toUInt32 .uint16 .uint32
 
-def uint16ToUInt64Function : Function :=
+@[no_expose] def uint16ToUInt64Function : Function :=
   extendI32Function `UInt16.toUInt64 .uint16 .uint64
 
-def uint16DecLtFunction : Function :=
+@[no_expose] def uint16DecLtFunction : Function :=
   decisionI32Function `UInt16.decLt .uint16 .i32LtU
 
-def uint32OfNatFunction : Function :=
+@[no_expose] def uint32OfNatFunction : Function :=
   ofNat32Function `UInt32.ofNat .uint32 0xffffffff
 
 /-- The erased proof leaves the same physical conversion as `UInt32.ofNat`. -/
-def uint32OfNatLTFunction : Function :=
+@[no_expose] def uint32OfNatLTFunction : Function :=
   ofNatLT32Function `UInt32.ofNatLT .uint32 0xffffffff
 
-def uint32OfBitVecFunction : Function :=
+@[no_expose] def uint32OfBitVecFunction : Function :=
   ofBitVec32Function `UInt32.ofBitVec .uint32 0xffffffff
 
 /-- Floor log2 with Lean's `0 ↦ 0` convention. -/
-def uint32Log2ClzFunction : Function := {
+@[no_expose] def uint32Log2ClzFunction : Function := {
   (retypedI32Function `UInt32.log2Clz #[(valueParam, .uint32)] .uint32 [
     .i32Const .uint32 0,
     .localSet countLocal,
@@ -364,7 +370,7 @@ def uint32Log2ClzFunction : Function := {
 /- Mirror upstream `lean_uint32_to_nat` through `lean_usize_to_nat`: values
 below the wasm32 immediate boundary box directly, while the high-bit arm
 allocates a counted Natural object. -/
-def uint32ToNatFunction : Function := {
+@[no_expose] def uint32ToNatFunction : Function := {
   name := externalName `UInt32.toNat
   params := #[(valueParam, .uint32)]
   results := #[.tobject]
@@ -395,7 +401,7 @@ values above.
 -/
 
 /-- Closed executable body of the production `UInt32.toNat` helper. -/
-def uint32ToNatFunctionBody : List Instruction := [
+@[no_expose] def uint32ToNatFunctionBody : List Instruction := [
   .localGet valueParam,
   .i32Const .uint32 2147483648,
   .i32LtU,
@@ -416,7 +422,7 @@ def uint32ToNatFunctionBody : List Instruction := [
       .ret]]
 
 theorem uint32ToNatFunction_body :
-    uint32ToNatFunction.body = uint32ToNatFunctionBody := rfl
+    uint32ToNatFunction.body = uint32ToNatFunctionBody := by rfl
 
 private def narrowUInt32Function (declaration : Name) (result : AbiKind)
     (mask : UInt32) : Function :=
@@ -425,50 +431,50 @@ private def narrowUInt32Function (declaration : Name) (result : AbiKind)
     .i32Const .uint32 mask,
     .i32And]
 
-def uint32ToUInt8Function : Function :=
+@[no_expose] def uint32ToUInt8Function : Function :=
   narrowUInt32Function `UInt32.toUInt8 .uint8 0xff
 
-def uint32ToUInt16Function : Function :=
+@[no_expose] def uint32ToUInt16Function : Function :=
   narrowUInt32Function `UInt32.toUInt16 .uint16 0xffff
 
-def uint32ToUInt64Function : Function :=
+@[no_expose] def uint32ToUInt64Function : Function :=
   extendI32Function `UInt32.toUInt64 .uint32 .uint64
 
-def uint32ToUSizeFunction : Function :=
+@[no_expose] def uint32ToUSizeFunction : Function :=
   widenI32Function `UInt32.toUSize .uint32 .usize
 
-def uint32AddFunction : Function :=
+@[no_expose] def uint32AddFunction : Function :=
   binaryI32Function `UInt32.add .uint32 .i32Add
 
-def uint32SubFunction : Function :=
+@[no_expose] def uint32SubFunction : Function :=
   binaryI32Function `UInt32.sub .uint32 .i32Sub
 
-def uint32LandFunction : Function :=
+@[no_expose] def uint32LandFunction : Function :=
   binaryI32Function `UInt32.land .uint32 .i32And
 
-def uint32XorFunction : Function :=
+@[no_expose] def uint32XorFunction : Function :=
   binaryI32Function `UInt32.xor .uint32 .i32Xor
 
-def uint32ShiftRightFunction : Function :=
+@[no_expose] def uint32ShiftRightFunction : Function :=
   binaryI32Function `UInt32.shiftRight .uint32 .i32ShrU
 
-def uint32DecLtFunction : Function :=
+@[no_expose] def uint32DecLtFunction : Function :=
   decisionI32Function `UInt32.decLt .uint32 .i32LtU
 
-def uint32DecLeFunction : Function :=
+@[no_expose] def uint32DecLeFunction : Function :=
   retypedI32Function `UInt32.decLe
     #[(leftParam, .uint32), (rightParam, .uint32)] .uint8 [
       .localGet leftParam,
       .localGet rightParam,
       .i32LeU]
 
-def uint32ShiftLeftFunction : Function :=
+@[no_expose] def uint32ShiftLeftFunction : Function :=
   binaryI32Function `UInt32.shiftLeft .uint32 .i32Shl
 
-def uint32LorFunction : Function :=
+@[no_expose] def uint32LorFunction : Function :=
   binaryI32Function `UInt32.lor .uint32 .i32Or
 
-def uint32MulFunction : Function :=
+@[no_expose] def uint32MulFunction : Function :=
   binaryI32Function `UInt32.mul .uint32 .i32Mul
 
 private def uint64OfNaturalFunction (declaration : Name) : Function := {
@@ -494,7 +500,7 @@ private def uint64OfNaturalFunction (declaration : Name) : Function := {
 
 /-- Mirror upstream `lean_uint64_of_nat_mk`: extract the low 64 bits of the
 owned `Nat` argument and then decrement it. -/
-def uint64OfBitVecFunction : Function := {
+@[no_expose] def uint64OfBitVecFunction : Function := {
   name := externalName `UInt64.ofBitVec
   params := #[(valueParam, .tobject)]
   results := #[.uint64]
@@ -518,12 +524,12 @@ def uint64OfBitVecFunction : Function := {
     .localGet raw64Local,
     .ret] }
 
-def uint64OfNatFunction : Function :=
+@[no_expose] def uint64OfNatFunction : Function :=
   uint64OfNaturalFunction `UInt64.ofNat
 
 /-- Upstream uses `lean_uint64_of_nat` for both entries. The bound proof is
 erased; preserve its final-LCNF ABI slot without inspecting it at runtime. -/
-def uint64OfNatLTFunction : Function :=
+@[no_expose] def uint64OfNatLTFunction : Function :=
   { uint64OfNaturalFunction `UInt64.ofNatLT with
     params := #[(valueParam, .tobject), (proofParam, .erased)] }
 
@@ -535,80 +541,80 @@ private def narrowUInt64Function (declaration : Name) (result : AbiKind)
     .i32Const .uint32 mask,
     .i32And]
 
-def uint64ToUInt8Function : Function :=
+@[no_expose] def uint64ToUInt8Function : Function :=
   narrowUInt64Function `UInt64.toUInt8 .uint8 0xff
 
-def uint64ToUInt16Function : Function :=
+@[no_expose] def uint64ToUInt16Function : Function :=
   narrowUInt64Function `UInt64.toUInt16 .uint16 0xffff
 
-def uint64ToUSizeFunction : Function :=
+@[no_expose] def uint64ToUSizeFunction : Function :=
   retypedI32Function `UInt64.toUSize #[(valueParam, .uint64)] .usize [
     .localGet valueParam,
     .i32WrapI64 .uint32]
 
-def uint64ShiftLeftFunction : Function :=
+@[no_expose] def uint64ShiftLeftFunction : Function :=
   retypedI64Function `UInt64.shiftLeft
     #[(leftParam, .uint64), (rightParam, .uint64)] .uint64 [
       .localGet leftParam,
       .localGet rightParam,
       .i64Shl]
 
-def uint64ShiftRightFunction : Function :=
+@[no_expose] def uint64ShiftRightFunction : Function :=
   retypedI64Function `UInt64.shiftRight
     #[(leftParam, .uint64), (rightParam, .uint64)] .uint64 [
       .localGet leftParam,
       .localGet rightParam,
       .i64ShrU]
 
-def uint64DecEqFunction : Function :=
+@[no_expose] def uint64DecEqFunction : Function :=
   retypedI32Function `UInt64.decEq
     #[(leftParam, .uint64), (rightParam, .uint64)] .uint8 [
       .localGet leftParam,
       .localGet rightParam,
       .i64Eq]
 
-def uint64AddFunction : Function :=
+@[no_expose] def uint64AddFunction : Function :=
   binaryI64Function `UInt64.add .uint64 .i64Add
 
-def uint64SubFunction : Function :=
+@[no_expose] def uint64SubFunction : Function :=
   binaryI64Function `UInt64.sub .uint64 .i64Sub
 
-def uint64LandFunction : Function :=
+@[no_expose] def uint64LandFunction : Function :=
   binaryI64Function `UInt64.land .uint64 .i64And
 
-def uint64LorFunction : Function :=
+@[no_expose] def uint64LorFunction : Function :=
   retypedI64Function `UInt64.lor
     #[(leftParam, .uint64), (rightParam, .uint64)] .uint64 [
     .localGet leftParam,
     .localGet rightParam,
     .i64Or]
 
-def uint64XorFunction : Function :=
+@[no_expose] def uint64XorFunction : Function :=
   binaryI64Function `UInt64.xor .uint64 .i64Xor
 
-def uint64ComplementFunction : Function :=
+@[no_expose] def uint64ComplementFunction : Function :=
   retypedI64Function `UInt64.complement #[(valueParam, .uint64)] .uint64 [
     .localGet valueParam,
     .i64Const .uint64 0xffffffffffffffff,
     .i64Xor]
 
-def uint64DecLtFunction : Function :=
+@[no_expose] def uint64DecLtFunction : Function :=
   retypedI32Function `UInt64.decLt
     #[(leftParam, .uint64), (rightParam, .uint64)] .uint8 [
       .localGet leftParam,
       .localGet rightParam,
       .i64LtU]
 
-def uint64MulFunction : Function :=
+@[no_expose] def uint64MulFunction : Function :=
   binaryI64Function `UInt64.mul .uint64 .i64Mul
 
-def uint64CtzFastFunction : Function :=
+@[no_expose] def uint64CtzFastFunction : Function :=
   retypedI64Function `UInt64.ctzFast #[(valueParam, .uint64)] .uint64 [
     .localGet valueParam,
     .i64Ctz]
 
 /-- Lean specifies `a % 0 = a`, while core Wasm remainder traps at zero. -/
-def uint64ModFunction : Function :=
+@[no_expose] def uint64ModFunction : Function :=
   { (retypedI64Function `UInt64.mod
     #[(leftParam, .uint64), (rightParam, .uint64)] .uint64 [
     .localGet rightParam,
@@ -849,7 +855,7 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
   else return result
 
 /-- Internalize exactly the supported fixed-width operations present. -/
-def internalizeAvailable (module : Module) (validate : Bool := true) : Except LinkError Module :=
+@[no_expose] def internalizeAvailable (module : Module) (validate : Bool := true) : Except LinkError Module :=
   let declarations := externalDeclarations.filter fun declaration =>
     module.imports.any (·.declaration? == some declaration)
   if declarations.isEmpty then pure module else internalizeSelected module declarations validate
@@ -889,7 +895,7 @@ private def usizeExternalImport (declaration : Name) : Import := {
   externalTypes? := some <| externalTypesForSignature
     (ResidentUSize.expectedSignature? declaration).get! }
 
-def residentExampleModule : Except String Module := do
+@[no_expose] def residentExampleModule : Except String Module := do
   let numeric ← ResidentBigNumeric.residentExampleModule
   let module : Module := {
     numeric with
@@ -921,7 +927,7 @@ private def sourceUInt32OfNatCaller : Function := {
 
 /-- A module that defines `UInt32.ofNat` itself. This definition is not Lean's,
 so the helper must not replace it. -/
-def sourceDefinitionExampleModule : Except String Module := do
+@[no_expose] def sourceDefinitionExampleModule : Except String Module := do
   let numeric ← ResidentBigNumeric.residentExampleModule
   let module : Module := {
     numeric with
@@ -944,7 +950,7 @@ private def objectUInt8ToNatExternalImport : Import := {
 /-- Lean may capture `UInt8.toNat` with either its precise tagged result or
 the ordinary object-family `tobject` boundary. The same stricter resident
 helper is a valid implementation of both providers. -/
-def objectUInt8ToNatExampleModule : Except String Module := do
+@[no_expose] def objectUInt8ToNatExampleModule : Except String Module := do
   let numeric ← ResidentBigNumeric.residentExampleModule
   let module : Module := {
     numeric with imports := numeric.imports.push objectUInt8ToNatExternalImport }

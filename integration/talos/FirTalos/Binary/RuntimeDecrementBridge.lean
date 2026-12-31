@@ -82,17 +82,18 @@ open private operation from Fir.Wasm.Emit.BinaryNames
 open private callSitePolicyForStep callSiteRewritesForStep availableCallSiteRewrites
   from Fir.Wasm.Emit.ResidentLinker
 open private getTagCallSiteRewrite from Fir.Wasm.Emit.ResidentRuntime
-open private RefinementState RefinementState.function RefinementState.facts
-  refineFunctionLocalsOnce from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function RefinementState.facts)
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
 open private sameFVar parameterAssignments functionLocalNames containsFVar insertFVar
-  intersectFVars isFunctionLocal mergeAssigned
-  AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.branches AssignmentFlow.needsInitialization
-  analyzeInstructions analyzeInstruction localsNeedingInitialization
-  functionBodyFallsThrough localInitializations restartInstructions
+  intersectFVars isFunctionLocal mergeAssigned AssignmentFlow AssignmentFlow.fallthrough
+  AssignmentFlow.branches AssignmentFlow.needsInitialization analyzeInstructions
+  analyzeInstruction localsNeedingInitialization functionBodyFallsThrough localInitializations
   boundLabels containsLabel maxLabelOrdinal freshLoopLabel freshLoopLabel_not_contains
   rewriteInstructions rewriteInstruction containsDirectSelfTailCall
-  instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+  instructionContainsDirectSelfTailCall
+  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (restartInstructions)
 open private execOne_hostedAtomic_preserves_host from FirTalos.HostedTrace
 open private list_mapM_length list_mapM_getElem? from FirTalos.TailCallRefinementStatic
 open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract

@@ -19,8 +19,9 @@ open private boundOk from FirTalos.HostedAdapterCoverage
 open private applyStepsPlanned_preserves_data_and_init findExport_of_mem_exports_unique helper_export_unique_str
   from FirTalos.Binary.BinaryPureBridge
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
-open private routeOne from Fir.Wasm.Emit.CachedExport
-open private applyStepsPlanned sourceTailCalls from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.CachedExport (routeOne)
+open private applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
 

@@ -15,15 +15,13 @@ open FirTalos.Linker (bind_ok)
 open private applyStep from Fir.Wasm.Emit.ResidentLinker
 open private takeClosureApplicationFunction takeClosureApplicationName
   closureDescriptorApplicationBody beginClosureApplication checkedClosureWord
-  projectedCaptureCount retainClosureCaptures clearClosureApplication
-  retainClosureCapture
-  ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  existingClosureApplicationGlobals
-  closureHeapBody liveClosureBody
-  requireFlag loadFlags equalsConst offset RuntimeBinding RuntimeBinding.operation
-  RuntimeBinding.name RuntimeBinding.function internalizeOperationsUnchecked
-  rewriteRuntimeInstructionBatch validateInput validateOutput
+  projectedCaptureCount retainClosureCaptures clearClosureApplication retainClosureCapture
+  ClosureApplicationGlobals ClosureApplicationGlobals.mk existingClosureApplicationGlobals
+  closureHeapBody liveClosureBody requireFlag loadFlags equalsConst RuntimeBinding
+  RuntimeBinding.operation RuntimeBinding.name RuntimeBinding.function
+  internalizeOperationsUnchecked rewriteRuntimeInstructionBatch validateInput validateOutput
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 open private array_mapM_mem_exists from FirTalos.Binary.ReadWriteOpsPlaced
 open private runtime_batch_forIn_track_mem functionsByName_init_inv
   from FirTalos.Binary.ReadWriteOpsPlaced

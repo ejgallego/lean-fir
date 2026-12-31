@@ -27,10 +27,11 @@ namespace FirTalos.Linking
 open Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
   FirTalos.ExecSteps FirTalos.ResidentArrayReads
 open Fir.Wasm.Emit.ResidentRuntime
-open private offset equalsConst loadFlags requireFlag
-  promotedTagBody heapKindBody alignedHeapBody checkedHeapBody immediateBody
-  inlineGetTagObjectLocal inlineGetTagResultLocal getTagCallSiteBody
+open private equalsConst loadFlags requireFlag promotedTagBody heapKindBody alignedHeapBody
+  checkedHeapBody immediateBody inlineGetTagObjectLocal inlineGetTagResultLocal
+  getTagCallSiteBody
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-! ## 1. Adapted body & WP proof for `getTagFunction` -/
 

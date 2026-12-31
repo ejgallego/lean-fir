@@ -11,7 +11,7 @@ open Fir.Wasm Fir.Wasm.Emit.TailCall Fir.Wasm.Emit.CachedExport
 open FirTalos FirTalos.HostedSteps
 
 open private bind_success from FirTalos.HostedEntry
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private StrictFlow.push_flat from FirTalos.HostedValidate.Stack
 open private checkedJoinParamKind_phys letValueKind_phys
   checkInstruction_runtime_callSignature? lower_decl_callSignature?

@@ -756,9 +756,10 @@ end
 /-! ## The linker -/
 
 section
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned transform sourceTailCalls helperTailCalls
- 
-  requiresMaterializedBodies from Fir.Wasm.Emit.ResidentLinker
+open private applyStep applySteps applyPersistentPlan applyStepsPlanned transform
+  helperTailCalls requiresMaterializedBodies
+  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private route_preserves_exports from FirTalos.HostedBackend
 open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
 open CompiledAbi (mapError_ok transform_ok)

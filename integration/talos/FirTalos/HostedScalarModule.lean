@@ -17,7 +17,7 @@ open FirTalos.Concrete FirTalos.Correctness
 open private hostedCompile_lower_and_route findDecl_of_nameUnique_mem from FirTalos.HostedBackend
 open private literal_compiled from Fir.Compiler.HeapLiterals
 open private return_compiled from FirTalos.HostedReturn
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private resolveImports from FirTalos.ConcreteResolver
 
 variable {mod : Spec.Module} {entry : Name} {entries : Array Name}

@@ -21,8 +21,10 @@ open Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
 open FirTalos.Linker (targets targetsOne)
 open FirTalos.ExportRoutingRefinement
 open FirTalos.MarkerLoop (rw_nil rw_cons rw1_plain rw1_ifElse rw1_loop isCall isNest rewritten_body rewritten_same)
-open private rewriteInstructions rewriteInstruction restartInstructions parameterAssignments localInitializations
-  freshLoopLabel containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+open private rewriteInstructions rewriteInstruction parameterAssignments localInitializations
+  freshLoopLabel containsDirectSelfTailCall
+  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 variable {program : ImpureProgram} {f : Fir.Wasm.Function} {l : FVarId} {r : List Instruction}
 

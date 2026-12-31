@@ -188,16 +188,17 @@ theorem collectRuntimeOps_eq_empty_of_noRuntime {fs : Array Fir.Wasm.Function}
 /-! ## 2. Exact preservation through `BinaryNames.prepare` and resident passes -/
 
 open private BinaryNames.instructions BinaryNames.rewrite from Fir.Wasm.Emit.BinaryNames
-open private instructionCalls refinedResultLocals refineFunctionLocalsOnce assignedLocals readsAsObject
-  RefinementState RefinementState.function RefinementState.facts RefinementState.mk
+open private instructionCalls refinedResultLocals assignedLocals readsAsObject
   from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function RefinementState.facts RefinementState.mk)
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 open private rewriteFunctionBatch rewriteInstructionsBatch rewriteInstructionBatch
-  applyPersistentPlan applyStepsPlanned applyStep applySteps transform helperTailCalls sourceTailCalls isTailCallStep
-  requiresMaterializedBodies checkPostconditions RewritePlan
-  RewritePlan.callRewrites RewritePlan.callSiteRewrites
-  availableCallSiteRewrites rewriteProbeName rewriteProbeLabel
-  ResidentLinker.addUnique
+  applyPersistentPlan applyStepsPlanned applyStep applySteps transform helperTailCalls
+  isTailCallStep requiresMaterializedBodies checkPostconditions RewritePlan
+  RewritePlan.callRewrites RewritePlan.callSiteRewrites availableCallSiteRewrites
+  rewriteProbeName rewriteProbeLabel ResidentLinker.addUnique
   from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
 open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
   from Fir.Wasm.Emit.TailCall
@@ -3008,8 +3009,10 @@ private theorem installFunctions_pure_spec {prep inst : Fir.Wasm.Module}
   exact hPostInst (inst, desc') hInst
 
 section SourceTailCalls
-open private rewriteInstructions rewriteInstruction restartInstructions parameterAssignments
-  localInitializations freshLoopLabel from Fir.Wasm.Emit.TailCall
+open private rewriteInstructions rewriteInstruction parameterAssignments localInitializations
+  freshLoopLabel
+  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (restartInstructions)
 
 private theorem noRuntimeCall_restart (f : Fir.Wasm.Function) (l : FVarId) :
     NoRuntimeCall (restartInstructions f l) := by

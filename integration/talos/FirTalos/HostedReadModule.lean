@@ -14,7 +14,7 @@ namespace FirTalos.HostedSteps
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit.CachedExport
 open FirTalos.Concrete FirTalos.Correctness
-open private routeOne from Fir.Wasm.Emit.CachedExport
+open Fir.Wasm.Emit.CachedExport (routeOne)
 open private hostedCompile_lower_and_route from FirTalos.HostedBackend
 open private lower_functions_of_success filterMapM_source_of_mem findDecl_of_nameUnique_mem
   from FirTalos.HostedBackend

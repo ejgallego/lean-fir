@@ -14,7 +14,8 @@ namespace FirTalos.DecrementPass
 
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness FirTalos.HostedTrace
 open FirTalos.GenericTargetMachine FirTalos.HostedSteps Fir.Compiler Fir.Compiler.Contract
-open private RefinementState RefinementState.function refineFunctionLocalsOnce from Fir.Wasm.Emit.ResidentCallSite
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function)
+open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 
 theorem Refined.trans {f g h : Function} (a : Refined f g) (b : Refined g h) : Refined f h :=
   ⟨b.name.trans a.name, b.params.trans a.params, b.results.trans a.results, b.body.trans a.body,

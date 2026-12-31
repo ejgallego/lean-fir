@@ -1,19 +1,23 @@
-import Fir.Wasm.Emit.PrettyFormat
-import Fir.Wasm.Emit.ResidentAllocator
-import Fir.Wasm.Emit.ResidentCache
-import Fir.Wasm.Emit.ResidentClosureAllocation
-import Fir.Wasm.Emit.ResidentConstructor
-import Fir.Wasm.Emit.ResidentFallback
-import Fir.Wasm.Emit.ResidentLiteral
-import Fir.Wasm.Emit.ResidentMutation
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentNumeric
-import Fir.Wasm.Emit.ResidentReferenceCount
-import Fir.Wasm.Emit.ResidentRelease
-import Fir.Wasm.Emit.ResidentRuntime
-import Fir.Wasm.Emit.ResidentString
-import Fir.Wasm.Emit.ResidentLinker
-import Fir.Wasm.Emit.TailCall
+module
+
+public import Fir.Wasm.Emit.PrettyFormat
+public import Fir.Wasm.Emit.ResidentAllocator
+public import Fir.Wasm.Emit.ResidentCache
+public import Fir.Wasm.Emit.ResidentClosureAllocation
+public import Fir.Wasm.Emit.ResidentConstructor
+public import Fir.Wasm.Emit.ResidentFallback
+public import Fir.Wasm.Emit.ResidentLiteral
+public import Fir.Wasm.Emit.ResidentMutation
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentNumeric
+public import Fir.Wasm.Emit.ResidentReferenceCount
+public import Fir.Wasm.Emit.ResidentRelease
+public import Fir.Wasm.Emit.ResidentRuntime
+public import Fir.Wasm.Emit.ResidentString
+public import Fir.Wasm.Emit.ResidentLinker
+public import Fir.Wasm.Emit.TailCall
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentPrettyFormat
 
@@ -233,27 +237,27 @@ def internalizeFallbacks (artifact : Source.ModuleArtifact) :
     | .error error => throw (.encoding error)
   return { artifact with module, bytes }
 
-def internalizeGetTag (artifact : Source.ModuleArtifact) :
+@[no_expose] def internalizeGetTag (artifact : Source.ModuleArtifact) :
     Except Source.CompileError Source.ModuleArtifact :=
   linkRuntime "object tags" (fun module => do
     let module ← Fir.Wasm.Emit.ResidentRuntime.internalizeGetTag module
     Fir.Wasm.Emit.ResidentRuntime.internalizeGetObjTagNat module) artifact
 
-def internalizeIsShared (artifact : Source.ModuleArtifact) :
+@[no_expose] def internalizeIsShared (artifact : Source.ModuleArtifact) :
     Except Source.CompileError Source.ModuleArtifact :=
   linkRuntime "isShared" Fir.Wasm.Emit.ResidentRuntime.internalizeIsShared artifact
 
-def internalizeReadProjections (artifact : Source.ModuleArtifact) :
+@[no_expose] def internalizeReadProjections (artifact : Source.ModuleArtifact) :
     Except Source.CompileError Source.ModuleArtifact :=
   linkRuntime "read projections"
     Fir.Wasm.Emit.ResidentRuntime.internalizeReadProjections artifact
 
-def internalizeClosureProjections (artifact : Source.ModuleArtifact) :
+@[no_expose] def internalizeClosureProjections (artifact : Source.ModuleArtifact) :
     Except Source.CompileError Source.ModuleArtifact :=
   linkRuntime "closure projections"
     Fir.Wasm.Emit.ResidentRuntime.internalizeClosureProjections artifact
 
-def internalizeClosureMatches (artifact : Source.ModuleArtifact) :
+@[no_expose] def internalizeClosureMatches (artifact : Source.ModuleArtifact) :
     Except Source.CompileError Source.ModuleArtifact :=
   linkRuntime "closure matches"
     Fir.Wasm.Emit.ResidentRuntime.internalizeClosureMatches artifact

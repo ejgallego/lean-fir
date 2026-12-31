@@ -1,4 +1,9 @@
-import Fir.Wasm.Emit.ResidentAllocator
+module
+
+public import Fir.Wasm.Emit.ResidentAllocator
+meta import Fir.Wasm.Emit.ResidentAllocator
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ResidentLiteral
 
@@ -201,7 +206,7 @@ private def stringFunction (name : Name) (value : String)
       stringByteStores bytes ++
       retagAddress result }
 
-def literalFunction (ordinal : Nat) (operation : RuntimeOp) :
+@[no_expose] def literalFunction (ordinal : Nat) (operation : RuntimeOp) :
     Except LinkError Function := do
   unless operation.abiWellFormed do
     throw .unsupportedOperation
@@ -280,11 +285,11 @@ Internalize natural literals using the existing concrete representation. The
 historical name is retained for policy/API compatibility; generated helpers
 select an immediate word or an arbitrary-limb heap natural.
 -/
-def internalizeImmediateNaturals (module : Module) (validate : Bool := true) :
+@[no_expose] def internalizeImmediateNaturals (module : Module) (validate : Bool := true) :
     Except LinkError Module :=
   internalizeMatching isNaturalLiteral module validate
 
-def internalizeStrings (module : Module) (validate : Bool := true) : Except LinkError Module :=
+@[no_expose] def internalizeStrings (module : Module) (validate : Bool := true) : Except LinkError Module :=
   internalizeMatching isStringLiteral module validate
 
 def internalizeLiterals (module : Module) (validate : Bool := true) : Except LinkError Module := do
@@ -309,7 +314,7 @@ private def exampleCaller (index : Nat) (name : Name)
   locals := #[]
   body := [.call (.runtime exampleOperations[index]!), .ret] }
 
-def exampleFunctions : Array Function := #[
+@[no_expose] def exampleFunctions : Array Function := #[
   exampleCaller 0 `resident_literal_nat_zero .tagged,
   exampleCaller 1 `resident_literal_nat_one .tobject,
   exampleCaller 2 `resident_literal_nat_above_tag .object,
