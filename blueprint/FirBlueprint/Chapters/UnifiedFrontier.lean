@@ -9,6 +9,7 @@ import Fir.Compiler.GeneralCoverage
 import Fir.Compiler.RoutedCoverage
 import Fir.Compiler.EncodeCoverage
 import Fir.Compiler.LinkCoverage
+import Fir.Compiler.LinkCoverageGeneral
 import Fir.Wasm.LowerInversion
 import Fir.Compiler.HeapHeadroom
 import Fir.Compiler.HeapResult
@@ -899,23 +900,35 @@ constructive end-to-end binary compilation for closed scalar `Accepted`
 programs (`compileBinaryArtifact_ok_of_closed_scalar_accepted`).
 :::
 
+:::theorem "v2-link-coverage-general" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.LinkCoverageGeneral.link_ok_of_general_core_accepted, Fir.Compiler.LinkCoverageGeneral.compileBinaryArtifact_ok_of_general_core_accepted, Fir.Compiler.LinkCoverageGeneral.generalCoreWitness_compiles")
+*General core + closures Stage 4 `Covers` (`LinkCoverageGeneral`):* Proves that
+every extern-free `Accepted` and `SupportedEntries` program with core-linkable
+lowered operations links cleanly through `ResidentPanicReport.link` (including
+cached constants, partial application and closure dispatch, constructors,
+projections, and RC helpers), passes `validateModule`, has empty imports and
+empty residual runtime operations, exports every requested entry, and yields
+the exact success-or-`binaryTooLargeError` disjunction of
+`compileBinaryArtifact` (`compileBinaryArtifact_ok_of_general_core_accepted`),
+with positive non-vacuity witness `generalCoreWitness_compiles`.
+:::
+
 :::theorem "tier1-coverage" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, wasm32-lower-correctness, target-backend")
-*Stages 1–3 proved; Stage 4 general in progress.* Stages 1–3 of total
-compilation coverage ({bpref "v2-general-coverage"}[],
+*Stages 1–3 and general core Stage 4 proved; external-family Stage 4 open.*
+Stages 1–3 of total compilation coverage ({bpref "v2-general-coverage"}[],
 {bpref "v2-routed-coverage"}[], {bpref "v2-encode-coverage"}[]) are
 unconditional, {bpref "v2-hosted-validate"}[] closes `.targetValidation`
 unconditionally from any checked binary, and
-{bpref "v2-link-coverage-partial"}[] closes closed-scalar Stage 4 coverage.
-General Stage 4 `LinkCoverage` is tracked in
+{bpref "v2-link-coverage-general"}[] closes general core + closures Stage 4
+coverage. External-family Stage 4 `LinkCoverage` is tracked in
 {bpref "open-covers-stage4-link"}[].
 :::
 
-:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage, v2-tailcall-validation, v2-general-coverage, v2-routed-coverage, v2-encode-coverage, v2-link-coverage-partial, v2-hosted-validate, open-covers-stage4-link")
+:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage, v2-tailcall-validation, v2-general-coverage, v2-routed-coverage, v2-encode-coverage, v2-link-coverage-partial, v2-link-coverage-general, v2-hosted-validate, open-covers-stage4-link")
 Combine Stages 1–3 (`GeneralCoverage`, `RoutedCoverage`, `EncodeCoverage`),
 unconditional Talos physical validation ({bpref "v2-hosted-validate"}[]),
-partial Stage 4 ({bpref "v2-link-coverage-partial"}[]), and the open general
-Stage 4 obligation ({bpref "open-covers-stage4-link"}[]) to establish total
-coverage.
+general core + closures Stage 4 ({bpref "v2-link-coverage-general"}[]), and
+the open external-family Stage 4 obligation ({bpref "open-covers-stage4-link"}[])
+to establish total coverage.
 :::
 
 # Track D: Tier 2 closures and Tier 3 binary & resident linking
@@ -1205,7 +1218,10 @@ conversions plus all 3 owned-argument `UInt{8,32,64}.ofBitVec` conversions
 shiftRight}`, 6 `Int` ops (`natAbs, neg, add, sub, negSucc, ofNat`), 6 `Array`
 read ops plus `Array.{mkEmpty, emptyWithCapacity, push}` (growth, reuse,
 reference updates, and marked OOM), `String.{compare, decEq, decidableLT,
-utf8ByteSize, length, getUTF8Byte}`, `ByteArray.{size, uget, get}`, all 5
+utf8ByteSize, length, getUTF8Byte}`, `ByteArray.{size, uget, get,
+emptyWithCapacity, push, copySlice}` (closing all 14/14 externs of real-world
+`lean-zip:deflateStored` under `Joint.Check.tableContract? = .ok`, with
+`SharesPaid` discharged unconditionally from `CallState`), all 5
 `String.Pos.Raw.{get, isValid, next, prev, extract}`, and `USize.repr`—together with
 `ClosureEntry.pair` and warm/cold caches in one extensible theorem
 (`Joint.tableContract`) over `callPrimitives` and `callHost`, paired with
@@ -1230,12 +1246,13 @@ measures that. `Joint.goal_of_gaps` derives `CompilerV2Goal` from `Gaps` for all
 accepted programs and `Covers typedBinaryBackend`.
 :::
 
-:::theorem "v2-signature-gaps" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.SignatureGaps.utf8ByteSize, FirTalos.Linking.Joint.SignatureGaps.length, FirTalos.Linking.Joint.SignatureGaps.byteArraySize, FirTalos.Linking.Joint.SignatureGaps.getUTF8Byte, FirTalos.Linking.Joint.SignatureGaps.intNegSucc, FirTalos.Linking.Joint.SignatureGaps.uint8OfBitVec, FirTalos.Linking.Joint.SignatureGaps.uint32OfBitVec, FirTalos.Linking.Joint.SignatureGaps.uint64OfBitVec")
+:::theorem "v2-signature-gaps" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.SignatureGaps.utf8ByteSize, FirTalos.Linking.Joint.SignatureGaps.length, FirTalos.Linking.Joint.SignatureGaps.byteArraySize, FirTalos.Linking.Joint.SignatureGaps.getUTF8Byte, FirTalos.Linking.Joint.SignatureGaps.intNegSucc, FirTalos.Linking.Joint.SignatureGaps.uint8OfBitVec, FirTalos.Linking.Joint.SignatureGaps.uint32OfBitVec, FirTalos.Linking.Joint.SignatureGaps.uint64OfBitVec, FirTalos.Linking.Joint.SignatureGaps.byteArrayEmpty, FirTalos.Linking.Joint.SignatureGaps.byteArrayPush, FirTalos.Linking.Joint.SignatureGaps.byteArrayCopySlice")
 *Lean `v4.37.1` signature coverage (`SignatureGaps`):* `All.entry` covers
 the registered declarations at Lean's actual signatures, in every module
 that declares them: the `.tagged` results of `String.utf8ByteSize`,
 `String.length` and `ByteArray.size`, and the owned arguments of
-`String.getUTF8Byte`, `Int.negSucc`, and `UInt{8,32,64}.ofBitVec`. Each has a
+`String.getUTF8Byte`, `Int.negSucc`, `UInt{8,32,64}.ofBitVec`, and
+`ByteArray.{emptyWithCapacity, push, copySlice}`. Each has a
 regression check through Lean's pipeline (`SignatureGaps.Pipeline`). `Int.ofNat`
 is also proved at Lean's owned signature and wired into `All.entry`
 ({bpref "open-part3-helper-int-of-nat"}[]).
@@ -1310,10 +1327,11 @@ in `All.entry`).
 :::
 
 :::theorem "open-part3-helper-container-writes" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
-*Part 3 helper families (`count-3-helpers`):* `Array.push`, `Array.mkEmpty`, and
-`Array.emptyWithCapacity` (source/host semantics via `callRoute`, `< 2^31` cap
-+ 8-byte `i64.store` tail-zeroing proofs, and linked `HelperEntry` coverage in
-`All.entry` including growth, reuse, ref updates, and marked OOM) are landed.
+*Part 3 helper families (`count-3-helpers`):* `Array.{mkEmpty,
+emptyWithCapacity, push}` and `ByteArray.{emptyWithCapacity, push, copySlice}`
+(source/host semantics, `< 2^31` cap + tail-zeroing/overlap proofs, and linked
+`HelperEntry` coverage in `All.entry` including growth, reuse, ref updates, and
+marked OOM, covering 14/14 externs of `lean-zip:deflateStored`) are landed.
 Remaining work wires the remaining `Array` (`set`, `uset`, `pop`, `swap`, `mk`,
 `replicate`, `toList`), `String`, and `ByteArray` constructor/write helpers
 into `All.entry`, plus any additional resident externals prioritized by the
@@ -1359,11 +1377,13 @@ table entry for every external that an accepted program can enter (the
 self-contained binaries.
 :::
 
-:::theorem "open-covers-stage4-link" (parent := "frontier") (owner := "wasm32") (tags := "count-covers") (uses := "v2-encode-coverage, v2-link-coverage-partial")
-*Coverage Stage 4 (`count-covers`):* Prove general Stage 4 `LinkCoverage`
-showing `ResidentPanicReport.link` (`ResidentLinker` + `ResidentDeadCode`,
-including fixing the `internalizeClosureMatches` increment-rewrite gap),
-post-link validation, export lookup, and encoding yield the full
+:::theorem "open-covers-stage4-link" (parent := "frontier") (owner := "wasm32") (tags := "count-covers") (uses := "v2-encode-coverage, v2-link-coverage-partial, v2-link-coverage-general")
+*Coverage Stage 4 (`count-covers`):* General core + closures Stage 4 `Covers`
+is proved in {bpref "v2-link-coverage-general"}[]
+(`Fir.Compiler.LinkCoverageGeneral.compileBinaryArtifact_ok_of_general_core_accepted`,
+covering cached constants, closures, constructors, projections, and RC
+helpers). Remaining work extends Stage 4 `LinkCoverage` to programs with
+resident external primitive declarations (`All.entry`), yielding the full
 success-or-`binaryTooLargeError` disjunction in `Covers typedBinaryBackend`.
 :::
 

@@ -188,9 +188,9 @@ composable stages matching the production pipeline:
   * `prepare_preserves_validateModule`, `routed_then_prepared_ok_of_accepted`, `prepared_then_routed_ok_of_accepted`, `encode_ok_of_validated_closed`, `compileBinaryArtifact_of_linked_valid`.
 *
   * Stage 4
-  * `LinkCoverage` ({bpref "tier1-coverage"}[], {bpref "tier3-binary-end-to-end"}[])
-  * *In progress*
-  * Proves `ResidentPanicReport.link` (`ResidentLinker` + `ResidentDeadCode`) succeeds and yields a valid closed memory-equipped module from Stage 3's prepared/routed module, discharging `compileBinaryArtifact_of_linked_valid` into `Covers typedBinaryBackend`.
+  * `Fir/Compiler/LinkCoverageGeneral.lean` ({bpref "v2-link-coverage-general"}[], {bpref "open-covers-stage4-link"}[])
+  * *General core + closures proved; externals open*
+  * `link_ok_of_general_core_accepted`, `compileBinaryArtifact_ok_of_general_core_accepted`, `generalCoreWitness_compiles` prove `ResidentPanicReport.link` + validation + encoding for extern-free `Accepted` core+closures modules; external-family Stage 4 `Covers` remains open.
 :::
 
 # Trusted Computing Base (TCB)
@@ -263,7 +263,7 @@ is the authoritative reference for open linking conditions rather than
 *
   * Part 3: Runtime / primitive helper families open
   * `count-3-helpers`
-  * Core runtime ops, closures (`ClosureEntry.pair`), `All.entry` (covering 100% of pure fixed-width ops including `UInt8.toNat`, `UInt8.toBitVec`, `UInt16.toNat`, plus `UInt32.decEq` (100% of `word32Table`), all 16 IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth`, 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor, shiftRight}`, 6 `Int` ops including `Int.ofNat`, 6 `Array` reads plus `Array.{mkEmpty, emptyWithCapacity, push}`, 6 `String` ops, 3 `ByteArray` ops, all 5 `String.Pos.Raw.*`, `USize.repr`), and 5/5 registered Lean `v4.37.1` signatures + `Int.ofNat` ({bpref "v2-joint-table-contract"}[], {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[] closed)
+  * Core runtime ops, closures (`ClosureEntry.pair`), `All.entry` (covering 100% of pure fixed-width ops including `UInt8.toNat`, `UInt8.toBitVec`, `UInt16.toNat`, plus `UInt32.decEq` (100% of `word32Table`), all 16 IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth` including owned `UInt{8,32,64}.ofBitVec`, 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor, shiftRight}`, 6 `Int` ops including `Int.ofNat`, 6 `Array` reads plus `Array.{mkEmpty, emptyWithCapacity, push}`, 6 `String` ops, 6 `ByteArray` ops including `ByteArray.{emptyWithCapacity, push, copySlice}` closing 14/14 externs of `lean-zip:deflateStored`, all 5 `String.Pos.Raw.*`, `USize.repr`), and registered Lean `v4.37.1` signatures ({bpref "v2-joint-table-contract"}[], {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[] closed)
   * {bpref "open-part3-helper-wide-nat-div-mod-pow"}[], {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-container-writes"}[]
 *
   * Part 3: Linking theorem bridge & hypotheses beyond helpers
@@ -273,7 +273,7 @@ is the authoritative reference for open linking conditions rather than
 *
   * Coverage (`Covers`, counted apart)
   * `count-covers`
-  * Stages 1–3 unconditional ({bpref "v2-main-theorem-facade"}[]); closed-scalar Stage 4 proved ({bpref "v2-link-coverage-partial"}[])
+  * Stages 1–3 unconditional ({bpref "v2-main-theorem-facade"}[]); general core + closures Stage 4 proved ({bpref "v2-link-coverage-general"}[], {bpref "v2-link-coverage-partial"}[])
   * {bpref "open-covers-stage4-link"}[]
 :::
 
@@ -305,8 +305,8 @@ Every entry below points directly to kernel-checked Lean declarations via
   * {bpref "v2-table-correct"}[], {bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[], {bpref "v2-joint-closure-operations"}[]
 *
   * Lean `v4.37.1` signature coverage
-  * *5/5 registered closed + `Int.ofNat` proved at Lean's owned signature*
-  * `Joint.SignatureGaps.{utf8ByteSize, length, byteArraySize, getUTF8Byte, intNegSucc}`, `Joint.IntOfNat.entry`
+  * *Registered signatures + `Int.ofNat` + `UInt{8,32,64}.ofBitVec` + `ByteArray.{emptyWithCapacity, push, copySlice}` proved*
+  * `Joint.SignatureGaps.{utf8ByteSize, length, byteArraySize, getUTF8Byte, intNegSucc, uint8OfBitVec, uint32OfBitVec, uint64OfBitVec, byteArrayEmpty, byteArrayPush, byteArrayCopySlice}`, `Joint.IntOfNat.entry`
   * {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[]
 *
   * Binary constants & checked-decrement adaptation
@@ -324,8 +324,8 @@ Every entry below points directly to kernel-checked Lean declarations via
   * `MainTheorem.binary_fixedWidth_meetsContract`, `binary_fixedWidthNat_meetsContract`, `binary_stringRead_meetsContract`, `binary_natDecision_meetsContract`
   * {bpref "v2-binary-fixed-width"}[], {bpref "v2-binary-fixed-width-nat"}[], {bpref "v2-binary-string-reads"}[], {bpref "v2-binary-nat-decisions"}[]
 *
-  * `Covers` Stages 1–3 + closed-scalar Stage 4
-  * *Stages 1–3 unconditional; Stage 4 general open*
-  * `MainTheorem.covers_stage1_lowering`, `covers_stage2_routing`, `covers_stage3_prepare_encode`, `covers_stage3_post_link_encode`, `LinkCoverage.compileBinaryArtifact_ok_of_closed_scalar_accepted`
-  * {bpref "v2-main-theorem-facade"}[], {bpref "v2-link-coverage-partial"}[], {bpref "open-covers-stage4-link"}[]
+  * `Covers` Stages 1–3 + general core Stage 4
+  * *Stages 1–3 unconditional; general core + closures Stage 4 proved; external-family Stage 4 open*
+  * `MainTheorem.covers_stage1_lowering`, `covers_stage2_routing`, `covers_stage3_prepare_encode`, `covers_stage3_post_link_encode`, `LinkCoverageGeneral.compileBinaryArtifact_ok_of_general_core_accepted`
+  * {bpref "v2-main-theorem-facade"}[], {bpref "v2-link-coverage-general"}[], {bpref "open-covers-stage4-link"}[]
 :::

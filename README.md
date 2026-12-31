@@ -189,4 +189,6 @@ re-exported.
 
 FIR is licensed under the Apache License 2.0, matching Lean and Verso. See
 [LICENSE](./LICENSE) for the full terms. This license does not make FIR an
-official or supported Lean project.
+official or supported Lean project. The carried Talos patch in
+`tooling/talos-435/` is under the GNU Affero General Public License v3; see
+[its notice](tooling/talos-435/talos-modules.NOTICE).
