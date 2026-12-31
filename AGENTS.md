@@ -2,6 +2,41 @@
 
 These rules apply to every agent and worktree in this repository.
 
+## The commandments
+
+They come before every other rule here, because the project drifted several
+times. If your work breaks one, stop and tell Emilio.
+
+1. **The theorem comes first.** Decide what we want to promise. Then pick the
+   simplest compiler that can be proved to keep the promise. Never the other
+   way round.
+2. **The compiler must satisfy the theorem.** Never weaken the statement to
+   save a proof, an allocator or an optimisation. Repair the part that fails.
+3. **Promise facts about the compiler, never about programs.** That a program
+   does not leak or go wrong belongs to a separate theorem about its source.
+4. **One theorem for all supported programs.** No final theorems for one
+   program or family. They may serve only as tests.
+5. **The statement shows only what a user can see:** calls, results, reports,
+   how a run ends, and one plain promise about memory. No addresses, counts,
+   free lists or block sizes.
+6. **No exceptions in the statement.** A counterexample has three answers:
+   repair the compiler, repair the source rules, or remove something internal
+   from the statement. What FIR does not support yet goes into the one visible
+   list of supported programs.
+7. **Parts can be replaced.** A new allocator or optimisation never changes the
+   functional part of the statement. It changes the memory promise only to
+   promise more.
+8. **Attack before you prove.** A statement is frozen only when it fits on one
+   page, rejects bad compilers, holds on real binaries, and is useful for a
+   real program. Try a hard step on a small piece before the full work.
+9. **Only Emilio changes a frozen statement,** with the counterexample in view.
+   Pass on a decision in Emilio's own words, and mark your reading of it as
+   yours. If two agents heard different things, ask before acting.
+10. **Say what is true.** Mark each claim as proved, tested, read or guessed.
+    When a hard step fails, say so at once and do not adjust the goal.
+11. **Shortest path to the full proof.** Speed, memory use and new features
+    come after it, chosen by benchmarks.
+
 ## Autonomy and coordination
 
 - Work autonomously within the agreed milestone and lane: implementation, proof
@@ -51,40 +86,26 @@ These rules apply to every agent and worktree in this repository.
   probe, never a shipping replacement for proving `tableContract`'s premises
   universally from `Accepted ∧ Supported`.
 
-## Statement & TCB discipline (HARD RULE)
+## How the commandments are kept (HARD RULE)
 
-These rules govern `CompilerV2Goal`, `Correct`, `ResultRel`, `LegalInput`,
-`Accepted`, `Spec`, and any other trusted theorem statement. The integration
-coordinator enforces them at every review and landing.
+They cover `CompilerV2Goal`, `Correct`, `ResultRel`, `LegalInput`, `Accepted`,
+`Spec` and every other trusted statement.
 
-- **Minimal TCB boundary & readability budget:** The top-level compiler
-  statement must stay short, human-readable, and expressible purely in terms of
-  source LCNF semantics, Wasm/Talos execution, and observable behavior (plus at
-  most a small, lowering-independent source memory bound). Never leak emitter
-  bytecode, helper recognition, per-helper reserve formulas, allocator
-  free-list layouts, or internal simulation invariants (`HeapRel`, `Follows`,
-  `reenter`, `BinaryBlocks`) into the trusted statement; keep them inside the
-  proof as sufficient bounds or internal invariants.
-- **Single RFC, single approval channel:** Any change to a top-level theorem
-  statement or shared semantic contract requires **one** consolidated short RFC
-  reviewed and approved by the maintainer through the integration coordinator
-  before implementation begins. Do not negotiate competing contract clauses
-  across parallel agent threads or land ad-hoc contract patches on feature
-  branches.
-- **Fix runtime bugs, never theorem exceptions:** When falsification or proof
-  reveals a runtime or emitter defect (such as an RC leak or un-reused block
-  size), file a `bugs/` card and fix the implementation. Never add an
-  exception, exclusion, or carve-out to the theorem statement to accommodate a
-  known bug.
-- **Ship-then-redesign cadence:** Do not mix active statement/TCB redesign with
-  shipping proof-coverage milestones. Land in-flight coverage milestones on
-  `main` first with zero statement churn; run statement redesign as a bounded,
-  single-RFC cycle with an explicit freeze on statement edits elsewhere.
-- **Coordinator enforcement & audit gate:** The integration coordinator rejects
-  any handoff that expands or modifies the trusted statement without prior RFC
-  approval, and runs a statement/definition diff audit, `#print axioms` check
-  (`[propext, Classical.choice, Quot.sound]` only, zero `sorry`), and
-  independent check review before fast-forwarding `main`.
+- **What stays out of a statement:** emitted bytecode, how helpers are
+  recognised, reserve formulas per helper, free lists, and invariants of the
+  simulation such as `HeapRel`, `Follows`, `reenter` and `BinaryBlocks`. They
+  belong in the proof.
+- **One proposal at a time:** a change to a trusted statement or a shared
+  contract needs one short RFC, sent through the integration coordinator and
+  approved by Emilio, before any work on it lands. Agents do not negotiate
+  clauses in parallel threads. Drafts stay on one branch.
+- **Defects become cards:** file a `bugs/` card and repair the implementation.
+- **Milestones first:** do not mix a new statement with proof work that is
+  about to land.
+- **Gate:** the integration coordinator rejects a handoff that changes a
+  trusted statement without this approval. Before each landing they compare the
+  trusted definitions, run `#print axioms` (only `propext`,
+  `Classical.choice`, `Quot.sound`) and get an independent review.
 
 ## Compiler proof swarms
 
