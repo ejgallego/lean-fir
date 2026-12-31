@@ -144,6 +144,88 @@ theorem ReportStep.room {n : Wasm.Module} {start : Nat}
     rw [readPanicReports_pages_irrel enough space' bound, Array.filterMap_push (by simp), observed]
     simpa only [Bool.false_eq_true, ↓reduceIte, fits'] using written
 
+/-- The source and target add exactly the same number of bytes at a report.
+Only the increase needs to fit alongside the preceding target reports. -/
+theorem linked_room_of_charge {mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts}
+    (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
+    {l j : Nat} {row : Fir.Wasm.Import} {code : Wasm.Program}
+    (slot : hosted.symbolic.imports[l]? = some row)
+    (key : row.key = .external panicFunction.name)
+    (hit : (Linker.table before art.linked c ρ).code j l code)
+    {xs : Array (Spec.Value .bits32)} {q : Spec.Request .bits32}
+    {src : Spec.ExternalOracle .bits32} {rt rt' : Spec.Runtime .bits32} {v : Spec.Value .bits32}
+    (sent : Spec.Dispatched mod panicFunction.name xs q)
+    (run : Spec.external src q rt = .ok (rt', v))
+    {a : Wasm.Store Host} {b : Wasm.Store Unit} {am : AddrMap} {args : List ConcreteValue}
+    {tgt : TargetOracle} {world0 : Nat} {guard : FirTalos.Concrete.CallGuard}
+    (impl : a.host.externals = hostedServices.externals tgt)
+    (heap : MemRel (Hosting.lists guard) (ClosureTables.ofModule hosted.symbolic)
+      rt.heap a.host.runtime.heap am)
+    (related : TraceRel (SpecValueRel am) args.toArray q.args)
+    (charge : payloadBytes (a.host.runtime.trace.filterMap panicObservation) + reportBytes mod rt'.trace ≤
+      floorReportBytes + reportBytes mod rt.trace)
+    (rel : RoomStore (translated art.linked rows) (Linker.table before art.linked c ρ)
+      (linkedReportFinish art.linked) g world0 hosted.symbolic.closureDispatch
+      hosted.symbolic.closureDescriptors a b)
+    (stack : List Wasm.Value) :
+    let actual := args.map (fun x => physicalOfLane x.toLaneValue)
+    ∃ (idx : Nat) (hf : Wasm.HostFn Host) (word : Word32) (a' : Wasm.Store Host) (b' : Wasm.Store Unit) (am' : AddrMap)
+      (e : Spec.Event .bits32) (ev : ConcreteExternalEvent),
+      code = [.call idx] ∧
+      hosts.env.funcs[l]? = some hf ∧
+      hf.invoke a actual = .Return [.i32 (UInt32.ofNat word.value)] a' ∧
+      Wasm.TerminatesWith {} (translated art.linked rows) idx b (actual.reverse ++ stack)
+        (fun final values => final = b' ∧ values = .i32 (UInt32.ofNat word.value) :: stack) ∧
+      RoomStore (translated art.linked rows) (Linker.table before art.linked c ρ)
+        (linkedReportFinish art.linked) g world0 hosted.symbolic.closureDispatch
+        hosted.symbolic.closureDescriptors a' b' ∧
+      payloadBytes (a'.host.runtime.trace.filterMap panicObservation) + reportBytes mod rt.trace =
+        payloadBytes (a.host.runtime.trace.filterMap panicObservation) + reportBytes mod rt'.trace ∧
+      ReportFrame a a' b b' ∧
+      Spec.publicTrace mod rt'.trace = (Spec.publicTrace mod rt.trace).push e ∧
+      e.name = q.name ∧
+      a'.host.runtime.trace = a.host.runtime.trace.push ev ∧
+      hostedServices.observe tgt ev = some (observed mod e) ∧
+      a'.host.runtime.world = a.host.runtime.world ∧
+      am.Extends am' ∧ SpecValueRel am' (.word32 word) v ∧
+      MemRel (Hosting.lists guard) (ClosureTables.ofModule hosted.symbolic)
+        rt'.heap a'.host.runtime.heap am' := by
+  obtain ⟨idx, rowEq, ⟨installed⟩⟩ := installation_of_hit site slot key hit
+  obtain ⟨decl, op, found, external, panic, result, name, isPanic, params, _, selected⟩ :=
+    resolved_report site slot key sent
+  obtain ⟨input, e, argsEq, amEq, vEq, nextEq, event, named, obs⟩ :=
+    input_of_external found external panic result run name isPanic heap related
+  obtain ⟨low, high⟩ := translatedReportDescriptor_bounds site.bytes
+  have cost : payloadBytes ((a.host.runtime.trace.filterMap panicObservation).push
+      (.report input.message)) + reportBytes mod rt.trace =
+      payloadBytes (a.host.runtime.trace.filterMap panicObservation) + reportBytes mod rt'.trace := by
+    rw [← payloadBytes_public mod rt'.trace, event, Array.map_push, obs, payloadBytes_push, payloadBytes_push,
+      payloadBytes_public]
+    omega
+  have fits := rel.1.startLe.trans (Nat.le_of_lt rel.1.store.lists.fits)
+  have visible : panicObservation input.event = hostedServices.observe tgt input.event :=
+    panicObservation_eq input.isPanic
+  obtain ⟨word, a', b', am', arg, physical, ran, rel', cap, frame, trace, observed', world, extension, after⟩ :=
+    input.linked_step installed rel.1 low high.le
+      (fun seen => ReportStep.room low high.le fits (visible.trans seen) (Nat.le_of_add_le_add_right (cost.le.trans charge)))
+      impl params rfl stack
+  have shape : args = [.word32 Word32.zero, .word32 word, .word32 input.ptr] := by
+    exact argsEq.trans (by rw [arg])
+  refine ⟨idx, _, word, a', b', am', e, input.event, rowEq, selected,
+    ?_, ?_, ⟨rel', cap.trans rel.2⟩, ?_, frame, event, named, trace, ?_, world, amEq ▸ extension, ?_, ?_⟩
+  · rw [shape]
+    exact physical
+  · rw [shape]
+    exact ran
+  · rw [trace, Array.filterMap_push (by simp), visible, observed']
+    exact cost
+  · rw [obs]
+    exact observed'
+  · rw [← vEq, ← arg]
+    exact SpecValueRel.mono extension input.defaultRel
+  · rw [← nextEq]
+    exact after
+
 /-- A successful dispatch whose successor meets the source report budget
 preserves the bounded store and the source bound for the next call. -/
 theorem linked_room_of_hit {mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts}
@@ -189,39 +271,8 @@ theorem linked_room_of_hit {mod entries entry art hosted before p s d c ρ g₀ 
       am.Extends am' ∧ SpecValueRel am' (.word32 word) v ∧
       MemRel (Hosting.lists guard) (ClosureTables.ofModule hosted.symbolic)
         rt'.heap a'.host.runtime.heap am' := by
-  obtain ⟨idx, rowEq, ⟨installed⟩⟩ := installation_of_hit site slot key hit
-  obtain ⟨decl, op, found, external, panic, result, name, isPanic, params, _, selected⟩ :=
-    resolved_report site slot key sent
-  obtain ⟨input, e, argsEq, amEq, vEq, nextEq, event, named, obs⟩ :=
-    input_of_external found external panic result run name isPanic heap related
-  obtain ⟨low, high⟩ := translatedReportDescriptor_bounds site.bytes
-  have cost : payloadBytes ((a.host.runtime.trace.filterMap panicObservation).push
-      (.report input.message)) ≤ reportBytes mod rt'.trace := by
-    rw [← payloadBytes_public, event, Array.map_push, obs, payloadBytes_push, payloadBytes_push,
-      payloadBytes_public]
-    omega
-  have fits := rel.1.startLe.trans (Nat.le_of_lt rel.1.store.lists.fits)
-  have visible : panicObservation input.event = hostedServices.observe tgt input.event :=
-    panicObservation_eq input.isPanic
-  obtain ⟨word, a', b', am', arg, physical, ran, rel', cap, frame, trace, observed', world, extension, after⟩ :=
-    input.linked_step installed rel.1 low high.le
-      (fun seen => ReportStep.room low high.le fits (visible.trans seen) (cost.trans charge))
-      impl params rfl stack
-  have shape : args = [.word32 Word32.zero, .word32 word, .word32 input.ptr] := by
-    exact argsEq.trans (by rw [arg])
-  refine ⟨idx, _, word, a', b', am', e, input.event, rowEq, selected,
-    ?_, ?_, ⟨rel', cap.trans rel.2⟩, ?_, frame, event, named, trace, ?_, world, amEq ▸ extension, ?_, ?_⟩
-  · rw [shape]
-    exact physical
-  · rw [shape]
-    exact ran
-  · rw [trace, Array.filterMap_push (by simp), visible, observed']
-    exact cost
-  · rw [obs]
-    exact observed'
-  · rw [← vEq, ← arg]
-    exact SpecValueRel.mono extension input.defaultRel
-  · rw [← nextEq]
-    exact after
+  obtain ⟨i, hf, w, a', b', am', e, ev, code', host, call, term, store, cost, rest⟩ :=
+    linked_room_of_charge site slot key hit sent run impl heap related (by omega) rel stack
+  exact ⟨i, hf, w, a', b', am', e, ev, code', host, call, term, store, by omega, rest⟩
 
 end FirTalos.Binary.PanicCoreService

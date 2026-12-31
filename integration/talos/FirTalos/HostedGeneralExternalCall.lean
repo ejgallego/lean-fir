@@ -2211,6 +2211,44 @@ private theorem inputs_of_bindParams_shape
   exact go ps.toList rawVals.toList boundVals [] (by simpa using hSizeEq.symm)
     (by simpa using hBoundLen) (by simpa [hEnvShape] using hBind)
 
+/-- The source call behind an event, including its pre-call heap and the
+arguments as they appear in the physical trace. -/
+def DispatchedReport (mod : Spec.Module) (tables : ClosureTables)
+    (reuse : FirTalos.Concrete.Hosting) (obs : ConcreteExternalEvent → Option Observed)
+    (e : ConcreteExternalEvent) : Prop :=
+  ∃ (xs : Array (Spec.Value .bits32)) (q : Spec.Request .bits32)
+    (src : Spec.ExternalOracle .bits32) (rt rt' : Spec.Runtime .bits32)
+    (v : Spec.Value .bits32) (am : AddrMap) (args : List ConcreteValue),
+    Spec.Dispatched mod e.name xs q ∧
+    Spec.external src q rt = .ok (rt', v) ∧
+    MemRel reuse tables rt.heap e.heapBefore am ∧
+    TraceRel (SpecValueRel am) args.toArray q.args ∧
+    e.args = (args.map ConcreteValue.toLaneValue).toArray ∧
+    ∃ event message, rt'.trace = rt.trace.push event ∧ Spec.isPublic mod event = true ∧
+      observed mod event = .report message ∧ obs e = some (.report message)
+
+/-- An observer may distinguish a report without a source dispatch.
+Ordinary events and justified reports retain their original observations.
+Execution, including the actual host implementation, is unchanged. -/
+structure DispatchObserver (services : HostServices) (mod : Spec.Module)
+    (tables : ClosureTables) (reuse : FirTalos.Concrete.Hosting) where
+  observe : TargetOracle → ConcreteExternalEvent → Option Observed
+  agrees : ∀ tgt e, (e.isPanicCore = true → DispatchedReport mod tables reuse (services.observe tgt) e) →
+    observe tgt e = services.observe tgt e
+
+namespace DispatchObserver
+
+variable {services : HostServices} {mod : Spec.Module} {tables : ClosureTables}
+  {reuse : FirTalos.Concrete.Hosting}
+
+abbrev original : DispatchObserver services mod tables reuse :=
+  ⟨services.observe, fun _ _ _ => rfl⟩
+
+abbrev watched (o : DispatchObserver services mod tables reuse) : HostServices :=
+  { services with observe := o.observe }
+
+end DispatchObserver
+
 /-! ## Standalone panic reporter step -/
 
 set_option maxHeartbeats 1600000 in
@@ -2218,7 +2256,7 @@ set_option maxHeartbeats 1600000 in
 default for an erased return. This statement concerns those local
 hypotheses without assuming Tier 1 acceptance, which would exclude the
 call. The main simulation uses the checker exclusion directly. -/
-theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
+theorem panicCore_externalCall_outcome_observed {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
     {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -2234,7 +2272,8 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
     (externalImports : ExternalImportMap mod art)
     (initialExternals : initial.store.host.externals = services.externals tgt)
     (panicService : PanicCoreReporterLaw services mod tables tgt reuse)
-    (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
+    (o : DispatchObserver services mod tables reuse)
+    (st : SimStateRel mod entry art tables hosts o.watched oracle tgt caches closureCands
       CustomFrame budgetGuard input init am0 initial reuse)
     (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
     (calleeDecl : Spec.Decl) (attr : ExternAttrData)
@@ -2502,7 +2541,7 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
         have hReqIsPanic : concreteReq.isPanicCore = true := hIsPanic
         have hReqArgs : concreteReq.args = #[.word32 Word32.zero, defaultArg.toLaneValue, .word32 ptr] := by
           simp [concreteReq, concreteExternalRequest, lanes, hCSEq, ConcreteValue.toLaneValue]
-        obtain ⟨⟨mem, am', hCallRes, hExtAm, hHeapNew, hCursorOk⟩, hObsReport⟩ :=
+        obtain ⟨⟨mem, am', hCallRes, hExtAm, hHeapNew, hCursorOk⟩, baseObservation⟩ :=
           panicService.reportCall calleeDecl attr concreteReq st.store.host.runtime st.am
             st.rt.heap retained h v msg defaultArg ptr message
             hFind hExtern hIsPanic hReqIsPanic hReqArgs hReadStr st.heapRel hRel1 hRel2 hRetain hRelease
@@ -2559,13 +2598,23 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
           simp [Spec.isPublic, srcEvent, hFind, hExtern, hIsPanic]
         have hSrcObs : observed mod srcEvent = .report message := by
           simp [observed, srcEvent, hFind, hExtern, hIsPanic, hArgsObsBack]
+        have hObsReport : o.observe tgt (concreteReq.event st.store.host.runtime.heap
+            st.store.host.runtime.world defaultArg.toLaneValue st.store.host.runtime.world) =
+            some (.report message) := by
+          refine (o.agrees _ _ fun _ => ?_).trans baseObservation
+          refine ⟨rawVals, req, oracle, st.rt, _, _, st.am, concreteArgs,
+            ⟨rfl, calleeDecl, hFind, hExtern, rfl, hCalleeTy, rfl, rfl, calleeEnv, hBind, hLoad⟩,
+            hExtOrig, st.heapRel, ?_, rfl, srcEvent, message, rfl, hSrcPub, hSrcObs, baseObservation⟩
+          change TraceRel _ _ extArgs
+          rw [hExtEqBV]
+          exact hArgTrace
         have hTraceNext : TraceRel Eq
-            (finalStore.host.runtime.trace.filterMap (services.observe tgt))
+            (finalStore.host.runtime.trace.filterMap (o.observe tgt))
             (publicObservedTrace mod nextSpecRt.trace) := by
           change TraceRel Eq ((st.store.host.runtime.trace.push
             (concreteReq.event st.store.host.runtime.heap st.store.host.runtime.world
               defaultArg.toLaneValue st.store.host.runtime.world)).filterMap
-            (services.observe tgt)) (publicObservedTrace mod (st.rt.trace.push srcEvent))
+            (o.observe tgt)) (publicObservedTrace mod (st.rt.trace.push srcEvent))
           exact traceRel_pushObserved st.traceRel (by
             rw [hSrcPub, ite_eq_left rfl, hSrcObs]; exact hObsReport)
         -- Dispatch `Spec.continueLet` (`st.n + 2 → st.n + 3`): either `.ok v` → `.next`,
@@ -2581,7 +2630,7 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
               Bind.bind, Except.bind, pure, Except.pure]
           -- Hidden world, CacheView, WithinBudget, PersistentPreserved, KindSound, Hygiene
           have hHiddenNext := hiddenWorld_push_visible
-            (obs := services.observe tgt) (initWorld := init.world)
+            (obs := o.observe tgt) (initWorld := init.world)
             (newWorld := st.store.host.runtime.world)
             (tr := st.store.host.runtime.trace)
             (eNew := concreteReq.event st.store.host.runtime.heap st.store.host.runtime.world
@@ -2697,13 +2746,55 @@ private theorem named_dispatch_args
     rw [failed] at bound
     contradiction
 
+theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
+    {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
+    {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
+    {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
+    {budgetGuard : Prop}
+    {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
+    {initial : StructuredWasmState Host}
+    (hCheckedMod : Spec.checkModule .bits32 mod)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
+    (customFrameMono :
+      ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
+    (externalImports : ExternalImportMap mod art)
+    (initialExternals : initial.store.host.externals = services.externals tgt)
+    (panicService : PanicCoreReporterLaw services mod tables tgt reuse)
+    (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
+      CustomFrame budgetGuard input init am0 initial reuse)
+    (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
+    (calleeDecl : Spec.Decl) (attr : ExternAttrData)
+    (hBody : st.body = .let d tail) (hVal : d.value = .fap callee args)
+    (hNonempty : args.isEmpty = false)
+    (hFind : mod.program.findDecl? callee = some calleeDecl)
+    (hExtern : calleeDecl.value = .extern attr)
+    (hIsPanic : Spec.isPanicCore callee attr = true)
+    (hErasedArgs : ∀ (i : Nat) p a, calleeDecl.params[i]? = some p → args[i]? = some a →
+      ImpureType.ofExpr? p.type = some .erased → st.sc.arg a = .ok .erased)
+    (panicReturnNotCoerced : ∀ (v msg : Spec.Value .bits32),
+        ImpureType.ofExpr? calleeDecl.type = some .erased →
+        (∃ letTy rawVals calleeEnv,
+          ImpureType.ofExpr? d.type = some letTy ∧
+          args.mapM st.sc.arg = .ok rawVals ∧
+          Spec.bindParams [] calleeDecl.params rawVals = .ok calleeEnv ∧
+          calleeDecl.params.mapM (fun p => Spec.need (calleeEnv.lookup p.fvarId)) =
+            .ok #[.erased, v, msg]) → v = .erased) :
+    Nonempty (GeneralStepOutcome st) := by
+  exact @panicCore_externalCall_outcome_observed reuse mod entry art tables hosts services
+    oracle tgt caches closureCands CustomFrame budgetGuard input init am0 initial
+    hCheckedMod resolved customFrameMono externalImports initialExternals panicService
+    .original st d callee args tail calleeDecl attr
+    hBody hVal hNonempty hFind hExtern hIsPanic hErasedArgs panicReturnNotCoerced
+
 /-! ## Ordinary external and primitive calls -/
 
 set_option maxHeartbeats 1600000 in
 /-- Match pre-call faults, host refusal or panic, a reached resource limit,
 and successful imports. A successful import can still be followed by a
 source binding fault. In that case preserve the post-call observation. -/
-theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
+theorem externalCall_obligation_observed {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
     {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -2719,7 +2810,8 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
       ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (ctxExt : HostedExternalCallContext mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
-    (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
+    (o : DispatchObserver services mod tables reuse)
+    (st : SimStateRel mod entry art tables hosts o.watched oracle tgt caches closureCands
       CustomFrame budgetGuard input init am0 initial reuse)
     (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
     (calleeDecl : Spec.Decl) (attr : ExternAttrData)
@@ -2748,9 +2840,9 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
       exact named_erased_argument hRep.1 hFind hp ha he
     -- The machine answers `panicCore` itself. Its result is not erased in a checked run.
     by_cases hPanic : Spec.isPanicCore callee attr = true
-    · exact panicCore_externalCall_outcome (caches := caches) (closureCands := closureCands)
+    · exact panicCore_externalCall_outcome_observed (caches := caches) (closureCands := closureCands)
         (CustomFrame := CustomFrame) (budgetGuard := budgetGuard) hCheckedMod resolved customFrameMono
-        ctxExt.externalImports ctxExt.initialExternals ctxExt.panicService st d callee args tail
+        ctxExt.externalImports ctxExt.initialExternals ctxExt.panicService o st d callee args tail
         calleeDecl attr hBody hVal hNonempty hFind hExtern hPanic hErasedArgs
         (fun _ _ he _ => absurd (checked.2 _ he) (by decide))
     have hNotPanic : Spec.isPanicCore callee attr = false := Bool.eq_false_iff.mpr hPanic
@@ -3131,9 +3223,15 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
                       .ok c mem world obs := by
                     change tgt callee _ _ _ = _
                     rw [hReqArgsRT, st.worldEq]; exact hTgtOk
-                  obtain ⟨hCallRes, hObsEq⟩ :=
+                  obtain ⟨hCallRes, baseObservation⟩ :=
                     ctxExt.ordinaryService.ok calleeDecl attr concreteReq st.store.host.runtime
                       c mem world obs hFind hExtern hNotPanic hReqNotPanic hTgtOk'
+                  have hObsEq : o.observe tgt (concreteReq.event st.store.host.runtime.heap
+                      st.store.host.runtime.world c.toLaneValue world) = obs :=
+                    (o.agrees _ _ fun h => by
+                      change concreteReq.isPanicCore = true at h
+                      rw [hReqNotPanic] at h
+                      contradiction).trans baseObservation
                   rw [← hStoreExt] at hCallRes
                   -- Advance target machine: `.call callIndex` then `.localSet dest`
                   let finalStore := replaceRuntime st.store
@@ -3174,12 +3272,12 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
                       rw [ite_eq_right (by rw [hHid]; exact Bool.false_ne_true)] at hSeen ⊢
                       exact hSeen
                   have hTraceNext : TraceRel Eq
-                      (finalStore.host.runtime.trace.filterMap (services.observe tgt))
+                      (finalStore.host.runtime.trace.filterMap (o.observe tgt))
                       (publicObservedTrace mod nextSpecRt.trace) := by
                     change TraceRel Eq ((st.store.host.runtime.trace.push
                       (concreteReq.event st.store.host.runtime.heap st.store.host.runtime.world
                         c.toLaneValue world)).filterMap
-                      (services.observe tgt)) (publicObservedTrace mod (st.rt.trace.push srcEvent))
+                      (o.observe tgt)) (publicObservedTrace mod (st.rt.trace.push srcEvent))
                     exact traceRel_pushObserved st.traceRel (hObsEq.trans hObsMatch)
                   -- Dispatch `Spec.continueLet` (`st.n + 2 → st.n + 3`): either `.ok v` → `.next`,
                   -- or failed narrowing `.error .invalid` → `.sourceFaultAfter`.
@@ -3195,7 +3293,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
                         Bind.bind, Except.bind, pure, Except.pure]
                     have hHiddenNext : ∀ (i : Nat), i ≤ finalStore.host.runtime.trace.size →
                         (∀ j, i ≤ j → (hj : j < finalStore.host.runtime.trace.size) →
-                          services.observe tgt finalStore.host.runtime.trace[j] = none) →
+                          o.observe tgt finalStore.host.runtime.trace[j] = none) →
                         (match i with
                          | 0 => init.world
                          | k + 1 =>
@@ -3290,5 +3388,35 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
                     exact ⟨.sourceFaultAfter (st.n + 3) nextSpecRt.trace hFault3
                       (st.time + calleeDecl.params.size + 2) _ hAtAfter hTraceNext (.other hAt2 trivial)⟩
   · exact ⟨.sourceFault faultN st.rt.trace hFault rfl origin⟩
+
+theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
+    {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
+    {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
+    {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
+    {budgetGuard : Prop}
+    {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
+    {initial : StructuredWasmState Host}
+    (accepted : Accepted mod entry)
+    (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
+    (customFrameMono :
+      ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
+    (ctxExt : HostedExternalCallContext mod entry art tables hosts services oracle tgt
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
+    (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
+      CustomFrame budgetGuard input init am0 initial reuse)
+    (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
+    (calleeDecl : Spec.Decl) (attr : ExternAttrData)
+    (hBody : st.body = .let d tail) (hVal : d.value = .fap callee args)
+    (hNonempty : args.isEmpty = false)
+    (hFind : mod.program.findDecl? callee = some calleeDecl)
+    (hExtern : calleeDecl.value = .extern attr) :
+    Nonempty (GeneralStepOutcome st) := by
+  exact @externalCall_obligation_observed reuse mod entry art tables hosts services
+    oracle tgt caches closureCands CustomFrame budgetGuard input init am0 initial
+    accepted admissible resolved customFrameMono ctxExt
+    .original st d callee args tail calleeDecl attr hBody hVal hNonempty hFind hExtern
 
 end FirTalos.HostedSteps

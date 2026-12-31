@@ -1925,9 +1925,82 @@ private theorem generalFrameV2_customFrameReturn_of_resolved
   · exact generalFrameV2_cacheFrame_return resolved tablesEq accepted entryArgs owned admissible
       st x hBody hFrame hData hReturn
 
+set_option maxHeartbeats 600000 in
 /-- Complete `OpenStepObligations` for the routed pre-tail artifact `artN` over
 `GeneralFrameV2` (`erasedBind`, `cacheTop`, `cacheBind`, `cacheNested`) and
-`hostedServices` across BOTH `Hosting` modes. -/
+a dispatch observer for either `Hosting` mode. -/
+private noncomputable def routed_openStepObligations_observed
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    {m n : Fir.Wasm.Module} {r : Fir.Wasm.Emit.TailCall.Result}
+    {pre mid : AdaptedModule}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    {budgetGuard : Prop}
+    {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
+    {entryFn : Wasm.Function}
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (reord : Reordered art m n r)
+    (hLower : Fir.Wasm.lower mod.program = .ok m)
+    (hValid : validateModule m = .ok ())
+    (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
+    (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod)
+    (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (resolvedN : FirTalos.Concrete.resolveHostsIn reuse n = .ok hosts)
+    (entryArgs : Spec.EntryArgs mod entry input.args input.base)
+    (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
+    (oracleRel : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
+    (frugalOfGuard : budgetGuard → PaidFrugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
+    (o : DispatchObserver hostedServices mod (ClosureTables.ofModule n) reuse)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
+    let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
+    OpenStepObligations mod entry artN (ClosureTables.ofModule n) hosts o.watched oracle tgt
+      (cachedDeclarationNames mod.program) none
+      (GeneralFrameV2 mod artN (cachedDeclarationNames mod.program) none)
+      budgetGuard input init am0
+      (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
+      reuse := by
+  dsimp only
+  let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
+  let ctxExt : HostedExternalCallContext mod entry artN (ClosureTables.ofModule n) hosts
+      hostedServices oracle tgt (cachedDeclarationNames mod.program) none
+      (GeneralFrameV2 mod artN (cachedDeclarationNames mod.program) none)
+      budgetGuard input init am0
+      (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
+      reuse := {
+    externalImports := routed_artN_externalImportMap art reord hAdaptN
+    initialExternals := initializeInstance_externals artN init (hostedServices.externals tgt)
+    entryArgs := entryArgs
+    initialOwned := owned
+    oracleRel := oracleRel
+    frugalOfGuard := frugalOfGuard
+    ordinaryService := hostedServices_ordinaryExternalServiceLaw mod tgt
+    panicService := hostedServices_panicCoreReporterLaw mod _ tgt _
+  }
+  exact {
+    customFrameMono := fun h hExt => GeneralFrameV2.mono h hExt
+    internalFunc? := routed_internalFunc? hChecked hLower hValid reord.routed layout hAdaptN
+    cachedCall := routed_coldCall_obligation hLower hValid reord.routed layout hAdaptN
+      accepted admissible entryArgs owned
+    externalCall := @externalCall_obligation_observed reuse mod entry artN (ClosureTables.ofModule n)
+        hosts hostedServices oracle tgt (cachedDeclarationNames mod.program) none
+        (GeneralFrameV2 mod artN (cachedDeclarationNames mod.program) none) budgetGuard input init am0
+        (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
+        accepted admissible resolvedN
+      (fun h hExt => GeneralFrameV2.mono h hExt) ctxExt o
+    internalCallFallback := routed_internalCallFallback_obligation hLower hValid reord.routed
+      layout hAdaptN accepted admissible entryArgs owned
+    closureStep := closureSteps_of_ready
+      (CustomFrame := GeneralFrameV2 mod artN (cachedDeclarationNames mod.program) none) accepted resolvedN rfl
+      (fun facts _ _ _ _ frame => .apply facts frame)
+      (fun h hExt => GeneralFrameV2.mono h hExt) entryArgs owned admissible closures
+      (applyFacts_of_routed hChecked hLower hValid reord.routed hAdaptN fun _ _ mem code some_ _ type kept =>
+        routed_internalFuncEntry_of_nonNullary hChecked hLower hValid reord.routed layout hAdaptN mem code some_ type kept)
+    customFrameReturn := generalFrameV2_customFrameReturn_of_resolved (art := artN) rfl
+      accepted admissible resolvedN entryArgs owned
+  }
+
 private noncomputable def routed_openStepObligations
     {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {m n : Fir.Wasm.Module} {r : Fir.Wasm.Emit.TailCall.Result}
@@ -1958,42 +2031,8 @@ private noncomputable def routed_openStepObligations
       budgetGuard input init am0
       (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
       reuse := by
-  dsimp only
-  let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
-  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
-  let ctxExt : HostedExternalCallContext mod entry artN (ClosureTables.ofModule n) hosts
-      hostedServices oracle tgt (cachedDeclarationNames mod.program) none
-      (GeneralFrameV2 mod artN (cachedDeclarationNames mod.program) none)
-      budgetGuard input init am0
-      (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
-      reuse := {
-    externalImports := routed_artN_externalImportMap art reord hAdaptN
-    initialExternals := initializeInstance_externals artN init (hostedServices.externals tgt)
-    entryArgs := entryArgs
-    initialOwned := owned
-    oracleRel := oracleRel
-    frugalOfGuard := frugalOfGuard
-    ordinaryService := hostedServices_ordinaryExternalServiceLaw mod tgt
-    panicService := hostedServices_panicCoreReporterLaw mod _ tgt _
-  }
-  exact {
-    customFrameMono := fun h hExt => GeneralFrameV2.mono h hExt
-    internalFunc? := routed_internalFunc? hChecked hLower hValid reord.routed layout hAdaptN
-    cachedCall := routed_coldCall_obligation hLower hValid reord.routed layout hAdaptN
-      accepted admissible entryArgs owned
-    externalCall := externalCall_obligation accepted admissible resolvedN
-      (fun h hExt => GeneralFrameV2.mono h hExt) ctxExt
-    internalCallFallback := routed_internalCallFallback_obligation hLower hValid reord.routed
-      layout hAdaptN accepted admissible entryArgs owned
-    closureStep := closureSteps_of_ready
-      (CustomFrame := GeneralFrameV2 mod artN (cachedDeclarationNames mod.program) none) accepted resolvedN rfl
-      (fun facts _ _ _ _ frame => .apply facts frame)
-      (fun h hExt => GeneralFrameV2.mono h hExt) entryArgs owned admissible closures
-      (applyFacts_of_routed hChecked hLower hValid reord.routed hAdaptN fun _ _ mem code some_ _ type kept =>
-        routed_internalFuncEntry_of_nonNullary hChecked hLower hValid reord.routed layout hAdaptN mem code some_ type kept)
-    customFrameReturn := generalFrameV2_customFrameReturn_of_resolved (art := artN) rfl
-      accepted admissible resolvedN entryArgs owned
-  }
+  exact routed_openStepObligations_observed (init := init) (am0 := am0) (entryFn := entryFn) art reord hLower hValid layout hAdaptN
+    accepted closures admissible resolvedN entryArgs owned oracleRel frugalOfGuard .original
 
 /-! ## 4. Discharging `coldSimulation` & Compiled Consumer -/
 

@@ -11,8 +11,8 @@ the call boundary, as for the idle guard on ordinary operations. The guard
 below uses only source execution and the hosted arguments and heap. It
 consults neither the linked machine nor its result.
 
-This is a proof environment. Using it for a whole program still requires
-showing that every reached reporting call has that source justification.
+The whole-run proofs in `PanicCoreWhole` recover that justification from
+the hosted simulation for bounded runs and prefixes before an explicit trap.
 -/
 
 set_option autoImplicit false
@@ -30,9 +30,13 @@ abbrev ReportBudget := Array ConcreteExternalEvent → Spec.Runtime .bits32 → 
 
 def unbounded : ReportBudget := fun _ _ _ => True
 
+/-- Charge the increase in source report bytes against the actual target prefix.
+A trace may contain equal events at different positions. Only the byte
+increase of the matching dispatch matters, so the proof need not identify
+the event's position by its value. -/
 def withinRoom (mod : Spec.Module) : ReportBudget := fun trace rt rt' =>
-  payloadBytes (trace.filterMap panicObservation) ≤ reportBytes mod rt.trace ∧
-  reportBytes mod rt'.trace ≤ floorReportBytes
+  payloadBytes (trace.filterMap panicObservation) + reportBytes mod rt'.trace ≤
+    floorReportBytes + reportBytes mod rt.trace
 
 /-- An actual dispatched source operation on the represented heap and inputs. -/
 def ReportArgs (mod : Spec.Module) (tables : ClosureTables)
@@ -65,10 +69,12 @@ theorem ReportArgs.of_small {mod : Spec.Module} {tables : ClosureTables}
       (Spec.start mod entry input.args input.rt) k = .inr st)
     (next : st.rt = rt') :
     ReportArgs mod tables a (args.map (fun x => physicalOfLane x.toLaneValue)) (withinRoom mod) := by
-  refine ⟨xs, q, src, rt, rt', v, guard, am, args, sent, run, heap, related, rfl,
-    panicBytes_le_source trace, ?_⟩
-  rw [← next]
-  exact (small.2 k st reached).2.2
+  refine ⟨xs, q, src, rt, rt', v, guard, am, args, sent, run, heap, related, rfl, ?_⟩
+  have sync := panicBytes_le_source trace
+  have bound := (small.2 k st reached).2.2
+  rw [next] at bound
+  unfold withinRoom
+  omega
 
 open Classical in
 noncomputable def reportFn (mod : Spec.Module) (tables : ClosureTables)
@@ -290,9 +296,9 @@ theorem room_operation_of_hit {mod entries entry art hosted before p s d c ρ g�
       ∃ idx w a' b', code = [.call idx] ∧ (boundedFn hf.function).invoke a args = .Return [w] a' ∧
         Wasm.TerminatesWith {} n idx b (args.reverse ++ tail)
           (fun final out => final = b' ∧ out = w :: tail) ∧ Base a' b' ∧ ReportFrame a a' b b' := by
-    obtain ⟨xs, q, src, rt, rt', v, guard, am, actual, sent, run, heap, related, rfl, ⟨sync, bound⟩⟩ := ok
+    obtain ⟨xs, q, src, rt, rt', v, guard, am, actual, sent, run, heap, related, rfl, charge⟩ := ok
     obtain ⟨idx, f, word, a', b', _, _, _, eq, atHost, invoked, ran, after, _, frame, _⟩ :=
-      linked_room_of_hit site slot key hit sent run impl heap related sync bound rel tail
+      linked_room_of_charge site slot key hit sent run impl heap related charge rel tail
     cases Option.some.inj (selected.symm.trans atHost)
     exact ⟨idx, _, a', b', eq, boundedFn_return.mpr ⟨invoked, after.1.store.lists.fits⟩, ran, after, frame⟩
   obtain _ | ⟨obj, rem⟩ := cells

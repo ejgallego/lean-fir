@@ -1400,9 +1400,102 @@ private theorem unslotted_cacheTop_return
             hCursor := rfl }⟩
   · exact ⟨.inl (.sourceFault (st.n + 1) st.rt.trace hFault rfl .here)⟩
 
+set_option maxHeartbeats 600000 in
 /-- Complete step function for an unslotted `closedLazy` entry on the routed
 pre-tail artifact `artN`: handles top-level `.cache entry` returns via
 `unslotted_cacheTop_return`, and delegates every other step to `general_step`. -/
+private theorem unslotted_step_observed
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    {m n : Fir.Wasm.Module} {r : Fir.Wasm.Emit.TailCall.Result}
+    {pre mid : AdaptedModule}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    {budgetGuard : Prop}
+    {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
+    {entryFn : Wasm.Function}
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (reord : Reordered art m n r)
+    (hLower : Fir.Wasm.lower mod.program = .ok m)
+    (hValid : validateModule m = .ok ())
+    (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
+    (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod)
+    (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (resolvedN : FirTalos.Concrete.resolveHostsIn reuse n = .ok hosts)
+    (entryArgs : Spec.EntryArgs mod entry input.args input.base)
+    (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
+    (miss : input.rt.globals.lookup entry = none)
+    (oracleRel : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
+    (frugalOfGuard : budgetGuard → PaidFrugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
+    (o : DispatchObserver hostedServices mod (ClosureTables.ofModule n) reuse)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
+    let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
+    ∀ (st : SimStateRel mod entry artN (ClosureTables.ofModule n) hosts o.watched oracle tgt
+        (cachedDeclarationNames mod.program) none
+        (UnslottedFrame mod entry artN (cachedDeclarationNames mod.program) none)
+        budgetGuard input init am0
+        (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
+        reuse),
+      Nonempty (Sum (GeneralStepOutcome st) (UnslottedTopReturnOutcome st)) := by
+  classical
+  dsimp only
+  let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
+  intro st
+  by_cases hTop : (∃ x, st.body = .return x) ∧ st.sFrames = [.cache entry] ∧ st.restWasm = []
+  · obtain ⟨⟨x, hBody⟩, hSF, hWF⟩ := hTop
+    exact unslotted_cacheTop_return accepted admissible entryArgs owned lazy miss st hBody hSF hWF
+  · let ctxExt : HostedExternalCallContext mod entry artN (ClosureTables.ofModule n) hosts
+        hostedServices oracle tgt (cachedDeclarationNames mod.program) none
+        (UnslottedFrame mod entry artN (cachedDeclarationNames mod.program) none)
+        budgetGuard input init am0
+        (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
+        reuse := {
+      externalImports := routed_artN_externalImportMap art reord hAdaptN
+      initialExternals := initializeInstance_externals artN init (hostedServices.externals tgt)
+      entryArgs := entryArgs
+      initialOwned := owned
+      oracleRel := oracleRel
+      frugalOfGuard := frugalOfGuard
+      ordinaryService := hostedServices_ordinaryExternalServiceLaw mod tgt
+      panicService := hostedServices_panicCoreReporterLaw mod _ tgt _
+    }
+    have hNotTopOfRet : ∀ x, st.body = .return x → ¬ (st.sFrames = [.cache entry] ∧ st.restWasm = []) := by
+      intro x hBody hPair
+      exact hTop ⟨⟨x, hBody⟩, hPair.1, hPair.2⟩
+    let openCore : OpenStepCore mod entry artN (ClosureTables.ofModule n) hosts o.watched oracle tgt
+        (cachedDeclarationNames mod.program) none
+        (UnslottedFrame mod entry artN (cachedDeclarationNames mod.program) none)
+        budgetGuard input init am0
+        (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
+        reuse := {
+      customFrameMono := fun h hExt => UnslottedFrame.mono h hExt
+      internalFunc? := routed_internalFunc? hChecked hLower hValid reord.routed layout hAdaptN
+      cachedCall := unslotted_coldCall_obligation hLower hValid reord.routed layout hAdaptN
+        accepted admissible entryArgs owned
+      externalCall := @externalCall_obligation_observed reuse mod entry artN (ClosureTables.ofModule n)
+        hosts hostedServices oracle tgt (cachedDeclarationNames mod.program) none
+        (UnslottedFrame mod entry artN (cachedDeclarationNames mod.program) none) budgetGuard input init am0
+        (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
+        accepted admissible resolvedN
+        (fun h hExt => UnslottedFrame.mono h hExt) ctxExt o
+      closureStep := closureSteps_of_ready
+        (CustomFrame := UnslottedFrame mod entry artN (cachedDeclarationNames mod.program) none) accepted resolvedN
+        rfl (fun facts _ _ _ _ frame => .apply facts frame)
+        (fun h hExt => UnslottedFrame.mono h hExt) entryArgs owned admissible closures
+        (applyFacts_of_routed hChecked hLower hValid reord.routed hAdaptN fun _ _ mem code some_ _ type kept =>
+          routed_internalFuncEntry_of_nonNullary hChecked hLower hValid reord.routed layout hAdaptN mem code some_ type
+            kept)
+      internalCallFallback := unslotted_internalCallFallback_obligation hLower hValid reord.routed
+        layout hAdaptN accepted admissible entryArgs owned
+    }
+    exact ⟨.inl (Classical.choice (general_step_with_customReturn artN accepted admissible resolvedN
+      entryArgs owned openCore st (fun x hBody hFrame hRet =>
+        unslotted_customFrameReturn_nonTop (art := artN) rfl accepted admissible resolvedN
+          entryArgs owned st x hBody (hNotTopOfRet x hBody) hFrame hRet)))⟩
+
 private theorem unslotted_step
     {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {m n : Fir.Wasm.Module} {r : Fir.Wasm.Emit.TailCall.Result}
@@ -1437,58 +1530,8 @@ private theorem unslotted_step
         (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
         reuse),
       Nonempty (Sum (GeneralStepOutcome st) (UnslottedTopReturnOutcome st)) := by
-  classical
-  dsimp only
-  let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
-  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
-  intro st
-  by_cases hTop : (∃ x, st.body = .return x) ∧ st.sFrames = [.cache entry] ∧ st.restWasm = []
-  · obtain ⟨⟨x, hBody⟩, hSF, hWF⟩ := hTop
-    exact unslotted_cacheTop_return accepted admissible entryArgs owned lazy miss st hBody hSF hWF
-  · let ctxExt : HostedExternalCallContext mod entry artN (ClosureTables.ofModule n) hosts
-        hostedServices oracle tgt (cachedDeclarationNames mod.program) none
-        (UnslottedFrame mod entry artN (cachedDeclarationNames mod.program) none)
-        budgetGuard input init am0
-        (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
-        reuse := {
-      externalImports := routed_artN_externalImportMap art reord hAdaptN
-      initialExternals := initializeInstance_externals artN init (hostedServices.externals tgt)
-      entryArgs := entryArgs
-      initialOwned := owned
-      oracleRel := oracleRel
-      frugalOfGuard := frugalOfGuard
-      ordinaryService := hostedServices_ordinaryExternalServiceLaw mod tgt
-      panicService := hostedServices_panicCoreReporterLaw mod _ tgt _
-    }
-    have hNotTopOfRet : ∀ x, st.body = .return x → ¬ (st.sFrames = [.cache entry] ∧ st.restWasm = []) := by
-      intro x hBody hPair
-      exact hTop ⟨⟨x, hBody⟩, hPair.1, hPair.2⟩
-    let openCore : OpenStepCore mod entry artN (ClosureTables.ofModule n) hosts hostedServices oracle tgt
-        (cachedDeclarationNames mod.program) none
-        (UnslottedFrame mod entry artN (cachedDeclarationNames mod.program) none)
-        budgetGuard input init am0
-        (entryFrame (initializeInstance artN init (hostedServices.externals tgt)) entryFn init)
-        reuse := {
-      customFrameMono := fun h hExt => UnslottedFrame.mono h hExt
-      internalFunc? := routed_internalFunc? hChecked hLower hValid reord.routed layout hAdaptN
-      cachedCall := unslotted_coldCall_obligation hLower hValid reord.routed layout hAdaptN
-        accepted admissible entryArgs owned
-      externalCall := externalCall_obligation accepted admissible resolvedN
-        (fun h hExt => UnslottedFrame.mono h hExt) ctxExt
-      closureStep := closureSteps_of_ready
-        (CustomFrame := UnslottedFrame mod entry artN (cachedDeclarationNames mod.program) none) accepted resolvedN
-        rfl (fun facts _ _ _ _ frame => .apply facts frame)
-        (fun h hExt => UnslottedFrame.mono h hExt) entryArgs owned admissible closures
-        (applyFacts_of_routed hChecked hLower hValid reord.routed hAdaptN fun _ _ mem code some_ _ type kept =>
-          routed_internalFuncEntry_of_nonNullary hChecked hLower hValid reord.routed layout hAdaptN mem code some_ type
-            kept)
-      internalCallFallback := unslotted_internalCallFallback_obligation hLower hValid reord.routed
-        layout hAdaptN accepted admissible entryArgs owned
-    }
-    exact ⟨.inl (Classical.choice (general_step_with_customReturn artN accepted admissible resolvedN
-      entryArgs owned openCore st (fun x hBody hFrame hRet =>
-        unslotted_customFrameReturn_nonTop (art := artN) rfl accepted admissible resolvedN
-          entryArgs owned st x hBody (hNotTopOfRet x hBody) hFrame hRet)))⟩
+  exact unslotted_step_observed (init := init) (am0 := am0) (entryFn := entryFn) art reord hLower hValid layout hAdaptN
+    accepted closures admissible resolvedN entryArgs owned lazy miss oracleRel frugalOfGuard .original
 
 /-! ## 4. Unslotted `closedLazy` Protocol Contract & Unified Non-Ground Consumer -/
 
