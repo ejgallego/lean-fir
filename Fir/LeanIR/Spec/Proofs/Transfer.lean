@@ -1,4 +1,9 @@
-import Fir.LeanIR.Spec.Proofs.Accounting
+module
+
+public import Fir.LeanIR.Spec.Proofs.Accounting
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean
 variable {a : WordSize} {m : Module} {h k : Heap a} {o p : OpenSlots}
@@ -154,7 +159,8 @@ theorem ResetPair.bindJoin {pair : ResetPair a} (ok : pair.valid h)
     (flagTy : ImpureType.ofExpr? b.type = some (.scalar .uint8)) :
     bindParams base #[x,b] #[pair.token,pair.shared] =
       .ok ((b.fvarId,pair.shared) :: (x.fvarId,pair.token) :: base) := by
-  simp [bindParams,ensure,tokenTy,flagTy]
+  simp [bindParams,ensure,tokenTy,flagTy,CoreBodies.stream_pair_first,
+    CoreBodies.stream_pair_second]
   rcases ok with ⟨v,t,_⟩ | ⟨v,t⟩ <;> rw [v,t] <;> rfl
 
 /-- An actual successful constructor update also preserves any outstanding

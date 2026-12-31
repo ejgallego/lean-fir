@@ -1,4 +1,8 @@
-import Fir.LeanIR.Spec.Proofs.Preservation
+module
+
+public import Fir.LeanIR.Spec.Proofs.Preservation
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 variable {a : WordSize} {m : Module} {rt out : Runtime a} {o : OpenSlots}
   {v : Value a} {q : Request a} {oracle : ExternalOracle a} {caller : Roots}

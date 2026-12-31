@@ -1,8 +1,12 @@
-import Fir.LeanIR.Spec.Proofs.Forest
+module
+
+public import Fir.LeanIR.Spec.Proofs.Forest
 
 /-! Local ownership rules for the executable machine. Shares are counted
 with multiplicity. The owner of a mutable slot may transfer its share, but
 new edges must descend in a ranking of the graph that survives the write. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 
 variable {a : WordSize} {m : Module} {h k : Heap a} {o p : OpenSlots}

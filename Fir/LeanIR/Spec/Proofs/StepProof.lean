@@ -1,10 +1,14 @@
-import Fir.LeanIR.Spec.Check
-import Fir.LeanIR.Spec.Proofs.External
+module
+
+public import Fir.LeanIR.Spec.Check
+public import Fir.LeanIR.Spec.Proofs.External
 
 /-! One-step preservation. The machine carries no liveness or open-slot
 flags. Dynamic typing accounts for the shares consumed and produced by an
 instruction. Such evidence comes from a last-use / alias analysis upstream.
 The proof below inverts the actual machine step, including calls and returns. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {st next : State a} {h k : Heap a}

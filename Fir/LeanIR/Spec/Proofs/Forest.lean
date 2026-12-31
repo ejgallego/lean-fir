@@ -1,4 +1,8 @@
-import Fir.LeanIR.Spec.Proofs.Transfer
+module
+
+public import Fir.LeanIR.Spec.Proofs.Transfer
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 variable {a : WordSize} {m : Module} {h k t : Heap a} {o p : OpenSlots}
   {r : Roots} {i l : Nat} {c d : HeapCell a} {rt : Runtime a}

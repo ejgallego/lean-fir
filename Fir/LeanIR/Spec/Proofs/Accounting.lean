@@ -1,9 +1,13 @@
-import Fir.LeanIR.Spec.HeapWF
+module
+
+public import Fir.LeanIR.Spec.HeapWF
 
 /-! Ownership bookkeeping independent of syntax. During recursive destruction
 the outstanding children temporarily become roots. Counts include all closed
 slots, even those of a persistent or frozen parent. A missing or dead location
 must have no incoming shares. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 
 abbrev Shares := Location → Nat
