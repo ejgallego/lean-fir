@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalEmbedding
+module
+
+public import FirTalos.Binary.ExternalEmbedding
 
 /-!
 # Small runs under heap extension
@@ -8,6 +10,8 @@ undefined source operation the ownership checker supplies a shape error.
 That error must be reflected in the witness. Termination and defined failure
 impose no further budget obligation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

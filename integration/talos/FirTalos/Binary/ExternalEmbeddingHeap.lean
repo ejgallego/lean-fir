@@ -1,8 +1,12 @@
-import FirTalos.Binary.ExternalEmbedding
+module
+
+public import FirTalos.Binary.ExternalEmbedding
 
 /-!
 # Heap facts for the external oracle embedding
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

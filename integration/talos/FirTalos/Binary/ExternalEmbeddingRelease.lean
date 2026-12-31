@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalEmbeddingHeap
-import FirTalos.Binary.ExternalEmbeddingMono
+module
+
+public import FirTalos.Binary.ExternalEmbeddingHeap
+public import FirTalos.Binary.ExternalEmbeddingMono
 
 /-!
 # Heap operations commute with an embedding into a larger heap
@@ -8,6 +10,8 @@ Release and persistence walk the owned object graph. A successful walk in the
 smaller heap is also a successful walk in the larger heap; extra target cells
 are left untouched.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

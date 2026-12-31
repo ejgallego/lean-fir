@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalEmbedding
+module
+
+public import FirTalos.Binary.ExternalEmbedding
 
 /-!
 # Monotonicity under extension of a heap correspondence
@@ -6,6 +8,8 @@ import FirTalos.Binary.ExternalEmbedding
 Every relation in `ExternalEmbedding` only observes pairs already present in
 the correspondence. Enlarging the pair relation therefore preserves it.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

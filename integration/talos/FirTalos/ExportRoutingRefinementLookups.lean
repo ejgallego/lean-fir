@@ -1,4 +1,6 @@
-import FirTalos.ExportRoutingRefinementPlan
+module
+
+public import FirTalos.ExportRoutingRefinementPlan
 
 /-!
 # What appending evaluators preserves
@@ -7,6 +9,8 @@ Only lookups that already succeed are preserved. A previously unknown
 name may become the name of a private evaluator. Successful translation
 of a body is enough to restrict all its calls to the former class.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

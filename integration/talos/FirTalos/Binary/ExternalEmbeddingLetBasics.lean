@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalEmbeddingMono
-import FirTalos.Binary.ExternalEmbeddingAlloc
+module
+
+public import FirTalos.Binary.ExternalEmbeddingMono
+public import FirTalos.Binary.ExternalEmbeddingAlloc
 
 /-!
 # Shared helpers for source let evaluation
@@ -8,6 +10,8 @@ Literal evaluation either preserves both heaps or appends one related
 literal object. The binder continuation can then reuse the resulting value
 and heap relations.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

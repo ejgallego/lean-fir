@@ -1,5 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.GeneralCoverage
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.GeneralCoverage
+import all Fir.Compiler.GeneralCoverage
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,9 +1,13 @@
-import FirTalos.Binary.ExternalEmbeddingHeap
-import FirTalos.Binary.ExternalEmbeddingMono
+module
+
+public import FirTalos.Binary.ExternalEmbeddingHeap
+public import FirTalos.Binary.ExternalEmbeddingMono
 
 /-!
 # Relational reference retention
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

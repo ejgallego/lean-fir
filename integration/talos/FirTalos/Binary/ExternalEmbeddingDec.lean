@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalEmbeddingHeap
+module
+
+public import FirTalos.Binary.ExternalEmbeddingHeap
 
 /-!
 # The size guard for a checked decrement
@@ -7,6 +9,8 @@ A failing guard depends on the payload of the object being released.
 Additional unrelated heap cells cannot change that payload or turn a
 non-reference argument into a reference.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

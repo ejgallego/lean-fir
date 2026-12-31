@@ -1,4 +1,6 @@
-import Fir.Wasm.Concrete.HeapRefinement
+module
+
+public import Fir.Wasm.Concrete.HeapRefinement
 
 /-!
 # Memory with private data
@@ -11,6 +13,8 @@ The proofs of the helpers compare a whole memory with a model memory. They
 still apply: a hosted operation gives the same result on any memory that
 agrees on `P`, and it leaves the private bytes as they were.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Wasm.Concrete

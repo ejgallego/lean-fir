@@ -1,5 +1,9 @@
-import Fir.Wasm.Handle
-import Interpreter.Wasm.Syntax
+module
+
+public import Fir.Wasm.Handle
+public import Interpreter.Wasm.Syntax
+
+@[expose] public section
 
 namespace FirTalos
 
@@ -67,7 +71,7 @@ private def decodeValueList (table : HandleTable) :
   | kinds, values => .error (.arityMismatch kinds.length values.length)
 
 /-- Decode a complete host argument vector, rejecting both wrong arity and wrong lanes. -/
-def decodeArgs (table : HandleTable) (kinds : Array AbiKind) (values : List Wasm.Value) :
+@[no_expose] def decodeArgs (table : HandleTable) (kinds : Array AbiKind) (values : List Wasm.Value) :
     Except TargetFailure (Array Value) := do
   if kinds.size != values.length then
     throw (.arityMismatch kinds.size values.length)
@@ -83,7 +87,7 @@ private def encodeValueList (table : HandleTable) :
   | kinds, values => .error (.arityMismatch kinds.length values.length)
 
 /-- Encode a complete host result vector and retain all newly allocated handles. -/
-def encodeResults (table : HandleTable) (kinds : Array AbiKind) (values : Array Value) :
+@[no_expose] def encodeResults (table : HandleTable) (kinds : Array AbiKind) (values : Array Value) :
     Except TargetFailure (HandleTable × List Wasm.Value) := do
   if kinds.size != values.size then
     throw (.arityMismatch kinds.size values.size)

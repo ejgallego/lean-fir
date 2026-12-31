@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.TailCall
-import FirTalos.ValidateCalls
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.TailCall
+public import FirTalos.ValidateCalls
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Fresh evaluator names cannot conceal self calls
@@ -9,6 +12,8 @@ Validation resolves every call in a function, including nested and
 unreachable instruction lists. Giving a copy of a checked function an
 unused declaration name cannot turn a call in its body into a self call.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

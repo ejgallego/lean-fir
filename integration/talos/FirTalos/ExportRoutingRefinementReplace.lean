@@ -1,4 +1,7 @@
-import FirTalos.ExportRoutingRefinementLookups
+module
+
+public import FirTalos.ExportRoutingRefinementLookups
+import all Fir.Wasm.Emit.CachedExport
 
 /-!
 # One change of the symbolic definition table
@@ -7,6 +10,8 @@ The replacement inherits the old signature. The only new index is
 immediately after the old table, and the chosen name resolves to precisely
 that index even when the preferred name was in use.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

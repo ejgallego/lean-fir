@@ -1,4 +1,8 @@
-import FirTalos.Codec
+module
+
+public import FirTalos.Codec
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

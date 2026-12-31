@@ -1,6 +1,10 @@
-import FirTalos.Correctness.Host
-import FirTalos.Differential
-import Interpreter.Wasm.Spec.Defs
+module
+
+public import FirTalos.Correctness.Host
+public import FirTalos.Differential
+public import Interpreter.Wasm.Spec.Defs
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

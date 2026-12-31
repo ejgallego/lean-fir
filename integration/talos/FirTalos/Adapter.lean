@@ -1,5 +1,9 @@
-import Fir.Wasm.Validate
-import Interpreter.Wasm.Validate
+module
+
+public import Fir.Wasm.Validate
+public import Interpreter.Wasm.Validate
+
+@[expose] public section
 
 namespace FirTalos
 

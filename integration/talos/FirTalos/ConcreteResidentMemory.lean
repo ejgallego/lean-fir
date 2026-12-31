@@ -1,5 +1,9 @@
-import Fir.Wasm.Concrete.Memory
-import Interpreter.Wasm.Wp.Atomic
+module
+
+public import Fir.Wasm.Concrete.Memory
+public import Interpreter.Wasm.Wp.Atomic
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

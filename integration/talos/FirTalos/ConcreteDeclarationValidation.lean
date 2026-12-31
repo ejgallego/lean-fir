@@ -1,5 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Validate
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Validate
+import all Fir.Wasm.Validate
+
+@[expose] public section
 
 open Fir.Wasm (firstDuplicateIndexed? validateModuleShapeWithIndex)
 

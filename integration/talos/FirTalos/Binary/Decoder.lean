@@ -1,4 +1,6 @@
-import Interpreter.Wasm.Syntax
+module
+
+public import Interpreter.Wasm.Syntax
 
 /-!
 A total decoder for the WebAssembly core binary format. It preserves the
@@ -6,6 +8,8 @@ declarations needed by Talos, including the type section and active segments.
 It checks binary framing and syntax. Static WebAssembly validation is a
 separate operation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -71,7 +75,7 @@ private def readVectorItems {α : Type} (readItem : Parser α) :
     let item ← readItem
     readVectorItems readItem count (item :: items)
 
-def readVector {α : Type} (readItem : Parser α) : Parser (List α) := do
+@[no_expose] def readVector {α : Type} (readItem : Parser α) : Parser (List α) := do
   readVectorItems readItem (← decodeU32) []
 
 /-- A sized payload gets its own byte stream and must consume it completely. -/
@@ -120,7 +124,7 @@ private def decodeSaturatingConversion : Nat → Parser Instruction
   | _ => throw "unknown saturating conversion"
 
 /-- Decode a non-structured instruction after reading its opcode. -/
-def decodeInstr : UInt8 → Parser Instruction
+@[no_expose] def decodeInstr : UInt8 → Parser Instruction
   | 0x00 => pure .unreachable
   | 0x01 => pure .nop
   | 0x0c => .br <$> decodeU32
@@ -341,7 +345,7 @@ private def readInstructions :
       return (instruction :: rest, delimiter)
 
 /-- Decode instructions through the expression's terminating `end`. -/
-def decodeExpr : Parser Program := fun input =>
+@[no_expose] def decodeExpr : Parser Program := fun input =>
   (readInstructions input.length false input).map fun ((body, _), rest) => (body, rest)
 
 private def readType : Parser FuncType := do
@@ -439,7 +443,7 @@ private def readData : Parser DataSegment := do
     offsetType := if expr.isEmpty then some .i32 else none
     offsetExprPresent := !expr.isEmpty, offsetExpr := expr }
 
-def readCode : Parser (List ValueType × Program) := do
+@[no_expose] def readCode : Parser (List ValueType × Program) := do
   let bytes ← readBytes (← decodeU32)
   liftM <| readExact (input := bytes) do
     let groups ← readVector do
@@ -535,7 +539,7 @@ def assemble (sections : Sections) : Except String Module := do
     elements := sections.elements }
 
 /-- Parse a version-1 WebAssembly module, including FIR's numeric extensions. -/
-def decodeWasmModule (bytes : ByteArray) : Except String Module :=
+@[no_expose] def decodeWasmModule (bytes : ByteArray) : Except String Module :=
   match bytes.data.toList with
   | 0x00 :: 0x61 :: 0x73 :: 0x6d :: 0x01 :: 0x00 :: 0x00 :: 0x00 :: rest => do
     assemble (← readSections rest.length 0 {} rest)

@@ -1,5 +1,8 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentPanicReport
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentLinker
 
 /-!
 # The linker replaces calls
@@ -7,6 +10,8 @@ import Fir.Wasm.Emit.ResidentPanicReport
 `subst c` replaces every call by the instructions that `c` gives for its target. The
 steps of the resident linker are substitutions on the functions of the program.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

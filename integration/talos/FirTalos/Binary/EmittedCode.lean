@@ -1,4 +1,6 @@
-import Fir.Wasm.Lower
+module
+
+public import Fir.Wasm.Lower
 
 /-!
 # Instructions used by the linking simulation
@@ -7,6 +9,8 @@ This vocabulary is shared by lowering, the direct self-tail pass and
 the proof that adaptation maps kept instructions to matching Talos code.
 The float instructions arise when a loop restart clears locals.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

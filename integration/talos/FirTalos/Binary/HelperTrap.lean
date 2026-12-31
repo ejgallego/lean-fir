@@ -1,5 +1,9 @@
-import Interpreter.Wasm.Semantics.Lemmas
-import Interpreter.Wasm.Wp.Defs
+module
+
+public import Interpreter.Wasm.Semantics.Lemmas
+public import Interpreter.Wasm.Wp.Defs
+
+@[expose] public section
 
 set_option autoImplicit false
 

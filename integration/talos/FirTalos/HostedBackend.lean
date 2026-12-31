@@ -1,11 +1,20 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.LoweredCalls
-import Fir.Compiler.Contract
-import Fir.Compiler.Coverage
-import Fir.Compiler.ContractProbes
-import Fir.Compiler.HeapClosures
-import FirTalos.Correctness.Exports
-import FirTalos.HostedRouting
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.LoweredCalls
+public import Fir.Compiler.Contract
+public import Fir.Compiler.Coverage
+public import Fir.Compiler.ContractProbes
+public import Fir.Compiler.HeapClosures
+public import FirTalos.Correctness.Exports
+public import FirTalos.HostedRouting
+import all Fir.Wasm.Emit.CachedExport
+meta import Fir.Compiler.Contract
+meta import Fir.Compiler.ContractProbes
+meta import Fir.Compiler.HeapClosures
+meta import Fir.Compiler.Coverage
+meta import FirTalos.Correctness.Exports
+meta import FirTalos.HostedRouting
 
 /-!
 # Concrete hosted backend boundary
@@ -15,6 +24,8 @@ the adapted module that Talos executes. Hosted export lookup starts from the
 original Lean `Name`, resolves it through Talos's real `findExport`, and keeps
 the source-map function origin with the physical function signature.
 -/
+
+@[expose] public section
 
 namespace FirTalos
 
@@ -51,7 +62,7 @@ private def checkedParamRows (program : Fir.LeanIR.ImpureProgram)
 /-- The source signature selected by FIR lowering for a named declaration.
 Void declaration parameters retain Lean's physical erased lane, and a
 straight-line declaration may use FIR's checked refined result lane. -/
-def sourceEntryAbi? (program : Fir.LeanIR.ImpureProgram) (entry : Name) :
+@[no_expose] def sourceEntryAbi? (program : Fir.LeanIR.ImpureProgram) (entry : Name) :
     Option HostedAbi := do
   let declaration ← program.findDecl? entry
   let params ← (checkedParamRows program declaration declaration.params.toList).toOption
@@ -690,7 +701,7 @@ private def originMatchesSourceName : Option FunctionOrigin → Name → Bool
 
 /-- Resolve through Talos's concrete string export lookup, then retain the
 source-map origin, unified function index and physical ABI. -/
-def hostedLookupExport (artifact : HostedArtifact) (sourceName : Name) :
+@[no_expose] def hostedLookupExport (artifact : HostedArtifact) (sourceName : Name) :
     Option (HostedExport × HostedAbi) := do
   let module := artifact.adapted.wasmModule
   let index ← module.findExport (Fir.Wasm.Symbol.spelling sourceName)

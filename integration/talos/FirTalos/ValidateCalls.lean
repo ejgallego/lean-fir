@@ -1,6 +1,9 @@
-import Fir.Wasm.ValidateLaws
-import Fir.Wasm.RuntimeOpLaws
-import Batteries.Tactic.OpenPrivate
+module
+
+public import Fir.Wasm.ValidateLaws
+public import Fir.Wasm.RuntimeOpLaws
+public import Batteries.Tactic.OpenPrivate
+import all Fir.Wasm.Validate
 
 /-!
 # Agreement of the validator's call table and direct lookup
@@ -9,6 +12,8 @@ The indexed checker folds imports before definitions and keeps the first
 entry for a name. This agrees with the direct signature lookup even if
 the module contains duplicate names.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

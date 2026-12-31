@@ -1,8 +1,13 @@
-import FirTalos.Binary.LinkerSubst
-import Fir.Wasm.RuntimeOpLaws
-import Fir.Wasm.ValidateLaws
+module
+
+public import FirTalos.Binary.LinkerSubst
+public import Fir.Wasm.RuntimeOpLaws
+public import Fir.Wasm.ValidateLaws
+import all Fir.Wasm.Emit.ResidentLinker
 
 /-! # What a successful persistent plan returns -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

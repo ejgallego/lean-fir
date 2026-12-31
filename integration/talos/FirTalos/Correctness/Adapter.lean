@@ -1,5 +1,12 @@
-import FirTalos.Adapter
-import Fir.Wasm.Emit.Binary
+module
+
+public import FirTalos.Adapter
+public import Fir.Wasm.Emit.Binary
+meta import FirTalos.Adapter
+meta import Fir.Wasm.Emit.Binary
+meta import Interpreter.Wasm.Syntax
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

@@ -1,4 +1,8 @@
-import FirTalos.Adapter
+module
+
+public import FirTalos.Adapter
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

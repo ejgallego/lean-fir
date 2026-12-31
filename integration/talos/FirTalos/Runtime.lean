@@ -1,7 +1,11 @@
-import FirTalos.Adapter
-import FirTalos.Codec
-import Fir.LeanIR.Interpreter
-import Interpreter.Wasm.Host
+module
+
+public import FirTalos.Adapter
+public import FirTalos.Codec
+public import Fir.LeanIR.Interpreter
+public import Interpreter.Wasm.Host
+
+@[expose] public section
 
 namespace FirTalos
 
@@ -351,7 +355,7 @@ failed-reset path.
   | _, _ => decodeArgs table operation.signature.params physicalArgs
 
 /-- The semantic host step, factored independently from Talos's `HostFn` record. -/
-def hostStep (operation : HostOperation) (initial : Wasm.Store RuntimeHost)
+@[no_expose] def hostStep (operation : HostOperation) (initial : Wasm.Store RuntimeHost)
     (physicalArgs : List Wasm.Value) : Wasm.HostResult RuntimeHost :=
   let initial := clearTrapState initial
   match decodeHostArgs operation initial.host.handles physicalArgs with
@@ -654,7 +658,7 @@ private def resolveImports (index : Nat) :
       return operation :: (← resolveImports (index + 1) imports)
 
 /-- Resolve every FIR import exactly once, preserving declaration order. -/
-def resolveHosts (source : Fir.Wasm.Module) : Except ResolverError ResolvedHosts := do
+@[no_expose] def resolveHosts (source : Fir.Wasm.Module) : Except ResolverError ResolvedHosts := do
   match validateModule source with
   | .ok _ => pure ()
   | .error error => throw (.invalidModule error)

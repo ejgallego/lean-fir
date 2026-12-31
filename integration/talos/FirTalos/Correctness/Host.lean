@@ -1,5 +1,9 @@
-import FirTalos.Correctness.Adapter
-import FirTalos.Runtime
+module
+
+public import FirTalos.Correctness.Adapter
+public import FirTalos.Runtime
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

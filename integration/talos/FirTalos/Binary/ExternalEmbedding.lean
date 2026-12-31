@@ -1,4 +1,6 @@
-import Fir.Compiler.Contract
+module
+
+public import Fir.Compiler.Contract
 
 /-!
 # Comparing a source run with a run containing additional heap cells
@@ -8,6 +10,8 @@ no address. Each allocation in the smaller run has a distinct counterpart
 in the larger one. All access goes through this partial correspondence.
 Dead objects retain their size charge, without a constraint on their fields.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

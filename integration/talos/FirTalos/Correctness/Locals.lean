@@ -1,6 +1,10 @@
-import FirTalos.Correctness.ABI
-import FirTalos.Adapter
-import Interpreter.Wasm.Locals
+module
+
+public import FirTalos.Correctness.ABI
+public import FirTalos.Adapter
+public import Interpreter.Wasm.Locals
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

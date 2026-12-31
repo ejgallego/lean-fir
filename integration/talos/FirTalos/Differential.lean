@@ -1,7 +1,11 @@
-import FirTalos.Runtime
-import Fir.LeanIR.PassCorrectness
-import Fir.Wasm.WellFormed
-import Interpreter.Wasm.Semantics
+module
+
+public import FirTalos.Runtime
+public import Fir.LeanIR.PassCorrectness
+public import Fir.Wasm.WellFormed
+public import Interpreter.Wasm.Semantics
+
+@[expose] public section
 
 namespace FirTalos
 
@@ -46,7 +50,7 @@ def TargetObservation.toSource? : TargetObservation → Option Observation
 private def runtimeSummary (runtime : RuntimeState) : String :=
   s!"heap cells={runtime.heap.length}, world={runtime.world}, trace events={runtime.trace.size}"
 
-def TargetObservation.describe : TargetObservation → String
+@[no_expose] def TargetObservation.describe : TargetObservation → String
   | .returned value runtime => s!"returned {repr value}; {runtimeSummary runtime}"
   | .sourceFault fault runtime => s!"source fault {repr fault}; {runtimeSummary runtime}"
   | .targetTrap failure runtime => s!"target trap {repr failure}; {runtimeSummary runtime}"
@@ -84,7 +88,7 @@ private partial def closeReachableLoop (heap : Heap) :
   | pending@(_ :: _), seen => closeReachableLoop heap pending seen
 
 /-- Heap locations transitively reachable from observable object roots. -/
-def reachableLocations (heap : Heap) (roots : List Value) : List Location :=
+@[no_expose] def reachableLocations (heap : Heap) (roots : List Value) : List Location :=
   closeReachable heap (roots.filterMap heapLocation?) []
 
 /-- Canonical reachable heap slice, kept in the runtime heap's deterministic order. -/
@@ -130,7 +134,7 @@ private def heapSummary (heap : Heap) : String :=
       heapObjectSummary cell.object})"
 
 /-- Reproducible field-level evidence when two executable observations disagree. -/
-def observationDifferences (source target : Observation) : Array String := Id.run do
+@[no_expose] def observationDifferences (source target : Observation) : Array String := Id.run do
   let mut differences := #[]
   if source.outcome != target.outcome then
     differences := differences.push
@@ -245,7 +249,8 @@ theorem compareObservations_returned_empty_tagged_42 :
         (.returned (.object (.tagged (UInt64.ofNat 42))) {}) =
       .related
         ({ outcome := .returned (.object (.tagged (UInt64.ofNat 42))), heap := [], world := 0, trace := #[] } : Observation)
-        (.returned (.object (.tagged (UInt64.ofNat 42))) {}) := rfl
+        (.returned (.object (.tagged (UInt64.ofNat 42))) {}) := by
+  rfl
 
 def sourceFuel : Nat := 1000
 def targetFuel : Nat := 1000
@@ -285,7 +290,7 @@ private def runSourceExport (fuel : Nat) (externals : ExternalImpl)
 Run final impure LCNF and its generated Talos module from the same entry and
 semantic arguments, then compare outcome, world, trace, and reachable heap.
 -/
-def runDifferential (program : Fir.LeanIR.ImpureProgram) (entry : Lean.Name)
+@[no_expose] def runDifferential (program : Fir.LeanIR.ImpureProgram) (entry : Lean.Name)
     (args : Array Value) (externals : ExternalImpl := rejectExternals) :
     DifferentialResult :=
   match runSourceExport sourceFuel externals program entry args with

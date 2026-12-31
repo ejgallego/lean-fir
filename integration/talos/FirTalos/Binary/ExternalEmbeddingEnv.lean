@@ -1,5 +1,10 @@
-import FirTalos.Binary.ExternalEmbedding
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.Binary.ExternalEmbedding
+public import Batteries.Tactic.OpenPrivate
+import all Fir.LeanIR.Spec.Ownership.Params
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

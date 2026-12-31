@@ -1,6 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.Coverage
-import Fir.Wasm.Validate
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.Coverage
+public import Fir.Wasm.Validate
+import all Fir.Wasm.Validate
+
+@[expose] public section
 
 open Fir.Wasm
 open private duplicatePassStep duplicateScan duplicatePass_absent_of_nodup from Fir.Wasm.Validate

@@ -1,6 +1,9 @@
-import FirTalos.Adapter
-import Fir.Wasm.Validate
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.Adapter
+public import Fir.Wasm.Validate
+public import Batteries.Tactic.OpenPrivate
+import all Fir.Wasm.Validate
 
 /-!
 # Transport of an adapted evaluator
@@ -10,6 +13,8 @@ calls actually emitted by the original body require an index and
 signature agreement. Failed validation can mention the function name
 in diagnostics, so the proof compares the successful flows.
 -/
+
+@[expose] public section
 
 namespace FirTalos.ExportRoutingRefinement
 
@@ -599,9 +604,15 @@ private theorem checkLoadPhysical_toOption_name_eq
         exceptToOption_bind, exceptToOption_throw, exceptToOption_map]
   | some decl =>
       have leftSome : left.module.memory = some decl := memory.trans h
-      simpa [checkLoadPhysical, checkUnaryPhysical, representativeKind,
-        h, leftSome, Option.mapM] using
-        checkUnaryPhysical_toOption_name_eq left right stack? .i32 result
+      have load : ∀ context : Fir.Wasm.CheckContext, context.module.memory = some decl →
+          checkLoadPhysical context stack? result =
+            checkUnaryPhysical context stack? .i32 result := by
+        intro context present
+        unfold checkLoadPhysical checkUnaryPhysical
+        rw [present]
+        rfl
+      rw [load left leftSome, load right h]
+      exact checkUnaryPhysical_toOption_name_eq left right stack? .i32 result
 
 private theorem checkStorePhysical_toOption_name_eq
     (left right : Fir.Wasm.CheckContext) (stack? : Option Fir.Wasm.OperandStack)

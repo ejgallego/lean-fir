@@ -1,6 +1,12 @@
-import FirTalos.Binary.LinkerPlan
+module
+
+public import FirTalos.Binary.LinkerPlan
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentCallSite
 
 /-! # A function before and after the linker's steps -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

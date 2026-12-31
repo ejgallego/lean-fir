@@ -1,6 +1,9 @@
-import Fir.Wasm.Emit.ResidentCallSite
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.DecrementSums
+module
+
+public import Fir.Wasm.Emit.ResidentCallSite
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.DecrementSums
+import all Fir.Wasm.Emit.ResidentCallSite
 
 /-!
 # The analysis counts assignments
@@ -9,6 +12,8 @@ import FirTalos.Binary.DecrementSums
 matching call, and all assignments. If the numbers are equal, then each assignment
 follows a matching call (`Equal.set`), also in nested code (`Equal.block` and so on).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

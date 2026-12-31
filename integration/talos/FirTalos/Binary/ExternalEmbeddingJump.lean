@@ -1,4 +1,8 @@
-import FirTalos.Binary.ExternalEmbeddingEnv
+module
+
+public import FirTalos.Binary.ExternalEmbeddingEnv
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

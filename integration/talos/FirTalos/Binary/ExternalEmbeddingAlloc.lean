@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalEmbeddingHeap
+module
+
+public import FirTalos.Binary.ExternalEmbeddingHeap
 
 /-!
 # Heap correspondence after scalar-host allocation
@@ -6,6 +8,8 @@ import FirTalos.Binary.ExternalEmbeddingHeap
 When the scalar host allocates one object, extend the heap renaming with the
 pair of newly appended heap indices. Existing pairs remain unchanged.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Adapter
-import Fir.Wasm.Emit.CachedExport
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Adapter
+public import Fir.Wasm.Emit.CachedExport
+import all Fir.Wasm.Emit.CachedExport
 
 /-!
 # Cache dispatch on a pre-routing module
@@ -16,6 +19,8 @@ an existing guard, it leaves that row and its evaluator alone.
 We use definition indices for the two tables and absolute Wasm indices
 for calls into the import prefix.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

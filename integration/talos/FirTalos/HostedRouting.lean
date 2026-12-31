@@ -1,5 +1,8 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.CachedExport
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.CachedExport
+import all Fir.Wasm.Emit.CachedExport
 
 /-!
 # Uncached functions keep their bodies
@@ -8,6 +11,8 @@ Each routing step either returns the original module or updates one
 initializer and appends an evaluator. All uncached rows keep their original
 index and their full executable body throughout the fold.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

@@ -1,9 +1,11 @@
-import FirTalos.Binary.ExternalEmbeddingAlloc
-import FirTalos.Binary.ExternalEmbeddingMono
-import FirTalos.Binary.ExternalEmbeddingHeap
-import FirTalos.Binary.ExternalEmbeddingRead
-import FirTalos.Binary.ExternalEmbeddingEnv
-import FirTalos.Binary.ExternalEmbeddingCode
+module
+
+public import FirTalos.Binary.ExternalEmbeddingAlloc
+public import FirTalos.Binary.ExternalEmbeddingMono
+public import FirTalos.Binary.ExternalEmbeddingHeap
+public import FirTalos.Binary.ExternalEmbeddingRead
+public import FirTalos.Binary.ExternalEmbeddingEnv
+public import FirTalos.Binary.ExternalEmbeddingCode
 
 /-!
 # Paired constructor mutation
@@ -11,6 +13,8 @@ import FirTalos.Binary.ExternalEmbeddingCode
 A successful constructor update changes one paired cell. The heap relation is
 preserved by updating both cells at the same related indices.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

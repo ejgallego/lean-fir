@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalEmbedding
+module
+
+public import FirTalos.Binary.ExternalEmbedding
 
 /-!
 # Read operations preserve related constructor data
@@ -7,6 +9,8 @@ The embedding relation records identical constructor metadata and fields, and
 keeps paired live heap cells synchronized. The source read operations therefore
 produce related results or the same fault on both heaps.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

@@ -1,4 +1,8 @@
-import FirTalos.Correctness.Adapter
+module
+
+public import FirTalos.Correctness.Adapter
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

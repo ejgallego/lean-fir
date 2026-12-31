@@ -1,8 +1,12 @@
-import FirTalos.Binary.ExternalEmbeddingHeap
-import FirTalos.Binary.ExternalEmbeddingRead
-import FirTalos.Binary.ExternalEmbeddingEnv
+module
+
+public import FirTalos.Binary.ExternalEmbeddingHeap
+public import FirTalos.Binary.ExternalEmbeddingRead
+public import FirTalos.Binary.ExternalEmbeddingEnv
 
 /-! # Source code transitions under heap extension -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

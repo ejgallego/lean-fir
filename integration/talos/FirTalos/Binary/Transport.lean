@@ -1,4 +1,8 @@
-import Interpreter.Wasm.Spec.Defs
+module
+
+public import Interpreter.Wasm.Spec.Defs
+
+@[expose] public section
 
 set_option autoImplicit false
 
