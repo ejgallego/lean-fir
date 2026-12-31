@@ -82,6 +82,8 @@ def argTypes (a : WordSize) : Name → Option (List ArgType)
   | ``ByteArray.size => some [.bytes]
   | ``ByteArray.get => some [.bytes,.nat,.any]
   | ``ByteArray.uget => some [.bytes,.any,.any]
+  | ``ByteArray.push => some [.bytes,.any]
+  | ``ByteArray.copySlice => some [.bytes,.nat,.bytes,.nat,.nat,.any]
   | ``String.getUTF8Byte | ``String.decodeChar => some [.string,.nat,.any]
   | `Array.size | `Array.usize => some [.any,.array]
   | `Array.mkEmpty | `Array.emptyWithCapacity => some [.any,.nat]
