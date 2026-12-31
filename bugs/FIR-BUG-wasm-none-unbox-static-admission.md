@@ -48,7 +48,7 @@ successful unbox, including the unrelated environment above.
 
 ## Proof or differential evidence
 
-In `blueprint/FirBlueprint/Targets/UnboxBoundary.lean`,
+In [`blueprint/FirBlueprint/Targets/UnboxBoundary.lean`](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/FirBlueprint/Targets/UnboxBoundary.lean),
 `unboxCounterexample` supplies the witnesses for any identifier and kind.
 `unboxSupported_empty` derives a contradiction from any instance.
 `UnboxFrame.excludedStep` in `UnboxAdmission.lean` excludes every
@@ -86,3 +86,6 @@ none
 ## Resolution and regression
 
 unresolved
+
+The files linked at `dcd05d809` were removed from the tree. The links show them at
+the last archived commit that had them.

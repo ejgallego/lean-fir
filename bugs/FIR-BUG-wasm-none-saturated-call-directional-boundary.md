@@ -58,21 +58,21 @@ and `targetResultRefines` require the directional test. A general object
 kind is compatible with a tagged kind but does not refine it. The fixed
 capture is a general object in all four cases.
 
-[The reached call](../blueprint/FirBlueprint/Targets/ObjectBoundaryReached.lean)
+[The reached call](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/FirBlueprint/Targets/ObjectBoundaryReached.lean)
 proves support, lowering, finite safety at the call, reconstruction, the
 presence of the matcher and successful source return. Its theorem
 `reached_boundary` excludes ordinary source admission whenever either
-receiver is tagged. [The admission criterion](../blueprint/FirBlueprint/Targets/ObjectBoundaryMatcher.lean)
+receiver is tagged. [The admission criterion](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/FirBlueprint/Targets/ObjectBoundaryMatcher.lean)
 shows that a constructor schema yields the same answer.
-[Compiler acceptance](../blueprint/FirBlueprint/Targets/ObjectAccepted.lean)
+[Compiler acceptance](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/FirBlueprint/Targets/ObjectAccepted.lean)
 constructs the checked compilation and the entry condition for both
 encodable inputs. Capture itself is outside current-step admission even
-with the forty-byte reserve. [Parameter erasure](../blueprint/FirBlueprint/Targets/ObjectPhysicalErasure.lean)
+with the forty-byte reserve. [Parameter erasure](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/FirBlueprint/Targets/ObjectPhysicalErasure.lean)
 proves that changing the receiving parameter alone preserves the physical
 module, hosts and initial store. With a general result binder, this gives
 Wasm return for all encodable inputs and any caller stack suffix.
 
-[The complete run](../blueprint/FirBlueprint/Targets/ObjectCompiledRun.lean)
+[The complete run](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/FirBlueprint/Targets/ObjectCompiledRun.lean)
 now covers all four configurations on encodable tags. The two nested tests
 and the internal projection give a sharp Wasm fuel cutoff of four. The
 first test leaves the closure live, the second consumes it and the
@@ -114,7 +114,7 @@ Unresolved. The executable fixture records the supported calls.
 
 ## Named receiver with an allocated operand
 
-[PapSource](../blueprint/Tests/PapSource.lean) separates the same two
+[PapSource](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/Tests/PapSource.lean) separates the same two
 requirements for a named receiver. The fresh UInt64 box is a heap
 object for every payload. The local compiler kind is `.tobject` and
 the receiving formal is `.object`. Applying `resolution_iff_refinement`
@@ -127,3 +127,6 @@ Both compiled executions in the test return the expected box.
 
 Run `make blueprint-targets` for the complete control, including both
 lowerings and the original positional argument tests.
+
+The files linked at `dcd05d809` were removed from the tree. The links show them at
+the last archived commit that had them.

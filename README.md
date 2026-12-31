@@ -147,7 +147,6 @@ re-exported.
 - `Inspect`: legacy coverage and real `simpCase` checkpoint diagnostics.
 - `docs/validation.md`: corpus, artifacts, comparison contract, the active
   shared-provider V8 path, and the planned Talos backend handoff.
-- `docs/research.md`: research rationale and earlier compiler snapshots.
 - `docs/lcnf-to-c.md`: historical Lean 4.33 account from expressions through
   LCNF to direct C emission.
 - `docs/wasm-artifact-generation.md`: comparison and selection guide for the

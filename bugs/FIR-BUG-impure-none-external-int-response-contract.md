@@ -35,7 +35,7 @@ example (before : Fir.LeanIR.Impure.RuntimeState)
   rfl
 ```
 
-In `blueprint/FirBlueprint/Targets/Admission.lean`, after the existing namespace
+In [`blueprint/FirBlueprint/Targets/Admission.lean`](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/FirBlueprint/Targets/Admission.lean), after the existing namespace
 opens and before `externalSpec`, Beam also checks:
 
 ```lean
@@ -97,8 +97,8 @@ contract, silently change its semantics, or rule out tagged responses in the
 Blueprint's primitive specification to make admission vacuous.
 
 On the 4.37 integration branch, `make blueprint-targets` checks
-[SignedSite](../blueprint/FirBlueprint/Targets/SignedSite.lean)
-and [SignedExamples](../blueprint/FirBlueprint/Targets/SignedExamples.lean).
+[SignedSite](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/FirBlueprint/Targets/SignedSite.lean)
+and [SignedExamples](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/FirBlueprint/Targets/SignedExamples.lean).
 For aligned successful validation calls to `Int.ofNat`, `Int.neg`, `Int.add`
 and `Int.sub`, `Signed.admission` proves the current pure-external union
 admits some price exactly outside the signed 32-bit interval.
@@ -117,8 +117,11 @@ rule has changed.
 None. No production semantic change is made. The Blueprint keeps its
 specification hole and exposes external realization and admission as separate
 open obligations. Full contract design is in the
-[external contracts and request domains chapter](../blueprint/FirBlueprint/Chapters/ExternalDomains.lean).
+[external contracts and request domains chapter](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/FirBlueprint/Chapters/ExternalDomains.lean).
 
 ## Upstream tracking
 
 FIR-local W6/root semantic review; no Lean or VBP upstream bug is claimed.
+
+The files linked at `dcd05d809` were removed from the tree. The links show them at
+the last archived commit that had them.

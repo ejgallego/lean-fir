@@ -18,7 +18,7 @@ The named call replay selected a different capture descriptor.
 
 ## Minimal reproduction
 
-The last padded program in [PapSource](../blueprint/Tests/PapSource.lean)
+The last padded program in [PapSource](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/Tests/PapSource.lean)
 boxes a UInt64 and captures the pointer after an erased argument. The
 indirect call also generates a partial-application arm for the same target.
 
@@ -71,3 +71,6 @@ None.
 Fixed in 4e3c782ae. The test now extracts the numeric call, checks its
 import against both argument compilers and checks the replayed header
 descriptor. Both ownership cases run in ordinary and filtered modules.
+
+The files linked at `dcd05d809` were removed from the tree. The links show them at
+the last archived commit that had them.

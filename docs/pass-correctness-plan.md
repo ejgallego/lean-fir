@@ -19,11 +19,12 @@ numbers of steps. The [impure observation relation](../Fir/LeanIR/PassCorrectnes
 compares the outcome, world, ordered events and reachable heap up to
 address renaming. Unreachable garbage may differ.
 
-Two examples show what remains to compose.
+The proofs of single passes were removed from the tree. Two of them, at the
+last commit that had them, show what remains to compose.
 
-- [Dead-variable elimination](../Fir/LeanIR/Passes/ElimDeadProgram.lean)
+- [Dead-variable elimination](https://github.com/ejgallego/lean-fir/blob/dcd05d809/Fir/LeanIR/Passes/ElimDeadProgram.lean)
   relates shadow programs under machine laws and an initial invariant.
-- [Case simplification](../Fir/LeanIR/Passes/SimpCaseCompilerBridge.lean)
+- [Case simplification](https://github.com/ejgallego/lean-fir/blob/dcd05d809/Fir/LeanIR/Passes/SimpCaseCompilerBridge.lean)
   requires a sound case boundary and a successful shadow traversal.
   Comparing that traversal against a compiler run checks one input.
   General preservation also needs a correspondence proof for the pass.
@@ -40,7 +41,7 @@ return a related result and preserve the caller's stack. Event-prefix
 agreement alone cannot establish a terminal result. Semantic faults and
 continuing executions need their own observation claims.
 
-[Named closures](fir-ii-source-typing.md#what-crosses-a-named-call)
+[Named closures](https://github.com/ejgallego/lean-fir/blob/10275d471/docs/fir-ii-source-typing.md#what-crosses-a-named-call)
 illustrate why these domains matter. A receiver can satisfy the local
 argument check with evidence from its caller. A theorem for every export
 must also justify other ways of entering that receiver.

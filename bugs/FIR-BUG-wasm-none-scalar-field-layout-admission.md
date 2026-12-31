@@ -118,3 +118,11 @@ refinement experiments; it does not repair production admission by itself.
 
 The older proof and the files linked above were retired. The links show them at
 the last commit that had them.
+
+2026-12-31, read in the code: in the source semantics of record (`Fir.LeanIR.Spec`),
+`Constructor.width` checks the slot and the byte range of each scalar read and
+write. A constructor stores its scalars as bytes, so an overlapping write changes the
+same bytes as in memory. `Fir/LeanIR/Spec/Tests/Machine.lean` tests two writes that
+are refused and one that overlaps. The backend check `supportedCodeWithJoins` now
+checks that the offset fits in 32 bits, but not that the write stays inside the
+scalar bytes of the object. This card stays open for the backend.

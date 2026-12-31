@@ -146,7 +146,7 @@ none
 unresolved
 
 
-For the affine runner, `blueprint/Tests/CapturedAffine.lean` passes the
+For the affine runner, [`blueprint/Tests/CapturedAffine.lean`](https://github.com/ejgallego/lean-fir/blob/dcd05d809/blueprint/Tests/CapturedAffine.lean) passes the
 checked definition's readback to `Affine.evaluate?`. The theorem
 `Affine.evaluate_eq` applies that same runner to the original capture.
 The executable checks include promotion on each input and a result above
@@ -154,3 +154,6 @@ the wasm32 word range.
 
 The older proof and the files linked above were retired. The links show them at
 the last commit that had them.
+
+The files linked at `dcd05d809` were removed from the tree. The links show them at
+the last archived commit that had them.
