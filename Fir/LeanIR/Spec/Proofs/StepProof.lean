@@ -281,8 +281,15 @@ theorem Request.typed_scalars {q : Request a} (scalars : ∀ v ∈ q.args, ∃ x
     · rename_i xs i _
       rw [(pair xs (by simp)).1,(pair i (by simp)).2]
     · rfl
+  have character : decodes h q.args.toList = decodes k q.args.toList := by
+    generalize q.args.toList = vs at each
+    unfold decodes
+    split
+    · obtain ⟨_,bad⟩ := each _ (List.mem_cons_self ..)
+      cases bad
+    · rfl
   unfold Request.typed
-  rw [range]
+  rw [range,character]
   cases argTypes a q.name with
   | none => rfl
   | some ts => simp only [types ts _ each]

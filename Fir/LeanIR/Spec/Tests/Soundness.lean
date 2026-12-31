@@ -1550,7 +1550,7 @@ namespace TypedArguments
 
 private def cells : Heap .bits32 :=
   #[{object := .string "abc"},{object := .natural (2^40)},{object := .array #[.object (.tagged 7 (by decide))]},
-    {object := .byteArray ⟨#[1,2]⟩}]
+    {object := .byteArray ⟨#[1,2]⟩},{object := .string "é"}]
 private def num (n : Nat) (h : n ≤ WordSize.bits32.maxTaggedPayload := by decide) : Value .bits32 :=
   .object (.tagged n h)
 private def asked (f : Name) (args : List (Value .bits32)) (pub := false) : Bool :=
@@ -1584,6 +1584,11 @@ private def asked (f : Name) (args : List (Value .bits32)) (pub := false) : Bool
 #guard !asked ``Int.add [num 1,ptr 1]
 #guard !asked ``USize.ofNat [ptr 0]
 #guard !asked ``String.decodeChar [ptr 1,num 0,.erased]
+-- A character must start at the position. Cell 4 holds "é", which has two bytes.
+#guard asked ``String.decodeChar [ptr 0,num 2,.erased]
+#guard !asked ``String.decodeChar [ptr 0,num 3,.erased]
+#guard asked ``String.decodeChar [ptr 4,num 0,.erased]
+#guard !asked ``String.decodeChar [ptr 4,num 1,.erased]
 -- The checked read is defined for every index.
 #guard asked `Array.get!Internal [.erased,num 0,ptr 2,num 9]
 

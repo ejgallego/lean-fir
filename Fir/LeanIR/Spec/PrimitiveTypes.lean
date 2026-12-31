@@ -116,6 +116,14 @@ def inRange (h : Heap a) : List (Value a) → Bool
     | _, _ => false
   | _ => false
 
+/-- A character of the string starts at the position. Lean erases the proof of
+this that `String.decodeChar` takes. -/
+def decodes (h : Heap a) : List (Value a) → Bool
+  | [.object (.heap l),i,_] => match h[l]?, indexOf h i with
+    | some { object := .string s, .. }, some k => (s.toByteArray.utf8DecodeChar? k).isSome
+    | _, _ => false
+  | _ => false
+
 /-- A primitive without a condition on its arguments. -/
 def unconditioned (a : WordSize) (f : Name) (publicIO : Bool) : Bool :=
   publicIO || ((argTypes a f).isNone && !provedIndex f)
@@ -127,12 +135,14 @@ def Request.typed (q : Request a) (h : Heap a) : Bool :=
     ((match argTypes a q.name with
       | none => true
       | some ts => ts.length == q.args.size && (ts.zip q.args.toList).all fun (t,v) => t.admits h v) &&
-    (!provedIndex q.name || inRange h q.args.toList))
+    (!provedIndex q.name || inRange h q.args.toList) &&
+    (q.name != ``String.decodeChar || decodes h q.args.toList))
 
 theorem Request.typed_of_unconditioned {q : Request a} (free : unconditioned a q.name q.publicIO = true)
     (h : Heap a) : q.typed h = true := by
   unfold unconditioned at free
   unfold Request.typed
   cases pub : q.publicIO <;> cases ts : argTypes a q.name <;> simp_all
+  exact .inl fun is => by simp [is, argTypes] at ts
 
 end Fir.LeanIR.Spec
