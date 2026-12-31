@@ -74,6 +74,16 @@ needed to track these counts, fix the Blueprint itself.
   the assignment. A concrete program is a test of a general theorem.
 - A premise that some accepted program violates is a defect of the theorem, not
   an open case. Repair the statement first.
+- **Minimal TCB boundary:** Keep emitter bytecode, helper recognition,
+  per-helper reserve formulas, and allocator internals inside the proof; the
+  top-level statement speaks only of source semantics, Wasm execution,
+  observations, and (at most) a small lowering-independent source bound.
+- **Fix bugs at the source, not in the statement:** Never add a theorem
+  exception or carve-out for a runtime or emitter bug; file a `bugs/` card and
+  fix the implementation.
+- **Single-RFC contract changes:** Any change to `CompilerV2Goal`, `Correct`,
+  or `Spec` requires one maintainer-approved RFC via the coordinator before
+  implementation, kept separate from coverage-landing work.
 - `Joint.Check.tableContract?` is a diagnostic and regression probe, never a
   shipping substitute for discharging `tableContract`'s premises universally.
 - Test each interface early with one small program that goes through all layers.

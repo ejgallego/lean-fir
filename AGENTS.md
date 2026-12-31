@@ -51,6 +51,41 @@ These rules apply to every agent and worktree in this repository.
   probe, never a shipping replacement for proving `tableContract`'s premises
   universally from `Accepted ∧ Supported`.
 
+## Statement & TCB discipline (HARD RULE)
+
+These rules govern `CompilerV2Goal`, `Correct`, `ResultRel`, `LegalInput`,
+`Accepted`, `Spec`, and any other trusted theorem statement. The integration
+coordinator enforces them at every review and landing.
+
+- **Minimal TCB boundary & readability budget:** The top-level compiler
+  statement must stay short, human-readable, and expressible purely in terms of
+  source LCNF semantics, Wasm/Talos execution, and observable behavior (plus at
+  most a small, lowering-independent source memory bound). Never leak emitter
+  bytecode, helper recognition, per-helper reserve formulas, allocator
+  free-list layouts, or internal simulation invariants (`HeapRel`, `Follows`,
+  `reenter`, `BinaryBlocks`) into the trusted statement; keep them inside the
+  proof as sufficient bounds or internal invariants.
+- **Single RFC, single approval channel:** Any change to a top-level theorem
+  statement or shared semantic contract requires **one** consolidated short RFC
+  reviewed and approved by the maintainer through the integration coordinator
+  before implementation begins. Do not negotiate competing contract clauses
+  across parallel agent threads or land ad-hoc contract patches on feature
+  branches.
+- **Fix runtime bugs, never theorem exceptions:** When falsification or proof
+  reveals a runtime or emitter defect (such as an RC leak or un-reused block
+  size), file a `bugs/` card and fix the implementation. Never add an
+  exception, exclusion, or carve-out to the theorem statement to accommodate a
+  known bug.
+- **Ship-then-redesign cadence:** Do not mix active statement/TCB redesign with
+  shipping proof-coverage milestones. Land in-flight coverage milestones on
+  `main` first with zero statement churn; run statement redesign as a bounded,
+  single-RFC cycle with an explicit freeze on statement edits elsewhere.
+- **Coordinator enforcement & audit gate:** The integration coordinator rejects
+  any handoff that expands or modifies the trusted statement without prior RFC
+  approval, and runs a statement/definition diff audit, `#print axioms` check
+  (`[propext, Classical.choice, Quot.sound]` only, zero `sorry`), and
+  independent check review before fast-forwarding `main`.
+
 ## Compiler proof swarms
 
 - Before assigning proof work, name the general theorem, the precise premise
