@@ -43,23 +43,23 @@ variable {m : Spec.Module} {tables : ClosureTables} {tgt : TargetOracle} {src : 
 /-- The guard changes no call that the laws of the host ask about. -/
 theorem typedTarget_same {q : Spec.Request .bits32} {h : Spec.Heap .bits32} {s : MemoryState} {am : AddrMap}
     {args : Array ConcreteValue} (w : Nat) (wf : q.wellFormed m) (typed : q.typed h = true)
-    (live : LiveArgs h q.args) (mem : MemRel true tables h s am)
+    (live : LiveArgs h q.args) (paid : SharesPaid h q) (mem : MemRel true tables h s am)
     (vals : TraceRel (SpecValueRel am) args q.args) :
     typedTarget m tables tgt q.name args s w = tgt q.name args s w := by
-  have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩
+  have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩
   simp only [typedTarget, here, ↓reduceIte]
 
-theorem typedTarget_related (all : OracleRel m (MemRel true tables) src tgt) :
-    OracleRel m (MemRel true tables) src (typedTarget m tables tgt) := by
-  intro q h s am args w wf typed live mem vals
-  have := all q h s am args w wf typed live mem vals
-  rwa [← typedTarget_same (tgt := tgt) w wf typed live mem vals] at this
+theorem typedTarget_related (all : PaidOracleRel m (MemRel true tables) src tgt) :
+    PaidOracleRel m (MemRel true tables) src (typedTarget m tables tgt) := by
+  intro q h s am args w wf typed live paid mem vals
+  have := all q h s am args w wf typed live paid mem vals
+  rwa [← typedTarget_same (tgt := tgt) w wf typed live paid mem vals] at this
 
-theorem typedTarget_frugal (all : Frugal m (MemRel true tables) src tgt) :
-    Frugal m (MemRel true tables) src (typedTarget m tables tgt) := by
-  intro q h s am args w wf typed live mem vals
-  have := all q h s am args w wf typed live mem vals
-  rwa [← typedTarget_same (tgt := tgt) w wf typed live mem vals] at this
+theorem typedTarget_frugal (all : PaidFrugal m (MemRel true tables) src tgt) :
+    PaidFrugal m (MemRel true tables) src (typedTarget m tables tgt) := by
+  intro q h s am args w wf typed live paid mem vals
+  have := all q h s am args w wf typed live paid mem vals
+  rwa [← typedTarget_same (tgt := tgt) w wf typed live paid mem vals] at this
 
 open private decrementReferenceOnce_cursor from FirTalos.Binary.RuntimeHeadroomRelease
 

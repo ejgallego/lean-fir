@@ -275,8 +275,8 @@ theorem answers {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry)
     exact hScalar
 
 theorem served : Served tablePrimitives tableHost ReadTyped where
-  total w p t wf typed live _ := let ⟨_, eq, _⟩ := answers p t wf typed live w; ⟨_, _, eq⟩
-  related {m entry tables q h h' s am args w v} p t wf typed live mem vals ok := by
+  total w p t wf typed live _ _ := let ⟨_, eq, _⟩ := answers p t wf typed live w; ⟨_, _, eq⟩
+  related {m entry tables q h h' s am args w v} p t wf typed live _ mem vals ok := by
     obtain ⟨x, eq, reply⟩ := answers p t wf typed live w
     rw [eq] at ok
     cases ok
@@ -307,7 +307,7 @@ theorem canonicalNatLive_of_typedCall {m : Spec.Module} {tables : ClosureTables}
     (view : Mirrors start s t) (base : heapBase ≤ start)
     (call : TypedCall m tables n args s) :
     CanonicalNatLiveCall m tables n args s := by
-  obtain ⟨q, h, am, eq, wf, _, live, mem, vals⟩ := call
+  obtain ⟨q, h, am, eq, wf, _, live, _, mem, vals⟩ := call
   exact ⟨q, h, am, eq, wf, live, mem, canonicalNaturalHeap_of_memRel view base mem, vals⟩
 
 /-! ## Section 2: Minimal closed helper groups for `String.Pos.Raw` -/

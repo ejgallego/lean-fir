@@ -90,7 +90,7 @@ private theorem regular_protocol
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -148,7 +148,7 @@ private theorem regular_protocol
       legal.trace legal.args legal.owned world relN args cache imageN
   constructor
   · intro b run
-    have hostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+    have hostN : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
       simpa [tables] using relatedHost
     have legalN : LegalInput mod entry (instanceSlots before) src
         (MemRel reuse (ClosureTables.ofModule before.symbolic)) HostedAbiMatches art.abi input := by
@@ -167,10 +167,10 @@ private theorem regular_protocol
     -- The public transfer obtains the final cut from the retimed execution.
     cases b <;> cases s <;> first | exact refines | exact ⟨trivial, refines.2⟩
   · rintro ⟨within, _, host, frugal, small⟩ tr w ev run
-    have hostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
-      simpa [tables] using host.related
-    have budgetN : Frugal mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
-      simpa [tables] using frugal
+    have hostN : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+      simpa [tables] using host.related.paid
+    have budgetN : PaidFrugal mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+      simpa [tables] using frugal.paid
     obtain ⟨st⟩ := ready src True
     let steps := routed_openStepObligations (reuse := reuse) (budgetGuard := True)
       (init := init) (am0 := am) (entryFn := f) art order lower valid layout adapted
@@ -186,7 +186,7 @@ theorem compiled_meetsContract_of_regular_protocol
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -260,7 +260,7 @@ theorem compiled_meetsContract_of_nonvoid_protocol
   cases empty : d.params.isEmpty with
   | false =>
     exact compiled_meetsContract_of_regular_protocol art src tgt accepted closures admissible
-      relatedHost found (regular_of_nonempty_params accepted found empty) code repr kept
+      relatedHost.paid found (regular_of_nonempty_params accepted found empty) code repr kept
   | true =>
     have nullary : d.params = #[] := by simpa using empty
     obtain ⟨_, kind, _⟩ := accepted_nullary_entry_facts accepted found nullary
@@ -269,6 +269,6 @@ theorem compiled_meetsContract_of_nonvoid_protocol
       rw [eq] at kind
       simp at kind)
     exact compiled_meetsContract_of_closedLazy_cold_full art src tgt request accepted closures
-      admissible relatedHost slotted found nullary repr (kind.imp_right (·.1)) code kept
+      admissible relatedHost.paid slotted found nullary repr (kind.imp_right (·.1)) code kept
 
 end FirTalos.HostedSteps

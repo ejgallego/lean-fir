@@ -24,10 +24,10 @@ theorem Served.no_refusal {prims : Primitives} {host : Spec.Module → TargetOra
     (service : Served prims host covers) (prog : ProgramFacts m entry)
     (sig : covers m n) (call : TypedCall m tables n args s) (w : Nat) :
     ∀ reason, host m n args s w ≠ .refuse reason := by
-  obtain ⟨q, h, am, name, wf, typed, live, mem, vals⟩ := call
+  obtain ⟨q, h, am, name, wf, typed, live, paid, mem, vals⟩ := call
   subst n
-  obtain ⟨_, _, answer⟩ := service.total w prog sig wf typed live mem
-  rcases service.related prog sig wf typed live mem vals answer with
+  obtain ⟨_, _, answer⟩ := service.total w prog sig wf typed live paid mem
+  rcases service.related prog sig wf typed live paid mem vals answer with
     ⟨_, reply, _⟩ | ⟨_, _, _, reply, _⟩ <;> rw [reply] <;> nofun
 
 /-- Read one physical word independent of the number and kinds of later

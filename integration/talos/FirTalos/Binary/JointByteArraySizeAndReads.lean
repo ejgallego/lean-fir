@@ -94,7 +94,7 @@ theorem canonicalNatLiveCall_of_typedCall {m : Spec.Module} {tables : ClosureTab
     {n : Name} {args : Array ConcreteValue} {s : MemoryState}
     (h : TypedCall m tables n args s) :
     CanonicalNatLiveCall m tables n args s := by
-  obtain ⟨q, hH, am, hEq, wf, _, live, mem, vals⟩ := h
+  obtain ⟨q, hH, am, hEq, wf, _, live, _, mem, vals⟩ := h
   exact ⟨q, hH, am, hEq, wf, live, mem, mem.2.headers, canonicalOneLimbNaturals_of_memRel mem, vals⟩
 
 /-- For any non-array-read private name, `typedTarget mod tables (tableHost mod)` agrees with
@@ -359,10 +359,10 @@ theorem byteArrayGet_answers {m : Spec.Module} {entry : Name} (prog : ProgramFac
 
 /-- Complete unconditional `Served` proof over `tableHost` for `ByteArray.get`. -/
 theorem byteArrayGetServed : Served tablePrimitives tableHost ByteArrayGetTyped where
-  total w prog t wf typed live _ :=
+  total w prog t wf typed live _ _ :=
     let ⟨_, eq⟩ := byteArrayGet_answers prog t wf typed live
     ⟨_, _, (eq w).1⟩
-  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+  related {m entry tables q h h' s am args w v} prog t wf typed live _ mem vals ok := by
     obtain ⟨b, eq⟩ := byteArrayGet_answers prog t wf typed live
     rw [(eq w).1] at ok
     cases ok
@@ -1044,11 +1044,11 @@ noncomputable def stringGetUTF8ByteEntry : HelperEntry callPrimitives callHost w
     simp [Linker.Falls, Linker.flows, Linker.flowsOne]
   served := {
     total := by
-      rintro m entry tables q h s am w p ⟨_, eq, name, decl⟩ wf typed live mem
+      rintro m entry tables q h s am w p ⟨_, eq, name, decl⟩ wf typed live _ mem
       cases eq
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, G⟩ := stringGetUTF8Byte_gives p decl name wf typed live
       exact G.answers w mem.heap
-    related := fun _ _ wf _ live mem vals ok => callHost_related _ wf live mem vals ok }
+    related := fun _ _ wf _ live _ mem vals ok => callHost_related _ wf live mem vals ok }
   installed := stringGetUTF8ByteInstalled
   operates := by
     intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site l row imp orig at_ t
@@ -1076,7 +1076,7 @@ noncomputable def stringGetUTF8ByteEntry : HelperEntry callPrimitives callHost w
     refine operation_of_step store mode (by simp [n, translated, site.bytes.closed])
       (FirTalos.Binary.BinaryModel.translated_emitted site.bytes) found at_ one hostAt quiet ?_
     intro a b args lanes tail rel dec here
-    obtain ⟨q, h, am, qname, wf, typed, live, memRel, vals⟩ := here
+    obtain ⟨q, h, am, qname, wf, typed, live, _, memRel, vals⟩ := here
     obtain ⟨v0, v1, v2, str, c1, c2, pos, lt, argsEq, got0, got1, read, G⟩ :=
       stringGetUTF8Byte_gives site.program decl (qname.symm.trans oname) wf typed live
     obtain ⟨l0, l1, l2, rfl⟩ : ∃ l0 l1 l2, lanes = [l0, l1, l2] := by
@@ -1380,6 +1380,7 @@ theorem stringDecodeChar_refused_on_empty_string :
       q.wellFormed m ∧
       q.typed h = true ∧
       LiveArgs h q.args ∧
+      SharesPaid h q ∧
       MemRel true tables h s am ∧
       tablePrimitives.meaning q h 0 = .refuse "unsupported arguments" := by
   let tables : ClosureTables := { dispatch := #[], descriptors := #[], shapes := [] }
@@ -1454,18 +1455,20 @@ theorem stringDecodeChar_refused_on_empty_string :
         simp [fn3?, Leaf.read, hNoDec]
       simp [q, hLent, hCont, hNone,
         show (Spec.ResultMode.owned == Spec.ResultMode.owned) = true from rfl]
+    have hPaid : SharesPaid h1 q :=
+      ⟨h1, by simp [releaseAll, taken, q, decodeCharParams, Spec.Value.loc?]; rfl⟩
     exact ⟨decodeCharWitnessMod, `main, tables, q, h1, s1, AddrMap.empty.extend 0 a1,
       ⟨decodeCharWitness_accepted, decodeCharWitness_priv⟩, decodeCharWitness_typed,
-      hWf, hTyped, hLive, hMem1, hRefuse⟩
+      hWf, hTyped, hLive, hPaid, hMem1, hRefuse⟩
 
 /-- **`String.decodeChar` is NOT `Served` over `tableHost`** under signature-only `StringDecodeCharTyped`,
 because `Spec.Request.typed` does not enforce UTF-8 boundary validity (`utf8DecodeChar?.isSome`). -/
 theorem stringDecodeChar_not_served_host :
     ¬ Served tablePrimitives tableHost StringDecodeCharTyped := by
   intro hServed
-  obtain ⟨m, entry, tables, q, h, s, am, prog, hT, hWf, hTyped, hLive, hMem, hRefuse⟩ :=
+  obtain ⟨m, entry, tables, q, h, s, am, prog, hT, hWf, hTyped, hLive, hPaid, hMem, hRefuse⟩ :=
     stringDecodeChar_refused_on_empty_string
-  obtain ⟨v, h', hOk⟩ := hServed.total 0 prog hT hWf hTyped hLive hMem
+  obtain ⟨v, h', hOk⟩ := hServed.total 0 prog hT hWf hTyped hLive hPaid hMem
   rw [hRefuse] at hOk
   cases hOk
 
@@ -1473,9 +1476,9 @@ theorem stringDecodeChar_not_served_host :
 theorem stringDecodeChar_not_served_hostIn :
     ¬ Served tablePrimitives tableHostIn StringDecodeCharTyped := by
   intro hServed
-  obtain ⟨m, entry, tables, q, h, s, am, prog, hT, hWf, hTyped, hLive, hMem, hRefuse⟩ :=
+  obtain ⟨m, entry, tables, q, h, s, am, prog, hT, hWf, hTyped, hLive, hPaid, hMem, hRefuse⟩ :=
     stringDecodeChar_refused_on_empty_string
-  obtain ⟨v, h', hOk⟩ := hServed.total 0 prog hT hWf hTyped hLive hMem
+  obtain ⟨v, h', hOk⟩ := hServed.total 0 prog hT hWf hTyped hLive hPaid hMem
   rw [hRefuse] at hOk
   cases hOk
 

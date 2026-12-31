@@ -619,7 +619,7 @@ theorem extractOperates :
           answerIn a.host.runtime.heap a.host.runtime.world
             (.leaf (.string (String.Pos.Raw.extract str ⟨bp⟩ ⟨ep⟩))) := by
     intro a b rel ws wb we hTC
-    obtain ⟨qSpec, hSpec, am, hQName, wf, typedQ, hLive, hMemRel, hVals⟩ := hTC
+    obtain ⟨qSpec, hSpec, am, hQName, wf, typedQ, hLive, _, hMemRel, hVals⟩ := hTC
     have hPub : qSpec.publicIO = false := (request_private site.program wf fun d found attr ext =>
       ((typed.1 ▸ typed.2) d (hQName ▸ found) attr ext).1 |> (hQName ▸ ·)).2
     obtain ⟨_, d', found', ext', params', result', _, mode', _, bound'⟩ := wf

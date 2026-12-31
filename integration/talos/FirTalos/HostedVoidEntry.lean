@@ -285,7 +285,7 @@ private theorem void_regular_protocol
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -342,7 +342,7 @@ private theorem void_regular_protocol
       legal.trace legal.args legal.owned world relN args cache imageN
   constructor
   · intro b run
-    have hostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+    have hostN : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
       simpa [tables] using relatedHost
     have legalN : LegalInput mod entry (instanceSlots before) src
         (MemRel reuse (ClosureTables.ofModule before.symbolic)) HostedAbiMatches art.abi input := by
@@ -360,10 +360,10 @@ private theorem void_regular_protocol
     rw [tables] at refines
     cases b <;> cases s <;> first | exact refines | exact ⟨trivial, refines.2⟩
   · rintro ⟨within, _, host, frugal, small⟩ tr w ev run
-    have hostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
-      simpa [tables] using host.related
-    have budgetN : Frugal mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
-      simpa [tables] using frugal
+    have hostN : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+      simpa [tables] using host.related.paid
+    have budgetN : PaidFrugal mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+      simpa [tables] using frugal.paid
     obtain ⟨st⟩ := ready src True
     let steps := routed_openStepObligations (reuse := reuse) (budgetGuard := True)
       (init := init) (am0 := am) (entryFn := f) art order lower valid layout adapted
@@ -379,7 +379,7 @@ theorem compiled_meetsContract_of_void_regular
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -427,7 +427,7 @@ theorem compiled_meetsContract_of_protocol
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (covered : (mod.metaOf entry).initClass = .regular ∨
       (entry ∈ entries ∧ entry ∈ instanceSlots art.artifact))

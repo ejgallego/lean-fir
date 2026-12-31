@@ -45,9 +45,9 @@ theorem start_excludes_of_bounded {calls : CallGuard} [FirTalos.ClosureShapes.Se
     (parts : FirTalos.Linking.MixedParts artifact h R)
     (imports : SupportedExternalKeys Ext artifact.artifact.source)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (oracleRel : OracleRel mod
+    (oracleRel : PaidOracleRel mod
       (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) src tgt)
-    (frugal : Frugal mod
+    (frugal : PaidFrugal mod
       (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) src tgt)
     (grows : ExternalCallCursorGrow Ext (hostedServices.externals tgt))
     {input : SourceInput} {init : TargetInit}
@@ -144,9 +144,9 @@ theorem routed_start_excludes {Ext : Name → Prop} {inputSrc : Spec.ExternalOra
     (parts : FirTalos.Linking.MixedParts artifact h R)
     (imports : SupportedExternalKeys Ext artifact.artifact.source)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (oracleRel : OracleRel mod
+    (oracleRel : PaidOracleRel mod
       (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) src tgt)
-    (frugal : Frugal mod
+    (frugal : PaidFrugal mod
       (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) src tgt)
     (grows : ExternalCallCursorGrow Ext (hostedServices.externals tgt))
     (layout : Linker.Layout R artifact.artifact.linked code ρ)
@@ -212,8 +212,8 @@ theorem external_headroom_constants {Ext : Name → Prop} (publicTarget : Target
       (binaryModel.FitsHeadroom art src publicTarget mod entry) (binaryModel.Behaves publicTarget) := by
   intro art legal starts noFail ops input init valid start room tr w ev behavior
   obtain ⟨bound, small⟩ := room
-  exact routed_start_excludes publicTarget artifact h accepted request parts imports admissible oracleRel frugal
-    grows layout linked valid start bound small
+  exact routed_start_excludes publicTarget artifact h accepted request parts imports admissible
+    oracleRel.paid frugal.paid grows layout linked valid start bound small
     (noFail input valid) (fun hosts resolved rows decoded d => ops hosts resolved rows decoded d input init valid start)
     behavior
 

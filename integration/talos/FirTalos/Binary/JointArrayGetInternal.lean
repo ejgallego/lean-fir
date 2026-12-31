@@ -63,7 +63,7 @@ theorem largeNaturals_of_memRel {tables : ClosureTables} {h : Spec.Heap .bits32}
 theorem largeLiveCall_of_typedCall {m : Spec.Module} {tables : ClosureTables} {n : Name}
     {args : Array ConcreteValue} {s : MemoryState}
     (h : TypedCall m tables n args s) : LargeLiveCall m tables n args s := by
-  obtain ⟨q, hp, am, eq, wf, _, live, mem, vals⟩ := h
+  obtain ⟨q, hp, am, eq, wf, _, live, _, mem, vals⟩ := h
   exact ⟨q, hp, am, eq, wf, live, largeNaturals_of_memRel mem, mem, vals⟩
 
 /-- Target agreement between `largeLiveTarget ... (arrayHost mod)` and
@@ -304,9 +304,9 @@ private theorem getInternalBorrowed_host_keeps {m : Spec.Module} {args : Array C
 
 theorem getInternalBorrowed_served :
     Served tablePrimitives tableHost GetInternalBorrowedTyped where
-  total w prog t wf typed live mem :=
+  total w prog t wf typed live _ mem :=
     let ⟨_, eq⟩ := getInternalBorrowed_answers prog t wf typed live mem; ⟨_, _, eq w⟩
-  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+  related {m entry tables q h h' s am args w v} prog t wf typed live _ mem vals ok := by
     have eq' : tablePrimitives.meaning q h w = arrayMeaning q h w := by
       simp only [tablePrimitives, Contract.Primitives.select, t.1,
         show isArrayRead `Array.getInternalBorrowed = true from rfl, ↓reduceIte]
@@ -544,9 +544,9 @@ private theorem getInternal_host_inc {m : Spec.Module} {args : Array ConcreteVal
   | _ => simp [arrayAnswer] at ok
 
 theorem getInternal_served : Served tablePrimitives tableHost GetInternalTyped where
-  total w prog t wf typed live mem :=
+  total w prog t wf typed live _ mem :=
     let ⟨_, _, _, _, eq⟩ := getInternal_answers prog t wf typed live mem; ⟨_, _, eq w⟩
-  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+  related {m entry tables q h h' s am args w v} prog t wf typed live _ mem vals ok := by
     have eq' : tablePrimitives.meaning q h w = arrayMeaning q h w := by
       simp only [tablePrimitives, Contract.Primitives.select, t.1,
         show isArrayRead `Array.getInternal = true from rfl, ↓reduceIte]

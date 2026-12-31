@@ -137,8 +137,8 @@ theorem cached_never_fails {v : Spec.Value .bits32} {n : Nat} {tr : Array (Spec.
 structure Followed (mod : Spec.Module) (tables : ClosureTables) (src : Spec.ExternalOracle .bits32)
     (tgt : TargetOracle) (guard : Prop) : Prop where
   admissible : Spec.ExternalOracle.Admissible mod src
-  related : OracleRel mod (MemRel true tables) src tgt
-  frugal : guard → Frugal mod (MemRel true tables) src tgt
+  related : PaidOracleRel mod (MemRel true tables) src tgt
+  frugal : guard → PaidFrugal mod (MemRel true tables) src tgt
 
 /-- The entry proof supplies a first simulation state and the steps for this
 particular source oracle. The machine and starting frame are shared across
@@ -440,7 +440,7 @@ theorem hosted_unreach
       (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) art input init)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (related : OracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (related : PaidOracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     {hosts : FirTalos.Concrete.ResolvedHosts}
     (resolved : resolveHostsIn (.lists calls) art.artifact.symbolic = .ok hosts)
     (reached : StopsAtUnreach mod src (Spec.start mod entry input.args input.rt))
@@ -512,6 +512,7 @@ theorem failure_has_request
       (Spec.start mod entry input.args input.rt) n = .inl (.definedFail tr world why)) :
     ∃ (q : Spec.Request .bits32) (h : Spec.Heap .bits32) (s : MemoryState) (am : AddrMap)
       (args : Array ConcreteValue) (w : Nat), q.wellFormed mod ∧ q.typed h = true ∧ LiveArgs h q.args ∧
+      Fir.Compiler.Primitives.SharesPaid h q ∧
       MemRel true (ClosureTables.ofModule art.artifact.symbolic) h s am ∧
       TraceRel (SpecValueRel am) args q.args ∧
       ((∃ r, src q h w = .refuse r ∧ tgt q.name args s w = .refuse r) ∨
@@ -521,18 +522,18 @@ theorem failure_has_request
   have other : Followed mod (ClosureTables.ofModule art.artifact.symbolic)
       (SourceFailure.renamed src) tgt True := by
     refine ⟨SourceFailure.renamed_admissible run.admissible, ?_, fun _ => ?_⟩
-    · intro q h s am args w wf typed live mem vals
-      have same := run.related q h s am args w wf typed live mem vals
+    · intro q h s am args w wf typed live paid mem vals
+      have same := run.related q h s am args w wf typed live paid mem vals
       cases reply : src q h w with
       | ok v h' w' r => rw [reply] at same; rw [SourceFailure.renamed_ok.mpr reply]; exact same
       | refuse r =>
         rw [reply] at same
-        exact (none_ ⟨q, h, s, am, args, w, wf, typed, live, mem, vals, .inl ⟨r, reply, same⟩⟩).elim
+        exact (none_ ⟨q, h, s, am, args, w, wf, typed, live, paid, mem, vals, .inl ⟨r, reply, same⟩⟩).elim
       | panic r =>
         rw [reply] at same
-        exact (none_ ⟨q, h, s, am, args, w, wf, typed, live, mem, vals, .inr ⟨r, reply, same⟩⟩).elim
-    · intro q h s am args w wf typed live mem vals
-      have cost := run.frugal trivial q h s am args w wf typed live mem vals
+        exact (none_ ⟨q, h, s, am, args, w, wf, typed, live, paid, mem, vals, .inr ⟨r, reply, same⟩⟩).elim
+    · intro q h s am args w wf typed live paid mem vals
+      have cost := run.frugal trivial q h s am args w wf typed live paid mem vals
       exact ⟨fun v h' w' r ok => cost.1 v h' w' r (SourceFailure.renamed_ok.mp ok),
         fun v h' w' r x t z e ok => cost.2 v h' w' r x t z e (SourceFailure.renamed_ok.mp ok)⟩
   obtain ⟨_, ne, failed'⟩ := SourceFailure.renamed_atTime empty failed

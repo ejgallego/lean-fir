@@ -39,11 +39,11 @@ theorem jointRefines_of {E : HelperEntry prims host}
     placed.plain artifact h accepted priv calls imports unchanged fun _ _ => id
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   let tables := ClosureTables.ofModule h.artifact.symbolic
-  have related : OracleRel mod (MemRel true tables) src (typedTarget mod tables (host mod)) :=
+  have related : PaidOracleRel mod (MemRel true tables) src (typedTarget mod tables (host mod)) :=
     E.served.oracleRel E.quiet shut prog from_
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src (typedTarget mod tables (host mod)) :=
-    compiled_meetsContract_hosted h src _ accepted (closuresReady_of_compile h) request from_.admissible related
+    compiled_meetsContract_hosted_paid h src _ accepted (closuresReady_of_compile h) request from_.admissible related
   refine binaryArtifactRefines_constants_transferable (tgt := typedTarget mod tables (host mod)) artifact h
     accepted parts layout linked
     (fun hosts resolved rows decoded dec _ init _ _ => (operations hosts resolved rows decoded dec init).1)

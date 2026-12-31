@@ -254,8 +254,8 @@ theorem answers {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry)
         exact dite_eq_left hb
 
 theorem served : Served tablePrimitives tableHost Typed where
-  total w p t wf _ _ _ := let ⟨_, _, eq⟩ := answers p t wf; ⟨_, _, (eq _ w).1⟩
-  related {m entry tables q h h' s am args w v} p t wf _ live mem vals ok := by
+  total w p t wf _ _ _ _ := let ⟨_, _, eq⟩ := answers p t wf; ⟨_, _, (eq _ w).1⟩
+  related {m entry tables q h h' s am args w v} p t wf _ live _ mem vals ok := by
     obtain ⟨n, hb, eq⟩ := answers p t wf
     rw [(eq h w).1] at ok
     cases ok
@@ -395,7 +395,7 @@ noncomputable def entryHost : HelperEntry tablePrimitives tableHost :=
       intro m entry tables n p t args s w
       by_cases here : TypedCall m tables n args s
       · left
-        obtain ⟨q, h, am, rfl, wf, _, _, _, vals⟩ := id here
+        obtain ⟨q, h, am, rfl, wf, _, _, _, _, vals⟩ := id here
         obtain ⟨op, hName, _⟩ := id t
         have pure : PureFixedWidthExt q.name := hName ▸ op.pure
         simp [typedTarget, here, guardedTarget, bounded t wf vals, Fixed.host_same pure (t.priv p)]

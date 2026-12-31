@@ -69,8 +69,8 @@ theorem answers {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry) {q :
   exact reply h w
 
 theorem served : Served tablePrimitives tableHost Typed where
-  total w p t wf _ _ _ := let ⟨x, eq⟩ := answers p t wf; ⟨_, _, (eq _ w).1⟩
-  related {m entry tables q h h' s am args w v} p t wf _ live mem vals ok := by
+  total w p t wf _ _ _ _ := let ⟨x, eq⟩ := answers p t wf; ⟨_, _, (eq _ w).1⟩
+  related {m entry tables q h h' s am args w v} p t wf _ live _ mem vals ok := by
     obtain ⟨x, eq⟩ := answers p t wf
     rw [(eq h w).1] at ok
     cases ok
@@ -136,7 +136,7 @@ noncomputable def entry : HelperEntry tablePrimitives tableHost :=
       intro m entry tables n p t args s w
       by_cases here : TypedCall m tables n args s
       · left
-        obtain ⟨q, h, am, rfl, wf, _, _, _, vals⟩ := id here
+        obtain ⟨q, h, am, rfl, wf, _, _, _, _, vals⟩ := id here
         have pure : PureFixedWidthExt q.name := let ⟨_, _, _, _, supp, _⟩ := t; supp.1
         simp [typedTarget, here, guardedTarget, bounded t wf vals, host_same pure (t.priv p)]
       · exact .inr ⟨"no related typed arguments", by simp only [typedTarget, here, ↓reduceIte]⟩)

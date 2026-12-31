@@ -1,6 +1,7 @@
 import Fir.Compiler.ArrayHost
 import Fir.Compiler.ArrayWrites
 import Fir.LeanIR.Spec.Proofs.Liveness
+import Fir.LeanIR.Spec.Ownership.Params
 
 /-!
 # Primitives that consume arguments
@@ -377,6 +378,231 @@ theorem releaseAll_call {rt : Runtime .bits32} {caller : Roots} {q : Request .bi
     rw [add]
     simp only [Roots.shares]
     omega
+
+/-- The heap has enough reference-count shares to release every owned heap argument
+of `q`. Holds unconditionally at every reachable `CallState` (`sharesPaid_of_callState`). -/
+def SharesPaid (h : Heap .bits32) (q : Request .bits32) : Prop :=
+  ∃ k, releaseAll h (taken q.params.toList q.args.toList) = .ok k
+
+private def liveCount (h : Heap .bits32) : Nat :=
+  ((List.range h.size).map fun i => if (h[i]?.map (·.live)).getD false then 1 else 0).sum
+
+private theorem liveCount_le_size (h : Heap .bits32) : liveCount h ≤ h.size := by
+  unfold liveCount
+  generalize h.size = n
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.map_append, List.sum_append]
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    split <;> omega
+
+private theorem liveCount_replace {h : Heap .bits32} {l : Location} {c d : HeapCell .bits32}
+    (cell : h[l]? = some c) :
+    liveCount (h.setIfInBounds l d) + (if c.live then 1 else 0) =
+      liveCount h + (if d.live then 1 else 0) := by
+  have lt := (Array.getElem?_eq_some_iff.mp cell).1
+  unfold liveCount
+  rw [Array.size_setIfInBounds]
+  have eq := sum_replace (f := fun j => if ((h.setIfInBounds l d)[j]?.map (·.live)).getD false then 1 else 0)
+    (g := fun j => if (h[j]?.map (·.live)).getD false then 1 else 0) lt (by
+      intro j ne
+      simp only [Array.getElem?_setIfInBounds, ne, ↓reduceIte])
+  simpa only [Array.getElem?_setIfInBounds, cell, lt, ↓reduceIte, Option.map_some, Option.getD_some] using eq
+
+private theorem scalar_not_matchesType_objectField {s : ScalarValue .bits32} {t : ImpureType}
+    (obj : t.isObjectField = true) : (Value.scalar s).matchesType t = false := by
+  cases t <;> cases s <;> first | rfl | cases obj
+
+private theorem not_scalar_of_checkedValue {v w : Value .bits32} {t : ImpureType}
+    (obj : t.isObjectField = true) (ok : checkedValue v t = .ok w) :
+    ∀ s, v ≠ .scalar s := by
+  intro s hv; subst hv
+  unfold checkedValue at ok
+  split at ok
+  · rw [scalar_not_matchesType_objectField (t := .tobject) rfl] at ok
+    simp [ensure, Bind.bind, Except.bind] at ok
+  · rw [scalar_not_matchesType_objectField obj] at ok
+    simp [ensure, Bind.bind, Except.bind] at ok
+
+private theorem objectWF_fields_not_scalar {obj : HeapObject .bits32} (wf : ObjectWF m obj) :
+    ∀ v ∈ obj.fields.toList, ∀ s, v ≠ .scalar s := by
+  cases obj with
+  | ctor c =>
+    intro v hv s eq; subst eq
+    have h := wf.2.2.2.2 (.scalar s) (Array.mem_toList_iff.mp hv)
+    rw [scalar_not_matchesType_objectField (t := .tobject) rfl] at h
+    cases h
+  | array xs =>
+    intro v hv s eq; subst eq
+    have h := wf (.scalar s) (Array.mem_toList_iff.mp hv)
+    rw [scalar_not_matchesType_objectField (t := .tobject) rfl] at h
+    cases h
+  | closure f arity fixed =>
+    obtain ⟨d, _, boxed, _, hArity, hLtArity, env, bind⟩ := wf
+    obtain ⟨hSz, hPairs⟩ := Spec.RC.bindParams_typed bind
+    intro v hv
+    simp only [HeapObject.fields] at hv
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hv
+    have hiFixed : i < fixed.size := by simpa using hi
+    have hiExt : i < (d.params.extract 0 fixed.size).size := by omega
+    have hPairMem : ((d.params.extract 0 fixed.size)[i], fixed[i]) ∈
+        (d.params.extract 0 fixed.size).toList.zip fixed.toList := by
+      refine List.mem_iff_getElem.mpr ⟨i, by simp; omega, ?_⟩
+      simp
+    obtain ⟨t, w, hTy, hChk⟩ := hPairs _ hPairMem
+    have hAll : d.params.all (fun p => !p.borrow && (ImpureType.ofExpr? p.type).any (·.isObjectField)) = true := by
+      unfold boxedABI at boxed
+      simp only [Bool.and_eq_true] at boxed
+      exact boxed.1.2
+    have hParamMem : (d.params.extract 0 fixed.size)[i] ∈ d.params := by
+      rw [Array.getElem_extract]
+      exact Array.getElem_mem (by omega)
+    have hP := Array.all_eq_true_iff_forall_mem.mp hAll _ hParamMem
+    simp only [Bool.and_eq_true, hTy, Option.any_some] at hP
+    exact not_scalar_of_checkedValue hP.2 hChk
+  | _ => intro v hv; simp [HeapObject.fields] at hv
+
+private theorem pay_none {r : Shares} {v : Value .bits32} (h : v.loc? = none) : pay r v = r := by
+  funext j; simp [pay, h]
+
+private theorem releaseAt_total {depth : Nat} {h : Heap .bits32} {r : Shares} {v : Value .bits32}
+    (bound : liveCount h ≤ depth) (notScalar : ∀ s, v ≠ .scalar s)
+    (ok : Account m h o (pay r v)) (keep : Reserved o r) :
+    ∃ k, releaseAt depth h v = .ok k ∧ Account m k o r ∧ k.size = h.size ∧ liveCount k ≤ liveCount h := by
+  induction depth generalizing h r v with
+  | zero =>
+    cases v with
+    | scalar s => exact (notScalar s rfl).elim
+    | erased => exact ⟨h, rfl, by rwa [pay_none rfl] at ok, rfl, Nat.le_refl _⟩
+    | object ref =>
+      cases ref with
+      | tagged => exact ⟨h, rfl, by rwa [pay_none rfl] at ok, rfl, Nat.le_refl _⟩
+      | heap l =>
+        obtain ⟨c, cell, hc⟩ := ok.liveAt (i := l) (by simp [pay, Value.loc?]; omega)
+        have hRep := liveCount_replace (d := { c with live := false }) cell
+        simp [hc] at hRep
+        omega
+  | succ n ih =>
+    cases v with
+    | scalar s => exact (notScalar s rfl).elim
+    | erased => exact ⟨h, rfl, by rwa [pay_none rfl] at ok, rfl, Nat.le_refl _⟩
+    | object ref =>
+      cases ref with
+      | tagged => exact ⟨h, rfl, by rwa [pay_none rfl] at ok, rfl, Nat.le_refl _⟩
+      | heap l =>
+        obtain ⟨c, cell, hc⟩ := ok.liveAt (i := l) (by simp [pay, Value.loc?]; omega)
+        have hAt := ok.atCell cell hc
+        rw [releaseAt, live_of cell hc]
+        simp only [Bind.bind, Except.bind, pure, Except.pure]
+        by_cases perm : (c.persistent || c.frozen) = true
+        · simp only [perm, ↓reduceIte]
+          refine ⟨h, rfl, ?_, rfl, Nat.le_refl _⟩
+          intro j
+          by_cases hj : l = j
+          · subst j
+            simp only [Paid, cell, hc, ↓reduceIte]
+            refine ⟨hAt.1, ?_⟩
+            rcases hAt.2 with a | b | hNorm
+            · exact .inl a
+            · exact .inr (.inl b)
+            · simp [hNorm.1, hNorm.2.1] at perm
+          · simpa [pay, Value.loc?, hj] using ok j
+        · simp only [perm]
+          have hNormal : c.persistent = false ∧ c.frozen = false := by
+            cases hp : c.persistent <;> cases hf : c.frozen <;> simp [hp, hf] at perm ⊢
+          have hRc := hAt.2
+          simp only [ValidRC, hNormal.1, hNormal.2, pay, Value.loc?, ↓reduceIte] at hRc
+          rcases hRc with ⟨hBad, _⟩ | ⟨_, hBad, _⟩ | ⟨_, _, hPos, hMax, hEq⟩
+          · cases hBad
+          · cases hBad
+          · simp only [ensure, hPos, decide_true, ↓reduceIte]
+            by_cases hGt : c.rc > 1
+            · simp only [hGt, ↓reduceIte]
+              have hNext : Account m (h.setIfInBounds l { c with rc := c.rc - 1 }) o r := by
+                apply ok.header (d := { c with rc := c.rc - 1 }) cell hc hc rfl
+                  (by intro j ne; simp [pay, Value.loc?, ne])
+                refine .inr (.inr ⟨hNormal.1, hNormal.2, by dsimp only; omega, by dsimp only; omega, by dsimp only; omega⟩)
+              have hLC : liveCount (h.setIfInBounds l { c with rc := c.rc - 1 }) = liveCount h := by
+                have hRep := liveCount_replace (d := { c with rc := c.rc - 1 }) cell
+                dsimp only at hRep
+                omega
+              exact ⟨_, rfl, hNext, Array.size_setIfInBounds, by omega⟩
+            · simp only [hGt, ↓reduceIte]
+              have hEx : c.exclusive := by
+                simp [HeapCell.exclusive, hc, hNormal.1, hNormal.2]; omega
+              let h1 := h.setIfInBounds l { c with live := false, rc := 0 }
+              have hDet : Account m h1 o (give r c.object.fields.toList) := ok.detach cell hEx keep
+              have hLC1 : liveCount h1 + 1 = liveCount h := by
+                have := liveCount_replace (d := { c with live := false, rc := 0 }) cell
+                simpa [h1, hc] using this
+              have hNotSc := objectWF_fields_not_scalar hAt.1
+              rw [← Array.foldlM_toList]
+              have hFold : ∀ (xs : List (Value .bits32)) (hCur : Heap .bits32),
+                  liveCount hCur ≤ n →
+                  (∀ u ∈ xs, ∀ s, u ≠ .scalar s) →
+                  Account m hCur o (give r xs) →
+                  ∃ k, xs.foldlM (releaseAt n) hCur = .ok k ∧ Account m k o r ∧
+                    k.size = hCur.size ∧ liveCount k ≤ liveCount hCur := by
+                intro xs
+                induction xs with
+                | nil =>
+                  intro hCur _ _ hAcc
+                  exact ⟨hCur, rfl, by simpa using hAcc, rfl, Nat.le_refl _⟩
+                | cons u us ihXs =>
+                  intro hCur hB hNS hAcc
+                  rw [give_cons] at hAcc
+                  obtain ⟨hMid, hStep, hAccMid, hSzMid, hLCMid⟩ :=
+                    ih hB (hNS u List.mem_cons_self) hAcc keep.give
+                  obtain ⟨k, hRest, hAccK, hSzK, hLCK⟩ :=
+                    ihXs hMid (Nat.le_trans hLCMid hB)
+                      (fun w hw => hNS w (List.mem_cons_of_mem _ hw)) hAccMid
+                  exact ⟨k, by rw [List.foldlM_cons, hStep]; exact hRest, hAccK,
+                    hSzK.trans hSzMid, Nat.le_trans hLCK hLCMid⟩
+              obtain ⟨k, hRun, hAccK, hSzK, hLCK⟩ := hFold c.object.fields.toList h1 (by omega) hNotSc hDet
+              exact ⟨k, hRun, hAccK, hSzK.trans Array.size_setIfInBounds, by omega⟩
+
+/-- General share release totality for any object graph (leaves, arrays, byte arrays, closures,
+constructors) paid by `Account`. -/
+theorem releaseAll_account_total {ls : List Location} {h : Heap .bits32} {r : Shares}
+    (ok : Account m h o (give r (ls.map fun l => (.object (.heap l) : Value .bits32))))
+    (keep : Reserved o r) :
+    ∃ k, releaseAll h ls = .ok k ∧ Account m k o r := by
+  induction ls generalizing h with
+  | nil => exact ⟨h, rfl, by simpa using ok⟩
+  | cons l ls ih =>
+    rw [List.map_cons, give_cons] at ok
+    obtain ⟨h1, hStep, hAcc1, _, _⟩ :=
+      releaseAt_total (liveCount_le_size h) (fun s eq => by cases eq) ok keep.give
+    have hRel1 : release h (.object (.heap l)) = .ok h1 := by
+      unfold release
+      simpa [Bind.bind, Except.bind] using hStep
+    obtain ⟨k, hRest, hAccK⟩ := ih hAcc1
+    exact ⟨k, by unfold releaseAll; rw [List.foldlM_cons, hRel1]; exact hRest, hAccK⟩
+
+/-- Every reachable `CallState` has paid shares for all owned arguments of `q`. -/
+theorem sharesPaid_of_callState {rt : Runtime .bits32} {caller : Roots} {q : Request .bits32}
+    (pre : CallState m rt caller q o) : SharesPaid rt.heap q := by
+  obtain ⟨count, _⟩ := requestRoots_shares caller q.params.toList q.args.toList
+  rw [← requestRoots_eq] at count
+  have hAcc : Account m rt.heap o
+      (give caller.shares ((taken q.params.toList q.args.toList).map fun l => (.object (.heap l) : Value .bits32))) := by
+    have := pre.owned.account
+    refine cast (congrArg (Account m _ o) (funext fun l => ?_)) this
+    rw [give, hits_heaps]
+    simp only [Roots.shares, count l]
+  have hRes : Reserved o caller.shares := by
+    intro l open_
+    have pos := pre.owned.permissions.reserved l open_
+    have none : (taken q.params.toList q.args.toList).count l = 0 := by
+      rw [List.count_eq_zero]
+      intro mem
+      exact open_ (pre.closed l (.root (Array.mem_toList_iff.mp (taken_mem mem)) rfl))
+    simp only [Roots.shares, count l, none] at pos
+    unfold Roots.shares
+    omega
+  obtain ⟨k, hk, _⟩ := releaseAll_account_total hAcc hRes
+  exact ⟨k, hk⟩
 
 theorem owned_preserves (run : List Content → Option Content)
     (rt : Runtime .bits32) (caller : Roots) (q : Request .bits32)

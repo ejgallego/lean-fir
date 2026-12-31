@@ -1948,8 +1948,8 @@ private noncomputable def routed_openStepObligations
     (resolvedN : FirTalos.Concrete.resolveHostsIn reuse n = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
-    (oracleRel : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
-    (frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
+    (oracleRel : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
+    (frugalOfGuard : budgetGuard → PaidFrugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
     [FirTalos.ClosureShapes.Serves mod.program reuse] :
     let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
     OpenStepObligations mod entry artN (ClosureTables.ofModule n) hosts hostedServices oracle tgt
@@ -2251,7 +2251,7 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
     (request : entry ∈ entries)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (slotted : entry ∈ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)
@@ -2307,7 +2307,7 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
   have hImageN' : InstanceImage artN init start.2.choose input.rt.globals
       (initializeInstance artN init (hostedServices.externals tgt)) :=
     routed_artN_instanceImage art reord layout hAdapt hImageArt'
-  have hRelHostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+  have hRelHostN : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
     simpa [hTablesArt] using relatedHost
   let st0 := entry_simStateRel_of_closedLazy_miss (reuse := reuse) (hosts := reached.hosts)
     (services := hostedServices) (oracle := src) (tgt := tgt) (budgetGuard := False)
@@ -2348,7 +2348,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_discharged {reuse : FirTalos.C
     (request : entry ∈ entries)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (slotted : entry ∈ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)

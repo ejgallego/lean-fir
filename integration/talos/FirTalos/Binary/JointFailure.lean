@@ -73,14 +73,14 @@ theorem jointNoFailure (E : HelperEntry prims host) : JointNoFailure prims host 
     ⟨from_.admissible, related, fun _ => frugal⟩
   have run' : Followed mod (ClosureTables.ofModule h.artifact.symbolic) other (host mod) True := by
     refine ⟨restrict_admissible (renamed_admissible from_.admissible), ?_, fun _ => ?_⟩
-    · intro q heap s am args w wf typed live mem vals
+    · intro q heap s am args w wf typed live paid mem vals
       rw [show other q heap w = src q heap w from
-        E.served.wrapped E.quiet prog from_ renamed_ok.mpr w wf typed live mem]
-      exact related q heap s am args w wf typed live mem vals
-    · intro q heap s am args w wf typed live mem vals
+        E.served.wrapped E.quiet prog from_ renamed_ok.mpr w wf typed live paid mem]
+      exact related q heap s am args w wf typed live paid mem vals
+    · intro q heap s am args w wf typed live paid mem vals
       rw [show other q heap w = src q heap w from
-        E.served.wrapped E.quiet prog from_ renamed_ok.mpr w wf typed live mem]
-      exact frugal q heap s am args w wf typed live mem vals
+        E.served.wrapped E.quiet prog from_ renamed_ok.mpr w wf typed live paid mem]
+      exact frugal q heap s am args w wf typed live paid mem vals
   obtain ⟨_, ne, failed'⟩ := renamed_atTime empty failed
   have quiet := renamed_small empty small
   exact ne (small_fails_once h accepted request validH startH base run run' small

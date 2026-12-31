@@ -666,7 +666,7 @@ theorem usizeReprOperates :
         contentsAt a.host.runtime.heap decl.params (lanes.toArray.map ConcreteValue.ofLaneValue) =
           some [.scalar (.usize x)] := by
     intro a args lanes hDec hTC
-    obtain ⟨qSpec, hSpec, am, hQName, hWf, _, hLiveQ, hMemRel, hVals⟩ := hTC
+    obtain ⟨qSpec, hSpec, am, hQName, hWf, _, hLiveQ, _, hMemRel, hVals⟩ := hTC
     obtain ⟨_, dWf, hFindWf, _, hParamsWf, _, _, _, _, hBind⟩ := hWf
     rw [← hQName] at hFindWf
     cases Option.some.inj (found.symm.trans hFindWf)

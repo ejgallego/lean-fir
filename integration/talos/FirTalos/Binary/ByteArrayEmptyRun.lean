@@ -166,7 +166,7 @@ theorem observe_cap_of_typed {m : Spec.Module} {tables : ClosureTables}
     ∃ cap, ObservedCap tables s wc cap ∧ emptyBytesReply cap s w = reply := by
   obtain ⟨_, dHost, cHost, cap, foundHost, _, _, hContAt, hNatHost, _, hReply⟩ :=
     byteArrayEmptyHostIn_inv host nonrefuse
-  obtain ⟨q, h, am, hQName, wf, _, live, mem, vals⟩ := typed
+  obtain ⟨q, h, am, hQName, wf, _, live, _, mem, vals⟩ := typed
   obtain ⟨_, d, found, _, params, _, _, _, _, bound⟩ := wf
   rw [← hQName] at found
   cases Option.some.inj (foundHost.symm.trans found)

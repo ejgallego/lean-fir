@@ -6033,7 +6033,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_full {reuse : FirTalos.Concret
     (request : entry ∈ entries)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (slotted : entry ∈ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)

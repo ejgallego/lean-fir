@@ -82,8 +82,8 @@ theorem entry_bounded_constants {postFn : Wasm.Function}
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (oracleRel : OracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
-    (frugal : Frugal mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (oracleRel : PaidOracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (frugal : PaidFrugal mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (small : SmallRun mod src entry input)
     (noDefinedFail : ∀ n tr world why,
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
@@ -118,10 +118,10 @@ theorem entry_bounded_constants {postFn : Wasm.Function}
       am input.rt init.state input.base init.hostAddrs := by
     rw [tables]
     exact rel
-  have frugalN : Frugal mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
+  have frugalN : PaidFrugal mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
     rw [tables]
     exact frugal
-  have oracleRelN : OracleRel mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
+  have oracleRelN : PaidOracleRel mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
     rw [tables]
     exact oracleRel
   obtain ⟨extra, budget, room⟩ := reserve_of_base (init := init) (input := input) bound
@@ -215,8 +215,8 @@ theorem entry_bounded_with_externals_of_constants {postFn : Wasm.Function}
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (oracleRel : OracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
-    (frugal : Frugal mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (oracleRel : PaidOracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (frugal : PaidFrugal mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (small : SmallRun mod src entry input)
     (noDefinedFail : ∀ n tr world why,
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
@@ -294,8 +294,8 @@ theorem entry_bounded_unslotted {postFn : Wasm.Function}
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (oracleRel : OracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
-    (frugal : Frugal mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (oracleRel : PaidOracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (frugal : PaidFrugal mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (small : SmallRun mod src entry input)
     (noDefinedFail : ∀ n tr world why,
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
@@ -329,10 +329,10 @@ theorem entry_bounded_unslotted {postFn : Wasm.Function}
       am input.rt init.state input.base init.hostAddrs := by
     rw [tables]
     exact rel
-  have frugalN : Frugal mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
+  have frugalN : PaidFrugal mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
     rw [tables]
     exact frugal
-  have oracleRelN : OracleRel mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
+  have oracleRelN : PaidOracleRel mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
     rw [tables]
     exact oracleRel
   obtain ⟨extra, budget, room⟩ := reserve_of_base (init := init) (input := input) bound
@@ -392,8 +392,8 @@ theorem entry_bounded_slotted_miss {postFn : Wasm.Function}
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (oracleRel : OracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
-    (frugal : Frugal mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (oracleRel : PaidOracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (frugal : PaidFrugal mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (small : SmallRun mod src entry input)
     (noDefinedFail : ∀ n tr world why,
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
@@ -436,10 +436,10 @@ theorem entry_bounded_slotted_miss {postFn : Wasm.Function}
       am input.rt init.state input.base init.hostAddrs := by
     rw [tables]
     exact rel
-  have frugalN : Frugal mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
+  have frugalN : PaidFrugal mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
     rw [tables]
     exact frugal
-  have oracleRelN : OracleRel mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
+  have oracleRelN : PaidOracleRel mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
     rw [tables]
     exact oracleRel
   obtain ⟨extra, budget, room⟩ := reserve_of_base (init := init) (input := input) bound
@@ -578,8 +578,8 @@ theorem entry_bounded_all {postFn : Wasm.Function}
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (oracleRel : OracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
-    (frugal : Frugal mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (oracleRel : PaidOracleRel mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (frugal : PaidFrugal mod (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (small : SmallRun mod src entry input)
     (noDefinedFail : ∀ n tr world why,
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) src

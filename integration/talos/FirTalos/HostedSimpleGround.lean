@@ -104,10 +104,24 @@ theorem compiled_meetsContract_of_simpleGround
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   by_cases hSlotted : entry ∈ instanceSlots art.artifact
   · have hReq : entry ∈ entries := covered.resolve_right (fun h => h hSlotted)
-    exact compiled_meetsContract_of_protocol art src tgt accepted closures admissible relatedHost
+    exact compiled_meetsContract_of_protocol art src tgt accepted closures admissible relatedHost.paid
       (.inr ⟨hReq, hSlotted⟩)
   · exact compiled_meetsContract_of_closedLazy_unslotted art src tgt accepted closures admissible
-      relatedHost hSlotted found nullary (.inl ground) code repr
+      relatedHost.paid hSlotted found nullary (.inl ground) code repr
+
+/-- Hosted contract under `PaidOracleRel` (used by `JointTable`, where `SharesPaid` is
+discharged from `CallState` at every external call). -/
+theorem compiled_meetsContract_hosted_paid
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod)
+    (request : entry ∈ entries)
+    (admissible : Spec.ExternalOracle.Admissible mod src)
+    (relatedHost : PaidOracleRel mod
+      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
+    MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
+  compiled_meetsContract_of_all_nonGround art src tgt accepted closures request admissible relatedHost
 
 /-- **Complete unified hosted contract (`compiled_meetsContract_hosted`):**
 Covers EVERY `Accepted` compiled export of `FirTalos.hostedBackend` — `.regular`,
@@ -124,7 +138,7 @@ theorem compiled_meetsContract_hosted
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
-  compiled_meetsContract_of_all_nonGround art src tgt accepted closures request admissible relatedHost
+  compiled_meetsContract_hosted_paid art src tgt accepted closures request admissible relatedHost.paid
 
 /-- Alias for `compiled_meetsContract_hosted` (with the obsolete `noGround` premise removed). -/
 theorem compiled_meetsContract_of_noInternalGround

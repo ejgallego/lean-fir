@@ -135,7 +135,7 @@ theorem scalarTarget_agrees_live {mod : Spec.Module} {tables : ClosureTables} {n
   intro args s w
   by_cases h : TypedCall mod tables n args s
   · left
-    obtain ⟨q, hH, am, hEq, wf, _, live, mem, vals⟩ := id h
+    obtain ⟨q, hH, am, hEq, wf, _, live, _, mem, vals⟩ := id h
     have hL : LiveCall mod tables n args s := ⟨q, hH, am, hEq, wf, live, mem, vals⟩
     simp only [typedTarget, liveTarget, h, hL, ↓reduceIte, tableHost, hNotArr, Bool.false_eq_true,
       scalarExternalTarget, withPublicHost, io]
@@ -151,7 +151,7 @@ theorem scalarTarget_agrees_canonicalLive {mod : Spec.Module} {tables : ClosureT
   intro args s w
   by_cases h : TypedCall mod tables n args s
   · left
-    obtain ⟨q, hH, am, hEq, wf, _, live, mem, vals⟩ := id h
+    obtain ⟨q, hH, am, hEq, wf, _, live, _, mem, vals⟩ := id h
     have hC : CanonicalLiveCall mod tables n args s :=
       ⟨q, hH, am, hEq, wf, live, mem, mem.2.headers, vals⟩
     simp only [typedTarget, canonicalLiveTarget, h, hC, ↓reduceIte, tableHost, hNotArr,
@@ -271,10 +271,10 @@ theorem stringCmp_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts 
   exact ⟨by rw [meaning_eq_scalar (stringCmp_not_arrayRead hDecl)]; exact hS, hS⟩
 
 theorem stringCmp_served : Served tablePrimitives tableHost StringCmpTyped where
-  total w prog t wf typed live _ :=
+  total w prog t wf typed live _ _ :=
     let ⟨_, eq⟩ := stringCmp_answers prog t wf typed live
     ⟨_, _, (eq w).1⟩
-  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+  related {m entry tables q h h' s am args w v} prog t wf typed live _ mem vals ok := by
     obtain ⟨b, eq⟩ := stringCmp_answers prog t wf typed live
     rw [(eq w).1] at ok
     cases ok
@@ -2236,10 +2236,10 @@ theorem byteArrayUget_answers {m : Spec.Module} {entry : Name} (prog : ProgramFa
 
 /-- Complete unconditional `Served` proof for `ByteArray.uget`. -/
 theorem byteArrayUgetServed : Served tablePrimitives tableHost ByteArrayUgetTyped where
-  total w prog t wf typed live _ :=
+  total w prog t wf typed live _ _ :=
     let ⟨_, eq⟩ := byteArrayUget_answers prog t wf typed live
     ⟨_, _, (eq w).1⟩
-  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+  related {m entry tables q h h' s am args w v} prog t wf typed live _ mem vals ok := by
     obtain ⟨b, eq⟩ := byteArrayUget_answers prog t wf typed live
     rw [(eq w).1] at ok
     cases ok

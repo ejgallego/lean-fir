@@ -1173,7 +1173,7 @@ theorem stringSizeOperates :
         contentsAt a.host.runtime.heap decl.params (lanes.toArray.map ConcreteValue.ofLaneValue) =
           some [.leaf (.string str)] := by
     intro a b args lanes rel hDec hTC
-    obtain ⟨qSpec, hSpec, am, hQName, hWf, hTypedQ, hLiveQ, hMemRel, hVals⟩ := hTC
+    obtain ⟨qSpec, hSpec, am, hQName, hWf, hTypedQ, hLiveQ, _, hMemRel, hVals⟩ := hTC
     obtain ⟨_, dWf, hFindWf, _, hParamsWf, _, hIoQ, _, _, hBind⟩ := hWf
     rw [← hQName] at hFindWf
     cases Option.some.inj (found.symm.trans hFindWf)

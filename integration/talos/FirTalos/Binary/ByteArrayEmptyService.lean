@@ -121,18 +121,18 @@ theorem byteArrayEmpty_total {m : Spec.Module} {entry : Name} {q : Spec.Request 
 theorem byteArrayEmpty_same :
     SameOn byteArrayEmptyHostIn callHost
       (fun m t => ∃ n, t = .declaration n ∧ ByteArrayEmptyTyped m n) := by
-  rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, typed, live, mem, vals⟩
+  rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, typed, live, _, mem, vals⟩
   cases eq
   subst n
   exact callHost_byteArrayEmpty m w wf live mem.1 vals
     (byteArrayEmpty_total w prog sig wf typed live).1 sig.1
 
 theorem byteArrayEmpty_served : Served callPrimitives byteArrayEmptyHostIn ByteArrayEmptyTyped where
-  total w prog sig wf typed live _ := (byteArrayEmpty_total w prog sig wf typed live).2
+  total w prog sig wf typed live _ _ := (byteArrayEmpty_total w prog sig wf typed live).2
   related := by
-    intro m entry tables q h h' s am args w v prog sig wf typed live mem vals ok
+    intro m entry tables q h h' s am args w v prog sig wf typed live paid mem vals ok
     have same := byteArrayEmpty_same w prog ⟨q.name, rfl, sig⟩
-      (show TypedCall m tables q.name args s from ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩)
+      (show TypedCall m tables q.name args s from ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩)
     rw [← same]
     exact callHost_related m wf live mem vals ok
 

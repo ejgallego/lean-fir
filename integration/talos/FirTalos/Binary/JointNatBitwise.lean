@@ -235,7 +235,7 @@ private theorem typedCall_natUnary_facts {mod : Spec.Module} {entry : Name}
           else
             Primitives.place "allocate a primitive result" (cellBytes (Spec.HeapObject.natural (opFn x)))
               (allocateNatural · (opFn x)) s w := by
-  obtain ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩ := hCall
+  obtain ⟨q, h, am, rfl, wf, typed, live, _, mem, vals⟩ := hCall
   obtain ⟨_, d, found, ext, params, _, pub, mode, _, bound⟩ := wf
   obtain ⟨d', _, found', ext', quiet, _, hBorrow, hRet⟩ := hOne
   cases found.symm.trans found'
@@ -303,7 +303,7 @@ private theorem typedCall_natPair_facts {mod : Spec.Module} {entry : Name}
           else
             Primitives.place "allocate a primitive result" (cellBytes (Spec.HeapObject.natural (opFn x y)))
               (allocateNatural · (opFn x y)) s w := by
-  obtain ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩ := hCall
+  obtain ⟨q, h, am, rfl, wf, typed, live, _, mem, vals⟩ := hCall
   obtain ⟨_, d, found, ext, params, _, pub, mode, _, bound⟩ := wf
   obtain ⟨d', _, found', ext', quiet, _, hBorrow, hRet⟩ := hTwo
   cases found.symm.trans found'

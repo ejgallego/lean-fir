@@ -117,7 +117,8 @@ theorem HelperStore.recast (store : HelperStore all n start g dispatch descripto
       keep := fun ⟨p, size, tr, r, past⟩ v h₁ h₂ h₃ h₄ h₅ h₆ h₇ h₈ h₉ h₁₀ =>
         ⟨p, size, tr, store.allocating.keep r ⟨v.memory, v.lists, v.frontier⟩ h₁ h₂ h₃ h₄ h₅ h₆ h₇ h₈ h₉ h₁₀, past⟩
       oom := fun ⟨_, _, _, r, _⟩ => (store.allocating.oom r :)
-      endsIsOom := fun h => (store.allocating.endsIsOom h :) } }
+      endsIsOom := fun h => (store.allocating.endsIsOom h :) }
+    viewLow := store.viewLow }
 
 theorem Recast.here (store : HelperStore all n start g dispatch descriptors R view full ends) {a b} (rel : R a b) :
     Recast one all R a.host.runtime.trace.size (withTarget one a) b :=
@@ -189,7 +190,7 @@ theorem Operation.move {m : Wasm.Module} {env env' : HostEnv Host} {cut : Store 
         have mode' : Mode n env (onlyAt env k (withTarget one a) (s.values.take imp.params.length).reverse
             (.Return vs (withTarget one a'))) g (Recast one all R a.host.runtime.trace.size) cut
             (fun a => ends (withTarget all a)) := by
-          refine ⟨fun {j hj} atj => ?_⟩
+          refine ⟨fun {j hj} atj => ?_, fun ⟨_, _, _, r, _⟩ ⟨_, _, _, r', _⟩ => mode.cutOom r r'⟩
           obtain ⟨hj', here, ret, trp, _⟩ := onlyAt_get (k := k) (a := withTarget one a)
             (args := (s.values.take imp.params.length).reverse) (out := .Return vs (withTarget one a')) atj
           refine ⟨hj', here, fun r h => ?_, fun r h _ => ?_⟩
@@ -239,7 +240,7 @@ theorem Operation.move {m : Wasm.Module} {env env' : HostEnv Host} {cut : Store 
         have mode' : Mode n env (onlyAt env k (withTarget one a) (s.values.take imp.params.length).reverse
             (.Trap (withTarget one a') msg)) g (Recast one all R a.host.runtime.trace.size) cut
             (fun a => ends (withTarget all a)) := by
-          refine ⟨fun {j hj} atj => ?_⟩
+          refine ⟨fun {j hj} atj => ?_, fun ⟨_, _, _, r, _⟩ ⟨_, _, _, r', _⟩ => mode.cutOom r r'⟩
           obtain ⟨hj', here, ret, trp, _⟩ := onlyAt_get (k := k) (a := withTarget one a)
             (args := (s.values.take imp.params.length).reverse) (out := .Trap (withTarget one a') msg) atj
           refine ⟨hj', here, fun r h => ?_, fun r h _ => ?_⟩
@@ -284,9 +285,9 @@ def HelperEntry.move {prims : Primitives} {host host' : Spec.Module → TargetOr
   served := {
     total := E.served.total
     related := by
-      intro m entry tables q h h' s am args w v p c wf typed live mem vals ok
-      rw [same w p c ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩]
-      exact E.served.related p c wf typed live mem vals ok }
+      intro m entry tables q h h' s am args w v p c wf typed live paid mem vals ok
+      rw [same w p c ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩]
+      exact E.served.related p c wf typed live paid mem vals ok }
   installed := E.installed
   operates := by
     intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site l row imp orig at_ t
@@ -327,7 +328,7 @@ def AllocatesNothing (covers : Spec.Module → CallTarget → Prop) : Prop :=
 def HelperEntry.released (E : HelperEntry tablePrimitives tableHost)
     (declared : ∀ {m t}, E.covers m t → ∃ n, t = .declaration n) (quiet : AllocatesNothing E.covers) :
     HelperEntry tablePrimitives tableHostIn :=
-  E.move declared fun w p c ⟨_, _, _, eq, wf, typed, live, mem, vals⟩ => by
+  E.move declared fun w p c ⟨_, _, _, eq, wf, typed, live, _, mem, vals⟩ => by
     subst eq
     exact tableHostIn_still wf live mem.heap vals (quiet w p c wf typed live)
 
@@ -364,8 +365,8 @@ theorem Served.released {covers : Spec.Module → Name → Prop}
       covers m q.name → q.wellFormed m → q.typed h = true → LiveArgs h q.args → MemRel true tables h s am →
       ∃ v h', tablePrimitives.meaning q h w = .ok v h' w none) :
     Served tablePrimitives tableHostIn covers where
-  total := total
-  related _ _ wf _ live mem vals ok := tableHostIn_related _ wf live mem vals ok
+  total w p c wf typed live _ mem := total w p c wf typed live mem
+  related _ _ wf _ live _ mem vals ok := tableHostIn_related _ wf live mem vals ok
 
 open private content_of_admits_nat content_of_admits_int array_to_two allLent_of_all_borrow
   from FirTalos.Binary.NatDecisionContract

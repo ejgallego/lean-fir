@@ -195,8 +195,9 @@ theorem opServed (op : CleanIntOp) : Served tablePrimitives tableHostIn (OpTyped
         (leafGive_int_matches _)
 
 /-- **Unconditional `Served tablePrimitives tableHostIn`** for all 4 clean `Int` ops! -/
-theorem served : Served tablePrimitives tableHostIn CleanIntTyped :=
-  .released fun w p ⟨op, t⟩ wf typed live mem => (opServed op).total w p t wf typed live mem
+theorem served : Served tablePrimitives tableHostIn CleanIntTyped where
+  total := fun w p ⟨op, t⟩ wf typed live paid mem => (opServed op).total w p t wf typed live paid mem
+  related _ _ wf _ live _ mem vals ok := tableHostIn_related _ wf live mem vals ok
 
 /-- `Number.NumberCode` for any subset `P` of `IsIntArithDecl` (delegates directly to `intArithCode`). -/
 theorem subIntArithCode {P : Name → Prop} (sub : ∀ {n}, P n → IsIntArithDecl n) :
@@ -7923,7 +7924,7 @@ private theorem decode_tableHostIn_unary {α γ : Type} [Leaf α] [Leaf γ] {S :
       content h v0 = some c0 ∧
       Leaf.read (α := α) c0 = some x ∧
       tableHostIn mod op.declName #[.word32 w] s world = answerIn s world (Leaf.give (f x)) := by
-  obtain ⟨q, h, am, hName, wf, typed, live, memRel, vals⟩ := hTypedCall
+  obtain ⟨q, h, am, hName, wf, typed, live, _, memRel, vals⟩ := hTypedCall
   obtain ⟨_, d, found, ext, params, result, pub, mode, env, bound⟩ := wf
   obtain ⟨d', _, found', ext', quiet, tys, borrow, ret⟩ := hDecl
   rw [hName] at found'
@@ -7985,7 +7986,7 @@ private theorem decode_tableHostIn_binary {α β γ : Type} [Leaf α] [Leaf β] 
       Leaf.read (α := β) c1 = some y ∧
       tableHostIn mod op.declName #[.word32 wL, .word32 wR] s world =
         answerIn s world (Leaf.give (f x y)) := by
-  obtain ⟨q, h, am, hName, wf, typed, live, memRel, vals⟩ := hTypedCall
+  obtain ⟨q, h, am, hName, wf, typed, live, _, memRel, vals⟩ := hTypedCall
   obtain ⟨_, d, found, ext, params, result, pub, mode, env, bound⟩ := wf
   obtain ⟨d', _, found', ext', quiet, tys, borrow, ret⟩ := hDecl
   rw [hName] at found'
@@ -8248,7 +8249,7 @@ private theorem operation_of_intOutcome {V : Type} {mod : Spec.Module} {tables :
                   obtain ⟨s1, rest1, addr1⟩ := triple
                   rw [hAl] at hCall
                   cases hCall
-                  obtain ⟨_, _, _, _, _, _, _, hMemRelF, _⟩ := hHere
+                  obtain ⟨_, _, _, _, _, _, _, _, hMemRelF, _⟩ := hHere
                   have hBump := allocateInteger_bump_of_takeNone hMemRelF.heap.frontier hCLt hNoRoom.1 hAl
                   have hCut : cut (setFrontierStore b g oomFrontierMark) :=
                     alloc_oom_forces_cut hNoRoom.2
@@ -8445,7 +8446,7 @@ private theorem operation_of_natOutcome {V : Type} {mod : Spec.Module} {tables :
                   obtain ⟨s1, rest1, addr1⟩ := triple
                   rw [hAl] at hCall
                   cases hCall
-                  obtain ⟨_, _, _, _, _, _, _, hMemRelF, _⟩ := hHere
+                  obtain ⟨_, _, _, _, _, _, _, _, hMemRelF, _⟩ := hHere
                   have hBump := allocateNatural_bump_of_takeNone hMemRelF.heap.frontier hLarge hCLt hNoRoom.1 hAl
                   have hCut : cut (setFrontierStore b g oomFrontierMark) :=
                     alloc_oom_forces_cut hNoRoom.2
@@ -8827,11 +8828,11 @@ noncomputable def negSuccEntry : HelperEntry callPrimitives callHost where
     exact intArith_falls
   served := {
     total := by
-      rintro m entry tables q h s am w p ⟨_, eq, name, decl⟩ wf typed live mem
+      rintro m entry tables q h s am w p ⟨_, eq, name, decl⟩ wf typed live _ mem
       cases eq
       obtain ⟨_, _, _, _, _, _, G⟩ := negSucc_gives p decl name wf typed live
       exact G.answers w mem.heap
-    related := fun _ _ wf _ live mem vals ok => callHost_related _ wf live mem vals ok }
+    related := fun _ _ wf _ live _ mem vals ok => callHost_related _ wf live mem vals ok }
   installed := (subIntArithCode (P := (· = ``Int.negSucc)) (fun h => by rw [h]; simp [IsIntArithDecl])).installed
   operates := by
     intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site l row imp orig at_ t
@@ -8862,7 +8863,7 @@ noncomputable def negSuccEntry : HelperEntry callPrimitives callHost where
     intro a b args lanes tail rel dec here
     have dec : decodePhysicalLanes 0 [.tobject] args = .ok lanes := by rw [sig] at dec; exact dec
     obtain ⟨w, rfl, rfl⟩ := decodePhysicalLanes_one_tobject dec
-    obtain ⟨q, h, am, qname, wf, typed, live, memRel, vals⟩ := here
+    obtain ⟨q, h, am, qname, wf, typed, live, _, memRel, vals⟩ := here
     obtain ⟨v, x, y, argsEq, got, read, G⟩ := negSucc_gives site.program decl (qname.symm.trans oname) wf typed live
     have val : SpecValueRel am (.word32 w) v := by
       have := vals.2 0 (by simp)

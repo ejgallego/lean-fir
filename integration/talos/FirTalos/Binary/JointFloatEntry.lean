@@ -245,7 +245,7 @@ private theorem typedTarget_float_not_exhausted {mod : Spec.Module} {entry : Nam
   unfold typedTarget
   by_cases here : TypedCall mod tables op.entry.name args mem
   · rw [ite_eq_left here]
-    obtain ⟨q, h, am, eq, wf, _, live, mrel, vals⟩ := here
+    obtain ⟨q, h, am, eq, wf, _, live, _, mrel, vals⟩ := here
     obtain ⟨_, _, _, reply⟩ := answers p op t eq.symm wf
     have hOk := hostReply p op t eq.symm wf live mrel vals (reply h world)
     rw [eq, hOk]
@@ -263,7 +263,7 @@ private theorem typedTarget_float_observe_none {mod : Spec.Module} {entry : Name
   unfold typedTarget
   by_cases here : TypedCall mod tables op.entry.name (q.args.map ConcreteValue.ofLaneValue) hp
   · rw [ite_eq_left here]
-    obtain ⟨req, h, am, eq, wf, _, live, mrel, vals⟩ := here
+    obtain ⟨req, h, am, eq, wf, _, live, _, mrel, vals⟩ := here
     obtain ⟨_, _, _, reply⟩ := answers p op t eq.symm wf
     have hOk := hostReply p op t eq.symm wf live mrel vals (reply h w)
     rw [eq, hOk]

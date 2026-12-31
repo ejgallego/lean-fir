@@ -654,11 +654,11 @@ noncomputable def entry : HelperEntry callPrimitives callHost where
     exact intArith_falls
   served := {
     total := by
-      rintro m entry tables q h s am w p ⟨_, eq, name, decl⟩ wf typed live mem
+      rintro m entry tables q h s am w p ⟨_, eq, name, decl⟩ wf typed live _ mem
       cases eq
       obtain ⟨_, _, _, _, _, _, G⟩ := ofNat_gives p decl name wf typed live
       exact G.answers w mem.heap
-    related := fun _ _ wf _ live mem vals ok => callHost_related _ wf live mem vals ok }
+    related := fun _ _ wf _ live _ mem vals ok => callHost_related _ wf live mem vals ok }
   installed := (subIntArithCode (P := (· = ``Int.ofNat)) (fun h => by rw [h]; simp [IsIntArithDecl])).installed
   operates := by
     intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site l row imp orig at_ t
@@ -689,7 +689,7 @@ noncomputable def entry : HelperEntry callPrimitives callHost where
     intro a b args lanes tail rel dec here
     have dec : decodePhysicalLanes 0 [.tobject] args = .ok lanes := by rw [sig] at dec; exact dec
     obtain ⟨w, rfl, rfl⟩ := decodePhysicalLanes_one_tobject dec
-    obtain ⟨q, h, am, qname, wf, typed, live, memRel, vals⟩ := here
+    obtain ⟨q, h, am, qname, wf, typed, live, _, memRel, vals⟩ := here
     obtain ⟨v, x, y, argsEq, got, read, G⟩ := ofNat_gives site.program decl (qname.symm.trans oname) wf typed live
     have val : SpecValueRel am (.word32 w) v := by
       have := vals.2 0 (by simp)

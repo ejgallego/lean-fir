@@ -37,14 +37,15 @@ def HelperEntry.owning (E : HelperEntry tablePrimitives tableHostIn)
     (declared : ∀ {m t}, E.covers m t → ∃ n, t = .declaration n) : HelperEntry callPrimitives callHost :=
   have lends {m : Spec.Module} {entry : Name} {tables : ClosureTables} {q : Spec.Request .bits32} {h : Spec.Heap .bits32}
       {s : MemoryState} {am : AddrMap} (w : Nat) (p : ProgramFacts m entry) (c : E.covers m (.declaration q.name))
-      (wf : q.wellFormed m) (typed : q.typed h = true) (live : LiveArgs h q.args) (mem : MemRel true tables h s am) :
+      (wf : q.wellFormed m) (typed : q.typed h = true) (live : LiveArgs h q.args) (paid : SharesPaid h q)
+      (mem : MemRel true tables h s am) :
       ∃ v h', tablePrimitives.meaning q h w = .ok v h' w none ∧ allLent q.params q.args = true ∧
         callPrimitives.meaning q h w = .ok v h' w none := by
-    obtain ⟨v, h', ok⟩ := E.served.total w p c wf typed live mem
+    obtain ⟨v, h', ok⟩ := E.served.total w p c wf typed live paid mem
     exact ⟨v, h', ok, callPrimitives_of_table ok⟩
-  let M := E.move (host' := callHost) declared fun {_ _ _ _ args _} w p c ⟨q, _, _, eq, wf, typed, live, mem, vals⟩ => by
+  let M := E.move (host' := callHost) declared fun {_ _ _ _ args _} w p c ⟨q, _, _, eq, wf, typed, live, paid, mem, vals⟩ => by
     subst eq
-    obtain ⟨_, _, ok, lent, _⟩ := lends w p c wf typed live mem
+    obtain ⟨_, _, ok, lent, _⟩ := lends w p c wf typed live paid mem
     exact callHost_lent _ w wf live mem.heap vals lent (callRoute_table ok).2
   { covers := M.covers
     owns := M.owns
@@ -59,10 +60,10 @@ def HelperEntry.owning (E : HelperEntry tablePrimitives tableHostIn)
     installed := M.installed
     operates := M.operates
     served := {
-      total := fun w p c wf typed live mem =>
-        let ⟨v, h', _, _, ok⟩ := lends w p c wf typed live mem
+      total := fun w p c wf typed live paid mem =>
+        let ⟨v, h', _, _, ok⟩ := lends w p c wf typed live paid mem
         ⟨v, h', ok⟩
-      related := fun _ _ wf _ live mem vals ok => callHost_related _ wf live mem vals ok } }
+      related := fun _ _ wf _ live _ mem vals ok => callHost_related _ wf live mem vals ok } }
 
 /-! ## The release in the module and in the host -/
 

@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import Fir.Compiler.OwnedArguments
 import FirTalos.HostedGeneralSimulation
 import FirTalos.HostedInitialStore
 import FirTalos.HostedExternalAdvance
@@ -1577,6 +1578,50 @@ structure PanicCoreReporterLaw (services : HostServices) (mod : Spec.Module)
       services.observe tgt (req.event runtime.heap runtime.world defaultArg.toLaneValue runtime.world) =
         some (.report message)
 
+/-- `OracleRel` restricted to calls whose owned arguments have paid shares
+(`SharesPaid h req`), which holds at every reachable `CallState` (`sharesPaid_of_callState`). -/
+def PaidOracleRel (m : Spec.Module) (HeapRel : HeapRelation)
+    (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) : Prop :=
+  ∀ (req : Spec.Request .bits32) (h : Spec.Heap .bits32)
+    (mem : MemoryState) (addrMap : AddrMap) (tArgs : Array ConcreteValue) (world : Nat),
+    req.wellFormed m → req.typed h = true → LiveArgs h req.args → SharesPaid h req →
+    HeapRel h mem addrMap → TraceRel (SpecValueRel addrMap) tArgs req.args →
+    match src req h world with
+    | .refuse reason => tgt req.name tArgs mem world = .refuse reason
+    | .panic msg => tgt req.name tArgs mem world = .panic msg
+    | .ok resVal h' w' report? =>
+        (∃ witness, tgt req.name tArgs mem world = .exhausted witness) ∨
+        (∃ tRes mem' addrMap' event?,
+          tgt req.name tArgs mem world = .ok tRes mem' w' event? ∧
+          h.size ≤ h'.size ∧ addrMap.Extends addrMap' ∧ HeapRel h' mem' addrMap' ∧
+          SpecValueRel addrMap' tRes resVal ∧
+          if req.publicIO || report?.isSome then
+            ∀ xs r, req.args.mapM (Spec.observe h) = .ok xs → Spec.observe h' resVal = .ok r →
+              event? = some (observed m ⟨req.name,xs,r,w',report?⟩)
+          else event? = none)
+
+/-- `Frugal` restricted to calls whose owned arguments have paid shares. -/
+def PaidFrugal (m : Spec.Module) (HeapRel : HeapRelation) (src : Spec.ExternalOracle .bits32)
+    (tgt : TargetOracle) : Prop :=
+  ∀ (req : Spec.Request .bits32) h mem addrMap tArgs w, req.wellFormed m →
+    req.typed h = true → LiveArgs h req.args → SharesPaid h req → HeapRel h mem addrMap →
+    TraceRel (SpecValueRel addrMap) tArgs req.args →
+    (∀ v h' w' r, src req h w = .ok v h' w' r →
+      mem.heapCursor + heapBytes h' + requestBytes h req ≤ wordModulus + heapBytes h →
+      ∀ e, tgt req.name tArgs mem w ≠ .exhausted e) ∧
+    ∀ v h' w' r x mem' z e, src req h w = .ok v h' w' r → tgt req.name tArgs mem w = .ok x mem' z e →
+      mem'.heapCursor + heapBytes h ≤ mem.heapCursor + heapBytes h' + requestBytes h req
+
+theorem _root_.Fir.Compiler.Contract.OracleRel.paid {m : Spec.Module} {HeapRel : HeapRelation}
+    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    (h : OracleRel m HeapRel src tgt) : PaidOracleRel m HeapRel src tgt :=
+  fun req h' mem am tArgs w wf typed live _ rel vals => h req h' mem am tArgs w wf typed live rel vals
+
+theorem _root_.Fir.Compiler.Contract.Frugal.paid {m : Spec.Module} {HeapRel : HeapRelation}
+    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    (h : Frugal m HeapRel src tgt) : PaidFrugal m HeapRel src tgt :=
+  fun req h' mem am tArgs w wf typed live _ rel vals => h req h' mem am tArgs w wf typed live rel vals
+
 /-- The service laws, entry data, host agreement and the compiled import map.
 The caller's ownership at the call is not a premise: `Accepted.externalCall`
 proves it. -/
@@ -1601,10 +1646,10 @@ structure HostedExternalCallContext
   /-- Initial ownership (`LegalInput.owned`), used with `checked_representation` and
       `named_erased_argument` to discharge erased parameter agreement unconditionally. -/
   initialOwned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base
-  /-- Contract oracle refinement relation on `MemRel reuse tables`. -/
-  oracleRel : OracleRel mod (MemRel reuse tables) oracle tgt
-  /-- Extracts `Frugal` from `budgetGuard` (identity `id` in `general_meetsContract`). -/
-  frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse tables) oracle tgt
+  /-- Contract oracle refinement relation on `MemRel reuse tables` (for calls with paid shares). -/
+  oracleRel : PaidOracleRel mod (MemRel reuse tables) oracle tgt
+  /-- Extracts `PaidFrugal` from `budgetGuard` (derived from `Frugal` in `general_meetsContract`). -/
+  frugalOfGuard : budgetGuard → PaidFrugal mod (MemRel reuse tables) oracle tgt
   /-- Host service implementation & observer/trap classification for ordinary external calls. -/
   ordinaryService : OrdinaryExternalServiceLaw services mod tgt
   /-- The panic report of the host services, for calls of `panicCore`. -/
@@ -2828,9 +2873,10 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
           exact hInvokeEq _ (Spec.external_untyped hTyped)
         exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl (.other hAt1 trivial)⟩
     | true =>
+    have hPaid : SharesPaid st.rt.heap q := sharesPaid_of_callState hCallState
     -- Case split on the source oracle reply `oracle q st.rt.heap st.rt.world`.
     have hRelReply := ctxExt.oracleRel q st.rt.heap st.store.host.runtime.heap st.am
-      concreteArgs.toArray st.rt.world hQWell hTyped hLive st.heapRel hArgTraceQ
+      concreteArgs.toArray st.rt.world hQWell hTyped hLive hPaid st.heapRel hArgTraceQ
     cases hSrcReply : oracle q st.rt.heap st.rt.world with
     | refuse reason =>
         rw [hSrcReply] at hRelReply
@@ -3075,7 +3121,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
                     unfold WithinReserve at hBudget
                     omega
                   exact (hFrugal q st.rt.heap st.store.host.runtime.heap st.am
-                    concreteArgs.toArray st.rt.world hQWell hTyped hLive st.heapRel hArgTraceQ).1
+                    concreteArgs.toArray st.rt.world hQWell hTyped hLive hPaid st.heapRel hArgTraceQ).1
                     v h world report hSrcReply hRoom witness hTgtExh
                 · -- Arm 2: Target oracle `.ok` → `.next`.
                   have hTgtOk' : tgt concreteReq.name (concreteReq.args.map ConcreteValue.ofLaneValue)
@@ -3178,7 +3224,7 @@ theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
                       have hFrugal := ctxExt.frugalOfGuard hG
                       have hOldB := st.chargeKeep hG hW0
                       have hBound := (hFrugal q st.rt.heap st.store.host.runtime.heap st.am
-                        concreteArgs.toArray st.rt.world hQWell hTyped hLive st.heapRel hArgTraceQ).2
+                        concreteArgs.toArray st.rt.world hQWell hTyped hLive hPaid st.heapRel hArgTraceQ).2
                         v h world report c mem world obs hSrcReply hTgtOk
                       simp only [requestBytes, hArgsObs, q] at hBound
                       change WithinReserve extra mem ⟨h, st.rt.globals, world, st.rt.trace.push srcEvent⟩

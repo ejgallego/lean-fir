@@ -464,7 +464,9 @@ theorem HelperStore.pin {V : Type} {tgt : TargetOracle} {n : Wasm.Module} {start
     (silent : ∀ {a b e}, R a b → hostedServices.observe tgt e = Option.none →
       R (replaceRuntime a {a.host.runtime with trace := a.host.runtime.trace.push e}) b)
     (reading : Reading R ends start g) (writing : Writing R ends start g)
-    (allocating : Allocating n R view full ends start g) :
+    (allocating : Allocating n R view full ends start g)
+    (viewLow : ∀ {b b'}, b'.mem.pages = b.mem.pages →
+      (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) → view b' = view b) :
     HelperStore tgt n start g dispatch descriptors (Pinned (hostedServices.externals tgt) R) view full ends where
   pinned r := r.2
   clean r := clean r.1
@@ -495,6 +497,7 @@ theorem HelperStore.pin {V : Type} {tgt : TargetOracle} {n : Wasm.Module} {start
       ⟨allocating.keep r.1 h1 h2 h3 h4 h5 h6 h7 h8 len same low, r.2⟩
     oom := fun r => allocating.oom r.1
     endsIsOom := allocating.endsIsOom }
+  viewLow := viewLow
 
 /-- An allocating operation of the core, from what an entry gets and nothing
 else. So the interface is strong enough for a helper that allocates, in both

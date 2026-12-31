@@ -567,18 +567,18 @@ theorem nonAlloc_related {m : Spec.Module} {entry : Name} {tables : ClosureTable
 /-- **Unconditional `Served tablePrimitives tableHost`** for all 8 proof-free
 `NonAllocNatConv` ops (`ofNat` / `ofBitVec`, including `USize.ofNat`). -/
 theorem nonAllocNoProofServed : Served tablePrimitives tableHost NonAllocNoProofTyped where
-  total w p t wf typed live _ := by
+  total w p t wf typed live _ _ := by
     obtain ⟨v, eq⟩ := nonAlloc_answers p t.1 wf typed live
     exact ⟨_, _, (eq w).1⟩
-  related p t wf _ live mem vals ok := nonAlloc_related p t.1 wf live mem vals ok
+  related p t wf _ live _ mem vals ok := nonAlloc_related p t.1 wf live mem vals ok
 
 /-- **Unconditional `Served tablePrimitives tableHost`** for ALL 12 `NonAllocNatConv` ops
 (including all 4 proof-carrying `ofNatLT` ops). -/
 theorem nonAllocServed : Served tablePrimitives tableHost NonAllocTyped where
-  total w p t wf typed live _ := by
+  total w p t wf typed live _ _ := by
     obtain ⟨v, eq⟩ := nonAlloc_answers p t wf typed live
     exact ⟨_, _, (eq w).1⟩
-  related p t wf _ live mem vals ok := nonAlloc_related p t wf live mem vals ok
+  related p t wf _ live _ mem vals ok := nonAlloc_related p t wf live mem vals ok
 
 /-! ### Allocating `FixedWidth → Nat` (`Served tablePrimitives tableHostIn`) and reuse counterexample -/
 
@@ -2795,7 +2795,7 @@ private theorem nonAlloc_agreesOn {host : Spec.Module → TargetOracle}
   intro args w
   by_cases hT : TypedCall mod tables k.declName args s
   · left
-    obtain ⟨q, h, am, hEq, wf, _, live, mem, vals⟩ := id hT
+    obtain ⟨q, h, am, hEq, wf, _, live, _, mem, vals⟩ := id hT
     have hCan : CanonicalNatCall mod tables k.declName args s :=
       ⟨q, h, am, hEq, wf, live, mem, canonicalNaturalHeap_of_memRel base view mem, vals⟩
     simp only [typedTarget, canonicalNatTarget, hT, hCan, ↓reduceIte]

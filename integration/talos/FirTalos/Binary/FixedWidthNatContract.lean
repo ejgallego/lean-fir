@@ -3122,7 +3122,7 @@ theorem binaryMeetsContract_regular_or_ground_fixedWidthNat
       h src tgt := by
     rcases kind with regular | ground
     · exact compiled_meetsContract_of_protocol h src tgt accepted (closuresReady_of_compile h) admissible
-        canonicalRel (.inl regular)
+        canonicalRel.paid (.inl regular)
     · have unslotted : entry ∉ instanceSlots h.artifact := by
         unfold instanceSlots
         rw [cacheDeclarationNames h.artifact, link.empty]

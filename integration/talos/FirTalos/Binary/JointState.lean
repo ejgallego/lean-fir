@@ -98,6 +98,7 @@ theorem Mode.idle {n : Wasm.Module} {env env' : HostEnv Host} {g : Nat} {R : Sto
       · exact traps rel run ended
       · cases run; exact absurd ended (refusal a)
     · exact ⟨_, idleEnv_other there own, returns, traps⟩
+  cutOom := mode.cutOom
 
 /-! ## 2. The state -/
 

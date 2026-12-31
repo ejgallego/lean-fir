@@ -413,8 +413,8 @@ private theorem usize_host_keeps {m : Spec.Module} {args : Array ConcreteValue} 
   all_goals first | (split at ok <;> cases ok; rfl) | (cases ok; rfl)
 
 theorem usize_served : Served tablePrimitives tableHost UsizeTyped where
-  total w prog t wf typed live _ := let ⟨_, eq⟩ := usize_answers prog t wf typed live; ⟨_, _, eq w⟩
-  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+  total w prog t wf typed live _ _ := let ⟨_, eq⟩ := usize_answers prog t wf typed live; ⟨_, _, eq w⟩
+  related {m entry tables q h h' s am args w v} prog t wf typed live _ mem vals ok := by
     have eq' : tablePrimitives.meaning q h w = arrayMeaning q h w := by
       simp only [tablePrimitives, Contract.Primitives.select, t.1, show isArrayRead `Array.usize = true from rfl, ↓reduceIte]
       rfl
@@ -456,7 +456,7 @@ noncomputable def usizeEntry : HelperEntry tablePrimitives tableHost :=
       rintro m entry tables n p ⟨rfl, _⟩ args s w
       by_cases here : TypedCall m tables `Array.usize args s
       · left
-        obtain ⟨q, h, am, eq, wf, _, live, mem, vals⟩ := id here
+        obtain ⟨q, h, am, eq, wf, _, live, _, mem, vals⟩ := id here
         have there : LiveCall m tables `Array.usize args s := ⟨q, h, am, eq, wf, live, mem, vals⟩
         simp only [typedTarget, here, liveTarget, there, ↓reduceIte, tableHost,
           show isArrayRead `Array.usize = true from rfl]
@@ -703,9 +703,9 @@ private theorem ugetBorrowed_host_keeps {m : Spec.Module} {args : Array Concrete
   exact ok.2.1.symm
 
 theorem ugetBorrowed_served : Served tablePrimitives tableHost UgetBorrowedTyped where
-  total w prog t wf typed live mem :=
+  total w prog t wf typed live _ mem :=
     let ⟨_, eq⟩ := ugetBorrowed_answers prog t wf typed live mem; ⟨_, _, eq w⟩
-  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+  related {m entry tables q h h' s am args w v} prog t wf typed live _ mem vals ok := by
     have eq' : tablePrimitives.meaning q h w = arrayMeaning q h w := by
       simp only [tablePrimitives, Contract.Primitives.select, t.1,
         show isArrayRead `Array.ugetBorrowed = true from rfl, ↓reduceIte]
@@ -749,7 +749,7 @@ noncomputable def ugetBorrowedEntry : HelperEntry tablePrimitives tableHost :=
       rintro m entry tables n p ⟨rfl, _⟩ args s w
       by_cases here : TypedCall m tables `Array.ugetBorrowed args s
       · left
-        obtain ⟨q, h, am, eq, wf, _, live, mem, vals⟩ := id here
+        obtain ⟨q, h, am, eq, wf, _, live, _, mem, vals⟩ := id here
         have there : LiveCall m tables `Array.ugetBorrowed args s := ⟨q, h, am, eq, wf, live, mem, vals⟩
         simp only [typedTarget, here, liveTarget, there, ↓reduceIte, tableHost,
           show isArrayRead `Array.ugetBorrowed = true from rfl]
@@ -1046,9 +1046,9 @@ private theorem uget_host_inc {m : Spec.Module} {args : Array ConcreteValue}
   | _ => simp [arrayAnswer] at ok
 
 theorem uget_served : Served tablePrimitives tableHost UgetTyped where
-  total w prog t wf typed live mem :=
+  total w prog t wf typed live _ mem :=
     let ⟨_, _, _, _, eq⟩ := uget_answers prog t wf typed live mem; ⟨_, _, eq w⟩
-  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+  related {m entry tables q h h' s am args w v} prog t wf typed live _ mem vals ok := by
     have eq' : tablePrimitives.meaning q h w = arrayMeaning q h w := by
       simp only [tablePrimitives, Contract.Primitives.select, t.1,
         show isArrayRead `Array.uget = true from rfl, ↓reduceIte]
@@ -1180,7 +1180,7 @@ noncomputable def ugetEntry : HelperEntry tablePrimitives tableHost where
       intro args s w
       by_cases here : TypedCall mod tables `Array.uget args s
       · left
-        obtain ⟨q, h, am, eq', wf, _, live, mem, vals⟩ := id here
+        obtain ⟨q, h, am, eq', wf, _, live, _, mem, vals⟩ := id here
         have there : LiveCall mod tables `Array.uget args s := ⟨q, h, am, eq', wf, live, mem, vals⟩
         simp only [typedTarget, here, liveTarget, there, ↓reduceIte, tableHost,
           show isArrayRead `Array.uget = true from rfl]

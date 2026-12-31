@@ -172,10 +172,10 @@ theorem uint32DecEq_answers {m : Spec.Module} {entry : Name} (p : ProgramFacts m
 
 /-- Unconditional `Served tablePrimitives tableHost` for `UInt32.decEq`. -/
 theorem uint32DecEqServed : Served tablePrimitives tableHost UInt32DecEqTyped where
-  total w p t wf _ _ _ := by
+  total w p t wf _ _ _ _ := by
     obtain ⟨x, y, _, hEq⟩ := uint32DecEq_answers p t wf
     exact ⟨_, _, (hEq _ w).1⟩
-  related {m entry tables q h h' s am args w v} p t wf _ live mem vals ok := by
+  related {m entry tables q h h' s am args w v} p t wf _ live _ mem vals ok := by
     obtain ⟨x, y, _, hEq⟩ := uint32DecEq_answers p t wf
     rw [(hEq h w).1] at ok
     cases ok

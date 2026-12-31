@@ -144,7 +144,7 @@ The witness includes the request on which the ownership test is made. -/
 theorem push_same :
     SameOn (fun m => arrayWriteHostIn #[] m) callHost
       (fun m t => ∃ n, t = .declaration n ∧ ArrayPushTyped m n) := by
-  rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, typed, live, mem, vals⟩
+  rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, typed, live, _, mem, vals⟩
   cases eq
   subst n
   exact callHost_push m w wf live mem.1 vals
@@ -154,12 +154,12 @@ theorem push_same :
 the success bound and the exhaustion bound from the owned host. -/
 theorem push_served :
     Served callPrimitives (fun m => arrayWriteHostIn #[] m) ArrayPushTyped where
-  total w prog sig wf typed live mem :=
+  total w prog sig wf typed live _ mem :=
     (push_owned w prog sig wf typed live mem).2
   related := by
-    intro m entry tables q h h' s am args w v prog sig wf typed live mem vals ok
+    intro m entry tables q h h' s am args w v prog sig wf typed live paid mem vals ok
     have same := push_same w prog ⟨q.name, rfl, sig⟩
-      (show TypedCall m tables q.name args s from ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩)
+      (show TypedCall m tables q.name args s from ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩)
     dsimp only at same
     rw [← same]
     exact callHost_related m wf live mem vals ok

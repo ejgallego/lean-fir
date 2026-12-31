@@ -2536,7 +2536,7 @@ private theorem posRawAlloc_step_operates
         tableHostIn mod nm #[.word32 ws, .word32 wp] a.host.runtime.heap a.host.runtime.world =
           answerIn a.host.runtime.heap a.host.runtime.world (Leaf.give (stepFn str posVal)) := by
     intro a b rel ws wp hTC
-    obtain ⟨q, h, am, hQName, wf, typedQ, hLive, hMemRel, hVals⟩ := hTC
+    obtain ⟨q, h, am, hQName, wf, typedQ, hLive, _, hMemRel, hVals⟩ := hTC
     have hPub : q.publicIO = false := (request_private site.program wf fun d found attr ext =>
       (hDecl d (hQName ▸ found) attr ext).1 |> (hQName ▸ ·)).2
     obtain ⟨_, d', found', ext', params', result', _, mode', _, bound'⟩ := wf

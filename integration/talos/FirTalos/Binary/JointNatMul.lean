@@ -137,7 +137,7 @@ private theorem typedCall_natMul_facts {mod : Spec.Module} {entry : Name}
           else
             Primitives.place "allocate a primitive result" (cellBytes (Spec.HeapObject.natural (x * y)))
               (allocateNatural · (x * y)) s w := by
-  obtain ⟨q, h, am, hEqN, wf, typed, live, mem, vals⟩ := hCall
+  obtain ⟨q, h, am, hEqN, wf, typed, live, _, mem, vals⟩ := hCall
   have hQName : q.name = ``Nat.mul := hEqN.symm
   obtain ⟨hNotPanic, d, found, ext, params, _, pub, mode, _, bound⟩ := wf
   obtain ⟨d', _, found', _, _, _, hBorrow, hRet⟩ := hTwo

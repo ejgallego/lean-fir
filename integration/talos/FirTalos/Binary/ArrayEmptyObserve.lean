@@ -230,7 +230,7 @@ theorem arrayAllocHost_reply_cap {m : Spec.Module} {tables : ClosureTables} {nam
     (host : arrayAllocHostIn m name #[.word32 first, .word32 capW] s w = reply)
     (nonrefuse : ∀ reason, reply ≠ .refuse reason) :
     ∃ cap, Capacity tables s capW cap ∧ execWriteHost #[] s w (.alloc cap) = reply := by
-  rcases typed with ⟨q, h, am, nameEq, wellFormed, qTyped, liveArgs, mem, values⟩
+  rcases typed with ⟨q, h, am, nameEq, wellFormed, qTyped, liveArgs, _, mem, values⟩
   subst name
   rcases wellFormed with ⟨_, d, found, _, paramsEq, _, _, _, env, bind⟩
   obtain ⟨dHost, cap, foundHost, admitted, op, opRow, kind, plan, hostRun⟩ :=

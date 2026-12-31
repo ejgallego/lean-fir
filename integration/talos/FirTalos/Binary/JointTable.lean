@@ -70,7 +70,7 @@ theorem supplies this for every call. A helper never has to assume it. -/
 def TypedCall (m : Spec.Module) (tables : ClosureTables) (n : Name)
     (args : Array ConcreteValue) (s : MemoryState) : Prop :=
   ∃ (q : Spec.Request .bits32) (h : Spec.Heap .bits32) (am : AddrMap),
-    n = q.name ∧ q.wellFormed m ∧ q.typed h = true ∧ LiveArgs h q.args ∧
+    n = q.name ∧ q.wellFormed m ∧ q.typed h = true ∧ LiveArgs h q.args ∧ SharesPaid h q ∧
     MemRel true tables h s am ∧ TraceRel (SpecValueRel am) args q.args
 
 noncomputable def typedTarget (m : Spec.Module) (tables : ClosureTables) (host : TargetOracle) :
@@ -92,16 +92,17 @@ the helper does. -/
 structure Served (prims : Primitives) (host : Spec.Module → TargetOracle)
     (covers : Spec.Module → Name → Prop) : Prop where
   /-- The primitive answers, and it reports nothing. Only for a heap that some
-  memory represents: the table refuses the size of an array with 2^31 elements. -/
+  memory represents and that pays for the call's consumed shares (`SharesPaid`). -/
   total : ∀ {m : Spec.Module} {entry : Name} {tables : ClosureTables} {q : Spec.Request .bits32}
     {h : Spec.Heap .bits32} {s : MemoryState} {am : AddrMap} (w : Nat), ProgramFacts m entry →
-    covers m q.name → q.wellFormed m → q.typed h = true → LiveArgs h q.args → MemRel true tables h s am →
+    covers m q.name → q.wellFormed m → q.typed h = true → LiveArgs h q.args → SharesPaid h q →
+    MemRel true tables h s am →
     ∃ v h', prims.meaning q h w = .ok v h' w none
   /-- Refinement, with the bound on memory and the monotone frontier. -/
   related : ∀ {m : Spec.Module} {entry : Name} {tables : ClosureTables} {q : Spec.Request .bits32}
     {h h' : Spec.Heap .bits32} {s : MemoryState} {am : AddrMap} {args : Array ConcreteValue}
     {w : Nat} {v : Spec.Value .bits32}, ProgramFacts m entry →
-    covers m q.name → q.wellFormed m → q.typed h = true → LiveArgs h q.args →
+    covers m q.name → q.wellFormed m → q.typed h = true → LiveArgs h q.args → SharesPaid h q →
     MemRel true tables h s am → TraceRel (SpecValueRel am) args q.args →
     prims.meaning q h w = .ok v h' w none →
     (∃ e, host m q.name args s w = .exhausted e ∧
@@ -139,10 +140,10 @@ variable {prims : Primitives} {host : Spec.Module → TargetOracle}
 theorem Served.source (served : Served prims host covers) (quiet : NoPanicCore covers)
     (prog : ProgramFacts m entry) (from_ : ScopedHost (covers m) m prims src)
     {q : Spec.Request .bits32} {h : Spec.Heap .bits32} (w : Nat) (sel : covers m q.name) (wf : q.wellFormed m)
-    (typed : q.typed h = true) (live : LiveArgs h q.args)
+    (typed : q.typed h = true) (live : LiveArgs h q.args) (paid : SharesPaid h q)
     {s : MemoryState} {am : AddrMap} (mem : MemRel true tables h s am) :
     q.publicIO = false ∧ ∃ v h', prims.meaning q h w = .ok v h' w none ∧ src q h w = .ok v h' w none := by
-  obtain ⟨v, h', ok⟩ := served.total w prog sel wf typed live mem
+  obtain ⟨v, h', ok⟩ := served.total w prog sel wf typed live paid mem
   have io : q.publicIO = false := by
     obtain ⟨_, d, found, ext, _, _, same, _⟩ := id wf
     rw [← same]; exact prog.priv _ d found _ ext (quiet sel found ext)
@@ -151,14 +152,14 @@ theorem Served.source (served : Served prims host covers) (quiet : NoPanicCore c
 /-- The premise of the hosted contract follows for the whole program. -/
 theorem Served.oracleRel (served : Served prims host covers) (quiet : NoPanicCore covers)
     (shut : Declines (covers m) (host m)) (prog : ProgramFacts m entry) (from_ : ScopedHost (covers m) m prims src) :
-    OracleRel m (MemRel true tables) src (typedTarget m tables (host m)) := by
-  intro q h s am args w wf typed live mem vals
-  have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩
+    PaidOracleRel m (MemRel true tables) src (typedTarget m tables (host m)) := by
+  intro q h s am args w wf typed live paid mem vals
+  have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩
   by_cases sel : covers m q.name
-  · obtain ⟨io, v, h', ok, same⟩ := served.source quiet prog from_ w sel wf typed live mem
+  · obtain ⟨io, v, h', ok, same⟩ := served.source quiet prog from_ w sel wf typed live paid mem
     rw [same]
     simp only [typedTarget, here, ↓reduceIte]
-    rcases served.related prog sel wf typed live mem vals ok with
+    rcases served.related prog sel wf typed live paid mem vals ok with
       ⟨e, out, _⟩ | ⟨x, t, am', out, size, ext, next, val, _⟩
     · exact .inl ⟨e, out⟩
     · exact .inr ⟨x, t, am', none, out, size, ext, next, val, by simp [io]⟩
@@ -168,13 +169,13 @@ theorem Served.oracleRel (served : Served prims host covers) (quiet : NoPanicCor
 
 theorem Served.frugal (served : Served prims host covers) (quiet : NoPanicCore covers)
     (prog : ProgramFacts m entry) (from_ : ScopedHost (covers m) m prims src) :
-    Frugal m (MemRel true tables) src (typedTarget m tables (host m)) := by
-  intro q h s am args w wf typed live mem vals
-  have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩
+    PaidFrugal m (MemRel true tables) src (typedTarget m tables (host m)) := by
+  intro q h s am args w wf typed live paid mem vals
+  have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩
   by_cases sel : covers m q.name
-  · obtain ⟨_, v, h', ok, same⟩ := served.source quiet prog from_ w sel wf typed live mem
+  · obtain ⟨_, v, h', ok, same⟩ := served.source quiet prog from_ w sel wf typed live paid mem
     simp only [typedTarget, here, ↓reduceIte, same]
-    rcases served.related prog sel wf typed live mem vals ok with
+    rcases served.related prog sel wf typed live paid mem vals ok with
       ⟨e, out, short⟩ | ⟨x, t, am', out, _, _, _, _, _, cost⟩
     · refine ⟨fun _ _ _ _ eq fits => ?_, fun _ _ _ _ _ _ _ _ _ bad => ?_⟩
       · cases eq; omega
@@ -189,19 +190,20 @@ theorem Served.frugal (served : Served prims host covers) (quiet : NoPanicCore c
 differs from it only on calls that the laws do not ask about. -/
 theorem Served.laws (served : Served prims host covers) (quiet : NoPanicCore covers)
     (shut : Declines (covers m) (host m)) (prog : ProgramFacts m entry) (from_ : ScopedHost (covers m) m prims src) :
-    OracleRel m (MemRel true tables) src (host m) ∧ Frugal m (MemRel true tables) src (host m) := by
+    PaidOracleRel m (MemRel true tables) src (host m) ∧ PaidFrugal m (MemRel true tables) src (host m) := by
   have same {q : Spec.Request .bits32} {h s am args} (w : Nat) (wf : q.wellFormed m) (typed : q.typed h = true)
-      (live : LiveArgs h q.args) (mem : MemRel true tables h s am) (vals : TraceRel (SpecValueRel am) args q.args) :
+      (live : LiveArgs h q.args) (paid : SharesPaid h q) (mem : MemRel true tables h s am)
+      (vals : TraceRel (SpecValueRel am) args q.args) :
       typedTarget m tables (host m) q.name args s w = host m q.name args s w := by
-    have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩
+    have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩
     simp only [typedTarget, here, ↓reduceIte]
   refine ⟨?_, ?_⟩
-  · intro q h s am args w wf typed live mem vals
-    have := served.oracleRel quiet shut prog from_ q h s am args w wf typed live mem vals
-    rwa [same w wf typed live mem vals] at this
-  · intro q h s am args w wf typed live mem vals
-    have := served.frugal quiet prog from_ q h s am args w wf typed live mem vals
-    rwa [same w wf typed live mem vals] at this
+  · intro q h s am args w wf typed live paid mem vals
+    have := served.oracleRel quiet shut prog from_ q h s am args w wf typed live paid mem vals
+    rwa [same w wf typed live paid mem vals] at this
+  · intro q h s am args w wf typed live paid mem vals
+    have := served.frugal quiet prog from_ q h s am args w wf typed live paid mem vals
+    rwa [same w wf typed live paid mem vals] at this
 
 /-- The third premise of the headroom theorem. -/
 theorem Served.cursorGrow (served : Served prims host covers) (shut : Declines (covers m) (host m))
@@ -212,9 +214,9 @@ theorem Served.cursorGrow (served : Served prims host covers) (shut : Declines (
   by_cases here : TypedCall m tables n args s
   · simp only [typedTarget, here, ↓reduceIte] at ok
     by_cases sel : covers m n
-    · obtain ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩ := here
-      obtain ⟨v, h', known⟩ := served.total w prog sel wf typed live mem
-      rcases served.related prog sel wf typed live mem vals known with
+    · obtain ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩ := here
+      obtain ⟨v, h', known⟩ := served.total w prog sel wf typed live paid mem
+      rcases served.related prog sel wf typed live paid mem vals known with
         ⟨_, out, _⟩ | ⟨_, _, _, out, _, _, _, _, grow, _⟩
       · rw [out] at ok; cases ok
       · rw [out] at ok; cases ok; exact grow
@@ -290,6 +292,8 @@ structure HelperStore {V : Type} (tgt : TargetOracle) (n : Wasm.Module)
   reading : Reading R ends start g
   writing : Writing R ends start g
   allocating : Allocating n R view full ends start g
+  viewLow : ∀ {b b'}, b'.mem.pages = b.mem.pages →
+    (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) → view b' = view b
 
 /-- One proof of an operation serves both runs. In the run that observes, the
 linked code may exhaust memory and `cut` says how that looks. In the bounded
@@ -304,12 +308,16 @@ structure Mode (n : Wasm.Module) (env env' : HostEnv Host) (g : Nat)
           cut (setFrontierStore b g ResidentAllocator.oomFrontierMark))) ∧
     ∀ {a a' b args msg}, R a b → hf'.invoke a args = .Trap a' msg → ends a' →
       hf.invoke a args = .Trap a' msg ∧ cut (setFrontierStore b g ResidentAllocator.oomFrontierMark)
+  cutOom : ∀ {a b a' b'}, R a b → R a' b' →
+    cut (setFrontierStore b g ResidentAllocator.oomFrontierMark) →
+    cut (setFrontierStore b' g ResidentAllocator.oomFrontierMark)
 
 theorem Mode.observing {V : Type} {n : Wasm.Module} {env : HostEnv Host} {start g : Nat}
     {R : Store Host → Store Unit → Prop} {view : Store Unit → V} {full : Store Unit → Prop}
     {ends : Store Host → Prop} (alloc : Allocating n R view full ends start g) :
     Mode n env env g R full ends where
   row at_ := ⟨_, at_, fun rel run => ⟨run, .inr (alloc.oom rel).1⟩, fun rel run _ => ⟨run, (alloc.oom rel).1⟩⟩
+  cutOom _ rel' _ := (alloc.oom rel').1
 
 theorem Mode.bounded {n : Wasm.Module} {env : HostEnv Host} {g : Nat}
     {R : Store Host → Store Unit → Prop} (cap : ∀ {a b}, R a b → b.memoryCap n 0 = 65536) :
@@ -317,6 +325,7 @@ theorem Mode.bounded {n : Wasm.Module} {env : HostEnv Host} {g : Nat}
   row at_ := ⟨_, boundedEnv_at at_, fun rel run =>
     have h := boundedFn_return.mp run
     ⟨h.1, .inl ⟨h.2, cap rel⟩⟩, fun _ _ bad => bad.elim⟩
+  cutOom _ _ h := h
 
 /-- An operation that never needs room does not see the mode. -/
 theorem Mode.lift {V : Type} {m n : Wasm.Module} {env env' : HostEnv Host} {g : Nat}

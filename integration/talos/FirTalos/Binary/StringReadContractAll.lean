@@ -527,7 +527,7 @@ private theorem hostedMeetsContract_regular_or_ground_live_typed {Ext : Name →
   have hRel := canonicalLive_oracleRel (typedNonLeaf_oracleRel
     (tables := ClosureTables.ofModule art.artifact.symbolic) privateImports covered typedNonLeaf agrees)
   rcases kind with regular | ground
-  · exact compiled_meetsContract_of_protocol art src _ accepted (closuresReady_of_compile art) admissible hRel (.inl regular)
+  · exact compiled_meetsContract_of_protocol art src _ accepted (closuresReady_of_compile art) admissible hRel.paid (.inl regular)
   · have unslotted : entry ∉ instanceSlots art.artifact := by
       unfold instanceSlots
       rw [cacheDeclarationNames art.artifact, empty]

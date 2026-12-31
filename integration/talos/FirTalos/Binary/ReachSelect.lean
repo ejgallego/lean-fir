@@ -138,7 +138,7 @@ theorem transferable_selected_with_reports {calls : CallGuard} {mod : Spec.Modul
     (visibleNames : SelectedOrReports scope mod (Spec.stickyRcPolicy .bits32) src entry input)
     (regular : AtDispatch mod (Spec.stickyRcPolicy .bits32) src entry input
       (fun q => Spec.isPanicCore q.name q.attr = true ∨ OrdinaryPrivate q))
-    (served : ∀ reason, OracleRel mod (MemRel true (ClosureTables.ofModule h.artifact.symbolic))
+    (served : ∀ reason, PaidOracleRel mod (MemRel true (ClosureTables.ofModule h.artifact.symbolic))
       (restrict scope (strict reason src)) tgt)
     {b : RawTargetBehavior} (runs : instanceRunsIn (.lists calls) hostedServices
       tgt h.artifact h.exportSymbol initial b)

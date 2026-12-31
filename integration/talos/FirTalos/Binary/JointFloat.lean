@@ -127,7 +127,7 @@ theorem follows {m : Spec.Module} {entry : Lean.Name} (p : ProgramFacts m entry)
   simp only [externalImplOfOracle, ExternalOracleReply, typedTarget] at ok
   by_cases here : TypedCall m tables req.name (req.args.map ConcreteValue.ofLaneValue) rt.heap
   · rw [ite_eq_left here] at ok
-    obtain ⟨q, h, am, eq, wf, _, live, mem, vals⟩ := here
+    obtain ⟨q, h, am, eq, wf, _, live, _, mem, vals⟩ := here
     have nm := eq.symm.trans name
     obtain ⟨x, y, input, reply⟩ := answers p op t nm wf
     have host := hostReply p op t nm wf live mem vals (reply h rt.world)
@@ -158,12 +158,12 @@ private theorem meaning (op : FloatPrimitives.Op) {q : Spec.Request .bits32}
 
 theorem served (stage : FloatPrimitives.Op → Prop) :
     Served tablePrimitives tableHost (Covers stage) where
-  total w p t wf _ _ _ := by
+  total w p t wf _ _ _ _ := by
     obtain ⟨op, name, _, typed⟩ := t
     obtain ⟨_, _, _, reply⟩ := answers p op typed name wf
     rw [meaning op name]
     exact ⟨_, _, reply _ w⟩
-  related {m entry tables q h h' s am args w v} p t wf _ live mem vals ok := by
+  related {m entry tables q h h' s am args w v} p t wf _ live _ mem vals ok := by
     obtain ⟨op, name, _, typed⟩ := t
     obtain ⟨x, y, _, reply⟩ := answers p op typed name wf
     rw [meaning op name, reply h w] at ok

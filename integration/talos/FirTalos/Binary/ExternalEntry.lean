@@ -164,7 +164,7 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
       let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
         (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
         art order order.lowered order.valid layout adapted accepted (closuresReady_of_compile art) admissible resolvedN
-        legal.args legal.owned oracleRelN (fun _ => frugalN)
+        legal.args legal.owned oracleRelN.paid (fun _ => frugalN.paid)
       intro i
       refine cursor_bound_external (art := before) (hosts := hosts) (init := init) (initial := initial)
         ?_
@@ -190,7 +190,7 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
       let stepFn := unslotted_step (reuse := .lists CallGuard.strict) (budgetGuard := True)
         (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
         art order order.lowered order.valid layout adapted accepted (closuresReady_of_compile art) admissible resolvedN
-        legal.args legal.owned (.inl ground) miss oracleRelN (fun _ => frugalN)
+        legal.args legal.owned (.inl ground) miss oracleRelN.paid (fun _ => frugalN.paid)
       exact fun i => cursor_bound_external (art := before) (hosts := hosts) (init := init)
         (initial := initial) stepFn
         grow externalState budget room small noDefinedFail i st

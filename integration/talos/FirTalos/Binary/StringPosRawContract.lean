@@ -5148,7 +5148,7 @@ theorem binaryMeetsContract_stringPosRawRead
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt := by
     rcases kind with regular | ground
-    · exact compiled_meetsContract_of_protocol h src tgt accepted (closuresReady_of_compile h) admissible hOracleRel
+    · exact compiled_meetsContract_of_protocol h src tgt accepted (closuresReady_of_compile h) admissible hOracleRel.paid
         (.inl regular)
     · have unslotted : entry ∉ instanceSlots h.artifact := by
         unfold instanceSlots

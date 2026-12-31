@@ -206,7 +206,7 @@ private theorem typedCall_natPair_facts {mod : Spec.Module} {entry : Name} {tabl
           else
             place "allocate a primitive result" (cellBytes (.natural (opFn x y)))
               (allocateNatural · (opFn x y)) s w := by
-  obtain ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩ := hCall
+  obtain ⟨q, h, am, rfl, wf, typed, live, _, mem, vals⟩ := hCall
   obtain ⟨_, d, found, ext, params, result, pub, mode, _, bound⟩ := wf
   obtain ⟨d', attr', found', ext', quiet, hTys, hBorrow, hRet⟩ := hTwo
   cases Option.some.inj (found.symm.trans found')

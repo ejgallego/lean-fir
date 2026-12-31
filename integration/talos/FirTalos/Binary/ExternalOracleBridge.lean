@@ -196,7 +196,7 @@ theorem hostedMeetsContract_regular_with_externals
       art src (scalarExternalTarget mod) := by
   exact compiled_meetsContract_of_protocol art src (scalarExternalTarget mod) accepted (closuresReady_of_compile art) admissible
     (privateScalarLeaf_oracleRel
-      (tables := ClosureTables.ofModule art.artifact.symbolic) privateImports noLeaf agrees)
+      (tables := ClosureTables.ofModule art.artifact.symbolic) privateImports noLeaf agrees).paid
     (.inl regular)
 
 open private compiled_code_entry from FirTalos.HostedVoidEntry

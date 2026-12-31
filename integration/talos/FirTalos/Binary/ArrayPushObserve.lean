@@ -36,7 +36,7 @@ theorem classify {reply : TargetReply}
         (input : Facts start g a b h am source val excl),
       MemRel true tables h a.host.runtime.heap am ∧
       Outcome a.host.runtime.heap source val input.words input.header a.host.runtime.world excl reply := by
-  obtain ⟨q, h, am, name, wf, _, liveArgs, mem, values⟩ := call
+  obtain ⟨q, h, am, name, wf, _, liveArgs, _, mem, values⟩ := call
   obtain ⟨_, d, found, _, params, _⟩ := (show q.wellFormed m from wf)
   rw [← name] at found
   obtain ⟨excl, plan, exec⟩ := plan_of_reply found ran accepted

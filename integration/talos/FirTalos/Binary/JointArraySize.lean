@@ -159,8 +159,8 @@ theorem host_keeps {m : Spec.Module} {args : Array ConcreteValue} {s t : MemoryS
     | (cases ok; rfl)
 
 theorem served : Served tablePrimitives tableHost Typed where
-  total w prog t wf typed live mem := let ⟨_, _, eq⟩ := answers prog t wf typed live mem; ⟨_, _, eq w⟩
-  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+  total w prog t wf typed live _ mem := let ⟨_, _, eq⟩ := answers prog t wf typed live mem; ⟨_, _, eq w⟩
+  related {m entry tables q h h' s am args w v} prog t wf typed live _ mem vals ok := by
     have eq' : tablePrimitives.meaning q h w = arrayMeaning q h w := by
       simp only [tablePrimitives, Contract.Primitives.select, t.1, show isArrayRead `Array.size = true from rfl, ↓reduceIte]
       rfl
@@ -202,7 +202,7 @@ noncomputable def entry
       rintro m entry tables n p ⟨rfl, _⟩ args s w
       by_cases here : TypedCall m tables `Array.size args s
       · left
-        obtain ⟨q, h, am, eq, wf, _, live, mem, vals⟩ := id here
+        obtain ⟨q, h, am, eq, wf, _, live, _, mem, vals⟩ := id here
         have there : LiveCall m tables `Array.size args s := ⟨q, h, am, eq, wf, live, mem, vals⟩
         simp only [typedTarget, here, liveTarget, there, ↓reduceIte, tableHost, show isArrayRead `Array.size = true from rfl]
       · exact .inr ⟨"no related typed arguments", by simp only [typedTarget, here, ↓reduceIte]⟩)

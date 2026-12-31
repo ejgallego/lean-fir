@@ -57,11 +57,11 @@ theorem Served.wrapped (served : Served prims host covers) (quiet : NoPanicCore 
     (prog : ProgramFacts mod entry) (from_ : ScopedHost (covers mod) mod prims src) {f : Spec.ExternalOracle .bits32}
     (keeps : ∀ {q h w v h' w'}, src q h w = .ok v h' w' none → f q h w = .ok v h' w' none)
     {tables : ClosureTables} {q : Spec.Request .bits32} {h : Spec.Heap .bits32} (w : Nat) (wf : q.wellFormed mod)
-    (typed : q.typed h = true) (live : LiveArgs h q.args)
+    (typed : q.typed h = true) (live : LiveArgs h q.args) (paid : SharesPaid h q)
     {s : MemoryState} {am : AddrMap} (mem : MemRel true tables h s am) :
     restrict (covers mod) f q h w = src q h w := by
   by_cases sel : covers mod q.name
-  · obtain ⟨_, v, h', _, same⟩ := served.source quiet prog from_ w sel wf typed live mem
+  · obtain ⟨_, v, h', _, same⟩ := served.source quiet prog from_ w sel wf typed live paid mem
     simp only [restrict, sel, ↓reduceIte, same, keeps same]
   · simp only [restrict, sel, ↓reduceIte, from_.declines q h w sel]
 
@@ -111,9 +111,9 @@ theorem transferable_of_table_with_reports
       PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u ∧ HostFault b := by
   refine transferable_selected_with_reports h prog.accepted request from_.admissible legal start
     selected (private_or_report prog.priv) (fun reason => ?_) runs behavior
-  intro q heap s am args w wf typed live mem vals
-  rw [served.wrapped quiet prog from_ (fun ok => strict_ok.mpr ⟨ok, rfl⟩) w wf typed live mem]
-  exact served.oracleRel quiet shut prog from_ q heap s am args w wf typed live mem vals
+  intro q heap s am args w wf typed live paid mem vals
+  rw [served.wrapped quiet prog from_ (fun ok => strict_ok.mpr ⟨ok, rfl⟩) w wf typed live paid mem]
+  exact served.oracleRel quiet shut prog from_ q heap s am args w wf typed live paid mem vals
 
 /-- The private table has no exceptional public prefix. -/
 theorem transferable_of_table

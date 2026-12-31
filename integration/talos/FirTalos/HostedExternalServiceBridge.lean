@@ -429,8 +429,8 @@ theorem hostedServices_externalCallContext {reuse : FirTalos.Concrete.Hosting}
   initialExternals := initializeInstance_externals compiled.artifact init (hostedServices.externals tgt)
   entryArgs := args
   initialOwned := owned
-  oracleRel := oracleRel
-  frugalOfGuard := frugalOfGuard
+  oracleRel := oracleRel.paid
+  frugalOfGuard := fun g => (frugalOfGuard g).paid
   ordinaryService := hostedServices_ordinaryExternalServiceLaw mod tgt
   panicService := hostedServices_panicCoreReporterLaw mod _ tgt _
 

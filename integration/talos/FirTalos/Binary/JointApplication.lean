@@ -372,8 +372,8 @@ theorem application_refines (E : HelperEntry prims host) (K : ClosureEntry host)
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
-  have oracle : OracleRel mod (MemRel true tables) src tgt := E.served.oracleRel E.quiet shut prog from_
-  have hosted := compiled_meetsContract_hosted (reuse := .lists (fitGuard mod))
+  have oracle : PaidOracleRel mod (MemRel true tables) src tgt := E.served.oracleRel E.quiet shut prog from_
+  have hosted := compiled_meetsContract_hosted_paid (reuse := .lists (fitGuard mod))
     h src tgt accepted (closuresReady_of_compile h) request from_.admissible oracle
   refine binaryArtifactRefines_mixed_of_transfer (calls := fitGuard mod) (tgt := tgt)
     (ReachesUnreachable h.artifact h.exportSymbol tgt hosts'.env) artifact h accepted parts ?_ ?_ hosted.1

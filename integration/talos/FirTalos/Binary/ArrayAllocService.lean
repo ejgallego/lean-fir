@@ -101,7 +101,7 @@ theorem alloc_lent (w : Nat) (prog : ProgramFacts m entry)
 theorem alloc_same :
     SameOn arrayAllocHostIn callHost
       (fun m t => ∃ n, t = .declaration n ∧ ArrayAllocTyped m n) := by
-  rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, typed, live, mem, vals⟩
+  rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, typed, live, _, mem, vals⟩
   cases eq
   subst n
   exact callHost_alloc m w wf live mem.1 vals
@@ -110,11 +110,11 @@ theorem alloc_same :
 /-- Successful allocations and exhausted memory retain the bounds of the
 owned host for both constructor names. -/
 theorem alloc_served : Served callPrimitives arrayAllocHostIn ArrayAllocTyped where
-  total w prog sig wf typed live _ := (alloc_lent w prog sig wf typed live).2
+  total w prog sig wf typed live _ _ := (alloc_lent w prog sig wf typed live).2
   related := by
-    intro m entry tables q h h' s am args w v prog sig wf typed live mem vals ok
+    intro m entry tables q h h' s am args w v prog sig wf typed live paid mem vals ok
     have same := alloc_same w prog ⟨q.name, rfl, sig⟩
-      (show TypedCall m tables q.name args s from ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩)
+      (show TypedCall m tables q.name args s from ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩)
     rw [← same]
     exact callHost_related m wf live mem vals ok
 

@@ -281,6 +281,7 @@ theorem Mode.mono {n : Wasm.Module} {env env' : HostEnv Host} {R Q : Store Host 
   row at_ := by
     obtain ⟨hf, there, returns, traps⟩ := mode.row at_
     exact ⟨hf, there, fun rel => returns (less rel), fun rel => traps (less rel)⟩
+  cutOom r r' := mode.cutOom (less r) (less r')
 
 section
 variable {V : Type} {T : Table} {env env' : HostEnv Host} {P Q : Store Host → Store Unit → Prop}
@@ -475,7 +476,9 @@ private theorem helperStore_pinned {V : Type} {n : Wasm.Module} {dispatch : Clos
     (clean : ∀ {a b}, R a b → a.host.failure? = none)
     (dispatched : ∀ {a b}, R a b → a.host.closureDispatch = dispatch ∧ a.host.closureDescriptors = descriptors)
     (exhausted : ∀ a, ends a → HostedExhausted a)
-    (silent : ScalarStore tgt start g (Pinned (hostedServices.externals tgt) R) ends) :
+    (silent : ScalarStore tgt start g (Pinned (hostedServices.externals tgt) R) ends)
+    (viewLow : ∀ {b b'}, b'.mem.pages = b.mem.pages →
+      (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) → view b' = view b) :
     HelperStore tgt n start g dispatch descriptors (Pinned (hostedServices.externals tgt) R) view full ends where
   pinned r := r.2
   clean r := clean r.1
@@ -485,6 +488,18 @@ private theorem helperStore_pinned {V : Type} {n : Wasm.Module} {dispatch : Clos
   reading := Reading.pinned reading
   writing := Writing.pinned writing
   allocating := Allocating.pinned allocating
+  viewLow := viewLow
+
+private theorem shows_observer_viewLow {n : Wasm.Module} {slots : List Name} {init : TargetInit}
+    {start : Nat} (low : heapBase ≤ (reportDescriptor n).start)
+    (high : (reportDescriptor n).finish ≤ start) (fits : start ≤ UInt32.size)
+    {b b' : Store Unit} (pages : b'.mem.pages = b.mem.pages)
+    (same : ∀ i, heapBase ≤ i → i < start → b'.mem.bytes i = b.mem.bytes i) :
+    shows (observer n slots init) b' = shows (observer n slots init) b := by
+  have hEq : readPanicReports b'.mem (reportDescriptor n) = readPanicReports b.mem (reportDescriptor n) :=
+    Binary.PanicReportProof.readPanicReports_congr pages (high.trans fits)
+      fun i lo hi => same i (low.trans lo) (lt_of_lt_of_le hi high)
+  simp [shows, observer, hEq]
 
 /-- Where the report lies in a linked module. -/
 private structure Laid (n : Wasm.Module) (start : Nat) : Prop where
@@ -529,7 +544,7 @@ theorem runs_observing {program : ImpureProgram} (compiled : compileBinaryArtifa
     (hostedStoreRel_writing at_.base (reportImage_lowCongr at_.low at_.high at_.fits)).sized
     (hostedStoreRel_allocating_observer (slots := slots) at_.base at_.low at_.high at_.fits).sized
     (fun r => r.rel.noFailure) (fun r => ⟨r.rel.dispatchEq, r.rel.descriptorsEq⟩) (fun _ h => h)
-    (.sized scalarStore_resident)
+    (.sized scalarStore_resident) (shows_observer_viewLow at_.low at_.high at_.fits)
   exact {
     store
     mode := .observing store.allocating
@@ -569,7 +584,7 @@ theorem runs_bounded {program : ImpureProgram} (compiled : compileBinaryArtifact
     (roomWriting at_.base at_.low at_.header at_.high at_.fits).sized
     (roomAllocating_slots (init := init) (slots := slots) at_.base at_.low at_.header at_.high at_.fits).sized
     (fun r => r.rel.1.noFailure) (fun r => ⟨r.rel.1.dispatchEq, r.rel.1.descriptorsEq⟩) (fun _ h => h.elim)
-    (.sized scalarStore_room)
+    (.sized scalarStore_room) (shows_observer_viewLow at_.low at_.high at_.fits)
   exact {
     store
     mode := .bounded fun r => r.1.rel.2

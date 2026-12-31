@@ -1426,8 +1426,8 @@ private theorem unslotted_step
     (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
       (mod.metaOf entry).initClass = .closedLazy)
     (miss : input.rt.globals.lookup entry = none)
-    (oracleRel : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
-    (frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
+    (oracleRel : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
+    (frugalOfGuard : budgetGuard → PaidFrugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
     [FirTalos.ClosureShapes.Serves mod.program reuse] :
     let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
     ∀ (st : SimStateRel mod entry artN (ClosureTables.ofModule n) hosts hostedServices oracle tgt
@@ -1499,7 +1499,7 @@ private theorem unslotted_lazy_protocol
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (unslotted : entry ∉ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)
@@ -1566,7 +1566,7 @@ private theorem unslotted_lazy_protocol
       legal.trace legal.args legal.owned world relN args cache imageN
   constructor
   · intro b run
-    have hostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+    have hostN : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
       simpa [tables] using relatedHost
     have legalN : LegalInput mod entry (instanceSlots before) src
         (MemRel reuse (ClosureTables.ofModule before.symbolic)) HostedAbiMatches art.abi input := by
@@ -1584,10 +1584,10 @@ private theorem unslotted_lazy_protocol
     rw [tables] at refines
     cases b <;> cases s <;> first | exact refines | exact ⟨trivial, refines.2⟩
   · rintro ⟨within, _, host, frugal, small⟩ tr w ev run
-    have hostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
-      simpa [tables] using host.related
-    have budgetN : Frugal mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
-      simpa [tables] using frugal
+    have hostN : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+      simpa [tables] using host.related.paid
+    have budgetN : PaidFrugal mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+      simpa [tables] using frugal.paid
     obtain ⟨st⟩ := ready src True
     let stepFn := unslotted_step (reuse := reuse) (budgetGuard := True)
       (init := init) (am0 := am) (entryFn := f) art order lower valid layout adapted
@@ -1605,7 +1605,7 @@ theorem compiled_meetsContract_of_closedLazy_unslotted
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (unslotted : entry ∉ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)
@@ -1636,7 +1636,7 @@ theorem compiled_meetsContract_of_all_nonGround
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by

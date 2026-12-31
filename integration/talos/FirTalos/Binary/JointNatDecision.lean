@@ -65,8 +65,8 @@ theorem answers {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry) {q :
   exact reply
 
 theorem served : Served tablePrimitives tableHost Typed where
-  total w p t wf typed live _ := let ⟨_, eq, _⟩ := answers p t wf typed live w; ⟨_, _, eq⟩
-  related {m entry tables q h h' s am args w v} p t wf typed live mem vals ok := by
+  total w p t wf typed live _ _ := let ⟨_, eq, _⟩ := answers p t wf typed live w; ⟨_, _, eq⟩
+  related {m entry tables q h h' s am args w v} p t wf typed live _ mem vals ok := by
     obtain ⟨b, eq, reply⟩ := answers p t wf typed live w
     rw [eq] at ok
     cases ok
@@ -177,7 +177,7 @@ theorem Typed.two {m : Spec.Module} {q : Spec.Request .bits32} (t : Typed m q.na
 theorem guarded {m : Spec.Module} {entry : Name} (p : ProgramFacts m entry) {n : Name} (dec : Typed m n)
     (view : Mirrors start s t) (base : heapBase ≤ start) {args : Array ConcreteValue}
     (call : TypedCall m tables n args s) : CanonicalLiveCall m tables start n args s := by
-  obtain ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩ := call
+  obtain ⟨q, h, am, rfl, wf, typed, live, _, mem, vals⟩ := call
   refine ⟨⟨q, h, am, rfl, wf, live, mem, vals⟩, fun v at_ x eq => ?_⟩
   obtain ⟨i, lt, rfl⟩ := Array.getElem_of_mem at_
   have rel := vals.2 i lt (by rw [← vals.1]; exact lt)

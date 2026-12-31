@@ -112,10 +112,10 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
   have hImageN' : InstanceImage artN init start.2.choose input.rt.globals
       (initializeInstance artN init (hostedServices.externals tgt)) :=
     routed_artN_instanceImage art reord layout hAdapt hImageArt'
-  have hRelHostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
-    simpa [hTablesArt] using hHosts.related
-  have hFrugalN : Frugal mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
-    simpa [hTablesArt] using hFrugal
+  have hRelHostN : PaidOracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+    simpa [hTablesArt] using hHosts.related.paid
+  have hFrugalN : PaidFrugal mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
+    simpa [hTablesArt] using hFrugal.paid
   let st0 := entry_simStateRel_of_closedLazy_miss (reuse := reuse) (hosts := reached.hosts)
     (services := hostedServices) (oracle := src) (tgt := tgt) (budgetGuard := True)
     accepted hHosts.admissible found nullary declTy lazy declCode hRoutedEntry hRoutedEval
@@ -148,7 +148,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_closed {reuse : FirTalos.Concr
     (request : entry ∈ entries)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (slotted : entry ∈ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)
@@ -250,7 +250,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_noTailRewrites
     (request : entry ∈ entries)
     (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (relatedHost : OracleRel mod
+    (relatedHost : PaidOracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (slotted : entry ∈ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)

@@ -106,6 +106,7 @@ theorem HelperStore.idle {V : Type} {tgt : TargetOracle} {n : Wasm.Module} {star
       ⟨store.allocating.keep r.1 h1 h2 h3 h4 h5 h6 h7 h8 len same low, r.2.next rfl rfl len same⟩
     oom := fun r => store.allocating.oom r.1
     endsIsOom := store.allocating.endsIsOom }
+  viewLow := store.viewLow
 
 /-- `env'` is `env` with a trap at the calls of `k` during an application. This
 trap is not for lack of memory. The runs of a compiled program never see it. -/
