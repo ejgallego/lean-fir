@@ -1573,7 +1573,8 @@ section Plan2Aliases
 open Lean Elab Command in
 local elab "open_priv2 " mod:ident decl:ident " as " localName:ident : command => do
   let env ← getEnv
-  let full := mkPrivateNameCore mod.getId decl.getId
+  let hidden := mkPrivateNameCore mod.getId decl.getId
+  let full := if env.contains hidden then hidden else decl.getId
   unless env.contains full do
     throwError "private declaration not found: {full}"
   let ns ← getCurrNamespace
