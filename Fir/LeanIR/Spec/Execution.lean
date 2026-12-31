@@ -1,5 +1,7 @@
-import Fir.LeanIR.Spec.Proofs.StepProof
-import Fir.LeanIR.Spec.Behavior
+module
+
+public import Fir.LeanIR.Spec.Proofs.StepProof
+public import Fir.LeanIR.Spec.Behavior
 
 /-!
 # Runs
@@ -8,6 +10,8 @@ A run iterates `step`. It ends, or it continues forever, silently from some poin
 on or with infinitely many external calls. `executes_unique` shows that each start
 has exactly one behavior. There is no fuel and no fairness assumption.
 -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 
 open Lean Lean.Compiler
