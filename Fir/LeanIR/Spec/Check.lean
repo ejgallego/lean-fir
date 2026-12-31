@@ -102,7 +102,14 @@ def callResult (a : WordSize) (d : Decl) : Except String ImpureType := do
       if x.fvarId == id then return produced a x.value t
   return t
 
+/-- Only an erased value or a direct call can give a variable the erased or void type.
+Lean drops any other instruction whose result is irrelevant. -/
+def mayErase : LCNF.LetValue .impure → Bool
+  | .erased | .fap .. => true
+  | _ => false
+
 def letDecl (g : Context) (ty : ImpureType) (v : LCNF.LetValue .impure) : Result := do
+  requireThat (mayErase v || !(ty == .erased || ty == .void)) "erased result"
   let expect := fun actual => requireThat (fits actual ty) s!"let result {repr actual} → {repr ty}"
   match v with
   | .reset .. | .reuse .. => throw "raw reset/reuse"
