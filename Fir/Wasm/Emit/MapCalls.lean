@@ -1,4 +1,8 @@
-import Fir.Wasm.Lower
+module
+
+public import Fir.Wasm.Lower
+meta import Fir.Wasm.Lower
+meta import Fir.Wasm.ABI
 
 /-!
 Pointwise call replacement for the resident linker. Declaration calls may
@@ -6,6 +10,8 @@ change their name. Runtime calls either acquire a helper or stay runtime
 calls. One traversal owns the control flow, including loops and both arms
 of conditionals. Sequence expansion and tail-position rewrites stay separate.
 -/
+
+@[expose] public section
 set_option autoImplicit false
 namespace Fir.Wasm
 open Lean

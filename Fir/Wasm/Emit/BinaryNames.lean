@@ -1,5 +1,7 @@
-import Fir.Wasm.Symbol
-import Fir.Wasm.Lower
+module
+
+public import Fir.Wasm.Symbol
+public import Fir.Wasm.Lower
 
 /-!
 # Separate source names from resident helpers
@@ -12,6 +14,8 @@ in sync, including the cache key, closure target and dispatch table. The
 ordering of functions, parameters, locals, import slots and closure descriptors
 stays fixed. Label names are scoped to a function.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.BinaryNames
 
@@ -89,7 +93,7 @@ private def table (m : Module) : Std.HashMap Name Name :=
 /-- Only source definitions and colliding function locals get new names. In
 particular, external names still identify the primitive whose semantics the
 linker must implement. -/
-def prepare (m : Module) : Module :=
+@[no_expose] def prepare (m : Module) : Module :=
   let replacements := table m
   if replacements.isEmpty && m.functions.all functionLocalsPlain then m
   else rewrite m fun n => (replacements[n]?).getD n
@@ -113,7 +117,7 @@ private theorem table_def (m : Module) {n : Name}
     ((table m)[n]?).getD n = binaryName n := by
   unfold table
   rw [← Array.foldl_toList, register_spec]
-  cases h : binaryPlain n <;> simp [h, mem, binaryName]
+  cases h : binaryPlain n <;> simp [h, mem, binaryName_of_plain]
 
 /-- Definition references use the binary name. Other references retain
 their semantic keys for the resident linker. -/

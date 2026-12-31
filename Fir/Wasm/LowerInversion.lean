@@ -1,4 +1,6 @@
-import Fir.Wasm.Lower
+module
+
+public import Fir.Wasm.Lower
 
 /-!
 # Inversion lemmas for successful code compilation
@@ -6,6 +8,8 @@ import Fir.Wasm.Lower
 These lemmas expose the recursive pieces of a successful compiler result so
 proof clients can trace emitted instructions back to source constructs.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm
 

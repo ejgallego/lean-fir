@@ -1,18 +1,16 @@
-import Fir.Wasm.Lower
+module
+
+public import Fir.Wasm.Lower
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 namespace Fir.Wasm
 
 open Lean
 
-local instance instLawfulBEqFVarId : LawfulBEq FVarId where
-  rfl := by
-    intro x
-    cases x with
-    | mk name => exact (show (name == name) = true by simp)
-  eq_of_beq := by
-    rintro ⟨left⟩ ⟨right⟩ equal
-    change (left == right) = true at equal
-    exact congrArg FVarId.mk (beq_iff_eq.mp equal)
+local instance instLawfulBEqFVarId : LawfulBEq FVarId :=
+  Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
 
 /-!
 This is the authoritative checker for the symbolic FIR-to-Wasm subset. It
@@ -368,7 +366,7 @@ private def insertDeclarationCall
   if calls.contains name then calls else calls.insert name signature
 
 /-- Build the order-insensitive lookup view of one symbolic module. -/
-def Module.checkIndex (module : Module) : CheckIndex :=
+@[no_expose] def Module.checkIndex (module : Module) : CheckIndex :=
   let runtimeCalls := module.imports.foldl
     (init := Std.HashSet.emptyWithCapacity module.runtimeOperations.size)
     fun calls import_ =>
@@ -516,7 +514,7 @@ private def validateModuleShapeWithIndex (index : CheckIndex)
     unless global.kind.valueType == global.init.valueType do
       throw (.invalidGlobalInitializer index)
 
-def validateModuleShape (module : Module) : Except SymbolicError Unit :=
+@[no_expose] def validateModuleShape (module : Module) : Except SymbolicError Unit :=
   validateModuleShapeWithIndex module.checkIndex module
 
 abbrev OperandStack := List AbiKind
@@ -678,7 +676,7 @@ theorem collectLabels_eq_flatMap (instructions : List Instruction) :
 
 mutual
 
-def checkInstruction (context : CheckContext) (stack? : Option OperandStack) :
+@[no_expose] def checkInstruction (context : CheckContext) (stack? : Option OperandStack) :
     Instruction → Except SymbolicError Flow
   | .i32Const kind _ => do
       unless kind.valueType == .i32 do
@@ -992,7 +990,7 @@ def checkInstruction (context : CheckContext) (stack? : Option OperandStack) :
       return { fallthrough := none }
   | .unreachable => return { fallthrough := none }
 
-def checkInstructions (context : CheckContext) (stack? : Option OperandStack) :
+@[no_expose] def checkInstructions (context : CheckContext) (stack? : Option OperandStack) :
     List Instruction → Except SymbolicError Flow
   | [] => return { fallthrough := stack? }
   | instruction :: rest => do
@@ -1234,7 +1232,7 @@ private def validateFunctionWithIndex (index : CheckIndex)
     unless stackMatches actual expected do
       throw (.stackMismatch function.name expected actual)
 
-def validateFunction (module : Module) (function : Function) : Except SymbolicError Unit :=
+@[no_expose] def validateFunction (module : Module) (function : Function) : Except SymbolicError Unit :=
   validateFunctionWithIndex module.checkIndex module function
 
 /-- The exact validation components used by `validateFunction` suffice to
@@ -1335,7 +1333,7 @@ private theorem listFoldlM_ok_of_mem {α : Type} (items : List α)
             exact ih tailFinished member
 
 /-- Validate all module identities and every function's semantic operand stack. -/
-def validateModule (module : Module) : Except SymbolicError Unit := do
+@[no_expose] def validateModule (module : Module) : Except SymbolicError Unit := do
   let index := module.checkIndex
   validateModuleShapeWithIndex index module
   validateLazyCacheInitializers module

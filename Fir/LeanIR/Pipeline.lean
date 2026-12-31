@@ -1,5 +1,9 @@
-import Fir.LeanIR.Phase
-import Lean.Compiler.LCNF.Passes
+module
+
+public import Fir.LeanIR.Phase
+public import Lean.Compiler.LCNF.Passes
+
+@[expose] public section
 
 namespace Fir.LeanIR
 

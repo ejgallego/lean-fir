@@ -124,6 +124,10 @@ private def escapedName (n : Name) : Name :=
 @[no_expose] def binaryName (n : Name) : Name :=
   if binaryPlain n then n else escapedName n
 
+theorem binaryName_of_plain {n : Name} (plain : binaryPlain n = true) :
+    binaryName n = n := by
+  simp [binaryName, plain]
+
 private theorem escaped_print (n : Name) : (escapedName n).toString = escaped n := by
   have print := Fir.LeanIR.CoreBodies.toString_str_str_of_hash "#fir$"
     (String.ofList (encode n)) (by simp)

@@ -1,5 +1,7 @@
-import Lean.Data.Name
-import Init.Data.Float.Model.Float
+module
+
+public import Lean.Data.Name
+public import Init.Data.Float.Model.Float
 
 /-!
 # Scalar floating-point externals of final impure LCNF
@@ -8,6 +10,8 @@ A declaration has exactly one shape. Its meaning takes that shape's arguments
 and produces its result. Both the primitive table and the resident ABI consume
 this description. No host floating-point instruction is needed to evaluate it.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -65,7 +69,7 @@ structure Entry where
 
 /-- FIR transports raw lanes through bit casts and sign operations, including
 NaN payloads. Numeric operations use Lean's canonical NaN model. -/
-def Op.entry : Op → Entry
+@[no_expose] def Op.entry : Op → Entry
   | .fromUInt64 => ⟨`UInt64.toFloat, .fromWord fun u => ⟨(Float.Model.ofUInt64 u).toBits⟩, true⟩
   | .ofModel => ⟨`Float.ofModel, .fromWord Bits.mk, true⟩
   | .ofBits => ⟨`Float.ofBits, .fromWord Bits.mk, true⟩
@@ -91,8 +95,9 @@ def names := (all.map fun op => op.entry.name).toArray
 def find? (name : Name) : Option Op := all.find? fun op => op.entry.name == name
 
 theorem find_entry (op : Op) : find? op.entry.name = some op := by
-  cases op <;> decide +kernel
+  cases op <;> simp [find?, all, Op.entry]
 
-theorem names_nodup : names.toList.Nodup := by decide +kernel
+theorem names_nodup : names.toList.Nodup := by
+  simp [names, all, Op.entry]
 
 end Fir.LeanIR.FloatPrimitives

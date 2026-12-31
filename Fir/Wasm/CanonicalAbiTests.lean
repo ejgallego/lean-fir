@@ -1,4 +1,10 @@
-import Fir.Wasm.ABI
+module
+
+public import Fir.Wasm.ABI
+meta import Fir.Wasm.ABI
+import all Fir.Wasm.ABI
+
+@[expose] public section
 
 namespace Fir.Wasm.CanonicalAbiTests
 

@@ -102,6 +102,42 @@ theorem name_beq_str (parent parent' : Name) (part part' : String) :
     (Name.str parent part == Name.str parent' part') =
       (decide (part = part') && parent == parent') := by rfl
 
+/-! ## Equality of identifiers and literals
+
+Hidden: the derived `BEq` instances of `FVarId`, `LCNF.LitValue` and
+`LCNF.CtorInfo`.
+
+Validators and lookup tables compare these values with `==`. Their proofs
+need that this comparison is equality. Files that use these facts declare
+them as local instances. -/
+
+theorem fvarId_lawfulBEq : LawfulBEq FVarId where
+  rfl := by
+    intro x
+    cases x with
+    | mk name => exact (show (name == name) = true by simp)
+  eq_of_beq := by
+    rintro ⟨left⟩ ⟨right⟩ equal
+    change (left == right) = true at equal
+    exact congrArg FVarId.mk (beq_iff_eq.mp equal)
+
+theorem litValue_lawfulBEq : LawfulBEq LCNF.LitValue where
+  rfl := by intro a; cases a <;> simp [BEq.beq, LCNF.instBEqLitValue.beq]
+  eq_of_beq := by intro a b h; cases a <;> cases b <;> simp_all [BEq.beq, LCNF.instBEqLitValue.beq]
+
+theorem ctorInfo_lawfulBEq : LawfulBEq LCNF.CtorInfo where
+  rfl := by
+    intro a
+    change ((a.name == a.name) && ((a.cidx == a.cidx) &&
+      ((a.size == a.size) && ((a.usize == a.usize) && (a.ssize == a.ssize))))) = true
+    simp
+  eq_of_beq := by
+    intro a b h
+    change ((a.name == b.name) && ((a.cidx == b.cidx) &&
+      ((a.size == b.size) && ((a.usize == b.usize) && (a.ssize == b.ssize))))) = true at h
+    cases a; cases b
+    simpa [Bool.and_eq_true] using h
+
 /-! ## Printing names
 
 Hidden: `Name.toString`, `Name.toStringWithToken`, `Name.toStringWithSep`,

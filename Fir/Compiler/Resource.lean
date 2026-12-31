@@ -1,3 +1,5 @@
+module
+
 /-!
 # Evidence of exhausted resources
 
@@ -5,6 +7,8 @@ The target semantics and the concrete external-call boundary use the same
 evidence. The outer machine records its own instruction index when a host
 reports a limit.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler
 

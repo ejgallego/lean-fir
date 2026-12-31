@@ -1,4 +1,6 @@
-import Lean.Compiler.LCNF.Basic
+module
+
+public import Lean.Compiler.LCNF.Basic
 
 /-!
 # Target word-size parameters, object layout profiles, and finite Impure LCNF types
@@ -7,6 +9,8 @@ Shared target-independent definitions parameterized by `WordSize` (`bits32` for
 Pure Wasm32 and `bits64` for future `arm64` / `x86_64` backends and 64-bit C
 differential checks). Bounds match Lean v4.37.1 (`lean.h`).
 -/
+
+@[expose] public section
 
 namespace Fir.LeanIR
 

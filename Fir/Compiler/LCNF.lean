@@ -1,6 +1,8 @@
-import Fir.LeanIR.Phase
-import Lean.Compiler.LCNF
-import Lean.Compiler.LCNF.EmitUtil
+module
+
+public import Fir.LeanIR.Phase
+public import Lean.Compiler.LCNF
+public import Lean.Compiler.LCNF.EmitUtil
 
 /-!
 Production final-LCNF capture. This module owns the reusable artifact and
@@ -8,6 +10,8 @@ capture implementation; validation schemas, corpus entries and instrumented
 execution belong to clients. Form names and textual formatting are descriptive
 metadata. Their existing eager collection is intentionally unchanged here.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Lcnf
 
@@ -45,7 +49,7 @@ private def letValueForm : LCNF.LetValue .impure -> String
   | .isShared .. => "isShared"
 
 /-- Name the head operation without depending on coverage or execution instrumentation. -/
-def codeHeadForm : LCNF.Code .impure → String
+@[no_expose] def codeHeadForm : LCNF.Code .impure → String
   | .let decl _ => letValueForm decl.value
   | .fun .. => "fun"
   | .jp .. => "join"
@@ -76,7 +80,7 @@ private partial def codeForms (code : LCNF.Code .impure) : Array String :=
       .setTag (k := k) .. | .inc (k := k) .. | .dec (k := k) .. | .del (k := k) .. =>
       addForms own (codeForms k)
 
-def collectForms (program : ImpureProgram) : Array String :=
+@[no_expose] def collectForms (program : ImpureProgram) : Array String :=
   program.decls.foldl (init := #[]) fun forms decl =>
     match decl.value with
     | .code code => addForms forms (codeForms code)
@@ -100,7 +104,7 @@ private def externDecl (sig : LCNF.Signature .impure) (data : ExternAttrData) :
 
 /-- Compile an entry and retain its complete local dependency closure plus imported extern stubs.
 For an `@[implemented_by]` entry, `Artifact.entry` names the compiled implementation. -/
-def compileEntry (entry : Name) (dependencies : Array Name := #[]) : CoreM Artifact := do
+@[no_expose] def compileEntry (entry : Name) (dependencies : Array Name := #[]) : CoreM Artifact := do
   let roots := #[entry] ++ dependencies
   LCNF.main roots (← getOptions)
   -- Keep the original declarations for Lean's compilation and visibility pass.

@@ -1,5 +1,7 @@
-import Fir.LeanIR.Runtime.HeapLaws
-import Fir.LeanIR.Runtime.Laws
+module
+
+public import Fir.LeanIR.Runtime.HeapLaws
+public import Fir.LeanIR.Runtime.Laws
 
 /-!
 # Runtime of the earlier machine
@@ -11,3 +13,5 @@ This public import includes the executable operations and their laws.
 Use `Runtime.Model` for observations and `Runtime.External` for external
 contracts. Clients executing the interpreter only need `Runtime.Execution`.
 -/
+
+@[expose] public section
