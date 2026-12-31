@@ -1,15 +1,17 @@
-import Fir.Compiler.Target
-import Fir.LeanIR.Spec.Execution
-import Fir.LeanIR.Spec.Ownership.Check
-import Fir.Compiler.Unrefined
-import Fir.Wasm.Lower
-import Fir.Wasm.Concrete.SpecBridge
-import Fir.Wasm.Emit.TailCall
-import Fir.Wasm.Emit.CachedExport
-import Fir.Wasm.Emit.ResidentLinker
-import Fir.Wasm.Emit.ResidentPanicReport
-import Fir.Wasm.Emit.Binary
-import Fir.Wasm.Emit.BinaryNames
+module
+
+public import Fir.Compiler.Target
+public import Fir.LeanIR.Spec.Execution
+public import Fir.LeanIR.Spec.Ownership.Check
+public import Fir.Compiler.Unrefined
+public import Fir.Wasm.Lower
+public import Fir.Wasm.Concrete.SpecBridge
+public import Fir.Wasm.Emit.TailCall
+public import Fir.Wasm.Emit.CachedExport
+public import Fir.Wasm.Emit.ResidentLinker
+public import Fir.Wasm.Emit.ResidentPanicReport
+public import Fir.Wasm.Emit.Binary
+public import Fir.Wasm.Emit.BinaryNames
 
 /-!
 # Compiler correctness contracts (Tier 1 hosted Wasm32, Tier 3 public binary)
@@ -32,6 +34,8 @@ FIR's theorem starts at Final Impure LCNF and ends at Wasm32.
 Not covered: threads, callbacks into Lean, `IO.Ref`, and inputs that hold
 objects unknown to the module (`Known`).
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.Contract
 
