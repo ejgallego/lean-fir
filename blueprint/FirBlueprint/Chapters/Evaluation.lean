@@ -25,7 +25,7 @@ on FIR v2's 169-node `autoDeps := true` compiler graph under Lean `v4.37.1`
   * Source / check
 *
   * Blueprint chapters / groups / nodes
-  * 11 chapters (including {ref "high-level-overview"}[High-Level Overview of FIR]), 7 groups, 169 nodes (158 satisfied, 9 open/partial frontier nodes, 2 isolated `BP-FIR-02` draft holes; 0 unassessed)
+  * 11 chapters (including {ref "high-level-overview"}[High-Level Overview of FIR]), 7 groups, 165 nodes (156 satisfied, 9 open/partial frontier nodes; 0 unassessed)
   * `blueprint-manifest.json` (`completion.nodes`)
 *
   * Blueprint checks / `autoDeps` graph
@@ -33,7 +33,7 @@ on FIR v2's 169-node `autoDeps := true` compiler graph under Lean `v4.37.1`
   * `blueprint-manifest.json` + Lean ref audit
 *
   * Open realizations
-  * 3 total — strictly the intentional `BP-FIR-02` `Admission.lean` draft holes (`legacy-admission-external-spec`, `legacy-admission-of-validation`)
+  * 0
   * `frontier.openRealizations`
 *
   * Rendered HTML site & link integrity
@@ -164,14 +164,6 @@ that `vbp discover`, `vbp build`, `proof_swarm.py queue --all`, `check-site.py`,
 and `audit_blueprint_axioms.py --build` all pass, and that declaration source
 links resolve across `Fir/`, `integration/talos/FirTalos/`, and
 `blueprint/FirBlueprint/Targets/`.
-
-# BP-FIR-02. Draft holes vs. proved theorems
-
-Inspect {bpref "legacy-admission-external-spec"}[] and
-{bpref "legacy-admission-of-validation"}[] alongside
-{bpref "behavior-refines-trans"}[] and {bpref "probe-no-dropped-before-wrong"}[].
-Confirm VBP clearly separates open draft holes (`sorry` in `Admission.lean`)
-from kernel-checked theorems with zero custom axioms.
 
 # BP-FIR-03. Bottom-up cross-chapter `autoDeps := true` inference
 

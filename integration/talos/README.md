@@ -56,10 +56,9 @@ page. Its parts are in these files under [FirTalos](FirTalos/):
 
 ## Axioms
 
-[TrustAudit.lean](FirTalos/TrustAudit.lean) fails the build if the axioms of a
-theorem in [TrustInventory.lean](FirTalos/TrustInventory.lean) change. The list
-has `tableCorrect` and `goal_of_gaps`, which use only `propext`,
-`Classical.choice` and `Quot.sound`, and theorems of the earlier proof.
+[TrustAudit.lean](FirTalos/TrustAudit.lean) fails the build if `tableCorrect` or
+`goal_of_gaps` use other axioms than `propext`, `Classical.choice` and
+`Quot.sound`.
 
 ## Tests on real runs
 
@@ -68,20 +67,13 @@ has `tableCorrect` and `goal_of_gaps`, which use only `propext`,
   results.
 - [artifact](artifact/README.md) emits Wasm files and runs them in Node and in
   browsers.
-- [retained-initializer](retained-initializer/README.md) checks proofs about an
-  initializer taken from lean-zip. Run it with `make retained-initializer-check`.
 
-## The earlier proof
+## Files from the earlier proof
 
-An earlier proof starts from the older interpreter. Its main theorem is
-`ConcreteSupportedExport.terminatesWith_of_rootedExecEvaluates` in
-[ConcreteRootedTerminal.lean](FirTalos/ConcreteRootedTerminal.lean). It covers
-runs that return, under extra conditions, and says nothing about the emitted
-bytes. The axiom audit and the lean-zip check still use it.
-
-Many of the `Concrete*` files serve only this proof. The current proof builds on
-the others, such as the helper proofs in `ConcreteResident*`, and on most of
-`FirTalos/Correctness/`.
+An earlier proof started from FIR's older interpreter. Its main theorem is gone;
+git keeps it before the commit that retired it. The current proof still builds on
+parts of it: the remaining `Concrete*` files, such as the helper proofs in
+`ConcreteResident*`, and most of `FirTalos/Correctness/`.
 
 The `W6-*.md` documents describe the earlier proof as it was when they were
 written. The artifact checks still read [W6-COVERAGE.md](W6-COVERAGE.md).

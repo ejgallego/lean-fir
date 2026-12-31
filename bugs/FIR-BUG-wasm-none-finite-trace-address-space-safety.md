@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-08-13
-reproduction: integration/talos/FirTalos/ConcreteResumableWasm.lean
-regression: integration/talos/FirTalos/ConcreteResumableWasm.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteResumableWasm.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteResumableWasm.lean
 ---
 
 # Summary
@@ -92,3 +92,6 @@ package is a pair, and the preferred export-facing theorem exposes both
 hypotheses separately. The remaining choice between a resource-safe execution
 invariant and an explicitly budgeted finite prefix is roadmap work, not a
 hidden compiler obligation.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

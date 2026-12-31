@@ -48,16 +48,6 @@ class ProofTrustTests(unittest.TestCase):
         errors, _ = AUDIT.audit_sources(self.root)
         self.assertTrue(any("proof placeholder" in error for error in errors))
 
-    def test_retained_consumer_trust_regressions_rejected(self):
-        for code, message in [
-            ("private axiom surprise : False\n", "unexpected textual axiom surprise"),
-            ("theorem bad : True := by sorry\n", "proof placeholder"),
-        ]:
-            with self.subTest(code=code):
-                self.write("integration/talos/retained-initializer/Bad.lean", code)
-                errors, _ = AUDIT.audit_sources(self.root)
-                self.assertTrue(any(message in error for error in errors))
-
     def test_comments_and_strings_ignored(self):
         self.write("integration/talos/FirTalos/Good.lean",
                    '/- sorry /- axiom nested : False -/ -/\n'

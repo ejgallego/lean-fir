@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-08-14
 reproduction: Fir/Wasm/Lower.lean
-regression: integration/talos/FirTalos/ConcreteStructuredValidation.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredValidation.lean
 ---
 
 # Summary
@@ -106,3 +106,6 @@ projects the same check back to the existing phase invariant. The focused
 regression uses two sequential `let` binders with one name and different
 object/`UInt8` ABI kinds; admission fails before local collection can replace
 the first binding.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

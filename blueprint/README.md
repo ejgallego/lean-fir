@@ -31,11 +31,10 @@ and `vbp build`, verifies the `program-instance` queue (`proof_swarm.py queue --
 and checks all generated links and redirects (`check-site.py`).
 
 `make blueprint-targets` runs unit tests for `proof_swarm.py` and
-`audit_blueprint_axioms.py`, builds and audits all non-draft modules under
+`audit_blueprint_axioms.py`, builds and audits all modules under
 `FirBlueprint/Targets/` (`V2Core.lean`, allowing only standard Lean kernel
 axioms `propext`, `Classical.choice`, `Quot.sound`), and executes `Tests/*.lean`
-(`Tests/V2Contract.lean`). `FirBlueprint/Targets/Admission.lean` is retained
-strictly as an isolated draft-hole VBP fixture (`BP-FIR-02`).
+(`Tests/V2Contract.lean`).
 
 ## Proof swarms and retirement
 

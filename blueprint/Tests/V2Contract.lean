@@ -3,7 +3,6 @@ import Fir.Compiler.Target
 import Fir.Compiler.TargetProbes
 import Fir.Wasm.ValidateLaws
 import FirTalos.Binary
-import FirTalos.Counterexamples.AddressSpaceZero
 
 /-!
 Smoke and axiom-sanity check for the promoted FIR v2 contract, 12-way type
@@ -37,4 +36,3 @@ classifier, Wasm binary round-trip, and permanent negative probes.
 #check @FirTalos.Linking.binaryMeetsContract_words_of_bounds
 #check @FirTalos.Linking.binaryMeetsContract_constants_words_via
 #check @FirTalos.Binary.ExternalOracleBridge.live_of_return
-#check @FirTalos.Counterexamples.AddressSpaceZero.impossible_at_entry

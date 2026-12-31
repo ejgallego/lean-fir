@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-08-11
-reproduction: integration/talos/FirTalos/ConcreteStructuredSimulation.lean
-regression: integration/talos/FirTalos/ConcreteStructuredSimulation.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredSimulation.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredSimulation.lean
 ---
 
 # Summary
@@ -90,3 +90,6 @@ those witnesses only in the saturated branch, and
 the production-generated callee row and construct the ranked zero-target-step
 successor. Under- and overapplications therefore cannot enter the exact
 saturation case.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

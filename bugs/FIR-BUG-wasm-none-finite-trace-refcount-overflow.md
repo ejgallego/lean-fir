@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-08-14
-reproduction: integration/talos/FirTalos/ConcreteStructuredValidation.lean
-regression: integration/talos/FirTalos/ConcreteResumableWasm.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredValidation.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteResumableWasm.lean
 ---
 
 # Summary
@@ -93,3 +93,6 @@ conditions independently, and
 `ConcreteStructuredCurrentStepFiniteRuntimeSafety` supplies them to the
 validated one-step simulation beside (not inside) compiler source safety and
 allocation address-space safety. The concrete header relation is unchanged.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

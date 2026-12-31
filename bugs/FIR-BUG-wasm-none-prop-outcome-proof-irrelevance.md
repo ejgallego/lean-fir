@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-08-12
-reproduction: integration/talos/FirTalos/ConcreteResumableWasm.lean
-regression: integration/talos/FirTalos/ConcreteStructuredSimulation.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteResumableWasm.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredSimulation.lean
 ---
 
 # Summary
@@ -83,3 +83,6 @@ classifier packages canonical witnesses rather than unconstrained indices.
 
 Direct builds of `FirTalos.ConcreteStructuredSimulation` and
 `FirTalos.ConcreteResumableWasm` exercise the regression.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

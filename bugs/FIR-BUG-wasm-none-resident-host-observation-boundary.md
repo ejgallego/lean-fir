@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-09-29
-reproduction: integration/talos/FirTalos/ConcreteResidentBoundaryTests.lean
-regression: integration/talos/FirTalos/ConcreteResidentBoundaryTests.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteResidentBoundaryTests.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteResidentBoundaryTests.lean
 ---
 
 # Summary
@@ -87,3 +87,6 @@ None; repository-owned theorem boundary.
 
 Unresolved. The negative regressions preserve the boundary until a separately
 proved resident representation/observation bridge is integrated.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

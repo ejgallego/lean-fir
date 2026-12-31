@@ -49,7 +49,6 @@ needed. [build-examples.md](../build-examples.md) remains the navigation index.
 | --- | --- | --- |
 | `make check` | Library/examples, scalar Wasm, native/LCNF/V8 triangle, direct-LCNF machine cases, coverage, bugs, source trust and tooling units | Core CI |
 | `make talos-setup && make talos-check` | Authenticated overlay, full FirTalos cone and direct compiled trust inventories | Core Talos CI |
-| `make retained-initializer-check` | Real pinned consumer capture/readback and retained initializer proof contracts | Core Talos CI |
 | `make tooling-check` | Supported Node runtime, tooling units, real Lake source preparation, Binaryen indexing, live inspector profiles and compiled Array ownership probe | Sequential Node 22/24 passes in artifact CI |
 | `bash integration/talos/artifact/check.sh` | Deterministic W7 production, resident helpers, package utilities/smoke and concrete engine checks | Path-triggered artifact CI |
 | `bash integration/lcnf-c-wasm/check-all.sh` | Freestanding, Emscripten and WASI backend fixtures | Path-triggered C/Wasm CI |

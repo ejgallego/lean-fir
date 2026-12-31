@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-uniform-address-space
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-12-12
-reproduction: integration/talos/FirTalos/Counterexamples/AddressSpaceZero.lean
-regression: none
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/Counterexamples/AddressSpaceZero.lean
+regression: integration/talos/FirTalos/Binary/JointCorrect.lean
 ---
 
 # Summary
@@ -96,4 +96,9 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed by removing the premise together with the older proof. The current
+statement bounds the memory of one run (`SmallRun`) and has no premise about
+every step.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: invariant-check
 first-seen: 2026-08-26
-reproduction: integration/talos/FirTalos/ConcreteStructuredValidation.lean
-regression: integration/talos/FirTalos/ConcreteStructuredValidation.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredValidation.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredValidation.lean
 ---
 
 # Summary
@@ -88,3 +88,6 @@ callee entry and caller resumption; public compatibility remains available as
 positive regression.  It proves that a call with an effective `object` result
 and public `tobject` annotation gives both the validator and compiler local row
 the precise `object` kind while the two source-facing kinds remain unequal.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

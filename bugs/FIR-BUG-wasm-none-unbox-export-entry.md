@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-unbox-export-entry
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-12-12
-reproduction: blueprint/FirBlueprint/Targets/Admission.lean
-regression: none
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/blueprint/FirBlueprint/Targets/Admission.lean
+regression: integration/talos/FirTalos/Binary/JointCorrect.lean
 ---
 
 # Summary
@@ -79,4 +79,8 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed by removing the claim: the draft theorem `return_of_validation` is gone, and
+the current main theorem `tableCorrect` does not use it.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

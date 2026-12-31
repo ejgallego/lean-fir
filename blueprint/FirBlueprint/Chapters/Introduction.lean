@@ -157,7 +157,7 @@ dependencies across chapters:
 * {ref "arch-and-semantics"}[Word-size foundations and source machine] fixes `WordSize`, `ObjectLayoutLimits`, the 12-way `ImpureType` classifier, and the Final Impure LCNF operational model.
 * {ref "source-execution"}[Execution, metering and behavioral refinement] develops exact fuel/meter accounting and proves the CompCert/CakeML refinement algebra (`Behavior.Refines.trans` and `artifactRefines_of_forward_oracle`).
 * {ref "target-refinement"}[Wasm32 lowering, structured Talos and binary round-trip] presents the total `Lower.lean` surface, symbolic validator laws, structured Wasm frame lifting, byte-level binary round-trip, module transport, and resident link facts.
-* {ref "counterexamples"}[Permanent counterexamples and statement probes] locks in all round-1 and round-2 statement meta-checks (`TargetProbes`), `AddressSpaceZero`, and the isolated legacy `Admission` draft holes.
+* {ref "counterexamples"}[Permanent counterexamples and statement probes] locks in all round-1 and round-2 statement meta-checks (`TargetProbes`).
 * {ref "unified-frontier"}[Parallel Codex proof frontier] defines the non-overlapping open obligations driving parallel Codex workers across Tracks A–E toward {bpref "compiler-v2-refinement"}[].
 * {ref "literature"}[Verified compiler literature] documents how FIR v2 relates to CompCert, CompCertO, CakeML, CertiCoq-Wasm, Perceus, Vellvm, and Sail/LNSym.
 * {ref "proof-scope"}[FRO boundary, trust audit and corpus coverage] records the upstream FRO handshake, zero-axiom trust checks, and `lcnf-c-wasm` `bits32` differential coverage.

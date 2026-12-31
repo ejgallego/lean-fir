@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-08-13
-reproduction: integration/talos/FirTalos/ConcreteStructuredValidation.lean
-regression: integration/talos/FirTalos/ConcreteStructuredSimulation.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredValidation.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredSimulation.lean
 ---
 
 # Summary
@@ -114,3 +114,6 @@ The shared `ConcreteStructuredSourceAdmissionSafeAt` factoring and
 this repaired boundary in the universal compiler-admission route. Direct
 builds of `FirTalos.ConcreteStructuredValidation` and
 `FirTalos.ConcreteResumableWasm` are the regression checks.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

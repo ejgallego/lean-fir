@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-08-13
-reproduction: integration/talos/FirTalos/ConcreteResumableWasm.lean
-regression: integration/talos/FirTalos/ConcreteStructuredSimulation.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteResumableWasm.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredSimulation.lean
 ---
 
 # Summary
@@ -91,6 +91,9 @@ dispatcher preserves it across ordinary code, calls, cache states, external
 binds, and returns. The overstrong universal residual-validation field was
 removed from `ConcreteStructuredCompilerAdmissionLaws`; public finite-trace
 correctness now uses the preserved validated relation directly.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.
 
 ## Progress
 

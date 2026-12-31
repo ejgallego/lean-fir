@@ -12,12 +12,9 @@ import Fir.Wasm.ValidateLaws
 import FirTalos.ValidateLaws
 import FirTalos.Binary
 import FirTalos.Resident.LinkFacts
-import FirTalos.Counterexamples.AddressSpaceZero
 import FirTalos.Correctness.StructuredWasmLift
 import FirTalos.Correctness.StructuredWasmHalt
-import FirTalos.Correctness.StructuredWasmCall
 import FirTalos.ConcreteResidentRelease
-import FirTalos.ConcreteRootResult
 import FirTalos.VerticalSliceBits32
 import FirTalos.ControlReusePreservedScalar
 

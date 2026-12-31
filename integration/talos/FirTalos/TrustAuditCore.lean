@@ -2,9 +2,8 @@ import Lean.Util.CollectAxioms
 import Lean.Elab.Command
 
 /-!
-Compiled dependency checks used by the W6 proof gate. The expected lists are
-exact inventories, not prefix allowlists. Existing native-evaluation debt must
-be named individually; `sorryAx` is forbidden even in an expected list.
+Compiled dependency checks of `make talos-check`. The expected lists are exact.
+`sorryAx` is forbidden even in an expected list.
 -/
 
 namespace FirTalos.TrustAudit

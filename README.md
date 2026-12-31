@@ -81,35 +81,11 @@ the adapter and proofs and forces direct elaboration of the compiled axiom
 audit. `make proof-trust` prepares the same project and runs the audit
 independently.
 
-The same gate checks independent client contracts for the rooted return,
-source-run return, fault-simulation, and finite-prefix export endpoints.
-Regressions protect the selected result ABI/value, structured faults, actual
-target execution, and ordered external observations. Deliberately weakened
-theorems must be rejected even when their axiom inventories are unchanged.
-These checks preserve the endpoints' current explicit premises; they do not
-discharge compiler admission or the fault-simulation certificate.
-
-CI also runs `make retained-initializer-check` against immutable lean-zip and
-zip-common source commits. This reconstructs the checked compiler input,
-checks readback in a fresh process, and directly elaborates the retained proof
-consumers and their exact axiom inventories. Locally, pass
-`LEAN_ZIP_REPO=/path/to/lean-zip ZIP_COMMON_REPO=/path/to/zip-common` to that
-target; both repositories must contain the commits pinned in the
-[retained-input recipe](Fir/Compiler/LCNF/README.md#retained-lean-zip-rc2-nomination).
-
-The Talos proof audit checks exact transitive axiom sets across `FirTalos`:
-every non-draft endpoint depends exclusively on the three standard Lean kernel
-axioms (`propext`, `Classical.choice`, and `Quot.sound`), with zero `sorry`,
-`admit`, or `native_decide` outside intentional negative trust-audit tests.
-See the [current inventory](integration/talos/FirTalos/TrustInventory.lean) and
-the [Blueprint trust scope](blueprint/FirBlueprint/Chapters/ProofScope.lean).
-
-The rooted-return theorem now derives executable successful return at the
-export's exact result ABI from source termination. It still assumes general
-current-step admission, address-space safety, and the entry runtime relation.
-Closing compiler admission, general fault correspondence, and resident linking
-remain separate obligations; finite event-prefix agreement alone does not
-constrain the terminal result.
+The audit fails if `tableCorrect` or `goal_of_gaps`, the main theorems, use
+another axiom than `propext`, `Classical.choice` and `Quot.sound`. A scan of the
+sources rejects `sorry`, `admit` and new axioms. See the
+[current inventory](integration/talos/FirTalos/TrustInventory.lean) and the
+[Blueprint trust scope](blueprint/FirBlueprint/Chapters/ProofScope.lean).
 
 The repository has two native Wasm artifact generators. The FIR-native path
 under `integration/talos/artifact` exposes the symbolic lowering and

@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-08-14
 reproduction: Fir/Wasm/WellFormed.lean
-regression: integration/talos/FirTalos/ConcreteStructuredValidation.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredValidation.lean
 ---
 
 # Summary
@@ -115,3 +115,6 @@ none
 Pending. The proof-side `ConcreteScalarFieldLayoutAligned` boundary documents
 the minimal missing invariant and permits explicit well-typed-source
 refinement experiments; it does not repair production admission by itself.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-08-14
 reproduction: Fir/Wasm/WellFormed.lean
-regression: integration/talos/FirTalos/ConcreteStructuredValidation.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredValidation.lean
 ---
 
 # Summary
@@ -95,3 +95,6 @@ update; `admit_setTag_of_step` combines only those facts into the existing
 `ConstructorTagEffectSupported` judgment. The aligned theorem therefore
 derives constructor-tag current-step admission without weakening the concrete
 header relation or inspecting target execution.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

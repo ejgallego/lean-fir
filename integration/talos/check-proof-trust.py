@@ -24,7 +24,6 @@ AXIOM = re.compile(
 PLACEHOLDER = re.compile(r"\b(?:sorry|admit)\b")
 PROOF_ROOTS = (
     "Fir", "Inspect", "integration/talos/FirTalos",
-    "integration/talos/retained-initializer",
 )
 
 # Declarations that may use a further axiom. No theorem of the project depends on them.

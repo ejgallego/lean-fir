@@ -8,7 +8,7 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-08-31
-reproduction: integration/talos/FirTalos/ConcreteStructuredValidation.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredValidation.lean
 regression: Fir/Wasm/Examples.lean
 ---
 
@@ -89,3 +89,6 @@ canonicalization select source `void` through `abiValueKind?`/
 classification. The executable examples retain the physical void-lane
 regression, and the Talos validator/lowerer alignment theorem is forced
 through the complete proof cone.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

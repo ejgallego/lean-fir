@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-08-13
-reproduction: integration/talos/FirTalos/ConcreteStructuredSimulation.lean
-regression: integration/talos/FirTalos/ConcreteResumableWasm.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredSimulation.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteResumableWasm.lean
 ---
 
 # Summary
@@ -91,3 +91,6 @@ it. The canonical export constructor is consequently
 `ConcreteSupportedExport.supportedGlobalRoot` and accepts no result-kind
 argument. Beam checkpoints and the `FirTalos.ConcreteResumableWasm` dependency
 cone compile with the strengthened index.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-08-14
 reproduction: Fir/Wasm/WellFormed.lean
-regression: integration/talos/FirTalos/ConcreteStructuredValidation.lean
+regression: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/FirTalos/ConcreteStructuredValidation.lean
 ---
 
 # Summary
@@ -200,3 +200,6 @@ type/provenance soundness, together with the independent finite-runtime and
 wasm32 address-space laws. The generic proof framework is no longer missing;
 this card remains open because final-LCNF type soundness itself is not yet
 established.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.

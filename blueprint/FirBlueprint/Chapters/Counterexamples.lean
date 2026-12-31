@@ -5,8 +5,6 @@ import FirBlueprint.Chapters.WasmAndBinary
 import Fir.Compiler.TargetProbes
 import Fir.Compiler.PrimitiveHeadroom
 import Fir.Compiler.GeneralCoverage
-import FirTalos.Counterexamples.AddressSpaceZero
-import FirBlueprint.Targets.Admission
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -21,8 +19,8 @@ tag := "counterexamples"
 Before proving a compiler correctness theorem, FIR v2 locks in permanent
 kernel-checked negative theorems ensuring that broken theorem shapes—stuck
 targets, arbitrary OOM, silent loops refining reactive servers, late source UB
-excusing early miscompilation, hidden bad starts, and uniform address-space
-vacuity—can never silently pass review.
+excusing early miscompilation, and hidden bad starts—can never silently pass
+review.
 
 # Statement meta-checks (`Fir.Compiler.TargetProbes`)
 
@@ -183,25 +181,4 @@ the reusing host.
   * `FIR-BUG-contract-erased-object-projection` (`bugs/repro/ErasedProjection.lean`) & `FIR-BUG-contract-erased-closure-result` (`bugs/repro/ErasedClosureResult.lean`)
   * `confirmed`
   * Document two erased-result divergences between `Spec.continueLet` and Wasm lowering (0/748 occurrences across corpus + real apps + `compileBinary`); excluded by the draft `Format` predicate in `phase2/compiler-statement`.
-:::
-
-# Legacy v1 refutations and isolated draft holes
-
-:::theorem "address-space-zero-impossibility" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Counterexamples.AddressSpaceZero.weaken, FirTalos.Counterexamples.AddressSpaceZero.cost_eq_zero, FirTalos.Counterexamples.AddressSpaceZero.safety_iff, FirTalos.Counterexamples.AddressSpaceZero.impossible_at_entry")
-Proves that the v1 uniform address-space safety premise
-(`ConcreteStructuredCurrentStepAddressSpaceSafety`) forces zero recorded
-allocation cost and is impossible at entry—justifying FIR v2's run-indexed
-`ValidCut` and headroom corollary.
-:::
-
-:::definition "legacy-admission-external-spec" (parent := "counterexamples") (owner := "vbp") (tags := "refuted, active-design") (lean := "FirBlueprint.Targets.externalSpec")
-*Isolated legacy VBP draft hole (do NOT assign):* Retained solely as a live VBP
-draft-hole fixture (`BP-FIR-02`). Refuted in `archive/pre-phase0-main` by
-`UnboxRefutation` for every choice of `externalSpec`.
-:::
-
-:::theorem "legacy-admission-of-validation" (parent := "counterexamples") (owner := "vbp") (tags := "refuted, active-design") (lean := "FirBlueprint.Targets.admission_of_validation, FirBlueprint.Targets.return_of_validation")
-*Isolated legacy VBP draft hole (do NOT assign):* Retained solely as a live VBP
-draft-hole fixture comparing open-hole display against proved theorems. Replaced
-in FIR v2 by {bpref "compiler-v2-refinement"}[].
 :::

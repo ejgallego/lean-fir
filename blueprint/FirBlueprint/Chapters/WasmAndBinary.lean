@@ -9,8 +9,6 @@ import FirTalos.Binary
 import FirTalos.Resident.LinkFacts
 import FirTalos.Correctness.StructuredWasmLift
 import FirTalos.Correctness.StructuredWasmHalt
-import FirTalos.Correctness.StructuredWasmCall
-import FirTalos.ConcreteRootResult
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -73,12 +71,6 @@ with no frame-preservation side-condition on the path.
 :::theorem "structured-wasm-halt-inv" (parent := "wasm32") (owner := "wasm32") (lean := "FirTalos.Correctness.finitePath_running_to_halted_inv")
 Exact inversion of the terminal step entering a top-level `.halted` structured
 Wasm configuration.
-:::
-
-:::theorem "structured-wasm-call-steps" (parent := "wasm32") (owner := "wasm32") (lean := "FirTalos.Correctness.papResume_enterCall_step, FirTalos.Correctness.papResume_leaveCall_localSet_saved_path, FirTalos.Correctness.papResume_returnCall_localSet_saved_path")
-Polymorphic small-step structured Wasm lemmas for entering an in-module call,
-returning via fallthrough or explicit `ret`, and storing the result into a
-caller local while preserving arbitrary outer frame stacks.
 :::
 
 # Verified Wasm binary round-trip and resident linking (Tier 3 core)

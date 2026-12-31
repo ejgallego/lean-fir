@@ -1,14 +1,10 @@
-import FirTalos.ConcreteSourceValidation
 import FirTalos.Adapter
 import Fir.Wasm.Examples
 
 /-!
-Executable specification-sensitivity checks, not proof witnesses. Keep fixture
-imports out of the reusable validation and supported-export modules.
-
-The dictionary fixture deliberately admits production lowering after losing
-local closure provenance. A successful validator must not be confused with
-the stronger `WasmSupported` gate used by the proof interface.
+Checks of the validation before lowering. The dictionary program passes
+validation although it loses the origin of a local closure. `supportedProgram`
+is stricter and rejects it.
 -/
 
 open Fir.Wasm

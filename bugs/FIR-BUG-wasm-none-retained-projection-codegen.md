@@ -8,7 +8,7 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-09-27
-reproduction: integration/talos/retained-initializer/RetainedArrayCalls.lean
+reproduction: https://github.com/ejgallego/lean-fir/blob/2ff995da0/integration/talos/retained-initializer/RetainedArrayCalls.lean
 regression: none
 ---
 
@@ -151,3 +151,6 @@ checked definition's readback to `Affine.evaluate?`. The theorem
 `Affine.evaluate_eq` applies that same runner to the original capture.
 The executable checks include promotion on each input and a result above
 the wasm32 word range.
+
+The older proof and the files linked above were retired. The links show them at
+the last commit that had them.
