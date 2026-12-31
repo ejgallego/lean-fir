@@ -1,9 +1,13 @@
-import Fir.LeanIR.Spec.Step
+module
+
+public import Fir.LeanIR.Spec.Step
 
 /-! Public observation. Infinite raw traces need a separate finite-prefix
 case. If every later call is private, execution silently diverges at the
 world following the last public event (or the initial world if none).
 Private calls cannot change the world, by the external transition rule. -/
+
+@[expose] public section
 namespace Fir.LeanIR.Spec
 
 open Classical
@@ -13,7 +17,7 @@ variable {a : WordSize} {m : Module} {f : Nat → Event a}
 def InfinitelyPublic (m : Module) (f : Nat → Event a) : Prop :=
   ∀ n, ∃ i, n ≤ i ∧ isPublic m (f i)
 
-private theorem leastExists {p : Nat → Prop} (h : ∃ i, p i) :
+theorem leastExists {p : Nat → Prop} (h : ∃ i, p i) :
     ∃ i, p i ∧ ∀ j, p j → i ≤ j := by
   obtain ⟨i,hi⟩ := h
   induction i using Nat.strongRecOn with
