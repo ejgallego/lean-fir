@@ -364,12 +364,20 @@ def capacityFunction : Function := {
   name := capacityName
   params := #[(sourceParam, .object)]
   results := #[.uint32]
-  locals := #[]
+  locals := #[(capacityLocal, .uint32)]
   body := [
     .localGet sourceParam,
     .i32Load .uint32 (u32 headerAllocationBytesOffset),
     .i32Const .uint32 (u32 headerBytes),
     .i32Sub,
+    .localSet capacityLocal,
+    .i32Const .uint32 (u32 maxContainerBytes),
+    .localGet capacityLocal,
+    .i32LtU,
+    .ifElse [
+      .i32Const .uint32 (u32 maxContainerBytes),
+      .localSet capacityLocal] [],
+    .localGet capacityLocal,
     .ret] }
 
 def allocateCapacityFunction : Function := {
@@ -2633,6 +2641,8 @@ private partial def instructionContains (target : Instruction) :
     appendFunction.body, pushnFunction.body, ofListFunction.body].all fun body =>
   body.any (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
 #guard allocateCapacityFunction.body.any
+  (instructionContains (.i32Const .uint32 (u32 maxContainerBytes)))
+#guard capacityFunction.body.any
   (instructionContains (.i32Const .uint32 (u32 maxContainerBytes)))
 #guard allocateCapacityFunction.body.any fun
   | .loop label _ => label == zeroTailLoopLabel
