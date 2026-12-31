@@ -1,5 +1,10 @@
-import Fir.Compiler.LeafPrimitives
-import Fir.LeanIR.FloatPrimitives
+module
+
+public import Fir.Compiler.LeafPrimitives
+public import Fir.LeanIR.FloatPrimitives
+import all Fir.LeanIR.FloatPrimitives
+
+@[expose] public section
 
 set_option autoImplicit false
 
