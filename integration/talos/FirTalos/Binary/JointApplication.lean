@@ -288,7 +288,7 @@ theorem application_excludes
   obtain ⟨_, setter, base⟩ := Linker.compiled_frontierSetter compiled d
   obtain ⟨used, flag⟩ := binaryInitialStore_reportHeader (init := init) d setter base.data base.memory related
   have room := roomStore_of_hostedStoreRel rel
-    (binaryInitialStore_roomCap (init := init) d setter base.data base.memory related) used flag
+    (binaryInitialStore_roomCap (init := init) d setter base.data base.memory related) used flag (initializeInstance_trace _ _ _)
   have last := (translatedReportDescriptor_bounds d).2.le
   have header : reportHeaderBytes ≤ (reportDescriptor n).byteLength := by
     rw [(reportDescriptor_translated_eq d base.data).2.1]
@@ -313,10 +313,11 @@ theorem application_excludes
     ((IdleRun.outer (init := init) localFn row args (idle_with_cells cells idle)).guard refuses unused)
     ((binaryRuns_eq_translated d tgt _ init out).mp run)
   · intro a b r
-    have clear : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) := roomReportOpen r.1.1.rel header last
-    simp [observer, clear]
+    have clear := roomReportOpen r.1.1.rel last
+    rintro ⟨_, full⟩
+    cases clear.symm.trans full
   · intro a b vs tr w ev r
-    exact roomReturned_ne_exhausted_slots r.1.1.rel header last vs tr w ev
+    exact roomReturned_ne_exhausted_slots r.1.1.rel last vs tr w ev
 
 end
 

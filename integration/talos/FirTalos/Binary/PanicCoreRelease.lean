@@ -17,7 +17,7 @@ open private decrementWrapper from Fir.Wasm.Emit.ResidentRelease
 
 variable {n : Wasm.Module} {T : Table} {start g world0 : Nat}
   {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-  {observe : ConcreteExternalEvent → Option Observed}
+  {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
   {tables : ClosureTables} {sm : Fir.Wasm.Module}
 
 /-- A non-promoted heap decrement does not inspect the wrapper's `check` bit.
@@ -78,10 +78,8 @@ theorem panicMessageRelease_runs
     {ptr : Word32} {hdr : Header}
     {finalMem : MemoryState} {blocks : ReleasedBlockIndex}
     {ordinal idx self release recycle : Nat} {f : Fir.Wasm.Function} {gf : Wasm.Function}
-    (rel : HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe) a b)
-    (hReportLow : heapBase ≤ (reportDescriptor n).start)
-    (hReportHigh : (reportDescriptor n).finish ≤ start)
-    (hStartFits : start ≤ UInt32.size)
+    (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
+    (lowCongr : LowCongr start lowInv)
     (memRel : MemRel true tables h a.host.runtime.heap am)
     (object : SpecObjectRel am ptr (.object (.heap loc)))
     (releaseStep : Spec.releaseAt h.size h (.object (.heap loc)) = .ok h')
@@ -102,8 +100,9 @@ theorem panicMessageRelease_runs
     ∃ b3 : Store Unit,
       TerminatesWith {} n idx b [.i32 (UInt32.ofNat ptr.value)]
         (fun final values => final = b3 ∧ values = []) ∧
-      HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
-        (setHeap a finalMem blocks) b3 ∧ b3.globals = b.globals := by
+      HostedStoreRel n T start g world0 dispatch descriptors lowInv
+        (setHeap a finalMem blocks) b3 ∧ b3.globals = b.globals ∧
+      b3.memoryCap n 0 = b.memoryCap n 0 := by
   have notPromoted : hdr.isPromotedTag = false := by
     unfold Header.isPromotedTag
     rw [kind]
@@ -116,10 +115,8 @@ theorem panicMessageRelease_runs
           ptr true tables.descriptors :=
         releaseOnce_check_irrel class_ read notPromoted tables.descriptors
       _ = .ok (finalMem, blocks) := released
-  have lowCongr : LowCongr start (ReportImage n observe) :=
-    reportImage_lowCongr hReportLow hReportHigh hStartFits
   let writing : Writing
-      (HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe))
+      (HostedStoreRel n T start g world0 dispatch descriptors lowInv)
       HostedExhausted start g := by
     exact hostedStoreRel_writing rel.startBase lowCongr
   have view0 : StoreView start g
@@ -151,7 +148,7 @@ theorem panicMessageRelease_runs
     refine ⟨near.size, near.cursor, ?_, keeps⟩
     intro block member
     exact (near.blocks block member).elim Or.inl Or.inr
-  have relation : HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
+  have relation : HostedStoreRel n T start g world0 dispatch descriptors lowInv
       (setHeap a finalMem blocks) b3 := by
     have view' : StoreView start g (setHeap a finalMem blocks) b3 := by
       simpa [b3, setHeap, replaceHeap, clearFailure, rel.noFailure] using after.view
@@ -163,7 +160,7 @@ theorem panicMessageRelease_runs
     intro Q done
     exact wp_wrapper_call (heap_word class_).1 (heap_word class_).2 helperRun done
   have wrapperRun := wrapper_runs (tail := []) made own adapted closed found runBody
-  refine ⟨b3, ?_, relation, rfl⟩
+  refine ⟨b3, ?_, relation, rfl, rfl⟩
   obtain ⟨N, run⟩ := wrapperRun
   refine ⟨N, fun fuel fuelLe => ?_⟩
   obtain ⟨out, final, ran, outEq, finalEq⟩ := run fuel fuelLe

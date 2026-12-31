@@ -13,33 +13,25 @@ open Fir.Wasm.Emit.ResidentPanicReport
 
 variable {n : Wasm.Module} {T : Table} {start g world0 : Nat}
   {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-  {observe : ConcreteExternalEvent → Option Observed}
+  {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
 
 /-- Append one public report to the resident report area while preserving the
 hosted/linked store relation. The linked memory may change inside the report
 descriptor, but its page count and every byte outside the descriptor are
 preserved. -/
-theorem hostedStoreRel_reportImage_push
+theorem hostedStoreRel_report_push
     {a : Store Host} {b : Store Unit} {finalMem : Wasm.Mem}
-    {e : ConcreteExternalEvent} {msg : String}
+    {e : ConcreteExternalEvent}
     (rel : HostedStoreRel n T start g world0 dispatch descriptors
-      (ReportImage n observe) a b)
+      lowInv a b)
     (hReportLow : heapBase ≤ (reportDescriptor n).start)
     (hReportHigh : (reportDescriptor n).finish ≤ start)
-    (observed : observe e = some (.report msg))
     (samePages : finalMem.pages = b.mem.pages)
     (frame : ∀ addr : Nat,
       addr < (reportDescriptor n).start ∨ (reportDescriptor n).finish ≤ addr →
         finalMem.bytes addr = b.mem.bytes addr)
-    (appendEffect : ∀ reports overflow,
-      readPanicReports b.mem (reportDescriptor n) = .ok (reports, overflow) →
-      readPanicReports finalMem (reportDescriptor n) =
-        if overflow then .ok (reports, true)
-        else if (b.mem.read32 (UInt32.ofNat (reportDescriptor n).start)).toNat +
-            recordHeaderBytes + msg.utf8ByteSize ≤ (reportDescriptor n).capacity then
-          .ok (reports.push (.report msg), false)
-        else .ok (reports, true)) :
-    HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
+    (updated : lowInv finalMem.bytes (a.host.runtime.trace.push e)) :
+    HostedStoreRel n T start g world0 dispatch descriptors lowInv
       (replaceRuntime a {a.host.runtime with trace := a.host.runtime.trace.push e})
       {b with mem := finalMem} := by
   have hReportPages : (reportDescriptor n).finish ≤ b.mem.pages * wasmPageBytes := by
@@ -47,8 +39,6 @@ theorem hostedStoreRel_reportImage_push
     have size := mirror.frontier.cursorInBounds
     rw [mirror.cursor, resident.size_eq] at size
     exact hReportHigh.trans (rel.startLe.trans size)
-  have hReportU32 : (reportDescriptor n).finish ≤ UInt32.size :=
-    hReportHigh.trans (rel.startLe.trans (Nat.le_of_lt rel.store.lists.fits))
   let a' := replaceRuntime a {a.host.runtime with trace := a.host.runtime.trace.push e}
   let b' : Store Unit := {b with mem := finalMem}
   have heapEq : a'.host.runtime.heap = a.host.runtime.heap := by
@@ -140,12 +130,6 @@ theorem hostedStoreRel_reportImage_push
         (by rw [hCursorEq])
         (by rw [hCursorEq]; exact rel.store.lists.fits) hFrameWatched
     simpa [a', b', replaceRuntime, clearFailure] using hLists'
-  have hReportImage : ReportImage n observe finalMem.bytes
-      a'.host.runtime.trace := by
-    have appended := ReportImage.append rel.low hReportPages hReportU32 observed
-      samePages appendEffect
-    rw [traceEq]
-    exact appended
   refine {
     store := {
       memory := hStoreMem
@@ -167,7 +151,7 @@ theorem hostedStoreRel_reportImage_push
     distinct := by simpa [a', replaceRuntime, clearFailure] using rel.distinct
     globals := by simpa [a', b', replaceRuntime, clearFailure] using rel.globals
     world := by simpa [a', replaceRuntime, clearFailure] using rel.world
-    low := hReportImage
+    low := by rw [traceEq]; exact updated
     dispatchEq := by simpa [a', replaceRuntime, clearFailure] using rel.dispatchEq
     descriptorsEq := by simpa [a', replaceRuntime, clearFailure] using rel.descriptorsEq
     noFailure := rfl

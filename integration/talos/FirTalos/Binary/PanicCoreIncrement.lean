@@ -60,18 +60,16 @@ theorem panicCore_increment_run
     {n : Wasm.Module} {sm : Fir.Wasm.Module}
     {T : Table} {start g world0 : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {observe : ConcreteExternalEvent → Option Observed}
+    {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
     {a : Wasm.Store Host} {b : Wasm.Store Unit} {default : UInt32}
     {ordinal idx : Nat} {f e : Fir.Wasm.Function} {tf : Wasm.Function}
     {guard : CallGuard} {tables : ClosureTables} {h : Spec.Heap .bits32}
     {am : AddrMap} {v : Spec.Value .bits32} {h' : Spec.Heap .bits32}
-    (rel : HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe) a b)
+    (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
     (source : MemRel (Hosting.lists guard) tables h a.host.runtime.heap am)
     (object : SpecObjectRel am (Word32.ofUInt32 default) v)
     (retain : Spec.retains h v = .ok h')
-    (reportStart : heapBase ≤ (reportDescriptor n).start)
-    (reportFinish : (reportDescriptor n).finish ≤ start)
-    (startFits : start ≤ UInt32.size)
+    (lowCongr : LowCongr start lowInv)
     (emitted : Fir.Wasm.Emit.ResidentReferenceCount.incrementFunction ordinal 1 true = .ok f)
     (same : FirTalos.Binary.HelperStays.Same f e)
     (adapted : FirTalos.function sm e = .ok tf)
@@ -81,8 +79,9 @@ theorem panicCore_increment_run
       incrementReference a.host.runtime.heap (Word32.ofUInt32 default) 1 true = .ok mid ∧
       Wasm.TerminatesWith {} n idx b [.i32 default]
         (fun final values => final = b1 ∧ values = []) ∧
-      HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
-        (replaceHeap a mid) b1 ∧ b1.globals = b.globals := by
+      HostedStoreRel n T start g world0 dispatch descriptors lowInv
+        (replaceHeap a mid) b1 ∧ b1.globals = b.globals ∧
+      b1.memoryCap n 0 = b.memoryCap n 0 := by
   obtain ⟨targetHeap, resident, mirrors⟩ := rel.store.memory
   have targetRel : HeapRel tables h targetHeap am := mirrors.heapRel source.heap source.2.blocks
   have fine : Fine tables h am a [.i32 default] (.inc 1 true) := by
@@ -120,7 +119,7 @@ theorem panicCore_increment_run
   have postRelation : ∀ (final : Wasm.Store Unit) (values : List Wasm.Value),
       values = [] ∧ (∃ mem, final = { b with mem := mem } ∧
         ResidentMemoryRel targetMid mem ∧ SameTail b.mem mem) →
-      HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
+      HostedStoreRel n T start g world0 dispatch descriptors lowInv
         (replaceHeap a mid) final := by
     intro final out ⟨outNil, mem, finalEq, memory', tail⟩
     subst final
@@ -137,20 +136,20 @@ theorem panicCore_increment_run
       shares memory' targetFrontier rel.startBase
     have writing := hostedStoreRel_writing (n := n) (T := T) (start := start)
       (g := g) (world0 := world0) (dispatch := dispatch) (descriptors := descriptors)
-      (lowInv := ReportImage n observe) rel.startBase
-      (reportImage_lowCongr reportStart reportFinish startFits)
+      (lowInv := lowInv) rel.startBase lowCongr
     exact writing.replace rel noAlloc view'
   have relatedRun : Wasm.TerminatesWith {} n idx b
       [.i32 (UInt32.ofNat (Word32.ofUInt32 default).value)]
       (fun final out => out = [] ∧
-        HostedStoreRel n T start g world0 dispatch descriptors (ReportImage n observe)
-          (replaceHeap a mid) final ∧ final.globals = b.globals) := by
+        HostedStoreRel n T start g world0 dispatch descriptors lowInv
+          (replaceHeap a mid) final ∧ final.globals = b.globals ∧
+          final.memoryCap n 0 = b.memoryCap n 0) := by
     obtain ⟨fuel, all⟩ := helperRun
     refine ⟨fuel, fun larger ge => ?_⟩
     obtain ⟨out, final, ran, post⟩ := all larger ge
     refine ⟨out, final, ran, post.1, postRelation final out post, ?_⟩
     obtain ⟨_, rfl, _⟩ := post.2
-    rfl
+    exact ⟨rfl, rfl⟩
   obtain ⟨b1, fixedRun, after⟩ := terminatesWith_fixed_final relatedRun
   exact ⟨mid, b1, sourceIncrement,
     (by simpa [Word32.ofUInt32_ofNat_value] using fixedRun), after⟩

@@ -75,7 +75,7 @@ theorem pinned_binary_excludes_warm_at {before : Linker.Mod}
   obtain ⟨used, flag⟩ := binaryInitialStore_reportHeader (init := init) d setter base.data base.memory related
   have room := roomStore_of_hostedStoreRel rel
     (binaryInitialStore_roomCap (init := init) d setter base.data base.memory related)
-    used flag
+    used flag (initializeInstance_trace _ _ _)
   have sized : Sized (RoomStore n T start g init.world (closureDispatch hosted.symbolic)
       (closureDescriptors hosted.symbolic)) gs.length (art.linked.cacheGlobalKinds.size + art.linked.globals.size)
       initial (binaryInitialStore n slots init) :=
@@ -111,11 +111,11 @@ theorem pinned_binary_excludes_warm_at {before : Linker.Mod}
     (hostedCall_related localFn kept pinned init) (Observer.start_fits _ _ _) ?_ ?_ enough bound
     ((binaryRuns_eq_translated d tgt _ init out).mp run)
   · intro a b r
-    have clear : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) :=
-      roomReportOpen r.1.rel header last
-    simp [observer, clear]
+    have clear := roomReportOpen r.1.rel last
+    rintro ⟨_, full⟩
+    cases clear.symm.trans full
   · intro a b vs tr w ev r
-    exact roomReturned_ne_exhausted_slots r.1.rel header last vs tr w ev
+    exact roomReturned_ne_exhausted_slots r.1.rel last vs tr w ev
 
 /-- The compiled warm theorem with its live-global premise discharged by the
 constant placement contract. -/

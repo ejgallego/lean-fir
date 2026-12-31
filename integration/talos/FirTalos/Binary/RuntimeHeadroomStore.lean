@@ -3,10 +3,10 @@ import FirTalos.Binary.RuntimeHeadroomTransfer
 /-!
 # Headroom on the decoded initial store
 
-The relation records the actual page limit and both words of the report
-header. The linker preserves these words because all updates to the heap
-start above them. They exclude report exhaustion on finite returns and
-on the settled states of infinite executions.
+The bounded run leaves a complete panic-report area. It may contain any
+number of reports. Private calls do not add records, and writes above the
+descriptor preserve both the header and the payload. This excludes report
+exhaustion on finite returns and on settled states of infinite executions.
 -/
 
 set_option autoImplicit false
@@ -24,11 +24,43 @@ open private binaryInitialStore_eq_of_blocks reportDescriptor_translated_eq init
 
 namespace FirTalos.Linking.Headroom
 
-def RoomLowInv (n : Wasm.Module)
-    (bytes : Nat → UInt8) (_trace : Array ConcreteExternalEvent) : Prop :=
-    Wasm.Mem.read32 ⟨0, bytes⟩ (UInt32.ofNat (reportDescriptor n).start) = 0 ∧
-    Wasm.Mem.read32 ⟨0, bytes⟩
-      (UInt32.ofNat ((reportDescriptor n).start + ResidentPanicReport.overflowOffset)) = 0
+/-- The panic service reads its message independently of the external
+oracle. Declining all ordinary calls selects precisely that service. -/
+def panicObservation := hostedServices.observe (fun _ _ _ _ => .refuse "")
+
+theorem panicObservation_eq {tgt : TargetOracle} {e : ConcreteExternalEvent}
+    (panic : e.isPanicCore = true) : panicObservation e = hostedServices.observe tgt e := by
+  simp only [panicObservation, hostedServices, panic, ↓reduceIte]
+
+/-- Every panic recorded by the host is readable and the overflow flag is clear. -/
+def RoomLowInv (n : Wasm.Module) (bytes : Nat → UInt8) (trace : Array ConcreteExternalEvent) : Prop :=
+  ∀ pages, (reportDescriptor n).finish ≤ pages * wasmPageBytes →
+    readPanicReports ⟨pages, bytes⟩ (reportDescriptor n) = .ok (trace.filterMap panicObservation, false)
+
+theorem RoomLowInv.silent {n : Wasm.Module} {bytes : Nat → UInt8}
+    {trace : Array ConcreteExternalEvent} {e : ConcreteExternalEvent} {tgt : TargetOracle}
+    (inv : RoomLowInv n bytes trace) (hidden : hostedServices.observe tgt e = none) :
+    RoomLowInv n bytes (trace.push e) := by
+  have quiet : panicObservation e = none := by
+    cases panic : e.isPanicCore with
+    | true => exact (panicObservation_eq panic).trans hidden
+    | false => simp [panicObservation, hostedServices, panic, ExternalOracleReply]
+  unfold RoomLowInv
+  rw [Array.filterMap_push (by simp), quiet]
+  exact inv
+
+theorem RoomLowInv.image {n : Wasm.Module} {bytes : Nat → UInt8}
+    {trace : Array ConcreteExternalEvent} (inv : RoomLowInv n bytes trace) :
+    ReportImage n panicObservation bytes trace :=
+  ⟨_, false, inv, ⟨le_rfl, fun _ _ _ => rfl⟩, fun _ => rfl⟩
+
+theorem RoomLowInv.frame {n : Wasm.Module} {bytes bytes' : Nat → UInt8} {trace : Array ConcreteExternalEvent}
+    (inv : RoomLowInv n bytes trace) (fits : (reportDescriptor n).finish ≤ UInt32.size)
+    (same : ∀ i, (reportDescriptor n).start ≤ i → i < (reportDescriptor n).finish → bytes' i = bytes i) :
+    RoomLowInv n bytes' trace := by
+  intro pages bound
+  exact (Binary.PanicReportProof.readPanicReports_congr
+    (m₁ := ⟨pages, bytes'⟩) (m₂ := ⟨pages, bytes⟩) rfl fits same).trans (inv pages bound)
 
 def RoomStore (n : Wasm.Module) (T : Table) (start g world0 : Nat)
     (dispatch : ClosureDispatchTable) (descriptors : ClosureDescriptorTable)
@@ -38,27 +70,12 @@ def RoomStore (n : Wasm.Module) (T : Table) (start g world0 : Nat)
 
 theorem roomLowCongr {n : Wasm.Module} {start : Nat}
     (hLow : heapBase ≤ (reportDescriptor n).start)
-    (hHeaderRoom : ResidentPanicReport.reportHeaderBytes ≤ (reportDescriptor n).byteLength)
+    (_hHeaderRoom : ResidentPanicReport.reportHeaderBytes ≤ (reportDescriptor n).byteLength)
     (hHigh : (reportDescriptor n).finish ≤ start)
     (hFits : start ≤ UInt32.size) :
     LowCongr start (RoomLowInv n) := by
   intro m₁ m₂ trace same inv
-  have hEnd : (reportDescriptor n).start + (reportDescriptor n).byteLength ≤ start := by
-    simpa only [ResidentPanicReport.Descriptor.finish] using hHigh
-  have hLen : 8 ≤ (reportDescriptor n).byteLength := by
-    simpa only [ResidentPanicReport.reportHeaderBytes] using hHeaderRoom
-  have keep (ptr : Nat) (lo : (reportDescriptor n).start ≤ ptr)
-      (hi : ptr + 4 ≤ (reportDescriptor n).start + 8) :
-      (⟨0, m₂⟩ : Wasm.Mem).read32 (UInt32.ofNat ptr) =
-      (⟨0, m₁⟩ : Wasm.Mem).read32 (UInt32.ofNat ptr) := by
-    apply Binary.PanicReportProof.read32_of_bytes_eq
-    intro k hk
-    rw [UInt32.toNat_ofNat_of_lt' (by omega : ptr < UInt32.size)]
-    exact same _ (by omega) (by omega)
-  have off : ResidentPanicReport.overflowOffset = 4 := rfl
-  exact ⟨(keep _ le_rfl (by omega)).trans inv.1,
-    (keep ((reportDescriptor n).start + ResidentPanicReport.overflowOffset)
-      (by omega) (by omega)).trans inv.2⟩
+  exact inv.frame (hHigh.trans hFits) fun i lo hi => same i (hLow.trans lo) (Nat.lt_of_lt_of_le hi hHigh)
 
 theorem roomReading {n : Wasm.Module} {T : Table} {start g world0 : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable} :
@@ -171,24 +188,20 @@ theorem roomPages {n : Wasm.Module} {T : Table} {start g world0 : Nat}
 theorem roomReportOpen {n : Wasm.Module} {T : Table} {start g world0 : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable} {a : Store Host} {b : Store Unit}
     (r : RoomStore n T start g world0 dispatch descriptors a b)
-    (hHeaderRoom : ResidentPanicReport.reportHeaderBytes ≤ (reportDescriptor n).byteLength)
     (hHigh : (reportDescriptor n).finish ≤ start) :
-    readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) :=
-  readPanicReports_empty (roomPages r hHigh)
-    hHeaderRoom
-    r.1.low.1 r.1.low.2
+    readPanicReports b.mem (reportDescriptor n) = .ok (a.host.runtime.trace.filterMap panicObservation, false) :=
+  r.1.low b.mem.pages (roomPages r hHigh)
 
 theorem roomReturned_ne_exhausted {n : Wasm.Module} {T : Table} {init : TargetInit}
     {start g world0 : Nat} {dispatch : ClosureDispatchTable}
     {descriptors : ClosureDescriptorTable}
     {a : Store Host} {b : Store Unit} (r : RoomStore n T start g world0 dispatch descriptors a b)
-    (hHeaderRoom : ResidentPanicReport.reportHeaderBytes ≤ (reportDescriptor n).byteLength)
     (hHigh : (reportDescriptor n).finish ≤ start) (vs : List Value)
     (t : Array Observed) (w : Nat) (e : ExhaustionWitness) :
     (observer n [] init).returned b vs ≠ .exhausted t w e := by
   change returnedBehavior n [] init b vs ≠ .exhausted t w e
   unfold returnedBehavior
-  rw [roomReportOpen r hHeaderRoom hHigh]
+  rw [roomReportOpen r hHigh]
   cases vs with
   | nil => simp
   | cons head tail =>
@@ -260,7 +273,8 @@ theorem roomStore_of_hostedStoreRel {n : Wasm.Module} {T : Table} {start g world
     (cap : b.memoryCap n 0 = Wasm.Module.memoryHardCap)
     (zeroUsed : Wasm.Mem.read32 ⟨0, b.mem.bytes⟩ (UInt32.ofNat (reportDescriptor n).start) = 0)
     (zeroFlag : Wasm.Mem.read32 ⟨0, b.mem.bytes⟩
-      (UInt32.ofNat ((reportDescriptor n).start + ResidentPanicReport.overflowOffset)) = 0) :
+      (UInt32.ofNat ((reportDescriptor n).start + ResidentPanicReport.overflowOffset)) = 0)
+    (fresh : a.host.runtime.trace = #[]) :
     RoomStore n T start g world0 dispatch descriptors a b := by
   refine ⟨?_, cap⟩
   exact {
@@ -276,7 +290,10 @@ theorem roomStore_of_hostedStoreRel {n : Wasm.Module} {T : Table} {start g world
     distinct := r.distinct
     globals := r.globals
     world := r.world
-    low := ⟨zeroUsed, zeroFlag⟩
+    low := by
+      rw [fresh]
+      intro pages bound
+      exact readPanicReports_empty bound ((Nat.le_add_right _ _).trans (align8_ge _)) zeroUsed zeroFlag
     dispatchEq := r.dispatchEq
     descriptorsEq := r.descriptorsEq
     noFailure := r.noFailure
@@ -369,7 +386,7 @@ theorem binary_excludes_at {before : Linker.Mod} {origin : HostedArtifact}
   obtain ⟨used, flag⟩ := binaryInitialStore_reportHeader (init := init) d setter base.data base.memory related
   have ready := roomStore_of_hostedStoreRel rel
     (binaryInitialStore_roomCap (init := init) d setter base.data base.memory related)
-    used flag
+    used flag rfl
   have fits : start ≤ UInt32.size := rel.startLe.trans (Nat.le_of_lt rel.store.lists.fits)
   have reportBounds := FirTalos.Binary.BinaryModel.translatedReportDescriptor_bounds d
   have first : heapBase ≤ (reportDescriptor n).start := reportBounds.1
@@ -389,10 +406,11 @@ theorem binary_excludes_at {before : Linker.Mod} {origin : HostedArtifact}
     (hostedCall_related localFn kept ready init) (Observer.start_fits _ _ _) ?_ ?_ enough bound
     (noSlots ▸ (binaryRuns_eq_translated d tgt _ init out).mp run)
   · intro a b r
-    have clear : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) := roomReportOpen r header last
-    simp [observer, clear]
+    have clear := roomReportOpen r last
+    rintro ⟨_, full⟩
+    cases clear.symm.trans full
   · intro a b vs tr w ev r
-    exact roomReturned_ne_exhausted r header last vs tr w ev
+    exact roomReturned_ne_exhausted r last vs tr w ev
 
 /-- A bounded hosted run excludes exhaustion of the binary run.
 
@@ -432,13 +450,12 @@ theorem roomReturned_ne_exhausted_slots {n : Wasm.Module} {T : Table} {init : Ta
     {start g world0 : Nat} {dispatch : ClosureDispatchTable}
     {descriptors : ClosureDescriptorTable}
     {a : Store Host} {b : Store Unit} (r : RoomStore n T start g world0 dispatch descriptors a b)
-    (hHeaderRoom : ResidentPanicReport.reportHeaderBytes ≤ (reportDescriptor n).byteLength)
     (hHigh : (reportDescriptor n).finish ≤ start) (vs : List Value)
     (t : Array Observed) (w : Nat) (e : ExhaustionWitness) :
     (observer n slots init).returned b vs ≠ .exhausted t w e := by
   change returnedBehavior n slots init b vs ≠ .exhausted t w e
   unfold returnedBehavior
-  rw [roomReportOpen r hHeaderRoom hHigh]
+  rw [roomReportOpen r hHigh]
   cases vs with
   | nil => simp
   | cons head tail =>
@@ -563,7 +580,7 @@ theorem binary_excludes_warm_at {before : Linker.Mod}
   obtain ⟨used, flag⟩ := binaryInitialStore_reportHeader (init := init) d setter base.data base.memory related
   have room := roomStore_of_hostedStoreRel rel
     (binaryInitialStore_roomCap (init := init) d setter base.data base.memory related)
-    used flag
+    used flag (initializeInstance_trace _ _ _)
   have sized : Sized (RoomStore n T start g init.world (closureDispatch hosted.symbolic)
       (closureDescriptors hosted.symbolic)) gs.length (art.linked.cacheGlobalKinds.size + art.linked.globals.size)
       initial (binaryInitialStore n slots init) :=
@@ -590,10 +607,11 @@ theorem binary_excludes_warm_at {before : Linker.Mod}
     (hostedCall_related localFn kept sized init) (Observer.start_fits _ _ _) ?_ ?_ enough bound
     ((binaryRuns_eq_translated d tgt _ init out).mp run)
   · intro a b r
-    have clear : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) := roomReportOpen r.rel header last
-    simp [observer, clear]
+    have clear := roomReportOpen r.rel last
+    rintro ⟨_, full⟩
+    cases clear.symm.trans full
   · intro a b vs tr w ev r
-    exact roomReturned_ne_exhausted_slots r.rel header last vs tr w ev
+    exact roomReturned_ne_exhausted_slots r.rel last vs tr w ev
 
 /-- `binary_excludes_warm_at` for the prepared source and the selected export. -/
 theorem binary_excludes_warm {blocks : ReleasedBlockIndex} {heap : Spec.Heap .bits32} {am : AddrMap}

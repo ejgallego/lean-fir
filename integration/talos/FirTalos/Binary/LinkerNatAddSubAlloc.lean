@@ -1495,7 +1495,7 @@ theorem allocatingExternalStore_room {tgt : TargetOracle} {n : Wasm.Module} {T :
       endsIsOom := base.endsIsOom }
   pinned r := r.2
   noFailure r := r.1.1.noFailure
-  silent r _ :=
+  silent r hidden :=
     ⟨⟨{ store := ⟨r.1.1.store.memory, r.1.1.store.lists, r.1.1.store.frontier⟩
         startBase := r.1.1.startBase
         startLe := r.1.1.startLe
@@ -1508,7 +1508,7 @@ theorem allocatingExternalStore_room {tgt : TargetOracle} {n : Wasm.Module} {T :
         distinct := r.1.1.distinct
         globals := r.1.1.globals
         world := r.1.1.world
-        low := r.1.1.low
+        low := r.1.1.low.silent hidden
         dispatchEq := r.1.1.dispatchEq
         descriptorsEq := r.1.1.descriptorsEq
         noFailure := rfl }, r.1.2⟩, r.2⟩

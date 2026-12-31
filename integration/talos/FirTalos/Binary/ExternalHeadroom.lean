@@ -74,7 +74,7 @@ theorem pinned_binary_excludes {blocks : ReleasedBlockIndex} {heap : Spec.Heap .
   obtain ⟨used, flag⟩ := binaryInitialStore_reportHeader (init := init) d setter base.data base.memory related
   have ready := roomStore_of_hostedStoreRel rel
     (binaryInitialStore_roomCap (init := init) d setter base.data base.memory related)
-    used flag
+    used flag rfl
   have fits : start ≤ UInt32.size := rel.startLe.trans (Nat.le_of_lt rel.store.lists.fits)
   have reportBounds := FirTalos.Binary.BinaryModel.translatedReportDescriptor_bounds d
   have first : heapBase ≤ (reportDescriptor n).start := reportBounds.1
@@ -98,10 +98,11 @@ theorem pinned_binary_excludes {blocks : ReleasedBlockIndex} {heap : Spec.Heap .
     (hostedCall_related localFn kept pinned init) (Observer.start_fits _ _ _) ?_ ?_ enough bound
     (noSlots ▸ (binaryRuns_eq_translated d tgt _ init out).mp run)
   · intro a b r
-    have clear : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) := roomReportOpen r.1 header last
-    simp [observer, clear]
+    have clear := roomReportOpen r.1 last
+    rintro ⟨_, full⟩
+    cases clear.symm.trans full
   · intro a b vs tr w ev r
-    exact roomReturned_ne_exhausted r.1 header last vs tr w ev
+    exact roomReturned_ne_exhausted r.1 last vs tr w ev
 
 end FirTalos.Linking.Headroom
 

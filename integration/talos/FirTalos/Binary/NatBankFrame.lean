@@ -122,21 +122,17 @@ private theorem bank_mirror {s t : MemoryState} (rel : ResidentMemoryRel t b.mem
     have fromCursor : start ≤ t.heapCursor := mirror.cursor.symm ▸ before
     exact (keep i (Nat.le_trans fromCursor le) bound).trans (mirror.frontier.unusedZero _ le bound)
 
-/-- A private prefix is disjoint from both report words. -/
+/-- A private prefix is disjoint from the entire report area. -/
 private theorem bank_header {trace} (inv : RoomLowInv n b.mem.bytes trace)
     (loc : (reportDescriptor n).start = area.limit) (writes : BankWrites area b.mem mem) :
     RoomLowInv n mem.bytes trace := by
-  have keep (ptr : Nat) (lo : area.limit ≤ ptr) (hi : ptr < UInt32.size) :
-      (⟨0, mem.bytes⟩ : Wasm.Mem).read32 (UInt32.ofNat ptr) =
-      (⟨0, b.mem.bytes⟩ : Wasm.Mem).read32 (UInt32.ofNat ptr) := by
-    apply Binary.PanicReportProof.read32_of_bytes_eq
-    intro k hk
-    rw [UInt32.toNat_ofNat_of_lt' hi]
-    exact writes.frame _ (.inr (by omega))
-  unfold RoomLowInv at inv ⊢
-  rw [loc] at inv ⊢
-  exact ⟨(keep area.limit le_rfl (by cases area <;> decide)).trans inv.1,
-    (keep (area.limit + ResidentPanicReport.overflowOffset) (Nat.le_add_right ..) (by cases area <;> decide)).trans inv.2⟩
+  apply inv.frame
+  · unfold ResidentPanicReport.Descriptor.finish
+    rw [loc]
+    change area.limit + align8 (8 + Fir.Compiler.Contract.floorReportBytes) ≤ UInt32.size
+    cases area <;> decide
+  · intro i lo _
+    exact writes.frame _ (.inr (loc ▸ lo))
 
 /-- Before publishing the result, the unchanged hosted heap and the
 actual resident store still meet the original headroom relation. -/

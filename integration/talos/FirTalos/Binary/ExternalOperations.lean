@@ -82,7 +82,7 @@ theorem scalarStore_room :
   memory rel := rel.1.1.store
   clear rel := rel.1.1.noFailure
   exhausted _ h := False.elim h
-  silent rel _ := ⟨⟨push_event rel.1.1 rel.1.1.low, rel.1.2⟩, rel.2⟩
+  silent rel hidden := ⟨⟨push_event rel.1.1 (rel.1.1.low.silent hidden), rel.1.2⟩, rel.2⟩
 
 /-- The local proof obligation for a single generated scalar helper. The
 linker supplies the adapted row, up to the permitted local refinements. -/
