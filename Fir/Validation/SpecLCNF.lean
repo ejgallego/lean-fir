@@ -1,4 +1,5 @@
 import Fir.Validation.LCNF
+import Fir.LeanIR.Spec.Check
 import Fir.LeanIR.Spec.Execution
 import Lean.Compiler.ClosedTermCache
 import Lean.Compiler.LCNF.SimpleGroundExpr
