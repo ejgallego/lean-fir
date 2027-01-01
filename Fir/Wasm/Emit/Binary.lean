@@ -110,23 +110,23 @@ def encodeF64 (value : UInt64) : Bytes :=
     (value >>> (48 : UInt64)).toUInt8,
     (value >>> (56 : UInt64)).toUInt8]
 
-private def concat (values : List Bytes) : Bytes :=
+def concat (values : List Bytes) : Bytes :=
   values.foldl (· ++ ·) #[]
 
-private def encodeVector (values : List Bytes) : Bytes :=
+def encodeVector (values : List Bytes) : Bytes :=
   encodeU32 values.length ++ concat values
 
-private def encodeName (value : String) : Bytes :=
+def encodeName (value : String) : Bytes :=
   let bytes := value.toUTF8
   encodeU32 bytes.size ++ bytes.data
 
-private def encodeValueType : ValueType → UInt8
+def encodeValueType : ValueType → UInt8
   | .i32 => 0x7f
   | .i64 => 0x7e
   | .f32 => 0x7d
   | .f64 => 0x7c
 
-private def encodeSignature (signature : Signature) : Bytes :=
+def encodeSignature (signature : Signature) : Bytes :=
   #[0x60] ++
     encodeVector (signature.params.toList.map fun kind => #[encodeValueType kind.valueType]) ++
     encodeVector (signature.results.toList.map fun kind => #[encodeValueType kind.valueType])
@@ -474,7 +474,7 @@ private partial def traceInstructions (context : Context)
 
 end
 
-private def encodeImport (index : Nat) (import_ : Import) : Bytes :=
+def encodeImport (index : Nat) (import_ : Import) : Bytes :=
   encodeName import_.moduleName ++ encodeName import_.itemName ++ #[0x00] ++ encodeU32 index
 
 @[no_expose] def encodeFunctionBody (module : Module) (checkIndex : CheckIndex)
@@ -535,25 +535,25 @@ private def traceFunctionBody (module : Module) (checkIndex : CheckIndex)
     { origin with offset := instructionOffset + origin.offset }
   return (bytes, origins)
 
-private def encodeExport (index : EncodeIndex) (name : Name) : Except EncodeError Bytes := do
+def encodeExport (index : EncodeIndex) (name : Name) : Except EncodeError Bytes := do
   let some target := index.functionTargets.get? name | throw (.unknownExport name)
   return encodeName name.toString ++ #[0x00] ++ encodeU32 target
 
-private def encodeMemoryExport (name : String) : Bytes :=
+def encodeMemoryExport (name : String) : Bytes :=
   encodeName name ++ #[0x02] ++ encodeU32 0
 
-private def encodeMemory (memory : MemoryDecl) : Bytes :=
+def encodeMemory (memory : MemoryDecl) : Bytes :=
   match memory.pagesMax with
   | none => #[0x00] ++ encodeU32 memory.pagesMin.toNat
   | some pagesMax =>
       #[0x01] ++ encodeU32 memory.pagesMin.toNat ++ encodeU32 pagesMax.toNat
 
-private def encodeDataSegment (segment : DataSegment) : Bytes :=
+def encodeDataSegment (segment : DataSegment) : Bytes :=
   /- Active segment for memory 0, followed by an i32.const offset expression. -/
   #[0x00, 0x41] ++ encodeI32 segment.offset ++ #[0x0b] ++
     encodeU32 segment.bytes.size ++ segment.bytes
 
-private def zeroGlobal (kind : AbiKind) : GlobalDecl := {
+def zeroGlobal (kind : AbiKind) : GlobalDecl := {
   kind
   init :=
     match kind.valueType with
@@ -562,7 +562,7 @@ private def zeroGlobal (kind : AbiKind) : GlobalDecl := {
     | .f32 => .f32 0
     | .f64 => .f64 0 }
 
-private def encodeGlobal (global : GlobalDecl) : Bytes :=
+def encodeGlobal (global : GlobalDecl) : Bytes :=
   let initializer :=
     match global.init with
     | .i32 value => #[0x41] ++ encodeI32 value ++ #[0x0b]
@@ -571,7 +571,7 @@ private def encodeGlobal (global : GlobalDecl) : Bytes :=
     | .f64 bits => #[0x44] ++ encodeF64 bits ++ #[0x0b]
   #[encodeValueType global.kind.valueType, 0x01] ++ initializer
 
-private def encodeSection (id : UInt8) (payload : Bytes) : Bytes :=
+def encodeSection (id : UInt8) (payload : Bytes) : Bytes :=
   #[id] ++ encodeU32 payload.size ++ payload
 
 def header : Bytes := #[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]

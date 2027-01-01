@@ -5,7 +5,7 @@ import FirTalos.HostedTrace
 /-! Regression for the floating-point local reset in a rewritten self call. -/
 namespace FirTalos.FloatRestart
 open Lean Fir.Wasm Fir.Wasm.Emit.TailCall FirTalos.HostedTrace
-open private localInitializations from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (localInitializations)
 
 def row (kind : AbiKind) : Fir.Wasm.Function := {
   name := `restart

@@ -18,10 +18,10 @@ structure Result where
 def sameFVar (left right : FVarId) : Bool :=
   left.name == right.name
 
-private def parameterAssignments (function : Function) : List Instruction :=
+def parameterAssignments (function : Function) : List Instruction :=
   function.params.toList.reverse.map fun (fvarId, _) => .localSet fvarId
 
-private def zeroValue : AbiKind → List Instruction
+def zeroValue : AbiKind → List Instruction
   | .object => [.i32Const .object 0]
   | .tagged => [.i32Const .tagged 0]
   | .tobject => [.i32Const .tobject 0]
@@ -35,34 +35,34 @@ private def zeroValue : AbiKind → List Instruction
   | .float32 => [.i32Const .uint32 0, .f32ReinterpretI32 .float32]
   | .float => [.f64Const 0]
 
-private abbrev FVarNames := Std.HashSet Name
+abbrev FVarNames := Std.HashSet Name
 
-private def functionLocalNames (function : Function) : FVarNames :=
+def functionLocalNames (function : Function) : FVarNames :=
   function.locals.foldl
     (init := Std.HashSet.emptyWithCapacity function.locals.size)
     fun names (fvarId, _) => names.insert fvarId.name
 
-private def containsFVar (fvarIds : FVarNames) (candidate : FVarId) : Bool :=
+def containsFVar (fvarIds : FVarNames) (candidate : FVarId) : Bool :=
   fvarIds.contains candidate.name
 
-private def insertFVar (fvarIds : FVarNames) (candidate : FVarId) : FVarNames :=
+def insertFVar (fvarIds : FVarNames) (candidate : FVarId) : FVarNames :=
   fvarIds.insert candidate.name
 
-private def intersectFVars (left right : FVarNames) : FVarNames :=
+def intersectFVars (left right : FVarNames) : FVarNames :=
   left.fold
     (fun common name => if right.contains name then common.insert name else common)
     (Std.HashSet.emptyWithCapacity (min left.size right.size))
 
-private def isFunctionLocal (localNames : FVarNames) (candidate : FVarId) : Bool :=
+def isFunctionLocal (localNames : FVarNames) (candidate : FVarId) : Bool :=
   localNames.contains candidate.name
 
-private structure AssignmentFlow where
+structure AssignmentFlow where
   fallthrough : Option FVarNames
   branches : List (FVarId × FVarNames) := []
   needsInitialization : FVarNames
   deriving Inhabited
 
-private def mergeAssigned : Option FVarNames → FVarNames → Option FVarNames
+def mergeAssigned : Option FVarNames → FVarNames → Option FVarNames
   | none, assigned => some assigned
   | some previous, assigned => some (intersectFVars previous assigned)
 
@@ -74,7 +74,7 @@ read before such an assignment. Structured branch states are consumed by their
 target block or loop, so assignments after an early branch cannot make a local
 look initialized on that path.
 -/
-private def analyzeInstructions (localNames : FVarNames) :
+def analyzeInstructions (localNames : FVarNames) :
     FVarNames → FVarNames → List Instruction → AssignmentFlow
   | assigned, needsInitialization, [] =>
       { fallthrough := some assigned, needsInitialization }
@@ -91,7 +91,7 @@ private def analyzeInstructions (localNames : FVarNames) :
 termination_by _assigned _needsInitialization instructions => sizeOf instructions
 decreasing_by all_goals simp_wf <;> omega
 
-private def analyzeInstruction (localNames : FVarNames)
+def analyzeInstruction (localNames : FVarNames)
     (assigned needsInitialization : FVarNames) :
     Instruction → AssignmentFlow
   | .localGet fvarId | .localGetObject fvarId =>
@@ -160,7 +160,7 @@ private theorem analyzeInstruction_simpleFallthrough_of_checked
     context stack instruction simple flow checked
   rw [analyzedSome, checkedSome]
 
-private def localsNeedingInitialization (function : Function) : FVarNames :=
+def localsNeedingInitialization (function : Function) : FVarNames :=
   let localNames := functionLocalNames function
   let empty := Std.HashSet.emptyWithCapacity function.locals.size
   (analyzeInstructions localNames empty empty function.body).needsInitialization
@@ -171,7 +171,7 @@ private def localsNeedingInitialization (function : Function) : FVarNames :=
   (analyzeInstructions localNames empty empty function.body).fallthrough.isSome
 
 /-- Restore the fresh zeroed locals observable at a real Wasm call boundary. -/
-private def localInitializations (function : Function) : List Instruction :=
+def localInitializations (function : Function) : List Instruction :=
   let needed := localsNeedingInitialization function
   function.locals.toList.flatMap fun (fvarId, kind) =>
     if containsFVar needed fvarId then
@@ -183,7 +183,7 @@ private def localInitializations (function : Function) : List Instruction :=
     List Instruction :=
   parameterAssignments function ++ localInitializations function ++ [.br loopLabel]
 
-private def boundLabels : List Instruction → List FVarId
+def boundLabels : List Instruction → List FVarId
   | [] => []
   | .block label body :: rest | .loop label body :: rest =>
       label :: (boundLabels body ++ boundLabels rest)
@@ -193,7 +193,7 @@ private def boundLabels : List Instruction → List FVarId
 termination_by instructions => sizeOf instructions
 decreasing_by all_goals simp_wf <;> omega
 
-private def containsLabel (candidate : FVarId) (instructions : List Instruction) : Bool :=
+def containsLabel (candidate : FVarId) (instructions : List Instruction) : Bool :=
   (boundLabels instructions).any (sameFVar candidate)
 
 private def nameOrdinal : Name → Nat
