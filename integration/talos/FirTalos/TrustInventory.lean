@@ -13,6 +13,7 @@ namespace FirTalos.TrustAudit
 
 def endpointInventory : Array (Lean.Name × Array String) := #[
   (`FirTalos.Linking.Joint.tableCorrect, standardAxioms),
-  (`FirTalos.Linking.Joint.goal_of_gaps, standardAxioms)]
+  (`FirTalos.Linking.Joint.goal_of_gaps, standardAxioms),
+  (`FirTalos.Linking.Joint.goal_of_gaps_covered, standardAxioms)]
 
 end FirTalos.TrustAudit

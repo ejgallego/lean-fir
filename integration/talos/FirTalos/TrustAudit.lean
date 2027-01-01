@@ -1,5 +1,5 @@
 import FirTalos.TrustInventory
-import FirTalos.Binary.JointCorrect
+import FirTalos.Binary.JointGoal
 import FirTalos.TrustAuditTests
 
 /-!
