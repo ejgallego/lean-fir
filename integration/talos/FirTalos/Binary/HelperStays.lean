@@ -1,6 +1,38 @@
-import FirTalos.Binary.LinkerFinal
-import FirTalos.Binary.HelperExports
-import FirTalos.Binary.LinkerClosureTables
+module
+
+public import FirTalos.Binary.DecideNames
+public import FirTalos.Binary.LinkerFinal
+public import FirTalos.Binary.HelperExports
+public import FirTalos.Binary.LinkerClosureTables
+import all FirTalos.Binary.LinkerKeep
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentFallback
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentHash
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentString
+import all Fir.Wasm.Emit.ResidentUSize
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentPlatform
+import all Fir.Wasm.Emit.ResidentName
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Helpers stay as they are installed
@@ -9,6 +41,8 @@ The code of a helper calls other helpers only. Every later step of the linker
 replaces calls of runtime operations and of external Lean declarations, so it
 leaves the code of the helper alone.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedTactic false
@@ -28,6 +62,25 @@ def isHelper : Name → Bool
   | .str .anonymous s => "fir_".toList.isPrefixOf s.toList &&
       !(ResidentNumeric.externalDeclarations.map ResidentNumeric.externalName).contains (.str .anonymous s)
   | _ => false
+
+/-- `isHelper` with a body that `decide` can evaluate. -/
+def isHelperC : Name → Bool
+  | .str .anonymous s => "fir_".toList.isPrefixOf s.toList &&
+      !(ResidentNumeric.externalDeclarations.toList.map ResidentNumeric.externalName).any
+        (DecideNames.nameEq (.str .anonymous s))
+  | _ => false
+
+theorem isHelper_eq (n : Name) : isHelper n = isHelperC n := by
+  unfold isHelper isHelperC
+  split
+  · simp only [← Array.contains_toList, Array.toList_map, List.contains_eq_any_beq, DecideNames.name_beq_eq]
+  · rfl
+
+/-- Decides a closed statement about equality of names, membership in a list of names and `isHelper`. -/
+macro "decide_names" : tactic => `(tactic| (
+  try simp only [isHelper_eq, ← Array.all_toList, Array.mem_def, ← List.contains_iff_mem,
+    ← Array.contains_toList, List.contains_eq_any_beq, DecideNames.name_beq_eq, ne_eq, ← DecideNames.nameEq_iff]
+  decide +kernel))
 
 mutual
 /-- Every call in the code is a call of a declaration in `P` or of a runtime operation in `W`.
@@ -445,7 +498,7 @@ private theorem link_runtime {op : RuntimeOp} (free : ¬W op) (name : Name) (f :
 
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentRelease
-theorem ResidentRelease_rewrites {r : List (RuntimeOp × Name)} (free : ∀ op, W op → r.find? (·.1 == op) = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+private theorem ResidentRelease_rewrites {r : List (RuntimeOp × Name)} (free : ∀ op, W op → r.find? (·.1 == op) = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_mapCalls id _ (fun _ _ => rfl) (fun op h => by simp [free op h]) f
 end
 section
@@ -455,93 +508,93 @@ theorem ResidentCache_rewrites {r : List (RuntimeOp × Name)} (free : ∀ op, W 
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
-theorem ResidentConstructor_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+private theorem ResidentConstructor_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_mapCalls id r.get? (fun _ _ => rfl) free f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentLiteral
-theorem ResidentLiteral_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+private theorem ResidentLiteral_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_mapCalls id r.get? (fun _ _ => rfl) free f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentMutation
-theorem ResidentMutation_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+private theorem ResidentMutation_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_mapCalls id r.get? (fun _ _ => rfl) free f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentReferenceCount
-theorem ResidentReferenceCount_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+private theorem ResidentReferenceCount_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_mapCalls id r.get? (fun _ _ => rfl) free f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNumeric
-theorem ResidentNumeric_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+private theorem ResidentNumeric_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_externals ResidentNumeric.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentFallback
-theorem ResidentFallback_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+private theorem ResidentFallback_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_externals ResidentFallback.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentByteArray
-theorem ResidentByteArray_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+private theorem ResidentByteArray_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_externals ResidentByteArray.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentHash
-theorem ResidentHash_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+private theorem ResidentHash_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_externals ResidentHash.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatArithmetic
-theorem ResidentNatArithmetic_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+private theorem ResidentNatArithmetic_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_externals ResidentNatArithmetic.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentArray
-theorem ResidentArray_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+private theorem ResidentArray_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_externals ResidentArray.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentString
-theorem ResidentString_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+private theorem ResidentString_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_externals ResidentString.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentUSize
-theorem ResidentUSize_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+private theorem ResidentUSize_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_externals ResidentUSize.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentFixedWidth
-theorem ResidentFixedWidth_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+private theorem ResidentFixedWidth_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_externals ResidentFixedWidth.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatMod
-theorem ResidentNatMod_rewrites (f : Function) :
+private theorem ResidentNatMod_rewrites (f : Function) :
     Link W f { f with body := f.body.map rewriteInstruction } :=
   link_external ResidentNatMod.declaration ResidentNatMod.helperName (by decide) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentPlatform
-theorem ResidentPlatform_rewrites (f : Function) :
+private theorem ResidentPlatform_rewrites (f : Function) :
     Link W f { f with body := f.body.map rewriteInstruction } :=
   link_external ResidentPlatform.declaration ResidentPlatform.helperName (by decide) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentName
-theorem ResidentName_rewrites (f : Function) :
+private theorem ResidentName_rewrites (f : Function) :
     Link W f { f with body := f.body.map rewriteInstruction } :=
   link_external ResidentName.declaration ResidentName.helperName (by decide) f
 end
@@ -551,10 +604,10 @@ open Fir.Wasm.Emit.ResidentRuntime (rewriteRuntimeInstruction)
 theorem runtime_rewrites {op : RuntimeOp} (free : ¬W op) (name : Name) (f : Function) :
     Link W f { f with body := f.body.map (rewriteRuntimeInstruction op name) } :=
   link_runtime free name f
-theorem runtimeBatch_link {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) :
+private theorem runtimeBatch_link {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) :
     Link W f { f with body := f.body.map (rewriteRuntimeInstructionBatch r) } :=
   link_mapCalls id r.get? (fun _ _ => rfl) free f
-theorem runtimeBatch_rewrites (r : Std.HashMap RuntimeOp Name) (f : Function) (ok : Settled f) :
+private theorem runtimeBatch_rewrites (r : Std.HashMap RuntimeOp Name) (f : Function) (ok : Settled f) :
     Same f { f with body := f.body.map (rewriteRuntimeInstructionBatch r) } :=
   (runtimeBatch_link (W := fun _ => False) (fun _ h => h.elim) f).same ok
 end
@@ -564,14 +617,14 @@ open Fir.Wasm.Emit.ResidentFloat (rewriteRuntimeInstruction)
 theorem float_rewrites {op : RuntimeOp} (free : ¬W op) (name : Name) (f : Function) :
     Link W f { f with body := f.body.map (rewriteRuntimeInstruction op name) } :=
   link_runtime free name f
-theorem floatExternal_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+private theorem floatExternal_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteExternalInstruction r) } :=
   link_externals ResidentFloat.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentScalarBox
 open Fir.Wasm.Emit.ResidentScalarBox (Binding Binding.operation)
-theorem box_rewrites {r : Array Binding} (free : ∀ op, W op → r.find? (fun b => Binding.operation b == op) = none) (f : Function) :
+private theorem box_rewrites {r : Array Binding} (free : ∀ op, W op → r.find? (fun b => Binding.operation b == op) = none) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
   link_mapCalls _ _
     (fun n h => by rw [absent (by simp [ResidentScalarBox.externalDeclarations, isHelper]) h]; rfl)
@@ -579,7 +632,7 @@ theorem box_rewrites {r : Array Binding} (free : ∀ op, W op → r.find? (fun b
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatShift
-theorem shift_rewrites (a b : Bool) (f : Function) :
+private theorem shift_rewrites (a b : Bool) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction a b) } :=
   link_mapCalls _ _ (fun n h => by
     rw [ite_eq_right, ite_eq_right] <;> intro e <;>
@@ -654,7 +707,7 @@ macro "rewriterMany" g:ident f:ident : tactic => `(tactic| (
 section
 open private rewriteInstructions rewriteInstruction from Fir.Wasm.Emit.ResidentClosureAllocation
 open Fir.Wasm.Emit.ResidentClosureAllocation (RewriteBinding)
-theorem closure_rewrites {r : Std.HashMap RuntimeOp RewriteBinding} (free : ∀ op, W op → r.get? op = none) (f : Function) :
+private theorem closure_rewrites {r : Std.HashMap RuntimeOp RewriteBinding} (free : ∀ op, W op → r.get? op = none) (f : Function) :
     Link W f { f with body := rewriteInstructions r f.body } :=
   RewriterMany.link (φ := rewriteInstruction r) (by rewriterMany rewriteInstructions rewriteInstruction)
     (fun n _ => by rw [rewriteInstruction] <;> simp) (fun op h => by rw [rewriteInstruction, free op h]) f
@@ -996,18 +1049,18 @@ theorem increments (free : Spares W ResidentReferenceCount.isIncrement) : Keeps 
     post
     all_goals added
 /-- The registries of external declarations have no helpers. -/
-theorem Numeric_none : (ResidentNumeric.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem Hash_none : (ResidentHash.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem String_none : (ResidentString.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem NatArithmetic_none : (ResidentNatArithmetic.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem USize_none : (ResidentUSize.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem FixedWidth_none : (ResidentFixedWidth.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem Float_none : (ResidentFloat.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem Array_available_none : (ResidentArray.availableExternalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem String_available_none : (ResidentString.availableExternalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem Array_none : (ResidentArray.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem ByteArray_none : (ResidentByteArray.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem Fallback_none : (ResidentFallback.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
+theorem Numeric_none : (ResidentNumeric.externalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem Hash_none : (ResidentHash.externalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem String_none : (ResidentString.externalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem NatArithmetic_none : (ResidentNatArithmetic.externalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem USize_none : (ResidentUSize.externalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem FixedWidth_none : (ResidentFixedWidth.externalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem Float_none : (ResidentFloat.externalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem Array_available_none : (ResidentArray.availableExternalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem String_available_none : (ResidentString.availableExternalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem Array_none : (ResidentArray.externalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem ByteArray_none : (ResidentByteArray.externalDeclarations.all fun n => !isHelper n) = true := by decide_names
+theorem Fallback_none : (ResidentFallback.externalDeclarations.all fun n => !isHelper n) = true := by decide_names
 theorem numeric : Keeps W (ResidentNumeric.internalize · false) := by
   intro m
   unfold ResidentNumeric.internalize
@@ -1154,19 +1207,19 @@ theorem big_outside : Outside internalCallSiteRewrites := by
   have out : ∃ d ∈ ResidentNumeric.externalDeclarations, x.target = .declaration (ResidentNumeric.externalName d) := by
     simp only [internalCallSiteRewrites, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl | rfl | rfl | rfl
-    · exact ⟨`Nat.add, by decide +kernel, rfl⟩
-    · exact ⟨`Nat.sub, by decide +kernel, rfl⟩
-    · exact ⟨`Nat.decEq, by decide +kernel, rfl⟩
-    · exact ⟨`Nat.decLt, by decide +kernel, rfl⟩
-    · exact ⟨`Nat.decLe, by decide +kernel, rfl⟩
+    · exact ⟨`Nat.add, by decide_names, rfl⟩
+    · exact ⟨`Nat.sub, by decide_names, rfl⟩
+    · exact ⟨`Nat.decEq, by decide_names, rfl⟩
+    · exact ⟨`Nat.decLt, by decide_names, rfl⟩
+    · exact ⟨`Nat.decLe, by decide_names, rfl⟩
   obtain ⟨d, mem, eq⟩ := out
   cases eq.symm.trans e
   exact not_small d mem h
-theorem runtime_outside : Outside ResidentRuntime.callSiteRewrites := outside_of (by decide +kernel)
-theorem arithmetic_outside : Outside ResidentNatArithmetic.callSiteRewrites := outside_of (by decide +kernel)
-theorem shift_outside : Outside ResidentNatShift.callSiteRewrites := outside_of (by decide +kernel)
-theorem usize_outside : Outside ResidentUSize.callSiteRewrites := outside_of (by decide +kernel)
-theorem array_outside : Outside ResidentArray.trustedCallSiteRewrites := outside_of (by decide +kernel)
+theorem runtime_outside : Outside ResidentRuntime.callSiteRewrites := outside_of (by decide_names)
+theorem arithmetic_outside : Outside ResidentNatArithmetic.callSiteRewrites := outside_of (by decide_names)
+theorem shift_outside : Outside ResidentNatShift.callSiteRewrites := outside_of (by decide_names)
+theorem usize_outside : Outside ResidentUSize.callSiteRewrites := outside_of (by decide_names)
+theorem array_outside : Outside ResidentArray.trustedCallSiteRewrites := outside_of (by decide_names)
 /-- A registry for declarations only. -/
 theorem away_of {r : Array ResidentCallSite.Rewrite} (h : (r.all fun x => match x.target with | .declaration _ => true | _ => false) = true) : Away W r := by
   intro x mem op _ e
@@ -1174,17 +1227,17 @@ theorem away_of {r : Array ResidentCallSite.Rewrite} (h : (r.all fun x => match 
   rw [e] at this
   cases this
 open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites) in
-theorem big_away : Away W internalCallSiteRewrites := away_of (by decide +kernel)
+theorem big_away : Away W internalCallSiteRewrites := away_of (by decide_names)
 theorem runtime_away (free : Spares W (· == .getTag)) : Away W ResidentRuntime.callSiteRewrites := by
   intro x mem op w e
-  have only : (ResidentRuntime.callSiteRewrites.all fun x => match x.target with | .runtime op => op == .getTag | _ => true) = true := by decide +kernel
+  have only : (ResidentRuntime.callSiteRewrites.all fun x => match x.target with | .runtime op => op == .getTag | _ => true) = true := by decide_names
   have := Array.all_eq_true_iff_forall_mem.mp only x mem
   rw [e] at this
   exact free.not this w
-theorem arithmetic_away : Away W ResidentNatArithmetic.callSiteRewrites := away_of (by decide +kernel)
-theorem shift_away : Away W ResidentNatShift.callSiteRewrites := away_of (by decide +kernel)
-theorem usize_away : Away W ResidentUSize.callSiteRewrites := away_of (by decide +kernel)
-theorem array_away : Away W ResidentArray.trustedCallSiteRewrites := away_of (by decide +kernel)
+theorem arithmetic_away : Away W ResidentNatArithmetic.callSiteRewrites := away_of (by decide_names)
+theorem shift_away : Away W ResidentNatShift.callSiteRewrites := away_of (by decide_names)
+theorem usize_away : Away W ResidentUSize.callSiteRewrites := away_of (by decide_names)
+theorem array_away : Away W ResidentArray.trustedCallSiteRewrites := away_of (by decide_names)
 theorem away_nil : Away W #[] := fun x mem => by simp at mem
 theorem Away.filter {r : Array ResidentCallSite.Rewrite} (away : Away W r) (p : ResidentCallSite.Rewrite → Bool) : Away W (r.filter p) :=
   fun x mem => away x (Array.mem_filter.mp mem).1
@@ -1697,7 +1750,7 @@ theorem sites_outside (steps : Array ResidentLinker.Step) (m : Fir.Wasm.Module) 
   have mem := (Array.mem_filter.mp mem).1
   obtain ⟨s, _, mem⟩ := Array.mem_flatMap.mp mem
   suffices key : Outside (callSiteRewritesForStep s) from key x mem
-  have big : Outside ResidentBigNumeric.callSiteRewrites := outside_of (by decide +kernel)
+  have big : Outside ResidentBigNumeric.callSiteRewrites := outside_of (by decide_names)
   cases s <;> first
     | exact outside_nil | exact runtime_outside | exact big | exact arithmetic_outside
     | exact array_outside | exact shift_outside | exact usize_outside
@@ -1755,7 +1808,7 @@ theorem plan_new {steps : Array ResidentLinker.Step} {m n p : Fir.Wasm.Module} {
     · have := r.probe
       rw [getElem!_pos p.functions _ lt] at this
       rw [← same.name, this] at name
-      exact absurd name (by decide +kernel)
+      exact absurd name (by decide_names)
     · exact big
   rw [eq]
   refine Array.mem_append_right _ (Array.mem_iff_getElem.mpr ⟨i - (m.functions.size + 1), by simp; omega, ?_⟩)
@@ -1805,7 +1858,7 @@ theorem finish_good (f : Function) (name : f.name = decrementOnceName) :
   refine ⟨by simp [finishReleaseBody, Calls, CallsOne, releaseCall], ?_⟩
   unfold finishReleaseBody
   refine .cons (by simp) rfl ?_
-  have other : (ResidentAllocator.recycleName == f.name) = false := by rw [name]; decide +kernel
+  have other : (ResidentAllocator.recycleName == f.name) = false := by rw [name]; decide_names
   change containsDirectSelfTailCall f [.call (.declaration ResidentAllocator.recycleName), .ret] = false
   rw [containsDirectSelfTailCall]
   exact other
@@ -1908,7 +1961,7 @@ theorem release_group {ds : Array (Array AbiKind)} {g : Nat} {df : Function} (ma
   clear made
   have good := body_fine df name ok
   have named : ∀ n, releaseCall n → isHelper n = true := by
-    rintro n (rfl | rfl | rfl) <;> decide +kernel
+    rintro n (rfl | rfl | rfl) <;> decide_names
   have recycles : Fine (recycleFunction g) (recycleFunction g).body := by
     simp only [recycleFunction, validateCandidateBody, bucketAddressBody, List.cons_append, List.nil_append]
     fine
@@ -1927,17 +1980,17 @@ theorem release_group {ds : Array (Array AbiKind)} {g : Nat} {df : Function} (ma
     intro f mem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl | rfl | rfl
-    · exact ⟨⟨by show ResidentAllocator.recycleName ≠ _; decide +kernel, Calls.imp named _ recycles.1, recycles.2⟩, Calls.imp known _ recycles.1⟩
-    · exact ⟨⟨by show setFrontierName ≠ _; decide +kernel, Calls.imp named _ setter.1, setter.2⟩, Calls.imp known _ setter.1⟩
-    · exact ⟨⟨by decide +kernel, Calls.imp named _ headers.1, headers.2⟩, Calls.imp known _ headers.1⟩
-    · exact ⟨⟨by rw [name]; decide +kernel, Calls.imp named _ good.1, good.2⟩, Calls.imp known _ good.1⟩
+    · exact ⟨⟨by show ResidentAllocator.recycleName ≠ _; decide_names, Calls.imp named _ recycles.1, recycles.2⟩, Calls.imp known _ recycles.1⟩
+    · exact ⟨⟨by show setFrontierName ≠ _; decide_names, Calls.imp named _ setter.1, setter.2⟩, Calls.imp known _ setter.1⟩
+    · exact ⟨⟨by decide_names, Calls.imp named _ headers.1, headers.2⟩, Calls.imp known _ headers.1⟩
+    · exact ⟨⟨by rw [name]; decide_names, Calls.imp named _ good.1, good.2⟩, Calls.imp known _ good.1⟩
   · intro f mem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl | rfl | rfl
-    · exact ⟨by simp [recycleFunction], by show isHelper recycleName = true; decide +kernel⟩
-    · exact ⟨by simp [setFrontierFunction], by show isHelper setFrontierName = true; decide +kernel⟩
-    · exact ⟨by simp [releaseHeaderFunction, releaseHeaderBody], by decide +kernel⟩
-    · refine ⟨fun e => ?_, by rw [name]; decide +kernel⟩
+    · exact ⟨by simp [recycleFunction], by show isHelper recycleName = true; decide_names⟩
+    · exact ⟨by simp [setFrontierFunction], by show isHelper setFrontierName = true; decide_names⟩
+    · exact ⟨by simp [releaseHeaderFunction, releaseHeaderBody], by decide_names⟩
+    · refine ⟨fun e => ?_, by rw [name]; decide_names⟩
       rw [e] at ok
       unfold decrementOnceBody at ok
       obtain ⟨_, _, ok⟩ := FirTalos.Linker.bind_ok ok
@@ -1986,8 +2039,8 @@ theorem recycle_settled (g : Nat) : Settled (recycleFunction g) := by
   have fine : Fine (recycleFunction g) (recycleFunction g).body := by
     simp only [recycleFunction, validateCandidateBody, bucketAddressBody, List.cons_append, List.nil_append]
     fine
-  refine ⟨by show recycleName ≠ _; decide +kernel, Calls.imp ?_ _ fine.1, fine.2⟩
-  rintro n (rfl | rfl | rfl) <;> decide +kernel
+  refine ⟨by show recycleName ≠ _; decide_names, Calls.imp ?_ _ fine.1, fine.2⟩
+  rintro n (rfl | rfl | rfl) <;> decide_names
 
 /-- The descriptors in the module. -/
 abbrev Table (m : Fir.Wasm.Module) (ds : Array (Array AbiKind)) : Prop := m.closureDescriptors = ds
@@ -2040,7 +2093,7 @@ theorem recycle_group (g : Nat) : Group [recycleFunction g, setFrontierFunction 
     have fine : Fine (setFrontierFunction g) (setFrontierFunction g).body := by
       simp only [setFrontierFunction, trapWhenTrue, requireAligned, pagesForEnd, List.cons_append, List.nil_append]
       fine
-    exact ⟨⟨by show setFrontierName ≠ _; decide +kernel, Calls.imp (fun _ => False.elim) _ silent, fine.2⟩,
+    exact ⟨⟨by show setFrontierName ≠ _; decide_names, Calls.imp (fun _ => False.elim) _ silent, fine.2⟩,
       Calls.imp (fun _ => False.elim) _ silent⟩
 
 /-- The helpers that `made` gives. -/
@@ -2115,8 +2168,8 @@ theorem recycle_real (g : Nat) : ∀ f ∈ [recycleFunction g, setFrontierFuncti
   intro f mem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl
-  · exact ⟨by simp [recycleFunction], by show isHelper recycleName = true; decide +kernel⟩
-  · exact ⟨by simp [setFrontierFunction], by show isHelper setFrontierName = true; decide +kernel⟩
+  · exact ⟨by simp [recycleFunction], by show isHelper recycleName = true; decide_names⟩
+  · exact ⟨by simp [setFrontierFunction], by show isHelper setFrontierName = true; decide_names⟩
 
 /-- A plan with the allocator in it. -/
 theorem plan_allocator {xs : Array ResidentLinker.Step} {pre mid : List ResidentLinker.Step} (eq : xs.toList = pre ++ .allocator :: mid)
@@ -2495,13 +2548,13 @@ theorem link_ships {config : ResidentPanicReport.Config} {policy : ResidentLinke
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl | rfl | rfl
     · show Free recycleName
-      exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+      exact ⟨by decide_names, by decide_names, by decide_names⟩
     · show Free setFrontierName
-      exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+      exact ⟨by decide_names, by decide_names, by decide_names⟩
     · show Free releaseHeaderName
-      exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+      exact ⟨by decide_names, by decide_names, by decide_names⟩
     · rw [(release_group (g := 0) made).2.1]
-      exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+      exact ⟨by decide_names, by decide_names, by decide_names⟩
   have there : ∃ h ∈ l.functions, h.name = f.name := by
     obtain ⟨k, memK, eq⟩ := reserveRange_names last at_
     rcases installBounds_names memK with bad | ⟨k', memK', eq'⟩
