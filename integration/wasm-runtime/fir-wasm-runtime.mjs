@@ -10,11 +10,11 @@ import { performance } from "node:perf_hooks";
  *   - 32-byte header, 8-byte alignment, heapBase = 1024
  *   - Tagged immediate Nat/ctor-tag: odd word `(n << 1) | 1` (31-bit payload)
  *   - Header words (little-endian uint32):
- *       +0  kind   (1=constructor, 2=closure, 4=string, 5=natural, 6=integer, 7=opaque)
+ *       +0  kind   (1=constructor, 2=closure, 3=boxed, 4=string, 5=natural, 6=integer, 7=byteArray, 8=opaque/array, 255=freed)
  *       +4  flags  (bit 0=persistent, bit 1=live)
  *       +8  rc     (0 when persistent, >=1 when live non-persistent)
  *       +12 bytes  (aligned total allocation bytes)
- *       +16 aux0   (ctor tag / string marker 1 / opaque marker BYTE|ARRY / nat marker 2)
+ *       +16 aux0   (ctor tag / string marker 1 / nat marker 2 / byteArray marker BYTE / array marker ARRY)
  *       +20 aux1   (ctor objFields / utf8ByteSize / array/byteArray size / nat limbCount)
  *       +24 aux2   (ctor usizeFields / array/byteArray capacity)
  *       +28 aux3   (ctor scalarBytes)
@@ -29,12 +29,14 @@ export const OOM_FRONTIER_MARK = 0xffffffff;
 export const KIND = Object.freeze({
   constructor: 1,
   closure: 2,
+  boxed: 3,
   string: 4,
   natural: 5,
   integer: 6,
-  opaque: 7,
   byteArray: 7,
-  array: 7,
+  opaque: 8,
+  array: 8,
+  freed: 255,
 });
 
 export const FLAGS_LIVE = 2;

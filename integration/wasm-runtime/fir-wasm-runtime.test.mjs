@@ -168,18 +168,50 @@ test("String UTF-8 roundtrip (empty, ASCII, multi-byte)", () => {
   }
 });
 
-test("ByteArray and Array roundtrip with exact markers", () => {
+test("KIND table matches Fir/Wasm/Concrete/Layout.lean ObjectKind.code", () => {
+  assert.equal(KIND.constructor, 1);
+  assert.equal(KIND.closure, 2);
+  assert.equal(KIND.boxed, 3);
+  assert.equal(KIND.string, 4);
+  assert.equal(KIND.natural, 5);
+  assert.equal(KIND.integer, 6);
+  assert.equal(KIND.byteArray, 7);
+  assert.equal(KIND.opaque, 8);
+  assert.equal(KIND.array, 8);
+  assert.equal(KIND.freed, 255);
+  assert.notEqual(KIND.array, KIND.byteArray);
+});
+
+test("ByteArray and Array roundtrip with exact kinds and markers", () => {
   const exports = makeMockFirExports();
   const raw = new Uint8Array([0, 1, 127, 128, 255]);
   const baAddr = encodeByteArray(exports, raw);
   const view = new DataView(exports.memory.buffer);
+  assert.equal(view.getUint32(baAddr + 0, true), 7);
+  assert.equal(view.getUint32(baAddr + 0, true), KIND.byteArray);
   assert.equal(view.getUint32(baAddr + 16, true), BYTE_ARRAY_MARKER);
   assert.deepEqual(decodeByteArray(view, baAddr), raw);
 
   const words = [encodeImmediateNat(3), encodeImmediateNat(9), encodeImmediateNat(27)];
   const arrAddr = encodeArray(exports, words);
+  assert.equal(view.getUint32(arrAddr + 0, true), 8);
+  assert.equal(view.getUint32(arrAddr + 0, true), KIND.opaque);
   assert.equal(view.getUint32(arrAddr + 16, true), ARRAY_MARKER);
   assert.deepEqual(Array.from(decodeArray(view, arrAddr)), words);
+
+  // Regression guard: ByteArray.data must also emit kind 8 (opaque/array), not 7.
+  const imports = makeDiagnosticFrontierImports(() => exports);
+  const dataArrAddr = imports["lean.extern"]["ByteArray.data"](baAddr) >>> 0;
+  assert.equal(view.getUint32(dataArrAddr + 0, true), 8);
+  assert.equal(view.getUint32(dataArrAddr + 16, true), ARRAY_MARKER);
+  assert.deepEqual(
+    Array.from(decodeArray(view, dataArrAddr)),
+    Array.from(raw, (b) => encodeImmediateNat(b)),
+  );
+
+  // Negative guard: kind 7 with ARRAY_MARKER must be rejected by decodeArray.
+  view.setUint32(arrAddr + 0, KIND.byteArray, true);
+  assert.throws(() => decodeArray(view, arrAddr), /expected Array/);
 });
 
 test("Constructor decode + uproj/uset diagnostic slot shims", () => {
