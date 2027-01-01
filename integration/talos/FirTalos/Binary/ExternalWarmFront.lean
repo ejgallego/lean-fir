@@ -1,5 +1,7 @@
+import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.RoutedLayout
 import FirTalos.Binary.ExternalNameFinish
+import FirTalos.Binary.CoreHelperStays
 
 set_option autoImplicit false
 
@@ -38,40 +40,123 @@ open Lean Fir.Compiler.Contract Fir.Wasm.Emit Fir.Wasm.Symbol
 open FirTalos.Binary.HelperExports
 open FirTalos.Renaming
 open private compiled_plan from FirTalos.Binary.GetTagPlacement
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open private installFunctions_preserves_ops from FirTalos.Binary.CoreHelperStays
+open private installPanic installPanic_facts buildPanicFunction buildPanicFunction_facts
+  installPanic_import_mem_of_nonRuntime installPanic_preserves_nonPanic_import
+  array_mapM_mem_of_mem from Fir.Wasm.Emit.ResidentPanicReport
 
-private theorem installPanic_of_hierarchical_externals {m : Mod}
-    (hier : ∀ n ∈ Renaming.externals m, ¬FirTalos.Binary.ExternalNames.Flat n) :
-    installPanic m = .ok m := by
-  have noPanic : m.imports.find? (·.declaration? == some ResidentPanicReport.panicFunction.name) = none := by
-    rw [Array.find?_eq_none]
-    intro import_ member found
-    have external : ResidentPanicReport.panicFunction.name ∈ Renaming.externals m :=
-      Renaming.mem_externals.mpr ⟨import_, member, by simpa using found⟩
-    have flat : FirTalos.Binary.ExternalNames.Flat ResidentPanicReport.panicFunction.name := by
-      exact ⟨"panicCore", rfl⟩
-    exact (hier _ external) flat
-  simp [installPanic, noPanic, pure, Except.pure]
+private theorem initializer_params_empty {m : Mod} (valid : Fir.Wasm.validateModule m = .ok ())
+    {x : Name} {sig : Fir.Wasm.Signature}
+    (mem : x ∈ m.initializers) (hSig : m.callSignature? (.declaration x) = some sig) :
+    sig.params = #[] := by
+  have hValid := Fir.Wasm.lazyCacheInitializersValid_of_validateModule valid
+  simp only [Fir.Wasm.Module.lazyCacheInitializersValid, Bool.and_eq_true] at hValid
+  have hDecl := (Array.all_eq_true'.mp hValid.2) x mem
+  have hPair : sig.params = #[] ∧ sig.results.size = 1 := by
+    simpa [hSig] using hDecl
+  exact hPair.1
 
-private theorem install_shape_hierarchical {m p : Mod} {d : ResidentPanicReport.Descriptor}
+private theorem install_shape_general {m p : Mod} {d : ResidentPanicReport.Descriptor}
     {config : ResidentPanicReport.Config}
-    (hier : ∀ n ∈ Renaming.externals m, ¬FirTalos.Binary.ExternalNames.Flat n)
+    (valid : Fir.Wasm.validateModule m = .ok ())
     (ok : ResidentPanicReport.installFunctions config m = .ok (p, d)) :
-    p.imports = m.imports ∧ p.initializers = m.initializers ∧
-      p.runtimeOperations = m.runtimeOperations ∧
-      p.functions.toList = m.functions.toList ++
-        [ResidentPanicReport.appendFunction d, ResidentPanicReport.resetFunction d] := by
-  have same := installPanic_of_hierarchical_externals hier
+    ∃ extra : List Fir.Wasm.Function,
+      (∀ x, x ∈ p.functions.toList.map (·.name) ++ p.imports.toList.filterMap (·.declaration?) ↔
+        x ∈ m.functions.toList.map (·.name) ++ m.imports.toList.filterMap (·.declaration?) ∨
+        x ∈ [ResidentPanicReport.appendName, ResidentPanicReport.resetName]) ∧
+      p.initializers = m.initializers ∧
+      (∀ name kind, Fir.Wasm.RuntimeOp.cacheSet name kind ∈ m.runtimeOperations →
+        Fir.Wasm.RuntimeOp.cacheSet name kind ∈ p.runtimeOperations) ∧
+      p.functions.toList = m.functions.toList ++ extra ∧
+      (∀ g ∈ extra, g.name ∉ m.initializers ∨
+        g.name ∈ [ResidentPanicReport.appendName, ResidentPanicReport.resetName]) := by
+  have hOps := (installFunctions_preserves_ops valid ok).1
   unfold ResidentPanicReport.installFunctions at ok
-  rw [same] at ok
-  peel ok
-  cases ok
-  obtain ⟨rfl, _⟩ := FirTalos.Binary.CompiledAbi.output_same (by assumption)
-  cases ‹(Except.ok m : Except ResidentPanicReport.Error _) = .ok _›
-  exact ⟨rfl, rfl, rfl, by simp⟩
+  obtain ⟨_, _, ok⟩ := bind_ok ok
+  split at ok
+  · dsimp only at ok
+    obtain ⟨_, _, ok⟩ := bind_ok ok
+    obtain ⟨desc, _, ok⟩ := bind_ok ok
+    obtain ⟨m1, hPan, ok⟩ := bind_ok ok
+    obtain ⟨res, hVal, ok⟩ := bind_ok ok
+    cases ok
+    obtain ⟨rfl, _⟩ := FirTalos.Binary.CompiledAbi.output_same hVal
+    obtain ⟨_, hInit, _, _, _, _, _, added, hFns, _, hAdded⟩ := installPanic_facts hPan
+    have hUsedPan : ∀ x,
+        x ∈ m1.functions.toList.map (·.name) ++ m1.imports.toList.filterMap (·.declaration?) ↔
+        x ∈ m.functions.toList.map (·.name) ++ m.imports.toList.filterMap (·.declaration?) := by
+      intro x
+      constructor
+      · intro hx
+        simp only [List.mem_append, List.mem_map, List.mem_filterMap, Array.mem_toList_iff] at hx ⊢
+        rcases hx with ⟨f, hf, rfl⟩ | ⟨imp, hImp, hDecl⟩
+        · rw [hFns] at hf
+          rcases Array.mem_append.mp hf with hOld | hNew
+          · exact .inl ⟨f, hOld, rfl⟩
+          · obtain ⟨imp, hImpM, _, hBuild⟩ := hAdded f hNew
+            obtain ⟨nm, hDecl, hFnNm, _⟩ := buildPanicFunction_facts hBuild
+            exact .inr ⟨imp, hImpM, by rw [hFnNm]; exact hDecl⟩
+        · have hOpNone : imp.operation?.isNone = true := by
+            cases hK : imp.key <;> simp [Fir.Wasm.Import.declaration?, Fir.Wasm.Import.operation?, hK] at hDecl ⊢
+          exact .inr ⟨imp, (installPanic_import_mem_of_nonRuntime hPan hImp hOpNone).1, hDecl⟩
+      · intro hx
+        simp only [List.mem_append, List.mem_map, List.mem_filterMap, Array.mem_toList_iff] at hx ⊢
+        rcases hx with ⟨f, hf, rfl⟩ | ⟨imp, hImp, hDecl⟩
+        · exact .inl ⟨f, by rw [hFns]; exact Array.mem_append_left _ hf, rfl⟩
+        · by_cases hIsPan : ResidentPanicReport.isPanicImport imp = true
+          · have hHasFn : ∃ f ∈ added, f.name = x := by
+              unfold installPanic at hPan
+              have hFiltMem : imp ∈ m.imports.filter ResidentPanicReport.isPanicImport :=
+                Array.mem_filter.mpr ⟨hImp, hIsPan⟩
+              have hNotEmpty : (m.imports.filter ResidentPanicReport.isPanicImport).isEmpty = false := by
+                rw [Array.isEmpty_eq_false_iff_exists_mem]; exact ⟨imp, hFiltMem⟩
+              simp only [hNotEmpty, Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at hPan
+              cases hMap : (m.imports.filter ResidentPanicReport.isPanicImport).mapM buildPanicFunction with
+              | error _ => rw [hMap] at hPan; cases hPan
+              | ok pFns =>
+                rw [hMap] at hPan
+                simp only [pure, Except.pure, Except.ok.injEq] at hPan
+                have hEqA : pFns = added := by
+                  have hList := congrArg (fun mod => mod.functions.toList) hPan
+                  rw [hFns] at hList
+                  simpa [Array.toList_append] using hList
+                subst hEqA
+                obtain ⟨_, hFwd⟩ := array_mapM_mem_of_mem hMap
+                obtain ⟨f, hfMem, hBuild⟩ := hFwd imp hFiltMem
+                obtain ⟨nm, hDecl', hFnNm, _⟩ := buildPanicFunction_facts hBuild
+                exact ⟨f, hfMem, hFnNm.trans (Option.some.inj (hDecl'.symm.trans hDecl))⟩
+            obtain ⟨f, hfAdded, rfl⟩ := hHasFn
+            exact .inl ⟨f, by rw [hFns]; exact Array.mem_append_right _ hfAdded, rfl⟩
+          · have hNotPan : ResidentPanicReport.isPanicImport imp = false :=
+              Bool.eq_false_iff.mpr hIsPan
+            have hOpNone : imp.operation?.isNone = true := by
+              cases hK : imp.key <;> simp [Fir.Wasm.Import.declaration?, Fir.Wasm.Import.operation?, hK] at hDecl ⊢
+            exact .inr ⟨imp, installPanic_preserves_nonPanic_import hPan hImp hOpNone hNotPan, hDecl⟩
+    refine ⟨added.toList ++ [ResidentPanicReport.appendFunction d, ResidentPanicReport.resetFunction d],
+      ?_, hInit, fun name kind mem => hOps (.cacheSet name kind) mem,
+      by simp [hFns, Array.toList_append], ?_⟩
+    · intro x
+      have hP := hUsedPan x
+      simp only [Array.toList_append, List.map_append, List.mem_append, List.map_cons, List.map_nil,
+        List.mem_cons, List.not_mem_nil, or_false] at hP ⊢
+      simp only [ResidentPanicReport.appendFunction, ResidentPanicReport.resetFunction]
+      tauto
+    · intro g hg
+      rcases List.mem_append.mp hg with hAdd | hRep
+      · left
+        intro hMemInit
+        obtain ⟨imp, hImpM, _, hBuild⟩ := hAdded g (Array.mem_toList_iff.mp hAdd)
+        obtain ⟨nm, hDecl, hFnNm, _, hNonEmpty, _⟩ := buildPanicFunction_facts hBuild
+        have hCallSig := Renaming.signature_external valid hImpM hDecl
+        have hEmpty := initializer_params_empty valid (hFnNm ▸ hMemInit) hCallSig
+        simp [hEmpty] at hNonEmpty
+      · right
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hRep
+        rcases hRep with rfl | rfl <;> simp [ResidentPanicReport.appendFunction, ResidentPanicReport.resetFunction]
+  · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok
 
 /-- The routed front layout also holds when every source external has a
-hierarchical name. Panic installation then has no matching flat import. -/
+hierarchical name, including when a hierarchical panic-core alias is installed. -/
 theorem compiled_routed_hier {p : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {R : Mod}
     (ok : compileBinaryArtifact p entries = .ok art)
@@ -83,19 +168,12 @@ theorem compiled_routed_hier {p : Fir.LeanIR.ImpureProgram} {entries : Array Nam
         (BinaryNames.prepare art.source) = .ok (pMod, d) ∧
       Front (artifactFrontPolicy art entries) pMod s ∧
       RoutedOf (artifactFrontPolicy art entries) pMod Rp ∧
-      (∀ f ∈ R.functions, f ∈ Rp.functions) ∧ Rp.imports = R.imports ∧
+      (∀ f ∈ R.functions, f ∈ Rp.functions) ∧
       Rp.initializers = R.initializers := by
   obtain ⟨m, low, valid, _⟩ := Renaming.compiled_separate ok
   cases Except.ok.inj ((compileBinaryArtifact_source ok).symm.trans low)
-  have preparedHier : ∀ n ∈ Renaming.externals (BinaryNames.prepare art.source),
-      ¬FirTalos.Binary.ExternalNames.Flat n := by
-    intro n member
-    have sourceMember : n ∈ Renaming.externals art.source := by
-      rw [Renaming.prepare_eq, Renaming.externals_ren] at member
-      exact member
-    exact hier n sourceMember
   obtain ⟨pMod, d, s, out, install, front, _⟩ := compiled_plan ok
-  obtain ⟨imps, inits, ops, funs⟩ := install_shape_hierarchical preparedHier install
+  obtain ⟨extra, used, inits, cacheSets, funs, extraQuiet⟩ := install_shape_general valid install
   have reserved : ∀ x ∈ [ResidentPanicReport.appendName, ResidentPanicReport.resetName] ++
       ResidentLinker.allocatorExports.toList,
       x ∉ (BinaryNames.prepare art.source).initializers := by
@@ -107,20 +185,25 @@ theorem compiled_routed_hier {p : Fir.LeanIR.ImpureProgram} {entries : Array Nam
     · simp only [ResidentLinker.allocatorExports, List.mem_cons,
         List.not_mem_nil, or_false] at allocator
       rcases allocator with rfl | rfl | rfl | rfl <;> apply notHelper <;> helper
-  obtain ⟨Rp, routedPrepared, sub, importsSame, initializersSame, _⟩ := Routed.route_wide
+  obtain ⟨Rp, routedPrepared, sub, initializersSame⟩ := Routed.route_wide_flex
     (more := ResidentLinker.allocatorExports.push ResidentPanicReport.resetName)
-    imps inits ops funs (Routed.report_plain d)
+    used inits cacheSets funs
+    (fun y hy x => by
+      have hPl := Routed.report_plain d
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+      rcases hy with rfl | rfl
+      · exact hPl (ResidentPanicReport.appendFunction d) (by simp) x
+      · exact hPl (ResidentPanicReport.resetFunction d) (by simp) x)
     (fun g mem => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-      rcases mem with rfl | rfl
-      · exact reserved _ (by simp [ResidentPanicReport.appendFunction])
-      · exact reserved _ (by simp [ResidentPanicReport.resetFunction]))
+      rcases extraQuiet g mem with hNotInit | hRep
+      · exact hNotInit
+      · exact reserved g.name (List.mem_append_left _ hRep))
     (fun x mem => reserved x (by
       rcases Array.mem_push.mp mem with old | rfl
       · simp [old]
       · simp))
     routed
-  refine ⟨pMod, d, s, Rp, install, front, ?_, sub, importsSame, initializersSame⟩
+  refine ⟨pMod, d, s, Rp, install, front, ?_, sub, initializersSame⟩
   have routeNames : (entries.map binaryName ++ ResidentLinker.allocatorExports).push
         ResidentPanicReport.resetName =
       entries.map binaryName ++ ResidentLinker.allocatorExports.push ResidentPanicReport.resetName := by

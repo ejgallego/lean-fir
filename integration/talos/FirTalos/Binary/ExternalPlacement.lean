@@ -67,7 +67,7 @@ theorem MixedPlacement.resolve
     external.falls
   have layout := layout_of_external_shape compiled empty prepared noPanic install front shape
     stable unchanged falls
-  obtain ⟨init, sub, _⟩ := installed_of_externalImports prepared noPanic install
+  obtain ⟨init, sub⟩ := installed_of_externalImports prepared noPanic install
   obtain ⟨_, _, _, _, _, _, noInit, _⟩ := Binary.BinaryPureBridge.prepare_preserves_metadata art.source
   have clean := getTagCallersClean_of_install compiled install (init.trans (noInit empty)) sub
     stable unchanged

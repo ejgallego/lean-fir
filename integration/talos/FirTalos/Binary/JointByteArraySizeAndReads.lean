@@ -532,12 +532,13 @@ theorem compiled_byteArrayGet_kept_deps {program : ImpureProgram} {entries : Arr
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
-    (key : row.key = .external ``ByteArray.get) :
+    (key : row.key = .external ``ByteArray.get)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false) :
     Kept art.linked.functions byteArrayGetDeps := by
   have decoder : Kept art.linked.functions
       ([ResidentByteArray.decodeNatural32Function] ++ numericReadDeps) := by
     refine numericReads.followedBy (target := .byteArraysTrustedAvailable)
-      rfl nofun preByteArrayStep_keeps_import ?_ ?_ (by decide) ?_ compiled srcAt key
+      rfl nofun preByteArrayStep_keeps_import ?_ ?_ hNotPanic ?_ compiled srcAt key
     · intro m out imp numeric ok d hd
       obtain rfl := List.mem_singleton.mp hd
       exact byteArrayTrusted_installs_decodeNat32 imp numeric ok
@@ -608,8 +609,12 @@ theorem byteArrayGetOperates :
     found ext notPanic hRet rfl
   have hIo : (mod.metaOf ``ByteArray.get).publicIO = false :=
     site.program.priv ``ByteArray.get decl found attr ext notPanic
+  have hNotPan : ResidentPanicReport.isPanicImport row = false :=
+    ResidentPanicReport.isPanicImport_of_nonPanic
+      (by rw [Fir.Wasm.Import.declaration?, key]; decide)
+      (fun ts hTs => hOrd.2 row ts orig key hTs)
   have hKept : Kept art.linked.functions byteArrayGetDeps :=
-    compiled_byteArrayGet_kept_deps site.compiled srcAt key
+    compiled_byteArrayGet_kept_deps site.compiled srcAt key hNotPan
   have op : ScalarHelperOperation (seen art hosted) hosted (typedTarget mod tables (tableHost mod))
       ``ByteArray.get l byteArrayGetTrusted :=
     retarget (scalarTarget_agrees_canonicalNatLive (n := ``ByteArray.get) rfl hIo)
@@ -926,22 +931,24 @@ theorem compiled_stringNatRead_kept_deps {program : ImpureProgram} {entries : Ar
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
     (key : row.key = .external nm)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false)
     (hDecl : nm = ``String.getUTF8Byte ∨ nm = ``String.decodeChar) :
     Kept art.linked.functions (stringInternalReadDeps ++ numericReadDeps) := by
   have read : StringReadDecl nm := by rcases hDecl with rfl | rfl <;> simp [StringReadDecl]
   exact numericReads.followedBy (target := .stringOperationsAvailable)
     rfl nofun (preStringStep_keeps_import read)
     (fun imp _ ok => stringOpAvailable_installs_internalReadDeps hDecl imp ok)
-    stringInternalReadDeps_invariants (by rcases hDecl with rfl | rfl <;> decide)
+    stringInternalReadDeps_invariants hNotPanic
     (string_placement art.source entries) compiled srcAt key
 
 theorem compiled_stringGetUTF8Byte_kept_deps {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
-    (key : row.key = .external ``String.getUTF8Byte) :
+    (key : row.key = .external ``String.getUTF8Byte)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false) :
     Kept art.linked.functions stringGetUTF8ByteDeps := by
-  have hAll := compiled_stringNatRead_kept_deps compiled srcAt key (.inl rfl)
+  have hAll := compiled_stringNatRead_kept_deps compiled srcAt key hNotPanic (.inl rfl)
   intro u hu there
   apply hAll u _ there
   simp only [stringGetUTF8ByteDeps, List.mem_cons, List.not_mem_nil, or_false] at hu
@@ -1083,7 +1090,17 @@ noncomputable def stringGetUTF8ByteEntry : HelperEntry callPrimitives callHost w
       | [x, y, z] => exact ⟨x, y, z, rfl⟩
       | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => simp at size
     have view := store.allocating.store rel
-    obtain ⟨w, rfl, run⟩ := stringGetUTF8Byte_call site.bytes (compiled_stringGetUTF8Byte_kept_deps site.compiled srcAt key)
+    have hNotPan : ResidentPanicReport.isPanicImport row = false := by
+      obtain ⟨e, attr, found, ext, emitted⟩ :=
+        sourceExternal_of_key site.program.accepted site.compiled (Array.mem_of_getElem? srcAt) key
+      obtain ⟨e', attr', found', ext', hQuiet, _⟩ := decl
+      cases found.symm.trans found'
+      cases ext.symm.trans ext'
+      have hName : e.name = ``String.getUTF8Byte := by
+        simpa [Fir.LeanIR.Program.findDecl?] using Array.find?_some found
+      exact isPanicImport_false_of_externalImport ext emitted (hName ▸ hQuiet)
+    obtain ⟨w, rfl, run⟩ := stringGetUTF8Byte_call site.bytes
+      (compiled_stringGetUTF8Byte_kept_deps site.compiled srcAt key hNotPan)
       same adapt found site.frontier decAt view.memory dec live memRel memRel.2.headers
       (canonicalOneLimbNaturals_of_memRel memRel) (by simpa using vals) argsEq got0 got1 read lt (tail := tail)
     have val : SpecValueRel am (.word32 w) v1 := by
@@ -1112,9 +1129,10 @@ theorem compiled_stringDecodeChar_kept_deps {program : ImpureProgram} {entries :
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
-    (key : row.key = .external ``String.decodeChar) :
+    (key : row.key = .external ``String.decodeChar)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false) :
     Kept art.linked.functions stringDecodeCharDeps := by
-  have hAll := compiled_stringNatRead_kept_deps compiled srcAt key (.inr rfl)
+  have hAll := compiled_stringNatRead_kept_deps compiled srcAt key hNotPanic (.inr rfl)
   intro u hu there
   apply hAll u _ there
   simp only [stringDecodeCharDeps, stringGetUTF8ByteDeps, List.mem_cons, List.not_mem_nil, or_false] at hu
@@ -1213,8 +1231,12 @@ theorem stringDecodeCharOperates :
     found ext notPanic hRet rfl
   have hIo : (mod.metaOf ``String.decodeChar).publicIO = false :=
     site.program.priv ``String.decodeChar decl found attr ext notPanic
+  have hNotPan : ResidentPanicReport.isPanicImport row = false :=
+    ResidentPanicReport.isPanicImport_of_nonPanic
+      (by rw [Fir.Wasm.Import.declaration?, key]; decide)
+      (fun ts hTs => hOrd.2 row ts orig key hTs)
   have hKept : Kept art.linked.functions stringDecodeCharDeps :=
-    compiled_stringDecodeChar_kept_deps site.compiled srcAt key
+    compiled_stringDecodeChar_kept_deps site.compiled srcAt key hNotPan
   have op : ScalarHelperOperation (seen art hosted) hosted (typedTarget mod tables (tableHost mod))
       ``String.decodeChar l ResidentString.decodeCharFunction :=
     retarget (scalarTarget_agrees_canonicalNatLive (n := ``String.decodeChar) rfl hIo)

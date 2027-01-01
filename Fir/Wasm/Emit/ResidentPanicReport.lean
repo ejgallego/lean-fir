@@ -276,20 +276,44 @@ private def storeConstant (offset : Nat) : List UInt8 → List Instruction
 private def panicDefaultParam : FVarId := ⟨`panicDefault⟩
 private def panicMessageParam : FVarId := ⟨`panicMessage⟩
 
+/-- Whether an import denotes `panicCore`, either by its Lean name or by
+carrying the `lean_panic_fn_borrowed` C extern attribute recorded in
+`externalTypes?.isPanicCore`. -/
+def isPanicImport (import_ : Import) : Bool :=
+  import_.declaration? == some `panicCore ||
+    (import_.declaration?.isSome &&
+      (import_.externalTypes?.map (·.isPanicCore)).getD false)
+
+/-- Decode the `(defaultKind, messageKind)` pair of a reporting panic
+signature `(.erased, defaultKind, messageKind) → (defaultKind)` where both
+payload lanes are object-family words (`object`, `tobject`, or `tagged`). -/
+def panicSignature? (signature : Signature) : Option (AbiKind × AbiKind) :=
+  match signature.params.toList, signature.results.toList with
+  | [.erased, defaultKind, messageKind], [resultKind] =>
+      if defaultKind.isObjectLike && messageKind.isObjectLike &&
+          resultKind == defaultKind then
+        some (defaultKind, messageKind)
+      else
+        none
+  | _, _ => none
+
 /--
 The reporting `panicCore ◾ default msg`, in the order of Lean's
 `lean_panic_fn_borrowed`: retain the borrowed default, record the message,
 release it, return the default. Retaining first keeps the default live even if
 it is the message object. The ordinary linker closes the two reference-count
-operations. The function keeps the source name, so calls need no rewriting.
+operations. Each panic import keeps its own declaration name and object-family
+signature, so calls need no rewriting and any `lean_panic_fn_borrowed` alias is
+handled identically to `panicCore`.
 -/
-@[no_expose] def panicFunction : Function := {
-  name := `panicCore
+@[no_expose] def panicFunctionFor (name : Name) (defaultKind messageKind : AbiKind) :
+    Function := {
+  name
   params := #[
     (⟨`panicErased⟩, .erased),
-    (panicDefaultParam, .tobject),
-    (panicMessageParam, .object)]
-  results := #[.tobject]
+    (panicDefaultParam, defaultKind),
+    (panicMessageParam, messageKind)]
+  results := #[defaultKind]
   locals := #[]
   body := [
     .localGet panicDefaultParam,
@@ -301,22 +325,306 @@ operations. The function keeps the source name, so calls need no rewriting.
     .localGet panicDefaultParam,
     .ret] }
 
-/-- Replace a `panicCore` import, if there is one, by the reporting function. -/
-private def installPanic (module : Module) : Except Error Module := do
-  let some import_ := module.imports.find? (·.declaration? == some panicFunction.name)
-    | return module
-  unless import_.signature == {
-      params := panicFunction.params.map (·.2), results := panicFunction.results } do
+@[no_expose] def panicFunction : Function :=
+  panicFunctionFor `panicCore .tobject .object
+
+/-- Fail-closed trapping stub for an unreachable or ill-typed non-`panicCore`
+import carrying `lean_panic_fn_borrowed`. Replacing it before resident
+linking prevents primitive installers from mis-linking the alias by name while
+preserving compilation coverage for unreachable declarations. -/
+private def panicStubFor (name : Name) (signature : Signature) : Function := {
+  name
+  params := signature.params.mapIdx fun i kind => (⟨Name.mkSimple s!"panicArg{i}"⟩, kind)
+  results := signature.results
+  locals := #[]
+  body := [.unreachable] }
+
+/-- Build the reporting function (or fail-closed stub for an ill-typed
+non-`panicCore` alias) for one panic import. -/
+private def buildPanicFunction (import_ : Import) : Except Error Function := do
+  let some name := import_.declaration? | throw .incompatiblePanic
+  if name == ResidentAllocator.rewindName then
+    throw (.reservedDeclaration name)
+  if import_.signature.params.isEmpty then
     throw .incompatiblePanic
-  let functions := module.functions.push panicFunction
-  let runtimeOperations := Fir.Wasm.collectRuntimeOpsFrom module.runtimeOperations #[panicFunction]
+  if name == panicFunction.name then
+    unless import_.signature == {
+        params := panicFunction.params.map (·.2), results := panicFunction.results } do
+      throw .incompatiblePanic
+    return panicFunction
+  match panicSignature? import_.signature with
+  | some (defaultKind, messageKind) =>
+      return panicFunctionFor name defaultKind messageKind
+  | none =>
+      return panicStubFor name import_.signature
+
+/-- Replace every `panicCore` import (whether named `panicCore` or carrying
+`lean_panic_fn_borrowed`) before `ResidentLinker.linkModule` runs, so no
+resident primitive installer can mis-link a panic alias by name. -/
+private def installPanic (module : Module) : Except Error Module := do
+  let panicImports := module.imports.filter isPanicImport
+  if panicImports.isEmpty then
+    return module
+  let added ← panicImports.mapM buildPanicFunction
+  let functions := module.functions ++ added
+  let runtimeOperations := Fir.Wasm.collectRuntimeOpsFrom module.runtimeOperations added
   let externalImports := module.imports.filter fun import_ =>
-    import_.operation?.isNone && import_.declaration? != some panicFunction.name
+    import_.operation?.isNone && !isPanicImport import_
   return {
     module with
     functions
     runtimeOperations
     imports := runtimeOperations.mapIdx Fir.Wasm.runtimeImport ++ externalImports }
+
+theorem isPanicImport_runtimeImport (idx : Nat) (op : RuntimeOp) :
+    isPanicImport (Fir.Wasm.runtimeImport idx op) = false := by
+  simp [isPanicImport, Fir.Wasm.runtimeImport, Import.declaration?]
+
+theorem isPanicImport_of_nonPanic {imp : Import}
+    (hDecl : imp.declaration? ≠ some panicFunction.name)
+    (hExt : ∀ types, imp.externalTypes? = some types → types.isPanicCore = false) :
+    isPanicImport imp = false := by
+  unfold isPanicImport
+  have h1 : (imp.declaration? == some `panicCore) = false := beq_false_of_ne hDecl
+  rw [h1, Bool.false_or]
+  cases hT : imp.externalTypes? with
+  | none => simp
+  | some types => simp [hExt types hT]
+
+private theorem array_mapM_mem_of_mem {α β ε : Type} {f : α → Except ε β}
+    {xs : Array α} {ys : Array β} (hOk : xs.mapM f = .ok ys) :
+    (∀ y ∈ ys, ∃ x ∈ xs, f x = .ok y) ∧
+    (∀ x ∈ xs, ∃ y ∈ ys, f x = .ok y) := by
+  have hL : xs.toList.mapM f = .ok ys.toList := by
+    have := Array.toList_mapM (f := f) (xs := xs)
+    rw [hOk] at this
+    simpa [Functor.map, Except.map] using this.symm
+  have go : ∀ (l : List α) (r : List β), l.mapM f = .ok r →
+      (∀ y ∈ r, ∃ x ∈ l, f x = .ok y) ∧ (∀ x ∈ l, ∃ y ∈ r, f x = .ok y) := by
+    intro l
+    induction l with
+    | nil =>
+        intro r hr
+        simp [List.mapM] at hr
+        cases hr
+        exact ⟨by simp, by simp⟩
+    | cons a as ih =>
+        intro r hr
+        simp only [List.mapM_cons, bind, Except.bind] at hr
+        cases hFa : f a with
+        | error e => simp [hFa] at hr
+        | ok b =>
+            simp only [hFa] at hr
+            cases hRest : as.mapM f with
+            | error e => simp [hRest] at hr
+            | ok bs =>
+                simp only [hRest, pure, Except.pure, Except.ok.injEq] at hr
+                cases hr
+                obtain ⟨hBack, hFwd⟩ := ih bs hRest
+                refine ⟨fun y hy => ?_, fun x hx => ?_⟩
+                · rcases List.mem_cons.mp hy with rfl | hy'
+                  · exact ⟨a, List.mem_cons_self, hFa⟩
+                  · obtain ⟨x, hx, hfx⟩ := hBack y hy'
+                    exact ⟨x, List.mem_cons_of_mem _ hx, hfx⟩
+                · rcases List.mem_cons.mp hx with rfl | hx'
+                  · exact ⟨b, List.mem_cons_self, hFa⟩
+                  · obtain ⟨y, hy, hfx⟩ := hFwd x hx'
+                    exact ⟨y, List.mem_cons_of_mem _ hy, hfx⟩
+  obtain ⟨hB, hF⟩ := go xs.toList ys.toList hL
+  exact ⟨fun y hy => by
+      obtain ⟨x, hx, hfx⟩ := hB y (Array.mem_toList_iff.mpr hy)
+      exact ⟨x, Array.mem_toList_iff.mp hx, hfx⟩,
+    fun x hx => by
+      obtain ⟨y, hy, hfx⟩ := hF x (Array.mem_toList_iff.mpr hx)
+      exact ⟨y, Array.mem_toList_iff.mp hy, hfx⟩⟩
+
+private theorem buildPanicFunction_facts {imp : Import} {f : Function}
+    (ok : buildPanicFunction imp = .ok f) :
+    ∃ name, imp.declaration? = some name ∧ f.name = name ∧
+      f.name ≠ ResidentAllocator.rewindName ∧ imp.signature.params.isEmpty = false ∧
+      ((f = panicFunction ∧ name = panicFunction.name ∧ imp.signature = panicFunction.signature) ∨
+        (∃ dk mk, f = panicFunctionFor name dk mk ∧ name ≠ panicFunction.name ∧
+          panicSignature? imp.signature = some (dk, mk)) ∨
+        (f = panicStubFor name imp.signature ∧ name ≠ panicFunction.name)) := by
+  unfold buildPanicFunction at ok
+  cases hDecl : imp.declaration? with
+  | none => simp [hDecl, throw, throwThe, MonadExceptOf.throw] at ok
+  | some name =>
+      simp only [hDecl] at ok
+      by_cases hRew : name = ResidentAllocator.rewindName
+      · simp [hRew, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok
+      · simp only [beq_false_of_ne hRew, Bool.false_eq_true, ↓reduceIte] at ok
+        cases hEmp : imp.signature.params.isEmpty with
+        | true => simp [hEmp, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok
+        | false =>
+          simp only [hEmp, Bool.false_eq_true, ↓reduceIte] at ok
+          by_cases hPan : name = panicFunction.name
+          · simp only [beq_iff_eq.mpr hPan, ↓reduceIte] at ok
+            cases hSig : (imp.signature == {
+                params := panicFunction.params.map (·.2), results := panicFunction.results }) with
+            | false =>
+                simp [hSig, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok
+            | true =>
+                simp only [hSig, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at ok
+                cases ok
+                refine ⟨name, rfl, hPan.symm, hPan ▸ hRew, rfl, .inl ⟨rfl, hPan, ?_⟩⟩
+                cases hS : imp.signature with
+                | mk ps rs =>
+                    rw [hS] at hSig
+                    have hB : (ps == panicFunction.params.map (·.2)) = true ∧
+                        (rs == panicFunction.results) = true :=
+                      Bool.and_eq_true _ _ |>.mp hSig
+                    have hPs : ps = panicFunction.params.map (·.2) := eq_of_beq hB.1
+                    have hRs : rs = panicFunction.results := eq_of_beq hB.2
+                    simp [Function.signature, hPs, hRs]
+          · simp only [beq_false_of_ne hPan, Bool.false_eq_true, ↓reduceIte] at ok
+            cases hPS : panicSignature? imp.signature with
+            | some p =>
+                simp only [hPS, pure, Except.pure, Except.ok.injEq] at ok
+                cases ok
+                exact ⟨name, rfl, rfl, hRew, rfl, .inr (.inl ⟨p.1, p.2, rfl, hPan, rfl⟩)⟩
+            | none =>
+                simp only [hPS, pure, Except.pure, Except.ok.injEq] at ok
+                cases ok
+                exact ⟨name, rfl, rfl, hRew, rfl, .inr (.inr ⟨rfl, hPan⟩)⟩
+
+private theorem installPanic_of_no_panic {m : Module}
+    (hNo : ∀ imp ∈ m.imports, isPanicImport imp = false) :
+    installPanic m = .ok m := by
+  unfold installPanic
+  have hEmp : m.imports.filter isPanicImport = #[] := by
+    apply Array.eq_empty_of_size_eq_zero
+    cases hSz : (m.imports.filter isPanicImport).size with
+    | zero => rfl
+    | succ n =>
+        have hMem : (m.imports.filter isPanicImport)[0]'(by omega) ∈ m.imports.filter isPanicImport :=
+          Array.getElem_mem (by omega)
+        obtain ⟨hIn, hTrue⟩ := Array.mem_filter.mp hMem
+        rw [hNo _ hIn] at hTrue
+        cases hTrue
+  simp [hEmp, pure, Except.pure]
+
+private theorem installPanic_nonPanic_imports {m out : Module}
+    (ok : installPanic m = .ok out) :
+    ∀ imp ∈ out.imports, isPanicImport imp = false := by
+  unfold installPanic at ok
+  by_cases hEmp : (m.imports.filter isPanicImport).isEmpty = true
+  · simp only [hEmp, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    intro imp hMem
+    cases hP : isPanicImport imp with
+    | false => rfl
+    | true =>
+        have hInF : imp ∈ m.imports.filter isPanicImport := Array.mem_filter.mpr ⟨hMem, hP⟩
+        have hPos : 0 < (m.imports.filter isPanicImport).size :=
+          Array.size_pos_of_mem hInF
+        have hSz0 : (m.imports.filter isPanicImport).size = 0 := Array.isEmpty_iff_size_eq_zero.mp hEmp
+        omega
+  · simp only [hEmp, bind, Except.bind] at ok
+    cases hMap : (m.imports.filter isPanicImport).mapM buildPanicFunction with
+    | error e => simp [hMap] at ok
+    | ok added =>
+        simp only [hMap, pure, Except.pure] at ok
+        cases ok
+        intro imp hMem
+        rcases Array.mem_append.mp hMem with hRt | hExt
+        · obtain ⟨i, _, rfl⟩ := Array.mem_mapIdx.mp hRt
+          exact isPanicImport_runtimeImport _ _
+        · have hNot := (Bool.and_eq_true _ _ |>.mp (Array.mem_filter.mp hExt).2).2
+          simpa using hNot
+
+private theorem installPanic_preserves_nonPanic_import {m out : Module} {imp : Import}
+    (ok : installPanic m = .ok out)
+    (hMem : imp ∈ m.imports) (hOp : imp.operation?.isNone = true)
+    (hNotPanic : isPanicImport imp = false) :
+    imp ∈ out.imports := by
+  unfold installPanic at ok
+  by_cases hEmp : (m.imports.filter isPanicImport).isEmpty = true
+  · simp only [hEmp, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at ok
+    cases ok; exact hMem
+  · simp only [hEmp, bind, Except.bind] at ok
+    cases hMap : (m.imports.filter isPanicImport).mapM buildPanicFunction with
+    | error e => simp [hMap] at ok
+    | ok added =>
+        simp only [hMap, pure, Except.pure] at ok
+        cases ok
+        exact Array.mem_append_right _ (Array.mem_filter.mpr ⟨hMem, by simp [hOp, hNotPanic]⟩)
+
+private theorem installPanic_import_mem_of_nonRuntime {m out : Module} {imp : Import}
+    (ok : installPanic m = .ok out)
+    (hMem : imp ∈ out.imports) (hOp : imp.operation?.isNone = true) :
+    imp ∈ m.imports ∧ isPanicImport imp = false := by
+  have hNP := installPanic_nonPanic_imports ok imp hMem
+  unfold installPanic at ok
+  by_cases hEmp : (m.imports.filter isPanicImport).isEmpty = true
+  · simp only [hEmp, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at ok
+    cases ok; exact ⟨hMem, hNP⟩
+  · simp only [hEmp, bind, Except.bind] at ok
+    cases hMap : (m.imports.filter isPanicImport).mapM buildPanicFunction with
+    | error e => simp [hMap] at ok
+    | ok added =>
+        simp only [hMap, pure, Except.pure] at ok
+        cases ok
+        rcases Array.mem_append.mp hMem with hRt | hExt
+        · obtain ⟨i, _, rfl⟩ := Array.mem_mapIdx.mp hRt
+          simp [Fir.Wasm.runtimeImport, Import.operation?] at hOp
+        · exact ⟨(Array.mem_filter.mp hExt).1, hNP⟩
+
+private theorem installPanic_facts {m out : Module} (ok : installPanic m = .ok out) :
+    out.exports = m.exports ∧ out.initializers = m.initializers ∧
+    out.globals = m.globals ∧ out.dataSegments = m.dataSegments ∧
+    out.memory = m.memory ∧ out.closureDispatch = m.closureDispatch ∧
+    out.closureDescriptors = m.closureDescriptors ∧
+    ∃ added : Array Function,
+      out.functions = m.functions ++ added ∧
+      (out.runtimeOperations = m.runtimeOperations ∨
+        out.runtimeOperations = Fir.Wasm.collectRuntimeOpsFrom m.runtimeOperations added) ∧
+      (∀ f ∈ added, ∃ imp ∈ m.imports, isPanicImport imp = true ∧
+        buildPanicFunction imp = .ok f) := by
+  unfold installPanic at ok
+  by_cases hEmp : (m.imports.filter isPanicImport).isEmpty = true
+  · simp only [hEmp, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at ok
+    cases ok
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, #[], by simp, .inl rfl, by simp⟩
+  · simp only [hEmp, bind, Except.bind] at ok
+    cases hMap : (m.imports.filter isPanicImport).mapM buildPanicFunction with
+    | error e => simp [hMap] at ok
+    | ok added =>
+        simp only [hMap, pure, Except.pure] at ok
+        cases ok
+        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, added, rfl, .inr rfl, fun f hf => ?_⟩
+        obtain ⟨imp, hInF, hBuild⟩ := (array_mapM_mem_of_mem hMap).1 f hf
+        obtain ⟨hInM, hP⟩ := Array.mem_filter.mp hInF
+        exact ⟨imp, hInM, hP, hBuild⟩
+
+private theorem installPanic_panicCore_mem {m out : Module} {imp : Import}
+    (ok : installPanic m = .ok out) (hMem : imp ∈ m.imports)
+    (hDecl : imp.declaration? = some panicFunction.name) :
+    imp.signature = panicFunction.signature ∧ panicFunction ∈ out.functions := by
+  have hIsP : isPanicImport imp = true := by
+    simp [isPanicImport, panicFunction, panicFunctionFor, hDecl]
+  have hInF : imp ∈ m.imports.filter isPanicImport := Array.mem_filter.mpr ⟨hMem, hIsP⟩
+  have hNotEmp : (m.imports.filter isPanicImport).isEmpty = false := by
+    have hPos := Array.size_pos_of_mem hInF
+    cases hE : (m.imports.filter isPanicImport).isEmpty with
+    | false => rfl
+    | true =>
+        have hSz0 := Array.isEmpty_iff_size_eq_zero.mp hE
+        omega
+  unfold installPanic at ok
+  simp only [hNotEmp, Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at ok
+  cases hMap : (m.imports.filter isPanicImport).mapM buildPanicFunction with
+  | error e => simp [hMap] at ok
+  | ok added =>
+      simp only [hMap, pure, Except.pure, Except.ok.injEq] at ok
+      cases ok
+      obtain ⟨f, hFMem, hBuild⟩ := (array_mapM_mem_of_mem hMap).2 imp hInF
+      obtain ⟨name, hD2, _, _, _, hCases⟩ := buildPanicFunction_facts hBuild
+      have hNm : name = panicFunction.name := Option.some.inj (hD2.symm.trans hDecl)
+      rcases hCases with ⟨rfl, _, hSig⟩ | ⟨_, _, _, hNe, _⟩ | ⟨_, hNe⟩
+      · exact ⟨hSig, Array.mem_append_right _ hFMem⟩
+      · exact absurd hNm hNe
+      · exact absurd hNm hNe
 
 private def validateInput (module : Module) : Except Error Unit :=
   (Fir.Wasm.validateModule module).mapError .invalidInput
@@ -620,5 +928,111 @@ silent in a module with a report range. -/
       `fir_ext_Array_get!InternalBorrowed, `fir_ext_Array_get!Internal,
       `fir_ext_Array_set!]
     guard <| installBounds descriptor reporting == reporting
+
+/-- Shared postcondition of `installFunctions`: every import that survives into
+`ResidentLinker.linkModule` has `isPanicImport = false` (hence `isPanicCore = false`),
+so no resident primitive installer can ever replace a panic-core alias. -/
+theorem installFunctions_nonPanic_imports
+    {config : Config} {m out : Module} {d : Descriptor}
+    (ok : installFunctions config m = .ok (out, d)) :
+    ∀ imp ∈ out.imports, isPanicImport imp = false := by
+  unfold installFunctions at ok
+  simp only [Bind.bind, Except.bind] at ok
+  repeat' first
+    | split at ok
+    | simp_all [Bind.bind, Except.bind, Pure.pure, Except.pure, throw_eq_error]
+  all_goals
+    rcases ok with ⟨rfl, rfl⟩
+    rename_i hOut
+    have hEq := validateOutput_preservesImports _ _ hOut
+    rw [hEq]
+    dsimp only
+    exact installPanic_nonPanic_imports (by assumption)
+
+-- Regression (`FIR-BUG-wasm-none-panic-alias-primitive-collision` / Astra `PanicAlias`):
+-- An `Array.push` extern carrying `lean_panic_fn_borrowed` (`isPanicCore = true`,
+-- signature `(.erased, .object, .tobject) → .object`) must take the panic-report
+-- route rather than colliding with resident `Array.push`, and must produce distinct
+-- Wasm bytes from ordinary `Array.push` (`isPanicCore = false`).
+private def panicAliasPushModule (isPanic : Bool) : Module := {
+  imports := #[{
+    key := .external `Array.push
+    moduleName := "lean.extern"
+    itemName := "Array.push"
+    signature := { params := #[.erased, .object, .tobject], results := #[.object] }
+    externalTypes? := some {
+      params := #[Lean.Compiler.LCNF.ImpureType.erased,
+        Lean.Compiler.LCNF.ImpureType.object, Lean.Compiler.LCNF.ImpureType.tobject]
+      result := Lean.Compiler.LCNF.ImpureType.object
+      isPanicCore := isPanic } }]
+  functions := #[{
+    name := `demo
+    params := #[(⟨`x⟩, .object), (⟨`y⟩, .tobject)]
+    results := #[.object]
+    locals := #[]
+    body := [
+      .i32Const .erased 0,
+      .localGet ⟨`x⟩,
+      .localGet ⟨`y⟩,
+      .call (.declaration `Array.push),
+      .ret] }]
+  exports := #[`demo]
+  initializers := #[]
+  runtimeOperations := #[] }
+
+#guard match
+    link { capacity := 64 }
+      (ResidentLinker.closedApplicationAvailablePolicy (panicAliasPushModule true) #[`demo])
+      (panicAliasPushModule true),
+    link { capacity := 64 }
+      (ResidentLinker.closedApplicationAvailablePolicy (panicAliasPushModule false) #[`demo])
+      (panicAliasPushModule false) with
+  | .ok (panicLinked, _), .ok (pushLinked, _) =>
+      panicLinked.imports.isEmpty &&
+      pushLinked.imports.isEmpty &&
+      panicLinked.functions.any (·.name == `Array.push) &&
+      !panicLinked.functions.any (·.name == `fir_ext_Array_push) &&
+      pushLinked.functions.any (·.name == `fir_ext_Array_push) &&
+      match Fir.Wasm.Emit.encode panicLinked, Fir.Wasm.Emit.encode pushLinked with
+      | .ok b1, .ok b2 => b1 != b2
+      | _, _ => false
+  | _, _ => false
+
+-- Regression (coverage for unreachable ill-typed `lean_panic_fn_borrowed` alias):
+-- An unreachable `Nat.add` extern carrying `lean_panic_fn_borrowed` with 2-arg
+-- `Nat.add` signature still compiles cleanly (preserving `Covers`) without
+-- installing resident `Nat.add`.
+private def deadIllTypedPanicAliasModule : Module := {
+  imports := #[{
+    key := .external `Nat.add
+    moduleName := "lean.extern"
+    itemName := "Nat.add"
+    signature := { params := #[.tobject, .tobject], results := #[.tobject] }
+    externalTypes? := some {
+      params := #[Lean.Compiler.LCNF.ImpureType.tobject,
+        Lean.Compiler.LCNF.ImpureType.tobject]
+      result := Lean.Compiler.LCNF.ImpureType.tobject
+      isPanicCore := true } }]
+  functions := #[{
+    name := `demo
+    params := #[]
+    results := #[.uint32]
+    locals := #[]
+    body := [.i32Const .uint32 42, .ret] }]
+  exports := #[`demo]
+  initializers := #[]
+  runtimeOperations := #[] }
+
+#guard match
+    link { capacity := 64 }
+      (ResidentLinker.closedApplicationAvailablePolicy deadIllTypedPanicAliasModule #[`demo])
+      deadIllTypedPanicAliasModule with
+  | .ok (linked, _) =>
+      linked.imports.isEmpty &&
+      !linked.functions.any (·.name == `fir_ext_Nat_add) &&
+      (Fir.Wasm.Emit.encode linked).isOk
+  | .error _ => false
+
+#guard ResidentLinker.residentSignatures.all fun (_, sig) => !sig.params.isEmpty
 
 end Fir.Wasm.Emit.ResidentPanicReport

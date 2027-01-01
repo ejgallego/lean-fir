@@ -368,7 +368,8 @@ theorem compiled_byteArrayCopySliceHelpers_ships {program : ImpureProgram} {entr
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
-    (key : row.key = .external ``ByteArray.copySlice) :
+    (key : row.key = .external ``ByteArray.copySlice)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false) :
     Kept art.linked.functions byteArrayCopySliceHelpers := by
   have hSplit : (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
       (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList =
@@ -398,7 +399,7 @@ theorem compiled_byteArrayCopySliceHelpers_ships {program : ImpureProgram} {entr
       · exact .inr (.inl (by simp [PreArrayFamilyStep]))
       · exact .inr (.inl (by simp [PreArrayFamilyStep]))
       · exact .inr (.inr rfl)
-  exact byteArrayCopySlice_plan.compiled byteArrayCopySliceHelpers_invariants (by decide)
+  exact byteArrayCopySlice_plan.compiled byteArrayCopySliceHelpers_invariants hNotPanic
     ⟨_, _, hSplit, hPreAll⟩ compiled srcAt key
 
 end FirTalos.Linking.Joint.ByteArrayCopySlice

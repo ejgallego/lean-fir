@@ -1460,7 +1460,16 @@ theorem byteArrayPushOperates
   have hEmittedN : FirTalos.ExecSteps.Emitted nMod := translated_emitted site.bytes
   have hMem32N : nMod.memIs64 = false := by
     simp [nMod, translated, Wasm.Module.memIs64, site.frontier.memory]
-  have hKept := compiled_byteArrayPushHelpers_ships site.compiled srcAt key
+  have hNotPan : ResidentPanicReport.isPanicImport row = false := by
+    obtain ⟨e, attr, found, ext, emitted⟩ :=
+      FirTalos.Binary.ExternalWords.sourceExternal_of_key site.program.accepted site.compiled (Array.mem_of_getElem? srcAt) key
+    obtain ⟨e', attr', found', ext', quiet, _⟩ := declared
+    cases found.symm.trans found'
+    cases ext.symm.trans ext'
+    have hName : e.name = ``ByteArray.push := by
+      simpa [Fir.LeanIR.Program.findDecl?] using Array.find?_some found
+    exact FirTalos.Binary.ExternalWords.isPanicImport_false_of_externalImport ext emitted (hName ▸ quiet)
+  have hKept := compiled_byteArrayPushHelpers_ships site.compiled srcAt key hNotPan
   have hRecycler : ClosureRecycler art.linked nMod g :=
     compiled_closure_recycler site.compiled site.bytes site.frontier
   obtain ⟨oomIdx, hOomCall⟩ := callIndex_of_same_contains (callee := oomTrapName)

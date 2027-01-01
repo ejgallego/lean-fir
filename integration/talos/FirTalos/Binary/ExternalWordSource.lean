@@ -1,5 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.Coverage
+import Fir.Wasm.Emit.ResidentPanicReport
 import FirTalos.Binary.ExternalWordFresh
 import FirTalos.HostedCacheABI
 import FirTalos.HostedGeneralExternalCall
@@ -66,5 +67,30 @@ theorem sourceExternal_of_key {mod : Spec.Module} {entry : Name}
         exact ⟨d, attr,
           findDecl_of_nameUnique_mem namesUnique (Array.mem_toList_iff.mp dMem) dName,
           value, emitted⟩
+
+/-- An external import lowered from a non-panic declaration satisfies
+`ResidentPanicReport.isPanicImport imp = false`. -/
+theorem isPanicImport_false_of_externalImport {d : Spec.Decl} {attr : Lean.ExternAttrData}
+    {imp : Fir.Wasm.Import}
+    (ext : d.value = .extern attr) (emitted : Fir.Wasm.externalImport d = .ok imp)
+    (notPanic : Spec.isPanicCore d.name attr = false) :
+    ResidentPanicReport.isPanicImport imp = false := by
+  unfold Fir.Wasm.externalImport at emitted
+  dsimp only at emitted
+  cases hSig : ({ params := d.params.map (·.type), result := d.type } : Fir.Wasm.ExternalTypes).signature with
+  | error _ => simp [hSig, bind, Except.bind] at emitted
+  | ok sig =>
+    simp only [hSig, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at emitted
+    cases emitted
+    apply ResidentPanicReport.isPanicImport_of_nonPanic
+    · intro hEq
+      simp only [Fir.Wasm.Import.declaration?, Option.some.injEq] at hEq
+      rw [hEq] at notPanic
+      simp [Spec.isPanicCore] at notPanic
+      exact notPanic.1 rfl
+    · intro types hT
+      simp only [Option.some.injEq] at hT
+      cases hT
+      simp [ext, notPanic]
 
 end FirTalos.Binary.ExternalWords

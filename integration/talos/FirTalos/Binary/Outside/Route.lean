@@ -1,5 +1,6 @@
 import FirTalos.Binary.JointReserved
 import FirTalos.Binary.ReachNames
+import FirTalos.Binary.ExternalWarmFront
 
 /-!
 # Routing when unused external declarations can have any name
@@ -19,8 +20,7 @@ open FirTalos.Binary FirTalos.Binary.HelperExports FirTalos.Binary.HelperStays
 open FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
 open FirTalos.Linker FirTalos.Routed
 open private validatedInitializerParamsEmpty externalImport_params_size from FirTalos.HostedCacheABI
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
-open private collectRuntimeOpsFrom_mono from FirTalos.Binary.CoreHelperStays
+open private install_shape_general from FirTalos.Binary.ExternalWarmFront
 
 variable {mod : Spec.Module} {entry : Name} {entries : Array Name} {art : BinaryArtifact}
   {prims : Primitives} {host : TableHost} {E : HelperEntry prims host}
@@ -62,93 +62,6 @@ private theorem initializer_not_helper (accepted : Accepted mod entry)
       exact initializer_hierarchical accepted compiled calls mem ext ⟨s, eq⟩
     · exact (missing defn).elim
 
-open ResidentPanicReport (panicFunction appendFunction resetFunction)
-
-private theorem panic_plain (x : Name) :
-    panicFunction.name ≠ evaluateName x ∧ ∀ i, panicFunction.name ≠ .num (evaluateName x) i :=
-  ⟨fun h => evaluateName_ne x "panicCore" (by decide) h.symm, fun _ h => by cases h⟩
-
-/-- Deleting the panic import leaves the evaluator stem and its numeric suffixes alone. -/
-private theorem panic_pick (xs : List Fir.Wasm.Import) (used : List Name) (x : Name) :
-    pick (evaluateName x) (used ++ (xs.filter fun i =>
-      i.operation?.isNone && i.declaration? != some panicFunction.name).filterMap (·.declaration?)) =
-    pick (evaluateName x) (used ++ xs.filterMap (·.declaration?)) := by
-  induction xs generalizing used with
-  | nil => rfl
-  | cons i xs ih =>
-    cases key : i.key with
-    | runtime op => simpa [List.filter_cons, Import.operation?, Import.declaration?, key] using ih used
-    | external n =>
-      by_cases eq : n = panicFunction.name
-      · subst n
-        have skip := pick_ins (evaluateName x) used [panicFunction.name] (xs.filterMap (·.declaration?)) []
-          (by intro y mem; cases List.mem_singleton.mp mem; exact panic_plain x)
-        simp only [List.append_nil, List.append_assoc, List.singleton_append] at skip
-        simpa [List.filter_cons, Import.operation?, Import.declaration?, key] using (ih used).trans skip.symm
-      · simpa [List.filter_cons, Import.operation?, Import.declaration?, key, eq, List.append_assoc]
-          using ih (used ++ [n])
-
-private theorem panic_extension {m p : FwModule} (valid : validateModule m = .ok ())
-    (run : installPanic m = .ok p) :
-    SamePick m p ∧ p.initializers = m.initializers ∧
-    (∀ op ∈ m.runtimeOperations, op ∈ p.runtimeOperations) ∧
-    ∃ extra, p.functions.toList = m.functions.toList ++ extra ∧
-      Routed.Plain extra ∧ ∀ g ∈ extra, g.name ∉ m.initializers := by
-  unfold installPanic at run
-  cases found : m.imports.find? (·.declaration? == some panicFunction.name) with
-  | none =>
-    simp [found] at run
-    cases run
-    exact ⟨fun _ _ => rfl, rfl, fun _ h => h, [], by simp, by simp [Routed.Plain], by simp⟩
-  | some i =>
-    by_cases sig : i.signature = { params := panicFunction.params.map (·.2), results := panicFunction.results }
-    · simp [found, sig] at run
-      cases run
-      refine ⟨?_, rfl, fun _ h => collectRuntimeOpsFrom_mono h, [panicFunction], by simp,
-        ?_, ?_⟩
-      · intro used x
-        have none_ (ops : Array RuntimeOp) :
-            (ops.mapIdx runtimeImport).toList.filterMap (·.declaration?) = [] := by
-          rw [List.filterMap_eq_nil_iff]
-          intro row mem
-          obtain ⟨j, hj, eq⟩ := List.mem_iff_getElem.mp mem
-          rw [← eq]
-          simp [runtimeImport, Import.declaration?]
-        simp only [Array.toList_append, List.filterMap_append, none_, List.nil_append, Array.toList_filter]
-        exact panic_pick _ _ _
-      · intro g mem
-        cases List.mem_singleton.mp mem
-        exact panic_plain
-      · intro g mem init
-        cases List.mem_singleton.mp mem
-        have empty := validatedInitializerParamsEmpty valid (Array.mem_toList_iff.mpr init)
-          i.signature (by simp [Module.callSignature?, found])
-        rw [sig] at empty
-        simp [panicFunction, Array.isEmpty] at empty
-    · simp [found, sig] at run
-
-private theorem install_extension {m p : FwModule} {d : ResidentPanicReport.Descriptor}
-    (valid : validateModule m = .ok ()) (quiet : ∀ x ∈ m.initializers, ¬ Helper x)
-    {config : ResidentPanicReport.Config} (ok : ResidentPanicReport.installFunctions config m = .ok (p, d)) :
-    SamePick m p ∧ p.initializers = m.initializers ∧
-    (∀ op ∈ m.runtimeOperations, op ∈ p.runtimeOperations) ∧
-    ∃ extra, p.functions.toList = m.functions.toList ++ extra ∧
-      Routed.Plain extra ∧ ∀ g ∈ extra, g.name ∉ m.initializers := by
-  unfold ResidentPanicReport.installFunctions at ok
-  peel ok
-  cases ok
-  obtain ⟨rfl, _⟩ := CompiledAbi.output_same (by assumption)
-  obtain ⟨choice, inits, ops, extra, eq, plain, away⟩ := panic_extension valid (by assumption)
-  refine ⟨choice, inits, ops, extra ++ [appendFunction d, resetFunction d], by simp [eq], ?_, ?_⟩
-  · intro g mem
-    exact (List.mem_append.mp mem).elim (plain g) (report_plain d g)
-  · intro g mem init
-    rcases List.mem_append.mp mem with old | report
-    · exact away g old init
-    · apply quiet g.name init
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at report
-      rcases report with rfl | rfl <;> helper
-
 /-- For screened execution, the only names we must separate from the added functions
 are the initializer names. Unselected external declarations need no naming convention. -/
 theorem kept_of_reaches (accepted : Accepted mod entry)
@@ -160,11 +73,24 @@ theorem kept_of_reaches (accepted : Accepted mod entry)
   obtain ⟨m, low, valid, _⟩ := Renaming.compiled_separate compiled
   cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans low)
   have quiet := fun x mem => initializer_not_helper accepted compiled calls (x := x) mem
-  obtain ⟨choice, inits, ops, extra, eq, plain, away⟩ := install_extension valid quiet install
-  obtain ⟨Rp, ok, sub, _⟩ := route_extension
+  obtain ⟨extra, used, inits, cacheSets, funs, extraQuiet⟩ := install_shape_general valid install
+  obtain ⟨Rp, ok, sub, _⟩ := Routed.route_wide_flex
     (more := ResidentLinker.allocatorExports.push ResidentPanicReport.resetName)
-    choice inits ops eq plain away (by
-      intro x mem init
+    used inits cacheSets funs
+    (fun y hy x => by
+      have hPl := Routed.report_plain d
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+      rcases hy with rfl | rfl
+      · exact hPl (ResidentPanicReport.appendFunction d) (by simp) x
+      · exact hPl (ResidentPanicReport.resetFunction d) (by simp) x)
+    (fun g mem => by
+      rcases extraQuiet g mem with hNotInit | hRep
+      · exact hNotInit
+      · intro init
+        apply quiet g.name init
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hRep
+        rcases hRep with rfl | rfl <;> helper)
+    (fun x mem init => by
       apply quiet x init
       simp only [Array.mem_push, ResidentLinker.allocatorExports, List.mem_toArray, List.mem_cons,
         List.not_mem_nil, or_false] at mem

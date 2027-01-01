@@ -405,7 +405,7 @@ open private availableCallSiteRewrites applySteps applyPersistentPlan applySteps
   from Fir.Wasm.Emit.ResidentLinker
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open Fir.Wasm.Emit.CachedExport (routeOne)
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
 open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
 open CompiledAbi (mapError_ok transform_ok)
 open private boundOk from FirTalos.HostedAdapterCoverage
@@ -578,9 +578,8 @@ theorem linkModule {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
     exact (prune (transform_ok pruned)).trans (core routed s x (route (mapError_ok first)) tails steps)
 
 theorem panic {m out : Fir.Wasm.Module} (ok : installPanic m = .ok out) : tables out = tables m := by
-  unfold installPanic at ok
-  peel ok
-  all_goals (cases ok; rfl)
+  have hF := installPanic_facts ok
+  simp [tables, hF.2.2.2.2.2.1, hF.2.2.2.2.2.2.1]
 
 theorem installFunctions {config : ResidentPanicReport.Config} {m out : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor}
     (ok : ResidentPanicReport.installFunctions config m = .ok (out, d)) : tables out = tables m := by

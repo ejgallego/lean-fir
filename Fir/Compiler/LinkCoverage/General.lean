@@ -2342,7 +2342,7 @@ theorem link_ok_of_general_core_accepted
   have hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true :=
     fun d hd attr hExt => False.elim (hNoExterns d hd attr hExt)
-  have hNoPanic : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr → d.name ≠ `panicCore :=
+  have hNoPanic : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr → Spec.isPanicCore d.name attr = false :=
     fun d hd attr hExt => False.elim (hNoExterns d hd attr hExt)
   have hNoErased := GeneralCoverage.noErasedCachedCalls_of_wasmSupported hSup.1
     (Coverage.accepted_program_names_unique hAcc)

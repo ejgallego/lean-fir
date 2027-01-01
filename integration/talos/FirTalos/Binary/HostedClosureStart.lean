@@ -47,7 +47,7 @@ open private applyStep applySteps applyPersistentPlan applyStepsPlanned
   from Fir.Wasm.Emit.ResidentLinker
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open Fir.Wasm.Emit.CachedExport (routeOne)
-open private installPanic heapStartGlobal allocatorGlobals? AllocatorGlobals
+open private installPanic installPanic_facts heapStartGlobal allocatorGlobals? AllocatorGlobals
   AllocatorGlobals.frontier boundedRewind
   from Fir.Wasm.Emit.ResidentPanicReport
 open private validateModuleShapeWithIndex firstDuplicateIndexed?
@@ -661,9 +661,9 @@ private theorem has_fragment_of_collectRuntimeOps {fs : Array Fir.Wasm.Function}
   · simp at hEmpty
   · exact ⟨f, by simpa using hf, hF⟩
 
-private theorem collectRuntimeOpsFrom_mem_base_single {op : RuntimeOp}
-    (base : Array RuntimeOp) (fn : Fir.Wasm.Function) (hOp : op ∈ base) :
-    op ∈ Fir.Wasm.collectRuntimeOpsFrom base #[fn] := by
+private theorem collectRuntimeOpsFrom_mem_base {op : RuntimeOp}
+    (base : Array RuntimeOp) (fns : Array Fir.Wasm.Function) (hOp : op ∈ base) :
+    op ∈ Fir.Wasm.collectRuntimeOpsFrom base fns := by
   have hStep : ∀ (n : Nat) (x : Fir.Wasm.Instruction), sizeOf x ≤ n →
       ∀ (s : Array RuntimeOp × Std.HashSet RuntimeOp),
         op ∈ s.1 → op ∈ (Fir.Wasm.collectRuntimeOpsFrom.collectInstruction s x).1 := by
@@ -716,12 +716,19 @@ private theorem collectRuntimeOpsFrom_mem_base_single {op : RuntimeOp}
     | cons i rest ih =>
         intro st hMem
         exact ih _ (hStep (sizeOf i) i (Nat.le_refl _) st hMem)
+  have hFns : ∀ (fs : List Fir.Wasm.Function) (st : Array RuntimeOp × Std.HashSet RuntimeOp),
+      op ∈ st.1 → op ∈ (fs.foldl (fun acc fn => fn.body.foldl Fir.Wasm.collectRuntimeOpsFrom.collectInstruction acc) st).1 := by
+    intro fs
+    induction fs with
+    | nil => intro st hMem; exact hMem
+    | cons f rest ih =>
+        intro st hMem
+        rw [List.foldl_cons]
+        exact ih _ (hBase f.body st hMem)
   unfold Fir.Wasm.collectRuntimeOpsFrom
   dsimp only
   rw [← Array.foldl_toList]
-  have hArr : (#[fn] : Array Fir.Wasm.Function).toList = [fn] := rfl
-  rw [hArr, List.foldl_cons, List.foldl_nil]
-  exact hBase fn.body _ hOp
+  exact hFns fns.toList _ hOp
 
 private theorem installFunctions_init_globals {config : ResidentPanicReport.Config}
     {m out : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor}
@@ -738,14 +745,12 @@ private theorem installFunctions_init_globals {config : ResidentPanicReport.Conf
   have hPanEq : ∀ {mp}, installPanic m = .ok mp →
       mp.initializers = m.initializers ∧ mp.globals = m.globals ∧
       (∀ f ∈ m.functions, f ∈ mp.functions) ∧
-      (mp.runtimeOperations = m.runtimeOperations ∨
-        mp.runtimeOperations = Fir.Wasm.collectRuntimeOpsFrom m.runtimeOperations #[ResidentPanicReport.panicFunction]) := by
+      ∃ added, mp.runtimeOperations = m.runtimeOperations ∨
+        mp.runtimeOperations = Fir.Wasm.collectRuntimeOpsFrom m.runtimeOperations added := by
     intro mp hp
-    unfold installPanic at hp
-    peel hp
-    · cases hp; exact ⟨rfl, rfl, fun _ h => Array.mem_push_of_mem _ h, .inr rfl⟩
-    · cases hp; exact ⟨rfl, rfl, fun _ h => h, .inl rfl⟩
-  obtain ⟨hI, hG, hFns, hOps⟩ := hPanEq hPan
+    obtain ⟨_, hI, hG, _, _, _, _, added, hFns, hOps, _⟩ := installPanic_facts hp
+    exact ⟨hI, hG, fun f hf => by rw [hFns]; exact Array.mem_append_left _ hf, added, hOps⟩
+  obtain ⟨hI, hG, hFns, added, hOps⟩ := hPanEq hPan
   refine ⟨by rw [hOutEq]; exact hI, by rw [hOutEq]; exact hG, ?_, by rw [hOutEq]; exact hOutValid⟩
   intro op hOp
   rw [hOutEq]
@@ -753,7 +758,7 @@ private theorem installFunctions_init_globals {config : ResidentPanicReport.Conf
   rcases hOps with hSame | hColl
   · rw [hSame]; exact hOp
   · rw [hColl]
-    exact collectRuntimeOpsFrom_mem_base_single m.runtimeOperations ResidentPanicReport.panicFunction hOp
+    exact collectRuntimeOpsFrom_mem_base m.runtimeOperations added hOp
 
 private theorem match_is_application {op : RuntimeOp} (h : isClosureMatch op = true) :
     isClosureApplicationOperation op = true := by

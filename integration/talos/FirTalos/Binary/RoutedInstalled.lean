@@ -20,71 +20,134 @@ set_option autoImplicit false
 namespace FirTalos.RoutedOps
 
 open Lean Fir.Wasm Fir.Wasm.Emit
-open private installPanic validateInput from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_facts buildPanicFunction_facts panicStubFor validateInput from Fir.Wasm.Emit.ResidentPanicReport
 open FirTalos.Binary.CoreHelperStays (CallsRuntime CallsRuntimeOne)
 open private validateModule_runtimeOps_cover
   collectRuntimeOps_of_callsRuntime callsRuntime_of_collectRuntimeOps
   from FirTalos.Binary.CoreHelperStays
 
+private theorem collectRuntimeOpsFrom_mem_elim {op : RuntimeOp} {init : Array RuntimeOp}
+    {fns : Array Function} (hMem : op ∈ collectRuntimeOpsFrom init fns) :
+    op ∈ init ∨ ∃ f ∈ fns, CallsRuntime op f.body := by
+  have hStep : ∀ (n : Nat) (x : Instruction), sizeOf x ≤ n →
+      ∀ s : Array RuntimeOp × Std.HashSet RuntimeOp,
+      op ∈ (collectRuntimeOpsFrom.collectInstruction s x).1 →
+      op ∈ s.1 ∨ CallsRuntimeOne op x := by
+    intro n
+    induction n with
+    | zero => intro x hSz; cases x <;> simp at hSz
+    | succ k ihk =>
+      intro x hSz s hs
+      rw [collectRuntimeOpsFrom.collectInstruction.eq_def] at hs
+      cases x with
+      | call t =>
+        cases t with
+        | runtime rop =>
+          dsimp only at hs
+          split at hs
+          · exact .inl hs
+          · rcases Array.mem_push.mp hs with hOld | hEq
+            · exact .inl hOld
+            · exact .inr (by simp [CallsRuntimeOne, hEq])
+        | declaration _ => exact .inl hs
+      | block _ b | loop _ b =>
+        dsimp only at hs
+        have hL : ∀ (ys : List Instruction), (∀ y ∈ ys, sizeOf y ≤ k) →
+            ∀ s' : Array RuntimeOp × Std.HashSet RuntimeOp,
+            op ∈ (ys.foldl collectRuntimeOpsFrom.collectInstruction s').1 →
+            op ∈ s'.1 ∨ CallsRuntime op ys := by
+          intro ys
+          induction ys with
+          | nil => intro _ s' hs'; exact .inl hs'
+          | cons y ys ihy =>
+            intro hB s' hs'
+            rcases ihy (fun z hz => hB z (List.mem_cons_of_mem _ hz)) _ hs' with h1 | hRest
+            · rcases ihk y (hB y List.mem_cons_self) s' h1 with hOld | hY
+              · exact .inl hOld
+              · exact .inr ⟨y, List.mem_cons_self, hY⟩
+            · obtain ⟨z, hz, hZ⟩ := hRest
+              exact .inr ⟨z, List.mem_cons_of_mem _ hz, hZ⟩
+        rcases hL b (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) s hs with hOld | hB
+        · exact .inl hOld
+        · exact .inr hB
+      | ifElse t e =>
+        dsimp only at hs
+        have hL : ∀ (ys : List Instruction), (∀ y ∈ ys, sizeOf y ≤ k) →
+            ∀ s' : Array RuntimeOp × Std.HashSet RuntimeOp,
+            op ∈ (ys.foldl collectRuntimeOpsFrom.collectInstruction s').1 →
+            op ∈ s'.1 ∨ CallsRuntime op ys := by
+          intro ys
+          induction ys with
+          | nil => intro _ s' hs'; exact .inl hs'
+          | cons y ys ihy =>
+            intro hB s' hs'
+            rcases ihy (fun z hz => hB z (List.mem_cons_of_mem _ hz)) _ hs' with h1 | hRest
+            · rcases ihk y (hB y List.mem_cons_self) s' h1 with hOld | hY
+              · exact .inl hOld
+              · exact .inr ⟨y, List.mem_cons_self, hY⟩
+            · obtain ⟨z, hz, hZ⟩ := hRest
+              exact .inr ⟨z, List.mem_cons_of_mem _ hz, hZ⟩
+        rcases hL e (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) _ hs with h1 | hE
+        · rcases hL t (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) s h1 with hOld | hT
+          · exact .inl hOld
+          · exact .inr (.inl hT)
+        · exact .inr (.inr hE)
+      | _ => exact .inl hs
+  have hList : ∀ (ys : List Instruction) (s : Array RuntimeOp × Std.HashSet RuntimeOp),
+      op ∈ (ys.foldl collectRuntimeOpsFrom.collectInstruction s).1 →
+      op ∈ s.1 ∨ CallsRuntime op ys := by
+    intro ys
+    induction ys with
+    | nil => intro s hs; exact .inl hs
+    | cons y ys ih =>
+      intro s hs
+      rcases ih _ hs with h1 | ⟨z, hz, hZ⟩
+      · rcases hStep (sizeOf y) y (Nat.le_refl _) s h1 with hOld | hY
+        · exact .inl hOld
+        · exact .inr ⟨y, List.mem_cons_self, hY⟩
+      · exact .inr ⟨z, List.mem_cons_of_mem _ hz, hZ⟩
+  have hFns : ∀ (fs : List Function) (s : Array RuntimeOp × Std.HashSet RuntimeOp),
+      op ∈ (fs.foldl (fun acc fn => fn.body.foldl collectRuntimeOpsFrom.collectInstruction acc) s).1 →
+      op ∈ s.1 ∨ ∃ f ∈ fs, CallsRuntime op f.body := by
+    intro fs
+    induction fs with
+    | nil => intro s hs; exact .inl hs
+    | cons f rest ih =>
+      intro s hs
+      rcases ih _ hs with h1 | ⟨g, hg, hG⟩
+      · rcases hList f.body s h1 with hOld | hF
+        · exact .inl hOld
+        · exact .inr ⟨f, List.mem_cons_self, hF⟩
+      · exact .inr ⟨g, List.mem_cons_of_mem _ hg, hG⟩
+  unfold collectRuntimeOpsFrom at hMem
+  dsimp only at hMem
+  rw [← Array.foldl_toList] at hMem
+  rcases hFns fns.toList _ hMem with hOld | ⟨f, hf, hC⟩
+  · exact .inl hOld
+  · exact .inr ⟨f, Array.mem_toList_iff.mp hf, hC⟩
+
 private theorem installPanic_shape {module out : Fir.Wasm.Module}
-    (valid : validateModule module = .ok ())
+    (_valid : validateModule module = .ok ())
     (installed : installPanic module = .ok out) :
     out.initializers = module.initializers ∧
     (∃ extra : List Function, out.functions.toList = module.functions.toList ++ extra) ∧
     (∀ name kind, RuntimeOp.cacheSet name kind ∈ out.runtimeOperations →
       RuntimeOp.cacheSet name kind ∈ module.runtimeOperations) := by
-  unfold installPanic at installed
-  cases found : module.imports.find? (·.declaration? == some ResidentPanicReport.panicFunction.name) with
-  | none =>
-      simp [found] at installed
-      cases installed
-      exact ⟨rfl, ⟨⟨[], by simp⟩, fun _ _ h => h⟩⟩
-  | some import_ =>
-      by_cases signature : import_.signature = {
-        params := ResidentPanicReport.panicFunction.params.map (·.2),
-        results := ResidentPanicReport.panicFunction.results }
-      · simp [found, signature] at installed
-        cases installed
-        refine ⟨rfl, ⟨⟨[ResidentPanicReport.panicFunction], by simp⟩, ?_⟩⟩
-        intro name kind member
-        have opMember : RuntimeOp.cacheSet name kind ∈
-            collectRuntimeOpsFrom module.runtimeOperations #[ResidentPanicReport.panicFunction] := member
-        have hStepNonCache : ∀ (rop : RuntimeOp) (st : Array RuntimeOp × Std.HashSet RuntimeOp),
-            rop ≠ .cacheSet name kind →
-            RuntimeOp.cacheSet name kind ∈
-              (collectRuntimeOpsFrom.collectInstruction st (.call (.runtime rop))).1 →
-            RuntimeOp.cacheSet name kind ∈ st.1 := by
-          intro rop st hNe hIn
-          rw [collectRuntimeOpsFrom.collectInstruction.eq_def] at hIn
-          dsimp only at hIn
-          split at hIn
-          · exact hIn
-          · rcases Array.mem_push.mp hIn with hOld | hEq
-            · exact hOld
-            · exact absurd hEq.symm hNe
-        unfold collectRuntimeOpsFrom at opMember
-        dsimp only at opMember
-        rw [← Array.foldl_toList] at opMember
-        have hArr : (#[ResidentPanicReport.panicFunction] : Array Function).toList =
-            [ResidentPanicReport.panicFunction] := rfl
-        rw [hArr, List.foldl_cons, List.foldl_nil] at opMember
-        simp only [ResidentPanicReport.panicFunction, List.foldl_cons, List.foldl_nil] at opMember
-        have hIdLocal : ∀ v (st : Array RuntimeOp × Std.HashSet RuntimeOp),
-            collectRuntimeOpsFrom.collectInstruction st (.localGet v) = st := by
-          intro v st; rw [collectRuntimeOpsFrom.collectInstruction.eq_def]
-        have hIdDecl : ∀ (n : Name) (st : Array RuntimeOp × Std.HashSet RuntimeOp),
-            collectRuntimeOpsFrom.collectInstruction st (.call (.declaration n)) = st := by
-          intro n st; rw [collectRuntimeOpsFrom.collectInstruction.eq_def]
-        have hIdRet : ∀ (st : Array RuntimeOp × Std.HashSet RuntimeOp),
-            collectRuntimeOpsFrom.collectInstruction st .ret = st := by
-          intro st; rw [collectRuntimeOpsFrom.collectInstruction.eq_def]
-        rw [hIdRet, hIdLocal] at opMember
-        have h1 := hStepNonCache (.dec 1 false none) _ (by intro h; cases h) opMember
-        rw [hIdLocal, hIdDecl, hIdLocal] at h1
-        have h2 := hStepNonCache (.inc 1 true) _ (by intro h; cases h) h1
-        rw [hIdLocal] at h2
-        exact h2
-      · simp [found, signature] at installed
+  obtain ⟨_, hInit, _, _, _, _, _, added, hFns, hOps, hAdded⟩ := installPanic_facts installed
+  refine ⟨hInit, ⟨added.toList, by rw [hFns, Array.toList_append]⟩, ?_⟩
+  intro name kind member
+  rcases hOps with hSame | hColl
+  · rw [hSame] at member; exact member
+  · rw [hColl] at member
+    rcases collectRuntimeOpsFrom_mem_elim member with hOld | ⟨function, hNew, calls⟩
+    · exact hOld
+    · obtain ⟨_, _, _, hBuild⟩ := hAdded function hNew
+      obtain ⟨_, _, _, _, _, hCases⟩ := buildPanicFunction_facts hBuild
+      rcases hCases with ⟨rfl, _, _⟩ | ⟨dk, mk, rfl, _, _⟩ | ⟨rfl, _⟩
+      · simp [CallsRuntime, CallsRuntimeOne, ResidentPanicReport.panicFunction,
+          ResidentPanicReport.panicFunctionFor] at calls
+      · simp [CallsRuntime, CallsRuntimeOne, ResidentPanicReport.panicFunctionFor] at calls
+      · simp [CallsRuntime, CallsRuntimeOne, panicStubFor] at calls
 
 theorem installed_shape {m p : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor}
     {config : ResidentPanicReport.Config}

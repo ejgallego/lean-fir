@@ -10,7 +10,7 @@ open Fir.Wasm (CallTarget Function Instruction RuntimeOp AbiKind validateModule)
 open FirTalos.Binary FirTalos.Binary.HelperStays
 open FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.TailCallRefinement
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
 open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
 open private rewrite operation from Fir.Wasm.Emit.BinaryNames
 open private table table_reference from Fir.Wasm.Emit.BinaryNames
@@ -382,48 +382,35 @@ theorem prepared_stable
 
 end ExternalStability
 
-theorem installPanic_of_externalImports {Ext : Name → Prop} {m : Fir.Wasm.Module}
-    (imports : ExternalImports Ext m)
-    (noPanic : ¬ Ext ResidentPanicReport.panicFunction.name) :
-    installPanic m = .ok m := by
-  have noPanicImport :
-      m.imports.find? (·.declaration? == some ResidentPanicReport.panicFunction.name) = none := by
-    rw [Array.find?_eq_none]
-    intro i mem
-    rcases imports i mem with ⟨op, key, _⟩ | ⟨decl, key, ext⟩
-    · simp [Fir.Wasm.Import.declaration?, key]
-    · have declNe : decl ≠ ResidentPanicReport.panicFunction.name := by
-        intro h
-        subst decl
-        exact noPanic ext
-      simp [Fir.Wasm.Import.declaration?, key, declNe]
-  simp [installPanic, noPanicImport, pure, Except.pure]
-
-/-- Installation preserves the user-facing source layout when every import
-is either a core runtime operation or a non-panic external primitive. -/
+/-- Installation preserves initializers and all existing functions. -/
 theorem installed_of_externalImports {Ext : Name → Prop}
     {m p : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor}
     {config : ResidentPanicReport.Config}
-    (imports : ExternalImports Ext m)
-    (noPanic : ¬ Ext ResidentPanicReport.panicFunction.name)
+    (_imports : ExternalImports Ext m)
+    (_noPanic : ¬ Ext ResidentPanicReport.panicFunction.name)
     (ok : ResidentPanicReport.installFunctions config m = .ok (p, d)) :
     p.initializers = m.initializers ∧
-    (∀ f ∈ m.functions, f ∈ p.functions) ∧
-    p.imports = m.imports := by
-  have same := installPanic_of_externalImports imports noPanic
+    (∀ f ∈ m.functions, f ∈ p.functions) := by
   unfold ResidentPanicReport.installFunctions at ok
-  rw [same] at ok
-  peel ok
-  cases ok
-  obtain ⟨rfl, _⟩ := FirTalos.Binary.CompiledAbi.output_same (by assumption)
-  cases ‹(Except.ok m : Except ResidentPanicReport.Error _) = .ok _›
-  exact ⟨rfl, fun f mem => Array.mem_append_left _ mem, rfl⟩
+  obtain ⟨_, _, ok⟩ := FirTalos.Linker.bind_ok ok
+  split at ok
+  · dsimp only at ok
+    obtain ⟨_, _, ok⟩ := FirTalos.Linker.bind_ok ok
+    obtain ⟨desc, _, ok⟩ := FirTalos.Linker.bind_ok ok
+    obtain ⟨m1, hPan, ok⟩ := FirTalos.Linker.bind_ok ok
+    obtain ⟨res, hVal, ok⟩ := FirTalos.Linker.bind_ok ok
+    cases ok
+    obtain ⟨rfl, _⟩ := FirTalos.Binary.CompiledAbi.output_same hVal
+    obtain ⟨_, hInit, _, _, _, _, _, added, hFns, _, _⟩ := installPanic_facts hPan
+    refine ⟨hInit, fun f mem => ?_⟩
+    exact Array.mem_append_left _ (by rw [hFns]; exact Array.mem_append_left _ mem)
+  · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok
 
 /-- Produce the linked layout for mixed core runtime and designated external
 imports. Helper shape/placement is an explicit input. The front conditions
-state exactly the guarantees used here: panic installation is inert, each
-prepared user function is tail-stable, and checked-decrement specialization
-does not change its refined copy. -/
+state exactly the guarantees used here: each prepared user function is
+tail-stable, and checked-decrement specialization does not change its refined
+copy. -/
 theorem layout_of_external_shape
     {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     {Ext : Name → Prop}
@@ -451,7 +438,7 @@ theorem layout_of_external_shape
       k < (BinaryNames.prepare art.source).imports.size →
       FirTalos.Linker.Falls (c t) ∧ c t ≠ []) :
     FirTalos.Linker.Layout (BinaryNames.prepare art.source) art.linked c ρ := by
-  obtain ⟨pInit, sub, _⟩ := installed_of_externalImports imports noPanic install
+  obtain ⟨pInit, sub⟩ := installed_of_externalImports imports noPanic install
   obtain ⟨_, _, _, _, _, _, init, _⟩ := FirTalos.Binary.BinaryPureBridge.prepare_preserves_metadata art.source
   exact FirTalos.Linker.layout_of_kept
     (fun f mem => FirTalos.Linker.Front.runtime_unchanged front (pInit.trans (init empty))

@@ -493,7 +493,7 @@ theorem uprojCounterexample_fixed {Export Abi : Type}
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     subst hd; cases hExt
   have hNoPanic : ∀ d ∈ uprojCounterexampleModule.program.decls, ∀ attr,
-      d.value = .extern attr → d.name ≠ `panicCore := by
+      d.value = .extern attr → Spec.isPanicCore d.name attr = false := by
     intro d hd attr hExt
     simp only [uprojCounterexampleModule, Spec.Module.ofProgram, uprojCounterexampleProgram,
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -719,7 +719,7 @@ theorem usetCounterexample_fixed {Export Abi : Type}
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     subst hd; cases hExt
   have hNoPanic : ∀ d ∈ usetCounterexampleModule.program.decls, ∀ attr,
-      d.value = .extern attr → d.name ≠ `panicCore := by
+      d.value = .extern attr → Spec.isPanicCore d.name attr = false := by
     intro d hd attr hExt
     simp only [usetCounterexampleModule, Spec.Module.ofProgram, usetCounterexampleProgram,
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd

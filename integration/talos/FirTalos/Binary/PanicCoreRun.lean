@@ -81,6 +81,7 @@ theorem linkedPanicShape_of_placed
         simp [FirTalos.Linker.regl, FirTalos.Linker.reglOne,
           FirTalos.Linker.subst, FirTalos.Linker.substOne,
           linkedPanicSource, panicRuntimeRewrite, ResidentPanicReport.panicFunction,
+          ResidentPanicReport.panicFunctionFor,
           incrementCode, appendCode, releaseCode]
 
 /-- Extract the generated declaration call for `panicCore`'s increment from
@@ -124,6 +125,7 @@ theorem linkedPanicSource_adapted {sm : Fir.Wasm.Module}
         .ok (panicProgram incrementIdx appendIdx releaseIdx) := by
   rw [shape.body]
   simp [linkedPanicSource, panicProgram, ResidentPanicReport.panicFunction,
+    ResidentPanicReport.panicFunctionFor,
     panicRuntimeRewrite, FirTalos.instructions, FirTalos.instruction, FirTalos.findFVar?,
     panicDefaultParam, panicMessageParam, shape.params,
     incrementAt, appendAt, releaseAt, Bind.bind, Except.bind, pure, Except.pure]
@@ -164,11 +166,11 @@ theorem panicFunction_runs_of_shape
   have params : gf.params.length = 3 := by
     rw [paramsEq]
     rw [linked.params]
-    simp [linkedPanicSource, ResidentPanicReport.panicFunction, FirTalos.abiKind]
+    simp [linkedPanicSource, ResidentPanicReport.panicFunction, ResidentPanicReport.panicFunctionFor, FirTalos.abiKind]
   have results : gf.results.length = 1 := by
     rw [resultsEq]
     rw [linked.results]
-    simp [linkedPanicSource, ResidentPanicReport.panicFunction, FirTalos.abiKind]
+    simp [linkedPanicSource, ResidentPanicReport.panicFunction, ResidentPanicReport.panicFunctionFor, FirTalos.abiKind]
   refine FirTalos.Correctness.terminatesWith_of_wp_body_at (by rw [closed]; rfl)
     (by rw [closed]; exact found) ?_
   rw [code]

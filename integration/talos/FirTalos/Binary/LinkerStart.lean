@@ -24,7 +24,7 @@ open Fir.Wasm.Emit.CachedExport (routeOne)
 open private applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
 
 private theorem routeOne_data {m out : Fir.Wasm.Module} {n : Name} (ok : routeOne m n = .ok out) :
     out.dataSegments = m.dataSegments := by
@@ -93,10 +93,7 @@ theorem install_data {config : ResidentPanicReport.Config} {m out : Fir.Wasm.Mod
     have placed := ‹ResidentPanicReport.place config m.dataSegments = .ok _›
     have panics := ‹installPanic _ = .ok _›
     obtain ⟨rfl, _⟩ := output_same ‹_›
-    refine ⟨?_, placed⟩
-    unfold installPanic at panics
-    peel panics
-    all_goals (cases panics; rfl)
+    refine ⟨(installPanic_facts panics).2.2.2.1, placed⟩
 
 theorem bounds_data (d : ResidentPanicReport.Descriptor) (m : Fir.Wasm.Module) :
     (ResidentPanicReport.installBounds d m).dataSegments = m.dataSegments := by

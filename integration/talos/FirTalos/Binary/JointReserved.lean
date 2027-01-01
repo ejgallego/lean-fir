@@ -127,7 +127,8 @@ def KeepsRouted (art : BinaryArtifact) (entries : Array Name) (R : FwModule) : P
 /-- **A caller does not have the names of the scratch locals**, for every rewrite of the policy. -/
 theorem callers_apart (ok : compileBinaryArtifact program entries = .ok art)
     (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R)
-    (kept : KeepsRouted art entries R) {n : Name} (row : ∃ i ∈ art.source.imports, i.key = .external n)
+    (kept : KeepsRouted art entries R)
+    {n : Name} (row : ∃ i ∈ art.source.imports, i.key = .external n ∧ ResidentPanicReport.isPanicImport i = false)
     {t : ResidentLinker.Step} (step : t ∈ (artifactFrontPolicy art entries).steps) {r : ResidentCallSite.Rewrite}
     (mem : r ∈ callSiteRewritesForStep t) (target : r.target = .declaration n) {v : FVarId}
     (local_ : v ∈ r.locals.map (·.1)) {f : FwFunction} (inside : f ∈ R.functions)
@@ -145,12 +146,27 @@ theorem callers_apart (ok : compileBinaryArtifact program entries = .ok art)
   have callsH : .declaration n ∈ targets h.body := by
     rw [two.body]
     exact target_in_subst (stays n late).1 _ (by rw [one.body, subst_keep]; exact calls)
+  obtain ⟨iRow, atRow, keyRow, notPanRow⟩ := row
   have prepared : HasExtImport (BinaryNames.prepare art.source) n := by
-    obtain ⟨i, at_, key⟩ := row
     rw [Renaming.prepare_eq, Renaming.renMod_eq]
-    exact Array.any_eq_true'.mpr ⟨_, Array.mem_map.mpr ⟨i, at_, rfl⟩, by
-      simp [Fir.Wasm.Import.declaration?, Renaming.renImport_key, key]⟩
-  have imported := (stays n late).2 (hasExtImport_of_front front (hasExtImport_of_install late.2.2 install prepared))
+    exact Array.any_eq_true'.mpr ⟨_, Array.mem_map.mpr ⟨iRow, atRow, rfl⟩, by
+      simp [Fir.Wasm.Import.declaration?, Renaming.renImport_key, keyRow]⟩
+  have notPanPrep : ∀ imp ∈ (BinaryNames.prepare art.source).imports, imp.declaration? = some n →
+      ResidentPanicReport.isPanicImport imp = false := by
+    have srcValid := Fir.Compiler.Coverage.validateModule_of_lowerWithTailCalls_success
+      (compileBinaryArtifact_source ok)
+    have keys := (Renaming.valid_names srcValid).1
+    intro imp hMem hDecl
+    rw [Renaming.prepare_eq, Renaming.renMod_eq] at hMem
+    obtain ⟨j, hjMem, rfl⟩ := Array.mem_map.mp hMem
+    have hjDecl : j.declaration? = some n := by simpa [Renaming.renImport_declaration] using hDecl
+    have hjKey : j.key = .external n := by
+      cases hK : j.key <;> simp [Fir.Wasm.Import.declaration?, hK] at hjDecl ⊢; exact hjDecl
+    have hjEq : j = iRow := Renaming.inj_of_nodup (r := (·.key)) keys
+      (by simpa using hjMem) (by simpa using atRow) (hjKey.trans keyRow.symm)
+    subst hjEq
+    simpa [Renaming.renImport, keyRow] using notPanRow
+  have imported := (stays n late).2 (hasExtImport_of_front front (hasExtImport_of_install notPanPrep install prepared))
   rcases persistentPlan batch2Steps a2 a3 third with ⟨empty, _⟩ | ⟨_, _, plan2⟩
   · simp [batch2Steps] at empty
   obtain ⟨_, mapped, _⟩ := plan2.functions

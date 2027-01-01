@@ -351,7 +351,8 @@ theorem compiled_byteArrayPushHelpers_ships {program : ImpureProgram} {entries :
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
-    (key : row.key = .external ``ByteArray.push) :
+    (key : row.key = .external ``ByteArray.push)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false) :
     Kept art.linked.functions byteArrayPushHelpers := by
   have hSplit : (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
       (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList =
@@ -381,7 +382,7 @@ theorem compiled_byteArrayPushHelpers_ships {program : ImpureProgram} {entries :
       · exact .inr (.inl (by simp [PreArrayFamilyStep]))
       · exact .inr (.inl (by simp [PreArrayFamilyStep]))
       · exact .inr (.inr rfl)
-  exact byteArrayPush_plan.compiled byteArrayPushHelpers_invariants (by decide)
+  exact byteArrayPush_plan.compiled byteArrayPushHelpers_invariants hNotPanic
     ⟨_, _, hSplit, hPreAll⟩ compiled srcAt key
 
 end FirTalos.Linking.Joint.ByteArrayPush

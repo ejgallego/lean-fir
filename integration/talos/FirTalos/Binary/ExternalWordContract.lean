@@ -35,9 +35,9 @@ theorem WordDeclarations.absent {mod : Spec.Module} {entries : Array Name} {art 
     (typed : WordDeclarations mod) (compiled : compileBinaryArtifact mod.program entries = .ok art) :
     ∀ n, ExternalDecl mod n → ∀ f ∈ art.linked.functions, f.name ≠ n := by
   rintro n ⟨d, found, attr, ext⟩
-  obtain ⟨_, _, _, row, _⟩ := typed n d found attr ext
+  obtain ⟨hOrd, _, _, row, _⟩ := typed n d found attr ext
   exact ExternalNames.hierarchical_absent (m := mod) compiled
-    (ExternalNames.closed_steps _ _) found ext row.not_flat
+    (ExternalNames.closed_steps _ _) found ext row.not_flat hOrd
 
 end FirTalos.Binary.ExternalWords
 

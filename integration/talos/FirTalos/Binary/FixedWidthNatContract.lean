@@ -2963,9 +2963,9 @@ theorem SingleCallNatConvDecls.absent {mod : Spec.Module} {entries : Array Name}
     (compiled : compileBinaryArtifact mod.program entries = .ok art) :
     ∀ n, ExternalDecl mod n → ∀ f ∈ art.linked.functions, f.name ≠ n := by
   rintro n ⟨d, found, attr, ext⟩
-  obtain ⟨_, k, _, rfl⟩ := typed n d found attr ext
+  obtain ⟨hOrd, k, _, rfl⟩ := typed n d found attr ext
   exact FirTalos.Binary.ExternalNames.hierarchical_absent (m := mod) compiled
-    (FirTalos.Binary.ExternalNames.closed_steps _ _) found ext k.not_flat
+    (FirTalos.Binary.ExternalNames.closed_steps _ _) found ext k.not_flat hOrd
 
 private theorem externalImport_isPanicCore_eq {d : Spec.Decl} {attr : ExternAttrData}
     {imp : Fir.Wasm.Import} {types : Fir.Wasm.ExternalTypes}

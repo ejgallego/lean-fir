@@ -151,10 +151,9 @@ theorem compiled_arrayWriteOwnHelpers_ships {program : ImpureProgram} {entries :
     (decl : ArrayWriteOutOfLineDecl n)
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
-    (key : row.key = .external n) :
+    (key : row.key = .external n)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false) :
     Kept art.linked.functions (arrayWriteOwnHelpers n) := by
-  have quiet : n ≠ ResidentPanicReport.panicFunction.name := by
-    rcases decl with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have hSplitArr : (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
       (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList =
       ((ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
@@ -176,7 +175,7 @@ theorem compiled_arrayWriteOwnHelpers_ships {program : ImpureProgram} {entries :
     · right
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hF
       rcases hF with rfl | rfl | rfl | rfl | rfl <;> simp [PreArrayFamilyStep]
-  exact (array_plan decl).compiled (arrayWriteOwnHelpers_invariants (.inl decl)) quiet
+  exact (array_plan decl).compiled (arrayWriteOwnHelpers_invariants (.inl decl)) hNotPanic
     ⟨_, _, hSplitArr, hPreAll⟩ compiled srcAt key
 
 end

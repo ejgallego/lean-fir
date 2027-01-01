@@ -94,6 +94,7 @@ open private natPair_external_host bounded_contradicts_oom natRep_imm_of_odd
   closedFamily_split bigCoreHelpers
   from FirTalos.Binary.JointNatBitwise
 open private link_tail_batch_ships from FirTalos.Binary.JointNatAddSub
+open FirTalos.Linking.Joint.StringPosRaw (HasNonPanicExtImport)
 open private applyPersistentPlan_extImport_iff hasExtImport_of_installFunctions
   hasExtImport_of_front hasExtImport_of_runtime_filter_back
   hasExtImport_of_runtime_u32_filter hasExtImport_of_filter_back
@@ -1196,12 +1197,12 @@ private theorem mulGeneric_has_of_steps {nFuncs : Nat} {s x : FwModule}
       cases List.mem_singleton.mp hf; exact natMulGeneric_settled))
     exact ⟨h, hh, hSame.trans hSame'⟩
 
-/-- When `art.source` imports `` `Nat.mul ``, `compileBinaryArtifact` ships
+/-- When `art.source` has a non-panic import for `` `Nat.mul ``, `compileBinaryArtifact` ships
 `ResidentNatArithmetic.mulGenericFunction` into `art.linked.functions` (`Kept`). -/
 private theorem compiled_mulGeneric_ships {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact}
     (ok : compileBinaryArtifact program entries = .ok art)
-    (hImpSrc : HasExtImport art.source ``Nat.mul) :
+    (hImpSrc : HasNonPanicExtImport art.source ``Nat.mul) :
     Kept art.linked.functions [ResidentNatArithmetic.mulGenericFunction] := by
   unfold compileBinaryArtifact at ok
   obtain ⟨source, _, ok⟩ := bind_ok ok; dsimp only at ok
@@ -1211,16 +1212,17 @@ private theorem compiled_mulGeneric_ships {program : ImpureProgram} {entries : A
     repeat' first | split at ok | cases ok
     exact ⟨rfl, rfl⟩
   rw [hEqs.1] at hImpSrc; rw [hEqs.2]
-  have hImpPrep : HasExtImport (prepare source) ``Nat.mul := by
-    unfold HasExtImport prepare rewrite; dsimp only
+  have hImpPrep : HasNonPanicExtImport (prepare source) ``Nat.mul := by
+    unfold HasNonPanicExtImport prepare rewrite; dsimp only
     split
     · exact hImpSrc
-    · obtain ⟨i, hi, hEq⟩ := Array.any_eq_true'.mp hImpSrc
-      have hDecl : i.declaration? = some ``Nat.mul := beq_iff_eq.mp hEq
+    · obtain ⟨i, hi, hBoth⟩ := Array.any_eq_true'.mp hImpSrc
+      have hDecl : i.declaration? = some ``Nat.mul :=
+        beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hBoth).1
       cases hK : i.key with
       | runtime _ => simp [Fir.Wasm.Import.declaration?, hK] at hDecl
       | external d =>
-        refine Array.any_eq_true'.mpr ⟨i, Array.mem_map.mpr ⟨i, hi, by simp [hK]⟩, hEq⟩
+        refine Array.any_eq_true'.mpr ⟨i, Array.mem_map.mpr ⟨i, hi, by simp [hK]⟩, hBoth⟩
   have hLink := CompiledAbi.mapError_ok hMade
   unfold ResidentPanicReport.link at hLink
   obtain ⟨⟨p, d'⟩, hInstPR, hLink⟩ := bind_ok hLink; dsimp only at hLink
@@ -1228,7 +1230,7 @@ private theorem compiled_mulGeneric_ships {program : ImpureProgram} {entries : A
   obtain ⟨r, hLast, hLink⟩ := bind_ok hLink
   cases hLink
   have hImpP : HasExtImport p ``Nat.mul :=
-    (hasExtImport_of_installFunctions (by decide) hInstPR).mpr hImpPrep
+    (hasExtImport_of_installFunctions hInstPR).mpr hImpPrep
   set policy := ResidentLinker.closedApplicationAvailablePolicy (prepare source)
     (entries.map Fir.Wasm.Symbol.binaryName)
   have hLM' : ResidentLinker.linkModule { policy with
@@ -4100,8 +4102,18 @@ noncomputable def entry : HelperEntry tablePrimitives tableHostIn where
     obtain ⟨_, atIndex', same⟩ := HelperAt.of_mem_callIndex site.bytes.valid site.bytes.closed there
       (moved_same_of_still move natMul_still) hCall
     cases Option.some.inj (atIndex.symm.trans atIndex')
-    have hImpSrc : HasExtImport art.source ``Nat.mul :=
-      Array.any_eq_true'.mpr ⟨row, Array.mem_of_getElem? srcAt, by simp [Fir.Wasm.Import.declaration?, key]⟩
+    have hNotPan : ResidentPanicReport.isPanicImport row = false := by
+      obtain ⟨dDecl, attr, found, ext, emitted⟩ :=
+        sourceExternal_of_key site.program.accepted site.compiled (Array.mem_of_getElem? srcAt) key
+      obtain ⟨d', attr', found', ext', hNP, _⟩ := hTwo
+      cases found.symm.trans found'
+      cases ext.symm.trans ext'
+      have hName : dDecl.name = ``Nat.mul := by
+        simpa [Fir.LeanIR.Program.findDecl?] using Array.find?_some found
+      exact isPanicImport_false_of_externalImport ext emitted (hName ▸ hNP)
+    have hImpSrc : HasNonPanicExtImport art.source ``Nat.mul :=
+      Array.any_eq_true'.mpr ⟨row, Array.mem_of_getElem? srcAt, by
+        simp [Fir.Wasm.Import.declaration?, key, hNotPan]⟩
     have hKeptMG : Kept art.linked.functions [ResidentNatArithmetic.mulGenericFunction] :=
       compiled_mulGeneric_ships site.compiled hImpSrc
     obtain ⟨sm', n', H, _, hCapEq, hRunAgree, hRunShape⟩ :=

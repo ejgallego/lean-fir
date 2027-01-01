@@ -877,7 +877,7 @@ theorem installFunctions_ok_of_valid_no_panic
     (hValid : Fir.Wasm.validateModule m = .ok ())
     (hMemNone : m.memory = none)
     (hDataEmpty : m.dataSegments = #[])
-    (hNoPanic : ∀ imp ∈ m.imports, imp.declaration? ≠ some `panicCore)
+    (hNoPanic : ∀ imp ∈ m.imports, ResidentPanicReport.isPanicImport imp = false)
     (hNoResImp : ∀ imp ∈ m.imports,
       imp.declaration? ≠ some ResidentPanicReport.appendName ∧
       imp.declaration? ≠ some ResidentPanicReport.appendBoundsName ∧
@@ -1052,11 +1052,17 @@ theorem installFunctions_ok_of_valid_no_panic
       rw [hMemNone]; rfl
     have hNoPanicStep : rprInstallPanic m = .ok m := by
       unfold rprInstallPanic
-      have hFind : m.imports.find? (·.declaration? == some ResidentPanicReport.panicFunction.name) = none := by
-        rw [Array.find?_eq_none]
-        intro imp himp hEq
-        exact hNoPanic imp himp (beq_iff_eq.mp hEq)
-      simp [hFind, pure, Except.pure]
+      have hEmp : m.imports.filter ResidentPanicReport.isPanicImport = #[] := by
+        apply Array.eq_empty_of_size_eq_zero
+        cases hSz : (m.imports.filter ResidentPanicReport.isPanicImport).size with
+        | zero => rfl
+        | succ n =>
+            have hMem : (m.imports.filter ResidentPanicReport.isPanicImport)[0]'(by omega) ∈
+                m.imports.filter ResidentPanicReport.isPanicImport := Array.getElem_mem (by omega)
+            obtain ⟨hIn, hTrue⟩ := Array.mem_filter.mp hMem
+            rw [hNoPanic _ hIn] at hTrue
+            cases hTrue
+      simp [hEmp, pure, Except.pure]
     rw [hMemAll]
     dsimp only [Except.mapError, Bind.bind, Except.bind, pure, Except.pure]
     simp only [↓reduceIte]
@@ -1165,7 +1171,7 @@ theorem prepare_fn_names_and_exports_binary (m : Fir.Wasm.Module)
     (∀ fn ∈ (BinaryNames.prepare m).functions, ∃ fn0 ∈ m.functions, fn.name = binaryName fn0.name) ∧
     (∀ e ∈ (BinaryNames.prepare m).exports, ∃ n, e = binaryName n) ∧
     (∀ imp ∈ (BinaryNames.prepare m).imports, ∀ n, imp.declaration? = some n →
-      ∃ imp0 ∈ m.imports, imp0.declaration? = some n) := by
+      imp ∈ m.imports) := by
   have ⟨_, _, _, _, _, _, _, _, _, _, _, _, hExpIn, _, _, _, _, _⟩ := validateModuleShape_facts hValid
   have hReg : ∀ (fns : List Function) (acc : Std.HashMap Name Name) (fn : Function),
       fn ∈ fns →
@@ -1262,7 +1268,7 @@ theorem prepare_fn_names_and_exports_binary (m : Fir.Wasm.Module)
   by_cases hE : ((bnTable m).isEmpty && m.functions.all bnFunctionLocalsPlain) = true
   · rw [ite_eq_left hE]
     have hPl := hPlainOfEmpty (Bool.and_eq_true _ _ |>.mp hE).1
-    refine ⟨?_, ?_, fun imp himp _ _ => ⟨imp, himp, ‹_›⟩⟩
+    refine ⟨?_, ?_, fun _ himp _ _ => himp⟩
     · intro fn hfn
       exact ⟨fn, hfn, by unfold binaryName; rw [ite_eq_left (hPl fn hfn)]⟩
     · intro e he
@@ -1291,8 +1297,7 @@ theorem prepare_fn_names_and_exports_binary (m : Fir.Wasm.Module)
       | runtime op =>
           simp [hK, Import.declaration?] at hn
       | external ext =>
-          simp only [Import.declaration?, hK] at hn
-          exact ⟨imp0, himp0, by simp [Import.declaration?, hK]; exact Option.some.inj hn⟩
+          simpa [hK] using himp0
 
 private theorem residentFamilies_none_panic_report :
     (ResidentLinker.residentFamilies.all fun (names, _) =>
@@ -1363,7 +1368,8 @@ theorem installFunctions_and_route_ok_of_accepted
     (hSup : SupportedEntries m.program entries)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
-    (hNoPanicDecl : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr → d.name ≠ `panicCore)
+    (hNoPanicDecl : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
+      Spec.isPanicCore d.name attr = false)
     (_hNoErased : NoErasedCachedCalls m.program)
     (_hDirect : DirectErasedJumpsProgram m.program)
     (_hNoApply : NoApplyNameCollision m.program) :
@@ -1399,7 +1405,8 @@ theorem installFunctions_and_route_ok_of_accepted
   obtain ⟨_, extRows, _, hExtRowsOk, _, _, hRawMod⟩ :=
     Fir.Wasm.lowerWithClosureTargetFilter_ok_iff.mp hLow
   have hImpSource : ∀ imp0 ∈ lowered.imports, ∀ n, imp0.declaration? = some n →
-      ∃ d ∈ m.program.decls, ∃ attr, d.value = .extern attr ∧ d.name = n := by
+      ∃ d ∈ m.program.decls, ∃ attr, d.value = .extern attr ∧ d.name = n ∧
+        ∀ types, imp0.externalTypes? = some types → types.isPanicCore = Spec.isPanicCore d.name attr := by
     intro imp0 himp0 n hn
     rw [hTailImp, hRawMod] at himp0
     simp only [Fir.Wasm.loweredModule, Array.mem_append] at himp0
@@ -1426,24 +1433,37 @@ theorem installFunctions_and_route_ok_of_accepted
                   simp only [hSig, Except.ok.injEq] at hEI
                   subst hEI
                   simp only [Import.declaration?, Option.some.injEq] at hn
-                  exact ⟨d, hdMem, attr, hVal, hn⟩
+                  refine ⟨d, hdMem, attr, hVal, hn, fun types hT => ?_⟩
+                  simp only [hVal, Option.some.injEq] at hT
+                  subst hT; rfl
   have hInstAll := installFunctions_ok_of_valid_no_panic
     (m := BinaryNames.prepare lowered)
     hValP (hPrepMem.trans hLowMem) (hPrepData.trans hLowData)
-    (fun imp himp hEq => by
-      obtain ⟨imp0, himp0, hDecl0⟩ := hPrepImpsBack imp himp `panicCore hEq
-      obtain ⟨d, hd, attr, hVal, hNm⟩ := hImpSource imp0 himp0 `panicCore hDecl0
-      exact hNoPanicDecl d hd attr hVal hNm)
+    (fun imp himp => by
+      cases hD : imp.declaration? with
+      | none => simp [ResidentPanicReport.isPanicImport, hD]
+      | some n =>
+          have hInLow := hPrepImpsBack imp himp n hD
+          obtain ⟨d, hd, attr, hVal, hNm, hIsP⟩ := hImpSource imp hInLow n hD
+          have hNP := hNoPanicDecl d hd attr hVal
+          have hNe : imp.declaration? ≠ some ResidentPanicReport.panicFunction.name := by
+            intro hEq
+            have hN : n = `panicCore := Option.some.inj (hD.symm.trans hEq)
+            have : Spec.isPanicCore d.name attr = true := by
+              simp [Spec.isPanicCore, hNm, hN]
+            rw [hNP] at this; cases this
+          exact ResidentPanicReport.isPanicImport_of_nonPanic hNe fun types hT => by
+            rw [hIsP types hT, hNP])
     (fun imp himp => by
       refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
-      · obtain ⟨imp0, himp0, hD⟩ := hPrepImpsBack imp himp _ h
-        obtain ⟨d, hd, attr, hVal, hNm⟩ := hImpSource imp0 himp0 _ hD
+      · have hInLow := hPrepImpsBack imp himp _ h
+        obtain ⟨d, hd, attr, hVal, hNm, _⟩ := hImpSource imp hInLow _ h
         exact (residentExtern_ne_panic_report_names (hResExt d hd attr hVal)).1 hNm
-      · obtain ⟨imp0, himp0, hD⟩ := hPrepImpsBack imp himp _ h
-        obtain ⟨d, hd, attr, hVal, hNm⟩ := hImpSource imp0 himp0 _ hD
+      · have hInLow := hPrepImpsBack imp himp _ h
+        obtain ⟨d, hd, attr, hVal, hNm, _⟩ := hImpSource imp hInLow _ h
         exact (residentExtern_ne_panic_report_names (hResExt d hd attr hVal)).2.1 hNm
-      · obtain ⟨imp0, himp0, hD⟩ := hPrepImpsBack imp himp _ h
-        obtain ⟨d, hd, attr, hVal, hNm⟩ := hImpSource imp0 himp0 _ hD
+      · have hInLow := hPrepImpsBack imp himp _ h
+        obtain ⟨d, hd, attr, hVal, hNm, _⟩ := hImpSource imp hInLow _ h
         exact (residentExtern_ne_panic_report_names (hResExt d hd attr hVal)).2.2 hNm)
     (fun fn hfn => by
       obtain ⟨fn0, _, hEq⟩ := hPrepFnsBin fn hfn

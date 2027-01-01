@@ -436,8 +436,16 @@ theorem binary_natLog2_mixedPlacement
   obtain ⟨h, _, hImps, hTables⟩ := hosted_of_checked_binary artifact accepted
   refine ⟨h, ?_⟩
   rw [← hTables]
+  have hNotPanic : ∀ imp ∈ artifact.artifact.source.imports, imp.declaration? = some ``Nat.log2 →
+      ResidentPanicReport.isPanicImport imp = false := by
+    intro imp hMem hDeclI
+    have hKeyI : imp.key = .external ``Nat.log2 := by
+      cases hK : imp.key <;> simp [Fir.Wasm.Import.declaration?, hK] at hDeclI ⊢; exact hDeclI
+    obtain ⟨idx, hAt⟩ := Array.mem_iff_getElem?.mp hMem
+    exact ResidentPanicReport.isPanicImport_of_nonPanic (by rw [hDeclI]; decide) fun ts hTs =>
+      (hOrd idx).2 imp ts hAt hKeyI hTs
   exact natLog2_mixedPlacement compiled
-    (fun k => ordinaryExternalImport_of_source hImps (hOrd k)) hDecl unchanged
+    (fun k => ordinaryExternalImport_of_source hImps (hOrd k)) hDecl hNotPanic unchanged
 
 /-! ## 3. Closed Executable Non-Vacuity Controls (`program-instance`, `retain-control`) -/
 

@@ -1407,7 +1407,7 @@ def AllocReal (source : FwModule) (ss : List ResidentLinker.Step) (m : FwModule)
   (.bigNumeric ∈ ss ∨ ∃ g, Has m.functions
     (ResidentAllocator.allocateFunction g :: ResidentAllocator.oomTrapFunction g ::
       (posRawAllocBigHelpers ++ posRawAllocNumHelpers))) ∧
-  ∀ d, IsPosRawAllocDecl d → HasExtImport source d →
+  ∀ d, IsPosRawAllocDecl d → HasNonPanicExtImport source d →
     (.stringOperationsAvailable ∈ ss ∧ HasExtImport m d) ∨
     ∃ g, Has m.functions
       (ResidentAllocator.allocateFunction g :: ResidentAllocator.oomTrapFunction g ::
@@ -1585,7 +1585,7 @@ private theorem allocReal_runInvariant (source : FwModule) : RunInvariant (Alloc
 /-- Full-group `Make` relation for a single allocating `String.Pos.Raw` op `d0`
 (`fs = posRawAllocGroup d0`, head = `posRawHelper d0`). -/
 def posRawAllocMakeFor (d0 : Name) : Make := fun source t p fs =>
-  t = .declaration d0 ∧ HasExtImport source d0 ∧
+  t = .declaration d0 ∧ HasNonPanicExtImport source d0 ∧
     p = [.call (.declaration (posRawHelper d0).name)] ∧ fs = posRawAllocGroup d0
 
 /-- Complete full-group `HelperInstalled` for any single `IsPosRawAllocDecl d0`
@@ -1599,9 +1599,8 @@ def posRawAllocInstalledFor {d0 : Name} (hAlloc : IsPosRawAllocDecl d0) :
       have hChain := policy_allocChainOrder art entries
       have hAlM := policy_mem_allocator art entries
       have ⟨hNumM, hBigM, hStrM⟩ := policy_mem_steps art entries
-      have hImpEq : ∀ n, IsPosRawDecl n → (HasExtImport s n ↔ HasExtImport (prepare art.source) n) := fun n hn =>
-        (hasExtImport_of_front front).trans (hasExtImport_of_installFunctions
-          (fun hEq => hn.not_flat ⟨"panicCore", hEq⟩) install)
+      have hImpEq : ∀ n, IsPosRawDecl n → (HasExtImport s n ↔ HasNonPanicExtImport (prepare art.source) n) := fun n _ =>
+        (hasExtImport_of_front front).trans (hasExtImport_of_installFunctions install)
       exact ⟨⟨⟨hOrd, fun nm hnm h => (hImpEq nm hnm).mp h⟩, .inl hBigM⟩,
         ⟨hChain, .inl hAlM, .inl hNumM, .inl hBigM,
           fun nm hnm h => .inl ⟨hStrM, (hImpEq nm (.inr hnm)).mpr h⟩⟩⟩)
@@ -1926,9 +1925,8 @@ private theorem oomTrap_in_linked {program : ImpureProgram} {entries : Array Nam
                 have hAlM := policy_mem_allocator art entries
                 have ⟨hNumM, hBigM, hStrM⟩ := policy_mem_steps art entries
                 have hImpEq : ∀ n, IsPosRawDecl n →
-                    (HasExtImport s' n ↔ HasExtImport (prepare art.source) n) := fun n hn =>
-                  (hasExtImport_of_front hFront).trans (hasExtImport_of_installFunctions
-                    (fun hEq => hn.not_flat ⟨"panicCore", hEq⟩) hInst)
+                    (HasExtImport s' n ↔ HasNonPanicExtImport (prepare art.source) n) := fun n _ =>
+                  (hasExtImport_of_front hFront).trans (hasExtImport_of_installFunctions hInst)
                 have hStartReal : AllocReal (prepare art.source)
                     (Linker.artifactFrontPolicy art entries).steps.toList s' :=
                   ⟨hOrd, .inl hAlM, .inl hNumM, .inl hBigM,

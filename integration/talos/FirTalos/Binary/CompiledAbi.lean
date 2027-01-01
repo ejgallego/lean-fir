@@ -27,7 +27,7 @@ open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function RefinementState.mk)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 open private installCacheAwareRewind rewriteFunction from Fir.Wasm.Emit.ResidentCache
-open private installPanic validateOutput boundedRewind from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_facts validateOutput boundedRewind from Fir.Wasm.Emit.ResidentPanicReport
 open private functionShape from Fir.Wasm.Emit.CachedExport
 open Fir.Wasm.Emit.CachedExport (functionShapeAt)
 open private remapFunction from Fir.Wasm.Emit.ResidentDeadCode
@@ -348,10 +348,9 @@ theorem output_same {m out : Fir.Wasm.Module} (ok : validateOutput m = .ok out) 
 
 theorem panic_kept {m out : Fir.Wasm.Module} (ok : installPanic m = .ok out) :
     Kept m.functions out.functions := by
-  unfold installPanic at ok
-  peel ok
-  all_goals cases ok
-  all_goals first | exact .refl _ | exact .push _ _
+  obtain ⟨_, _, _, _, _, _, _, added, hFns, _, _⟩ := installPanic_facts ok
+  rw [hFns]
+  exact .append _ _
 
 theorem install_kept {config : ResidentPanicReport.Config} {m out : Fir.Wasm.Module}
     {d : ResidentPanicReport.Descriptor}

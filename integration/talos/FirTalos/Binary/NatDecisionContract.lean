@@ -109,9 +109,9 @@ theorem NatDecisionDeclarations.absent {mod : Spec.Module} {entries : Array Name
     (compiled : compileBinaryArtifact mod.program entries = .ok art) :
     ∀ n, ExternalDecl mod n → ∀ f ∈ art.linked.functions, f.name ≠ n := by
   rintro n ⟨d, found, attr, ext⟩
-  obtain ⟨_, hDec, _, _, _⟩ := typed n d found attr ext
+  obtain ⟨hOrd, hDec, _, _, _⟩ := typed n d found attr ext
   exact ExternalNames.hierarchical_absent (m := mod) compiled
-    (ExternalNames.closed_steps _ _) found ext hDec.not_flat
+    (ExternalNames.closed_steps _ _) found ext hDec.not_flat hOrd
 
 theorem NatDecisionDeclarations.noLeaf {mod : Spec.Module}
     (typed : NatDecisionDeclarations mod) :
@@ -4176,33 +4176,25 @@ private theorem reserveLocals_disjoint_of_mem {rs : Array ResidentCallSite.Rewri
           exact ih acc out hF hTail
   exact hOuter rs.toList #[] _ hFor (Array.mem_toList_iff.mpr hMem)
 
-open private validateOutput from Fir.Wasm.Emit.ResidentPanicReport in
+open private validateOutput installPanic_preserves_nonPanic_import from Fir.Wasm.Emit.ResidentPanicReport in
 private theorem hasExtImport_of_install {cfg : ResidentPanicReport.Config}
     {m p : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor} {n : Name}
-    (hNePanic : n ≠ ResidentPanicReport.panicFunction.name)
+    (hNotPanic : ∀ imp ∈ m.imports, imp.declaration? = some n →
+      ResidentPanicReport.isPanicImport imp = false)
     (install : ResidentPanicReport.installFunctions cfg m = .ok (p, d))
     (h : HasExtImport m n) : HasExtImport p n := by
-  have hPanic : ∀ m0 m1, installPanic m0 = .ok m1 → HasExtImport m0 n → HasExtImport m1 n := by
-    intro m0 m1 hP hI
-    unfold installPanic at hP
-    cases hF : m0.imports.find? (·.declaration? == some ResidentPanicReport.panicFunction.name) with
-    | none => simp only [hF, Pure.pure, Except.pure] at hP; cases hP; exact hI
-    | some imp =>
-      simp only [hF] at hP
-      by_cases hSig : (imp.signature == {
-          params := ResidentPanicReport.panicFunction.params.map (·.2),
-          results := ResidentPanicReport.panicFunction.results }) = true
-      · simp only [hSig, ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure] at hP; cases hP
-        obtain ⟨im, hMem, hDecl⟩ := Array.any_eq_true'.mp hI
-        have hDeclEq : im.declaration? = some n := beq_iff_eq.mp hDecl
-        have hOpNone : im.operation?.isNone = true := by
-          cases hK : im.key with
-          | runtime op => simp [Fir.Wasm.Import.declaration?, hK] at hDeclEq
-          | external nm => simp [Fir.Wasm.Import.operation?, hK]
-        exact Array.any_eq_true'.mpr ⟨im,
-          Array.mem_append_right _ (Array.mem_filter.mpr ⟨hMem, by simp [hOpNone, hDeclEq, hNePanic]⟩),
-          hDecl⟩
-      · simp [hSig, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hP
+  have hPanic : ∀ m0 m1, installPanic m0 = .ok m1 →
+      (∀ imp ∈ m0.imports, imp.declaration? = some n → ResidentPanicReport.isPanicImport imp = false) →
+      HasExtImport m0 n → HasExtImport m1 n := by
+    intro m0 m1 hP hNP hI
+    obtain ⟨im, hMem, hDecl⟩ := Array.any_eq_true'.mp hI
+    have hDeclEq : im.declaration? = some n := beq_iff_eq.mp hDecl
+    have hOpNone : im.operation?.isNone = true := by
+      cases hK : im.key with
+      | runtime op => simp [Fir.Wasm.Import.declaration?, hK] at hDeclEq
+      | external nm => simp [Fir.Wasm.Import.operation?, hK]
+    exact Array.any_eq_true'.mpr
+      ⟨im, installPanic_preserves_nonPanic_import hP hMem hOpNone (hNP im hMem hDeclEq), hDecl⟩
   have hValOut : ∀ m0 m1, validateOutput m0 = .ok m1 → m1 = m0 := by
     intro m0 m1 hV
     unfold validateOutput at hV
@@ -4216,7 +4208,7 @@ private theorem hasExtImport_of_install {cfg : ResidentPanicReport.Config}
     all_goals
       rename_i m1 hIns _ hVal
       rw [hValOut _ _ hVal]
-      exact hPanic m m1 hIns h
+      exact hPanic m m1 hIns hNotPanic h
   exact hPost (p, d) install
 
 private theorem hasExtImport_of_front {policy : ResidentLinker.Policy}
@@ -4292,7 +4284,10 @@ theorem natDecisionCallersClean_of_routed {program : ImpureProgram} {entries : A
     (hB2 : applyPersistentPlan batch2Steps a2 = .ok a3)
     (hKept12 : ∀ f ∈ s.functions, Free f.name → ∃ g2 ∈ a2.functions, Linker.Kept c12 f g2)
     (hDec12 : ∀ n, IsNatDecisionDecl n → c12 (.declaration n) = [.call (.declaration n)])
-    (hImp12 : ∀ n, IsNatDecisionDecl n → HasExtImport s n → HasExtImport a2 n) :
+    (hImp12 : ∀ n, IsNatDecisionDecl n → HasExtImport s n → HasExtImport a2 n)
+    (hNotPanic : ∀ (kind : DecisionKind), ∀ imp ∈ (BinaryNames.prepare art.source).imports,
+      imp.declaration? = some (natDecisionDecl kind) →
+      ResidentPanicReport.isPanicImport imp = false) :
     NatDecisionCallersClean R := by
   obtain ⟨m, low, valid, _⟩ := Renaming.compiled_separate ok
   cases Except.ok.inj ((compileBinaryArtifact_source ok).symm.trans low)
@@ -4330,10 +4325,8 @@ theorem natDecisionCallersClean_of_routed {program : ImpureProgram} {entries : A
         natDecisionCmp, ResidentBigNumeric.natDecEqFunction,
         ResidentBigNumeric.natDecLtFunction, ResidentBigNumeric.natDecLeFunction]
     · simp only [natDecisionCallSiteRewriteFor]
-      have hNePanic : natDecisionDecl kind ≠ ResidentPanicReport.panicFunction.name := by
-        cases kind <;> decide
       have hImpA2 := hImp12 _ (.inl ⟨kind, rfl⟩)
-        (hasExtImport_of_front front (hasExtImport_of_install hNePanic install hImpPrep))
+        (hasExtImport_of_front front (hasExtImport_of_install (hNotPanic kind) install hImpPrep))
       obtain ⟨imp, hImpM, hDeclEq⟩ := Array.any_eq_true'.mp hImpA2
       exact Array.contains_iff_mem.mpr (Array.mem_filterMap.mpr ⟨imp, hImpM, beq_iff_eq.mp hDeclEq⟩)
   have hRefK := Linker.refineLocals_keeps (availableCallSiteRewrites batch2Steps a2) g2
@@ -5210,7 +5203,7 @@ theorem ConstantsKept.of_natDecision {mod : Spec.Module} {entries : Array Name} 
   obtain ⟨source, lower, routed⟩ := hostedCompile_lower_and_route h
   cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans lower)
   refine .of_route routed (external_slots_defined compiled ?_)
-  intro i mem n key
+  intro i mem n key _
   obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key accepted compiled mem key
   exact typed.absent compiled n ⟨d, found, attr, ext⟩
 
@@ -5379,9 +5372,25 @@ theorem warm_natDecision_placement {mod : Spec.Module} {entries : Array Name} {e
     compiled_core_caches_natDecision compiled
   obtain ⟨layout, cleanTag⟩ :=
     WarmImports.natDecision_layout imports compiled typed families hier fresh link.routed unchanged placed decRes
+  have hNotPanic : ∀ (kind : DecisionKind), ∀ imp ∈ (BinaryNames.prepare a.source).imports,
+      imp.declaration? = some (natDecisionDecl kind) →
+      ResidentPanicReport.isPanicImport imp = false := by
+    intro kind imp hMem hDecl
+    rw [Renaming.prepare_eq, Renaming.renMod_eq] at hMem
+    obtain ⟨j, hjMem, rfl⟩ := Array.mem_map.mp hMem
+    have hjDecl : j.declaration? = some (natDecisionDecl kind) := by
+      simpa [Renaming.renImport_declaration] using hDecl
+    have hjKey : j.key = .external (natDecisionDecl kind) := by
+      cases hK : j.key <;> simp [Fir.Wasm.Import.declaration?, hK] at hjDecl ⊢; exact hjDecl
+    obtain ⟨decl, attr, hFound, hExt, hEmitted⟩ := sourceExternal_of_key accepted compiled hjMem hjKey
+    have hDeclName : decl.name = natDecisionDecl kind := by
+      simpa [Program.findDecl?] using Array.find?_some hFound
+    have hNP := (typed _ decl hFound attr hExt).1
+    simpa [Renaming.renImport, hjKey] using
+      isPanicImport_false_of_externalImport hExt hEmitted (hDeclName ▸ hNP)
   have cleanDec :=
     natDecisionCallersClean_of_routed compiled families hier fresh link.routed imports.base
-      unchanged placed.install placed.front hB2 hKept12 hDec12 hImp12
+      unchanged placed.install placed.front hB2 hKept12 hDec12 hImp12 hNotPanic
   exact ⟨R, c, ρ, d,
     MixedParts.of_link artifact h link (ConstantsKept.of_natDecision compiled h.compiled accepted typed),
     layout, placed.floor,

@@ -579,11 +579,12 @@ theorem compiled_stringSize_kept_deps {program : ImpureProgram} {entries : Array
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
     (key : row.key = .external nm)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false)
     (hDecl : StringSizeDecl nm) :
     Kept art.linked.functions (stringSizeAll nm ++ numericNaturalDeps) := by
   refine numericNaturalGroup.followedBy (target := .stringOperationsAvailable)
     rfl nofun (preStringStep_keeps_import (stringSize_to_stringRead hDecl)) ?_
-    (stringSizeAll_invariants hDecl) (by rcases hDecl with rfl | rfl <;> decide)
+    (stringSizeAll_invariants hDecl) hNotPanic
     (string_placement art.source entries) compiled srcAt key
   intro m out imp numeric ok
   exact stringOpAvailable_installs_stringSize hDecl imp
@@ -1148,7 +1149,11 @@ theorem stringSizeOperates :
     cases orig.symm.trans srcAt'
     simpa [hResEq] using hRes
   obtain ⟨impl, hEnvAt, hModeRet, hModeTrap⟩ := mode.row hHostAt
-  have hKept := compiled_stringSize_kept_deps site.compiled srcAt key hDecl
+  have hNotPan : ResidentPanicReport.isPanicImport row = false :=
+    ResidentPanicReport.isPanicImport_of_nonPanic
+      (by rw [Fir.Wasm.Import.declaration?, key]; rcases hDecl with rfl | rfl <;> decide)
+      (fun ts hTs => hOrd.2 row ts orig key hTs)
+  have hKept := compiled_stringSize_kept_deps site.compiled srcAt key hNotPan hDecl
   have hNotArr : isArrayRead nm = false := stringSize_not_arrayRead hDecl
   -- Helper: extract string + live header + `validate` / `byteLength` runners from `TypedCall`
   have extractString : ∀ {a : Store Host} {b : Store Unit} {args : List Wasm.Value}

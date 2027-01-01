@@ -21,7 +21,7 @@ open FirTalos.Binary.CoreHelperStays
 open FirTalos.Binary.HelperStays
 open FirTalos.Binary.CompiledAbi
 open FirTalos.ExportRoutingRefinement
-open private installPanic validateInput from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_panicCore_mem validateInput from Fir.Wasm.Emit.ResidentPanicReport
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 open private validateModule_runtimeOps_cover collectRuntimeOps_of_callsRuntime callsRuntime_append
@@ -60,21 +60,11 @@ private theorem installed_panic
   have input := mapError_ok ‹validateInput m = .ok _›
   obtain ⟨rfl, _⟩ := output_same (by assumption)
   have panics := ‹installPanic m = .ok _›
-  unfold installPanic at panics
-  rw [found] at panics
-  have sig : imp.signature = {
-      params := ResidentPanicReport.panicFunction.params.map (·.2),
-      results := ResidentPanicReport.panicFunction.results } := by
-    by_contra bad
-    simp [bad] at panics
-  simp [beq_iff_eq.mpr sig] at panics
-  cases panics
-  refine ⟨input, ?_, ?_, ?_⟩
-  · simpa [Fir.Wasm.Function.signature, ResidentPanicReport.panicFunction] using sig
-  · apply Array.mem_append_left
-    simp
-  · apply Array.mem_append_right
-    simp
+  obtain ⟨sig, hMem⟩ := installPanic_panicCore_mem panics
+    (Array.mem_of_find?_eq_some found) (by simpa using Array.find?_some found)
+  refine ⟨input, sig, Array.mem_append_left _ hMem, ?_⟩
+  apply Array.mem_append_right
+  simp
 
 private theorem panicImport_notInitializer
     {m : Fir.Wasm.Module} {imp : Fir.Wasm.Import}
@@ -92,7 +82,7 @@ private theorem panicImport_notInitializer
       some imp.signature := by
     simp [Fir.Wasm.Module.callSignature?, found]
   rw [lookup, signature] at initValid
-  simp [Fir.Wasm.Function.signature, ResidentPanicReport.panicFunction] at initValid
+  simp [Fir.Wasm.Function.signature, ResidentPanicReport.panicFunction, ResidentPanicReport.panicFunctionFor] at initValid
 
 private theorem routeOne_keeps_nonInitializer
     {m out : Fir.Wasm.Module} {name : Name} {f : Fir.Wasm.Function}
@@ -229,7 +219,8 @@ private theorem panicCall_not_identity
   have finalCall : CallsRuntime op final.body := by
     rw [placed.body, sourceSame.body, FirTalos.Linker.subst_keep]
     rcases known with rfl | rfl <;>
-      simp [ResidentPanicReport.panicFunction, FirTalos.Linker.subst, FirTalos.Linker.substOne,
+      simp [ResidentPanicReport.panicFunction, ResidentPanicReport.panicFunctionFor,
+        FirTalos.Linker.subst, FirTalos.Linker.substOne,
         identity, FirTalos.Linker.regl_append, FirTalos.Linker.regl,
         FirTalos.Linker.reglOne, callsRuntime_append, CallsRuntime, CallsRuntimeOne]
   have inCollected := collectRuntimeOps_of_callsRuntime finalMember finalCall

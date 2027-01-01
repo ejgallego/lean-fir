@@ -42,11 +42,14 @@ theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Joint
       n ≠ Fir.Wasm.Emit.BinaryNames.reference art.source f.name := by
     rintro n ⟨d, found, attr, ext⟩
     exact external_fresh (mod := mod) compiled n d attr found ext
-  have absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → ∀ f ∈ art.linked.functions, f.name ≠ n := by
-    intro i mem n key
-    obtain ⟨d, found, attr, ext⟩ := external i mem n key
-    exact ExternalNames.hierarchical_absent (m := mod) compiled (ExternalNames.closed_steps _ _) found ext
+  have absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n →
+      Fir.Wasm.Emit.ResidentPanicReport.isPanicImport i = false →
+      ∀ f ∈ art.linked.functions, f.name ≠ n := by
+    intro i mem n key notPanic
+    exact ExternalNames.hierarchical_absent_of_import compiled (ExternalNames.closed_steps _ _) mem
+      (by simp [Fir.Wasm.Import.declaration?, key])
       (hier n (Renaming.mem_externals.mpr ⟨i, mem, by simp [Fir.Wasm.Import.declaration?, key]⟩))
+      notPanic
   have constants : ConstantsKept art h.artifact := by
     obtain ⟨source, lower, routed⟩ := hostedCompile_lower_and_route h.compiled
     cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans lower)
@@ -60,8 +63,8 @@ theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Joint
   intro hosts resolved rows decoded dec g heap
   have site : Site mod entries entry art h.artifact R p s d c ρ g₀ g rows decoded hosts :=
     ⟨⟨accepted, priv⟩, compiled, warm, placed, dec, resolved, heap⟩
-  have apart := fun row mem core => table_callers (E := E) (R := R) compiled link.routed kept
-    (row := row) mem core
+  have apart := fun row mem core notPanic => table_callers (E := E) (R := R) compiled link.routed kept
+    (row := row) mem core notPanic
   have all (cells : Option (Nat × Nat))
       (used : cells.isSome = true ↔ ∃ row ∈ art.source.imports, K.covers (targetOf art.source row))
       (fit : AppCells K art.linked (CompiledTransport.translated art.linked rows) ρ art.source.cacheGlobalCount g cells)

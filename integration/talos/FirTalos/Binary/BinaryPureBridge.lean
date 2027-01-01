@@ -203,7 +203,7 @@ open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentR
 open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
   from Fir.Wasm.Emit.TailCall
 open private remapFunction remapInstruction remapGlobalIndex from Fir.Wasm.Emit.ResidentDeadCode
-open private installPanic boundedRewind allocatorGlobals? AllocatorGlobals
+open private installPanic installPanic_of_no_panic boundedRewind allocatorGlobals? AllocatorGlobals
   AllocatorGlobals.frontier AllocatorGlobals.persistentFloor heapStartGlobal
   requireField appendRecord pageBytes from Fir.Wasm.Emit.ResidentPanicReport
 open private ResidentPanicReport.u32 from Fir.Wasm.Emit.ResidentPanicReport
@@ -2991,10 +2991,8 @@ private theorem installFunctions_pure_spec {prep inst : Fir.Wasm.Module}
         rw [hComp] at hPlace
         exact (Except.ok.inj hPlace).symm
       have hPanicEq : panMod = prep := by
-        unfold installPanic at hPanic
-        rw [hPrepPure.imports_empty] at hPanic
-        simp [Array.find?_empty, Pure.pure, Except.pure] at hPanic
-        exact hPanic.symm
+        have hSame := installPanic_of_no_panic (m := prep) (by simp [hPrepPure.imports_empty])
+        exact (Except.ok.inj (hPanic.symm.trans hSame))
       subst hPanicEq
       refine ⟨hPlaceEq, hPrepPure.imports_empty, hPrepPure.ops_empty, hPrepPure.inits_empty,
         hPrepPure.data_empty, hPrepPure.globals_empty, hPrepPure.descs_empty, ?_,

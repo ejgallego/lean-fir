@@ -555,11 +555,12 @@ theorem compiled_usizeRepr_kept_deps {program : ImpureProgram} {entries : Array 
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
-    (key : row.key = .external ``USize.repr) :
+    (key : row.key = .external ``USize.repr)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false) :
     Kept art.linked.functions usizeReprHelpers := by
   exact compiled_stringGroup_kept compiled srcAt key
     (by unfold OutsidePreString OutsideCommon OutsideNumeric; decide +kernel)
-    (by decide) stringOpAvailable_installs_usizeRepr usizeReprHelpers_invariants
+    hNotPanic stringOpAvailable_installs_usizeRepr usizeReprHelpers_invariants
 
 /-! ## Section 3: Complete `Operates tableHostIn` for `USize.repr` -/
 
@@ -631,7 +632,11 @@ theorem usizeReprOperates :
   have hAllocNotImp : nMod.imports[allocIdx]? = none := by rw [hClosed]; rfl
   have hAllocFound' : nMod.funcs[allocIdx - nMod.imports.length]? = some allocFn := by
     rw [hClosed, List.length_nil, Nat.sub_zero]; exact hAllocFound
-  have hKept := compiled_usizeRepr_kept_deps site.compiled srcAt key
+  have hNotPan : ResidentPanicReport.isPanicImport row = false :=
+    ResidentPanicReport.isPanicImport_of_nonPanic
+      (by rw [Fir.Wasm.Import.declaration?, key]; decide)
+      (fun ts hTs => hOrd.2 row ts orig key hTs)
+  have hKept := compiled_usizeRepr_kept_deps site.compiled srcAt key hNotPan
   obtain ⟨capIdx, hCapCall⟩ :=
     callIndex_of_same_contains (callee := ResidentString.allocateCapacityName) sameU hAdaptU (by decide)
   obtain ⟨retIdx, hRetCall⟩ :=

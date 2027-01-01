@@ -21,7 +21,7 @@ open FirTalos.Binary FirTalos.Binary.BinaryPureBridge FirTalos.Binary.CompiledAb
 open private boundOk from FirTalos.HostedAdapterCoverage
 open private route_empty from FirTalos.HostedScalarModule
 open private boundsFunctions_all_helper from FirTalos.Binary.BinaryPureBridge
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_of_no_panic from Fir.Wasm.Emit.ResidentPanicReport
 open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
 open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
 
@@ -81,8 +81,8 @@ private theorem installed {m p : Mod} {d : ResidentPanicReport.Descriptor}
     {config : ResidentPanicReport.Config} (bare : m.imports = #[])
     (ok : ResidentPanicReport.installFunctions config m = .ok (p, d)) :
     p.initializers = m.initializers ∧ ∀ f ∈ m.functions, f ∈ p.functions := by
-  have same : installPanic m = .ok m := by
-    simp [installPanic, bare, pure, Except.pure]
+  have same : installPanic m = .ok m :=
+    installPanic_of_no_panic (by simp [bare])
   unfold ResidentPanicReport.installFunctions at ok
   rw [same] at ok
   peel ok

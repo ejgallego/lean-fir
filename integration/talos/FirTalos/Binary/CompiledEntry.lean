@@ -135,13 +135,11 @@ open private boundOk from FirTalos.HostedAdapterCoverage
 open CompiledAbi (mapError_ok output_same requested_of_resolved entry_type)
 open private lower_success_has_code_row
   sourceEntryAbi_of_lowerDecl_success from FirTalos.HostedBackend
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
 
 theorem panic_exports {m out : Fir.Wasm.Module} (ok : installPanic m = .ok out) :
-    out.exports = m.exports := by
-  unfold installPanic at ok
-  peel ok
-  all_goals cases ok; rfl
+    out.exports = m.exports :=
+  (installPanic_facts ok).1
 
 /-- Installing the panic report exports one helper. -/
 theorem install_grown {config : ResidentPanicReport.Config} {m out : Fir.Wasm.Module}

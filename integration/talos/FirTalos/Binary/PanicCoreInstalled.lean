@@ -148,7 +148,7 @@ theorem installation_of_resolved
     obtain ⟨_, code, _⟩ := FirTalos.Linker.bind_ok code
     exact targets_found _ _ _ code
   rw [linked.body] at calls
-  simp only [linkedPanicSource, panicFunction, List.map_cons, List.map_nil,
+  simp only [linkedPanicSource, panicFunction, ResidentPanicReport.panicFunctionFor, List.map_cons, List.map_nil,
     panicRuntimeRewrite, targets, targetsOne, List.nil_append, List.cons_append] at calls
   obtain ⟨incIdx, incCall⟩ := calls (.declaration incName) (by simp)
   obtain ⟨appendIdx, appendCall⟩ := calls (.declaration appendName) (by simp)

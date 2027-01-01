@@ -41,7 +41,7 @@ open Lean Fir.Compiler.Contract Fir.Wasm.Emit Fir.Wasm.Symbol
 open Fir.Wasm (CallTarget Function Instruction RuntimeOp AbiKind validateModule)
 open FirTalos.Binary FirTalos.Binary.BinaryPureBridge FirTalos.Binary.CompiledAbi
 open FirTalos.Linking (RuntimeOnly)
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_of_no_panic from Fir.Wasm.Emit.ResidentPanicReport
 open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
 open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
 open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
@@ -132,13 +132,9 @@ theorem callIndex_lt_imports_of_runtimeOnly {m : Mod} (rt : RuntimeOnly m)
 `installPanic` returns it unchanged. -/
 theorem installPanic_of_runtimeOnly {m : Mod} (rt : RuntimeOnly m) :
     installPanic m = .ok m := by
-  have noPanic : m.imports.find? (·.declaration? == some ResidentPanicReport.panicFunction.name) =
-      none := by
-    rw [Array.find?_eq_none]
-    intro i mem
-    obtain ⟨op, key⟩ := rt i mem
-    simp [Fir.Wasm.Import.declaration?, key]
-  simp [installPanic, noPanic, pure, Except.pure]
+  refine installPanic_of_no_panic fun i mem => ?_
+  obtain ⟨op, key⟩ := rt i mem
+  simp [ResidentPanicReport.isPanicImport, Fir.Wasm.Import.declaration?, key]
 
 /-- Generalization of `ImportlessLayout.installed` from `m.imports = #[]` to
 arbitrary `RuntimeOnly m`. -/

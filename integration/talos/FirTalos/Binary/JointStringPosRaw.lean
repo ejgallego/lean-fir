@@ -1814,10 +1814,14 @@ private theorem applyPersistentPlan_extImport_iff {xs : Array ResidentLinker.Ste
       | exact .inr ⟨_, ‹_›, ⟨hasExtImport_of_runtime_filter_back, hasExtImport_of_runtime_filter⟩⟩
   exact hP out ok
 
-/-- `PlanInvariant` tracking that `HasExtImport m d → HasExtImport source d` for all 5
+/-- `m` has a non-panic external import for declaration `n`. -/
+def HasNonPanicExtImport (m : FwModule) (n : Name) : Prop :=
+  m.imports.any (fun imp => imp.declaration? == some n && !ResidentPanicReport.isPanicImport imp) = true
+
+/-- `PlanInvariant` tracking that `HasExtImport m d → HasNonPanicExtImport source d` for all 5
 `String.Pos.Raw.*` declarations (combined with `StringOrder`). -/
 def ImportsSub (source : FwModule) (ss : List ResidentLinker.Step) (m : FwModule) : Prop :=
-  StringOrder ss ∧ ∀ d, IsPosRawDecl d → HasExtImport m d → HasExtImport source d
+  StringOrder ss ∧ ∀ d, IsPosRawDecl d → HasExtImport m d → HasNonPanicExtImport source d
 
 private theorem steps_imports_back {xs : List ResidentLinker.Step} {m out : FwModule} {d : Name}
     (hPos : IsPosRawDecl d) (plain : ∀ s ∈ xs, isTailCallStep s = false)
@@ -2023,7 +2027,7 @@ def ReadReal (source : FwModule) (ss : List ResidentLinker.Step) (m : FwModule) 
   StringOrder ss ∧
   NumReadReady ss m ∧
   BigPosReadReady ss m ∧
-  ∀ d, IsPosRawReadDecl d → HasExtImport source d →
+  ∀ d, IsPosRawReadDecl d → HasNonPanicExtImport source d →
     (.stringOperationsAvailable ∈ ss ∧ HasExtImport m d) ∨ Has m.functions (readGroup d)
 
 private theorem readGroup_of_parts {d : Name} (hRead : IsPosRawReadDecl d) {fns : Array FwFunction}
@@ -2185,42 +2189,36 @@ private theorem readReal_runInvariant (source : FwModule) : RunInvariant (ReadRe
 
 /-! ### Start preservation (`installFunctions` + `Linker.Front`) -/
 
-open private installPanic validateOutput from Fir.Wasm.Emit.ResidentPanicReport in
+open private installPanic installPanic_nonPanic_imports installPanic_import_mem_of_nonRuntime
+  installPanic_preserves_nonPanic_import validateOutput from Fir.Wasm.Emit.ResidentPanicReport in
 private theorem hasExtImport_of_installFunctions {config : ResidentPanicReport.Config}
     {m p : FwModule} {d : ResidentPanicReport.Descriptor} {n : Name}
-    (hNePanic : n ≠ ResidentPanicReport.panicFunction.name)
     (ok : ResidentPanicReport.installFunctions config m = .ok (p, d)) :
-    HasExtImport p n ↔ HasExtImport m n := by
-  have hPanic : ∀ m0 m1, installPanic m0 = .ok m1 → (HasExtImport m1 n ↔ HasExtImport m0 n) := by
+    HasExtImport p n ↔ HasNonPanicExtImport m n := by
+  have hPanic : ∀ m0 m1, installPanic m0 = .ok m1 → (HasExtImport m1 n ↔ HasNonPanicExtImport m0 n) := by
     intro m0 m1 hP
-    unfold installPanic at hP
-    cases hF : m0.imports.find? (·.declaration? == some ResidentPanicReport.panicFunction.name) with
-    | none => simp only [hF, Pure.pure, Except.pure] at hP; cases hP; exact Iff.rfl
-    | some imp =>
-      simp only [hF] at hP
-      by_cases hSig : (imp.signature == {
-          params := ResidentPanicReport.panicFunction.params.map (·.2),
-          results := ResidentPanicReport.panicFunction.results }) = true
-      · simp only [hSig, ↓reduceIte, Pure.pure, Except.pure] at hP; cases hP
-        constructor
-        · intro h1
-          obtain ⟨im, hMem, hDecl⟩ := Array.any_eq_true'.mp h1
-          rcases Array.mem_append.mp hMem with hRt | hFlt
-          · obtain ⟨_, _, hEq⟩ := Array.mem_iff_getElem.mp hRt
-            simp [Fir.Wasm.runtimeImport] at hEq
-            rw [← hEq] at hDecl; simp [Fir.Wasm.Import.declaration?] at hDecl
-          · exact Array.any_eq_true'.mpr ⟨im, (Array.mem_filter.mp hFlt).1, hDecl⟩
-        · intro h0
-          obtain ⟨im, hMem, hDecl⟩ := Array.any_eq_true'.mp h0
-          have hDeclEq : im.declaration? = some n := beq_iff_eq.mp hDecl
-          have hOpNone : im.operation?.isNone = true := by
-            cases hK : im.key with
-            | runtime _ => simp [Fir.Wasm.Import.declaration?, hK] at hDeclEq
-            | external _ => simp [Fir.Wasm.Import.operation?, hK]
-          exact Array.any_eq_true'.mpr ⟨im,
-            Array.mem_append_right _ (Array.mem_filter.mpr ⟨hMem, by simp [hOpNone, hDeclEq, hNePanic]⟩),
-            hDecl⟩
-      · simp [hSig, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hP
+    constructor
+    · intro h1
+      obtain ⟨im, hMem, hDecl⟩ := Array.any_eq_true'.mp h1
+      have hDeclEq : im.declaration? = some n := beq_iff_eq.mp hDecl
+      have hOpNone : im.operation?.isNone = true := by
+        cases hK : im.key with
+        | runtime _ => simp [Fir.Wasm.Import.declaration?, hK] at hDeclEq
+        | external _ => simp [Fir.Wasm.Import.operation?, hK]
+      have hNotPan : ResidentPanicReport.isPanicImport im = false :=
+        installPanic_nonPanic_imports hP im hMem
+      exact Array.any_eq_true'.mpr
+        ⟨im, (installPanic_import_mem_of_nonRuntime hP hMem hOpNone).1, by simp [hDecl, hNotPan]⟩
+    · intro h0
+      obtain ⟨im, hMem, hBoth⟩ := Array.any_eq_true'.mp h0
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hBoth
+      have hDeclEq : im.declaration? = some n := beq_iff_eq.mp hBoth.1
+      have hOpNone : im.operation?.isNone = true := by
+        cases hK : im.key with
+        | runtime _ => simp [Fir.Wasm.Import.declaration?, hK] at hDeclEq
+        | external _ => simp [Fir.Wasm.Import.operation?, hK]
+      exact Array.any_eq_true'.mpr
+        ⟨im, installPanic_preserves_nonPanic_import hP hMem hOpNone hBoth.2, hBoth.1⟩
   have hValOut : ∀ m0 m1, validateOutput m0 = .ok m1 → m1 = m0 := by
     intro m0 m1 hV
     unfold validateOutput at hV
@@ -2228,7 +2226,7 @@ private theorem hasExtImport_of_installFunctions {config : ResidentPanicReport.C
     | error _ => simp [hW, Except.mapError, Except.map] at hV
     | ok _ => simp [hW, Except.mapError, Except.map] at hV; exact hV.symm
   have hP : Post (fun res : FwModule × ResidentPanicReport.Descriptor =>
-      HasExtImport res.1 n ↔ HasExtImport m n)
+      HasExtImport res.1 n ↔ HasNonPanicExtImport m n)
       (ResidentPanicReport.installFunctions config m) := by
     unfold ResidentPanicReport.installFunctions; post
     rename_i m1 hIns _ hVal
@@ -2538,7 +2536,7 @@ private theorem posRawHelper_rooted {d : Name} (hPos : IsPosRawDecl d) {m out : 
 /-- `Make` relation for the two non-allocating `String.Pos.Raw` read primitives (`get`, `isValid`).
 Ships the exact minimal closed helper group (`rawGetGroup` / `rawIsValidGroup`). -/
 def readMake : Make := fun source t p fs =>
-  ∃ d, t = .declaration d ∧ IsPosRawReadDecl d ∧ HasExtImport source d ∧
+  ∃ d, t = .declaration d ∧ IsPosRawReadDecl d ∧ HasNonPanicExtImport source d ∧
     p = [.call (.declaration (posRawHelper d).name)] ∧ fs = readGroup d
 
 theorem readGroup_head {d : Name} (h : IsPosRawReadDecl d) :
@@ -2556,9 +2554,8 @@ def readInstalled :
       intro program entries art p s d _ install front
       have hOrd := policy_stringOrder art entries
       have ⟨hNumM, hBigM, hStrM⟩ := policy_mem_steps art entries
-      have hImpEq : ∀ n, IsPosRawDecl n → (HasExtImport s n ↔ HasExtImport (prepare art.source) n) := fun n hn =>
-        (hasExtImport_of_front front).trans (hasExtImport_of_installFunctions
-          (fun hEq => hn.not_flat ⟨"panicCore", hEq⟩) install)
+      have hImpEq : ∀ n, IsPosRawDecl n → (HasExtImport s n ↔ HasNonPanicExtImport (prepare art.source) n) := fun n _ =>
+        (hasExtImport_of_front front).trans (hasExtImport_of_installFunctions install)
       exact ⟨⟨⟨hOrd, fun nm hnm h => (hImpEq nm hnm).mp h⟩, .inl hBigM⟩,
         ⟨hOrd, .inl hNumM, .inl hBigM, fun nm hnm h => .inl ⟨hStrM, (hImpEq nm (.inl hnm)).mpr h⟩⟩⟩)
     (step := by
@@ -2611,9 +2608,8 @@ def allocInstalled :
       intro program entries art p s d _ install front
       have hOrd := policy_stringOrder art entries
       have ⟨_, hBigM, _⟩ := policy_mem_steps art entries
-      have hImpEq : ∀ n, IsPosRawDecl n → (HasExtImport s n ↔ HasExtImport (prepare art.source) n) := fun n hn =>
-        (hasExtImport_of_front front).trans (hasExtImport_of_installFunctions
-          (fun hEq => hn.not_flat ⟨"panicCore", hEq⟩) install)
+      have hImpEq : ∀ n, IsPosRawDecl n → (HasExtImport s n ↔ HasNonPanicExtImport (prepare art.source) n) := fun n _ =>
+        (hasExtImport_of_front front).trans (hasExtImport_of_installFunctions install)
       exact ⟨⟨⟨hOrd, fun nm hnm h => (hImpEq nm hnm).mp h⟩, .inl hBigM⟩, trivial⟩)
     (step := by
       rintro source _ ⟨d, rfl, hAlloc⟩ s nc light ss m out ⟨⟨hOrd, _⟩, hBig⟩ run

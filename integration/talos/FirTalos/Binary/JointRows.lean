@@ -190,7 +190,8 @@ theorem not_kept {program : ImpureProgram} (compiled : compileBinaryArtifact pro
 theorem table_callers {R : FwModule} (compiled : compileBinaryArtifact mod.program entries = .ok art)
     (routed : CachedExport.route (prepare art.source) (entries.map binaryName) = .ok R)
     (kept : KeepsRouted art entries R) {row : Fir.Wasm.Import} (mem : row ∈ art.source.imports)
-    (core : ¬ CoreRow row) :
+    (core : ¬ CoreRow row)
+    (notPanic : ∀ n, row.key = .external n → ResidentPanicReport.isPanicImport row = false) :
     ∀ f ∈ R.functions, targetOf art.source row ∈ Linker.targets f.body →
       LocalsApart (E.scratch (targetOf art.source row)) f := by
   intro f inside calls
@@ -200,7 +201,7 @@ theorem table_callers {R : FwModule} (compiled : compileBinaryArtifact mod.progr
     cases key : row.key with
     | external n =>
       simp only [targetOf, key] at target calls
-      exact callers_apart compiled routed kept ⟨row, mem, key⟩ step rw_ target local_ inside calls
+      exact callers_apart compiled routed kept ⟨row, mem, key, notPanic n key⟩ step rw_ target local_ inside calls
     | runtime op =>
       simp only [targetOf, key] at target
       rcases rewrite_late step rw_ with tag | ⟨_, _, late, _⟩
@@ -371,8 +372,10 @@ theorem core_row (site : Site mod entries entry art hosted before p s d c ρ g�
 theorem ordinary_row (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
     (clean : Linker.GetTagCallersClean before) (starts : FloorStarts art.linked c)
     (table : TablePlaced (tableMake E K) (prepare art.source) (TableOwn E K) art.linked c ρ)
-    (apart : ∀ row ∈ art.source.imports, ¬ CoreRow row → ∀ f ∈ before.functions,
-      targetOf art.source row ∈ Linker.targets f.body → LocalsApart (E.scratch (targetOf art.source row)) f)
+    (apart : ∀ row ∈ art.source.imports, ¬ CoreRow row →
+      (∀ n, row.key = .external n → ResidentPanicReport.isPanicImport row = false) →
+      ∀ f ∈ before.functions, targetOf art.source row ∈ Linker.targets f.body →
+        LocalsApart (E.scratch (targetOf art.source row)) f)
     (kit : Kit mod host art hosted ρ rows g hosts.env env' Q view full cut ends) {j l : Nat} {imp : Wasm.ImportDecl}
     {q : Wasm.Program} (hit : (Linker.table before art.linked c ρ).code j l q)
     (imported : hosted.adapted.wasmModule.imports[l]? = some imp) {row : Fir.Wasm.Import}
@@ -383,17 +386,27 @@ theorem ordinary_row (site : Site mod entries entry art hosted before p s d c ρ
   rcases kind with ⟨op, key, one⟩ | ⟨core, covered⟩
   · exact core_row site clean starts kit hit imported at_ key one
   have orig : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact at_
+  have notPanic : ∀ n, row.key = .external n → ResidentPanicReport.isPanicImport row = false := by
+    intro n key
+    have covDecl : E.covers mod (.declaration n) := by
+      simpa [targetOf, key] using covered
+    obtain ⟨decl, attr, found, ext, emitted⟩ :=
+      sourceExternal_of_key site.program.accepted site.compiled (Array.mem_of_getElem? orig) key
+    have dName : decl.name = n := by simpa [Program.findDecl?] using Array.find?_some found
+    exact isPanicImport_false_of_externalImport ext emitted
+      (dName ▸ E.ordinary covDecl found ext)
   rcases table _ (.inr (rest_of_row covered core other)) with same | ⟨fs, ⟨own, _⟩ | ⟨_, made⟩, moved⟩
   · refine absurd same (not_kept site.compiled site.bytes site.imports.base orig ?_ hit)
     intro n key
     obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key site.program.accepted site.compiled
       (Array.mem_of_getElem? orig) key
+    have dName : d.name = n := by simpa [Program.findDecl?] using Array.find?_some found
     simp only [targetOf, key] at covered
     exact ExternalNames.hierarchical_absent (m := mod) site.compiled (ExternalNames.closed_steps _ _)
-      found ext (E.names covered)
+      found ext (E.names covered) (dName ▸ E.ordinary covered found ext)
   · exact absurd own other
   · exact E.operates site at_ imported covered made moved
-      (apart row (Array.mem_of_getElem? orig) core) hit kit.store kit.mode
+      (apart row (Array.mem_of_getElem? orig) core notPanic) hit kit.store kit.mode
 
 theorem ends_not_refused (runs : Runs mod host art hosted ρ rows g T env env' P view full cut ends) (a : Store Host) :
     ¬ ends (refused a) := runs.store.reading.refusal a
@@ -402,9 +415,12 @@ theorem ends_not_refused (runs : Runs mod host art hosted ρ rows g T env env' P
 theorem table_operations (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
     (clean : Linker.GetTagCallersClean before) (starts : FloorStarts art.linked c)
     (table : TablePlaced (tableMake E K) (prepare art.source) (TableOwn E K) art.linked c ρ)
-    (absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → ∀ f ∈ art.linked.functions, f.name ≠ n)
-    (apart : ∀ row ∈ art.source.imports, ¬ CoreRow row → ∀ f ∈ before.functions,
-      targetOf art.source row ∈ Linker.targets f.body → LocalsApart (E.scratch (targetOf art.source row)) f)
+    (absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n →
+      ResidentPanicReport.isPanicImport i = false → ∀ f ∈ art.linked.functions, f.name ≠ n)
+    (apart : ∀ row ∈ art.source.imports, ¬ CoreRow row →
+      (∀ n, row.key = .external n → ResidentPanicReport.isPanicImport row = false) →
+      ∀ f ∈ before.functions, targetOf art.source row ∈ Linker.targets f.body →
+        LocalsApart (E.scratch (targetOf art.source row)) f)
     (imports : RowsCovered (fun m t => E.covers m t ∨ K.covers t) mod before art.source)
     {cells : Option (Nat × Nat)}
     (used : cells.isSome = true ↔ ∃ row ∈ art.source.imports, K.covers (targetOf art.source row))
@@ -434,7 +450,11 @@ theorem table_operations (site : Site mod entries entry art hosted before p s d 
   obtain ⟨places, _, _, _, _, cell, _⟩ := fit
   rcases kinds with own | ⟨other, kind⟩
   · rcases table _ (.inl own) with same | ⟨fs, ⟨_, made⟩ | ⟨rest, _⟩, moved⟩
-    · exact absurd same (not_kept site.compiled site.bytes site.imports.base orig (absent row mem) hit)
+    · have notPanicK : ∀ n, row.key = .external n → ResidentPanicReport.isPanicImport row = false := by
+        intro n key
+        obtain ⟨op, hEq, _⟩ := K.runtime own
+        simp [targetOf, key] at hEq
+      exact absurd same (not_kept site.compiled site.bytes site.imports.base orig (fun n key => absent row mem n key (notPanicK n key)) hit)
     · exact K.operates site at_ imported own made moved hit places runs.store
         (fun app left globals r cells len same => runs.application app left globals r cells len same)
         ((runs.mode.mono (·.1)).idle (Ordinary K art hosted) runs.store.reading.refusal)

@@ -41,7 +41,7 @@ theorem ConstantsKept.of_words (compiled : compileBinaryArtifact mod.program ent
   obtain ⟨source, lower, routed⟩ := hostedCompile_lower_and_route h
   cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans lower)
   refine .of_route routed (external_slots_defined compiled ?_)
-  intro i mem n key
+  intro i mem n key _
   obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key accepted compiled mem key
   exact typed.absent compiled n ⟨d, found, attr, ext⟩
 

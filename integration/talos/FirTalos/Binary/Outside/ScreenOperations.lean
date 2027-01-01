@@ -38,7 +38,9 @@ local notation "Clo" => (ClosureEntry.pair host)
 
 variable {entry : Name}
 variable (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
-    (apart : ∀ row ∈ art.source.imports, ¬ CoreRow row → ∀ f ∈ before.functions,
+    (apart : ∀ row ∈ art.source.imports, ¬ CoreRow row →
+      (∀ n, row.key = .external n → ResidentPanicReport.isPanicImport row = false) →
+      ∀ f ∈ before.functions,
       targetOf art.source row ∈ Linker.targets f.body → LocalsApart (E.scratch (targetOf art.source row)) f)
 
 include site apart in

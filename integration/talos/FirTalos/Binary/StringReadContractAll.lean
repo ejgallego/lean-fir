@@ -1767,8 +1767,23 @@ theorem zeroPosRead_meetsContract {Ext : Name → Prop}
       rcases hSub n (covered n d found attr ext) with
         rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
         (intro hF; rcases hF with ⟨s, hEq⟩; cases hEq)
-    exact ExternalNames.hierarchical_absent (m := mod) compiled
-      (ExternalNames.closed_steps _ _) found ext hNotFlat
+    have hLow := compileBinaryArtifact_source compiled
+    have hMemExt : n ∈ Renaming.externals artifact.artifact.source :=
+      (Renaming.lowered hLow).extern_iff _ |>.mpr
+        ⟨d, Array.mem_of_find?_eq_some found, by simpa [Program.findDecl?] using Array.find?_some found, attr, ext⟩
+    obtain ⟨imp, hImpMem, hImpDecl⟩ := Renaming.mem_externals.mp hMemExt
+    have hImpKey : imp.key = .external n := by
+      cases hK : imp.key <;> simp [Fir.Wasm.Import.declaration?, hK] at hImpDecl ⊢; exact hImpDecl
+    obtain ⟨idx, hAt⟩ := Array.mem_iff_getElem?.mp hImpMem
+    have hSymSame : h.artifact.symbolic = artifact.artifact.source := by
+      obtain ⟨_, hEqS, _⟩ := EntryLink.compiled compiled h empty
+      exact hEqS
+    have hNotPan : ResidentPanicReport.isPanicImport imp = false :=
+      ResidentPanicReport.isPanicImport_of_nonPanic
+        (by rw [hImpDecl]; intro hEq; cases hEq; exact hNotFlat ⟨"panicCore", rfl⟩)
+        (fun ts hTs => (hOrd n ⟨d, found, attr, ext⟩ idx).2 imp ts (by rw [hSymSame]; exact hAt) hImpKey hTs)
+    exact ExternalNames.hierarchical_absent_of_import compiled
+      (ExternalNames.closed_steps _ _) hImpMem hImpDecl hNotFlat hNotPan
   have hFresh : ∀ n, ExternalDecl mod n → ∀ f ∈ artifact.artifact.source.functions,
       n ≠ BinaryNames.reference artifact.artifact.source f.name := by
     rintro n ⟨d, found, attr, ext⟩

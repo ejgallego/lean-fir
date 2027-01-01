@@ -65,7 +65,7 @@ open private externalTypes_signature_params_list from FirTalos.HostedGeneralExte
 open private calls_of_declCalls declCalls from FirTalos.Binary.LinkerStringRead
 open private implementationHelperNames from Fir.Wasm.Emit.ResidentString
 open private internalizeRuntime internalizeRuntimeOne from Fir.Wasm.Emit.ResidentFloat
-open private installPanic validateOutput_preservesImports from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_preserves_nonPanic_import validateOutput_preservesImports from Fir.Wasm.Emit.ResidentPanicReport
 open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
 open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
 open private internalizeBindings Binding from Fir.Wasm.Emit.ResidentMutation
@@ -1164,23 +1164,21 @@ private theorem stringOpAvailable_installs_of_hasExtImport {n : Name} (hDecl : S
       · exact hCmpRoot
       · exact hDepRoot d hD
 
-private theorem installPanic_keeps_import {n : Name} (hNe : n ≠ ResidentPanicReport.panicFunction.name)
-    {m out : FwModule} (h : HasExtImport n m) (ok : installPanic m = .ok out) :
+private theorem installPanic_keeps_import {n : Name} {m out : FwModule}
+    (hNotPanic : ∀ imp ∈ m.imports, imp.key = .external n →
+      ResidentPanicReport.isPanicImport imp = false)
+    (h : HasExtImport n m) (ok : installPanic m = .ok out) :
     HasExtImport n out := by
-  have hP : Post (HasExtImport n) (installPanic m) := by
-    unfold installPanic
-    post
-    all_goals first
-      | exact h
-      | (obtain ⟨imp, hMem, hKey⟩ := h
-         refine ⟨imp, Array.mem_append_right _ (Array.mem_filter.mpr ⟨hMem, ?_⟩), hKey⟩
-         simp [Fir.Wasm.Import.operation?, Fir.Wasm.Import.declaration?, hKey, hNe])
-  exact hP out ok
+  obtain ⟨imp, hMem, hKey⟩ := h
+  have hOpNone : imp.operation?.isNone = true := by simp [Fir.Wasm.Import.operation?, hKey]
+  exact ⟨imp, installPanic_preserves_nonPanic_import ok hMem hOpNone (hNotPanic imp hMem hKey), hKey⟩
 
 open private validateOutput from Fir.Wasm.Emit.ResidentPanicReport in
-/-- `installFunctions` preserves external imports. -/
-theorem installFunctions_keeps_import {n : Name} (hNe : n ≠ ResidentPanicReport.panicFunction.name)
+/-- `installFunctions` preserves non-panic external imports. -/
+theorem installFunctions_keeps_import {n : Name}
     {cfg : ResidentPanicReport.Config} {m p : FwModule} {d : ResidentPanicReport.Descriptor}
+    (hNotPanic : ∀ imp ∈ m.imports, imp.key = .external n →
+      ResidentPanicReport.isPanicImport imp = false)
     (h : HasExtImport n m) (ok : ResidentPanicReport.installFunctions cfg m = .ok (p, d)) :
     HasExtImport n p := by
   unfold ResidentPanicReport.installFunctions at ok
@@ -1192,7 +1190,7 @@ theorem installFunctions_keeps_import {n : Name} (hNe : n ≠ ResidentPanicRepor
     obtain ⟨m1, hPan, ok⟩ := bind_ok ok
     obtain ⟨res, hVal, ok⟩ := bind_ok ok
     cases ok
-    have h1 := installPanic_keeps_import hNe h hPan
+    have h1 := installPanic_keeps_import hNotPanic h hPan
     have hEq := validateOutput_preservesImports _ p hVal
     obtain ⟨imp, hMem, hKey⟩ := h1
     exact ⟨imp, by rw [hEq]; exact hMem, hKey⟩
@@ -1488,7 +1486,7 @@ def FrontReady (art : BinaryArtifact) (entries : Array Name) (P : FwModule → P
 
 theorem import_ready {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {nm : Name}
-    (hNePanic : nm ≠ ResidentPanicReport.panicFunction.name)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false)
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
     (key : row.key = .external nm) :
@@ -1504,7 +1502,21 @@ theorem import_ready {program : ImpureProgram} {entries : Array Name}
         simp [Fir.Wasm.Import.declaration?, hK] at hDeclEq
       rw [hDeclEq]
     exact ⟨(prepare art.source).imports[l], Array.getElem_mem hLt, hKeyEq⟩
-  exact front_keeps_import (installFunctions_keeps_import hNePanic hImpPrep hInst) hFront
+  have hNotPanPrep : ∀ imp ∈ (prepare art.source).imports, imp.key = .external nm →
+      ResidentPanicReport.isPanicImport imp = false := by
+    have srcValid := Fir.Compiler.Coverage.validateModule_of_lowerWithTailCalls_success
+      (compileBinaryArtifact_source compiled)
+    have keys := (Renaming.valid_names srcValid).1
+    intro imp hMem hKey
+    rw [Renaming.prepare_eq, Renaming.renMod_eq] at hMem
+    obtain ⟨j, hjMem, rfl⟩ := Array.mem_map.mp hMem
+    have hjKey : j.key = .external nm := by
+      cases hK : j.key <;> simp [Renaming.renImport, hK] at hKey ⊢; exact hKey
+    have hjEq : j = row := Renaming.inj_of_nodup (r := (·.key)) keys
+      (by simpa using hjMem) (by simpa using Array.mem_of_getElem? srcAt) (hjKey.trans key.symm)
+    subst hjEq
+    simpa [Renaming.renImport, key] using hNotPanic
+  exact front_keeps_import (installFunctions_keeps_import hNotPanPrep hImpPrep hInst) hFront
 
 /-- All plan proofs use the same path from compilation through pruning,
 bound installation and the reporter's reserved memory. -/
@@ -1579,7 +1591,7 @@ theorem ImportPlan.compiled {group : List FwFunction} {target : ResidentLinker.S
     {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {nm : Name}
     (route : ImportPlan nm group target before)
     (inv : ∀ f ∈ group, ReadHelperInvariants f)
-    (hNePanic : nm ≠ ResidentPanicReport.panicFunction.name)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false)
     (placed : ∃ pre post, (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
       (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList = pre ++ target :: post ∧
       ∀ st ∈ pre, before st)
@@ -1591,7 +1603,7 @@ theorem ImportPlan.compiled {group : List FwFunction} {target : ResidentLinker.S
     ⟨waitingFor_invariant route.keep, route.plain, route.uncached, fun h => route.install h.2⟩
   obtain ⟨pre, post, split, earlier⟩ := placed
   exact plan.compiled inv ⟨pre, post, split,
-    fun inst front => ⟨earlier, import_ready hNePanic compiled srcAt key inst front⟩⟩ compiled
+    fun inst front => ⟨earlier, import_ready hNotPanic compiled srcAt key inst front⟩⟩ compiled
 
 theorem names_after_step {s : ResidentLinker.Step} {m out : FwModule}
     (light : isTailCallStep s = false)
@@ -1733,7 +1745,7 @@ theorem followedBy {group : List FwFunction} {target : ResidentLinker.Step}
       (∀ d ∈ deps, ∃ g ∈ m.functions, g.name = d.name) →
       applyStep false target m = .ok out → ∀ d ∈ group, Rooted out.functions d)
     (inv : ∀ f ∈ group, ReadHelperInvariants f)
-    (quiet : nm ≠ ResidentPanicReport.panicFunction.name)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false)
     (placed : ∃ pre post, (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
       (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList = pre ++ target :: post ∧
       (∀ st ∈ pre, before st) ∧ ResidentLinker.Step.numericAvailable ∈ pre)
@@ -1749,7 +1761,7 @@ theorem followedBy {group : List FwFunction} {target : ResidentLinker.Step}
   obtain ⟨pre, post, split, earlier, numeric⟩ := placed
   obtain ⟨p, q, e⟩ := List.append_of_mem numeric
   have kept := plan.compiled inv ⟨pre, post, split,
-    fun inst front => ⟨⟨earlier, import_ready quiet compiled srcAt key inst front⟩, .inl ⟨p, q, e, fun _ _ => trivial⟩⟩⟩ compiled
+    fun inst front => ⟨⟨earlier, import_ready hNotPanic compiled srcAt key inst front⟩, .inl ⟨p, q, e, fun _ _ => trivial⟩⟩⟩ compiled
   intro f mem
   rcases List.mem_append.mp mem with left | right
   · exact kept f left
@@ -1841,7 +1853,7 @@ theorem compiled_stringGroup_kept {group : List FwFunction}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row) (key : row.key = .external nm)
     (outside : OutsidePreString nm)
-    (quiet : nm ≠ ResidentPanicReport.panicFunction.name)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false)
     (install : ∀ {m out : FwModule}, HasExtImport nm m →
       applyStep false .stringOperationsAvailable m = .ok out →
       ∀ d ∈ group, Rooted out.functions d)
@@ -1850,10 +1862,10 @@ theorem compiled_stringGroup_kept {group : List FwFunction}
   obtain ⟨pre, post, hSplit, hPreAll, _⟩ := string_placement art.source entries
   have route : ImportPlan nm group .stringOperationsAvailable PreStringStep :=
     ⟨rfl, nofun, outside_preString_keeps_import outside, install⟩
-  exact route.compiled inv quiet ⟨_, _, hSplit, hPreAll⟩ compiled srcAt key
+  exact route.compiled inv hNotPanic ⟨_, _, hSplit, hPreAll⟩ compiled srcAt key
 
 /-- **Compiled dependency shipping for `String.{compare, decEq, decidableLT}`:**
-whenever `compileBinaryArtifact` succeeds on a module with an external import for
+whenever `compileBinaryArtifact` succeeds on a module with a non-panic external import for
 `nm ∈ {String.compare, String.decEq, String.decidableLT}`, every helper in `stringCmpAll nm`
 (hence `stringCompareDeps` / `stringDecisionDeps`) is shipped intact (`Kept`) in `art.linked.functions`. -/
 theorem compiled_stringCmp_kept_deps {program : ImpureProgram} {entries : Array Name}
@@ -1861,11 +1873,12 @@ theorem compiled_stringCmp_kept_deps {program : ImpureProgram} {entries : Array 
     (compiled : compileBinaryArtifact program entries = .ok art)
     (srcAt : art.source.imports[l]? = some row)
     (key : row.key = .external nm)
+    (hNotPanic : ResidentPanicReport.isPanicImport row = false)
     (hDecl : StringCmpDecl nm) :
     Kept art.linked.functions (stringCmpAll nm) := by
   exact compiled_stringGroup_kept compiled srcAt key
     (stringRead_outside (stringCmp_to_stringRead hDecl))
-    (by rcases hDecl with rfl | rfl | rfl <;> decide)
+    hNotPanic
     (stringOpAvailable_installs_of_hasExtImport hDecl)
     (stringCmpAll_invariants hDecl)
 
@@ -1927,7 +1940,11 @@ noncomputable def stringCmpEntry : HelperEntry tablePrimitives tableHost where
     obtain ⟨_, decl, attr, _, _, found, ext, notPanic, _, _, _, hRet⟩ := typed
     have hOrd := ordinaryExternalImport_of_result (l := l) site.program site.compiled site.imports
       found ext notPanic hRet rfl
-    have hDeps := compiled_stringCmp_kept_deps site.compiled srcAt key hDecl
+    have hNotPan : ResidentPanicReport.isPanicImport row = false :=
+      ResidentPanicReport.isPanicImport_of_nonPanic
+        (by rw [Fir.Wasm.Import.declaration?, key]; rcases hDecl with rfl | rfl | rfl <;> decide)
+        (fun ts hTs => hOrd.2 row ts orig key hTs)
+    have hDeps := compiled_stringCmp_kept_deps site.compiled srcAt key hNotPan hDecl
     have hRaw : ScalarHelperOperation (seen art hosted) hosted
         (canonicalLiveTarget mod tables (scalarExternalTarget mod)) nm l (stringCmpHelper nm) := by
       rcases hDecl with rfl | rfl | rfl

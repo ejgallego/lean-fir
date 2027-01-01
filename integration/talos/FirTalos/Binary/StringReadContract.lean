@@ -1005,12 +1005,26 @@ theorem byteArrayRead_meetsContract {Ext : Name → Prop} {mod : Spec.Module}
           (hOrdUget hExt k).1 (hOrdUget hExt k).2
   have hAbsent : ∀ n, ExternalDecl mod n → ∀ f ∈ artifact.artifact.linked.functions, f.name ≠ n := by
     rintro n ⟨d, found, attr, ext⟩
-    have hNotFlat : ¬ ExternalNames.Flat n := by
-      have hEq := hSub n (covered n d found attr ext)
-      subst hEq
-      intro hF; rcases hF with ⟨s, hEq⟩; cases hEq
-    exact ExternalNames.hierarchical_absent (m := mod) compiled
-      (ExternalNames.closed_steps _ _) found ext hNotFlat
+    have hEq := hSub n (covered n d found attr ext)
+    subst hEq
+    have hNotFlat : ¬ ExternalNames.Flat ``ByteArray.uget := by
+      rintro ⟨s, hEq⟩; cases hEq
+    have hLow := compileBinaryArtifact_source compiled
+    have hMemExt : ``ByteArray.uget ∈ Renaming.externals artifact.artifact.source :=
+      (Renaming.lowered hLow).extern_iff _ |>.mpr
+        ⟨d, Array.mem_of_find?_eq_some found, by simpa [Program.findDecl?] using Array.find?_some found, attr, ext⟩
+    obtain ⟨imp, hImpMem, hImpDecl⟩ := Renaming.mem_externals.mp hMemExt
+    have hImpKey : imp.key = .external ``ByteArray.uget := by
+      cases hK : imp.key <;> simp [Fir.Wasm.Import.declaration?, hK] at hImpDecl ⊢; exact hImpDecl
+    obtain ⟨idx, hAt⟩ := Array.mem_iff_getElem?.mp hImpMem
+    have hSymSame : h.artifact.symbolic = artifact.artifact.source := by
+      obtain ⟨_, hEqS, _⟩ := EntryLink.compiled compiled h empty
+      exact hEqS
+    have hNotPan : ResidentPanicReport.isPanicImport imp = false :=
+      ResidentPanicReport.isPanicImport_of_nonPanic (by rw [hImpDecl]; decide)
+        (fun ts hTs => (hOrdUget (covered _ d found attr ext) idx).2 imp ts (by rw [hSymSame]; exact hAt) hImpKey hTs)
+    exact ExternalNames.hierarchical_absent_of_import compiled
+      (ExternalNames.closed_steps _ _) hImpMem hImpDecl hNotFlat hNotPan
   have hFresh : ∀ n, ExternalDecl mod n → ∀ f ∈ artifact.artifact.source.functions,
       n ≠ BinaryNames.reference artifact.artifact.source f.name := by
     rintro n ⟨d, found, attr, ext⟩

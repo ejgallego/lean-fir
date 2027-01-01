@@ -1,3 +1,4 @@
+import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.LinkerNatArith
 import FirTalos.Binary.StringReadContract
 
@@ -1112,6 +1113,8 @@ theorem natLog2_mixedPlacement {mod : Spec.Module} {entries : Array Name}
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
     (hOrd : ∀ k, OrdinaryExternalImport hosted k ``Nat.log2)
     (hDecl : ∃ d attr, mod.program.findDecl? ``Nat.log2 = some d ∧ d.value = .extern attr)
+    (hNotPanic : ∀ imp ∈ art.source.imports, imp.declaration? = some ``Nat.log2 →
+      ResidentPanicReport.isPanicImport imp = false)
     (unchanged : Unchanged art entries) :
     MixedPlacement (fun n => n = ``Nat.log2) entries art hosted
       (natLog2DomTarget mod (ClosureTables.ofModule hosted.symbolic) (scalarExternalTarget mod)) := by
@@ -1126,8 +1129,14 @@ theorem natLog2_mixedPlacement {mod : Spec.Module} {entries : Array Name}
   have hAbsent : ∀ n, n = ``Nat.log2 → ∀ f ∈ art.linked.functions, f.name ≠ n := by
     rintro _ rfl
     obtain ⟨dDecl, attr, hFind, hExt⟩ := hDecl
-    exact ExternalNames.hierarchical_absent (m := mod) compiled
-      (ExternalNames.closed_steps _ _) hFind hExt (by rintro ⟨s, hEq⟩; cases hEq)
+    have hLow := compileBinaryArtifact_source compiled
+    have hMemExt : ``Nat.log2 ∈ Renaming.externals art.source :=
+      (Renaming.lowered hLow).extern_iff _ |>.mpr
+        ⟨dDecl, Array.mem_of_find?_eq_some hFind, by simpa [Program.findDecl?] using Array.find?_some hFind, attr, hExt⟩
+    obtain ⟨imp, hImpMem, hImpDecl⟩ := Renaming.mem_externals.mp hMemExt
+    exact ExternalNames.hierarchical_absent_of_import compiled
+      (ExternalNames.closed_steps _ _) hImpMem hImpDecl (by rintro ⟨s, hEq⟩; cases hEq)
+      (hNotPanic imp hImpMem hImpDecl)
   exact ⟨p, d, s, c, ρ, install, front, shape, unchanged p d install, non, alloc,
     decl.placed hFacts hAbsent⟩
 
@@ -1211,6 +1220,9 @@ def natLog2Checks : Bool :=
 
 #guard natLog2Checks
 
+open private hostedCompile_lower_and_route from FirTalos.HostedBackend
+open private route_preserves_imports from FirTalos.HostedCacheABI
+
 /-- **Closed `MixedPlacement` for the compiled `Nat.log2` control** (`program-instance`,
 `retain-control`) consuming `natLog2_mixedPlacement`, `natLog2_tobject_operation`, and
 `natCore6_kept` with ZERO `Installs`, `HelperFacts`, or `Kept` hypotheses! -/
@@ -1245,6 +1257,19 @@ theorem natLog2Control_mixedPlacement
       simpa [hTs] using hAll.2
   have hDecl : ∃ d attr, natLog2Mod.program.findDecl? ``Nat.log2 = some d ∧ d.value = .extern attr :=
     ⟨natLog2Program.decls[1]!, ⟨[]⟩, by simp [natLog2Mod, Spec.Module.ofProgram, Program.findDecl?, natLog2Program], rfl⟩
-  exact natLog2_mixedPlacement compiled hOrd hDecl (hNoChecked.cold compiled)
+  have hNotPanic : ∀ imp ∈ artifact.artifact.source.imports, imp.declaration? = some ``Nat.log2 →
+      ResidentPanicReport.isPanicImport imp = false := by
+    intro imp hMem hDeclI
+    have hKeyI : imp.key = .external ``Nat.log2 := by
+      cases hK : imp.key <;> simp [Fir.Wasm.Import.declaration?, hK] at hDeclI ⊢; exact hDeclI
+    obtain ⟨idx, hAt⟩ := Array.mem_iff_getElem?.mp hMem
+    have hSymEq : h.artifact.symbolic.imports = artifact.artifact.source.imports := by
+      have hLow := compileBinaryArtifact_source compiled
+      obtain ⟨_, hLowH, hRouteH⟩ := hostedCompile_lower_and_route h.compiled
+      cases Except.ok.inj (hLow.symm.trans hLowH)
+      exact route_preserves_imports _ _ _ hRouteH
+    refine ResidentPanicReport.isPanicImport_of_nonPanic (by rw [hDeclI]; decide) fun ts hTs =>
+      (hOrd idx).2 imp ts (by rw [hSymEq]; exact hAt) hKeyI hTs
+  exact natLog2_mixedPlacement compiled hOrd hDecl hNotPanic (hNoChecked.cold compiled)
 
 end FirTalos.Binary.NatLog2Contract

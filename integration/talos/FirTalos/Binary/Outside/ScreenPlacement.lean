@@ -78,11 +78,12 @@ theorem ProbeFlow.screened (E : HelperEntry prims host)
     obtain ⟨source, lower, routed⟩ := hostedCompile_lower_and_route h.compiled
     cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans lower)
     refine .of_route routed (slots_defined_of_initializer_absent compiled ?_)
-    intro i mem n key init
-    obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key accepted compiled mem key
-    exact ExternalNames.hierarchical_absent (m := mod) compiled (ExternalNames.closed_steps _ _) found ext
+    intro i mem n key init notPanic
+    exact ExternalNames.hierarchical_absent_of_import compiled (ExternalNames.closed_steps _ _) mem
+      (by simp [Fir.Wasm.Import.declaration?, key])
       (initializer_hierarchical accepted compiled calls init
         (Renaming.mem_externals.mpr ⟨i, mem, by simp [Fir.Wasm.Import.declaration?, key]⟩))
+      notPanic
   obtain ⟨p, s, d, c, ρ, g₀, placed, table, starts, flow⟩ := ProbeFlow.placement (entries := entries) E Pair compiled
   obtain ⟨layout, clean⟩ := table_layout compiled link.routed kept placed
     (ProbeFlow.falls accepted compiled warm.base flow placed table)
@@ -90,8 +91,8 @@ theorem ProbeFlow.screened (E : HelperEntry prims host)
   intro hosts resolved rows decoded dec g heap
   have site : Site mod entries entry art h.artifact R p s d c ρ g₀ g rows decoded hosts :=
     ⟨⟨accepted, priv⟩, compiled, warm, placed, dec, resolved, heap⟩
-  have apart := fun row mem core => table_callers (E := E) (R := R) compiled link.routed kept
-    (row := row) mem core
+  have apart := fun row mem core notPanic => table_callers (E := E) (R := R) compiled link.routed kept
+    (row := row) mem core notPanic
   have all (cells : Option (Nat × Nat))
       (used : cells.isSome = true ↔ ∃ row ∈ art.source.imports, ClosureCall (targetOf art.source row))
       (fit : AppCells Pair art.linked (CompiledTransport.translated art.linked rows) ρ art.source.cacheGlobalCount g cells)

@@ -69,7 +69,7 @@ open private specializeCheckedDecrementInstructions decrementWrapper deleteWrapp
   from Fir.Wasm.Emit.ResidentRelease
 open private rewriteInstructions rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentCallSite
 open private BinaryNames.instructions from Fir.Wasm.Emit.BinaryNames
-open private installPanic ResidentPanicReport.validateOutput from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_facts buildPanicFunction_facts panicStubFor ResidentPanicReport.validateOutput from Fir.Wasm.Emit.ResidentPanicReport
 open private singletonResult? freshEvaluator from Fir.Wasm.Emit.CachedExport
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private core_bind fun_sizeOf alt_sizeOf from Fir.Wasm.LoweredCalls
@@ -728,14 +728,17 @@ private theorem installFunctions_hasNonBlockNonCall {m0 p : FwModule}
     ∀ f ∈ p.functions, HasNonBlockNonCall f.body := by
   have hPanP : ∀ m1, (∀ f ∈ m1.functions, HasNonBlockNonCall f.body) →
       Post (fun o : FwModule => ∀ f ∈ o.functions, HasNonBlockNonCall f.body) (installPanic m1) := by
-    intro m1 h1
-    unfold installPanic
-    post
-    all_goals intro f hf
-    · rcases Array.mem_push.mp hf with hOld | rfl
-      · exact h1 f hOld
-      · exact ⟨.ret, by simp [ResidentPanicReport.panicFunction], trivial⟩
-    · exact h1 f hf
+    intro m1 h1 o ho f hf
+    obtain ⟨_, _, _, _, _, _, _, added, hFns, _, hAdded⟩ := installPanic_facts ho
+    rw [hFns] at hf
+    rcases Array.mem_append.mp hf with hOld | hNew
+    · exact h1 f hOld
+    · obtain ⟨_, _, _, hBuild⟩ := hAdded f hNew
+      obtain ⟨_, _, _, _, _, hCases⟩ := buildPanicFunction_facts hBuild
+      rcases hCases with ⟨rfl, _, _⟩ | ⟨dk, mk, rfl, _, _⟩ | ⟨rfl, _⟩
+      · exact ⟨.ret, by simp [ResidentPanicReport.panicFunction, ResidentPanicReport.panicFunctionFor], trivial⟩
+      · exact ⟨.ret, by simp [ResidentPanicReport.panicFunctionFor], trivial⟩
+      · exact ⟨.unreachable, by simp [panicStubFor], trivial⟩
   have hValOut : ∀ (m2 : FwModule), (∀ f ∈ m2.functions, HasNonBlockNonCall f.body) →
       Post (fun o : FwModule => ∀ f ∈ o.functions, HasNonBlockNonCall f.body)
         (ResidentPanicReport.validateOutput m2) := by

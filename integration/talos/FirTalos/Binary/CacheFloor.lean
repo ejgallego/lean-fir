@@ -235,7 +235,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (Code Front HeapStart)
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
 open Fir.Wasm.Emit.CachedExport (routeOne)
-open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
+open private installPanic installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
 open private boundOk from FirTalos.HostedAdapterCoverage
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private BinaryNames.rewrite from Fir.Wasm.Emit.BinaryNames
@@ -283,9 +283,8 @@ theorem install_rest {config : ResidentPanicReport.Config} {m out : Fir.Wasm.Mod
     cases ok
     have panics := ‹installPanic _ = .ok _›
     obtain ⟨rfl, _⟩ := FirTalos.Binary.CompiledAbi.output_same ‹_›
-    unfold installPanic at panics
-    peel panics
-    all_goals (cases panics; exact ⟨rfl, rfl⟩)
+    have hF := installPanic_facts panics
+    exact ⟨hF.2.1, hF.2.2.1⟩
 
 /-- In the policy of the binary compiler the allocator comes before the steps for closures and caches. -/
 theorem closed_frontier_ahead (m : Fir.Wasm.Module) (exports : Array Name) :
