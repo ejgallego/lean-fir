@@ -2,8 +2,7 @@
 
 Final Impure LCNF is the program after the `saveImpure` pass: what `EmitC`
 receives. FIR defines its meaning in [Fir/LeanIR/Spec](../Fir/LeanIR/Spec.lean).
-The same definitions could serve as the target of a proof for `Lean → LCNF` and as
-the source of a proof for a backend. FIR does the second for Wasm32.
+It is the source language of FIR's proof for Wasm32.
 
 This page is a guide to the Lean files, which are the definition. Lean version:
 v4.37.1.
@@ -29,7 +28,10 @@ Choices to know about:
   reference when it is dereferenced, passed to the host or returned from the
   program. Copying or storing one is not detected.
 - **Scalar fields are bytes.** A byte is undefined until it is written.
-- **Counts freeze on overflow**, as in `lean.h`.
+- **Counts freeze on overflow**, as in `lean.h`. For objects of one thread,
+  [NativeCount.lean](../Fir/LeanIR/Spec/Proofs/NativeCount.lean) proves that retaining,
+  releasing and testing exclusivity agree with Lean's own verified model,
+  [RC.lean](https://github.com/leanprover/lean4/blob/v4.37.1/tests/verif/Verif/runtime/RC.lean).
 - **`isShared` asks a policy.** The policy may call an exclusive object shared,
   never the opposite.
 - **The host is a function** from request, heap and world to a reply. The machine
@@ -108,10 +110,11 @@ point receives an erased value, since there is nothing to reuse.
 | Theorem | Programs | Statement |
 | --- | --- | --- |
 | `executes_unique` | all | exactly one behavior |
+| `represents_retain`, `represents_release`, `represents_exclusive` | all | reference counts agree with Lean's `RC.lean` |
 | `checked_executes` | pass `checkOwnership` | the run never goes wrong |
 | `wide_preservation` | pass `checkTier1Wide` | counts match ownership at every step; the run can go wrong only at a `ShapeGuard` |
 
-The last two hold for every policy and every admissible host. They assume that the
+`checked_executes` and `wide_preservation` hold for every policy and every admissible host. They assume that the
 arguments of the call are well owned. They use only the three standard axioms.
 
 A `ShapeGuard` is `unreach`, a missing case, or a value whose representation
@@ -166,14 +169,8 @@ between the test and the reuse of an object.
 8. **Not modeled:** threads and tasks, calls from the host back into Lean,
    exhaustion of memory or stack, and the wrapper around `main`.
 
-## Questions for the Lean developers
+## Lean's own semantics
 
-1. Could one definition of this language serve both proofs, and who would own it?
-2. Which component guarantees that representations match Lean's types? This is the
-   missing premise of `wide_preservation`.
-3. Is `dec` with `n = 1` an invariant? `CoalesceRC` can add up decrements, and
-   `emitDec` asserts `n == 1`.
-4. Can Lean's own proof hold for every exclusivity policy? Then it needs no
-   assumption about overflow or about objects shared between threads.
-5. `ExpandResetReuse` drops a store of an unchanged scalar field without comparing
-   the types. Where is it guaranteed that they agree?
+Lean has an official semantics of impure LCNF since 2027-01-01, with a proof of its
+impure passes. [upstream-interface.md](upstream-interface.md) compares it with this one
+and says what is missing to connect the two proofs.

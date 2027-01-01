@@ -1,6 +1,6 @@
 # ADR: Target WebAssembly Model — Pure Wasm32 (`bits32`) vs Wasm64 (`memory64`) vs `wasm32-lean64`
 
-- **Status:** Accepted direction (maintainer sign-off, 2026-12-23; resolves Q5 in [lcnf-semantics-spec.md](lcnf-semantics-spec.md)).
+- **Status:** Accepted direction (maintainer sign-off, 2026-12-23).
 - **Decision:** **Complete the Pure Wasm32 (`arch = .bits32` / `wasm32-lean32`) proof** (retiring the `wasm32-lean64` hybrid and declining Wasm64 `memory64`), **while designing the Final Impure LCNF semantics, `TypedImpureProgram`, and high-level compiler theorem infrastructure parametrically in `arch : WordSize` (`bits32` | `bits64`) and backend target** so the same infrastructure and theorems can be reused later to target **arm64** and **x86_64** 64-bit semantics.
 
 ---
@@ -34,7 +34,7 @@ This hybrid matches **neither** native 32-bit Lean (`wasm32-wasip1` / Emscripten
 
 ## 3. Decision & Consequences
 
-1. **Source LCNF Semantics (`Fir/LeanIR/`):** Parameterize by `arch : WordSize` (`bits32` | `bits64`) per [lcnf-semantics-spec.md](lcnf-semantics-spec.md). FRO proves `Lean → Final Impure LCNF` parametrically in `arch` (or instantiates both).
+1. **Source LCNF Semantics (`Fir/LeanIR/`):** Parameterize by `arch : WordSize` (`bits32` | `bits64`), see [the guide](lcnf-semantics.md). FRO proves `Lean → Final Impure LCNF` parametrically in `arch` (or instantiates both).
 2. **Primary FIR Wasm Backend Target:** **Pure Wasm32 (`arch = .bits32` / `wasm32-lean32`)**.
    - Completely eliminates `PromotedTag` (`maxTaggedPayload (.bits32) = 2^31 - 1 = maxImmediatePayload`).
    - Closes `FIR-BUG-wasm-none-usize-target-width-contract` and aligns FIR's native Wasm semantics with `integration/lcnf-c-wasm/` (`wasm32-wasip1` / Emscripten) and VIR.

@@ -18,8 +18,8 @@ tag := "proof-scope"
 # Proposed upstream FRO handshake (`Lean → Final Impure LCNF`)
 
 Upstream compilation from Lean 4 source to Final Impure LCNF is owned by FRO
-colleagues. FIR assumes the following proposed upstream contract (pending FRO
-agreement on the 6-item handshake in `docs/fro-handshake-questions.md`):
+colleagues. FIR assumes the following proposed upstream contract (not agreed
+with FRO yet; see `docs/upstream-interface.md`):
 
 * *Word-size-parametric semantics:* FRO proves `Lean → Final Impure LCNF`
   parametrically in `arch : WordSize` (`bits32` and `bits64`), composing with
