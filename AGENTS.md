@@ -34,8 +34,11 @@ times. If your work breaks one, stop and tell Emilio.
    yours. If two agents heard different things, ask before acting.
 10. **Say what is true.** Mark each claim as proved, tested, read or guessed.
     When a hard step fails, say so at once and do not adjust the goal.
-11. **Shortest path to the full proof.** Speed, memory use and new features
-    come after it, chosen by benchmarks.
+11. **Long-term quality over shortcuts; avoid rabbit holes.** Invest in clean
+    statements, sound architecture, and fast builds even when refactoring is
+    real work. Use the shortest path to prevent rabbit holes, and defer extra
+    features and runtime micro-optimizations until after the proof, chosen by
+    benchmarks.
 
 ## Autonomy and coordination
 
@@ -99,6 +102,26 @@ They cover `CompilerV2Goal`, `Correct`, `ResultRel`, `LegalInput`, `Accepted`,
   contract needs one short RFC, sent through the integration coordinator and
   approved by Emilio, before any work on it lands. Agents do not negotiate
   clauses in parallel threads. Drafts stay on one branch.
+- **Diagnose elective widening first:** before proposing or proving an elective
+  statement or domain widening, list the exact first refusal cause and measured
+  marginal gain on `prettyM`, `lean-zip`, `con-leche`, and the corpus. A small
+  gain is a stop signal for elective widening, never a veto on correctness
+  fixes, non-vacuity, or universal proof obligations.
+- **Direction separate from diff:** on material statement or contract proposals,
+  reviewers answer separately (a) whether the direction is right and (b) whether
+  the exact text/proof holds, with a falsification attempt and written stop
+  condition run first (not forced per lemma).
+- **One-page walkthrough & exact-words approval:** every statement RFC includes
+  a one-page walkthrough with a concrete example before heavy proof work. Only
+  Emilio's exact quoted words linked to revision and scope count as approval
+  (general preference is not clause approval).
+- **Standing class for pure additive primitive rows:** purely additive
+  `PrimitiveTypes.lean`/`PrimitiveTable.lean` rows whose meaning is Lean's own
+  non-opaque function (zero `Contract.lean`, `Spec/{Model,Step,HeapWF}`, or
+  layout edits) may land via the Primitives Track with exact Lean citations,
+  two independent reviews, 3-way validation, and the Blueprint sync in the same
+  landing. Opaque C models, new `argTypes` preconditions, modified meanings,
+  and layout edits stay in the Core RFC queue.
 - **Defects become cards:** file a `bugs/` card and repair the implementation.
 - **Milestones first:** do not mix a new statement with proof work that is
   about to land.
