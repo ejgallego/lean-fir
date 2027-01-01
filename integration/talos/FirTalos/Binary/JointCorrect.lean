@@ -1,14 +1,12 @@
 import FirTalos.Binary.JointTheorem
-import FirTalos.Binary.ImportsCoveredProducer
+import FirTalos.Binary.Outside.Scoped
 
 /-!
 # From the joint contract to `Correct`
 
-`Correct binaryModel callPrimitives` speaks of every accepted program and of every pair of related hosts.
-`tableContract` has premises on the program. `Gaps` lists those that are open: `tableCorrect` is the theorem for each
-program that satisfies them, and `correct_of_gaps` proves that nothing else is missing for `Correct`. Runtime imports follow
-from acceptance and compilation. An external declaration needs no helper if the entry and constants cannot
-reach it and no routed function calls it. The name condition still applies.
+The helper table only needs to cover external declarations reachable from
+the source entry or a constant. The linker may retain other calls. The
+name condition still applies to every external import.
 -/
 
 set_option autoImplicit false
@@ -18,23 +16,11 @@ open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.HostedSteps
 open FirTalos.Binary FirTalos.Binary.BinaryModel FirTalos.Binary.ExternalOracleBridge
 
-/-- **The program uses only helpers that are proved.** This is all that `tableContract` asks of one compiled program and
-`Correct` does not give. A new entry of `All.entry` makes it true for more programs. -/
+/-- The outstanding program premise for the joint table. -/
 structure Gaps {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry) : Prop where
-  /-- Routing retains calls even in functions outside the reach of the entry and constants. -/
-  outside : OutsideCallsCovered (All.entry.scope m) m entry entries art.artifact.source
   /-- The table covers each external declaration that a run can enter, and no import has a name of one part. -/
   externals : InScope (All.entry.scope m) m entry art.artifact.source
-
-/-- All runtime imports are covered by construction. The two external
-premises account for every called external row. -/
-theorem Gaps.imports {m : Spec.Module} {entries : Array Name} {entry : Name}
-    {art : CompiledArtifact typedBinaryBackend m.program entries entry}
-    (gaps : Gaps art) (accepted : Accepted m entry) :
-    ImportsCovered (fun m t => All.entry.covers m t ∨ ClosureCall t) m entries art.artifact.source := by
-  have compiled := (CompilerImports.binaryBackend_compile_ok_decomp CompiledDecode.typedExportLookup art.compiled).1
-  exact (importsCovered_iff (covers := All.entry.covers) accepted compiled gaps.externals.calls).mpr gaps.outside
 
 /-- The binary imports nothing, so `PublicImported` makes every external declaration except `panicCore` private. -/
 theorem private_of_publicImported {m : Spec.Module} {entries : Array Name} {entry : Name}
@@ -55,8 +41,22 @@ theorem meetsContract_of_gaps {m : Spec.Module} {entries : Array Name} {entry : 
     (visible : PublicImported m (binaryImports art.artifact)) (gaps : Gaps art)
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     (hosts : Hosts m callPrimitives (binaryHostRel art.artifact) src tgt) : MeetsContract binaryModel art src tgt := by
-  exact tableContract art accepted (private_of_publicImported art visible) hosts.admissible hosts.interprets
-    gaps.externals (gaps.imports accepted) (warmUnchanged _ _)
+  have calls := gaps.externals
+  rw [← SourceFailure.contract_agree calls.calls (accepted_start accepted).2
+    (SourceFailure.restrict_agrees src) art tgt]
+  refine scoped_of_reaches (D := #[]) (All.entry.closed All.entry_declared) art accepted
+    (private_of_publicImported art visible)
+    ⟨SourceFailure.restrict_admissible hosts.admissible, ?_, ?_⟩ ?_ calls
+  · intro q h w wf io sel
+    have sel : All.entry.scope m q.name := sel
+    rw [SourceFailure.restrict_agrees src q sel]
+    exact hosts.interprets q h w wf io
+  · intro q h w no
+    have no : ¬ All.entry.scope m q.name := no
+    simp only [SourceFailure.restrict, no, ↓reduceIte]
+  · intro D n args s w no
+    have no : ¬ All.entry.scope m n := no
+    simp only [HelperEntry.closedHost, SourceFailure.restrictTarget, no, ↓reduceIte]
 
 /-- **The bridge**: if no accepted program has a gap, the compiler is correct for the binary model. -/
 theorem correct_of_gaps
