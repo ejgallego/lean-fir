@@ -295,7 +295,8 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
   let move := orElse (some' (cursor ``String.Pos.Raw.next)) fun _ => some' (cursor ``String.Pos.Raw.prev)
   let extract := posAlloc? e ``String.Pos.Raw.extract [some .object, some .tobject, some .tobject] .object
   let bitwiseAndStrings := orElse (orElse (orElse bitwise fun _ => move)
-    fun _ => some' extract) fun _ => some' (usizeRepr? e)
+    fun _ => some' extract) fun _ => orElse (some' (usizeRepr? e))
+      fun _ => some' (p := Platform.Typed m) (row Platform.row)
   let smallToNat : Proof (SmallToNat.Typed m n) :=
     ([SmallToNat.Op.uint8ToNat, .uint8ToBitVec, .uint16ToNat] : List SmallToNat.Op).findSome?
       fun op => (row op.row).map fun ⟨h⟩ => ⟨op, h⟩
@@ -354,6 +355,9 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
   checksSignature n [object, tobject] tobject
 #guard checksSignature ``String.Pos.Raw.extract [object, tobject, tobject] object
 #guard checksSignature ``USize.repr [usize] object
+#guard !(checksSignature `System.Platform.getNumBits [tagged] tobject)
+#guard !(checksSignature `System.Platform.getNumBits [tobject] tobject false)
+#guard !(checksSignature `System.Platform.getNumBits [tagged] tagged false)
 #guard [``UInt64.toFloat, `Float.ofModel, ``Float.ofBits].all fun n =>
   checksSignature n [uint64] float
 #guard [``Float.add, ``Float.sub, ``Float.mul, ``Float.div].all fun n =>
@@ -522,6 +526,17 @@ def tableContract? (mod : Spec.Module) (entries : Array Name) (entry : Name) : E
           tableContract _ (accepted_of_accepts accepted) priv admissible agrees externals
             imports (warmUnchanged _ _)⟩
   else .error "accepted"
+
+-- Test the actual impure signature through compilation and the joint table.
+run_cmd Elab.Command.liftCoreM do
+  let some sig ← LCNF.getImpureSignature? `System.Platform.getNumBits
+    | throwError "missing platform signature"
+  let m := Spec.Module.ofProgram (InventoryProbes.singleCall sig) (fun _ => { publicIO := false })
+  match tableContract? m #[`caller] `caller with
+  | .error msg => throwError "getNumBits failed the table contract at {msg}"
+  | .ok ⟨compiled, _⟩ =>
+    unless compiled.artifact.source.imports.any (·.declaration? == some sig.name) do
+      throwError "the platform probe did not exercise the import"
 
 /-! ## A program that creates and applies a closure -/
 

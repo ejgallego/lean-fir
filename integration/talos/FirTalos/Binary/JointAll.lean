@@ -8,6 +8,7 @@ import FirTalos.Binary.JointByteArraySizeAndReads
 import FirTalos.Binary.JointNatBitwise
 import FirTalos.Binary.JointStringPosRawExtract
 import FirTalos.Binary.JointUSizeRepr
+import FirTalos.Binary.JointPlatform
 import FirTalos.Binary.JointFloatEntry
 import FirTalos.Binary.JointNatMul
 import FirTalos.Binary.JointNatShiftLeft
@@ -66,6 +67,7 @@ The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
 25. `ArrayWrite.pushEntry` covers `Array.push` with an owned array and element.
 26. `ByteArrayEmpty.entry`, `ByteArrayPush.entry`, `ByteArrayCopySlice.entry` cover
     `ByteArray.emptyWithCapacity`, `ByteArray.push`, and `ByteArray.copySlice`.
+25. `Platform.entry` covers `System.Platform.getNumBits`.
 -/
 
 set_option autoImplicit false
@@ -366,21 +368,22 @@ private noncomputable def bitwiseAndStrings : HelperEntry tablePrimitives tableH
     StringPosRawExtract.extractEntry (by
       rintro t ((((rfl | rfl) | rfl) | rfl) | (rfl | rfl)) h <;>
         exact absurd (CallTarget.declaration.inj h) (by decide))).union
-    USizeRepr.entry (by
-      rintro t (((((rfl | rfl) | rfl) | rfl) | (rfl | rfl)) | rfl) ⟨n, eq, own⟩ <;>
-        cases eq <;> exact absurd own (by unfold USizeRepr.USizeReprOwn; decide))
+    (USizeRepr.entry.union Platform.entry (by
+      rintro t ⟨_, rfl, rfl⟩ ⟨_, eq, rfl⟩
+      exact absurd (CallTarget.declaration.inj eq) (by decide))) (by
+      rintro t (((((rfl | rfl) | rfl) | rfl) | (rfl | rfl)) | rfl)
+        (⟨_, eq, rfl⟩ | ⟨_, eq, rfl⟩) <;>
+        exact absurd (CallTarget.declaration.inj eq) (by decide))
 
 private def bitwiseAndStringNames : List Name :=
   [``Nat.log2, ``Nat.land, ``Nat.lor, ``Nat.shiftRight, ``String.Pos.Raw.next,
-   ``String.Pos.Raw.prev, ``String.Pos.Raw.extract, ``USize.repr]
+   ``String.Pos.Raw.prev, ``String.Pos.Raw.extract, ``USize.repr, `System.Platform.getNumBits]
 
 private theorem bitwiseAndStrings_mem {t : CallTarget} (h : bitwiseAndStrings.owns t) :
     ∃ n, t = .declaration n ∧ n ∈ bitwiseAndStringNames := by
-  rcases h with (((((rfl | rfl) | rfl) | rfl) | (rfl | rfl)) | rfl) | ⟨n, rfl, own⟩
-  all_goals try exact ⟨_, rfl, by decide +kernel⟩
-  change n = ``USize.repr at own
-  subst n
-  exact ⟨_, rfl, by decide +kernel⟩
+  rcases h with (((((rfl | rfl) | rfl) | rfl) | (rfl | rfl)) | rfl) |
+    (⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩)
+  all_goals exact ⟨_, rfl, by decide +kernel⟩
 
 /-- All 16 IEEE-754 `Float` primitives, arbitrary-precision `Nat.mul`, `Nat.shiftLeft`, `Int.mul`,
 `UInt32.decEq`, and `UInt8.toNat`, `UInt8.toBitVec`, `UInt16.toNat`. -/
