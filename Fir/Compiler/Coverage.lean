@@ -2041,12 +2041,12 @@ private theorem localIds_nodup_of_names_nodup
 /-- Admission hygiene and the actual local-row constructors establish
 duplicate-free physical IDs for every supported code declaration. No emitted
 table uniqueness premise is needed from the caller. -/
-theorem lowerDecl_supported_code_localIds_nodup
+theorem lowerDecl_code_localIds_nodup_of_decl
     {program : ImpureProgram} {decl : LCNF.Decl .impure}
     {code : LCNF.Code .impure} {function : Fir.Wasm.Function}
     {cachedDeclarations : Array Name}
     {closureCandidates? : Option (Array (LCNF.Decl .impure))}
-    (supported : WasmSupported program) (member : decl ∈ program.decls)
+    (declarationSupported : Fir.Wasm.supportedDecl program decl = true)
     (isCode : decl.value = .code code)
     (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
       closureCandidates? decl = .ok (some function)) :
@@ -2055,7 +2055,6 @@ theorem lowerDecl_supported_code_localIds_nodup
       refinedOk, bodyOk, resultShape, functionName, functionParams,
       functionResults, functionLocals, functionBody⟩ :=
     lowerDecl_code_success_fields isCode lowered
-  have declarationSupported := WasmSupported.supportedDecl_of_mem supported member
   simp only [Fir.Wasm.supportedDecl, Bool.and_eq_true] at declarationSupported
   have declarationHygiene := declarationSupported.1
   cases supportedParams : addSupportedDeclarationParams? program decl with
@@ -2130,6 +2129,19 @@ theorem lowerDecl_supported_code_localIds_nodup
         (params.reverse ++ refined.reverse) (by
           simpa [List.map_append] using combinedNamesUnique)
       simpa [functionParams, functionLocals] using rowsUnique
+
+theorem lowerDecl_supported_code_localIds_nodup
+    {program : ImpureProgram} {decl : LCNF.Decl .impure}
+    {code : LCNF.Code .impure} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (supported : WasmSupported program) (member : decl ∈ program.decls)
+    (isCode : decl.value = .code code)
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) :
+    ((function.params ++ function.locals).map fun entry => entry.fst).toList.Nodup :=
+  lowerDecl_code_localIds_nodup_of_decl (WasmSupported.supportedDecl_of_mem supported member)
+    isCode lowered
 
 /-- A successful lowering retains the exact effective ABI kind for every
 code-body update in its emitted function table, including both compiler and

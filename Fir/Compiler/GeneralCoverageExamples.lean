@@ -1,4 +1,5 @@
 import Fir.Compiler.GeneralCoverage
+import Fir.Wasm.Examples
 
 /-!
 # Counterexample programs for `GeneralCoverage`
@@ -972,5 +973,97 @@ theorem applyNameCollision_rejected_by_wasmSupported :
       .error (.malformed "a declaration uses the name of a generated apply function") :=
   ⟨applyCollisionModule_accepted, applyCollisionProgram_not_supported,
     fun h => applyCollisionProgram_not_supported h.1, applyCollisionProgram_lower_error⟩
+
+/-! ### Executable validation without local closure provenance -/
+
+open Fir.LeanIR.InterpreterExamples
+
+-- The returned default is a closure. The call consumes the message, then
+-- the caller drops its reference and applies the returned reference.
+private def throughPanic : ImpureProgram :=
+  { decls := #[{ abiClosureFirstDecl with value := .code (.dec y 1 true false none (.return x)) },
+      decl `panicCore #[param x erasedType, { param y tobjectType with borrow := true },
+        param z objType] tobjectType (.extern { entries := [.opaque] }),
+      decl `main #[param p objType, param x tobjectType, param y tobjectType] tobjectType (.code <|
+        .let (letDecl c objType (.pap `abiClosureFirst #[.fvar x])) <|
+        .let (letDecl u tobjectType (.fap `panicCore #[.erased, .fvar c, .fvar p])) <|
+        .dec c 1 false false none <|
+        .let (letDecl r tobjectType (.fvar u #[.fvar y])) <|
+        .return r)] }
+
+private def oversizedReuse : ImpureProgram :=
+  { decls := #[decl `main #[] tobjectType (.code <|
+      .let (letDecl x tobjectType (.lit (.nat 70))) <|
+      .let (letDecl p objType (.ctor { pairInfo with size := 1 } #[.fvar x])) <|
+      .let (letDecl r objType (.reset 1 p)) <|
+      .let (letDecl z objType
+        (.reuse r { pairInfo with size := 3 } false #[.fvar x, .fvar x, .fvar x])) <|
+      .return z)] }
+
+private def validatedLowering (p : ImpureProgram) : Bool :=
+  match lowerSupported p with
+  | .error _ => false
+  | .ok m => (validateModule m).isOk
+
+#guard validatedLowering dictionaryPureUnderApplyProgram
+#guard !closureFlowSafeProgram dictionaryPureUnderApplyProgram
+#guard validatedLowering abiClosureOversaturatedProgram
+#guard !closureFlowSafeProgram abiClosureOversaturatedProgram
+#guard match lowerSupported abiClosureOversaturatedProgram with
+  | .ok m => m.functions.any (·.name == applyName 2) &&
+    m.functions.any fun f => f.name == `main && Instruction.applyCountCode f.body == 2
+  | _ => false
+#guard validatedLowering throughPanic
+#guard !closureFlowSafeProgram throughPanic
+#guard !(validateSupported scalarClosureCallProgram).isOk
+#guard !(validateSupported unsupportedTypeProgram).isOk
+#guard !(validateSupported erasedCachedProgram).isOk
+#guard !(validateSupported fvarErasedJumpProgram).isOk
+#guard !(validateSupported applyCollisionProgram).isOk
+#guard validatedLowering abiResetReuseProgram
+#guard oversizedReuse.decls.all (supportedDecl oversizedReuse)
+#guard !reuseCapacitySafeProgram oversizedReuse
+#guard !(validateSupported oversizedReuse).isOk
+
+#guard (Contract.compileBinaryArtifact throughPanic #[`main]).isOk
+#guard (Contract.compileBinaryArtifact abiClosureOversaturatedProgram #[`main]).isOk
+#guard (Contract.compileBinaryArtifact dictionaryPureUnderApplyProgram #[`dictionaryPureApply]).isOk
+
+private def checkPanic := Spec.Module.ofProgram throughPanic (metadata := fun _ => {})
+
+-- Strict inclusion even after intersecting with Accepted and requiring a
+-- real, resident-only binary export. The conclusion concerns admission.
+set_option maxHeartbeats 2000000 in
+example : Contract.Accepted checkPanic `main ∧ ValidatedBinary throughPanic #[`main] ∧
+    ¬ WasmSupported throughPanic := by
+  have acc : Contract.Accepted checkPanic `main := by
+    refine ⟨?_, Unrefined.unrefined_of_program (by decide_cbv)⟩
+    have typed : Spec.checkModule .bits32 checkPanic = true := by cbv
+    unfold Spec.checkTier1Wide
+    cases checked : Spec.checkTier1Closures .bits32 checkPanic `main with
+    | ok => rfl
+    | error =>
+      simp only [typed, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      have cert : (Spec.RC.certifyClosures true .bits32 checkPanic `main).isOk = true := by
+        decide +kernel
+      cases h : Spec.RC.certifyClosures true .bits32 checkPanic `main with
+      | ok => rfl
+      | error => simp [h, Except.isOk, Except.toBool] at cert
+  refine ⟨acc, ⟨⟨?_, by decide, ?_⟩, ?_⟩, ?_⟩
+  · exact (validated_iff _).mpr (by cbv)
+  · intro e he
+    simp at he
+    subst e
+    exact ⟨throughPanic.decls[2], by simp [throughPanic], rfl, _, rfl⟩
+  · intro d hd attr v
+    simp only [throughPanic, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl
+    · cases v
+    · decide +kernel
+    · cases v
+  · intro h
+    simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at h
+    have no : closureFlowSafeProgram throughPanic = false := by decide +kernel
+    exact Bool.false_ne_true (no.symm.trans h.1.2)
 
 end Fir.Compiler.GeneralCoverage

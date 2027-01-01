@@ -3625,7 +3625,7 @@ private theorem effectiveDeclResultKind?_of_singleton_code
 
 private theorem allInitializersHaveCacheGuard_of_lower
     {program : ImpureProgram} {raw : Fir.Wasm.Module}
-    (hSup : WasmSupported program)
+    (hSup : ValidatedProgram program)
     (hNames : program.NamesUnique)
     (hLow : Fir.Wasm.lower program = .ok raw)
     (hValid : Fir.Wasm.validateModule raw = .ok ()) :
@@ -3633,9 +3633,7 @@ private theorem allInitializersHaveCacheGuard_of_lower
   have hEqs := lower_success_field_equations hLow
   obtain ⟨declared, hFM, _⟩ := lower_decls_filterMapM hLow
   have ⟨_, hFwd⟩ := list_filterMapM_mem_inv hFM
-  have hSupProg : supportedProgram program = true := hSup
-  simp only [supportedProgram, Bool.and_eq_true] at hSupProg
-  have hAllSupDecl := Array.all_eq_true'.mp hSupProg.1.1
+  have hAllSupDecl := Array.all_eq_true'.mp hSup.1
   intro name hNameInit fn hFnMem hFnName
   have hFnFind : raw.functions.find? (·.name == name) = some fn := by
     have hShape := validateModuleShape_of_validateModule hValid
@@ -3880,12 +3878,12 @@ private theorem allInitializersHaveCacheGuard_of_lower
 
 /-! ## Section 4: Public Stage 2 `Covers` Theorems -/
 
-/-- For any `WasmSupported`, `NamesUnique` program whose lowering and checked
+/-- For any `ValidatedProgram`, `NamesUnique` program whose lowering and checked
 tail-call elimination succeed, `CachedExport.route` succeeds on *any* requested
 export list `entries` and preserves symbolic module validation. -/
-theorem route_ok_of_lowerWithTailCalls
+theorem route_ok_of_validated
     {program : ImpureProgram} {raw lowered : Fir.Wasm.Module} {entries : Array Name}
-    (hSup : WasmSupported program)
+    (hSup : ValidatedProgram program)
     (hNames : program.NamesUnique)
     (hLow : Fir.Wasm.lower program = .ok raw)
     (hTail : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered) :
@@ -3916,10 +3914,10 @@ theorem route_ok_of_lowerWithTailCalls
   exact route_ok_of_valid_and_guard hValLowered hGuardLowered
 
 /-- Unconditional end-to-end symbolic lowering, tail-call elimination, and
-export routing coverage for every `WasmSupported`, `NamesUnique` program. -/
-theorem routed_ok_of_supported
+export routing coverage for every `ValidatedProgram`, `NamesUnique` program. -/
+theorem routed_ok_of_validated
     {program : ImpureProgram} {entries : Array Name}
-    (hSup : WasmSupported program)
+    (hSup : ValidatedProgram program)
     (hNames : program.NamesUnique) :
     ∃ raw lowered routed,
       Fir.Wasm.lower program = .ok raw ∧
@@ -3929,20 +3927,20 @@ theorem routed_ok_of_supported
       Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed ∧
       Fir.Wasm.validateModule routed = .ok () := by
   obtain ⟨raw, lowered, hLow, hValRaw, hTail, hValLow⟩ :=
-    GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup hNames
+    GeneralCoverage.lowerWithTailCalls_ok_of_validated hSup hNames
   obtain ⟨routed, hRoute, hValRouted⟩ :=
-    route_ok_of_lowerWithTailCalls hSup hNames hLow hTail
+    route_ok_of_validated hSup hNames hLow hTail
   exact ⟨raw, lowered, routed, hLow, hValRaw, hTail, hValLow, hRoute, hValRouted⟩
 
-/-- **Unconditional Stage 2 `Covers` coverage for `Accepted` & `SupportedEntries`
-modules:** every `Accepted`, `SupportedEntries` module lowers, passes checked
+/-- **Unconditional Stage 2 `Covers` coverage for `Accepted` & `ValidatedEntries`
+modules:** every `Accepted`, `ValidatedEntries` module lowers, passes checked
 tail-call elimination, routes all requested exports through `CachedExport.route`,
 and validates at every stage, with every `e ∈ entries` exported in `routed.exports`
 and defined in `routed.functions` with its original lowered signature. -/
-theorem routed_ok_of_accepted
+theorem routed_ok_of_validatedEntries
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries) :
+    (hSup : ValidatedEntries m.program entries) :
     ∃ raw lowered routed,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Wasm.validateModule raw = .ok () ∧
@@ -3955,7 +3953,7 @@ theorem routed_ok_of_accepted
         ∃ fn ∈ routed.functions, fn.name = e) := by
   have hNames := Coverage.accepted_program_names_unique hAcc
   obtain ⟨raw, lowered, routed, hLow, hValRaw, hTail, hValLow, hRoute, hValRouted⟩ :=
-    routed_ok_of_supported hSup.1 hNames
+    routed_ok_of_validated hSup.1 hNames
   have ⟨raw', hLow', _, hTailExp, _, _, hTailFns⟩ :=
     Coverage.lowerWithTailCalls_preserves_module_tables hTail
   have hRawEq : raw' = raw := Except.ok.inj (hLow'.symm.trans hLow)
@@ -3986,13 +3984,13 @@ theorem routed_ok_of_accepted
   rw [hRName, hAt, hShape.1, hRawFnName, hdName]
 
 /-- Export-lookup-ready corollary directly matching `Covers`'s arguments
-(`Accepted m entry`, `SupportedEntries m.program entries`, `entry ∈ entries`),
+(`Accepted m entry`, `ValidatedEntries m.program entries`, `entry ∈ entries`),
 also certifying duplicate-free `routed.exports` and that `entry` itself is
 defined and exported in `routed`. -/
-theorem routed_entry_export_ready_of_accepted
+theorem routed_entry_export_ready_of_validated
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntry : entry ∈ entries) :
     ∃ raw lowered routed,
       Fir.Wasm.lower m.program = .ok raw ∧
@@ -4004,7 +4002,7 @@ theorem routed_entry_export_ready_of_accepted
       (∃ fn ∈ routed.functions, fn.name = entry) ∧
       (∀ e ∈ entries, e ∈ routed.exports ∧ ∃ fn ∈ routed.functions, fn.name = e) := by
   obtain ⟨raw, lowered, routed, hLow, _, hTail, _, hRoute, hValRouted, hAllEntries⟩ :=
-    routed_ok_of_accepted hAcc hSup
+    routed_ok_of_validatedEntries hAcc hSup
   have hExpNodup : routed.exports.toList.Nodup := by
     have hShape := validateModuleShape_of_validateModule hValRouted
     rw [validateModuleShape_eq_spec] at hShape
@@ -4050,5 +4048,63 @@ theorem routed_entry_export_ready_of_accepted
   obtain ⟨hEntryExp, hEntryFn⟩ := hAllEntries entry hEntry
   exact ⟨raw, lowered, routed, hLow, hTail, hRoute, hValRouted, hExpNodup,
     hEntryExp, hEntryFn, hAllEntries⟩
+
+/-! Specializations to the current backend domain. -/
+
+theorem route_ok_of_lowerWithTailCalls
+    {program : ImpureProgram} {raw lowered : Fir.Wasm.Module} {entries : Array Name}
+    (hSup : WasmSupported program)
+    (hNames : program.NamesUnique)
+    (hLow : Fir.Wasm.lower program = .ok raw)
+    (hTail : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered) :
+    ∃ routed,
+      Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed ∧
+      Fir.Wasm.validateModule routed = .ok () :=
+  route_ok_of_validated (validated_of_supported hSup) hNames hLow hTail
+
+theorem routed_ok_of_supported
+    {program : ImpureProgram} {entries : Array Name}
+    (hSup : WasmSupported program)
+    (hNames : program.NamesUnique) :
+    ∃ raw lowered routed,
+      Fir.Wasm.lower program = .ok raw ∧
+      Fir.Wasm.validateModule raw = .ok () ∧
+      Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered ∧
+      Fir.Wasm.validateModule lowered = .ok () ∧
+      Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed ∧
+      Fir.Wasm.validateModule routed = .ok () :=
+  routed_ok_of_validated (validated_of_supported hSup) hNames
+
+theorem routed_ok_of_accepted
+    {m : Spec.Module} {entry : Name} {entries : Array Name}
+    (hAcc : Accepted m entry)
+    (hSup : SupportedEntries m.program entries) :
+    ∃ raw lowered routed,
+      Fir.Wasm.lower m.program = .ok raw ∧
+      Fir.Wasm.validateModule raw = .ok () ∧
+      Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
+      Fir.Wasm.validateModule lowered = .ok () ∧
+      Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed ∧
+      Fir.Wasm.validateModule routed = .ok () ∧
+      (∀ e ∈ entries,
+        e ∈ routed.exports ∧
+        ∃ fn ∈ routed.functions, fn.name = e) :=
+  routed_ok_of_validatedEntries hAcc (validatedEntries_of_supported hSup)
+
+theorem routed_entry_export_ready_of_accepted
+    {m : Spec.Module} {entry : Name} {entries : Array Name}
+    (hAcc : Accepted m entry)
+    (hSup : SupportedEntries m.program entries)
+    (hEntry : entry ∈ entries) :
+    ∃ raw lowered routed,
+      Fir.Wasm.lower m.program = .ok raw ∧
+      Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
+      Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed ∧
+      Fir.Wasm.validateModule routed = .ok () ∧
+      routed.exports.toList.Nodup ∧
+      entry ∈ routed.exports ∧
+      (∃ fn ∈ routed.functions, fn.name = entry) ∧
+      (∀ e ∈ entries, e ∈ routed.exports ∧ ∃ fn ∈ routed.functions, fn.name = e) :=
+  routed_entry_export_ready_of_validated hAcc (validatedEntries_of_supported hSup) hEntry
 
 end Fir.Compiler.RoutedCoverage

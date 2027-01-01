@@ -1,6 +1,7 @@
 module
 
 public import Fir.Compiler.Coverage
+public import Fir.Compiler.ValidationDomain
 public import Fir.Wasm.RuntimeOpLaws
 public import Fir.Wasm.ValidateLaws
 public import Std.Data.HashSet.Lemmas
@@ -1236,13 +1237,12 @@ private theorem cachedDeclarationNames_spec (program : ImpureProgram) :
   exact or_congr ((h1.1 name).trans (by simp [Array.mem_toList_iff]))
     (by simp [Array.mem_toList_iff])
 
-/-- Every `WasmSupported` program satisfies `NoApplyNameCollision`. -/
-theorem noApplyNameCollision_of_wasmSupported
-    {program : ImpureProgram} (hSup : WasmSupported program) :
+/-- Every `ValidatedProgram` program satisfies `NoApplyNameCollision`. -/
+theorem noApplyNameCollision_of_validated
+    {program : ImpureProgram} (hSup : ValidatedProgram program) :
     NoApplyNameCollision program := by
   intro decl hMem
-  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
-  have hDecl := (Array.all_eq_true'.mp hSup.1.1) decl hMem
+  have hDecl := (Array.all_eq_true'.mp hSup.1) decl hMem
   simp only [supportedDecl, Bool.and_eq_true] at hDecl
   exact eq_of_beq hDecl.2.1.1.2
 
@@ -1395,13 +1395,12 @@ decreasing_by all_goals simp_wf <;> omega
 
 end
 
-/-- Every `WasmSupported` program satisfies `DirectErasedJumpsProgram`. -/
-theorem directErasedJumpsProgram_of_wasmSupported
-    {program : ImpureProgram} (hSup : WasmSupported program) :
+/-- Every `ValidatedProgram` program satisfies `DirectErasedJumpsProgram`. -/
+theorem directErasedJumpsProgram_of_validated
+    {program : ImpureProgram} (hSup : ValidatedProgram program) :
     DirectErasedJumpsProgram program := by
   intro decl hMem
-  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
-  have hDecl := (Array.all_eq_true'.mp hSup.1.1) decl hMem
+  have hDecl := (Array.all_eq_true'.mp hSup.1) decl hMem
   simp only [supportedDecl, Bool.and_eq_true] at hDecl
   cases hVal : decl.value with
   | extern _ => trivial
@@ -1605,12 +1604,11 @@ private abbrev NoErasedNullaryFaps (program : ImpureProgram) : Prop :=
       program.findDecl? name = some target →
       effectiveDeclarationResultKind? target ≠ some .erased
 
-private theorem noErasedNullaryFaps_of_wasmSupported
-    {program : ImpureProgram} (hSup : WasmSupported program) :
+private theorem noErasedNullaryFaps_of_validated
+    {program : ImpureProgram} (hSup : ValidatedProgram program) :
     NoErasedNullaryFaps program := by
   intro decl hDeclMem code hVal name target hFap hFind
-  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
-  have hDecl := (Array.all_eq_true'.mp hSup.1.1) decl hDeclMem
+  have hDecl := (Array.all_eq_true'.mp hSup.1) decl hDeclMem
   simp only [supportedDecl, Bool.and_eq_true] at hDecl
   have hBody := hDecl.2.2
   cases hP : addSupportedDeclarationParams? program decl with
@@ -1619,15 +1617,15 @@ private theorem noErasedNullaryFaps_of_wasmSupported
       simp only [hP, hVal, supportedCode] at hBody
       exact hasNullaryFap_not_erased_of_supported hBody hFap target hFind
 
-/-- Every `WasmSupported`, name-unique program satisfies `NoErasedCachedCalls`. -/
-theorem noErasedCachedCalls_of_wasmSupported
-    {program : ImpureProgram} (hSup : WasmSupported program)
+/-- Every `ValidatedProgram`, name-unique program satisfies `NoErasedCachedCalls`. -/
+theorem noErasedCachedCalls_of_validated
+    {program : ImpureProgram} (hSup : ValidatedProgram program)
     (hNames : program.NamesUnique) :
     NoErasedCachedCalls program := by
   intro name hMem target hFind
   rcases (cachedDeclarationNames_spec program).1 name |>.mp hMem with
     ⟨decl, hDeclMem, code, hVal, hFap⟩ | ⟨decl, hDeclMem, hConst, hNm⟩
-  · exact noErasedNullaryFaps_of_wasmSupported hSup decl hDeclMem code hVal name target hFap hFind
+  · exact noErasedNullaryFaps_of_validated hSup decl hDeclMem code hVal name target hFap hFind
   · have hFindL : program.decls.toList.find? (·.name == name) = some target := by
       unfold Program.findDecl? at hFind
       rw [← Array.find?_toList] at hFind
@@ -3851,7 +3849,7 @@ decreasing_by all_goals simp_wf <;> omega
 
 end
 
-/-! ### Module-level lowering coverage (`lower_ok_of_supported`) -/
+/-! ### Module-level lowering coverage (`lower_ok_of_validated`) -/
 
 private def CollectOpsStateOk (P : RuntimeOp → Prop)
     (st : Array RuntimeOp × Std.HashSet RuntimeOp) : Prop :=
@@ -4425,18 +4423,17 @@ private theorem filterMapM_ok_of_all {α β ε : Type} {f : α → Except ε (Op
   · intro x hx y hfx
     exact hMap x (Array.mem_toList_iff.mpr hx) y hfx
 
-/-- **General module-level lowering coverage**: every `WasmSupported` program
+/-- **General module-level lowering coverage**: every `ValidatedProgram` program
 lowers cleanly to a symbolic Wasm module. -/
-theorem lower_ok_of_supported
+theorem lower_ok_of_validated
     {program : ImpureProgram}
-    (hSup : WasmSupported program) :
+    (hSup : ValidatedProgram program) :
     ∃ m, Fir.Wasm.lower program = .ok m := by
-  have hNoErased := noErasedNullaryFaps_of_wasmSupported hSup
-  have hDirect := directErasedJumpsProgram_of_wasmSupported hSup
-  have hNoApply := noApplyNameCollision_of_wasmSupported hSup
+  have hNoErased := noErasedNullaryFaps_of_validated hSup
+  have hDirect := directErasedJumpsProgram_of_validated hSup
+  have hNoApply := noApplyNameCollision_of_validated hSup
   have hAllDecl : ∀ d ∈ program.decls, supportedDecl program d = true := by
-    simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
-    exact Array.all_eq_true'.mp hSup.1.1
+    exact Array.all_eq_true'.mp hSup.1
   have hLowerAll : ∀ d ∈ program.decls,
       ∃ o, lowerDeclWithClosureCandidates program (cachedDeclarationNames program) none d = .ok o := by
     intro d hd
@@ -5559,7 +5556,7 @@ private structure LoweredModuleFacts (program : ImpureProgram) (m : Fir.Wasm.Mod
 
 private theorem loweredModuleFacts_of_lower
     {program : ImpureProgram} {m : Fir.Wasm.Module}
-    (hSup : WasmSupported program)
+    (hSup : ValidatedProgram program)
     (hNames : program.NamesUnique)
     (hNoErased : NoErasedCachedCalls program)
     (hDirect : DirectErasedJumpsProgram program)
@@ -5570,8 +5567,7 @@ private theorem loweredModuleFacts_of_lower
   dsimp only [Option.map_none, Option.getD_none] at hFns0 hModEq
   replace hFresh0 := applyFunctions_fresh (targets := program.decls) (functions := declared0) hFresh0
   have hAllDecl : ∀ d ∈ program.decls, supportedDecl program d = true := by
-    simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
-    exact Array.all_eq_true'.mp hSup.1.1
+    exact Array.all_eq_true'.mp hSup.1
   have hNoErasedFaps : NoErasedNullaryFaps program := fun d hd code hV name target hFap hFind =>
     hNoErased name ((cachedDeclarationNames_spec program).1 name |>.mpr (Or.inl ⟨d, hd, code, hV, hFap⟩))
       target hFind
@@ -5901,7 +5897,7 @@ private theorem loweredModule_apply_signature
 private theorem loweredModule_initializer_spec
     {program : ImpureProgram} {m : Fir.Wasm.Module}
     {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
-    (hSup : WasmSupported program)
+    (hSup : ValidatedProgram program)
     (hFacts : LoweredModuleFacts program m declared extImports)
     {name : Name} (hMem : name ∈ m.initializers) :
     ∃ target k sig,
@@ -5913,8 +5909,7 @@ private theorem loweredModule_initializer_spec
       m.checkIndex.callSignature? (.declaration name) = some sig ∧
       sig.params = #[] ∧ sig.results = #[k] := by
   have hAllDecl : ∀ d ∈ program.decls, supportedDecl program d = true := by
-    simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
-    exact Array.all_eq_true'.mp hSup.1.1
+    exact Array.all_eq_true'.mp hSup.1
   rw [hFacts.initsEq] at hMem
   rcases (cachedDeclarationNames_spec program).1 name |>.mp hMem with
     ⟨d, hd, code, hV, hFap⟩ | ⟨d, hd, hConst, hNm⟩
@@ -5965,7 +5960,7 @@ private theorem loweredModule_initializer_spec
 private theorem lazyCacheInitializersValid_of_lower
     {program : ImpureProgram} {m : Fir.Wasm.Module}
     {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
-    (hSup : WasmSupported program)
+    (hSup : ValidatedProgram program)
     (hFacts : LoweredModuleFacts program m declared extImports) :
     m.lazyCacheInitializersValid = true := by
   unfold Module.lazyCacheInitializersValid
@@ -6000,7 +5995,7 @@ private theorem array_getElem?_push_push {α : Type} (acc : Array α) (x y : α)
 private theorem globalKinds_cache_of_lower
     {program : ImpureProgram} {m : Fir.Wasm.Module}
     {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
-    (hSup : WasmSupported program)
+    (hSup : ValidatedProgram program)
     (hFacts : LoweredModuleFacts program m declared extImports)
     {idx : Nat} {name : Name} {target : LCNF.Decl .impure} {k : AbiKind}
     (hIdx : m.initializers[idx]? = some name)
@@ -6093,7 +6088,7 @@ private theorem globalKinds_cache_of_lower
 private theorem validateModuleShape_ok_of_lower
     {program : ImpureProgram} {m : Fir.Wasm.Module}
     {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
-    (hSup : WasmSupported program)
+    (hSup : ValidatedProgram program)
     (hFacts : LoweredModuleFacts program m declared extImports) :
     validateModuleShape m = .ok () := by
   rw [validateModuleShape_eq_spec]
@@ -10157,7 +10152,7 @@ private theorem validateFunction_applyFunction_ok
 private theorem validateFunction_ok_of_lower
     {program : ImpureProgram} {m : Fir.Wasm.Module}
     {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
-    (hSup : WasmSupported program)
+    (hSup : ValidatedProgram program)
     (hNoErased : NoErasedCachedCalls program)
     (hDirect : DirectErasedJumpsProgram program)
     (hFacts : LoweredModuleFacts program m declared extImports)
@@ -10167,13 +10162,12 @@ private theorem validateFunction_ok_of_lower
   rcases hSplit with hDeclMem | hAppMem
   · obtain ⟨d, hdMem, code, hVal, hLowD, _, _, hResSome, _, hLabNodup⟩ :=
       hFacts.declaredFromDecl fn hDeclMem
-    have hLocNodup := Coverage.lowerDecl_supported_code_localIds_nodup hSup hdMem hVal hLowD
     obtain ⟨params, collected, refined, body, results, hParams, hCollect, hRefine, hBody,
         _, _, hFnParams, _, hFnLocals, hFnBody⟩ :=
       Coverage.lowerDecl_code_success_fields hVal hLowD
     have hSupD : supportedDecl program d = true := by
-      simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
-      exact (Array.all_eq_true'.mp hSup.1.1) d hdMem
+      exact (Array.all_eq_true'.mp hSup.1) d hdMem
+    have hLocNodup := Coverage.lowerDecl_code_localIds_nodup_of_decl hSupD hVal hLowD
     simp only [supportedDecl, Bool.and_eq_true] at hSupD
     have hHygD := hSupD.1
     have hSupBody := hSupD.2.2
@@ -10302,17 +10296,17 @@ private theorem validateFunction_ok_of_lower
 
 /-! ## Section 6: Public General Lowering, Validation, and Tail-Call Coverage Theorems -/
 
-/-- Every `WasmSupported`, name-unique program whose lowering succeeds produces
+/-- Every `ValidatedProgram`, name-unique program whose lowering succeeds produces
 a symbolic Wasm module accepted by `Fir.Wasm.validateModule` (including all
 generated apply functions). -/
-theorem validateModule_ok_of_lower
+theorem validateModule_ok_of_validated
     {program : ImpureProgram} {m : Fir.Wasm.Module}
-    (hSup : WasmSupported program)
+    (hSup : ValidatedProgram program)
     (hNames : program.NamesUnique)
     (hLow : Fir.Wasm.lower program = .ok m) :
     Fir.Wasm.validateModule m = .ok () := by
-  have hNoErased := noErasedCachedCalls_of_wasmSupported hSup hNames
-  have hDirect := directErasedJumpsProgram_of_wasmSupported hSup
+  have hNoErased := noErasedCachedCalls_of_validated hSup hNames
+  have hDirect := directErasedJumpsProgram_of_validated hSup
   obtain ⟨declared, extImports, hFacts⟩ :=
     loweredModuleFacts_of_lower hSup hNames hNoErased hDirect hLow
   exact validateModule_ok_of_parts
@@ -10321,7 +10315,65 @@ theorem validateModule_ok_of_lower
     (fun fn hfn => validateFunction_ok_of_lower hSup hNoErased hDirect hFacts hfn)
 
 /-- End-to-end symbolic lowering, validation, and checked tail-call elimination
-coverage for every `WasmSupported`, name-unique program. -/
+coverage for every `ValidatedProgram`, name-unique program. -/
+theorem lowerWithTailCalls_ok_of_validated
+    {program : ImpureProgram}
+    (hSup : ValidatedProgram program)
+    (hNames : program.NamesUnique) :
+    ∃ raw lowered,
+      Fir.Wasm.lower program = .ok raw ∧
+      Fir.Wasm.validateModule raw = .ok () ∧
+      Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered ∧
+      Fir.Wasm.validateModule lowered = .ok () := by
+  obtain ⟨raw, hLow⟩ := lower_ok_of_validated hSup
+  have hValRaw := validateModule_ok_of_validated hSup hNames hLow
+  have hTail := Coverage.lowerWithTailCalls_eq_of_valid hLow hValRaw
+  exact ⟨raw, _, hLow, hValRaw, hTail, Coverage.validateModule_of_lowerWithTailCalls_success hTail⟩
+
+/-- Unconditional end-to-end symbolic lowering, validation, and checked
+tail-call elimination coverage for any `Accepted` and `ValidatedEntries` module. -/
+theorem lowerWithTailCalls_ok_of_validatedEntries
+    {m : Spec.Module} {entry : Name} {entries : Array Name}
+    (hAcc : Accepted m entry)
+    (hSup : ValidatedEntries m.program entries) :
+    ∃ raw lowered,
+      Fir.Wasm.lower m.program = .ok raw ∧
+      Fir.Wasm.validateModule raw = .ok () ∧
+      Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
+      Fir.Wasm.validateModule lowered = .ok () :=
+  lowerWithTailCalls_ok_of_validated hSup.1 (Coverage.accepted_program_names_unique hAcc)
+
+/-! Specializations to the current backend domain. -/
+
+theorem noApplyNameCollision_of_wasmSupported
+    {program : ImpureProgram} (hSup : WasmSupported program) :
+    NoApplyNameCollision program :=
+  noApplyNameCollision_of_validated (validated_of_supported hSup)
+
+theorem directErasedJumpsProgram_of_wasmSupported
+    {program : ImpureProgram} (hSup : WasmSupported program) :
+    DirectErasedJumpsProgram program :=
+  directErasedJumpsProgram_of_validated (validated_of_supported hSup)
+
+theorem noErasedCachedCalls_of_wasmSupported
+    {program : ImpureProgram} (hSup : WasmSupported program) (hNames : program.NamesUnique) :
+    NoErasedCachedCalls program :=
+  noErasedCachedCalls_of_validated (validated_of_supported hSup) hNames
+
+theorem lower_ok_of_supported
+    {program : ImpureProgram}
+    (hSup : WasmSupported program) :
+    ∃ m, Fir.Wasm.lower program = .ok m :=
+  lower_ok_of_validated (validated_of_supported hSup)
+
+theorem validateModule_ok_of_lower
+    {program : ImpureProgram} {m : Fir.Wasm.Module}
+    (hSup : WasmSupported program)
+    (hNames : program.NamesUnique)
+    (hLow : Fir.Wasm.lower program = .ok m) :
+    Fir.Wasm.validateModule m = .ok () :=
+  validateModule_ok_of_validated (validated_of_supported hSup) hNames hLow
+
 theorem lowerWithTailCalls_ok_of_supported
     {program : ImpureProgram}
     (hSup : WasmSupported program)
@@ -10330,14 +10382,9 @@ theorem lowerWithTailCalls_ok_of_supported
       Fir.Wasm.lower program = .ok raw ∧
       Fir.Wasm.validateModule raw = .ok () ∧
       Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered ∧
-      Fir.Wasm.validateModule lowered = .ok () := by
-  obtain ⟨raw, hLow⟩ := lower_ok_of_supported hSup
-  have hValRaw := validateModule_ok_of_lower hSup hNames hLow
-  have hTail := Coverage.lowerWithTailCalls_eq_of_valid hLow hValRaw
-  exact ⟨raw, _, hLow, hValRaw, hTail, Coverage.validateModule_of_lowerWithTailCalls_success hTail⟩
+      Fir.Wasm.validateModule lowered = .ok () :=
+  lowerWithTailCalls_ok_of_validated (validated_of_supported hSup) hNames
 
-/-- Unconditional end-to-end symbolic lowering, validation, and checked
-tail-call elimination coverage for any `Accepted` and `SupportedEntries` module. -/
 theorem lowerWithTailCalls_ok_of_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
@@ -10347,6 +10394,6 @@ theorem lowerWithTailCalls_ok_of_accepted
       Fir.Wasm.validateModule raw = .ok () ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
       Fir.Wasm.validateModule lowered = .ok () :=
-  lowerWithTailCalls_ok_of_supported hSup.1 (Coverage.accepted_program_names_unique hAcc)
+  lowerWithTailCalls_ok_of_validatedEntries hAcc (validatedEntries_of_supported hSup)
 
 end Fir.Compiler.GeneralCoverage

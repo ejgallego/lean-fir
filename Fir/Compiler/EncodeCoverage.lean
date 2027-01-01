@@ -5090,10 +5090,10 @@ lowering, tail-call elimination, `BinaryNames.prepare`, `CachedExport.route` on
 the wire-renamed `entries.map binaryName`, symbolic validation, and binary
 encoding all succeed, with every requested `binaryName e` defined and exported
 in `routed`. -/
-theorem prepared_then_routed_ok_of_accepted
+theorem prepared_then_routed_ok_of_validated
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true) :
     ∃ raw lowered routed,
@@ -5111,7 +5111,7 @@ theorem prepared_then_routed_ok_of_accepted
         Fir.Wasm.Emit.encodeValidated routed = .ok bytes := by
   have hNames := Coverage.accepted_program_names_unique hAcc
   obtain ⟨raw, lowered, hLow, hValRaw, hTail, hValLow⟩ :=
-    GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup.1 hNames
+    GeneralCoverage.lowerWithTailCalls_ok_of_validated hSup.1 hNames
   have hSafeLow := prepareSafe_of_lowerWithTailCalls_binarySupported hResExt hTail
   have ⟨raw', hLow', _, hTailExp, hTailInits, hTailOps, hTailFns⟩ :=
     Coverage.lowerWithTailCalls_preserves_module_tables hTail
@@ -5236,5 +5236,28 @@ theorem compileBinaryArtifact_of_linked_valid
       exact ⟨⟨bs, linked, source, hOk⟩, by simp [hSize], rfl, rfl, hSize⟩
     · right
       simp [hSize]
+
+/-! Specializations to the current backend domain. -/
+
+theorem prepared_then_routed_ok_of_accepted
+    {m : Spec.Module} {entry : Name} {entries : Array Name}
+    (hAcc : Accepted m entry)
+    (hSup : SupportedEntries m.program entries)
+    (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
+      Fir.Compiler.Contract.residentExtern d = true) :
+    ∃ raw lowered routed,
+      Fir.Wasm.lower m.program = .ok raw ∧
+      Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
+      let prepared := BinaryNames.prepare lowered
+      Fir.Wasm.validateModule prepared = .ok () ∧
+      AllInitializersHaveCacheGuard prepared ∧
+      Fir.Wasm.Emit.CachedExport.route prepared (entries.map binaryName) = .ok routed ∧
+      Fir.Wasm.validateModule routed = .ok () ∧
+      (∀ e ∈ entries,
+        binaryName e ∈ routed.exports ∧
+        ∃ fn ∈ routed.functions, fn.name = binaryName e) ∧
+      ∃ bytes, Fir.Wasm.Emit.encode routed = .ok bytes ∧
+        Fir.Wasm.Emit.encodeValidated routed = .ok bytes :=
+  prepared_then_routed_ok_of_validated hAcc (validatedEntries_of_supported hSup) hResExt
 
 end Fir.Compiler.EncodeCoverage
