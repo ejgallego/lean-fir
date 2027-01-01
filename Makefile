@@ -52,7 +52,9 @@ examples:
 		Fir.Wasm.ClosureFlowTests Fir.Wasm.LowerCacheTests Fir.Wasm.LowerErasureTests \
 		Fir.Wasm.Concrete Fir.Wasm.Concrete.Examples Fir.Wasm.Concrete.SpecBridgeTests \
 		Fir.Wasm.Emit.ModuleSource Fir.Wasm.Emit.NativeSymbol \
-		Fir.Wasm.Emit.Tests.NatMultiplication Fir.Wasm.Emit.Tests.SymbolicValidatorEquations
+		Fir.Wasm.Emit.Tests.NatMultiplication Fir.Wasm.Emit.Tests.SymbolicValidatorEquations \
+		Fir.Compiler.GeneralCoverageExamples Fir.Compiler.LinkCoverageGeneral \
+		Fir.Wasm.Bits32 Fir.Wasm.Bits32.Tests
 
 scalar-surface-check:
 	@bash scripts/quiet-run.sh scalar-surface-build -- lake exe fir-wasm-scalar-surface _build/wasm-scalar-surface.wasm

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from check_build_coverage import imports, build_roots, unreached
+from check_build_coverage import build_roots, imports, unreached, without_blueprint
 
 
 class BuildCoverageTests(unittest.TestCase):
@@ -24,6 +24,12 @@ class BuildCoverageTests(unittest.TestCase):
         script = ('  "${root_lake[@]}" build \\\n    Fir.A \\\n    Fir.A:c \\\n    fir-exe\n}\n'
                   "( cd x; lake build +FirTalos.B )\n")
         self.assertEqual(build_roots(script), {"Fir.A", "FirTalos.B"})
+
+    def test_leaves_out_what_only_the_blueprint_builds(self) -> None:
+        makefile = ("blueprint: x\n\t@cd blueprint; \\\n\tlake build Fir.A\n\nblueprint-targets:\n"
+                    "\tlake build +Fir.B\n\ncheck:\n\tlake build Fir.C\n")
+        self.assertEqual(build_roots(makefile), {"Fir.A", "Fir.B", "Fir.C"})
+        self.assertEqual(build_roots(without_blueprint(makefile)), {"Fir.C"})
 
     def test_finds_files_and_whole_groups_that_nothing_builds(self) -> None:
         modules = {"Fir": ["Fir.A"], "Fir.A": ["Lean"], "Fir.Lost": ["Fir.A"],
