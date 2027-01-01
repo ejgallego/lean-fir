@@ -81,19 +81,6 @@ def ObjectWF (m : Module) (obj : HeapObject a) : Prop :=
   | .array xs => ∀ v ∈ xs, v.matchesType .tobject = true
   | _ => True
 
-/-- Link between the two parameters of an expanded reset continuation.
-The original location comes from the isShared producer, even on the slow
-path, where the original reference may already have been consumed. -/
-structure ResetPair (a : WordSize) where
-  original : Location
-  token : Value a
-  shared : Value a
-
-def ResetPair.valid (h : Heap a) (pair : ResetPair a) : Prop :=
-  (pair.shared = .scalar (.uint8 0) ∧ pair.token = .object (.heap pair.original) ∧
-    ∃ c, h[pair.original]? = some c ∧ c.exclusive = true) ∨
-  (pair.shared = .scalar (.uint8 1) ∧ pair.token = .erased)
-
 /-- The slots that can be open in a constructor: its fields, and the slots from `maxObjectFields` on, which no object has.
 An open slot of the second kind takes no share away. It only says that the object has one owner. -/
 def Openable (obj : Constructor a) (j : Nat) : Prop :=

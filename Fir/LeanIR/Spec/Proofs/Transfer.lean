@@ -1,7 +1,6 @@
 module
 
 public import Fir.LeanIR.Spec.Proofs.Accounting
-import Fir.LeanIR.CoreBodies
 
 @[expose] public section
 namespace Fir.LeanIR.Spec
@@ -129,52 +128,5 @@ def applicationShares (r : Shares) (frames : List (Frame a)) (st : State a) : Sh
       else []
     give r (xs.toList ++ extra)
   | _ => r
-
-theorem ResetPair.fromPolicy (policy : ExclusivityPolicy a) (old : h[i]? = some c) :
-    ResetPair.valid h ⟨i, if policy.choose c then .object (.heap i) else .erased,
-      .scalar (.uint8 (if policy.choose c then 0 else 1))⟩ := by
-  by_cases e : policy.choose c
-  · exact .inl ⟨by simp [e],by simp [e],c,old,policy.sound _ e⟩
-  · exact .inr ⟨by simp [e],by simp [e]⟩
-
-theorem ResetPair.afterWrite {pair : ResetPair a} (ok : pair.valid h)
-    (old : h[i]? = some c) (obj : HeapObject a) :
-    pair.valid (h.setIfInBounds i {c with object := obj}) := by
-  rcases ok with ⟨a,b,d,e,ex⟩ | ok
-  · refine .inl ⟨a,b,?_⟩
-    rw [Array.getElem?_setIfInBounds]
-    by_cases eq : i = pair.original
-    · subst i; rw [ite_eq_left rfl,ite_eq_left (Array.getElem?_eq_some_iff.mp old).choose]
-      have : c = d := Option.some.inj (old.symm.trans e)
-      subst d
-      exact ⟨_,rfl,ex⟩
-    · rw [ite_eq_right eq]; exact ⟨_,e,ex⟩
-  · exact .inr ok
-
-/-- The expanded reset join binds token and flag together. The erased
-token on the slow branch remains valid even after original is freed. -/
-theorem ResetPair.bindJoin {pair : ResetPair a} (ok : pair.valid h)
-    (base : Env a) (x b : Param)
-    (tokenTy : ImpureType.ofExpr? x.type = some .tobject)
-    (flagTy : ImpureType.ofExpr? b.type = some (.scalar .uint8)) :
-    bindParams base #[x,b] #[pair.token,pair.shared] =
-      .ok ((b.fvarId,pair.shared) :: (x.fvarId,pair.token) :: base) := by
-  simp [bindParams,ensure,tokenTy,flagTy,CoreBodies.stream_pair_first,
-    CoreBodies.stream_pair_second]
-  rcases ok with ⟨v,t,_⟩ | ⟨v,t⟩ <;> rw [v,t] <;> rfl
-
-/-- An actual successful constructor update also preserves any outstanding
-reset pair, even when its token denotes the updated location. -/
-theorem ResetPair.modifyCtor {pair : ResetPair a} (ok : pair.valid h)
-    {v : Value a} {f : Constructor a → Exec (Constructor a)}
-    (run : Spec.modifyCtor h v f = .ok k) : pair.valid k := by
-  unfold Spec.modifyCtor at run
-  obtain ⟨_,_,run⟩ := bind_ok run
-  obtain ⟨_,cell,run⟩ := bind_ok run
-  obtain ⟨_,_,run⟩ := bind_ok run
-  split at run
-  · obtain ⟨_,_,run⟩ := bind_ok run
-    cases run; exact ResetPair.afterWrite ok (live_ok cell).1 _
-  · contradiction
 
 end Fir.LeanIR.Spec

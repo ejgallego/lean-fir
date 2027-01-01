@@ -118,12 +118,11 @@ byte-addressed scalar areas, typed `box`/`unbox` values, lexical join-point
 closures, and six-class declaration initialization state.
 :::
 
-:::definition "v2-ghost-open-slot-heapwf" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Spec.OpenSlots, Fir.LeanIR.Spec.ResetPair, Fir.LeanIR.Spec.Ownership, Fir.LeanIR.Spec.HeapWF")
+:::definition "v2-ghost-open-slot-heapwf" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Spec.OpenSlots, Fir.LeanIR.Spec.Ownership, Fir.LeanIR.Spec.HeapWF")
 Formal `HeapWF` over `Fir.LeanIR.Spec.Runtime` using an *existential ghost set
 `OpenSlots` of open `(loc, fieldIdx)` slots* (handling `ExpandResetReuse`
 early drops and omitted self-`oset` without runtime flags on constructors),
-correlated `(token, isShared)` join-point pairs (`ResetPair`), owned vs.
-borrowed root accounting, heap acyclicity, and local boxed-ABI closure
+owned vs. borrowed root accounting, heap acyclicity, and local boxed-ABI closure
 invariants.
 :::
 
