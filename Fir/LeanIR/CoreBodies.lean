@@ -2,11 +2,15 @@ module
 
 public import Lean.Compiler.LCNF.Basic
 public import Lean.Compiler.LCNF.Types
+import Init.Data.String.Lemmas.Search
+import Init.Data.String.Lemmas.Iterate
+import Init.Data.String.Lemmas.Pattern.TakeDrop.Pred
 import all Init.Prelude
 import all Init.Data.ToString.Name
 import all Init.Data.String.TakeDrop
 import all Init.Meta.Defs
 import all Init.Data.String.Substring
+import all Init.Data.String.Legacy
 import all Init.Data.String.Basic
 import all Init.Data.String.Slice.Pattern
 import all Init.Data.Stream
@@ -40,8 +44,8 @@ open Lean.Compiler
 
 /-! ## LCNF projections
 
-Hidden: `LCNF.Cases.alts`, `LCNF.Cases.discr`, `LCNF.FunDecl.value` and
-`LCNF.Alt.getCode`.
+Hidden: `LCNF.Cases.alts`, `LCNF.Cases.discr`, `LCNF.FunDecl.value`,
+`LCNF.FunDecl.params`, `LCNF.FunDecl.type` and `LCNF.Alt.getCode`.
 
 These are ordinary functions because the types are mutual inductives.
 Recursive functions over `LCNF.Code` need their values on constructors to
@@ -58,6 +62,14 @@ theorem cases_discr_mk {pu : LCNF.Purity} (typeName : Name) (resultType : Expr)
 theorem funDecl_value_mk {pu : LCNF.Purity} (fvarId : FVarId) (binderName : Name)
     (params : Array (LCNF.Param pu)) (type : Expr) (value : LCNF.Code pu) :
     (LCNF.FunDecl.mk fvarId binderName params type value).value = value := by rfl
+
+theorem funDecl_params_mk {pu : LCNF.Purity} (fvarId : FVarId) (binderName : Name)
+    (params : Array (LCNF.Param pu)) (type : Expr) (value : LCNF.Code pu) :
+    (LCNF.FunDecl.mk fvarId binderName params type value).params = params := by rfl
+
+theorem funDecl_type_mk {pu : LCNF.Purity} (fvarId : FVarId) (binderName : Name)
+    (params : Array (LCNF.Param pu)) (type : Expr) (value : LCNF.Code pu) :
+    (LCNF.FunDecl.mk fvarId binderName params type value).type = type := by rfl
 
 theorem alt_getCode_ctorAlt {pu : LCNF.Purity} (info : LCNF.CtorInfo)
     (code : LCNF.Code pu) (h : pu = .impure) :
@@ -218,6 +230,7 @@ theorem stream_pair_second {α : Type u} (v w : α) :
 /-! ## Printing names
 
 Hidden: `Name.toString`, `Name.toStringWithToken`, `Name.toStringWithSep`,
+`Name.escapePart`, `isIdFirst`, `isIdRest`,
 `Name.isInaccessibleUserName` and `String.isPrefixOf`.
 
 A name whose root starts with `#` prints without escaping. FIR uses such a
@@ -237,16 +250,129 @@ theorem toString_str_str_of_hash (root part : String) (hash : root.startsWith "#
   simp only [isPrefix, Bool.true_or, ite_self, Bool.not_true, Bool.and_false]
   rfl
 
-/-- `readByte` prints as it is written. The linked test program exports this name. -/
-theorem toString_readByte : (`readByte : Name).toString = "readByte" := by
-  have nonempty : 0 < "readByte".utf8ByteSize := by decide
-  have first : Lean.isIdFirst "readByte".front = true := by cbv
-  have rest : ("readByte".toRawSubstring.drop 1).all Lean.isIdRest = true := by cbv
-  have escaped : Name.escapePart "readByte" false = some "readByte" := by
+private theorem slice_all (slice : String.Slice) (p : Char → Bool)
+    (all : slice.str.toList.all p = true) : slice.all p = true := by
+  rw [String.Slice.all_bool_eq, List.all_eq_true]
+  intro c member
+  obtain ⟨pos, _, rfl⟩ := String.Slice.mem_toList_copy_iff_exists_get.mp member
+  refine List.all_eq_true.mp all _ (String.mem_toList_iff_exists_get.mpr ?_)
+  exact ⟨pos.str, _, String.Slice.Pos.get_eq_get_str.symm⟩
+
+/-- An identifier of letters, digits and underscores prints as it is written. -/
+theorem toString_mkSimple (s : String)
+    (letter : s.toList.head?.any (fun c => c.isAlpha || c == '_') = true)
+    (plain : s.toList.all (fun c => c.isAlphanum || c == '_') = true) :
+    (Name.mkSimple s).toString = s := by
+  have first : s.toList.head?.any isIdFirst = true := by
+    cases chars : s.toList.head? with
+    | none => simp [chars] at letter
+    | some c =>
+      rw [chars] at letter
+      simp only [Option.any_some, isIdFirst, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at letter ⊢
+      exact .inl letter
+  have rest : s.toList.all isIdRest = true := by
+    rw [List.all_eq_true] at plain ⊢
+    intro c member
+    have := plain c member
+    simp only [isIdRest, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at this ⊢
+    rcases this with h | h <;> simp [h]
+  have nonempty : 0 < s.utf8ByteSize := by
+    rcases Nat.eq_zero_or_pos s.utf8ByteSize with h | h
+    · rw [String.utf8ByteSize_eq_zero_iff.mp h] at first; simp at first
+    · exact h
+  have front : isIdFirst s.front = true := by
+    cases chars : s.toList with
+    | nil => simp [chars] at first
+    | cons c cs => simpa [String.front, String.front?_eq, chars] using first
+  have tail : (s.toRawSubstring.drop 1).all isIdRest = true := by
+    unfold Substring.Raw.all Substring.Raw.toSlice?
+    split
+    · exact slice_all _ _ rest
+    · exact slice_all _ _ (by rfl)
+  have escaped : Name.escapePart s false = some s := by
     unfold Name.escapePart
     rw [dite_eq_left nonempty]
     refine ite_eq_left ?_
-    exact (Bool.or_eq_true _ _).mpr (Or.inr (by rw [first, rest]; rfl))
-  simp [Name.toString, Name.toStringWithToken, Name.toStringWithSep, Name.toStringWithSep.maybeEscape, escaped]
+    exact (Bool.or_eq_true _ _).mpr (Or.inr ((Bool.and_eq_true _ _).mpr ⟨front, tail⟩))
+  simp [Name.mkSimple, Name.toString, Name.toStringWithToken, Name.toStringWithSep,
+    Name.toStringWithSep.maybeEscape, escaped]
+
+/-- `readByte` prints as it is written. The linked test program exports this name. -/
+theorem toString_readByte : (`readByte : Name).toString = "readByte" :=
+  toString_mkSimple "readByte" (by decide) (by decide)
+
+/-- A name of one component prints as it is written or between `«` and `»`. -/
+theorem toString_simple_cases (s : String) :
+    (Name.str .anonymous s).toString = s ∨
+      (Name.str .anonymous s).toString = "«" ++ s ++ "»" := by
+  unfold Name.toString Name.toStringWithToken
+  simp only [Name.toStringWithSep, Name.toStringWithSep.maybeEscape]
+  split
+  · unfold Name.escapePart
+    split
+    · split
+      · exact .inl rfl
+      · split
+        · exact .inl rfl
+        · exact .inr rfl
+    · exact .inr rfl
+  · exact .inl rfl
+
+/-! ## Splitting strings
+
+Hidden: `String.splitOn` and `String.splitOnAux`.
+
+FIR reads printed names back by splitting them at the dots. -/
+
+private theorem split_length (s sep : String) (b i j : String.Pos.Raw) (r : List String) :
+    r.length + 1 ≤ (String.splitOnAux s sep b i j r).length := by
+  fun_induction String.splitOnAux s sep b i j r with
+  | case1 b i _ r _ =>
+    change _ ≤ (List.reverse (String.Pos.Raw.extract s b i :: r)).length
+    simp
+  | case2 _ _ _ _ _ _ _ _ _ ih => exact Nat.le_of_succ_le ih
+  | case3 _ _ _ _ _ _ _ _ _ ih => exact ih
+  | case4 _ _ _ _ _ _ ih => exact ih
+
+/-- When a text has one part, the part starts with the first character of the text. -/
+private theorem split_first {s sep p : String} {c : Char} {cs : List Char}
+    (text : s.toList = c :: cs) (i j : String.Pos.Raw)
+    (one : String.splitOnAux s sep 0 i j [] = [p]) : ∃ rest, p.toList = c :: rest := by
+  generalize hb : (0 : String.Pos.Raw) = b at one
+  generalize hr : ([] : List String) = r at one
+  fun_induction String.splitOnAux s sep b i j r with
+  | case1 b i j r last =>
+    subst hb hr
+    have one : [String.Pos.Raw.extract s 0 i] = [p] := one
+    cases one
+    have size : 0 < s.utf8ByteSize := by
+      rcases Nat.eq_zero_or_pos s.utf8ByteSize with zero | pos
+      · rw [String.utf8ByteSize_eq_zero_iff.mp zero] at text; simp at text
+      · exact pos
+    have past : 0 < i.byteIdx := by
+      simp only [String.Pos.Raw.atEnd, ge_iff_le, decide_eq_true_eq] at last
+      exact Nat.lt_of_lt_of_le size last
+    have start : (0 : String.Pos.Raw) ≠ i := by rintro rfl; exact absurd past (by simp)
+    refine ⟨String.Pos.Raw.extract.go₂ cs ((0 : String.Pos.Raw) + c) i, ?_⟩
+    unfold String.Pos.Raw.extract
+    dsimp only
+    rw [ite_eq_right (by simpa using Nat.pos_iff_ne_zero.mp past), String.toList_ofList, text]
+    simp only [String.Pos.Raw.extract.go₁, ite_true, String.Pos.Raw.extract.go₂,
+      ite_eq_right start]
+  | case2 b i j r _ _ i' j' _ ih =>
+    subst hr
+    have := split_length s sep i' i' 0 [String.Pos.Raw.extract s b (i'.unoffsetBy j')]
+    rw [one] at this
+    simp at this
+  | case3 _ _ _ _ _ _ _ _ _ ih => exact ih hb hr one
+  | case4 _ _ _ _ _ _ ih => exact ih hb hr one
+
+/-- When a text has one part between dots, the part starts with the first character. -/
+theorem splitOn_dot_single {s p : String} {c : Char} {cs : List Char}
+    (text : s.toList = c :: cs) (one : s.splitOn "." = [p]) :
+    ∃ rest, p.toList = c :: rest := by
+  unfold String.splitOn at one
+  rw [ite_eq_right (by decide)] at one
+  exact split_first text 0 0 one
 
 end Fir.LeanIR.CoreBodies
