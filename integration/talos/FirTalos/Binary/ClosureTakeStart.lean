@@ -91,11 +91,11 @@ private theorem takeClosure_calls
           rw [closureDescriptorApplicationBody] at hBody
           by_cases hLt : idx < ds.size
           · simp only [hLt, ↓reduceDIte, Bind.bind, Except.bind] at hBody
-            cases hId : checkedClosureWord idx with
+            cases hId : checkedClosureWord .descriptorIndex idx with
             | error _ => rw [hId] at hBody; cases hBody
             | ok _ =>
                 rw [hId] at hBody
-                cases hFx : checkedClosureWord ds[idx].size with
+                cases hFx : checkedClosureWord .captureCount ds[idx].size with
                 | error _ => rw [hFx] at hBody; cases hBody
                 | ok _ =>
                     rw [hFx] at hBody
@@ -112,7 +112,7 @@ private theorem takeClosure_calls
                             have hBegP : Calls P bBody W := by
                               unfold beginClosureApplication at hBeg
                               simp only [Bind.bind, Except.bind] at hBeg
-                              cases hPc : checkedClosureWord (projectedCaptureCount ds[idx]) with
+                              cases hPc : checkedClosureWord .captureCount (projectedCaptureCount ds[idx]) with
                               | error _ => rw [hPc] at hBeg; cases hBeg
                               | ok pc32 =>
                                   rw [hPc] at hBeg

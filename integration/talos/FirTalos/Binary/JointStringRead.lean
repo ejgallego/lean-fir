@@ -82,7 +82,8 @@ private theorem mapError_ok {α β γ : Type} {f : α → β} {x : Except α γ}
 
 private theorem transform_ok {ε : Type} [Repr ε] {label : String}
     {link : FwModule → Except ε FwModule} {m out : FwModule}
-    (h : transform label link m = .ok out) : link m = .ok out :=
+    {limit : ε → Option Fir.Wasm.Emit.Source.CompileError}
+    (h : transform label link m limit = .ok out) : link m = .ok out :=
   mapError_ok h
 
 /-! ## Section 1: Shared import-metadata and target-agreement bridges -/

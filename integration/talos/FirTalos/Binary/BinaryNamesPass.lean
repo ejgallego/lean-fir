@@ -133,6 +133,9 @@ theorem compiled_separate {p : ImpureProgram} {entries : Array Name} {art : Fir.
       Separate m (BinaryNames.reference m) := by
   unfold compileBinaryArtifact at ok
   obtain ⟨m, low, ok⟩ := ok_bind ok
+  have low : lowerWithTailCalls p = .ok m := by
+    cases h : lowerWithTailCalls p <;> rw [h] at low <;> cases low
+    rfl
   obtain ⟨r, linked, _⟩ := ok_bind ok
   refine ⟨m, low, ?_⟩
   have valid : validateModule (BinaryNames.prepare m) = .ok () := by

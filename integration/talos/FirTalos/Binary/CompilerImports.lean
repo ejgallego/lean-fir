@@ -505,7 +505,7 @@ theorem binaryBackend_compile_ok_decomp {Export Abi : Type}
     let art ← Fir.Compiler.Contract.compileBinaryArtifact program entries
     if entries.all (fun name =>
         (lookupExport art.bytes (Fir.Wasm.Symbol.binaryName name)).isSome) then return art
-    else throw "missing requested export in decoded .wasm binary") = .ok artifact at compiled
+    else throw (Fir.Compiler.Contract.BinaryCompileError.other "missing requested export in decoded .wasm binary")) = .ok artifact at compiled
   cases source : Fir.Compiler.Contract.compileBinaryArtifact program entries with
   | error error => simp [source, Bind.bind, Except.bind] at compiled
   | ok art =>
@@ -632,7 +632,7 @@ theorem compileBinaryArtifact_success_has_closed_encoded_module
       Fir.Wasm.Emit.encode art.linked = .ok art.bytes := by
   unfold Fir.Compiler.Contract.compileBinaryArtifact at success
   cases lowered : Fir.Compiler.Contract.lowerWithTailCalls program with
-  | error error => simp [lowered, Bind.bind, Except.bind] at success
+  | error error => simp [lowered, Except.mapError, Bind.bind, Except.bind] at success
   | ok source =>
     let config : Fir.Wasm.Emit.ResidentPanicReport.Config :=
       { capacity := Fir.Compiler.Contract.floorReportBytes }

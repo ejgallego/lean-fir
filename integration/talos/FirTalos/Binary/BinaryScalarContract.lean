@@ -1,7 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.BinaryPureBridge
 import FirTalos.Binary.LowerStorage
-import FirTalos.Binary.MainTheorem
+import FirTalos.HostedValidate.Artifact
 import FirTalos.HostedScalarPrefix
 import FirTalos.HostedNullaryContract
 import FirTalos.HostedCaseContract
@@ -25,7 +25,7 @@ theorems over decoded `.wasm` bytes compiled through production
    satisfies `MeetsContract binaryModel art src tgt`.
 4. **`binary_covers_of_linked_encode`**: Tier 3 `Covers` dichotomy connecting
    linked encoding directly to either a `CompiledArtifact typedBinaryBackend`
-   (with `bytes.size ≤ maxBinaryBytes`) or `.error binaryTooLargeError`.
+   (with `bytes.size ≤ maxBinaryBytes`) or `.error (binaryTooLargeError bytes.size)`.
 5. **Concrete executable witness**: `BinaryScalarWitness.program` compiles through
    production `typedBinaryBackend.compile` to real `.wasm` bytes, passes
    all 256 `UInt8` executable checks, and satisfies `MeetsContract binaryModel`
@@ -48,7 +48,7 @@ open FirTalos.HostedSteps
 open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.CompiledDecode
   FirTalos.Binary.CompiledTransport FirTalos.Binary.BinaryModel
   FirTalos.Binary.BinaryPureBridge FirTalos.Binary.CompilerImports
-  FirTalos.Binary.LowerStorage FirTalos.Binary.MainTheorem
+  FirTalos.Binary.LowerStorage
   FirTalos.Binary.HelperStays FirTalos.Binary.NonAllocatingCoreContract FirTalos.Linker
 
 open private return_source return_adapted from FirTalos.HostedReturn
@@ -200,7 +200,7 @@ private theorem binary_entry_lowered {mod : Spec.Module} {entries : Array Name} 
   | error e =>
     unfold compileBinaryArtifact at hArt
     rw [hLower] at hArt
-    simp [Bind.bind, Except.bind] at hArt
+    simp [Except.mapError, Bind.bind, Except.bind] at hArt
   | ok lowered =>
     have hPure := ScalarCaseProgram.pureLowered fragment nonempty checked hLower
     obtain ⟨raw, rawOk, _, _, _, _, hFns⟩ :=
@@ -756,7 +756,7 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
     (tgt : TargetOracle) :
     MeetsContract binaryModel art oracle tgt := by
   obtain ⟨ops, unch⟩ := ScalarCaseProgram.cacheOnly_and_unchanged fragment art (accepted_start accepted).1
-  exact binary_constants_meetsContract art accepted ops unch
+  exact FirTalos.Linking.binaryMeetsContract_constants_of_binary art accepted ops unch
 
 /-- Universally quantified Tier 3 `MeetsContract binaryModel` for regular scalar
 literal-chain entries. -/
@@ -776,7 +776,7 @@ theorem ScalarProgram.binary_meetsContract {mod : Spec.Module} {entries : Array 
 /-- Universally quantified Tier 3 `MeetsContract binaryModel` for cached nullary
 scalar exports in any `ScalarCaseProgram` (ground and lazy constants, on both
 warm cache hits and cold cache misses, proved non-vacuously via
-`MainTheorem.binary_constants_meetsContract`). -/
+`FirTalos.Linking.binaryMeetsContract_constants_of_binary`). -/
 theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entries : Array Name}
     {entry : Name} {decl : Spec.Decl} {t : ScalarType} {oracle : Spec.ExternalOracle .bits32}
     (fragment : ScalarCaseProgram mod.program)
@@ -788,7 +788,7 @@ theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entr
     (tgt : TargetOracle) :
     MeetsContract binaryModel art oracle tgt := by
   obtain ⟨ops, unch⟩ := ScalarCaseProgram.cacheOnly_and_unchanged fragment art (accepted_start accepted).1
-  exact binary_constants_meetsContract art accepted ops unch
+  exact FirTalos.Linking.binaryMeetsContract_constants_of_binary art accepted ops unch
 
 /-- Universally quantified Tier 3 `MeetsContract binaryModel` for arbitrary-arity
 entries in any `ScalarCaseProgram` (regular, ground, or lazy). -/
@@ -912,8 +912,8 @@ theorem binary_covers_of_linked_encode {program : ImpureProgram} {entries : Arra
       compiled := hComp
       exported := by simpa [typedBinaryBackend, binaryBackend, built] using hEntryLookup }, hSize⟩
   · right
-    refine ⟨binaryTooLargeError, ?_, rfl⟩
-    have hCA : compileBinaryArtifact program entries = .error binaryTooLargeError := by
+    refine ⟨binaryTooLargeError bytes.size, ?_, .binaryBytes, bytes.size, rfl⟩
+    have hCA : compileBinaryArtifact program entries = .error (binaryTooLargeError bytes.size) := by
       unfold compileBinaryArtifact
       simp only [hLower, hLink, hMem, hNoOps, hClosed, Array.all_empty, ↓reduceIte,
         Except.mapError, Bind.bind, Except.bind, Pure.pure, Except.pure]

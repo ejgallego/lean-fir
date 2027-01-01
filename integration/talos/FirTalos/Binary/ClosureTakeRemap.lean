@@ -38,7 +38,7 @@ private theorem beginClosureApplication_regl_ok
         descriptor recycle = .ok (regl ρ body) := by
   unfold beginClosureApplication at h ⊢
   simp only [Bind.bind, Except.bind] at h ⊢
-  cases hCount : checkedClosureWord (projectedCaptureCount descriptor) with
+  cases hCount : checkedClosureWord .captureCount (projectedCaptureCount descriptor) with
   | error e => rw [hCount] at h; cases h
   | ok count =>
       simp only [hCount, pure, Except.pure, Except.ok.injEq] at h ⊢

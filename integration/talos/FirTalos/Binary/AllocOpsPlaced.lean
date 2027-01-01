@@ -1201,8 +1201,8 @@ private def papRewriteStep (m : Fir.Wasm.Module) (bindings : Array Binding)
     throw (.missingClosureTarget targetName)
   let some key := helperKey? operation | throw .unsupportedOperation
   let some name := (papHelperNames bindings).get? key | throw .unsupportedOperation
-  let targetId ← checkedWord "closure target id" targetIndex
-  let arity ← checkedWord "closure arity" arity
+  let targetId ← checkedWord .targetIndex targetIndex
+  let arity ← checkedWord .closureArity arity
   return rewrites.insert operation (RewriteBinding.mk name targetId arity)
 
 private def papRewrites (m : Fir.Wasm.Module) (bindings : Array Binding) :
@@ -1220,7 +1220,7 @@ private def PapEntry (m : Fir.Wasm.Module) (bindings : Array Binding)
     RewriteBinding.targetId v = UInt32.ofNat tid ∧
     RewriteBinding.arity v = UInt32.ofNat arity
 
-private theorem checkedWord_entry {label : String} {value : Nat} {word : UInt32}
+private theorem checkedWord_entry {label : Fir.Wasm.Emit.ResidentClosureAllocation.Field} {value : Nat} {word : UInt32}
     (h : checkedWord label value = .ok word) :
     value < UInt32.size ∧ word = UInt32.ofNat value := by
   by_cases hbound : value < UInt32.size

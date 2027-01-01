@@ -64,7 +64,7 @@ private theorem beginClosureApplication_calls_increment
     CallsRuntime (.inc 1 true) body := by
   unfold beginClosureApplication at hBeg
   simp only [Bind.bind, Except.bind] at hBeg
-  cases hCount : checkedClosureWord (projectedCaptureCount desc) with
+  cases hCount : checkedClosureWord .captureCount (projectedCaptureCount desc) with
   | error _ => rw [hCount] at hBeg; cases hBeg
   | ok pc =>
       rw [hCount] at hBeg
@@ -86,11 +86,11 @@ private theorem descriptorBody_calls_increment
     omega
   unfold closureDescriptorApplicationBody at hBody
   simp only [hIdx, ↓reduceDIte, Bind.bind, Except.bind] at hBody
-  cases hId : checkedClosureWord idx with
+  cases hId : checkedClosureWord .descriptorIndex idx with
   | error _ => rw [hId] at hBody; cases hBody
   | ok idW =>
       rw [hId] at hBody
-      cases hFixed : checkedClosureWord ds[idx].size with
+      cases hFixed : checkedClosureWord .captureCount ds[idx].size with
       | error _ => rw [hFixed] at hBody; cases hBody
       | ok fixedW =>
           rw [hFixed] at hBody

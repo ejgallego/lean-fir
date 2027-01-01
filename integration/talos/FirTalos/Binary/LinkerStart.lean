@@ -196,7 +196,7 @@ theorem compiled_heapStart {program : Fir.LeanIR.ImpureProgram} {entries : Array
     peel ok
     all_goals (cases ok; rfl)
   obtain ⟨data, placed, s, k, reserved⟩ := link_reserved rfl (mapError_ok link)
-  have empty := (BinaryPureBridge.prepare_preserves_metadata m).1.trans (lowerWithTailCalls_empty_storage lowered).1
+  have empty := (BinaryPureBridge.prepare_preserves_metadata m).1.trans (lowerWithTailCalls_empty_storage (mapError_ok lowered)).1
   rw [empty] at data placed
   exact ⟨k, same ▸ reserved.heapStart data placed⟩
 

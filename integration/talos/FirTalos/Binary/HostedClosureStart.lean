@@ -1304,11 +1304,11 @@ private theorem takeClosure_noObjectField_of_noOps
           rw [closureDescriptorApplicationBody] at hBody
           have hIdxLt : idx < ds.size := Nat.lt_of_le_of_lt hLe hj
           simp only [hIdxLt, ↓reduceDIte, Bind.bind, Except.bind] at hBody
-          cases hId : checkedClosureWord idx with
+          cases hId : checkedClosureWord .descriptorIndex idx with
           | error _ => rw [hId] at hBody; cases hBody
           | ok id32 =>
               rw [hId] at hBody
-              cases hFx : checkedClosureWord ds[idx].size with
+              cases hFx : checkedClosureWord .captureCount ds[idx].size with
               | error _ => rw [hFx] at hBody; cases hBody
               | ok fx32 =>
                   rw [hFx] at hBody
@@ -1354,7 +1354,7 @@ private theorem takeClosure_noObjectField_of_noOps
                                   (fragment_cons_of_tail _ (fragment_cons_of_tail _ (.here [] []))))))
                             unfold beginClosureApplication at hBeg
                             simp only [Bind.bind, Except.bind] at hBeg
-                            cases hPc : checkedClosureWord (projectedCaptureCount ds[j]) with
+                            cases hPc : checkedClosureWord .captureCount (projectedCaptureCount ds[j]) with
                             | error _ => rw [hPc] at hBeg; cases hBeg
                             | ok pc32 =>
                                 rw [hPc] at hBeg
@@ -1540,11 +1540,11 @@ private theorem takeClosure_settled
           rw [closureDescriptorApplicationBody] at hBody
           by_cases hLt : idx < ds.size
           · simp only [hLt, ↓reduceDIte, Bind.bind, Except.bind] at hBody
-            cases hId : checkedClosureWord idx with
+            cases hId : checkedClosureWord .descriptorIndex idx with
             | error _ => rw [hId] at hBody; cases hBody
             | ok _ =>
                 rw [hId] at hBody
-                cases hFx : checkedClosureWord ds[idx].size with
+                cases hFx : checkedClosureWord .captureCount ds[idx].size with
                 | error _ => rw [hFx] at hBody; cases hBody
                 | ok _ =>
                     rw [hFx] at hBody
@@ -1561,7 +1561,7 @@ private theorem takeClosure_settled
                             have hBegP : FirTalos.Binary.HelperStays.Calls P bBody := by
                               unfold beginClosureApplication at hBeg
                               simp only [Bind.bind, Except.bind] at hBeg
-                              cases hPc : checkedClosureWord (projectedCaptureCount ds[idx]) with
+                              cases hPc : checkedClosureWord .captureCount (projectedCaptureCount ds[idx]) with
                               | error _ => rw [hPc] at hBeg; cases hBeg
                               | ok pc32 =>
                                   rw [hPc] at hBeg
@@ -1636,11 +1636,11 @@ private theorem takeClosure_globals_inj
             Fir.Wasm.Instruction.ifElse.injEq, true_and, and_true] at hHeapEq
           rw [closureDescriptorApplicationBody] at hD1 hD2
           simp only [hPos, ↓reduceDIte, Bind.bind, Except.bind] at hD1 hD2
-          cases hId : checkedClosureWord 0 with
+          cases hId : checkedClosureWord .descriptorIndex 0 with
           | error _ => rw [hId] at hD1; cases hD1
           | ok id32 =>
               rw [hId] at hD1 hD2
-              cases hFx : checkedClosureWord ds[0].size with
+              cases hFx : checkedClosureWord .captureCount ds[0].size with
               | error _ => rw [hFx] at hD1; cases hD1
               | ok fx32 =>
                   rw [hFx] at hD1 hD2
@@ -1668,7 +1668,7 @@ private theorem takeClosure_globals_inj
                                   have hBEq : b1 = b2 := hHeapEq.1
                                   unfold beginClosureApplication at hB1 hB2
                                   simp only [Bind.bind, Except.bind] at hB1 hB2
-                                  cases hPc : checkedClosureWord (projectedCaptureCount ds[0]) with
+                                  cases hPc : checkedClosureWord .captureCount (projectedCaptureCount ds[0]) with
                                   | error _ => rw [hPc] at hB1; cases hB1
                                   | ok pc32 =>
                                       rw [hPc] at hB1 hB2
@@ -2020,7 +2020,9 @@ private theorem compileBinaryArtifact_cacheFree_core
   have hSrcEq := compileBinaryArtifact_source ok
   unfold compileBinaryArtifact at ok
   rw [hSrcEq] at ok
-  simp only [Bind.bind, Except.bind] at ok
+  obtain ⟨_, eq, ok⟩ := boundOk ok
+  cases eq
+  dsimp only at ok
   let mod0 := BinaryNames.prepare art.source
   let exps := entries.map Fir.Wasm.Symbol.binaryName
   let pol := ResidentLinker.closedApplicationAvailablePolicy mod0 exps
@@ -2028,7 +2030,7 @@ private theorem compileBinaryArtifact_cacheFree_core
   | error _ =>
       dsimp only [mod0, exps, pol] at hLink
       rw [hLink] at ok
-      simp [Except.mapError] at ok
+      cases ok
   | ok pair =>
       obtain ⟨linked, desc⟩ := pair
       have hLinkRaw : ResidentPanicReport.link { capacity := floorReportBytes }
@@ -2037,6 +2039,9 @@ private theorem compileBinaryArtifact_cacheFree_core
           (BinaryNames.prepare art.source) = .ok (linked, desc) := hLink
       rw [hLinkRaw] at ok
       simp only [Except.mapError] at ok
+      obtain ⟨_, eq, ok⟩ := boundOk ok
+      cases eq
+      dsimp only at ok
       have hArtLinked : art.linked = linked ∧ linked.runtimeOperations = #[] := by
         peel ok
         simp only [pure, Except.pure, Except.ok.injEq] at ok

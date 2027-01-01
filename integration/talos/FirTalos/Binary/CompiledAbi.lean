@@ -167,7 +167,8 @@ theorem persistent_kept {steps : Array ResidentLinker.Step} {m out : Fir.Wasm.Mo
   all_goals exact (Kept.mapM (by assumption) fun _ _ => batch_header).trans (.append _ _)
 
 theorem transform_ok {ε : Type} [Repr ε] {label : String} {link : Fir.Wasm.Module → Except ε Fir.Wasm.Module}
-    {m out : Fir.Wasm.Module} (ok : transform label link m = .ok out) : link m = .ok out :=
+    {m out : Fir.Wasm.Module} {limit : ε → Option Fir.Wasm.Emit.Source.CompileError}
+    (ok : transform label link m limit = .ok out) : link m = .ok out :=
   mapError_ok ok
 
 theorem cacheRewind_kept {m out : Fir.Wasm.Module} {n : Nat}

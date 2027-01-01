@@ -219,7 +219,7 @@ private def closureAllocProgram (allocFnIdx : Nat) (fields : Array AbiKind)
     captureStoresProgram (n + 2) 0 fields.toList ++
     [.localGet (n + 2), .extendUI32, .wrapI64, .ret]
 
-private theorem pCheckedWord_ok_iff {label : String} {val : Nat} {w : UInt32} :
+private theorem pCheckedWord_ok_iff {label : Fir.Wasm.Emit.ResidentClosureAllocation.Field} {val : Nat} {w : UInt32} :
     checkedWord label val = .ok w ↔ val < UInt32.size ∧ w = u32 val := by
   unfold checkedWord
   by_cases h : val < UInt32.size
@@ -311,17 +311,17 @@ private theorem partialApply_shape
       | some descIdx =>
           rw [hDesc] at emitted
           dsimp only at emitted
-          cases hD : checkedWord "closure descriptor id" descIdx with
+          cases hD : checkedWord .descriptorIndex descIdx with
           | error _ => rw [hD] at emitted; cases emitted
           | ok wD =>
               rw [hD] at emitted
               obtain ⟨hDLt, rfl⟩ := pCheckedWord_ok_iff.mp hD
-              cases hF : checkedWord "closure fixed count" fields.size with
+              cases hF : checkedWord .captureCount fields.size with
               | error _ => rw [hF] at emitted; cases emitted
               | ok wF =>
                   rw [hF] at emitted
                   obtain ⟨hFLt, rfl⟩ := pCheckedWord_ok_iff.mp hF
-                  cases hA : checkedWord "closure allocation bytes"
+                  cases hA : checkedWord .closureBytes
                       (ClosureLayout.ofCaptures fields).allocationBytes with
                   | error _ => rw [hA] at emitted; cases emitted
                   | ok wA =>

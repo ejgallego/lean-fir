@@ -834,11 +834,11 @@ private theorem adapted_bigNatural {sm : Fir.Wasm.Module} {name : Name} {value a
       · exact .inr h
     set limbs := naturalLimbs value
     set allocSize := align8 (headerBytes + naturalLimbBytes * limbs.length)
-    cases hLimbOk : checkedWord "natural literal limb count" limbs.length with
+    cases hLimbOk : checkedWord .naturalLimbs limbs.length with
     | error e => simp [hLimbOk] at hFn
     | ok limbCount =>
         rw [hLimbOk] at hFn
-        cases hAllocOk : checkedWord "natural allocation bytes" allocSize with
+        cases hAllocOk : checkedWord .naturalBytes allocSize with
         | error e => simp [hAllocOk] at hFn
         | ok allocBytes =>
             simp only [hAllocOk, pure, Except.pure, Except.ok.injEq] at hFn
@@ -944,7 +944,7 @@ private theorem adapted_stringFunction {sm : Fir.Wasm.Module} {name : Name} {val
     | error e => simp [hCntOk] at hFn
     | ok byteCount =>
         rw [hCntOk] at hFn
-        cases hAllocOk : checkedWord "string allocation bytes" allocSize with
+        cases hAllocOk : checkedWord .stringAllocation allocSize with
         | error e => simp [hAllocOk] at hFn
         | ok allocBytes =>
             simp only [hAllocOk, pure, Except.pure, Except.ok.injEq] at hFn

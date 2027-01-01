@@ -995,11 +995,11 @@ private theorem wp_closureDescriptorBody_persistent
   have hIndexLt : index < descriptors.size := Nat.lt_of_le_of_lt hLe hLtSz
   unfold closureDescriptorApplicationBody at hDescBody
   simp only [hIndexLt, ↓reduceDIte, Bind.bind, Except.bind] at hDescBody
-  cases hDid : checkedClosureWord index with
+  cases hDid : checkedClosureWord .descriptorIndex index with
   | error _ => rw [hDid] at hDescBody; cases hDescBody
   | ok didW =>
       rw [hDid] at hDescBody; dsimp only at hDescBody
-      cases hFix : checkedClosureWord descriptors[index].size with
+      cases hFix : checkedClosureWord .captureCount descriptors[index].size with
       | error _ => rw [hFix] at hDescBody; cases hDescBody
       | ok fixW =>
           rw [hFix] at hDescBody; dsimp only at hDescBody
@@ -1080,7 +1080,7 @@ private theorem wp_closureDescriptorBody_persistent
                             rw [ite_eq_left (by decide)]
                             unfold beginClosureApplication at hBeg
                             simp only [Bind.bind, Except.bind] at hBeg
-                            cases hPC : checkedClosureWord (projectedCaptureCount descriptors[index]) with
+                            cases hPC : checkedClosureWord .captureCount (projectedCaptureCount descriptors[index]) with
                             | error _ => rw [hPC] at hBeg; cases hBeg
                             | ok pcW =>
                                 rw [hPC] at hBeg

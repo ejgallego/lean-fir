@@ -24,7 +24,7 @@ open FirTalos.HostedSteps
 open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.CompiledDecode
   FirTalos.Binary.CompiledTransport FirTalos.Binary.BinaryModel
   FirTalos.Binary.BinaryPureBridge FirTalos.Binary.CompilerImports
-  FirTalos.Binary.LowerStorage FirTalos.Binary.MainTheorem
+  FirTalos.Binary.LowerStorage
   FirTalos.Binary.HelperStays FirTalos.Binary.NonAllocatingCoreContract FirTalos.Linker
 
 /-! ## 5. Concrete executable `.wasm` witness and axiom checks -/

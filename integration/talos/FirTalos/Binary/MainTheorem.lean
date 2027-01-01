@@ -1,4 +1,5 @@
 import Fir.Compiler.EncodeCoverage
+import Fir.Compiler.LinkCoverage.FirstFailure
 import FirTalos.HostedSimpleGround
 import FirTalos.HostedValidate.Artifact
 import FirTalos.Binary.RuntimeDecrementContract
@@ -76,6 +77,19 @@ theorem hosted_correct_unconditional {reuse : FirTalos.Concrete.Hosting}
     [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_hosted art src tgt accepted (closuresReady_of_compile art) request admissible relatedHost
+
+/-- The decoded backend reports the exact size of the encoded module before lookup. -/
+theorem binaryBytes_iff {p : ImpureProgram} {es : Array Name} {n : Nat} :
+    typedBinaryBackend.compile p es = .error (.tooLarge .binaryBytes n) ↔
+      ∃ bytes, Encoded p es bytes ∧ n = bytes.size ∧ maxBinaryBytes < n :=
+  Fir.Compiler.BinaryHonesty.binaryBytes_iff typedExportLookup
+
+/-- An earlier refusal identifies the first failing installer in the actual link plan. -/
+theorem firstFailure_iff {p : ImpureProgram} {es : Array Name} {k : TargetSizeLimit} {n : Nat}
+    (hk : k ≠ .binaryBytes) :
+    typedBinaryBackend.compile p es = .error (.tooLarge k n) ↔
+      LinkCoverageGeneral.FirstFailure.FirstFailure p es k n :=
+  LinkCoverageGeneral.FirstFailure.compile_iff typedExportLookup hk
 
 /-- **Stage 1 `Covers` (Lowering & Checked Tail-Call Elimination):**
 Every `Accepted`, `SupportedEntries` module lowers and passes checked self-tail
@@ -158,8 +172,8 @@ theorem covers_stage3_post_link_encode
       art.linked = linked ∧
       art.source = source ∧
       art.bytes.size ≤ Fir.Compiler.Contract.maxBinaryBytes) ∨
-    Fir.Compiler.Contract.compileBinaryArtifact program entries =
-      .error Fir.Compiler.Contract.binaryTooLargeError :=
+    ∃ n, Fir.Compiler.Contract.compileBinaryArtifact program entries =
+      .error (Fir.Compiler.Contract.binaryTooLargeError n) :=
   EncodeCoverage.compileBinaryArtifact_of_linked_valid hTail hLink hValid hMem hOps hImps
 
 /-! ## 2. Checked-Binary `MeetsContract binaryModel` Theorems (Zero `h`, Zero `noGround`) -/

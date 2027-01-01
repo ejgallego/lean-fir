@@ -830,7 +830,8 @@ theorem tailCalls_exports {m : Fir.Wasm.Module} {out : TailCall.Result}
 
 theorem transform_post {ε : Type} [Repr ε] {label : String}
     {link : Fir.Wasm.Module → Except ε Fir.Wasm.Module} {m : Fir.Wasm.Module}
-    {P : Fir.Wasm.Module → Prop} (h : Post P (link m)) : Post P (transform label link m) :=
+    {limit : ε → Option Fir.Wasm.Emit.Source.CompileError}
+    {P : Fir.Wasm.Module → Prop} (h : Post P (link m)) : Post P (transform label link m limit) :=
   Post.mapError h
 
 /-- Each step of the linker exports helpers only. -/

@@ -171,18 +171,18 @@ private theorem closureMatchFunction_flat {dispatch : Array Name} {operation : R
           cases operation.closureTarget? <;> simp at ok
       | some name =>
           rw [nameEq] at ok
-          cases targetRun : checkedClosureWord targetId with
+          cases targetRun : checkedClosureWord .targetIndex targetId with
           | error err =>
               simp only [Bind.bind, Except.bind, targetRun] at ok
               cases ok
           | ok target =>
               simp only [Bind.bind, Except.bind, targetRun] at ok
-              cases arityRun : checkedClosureWord arity with
+              cases arityRun : checkedClosureWord .closureArity arity with
               | error err =>
                   simp [arityRun] at ok
               | ok arityWord =>
                   simp [arityRun] at ok
-                  cases fixedRun : checkedClosureWord fixed with
+                  cases fixedRun : checkedClosureWord .captureCount fixed with
                   | error err =>
                       simp [fixedRun] at ok
                   | ok fixedWord =>

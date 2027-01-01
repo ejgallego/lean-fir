@@ -294,7 +294,7 @@ theorem bounds_of_size {source : Fir.Wasm.Module} {bytes : ByteArray}
       (fun n => 11 + n.toUTF8.size) memoryExport_ge
     simp only [constantCosts] at globalCost
     simp only [List.map_append, List.sum_append] at exports
-    simp only [maxBytes, Fir.Compiler.Contract.maxBinaryBytes] at total
+    simp only [maxBytes, Fir.Compiler.Contract.maxBinaryBytes, Fir.Wasm.Concrete.binaryByteLimit] at total
     refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
     · show 5 + _ < 2 ^ 32; omega
     · simp [closed]

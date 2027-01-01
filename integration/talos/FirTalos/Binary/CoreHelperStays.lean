@@ -1141,7 +1141,8 @@ open Fir.Wasm.Emit.BinaryNames (rewrite operation table)
 
 private theorem transform_ok {ε : Type} [Repr ε] {label : String}
     {f : Fir.Wasm.Module → Except ε Fir.Wasm.Module} {m out : Fir.Wasm.Module}
-    (ok : transform label f m = .ok out) : f m = .ok out :=
+    {limit : ε → Option Fir.Wasm.Emit.Source.CompileError}
+    (ok : transform label f m limit = .ok out) : f m = .ok out :=
   mapError_ok ok
 
 /-! ### 3a. `CallsRuntime`, `HasOpCall`, and `collectRuntimeOps` lemmas -/
@@ -3759,11 +3760,12 @@ end ConstructorSpecs
 
 section LiteralSpecs
 open Fir.Wasm.Emit.ResidentLiteral (installBinding internalizeMatching Binding Binding.function)
+open Fir.Wasm.Emit.ResidentLinker (literalLimit)
 
 private theorem literals_spec (pred : RuntimeOp → Bool) (step : ResidentLinker.Step)
     (hNT : isTailCallStep step = false) (hNM : requiresMaterializedBodies step = false)
     (hEqStep : ∀ m, applyStep false step m = transform (if pred (.literal (.nat 0) .tagged) then "immediate Naturals" else "String literals")
-      (internalizeMatching pred · false) m) :
+      (internalizeMatching pred · false) m literalLimit) :
     CoreStepSpec step (fun m fs =>
       ∀ op ∈ m.runtimeOperations, pred op = true →
         ∃ ordinal f, f ∈ fs ∧ ResidentLiteral.literalFunction ordinal op = .ok f) where
