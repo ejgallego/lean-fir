@@ -6,6 +6,9 @@ import all Init.Prelude
 import all Init.Data.ToString.Name
 import all Init.Data.String.TakeDrop
 import all Init.Meta.Defs
+import all Init.Data.String.Substring
+import all Init.Data.String.Basic
+import all Init.Data.String.Slice.Pattern
 import all Init.Data.Stream
 import all Init.Data.Repr
 import all Init.Data.Array.Subarray.Split
@@ -233,5 +236,17 @@ theorem toString_str_str_of_hash (root part : String) (hash : root.startsWith "#
     (Name.str (.str .anonymous root) part) (fun _ => false) = _
   simp only [isPrefix, Bool.true_or, ite_self, Bool.not_true, Bool.and_false]
   rfl
+
+/-- `readByte` prints as it is written. The linked test program exports this name. -/
+theorem toString_readByte : (`readByte : Name).toString = "readByte" := by
+  have nonempty : 0 < "readByte".utf8ByteSize := by decide
+  have first : Lean.isIdFirst "readByte".front = true := by cbv
+  have rest : ("readByte".toRawSubstring.drop 1).all Lean.isIdRest = true := by cbv
+  have escaped : Name.escapePart "readByte" false = some "readByte" := by
+    unfold Name.escapePart
+    rw [dite_eq_left nonempty]
+    refine ite_eq_left ?_
+    exact (Bool.or_eq_true _ _).mpr (Or.inr (by rw [first, rest]; rfl))
+  simp [Name.toString, Name.toStringWithToken, Name.toStringWithSep, Name.toStringWithSep.maybeEscape, escaped]
 
 end Fir.LeanIR.CoreBodies
