@@ -1842,6 +1842,65 @@ theorem refineFunctionLocals_eq_self_of_no_refinement
           simp [hb]
       simp [hFactRefl]
 
+/-- Locals requested by one rewrite in this particular caller. -/
+def requestedLocals (fn : Function) (r : ResidentCallSite.Rewrite) : List (FVarId × AbiKind) :=
+  if fn.body.any (rcsInstructionCalls r.target) then r.locals.toList else []
+
+/-- Both nested loops of `reserveLocals` append lists of requirements in
+encounter order when their names are fresh. -/
+private theorem reserveLoop {α : Type} (items : α → List (FVarId × AbiKind))
+    (xs : List α) (acc : Array (FVarId × AbiKind))
+    (step : α → Array (FVarId × AbiKind) →
+      Except ResidentCallSite.Error (ForInStep (Array (FVarId × AbiKind))))
+    (hNd : ((acc.toList ++ xs.flatMap items).map Prod.fst).Nodup)
+    (hStep : ∀ x ∈ xs, ∀ prev : Array (FVarId × AbiKind),
+      ((prev.toList ++ items x).map Prod.fst).Nodup →
+      step x prev = .ok (.yield (prev ++ (items x).toArray))) :
+    ForIn.forIn xs acc step = .ok (acc ++ (xs.flatMap items).toArray) := by
+  induction xs generalizing acc with
+  | nil => simp [List.forIn_nil, pure, Except.pure]
+  | cons x xs ih =>
+    rw [List.flatMap_cons, ← List.append_assoc, List.map_append, List.nodup_append] at hNd
+    rw [List.forIn_cons, hStep x List.mem_cons_self acc hNd.1]
+    simp only [Bind.bind, Except.bind, List.flatMap_cons, ← List.append_toArray, ← Array.append_assoc]
+    exact ih (acc ++ (items x).toArray) (by
+      rw [Array.toList_append, List.toList_toArray, List.map_append, List.nodup_append]
+      exact hNd) (fun y hy => hStep y (List.mem_cons_of_mem _ hy))
+
+/-- Caller-local reservation, including multiple external targets. No
+disjointness is required for rewrites which are never invoked here. -/
+theorem reserveLocals_distinct_ok (rws : Array ResidentCallSite.Rewrite) (fn : Function)
+    (hNd : ((rws.toList.flatMap (requestedLocals fn)).map Prod.fst).Nodup)
+    (hFresh : ∀ l ∈ rws.toList.flatMap (requestedLocals fn),
+      fn.params.any (·.1 == l.1) = false ∧ fn.locals.any (·.1 == l.1) = false) :
+    ResidentCallSite.reserveLocals rws fn = .ok
+      { fn with locals := fn.locals ++ (rws.toList.flatMap (requestedLocals fn)).toArray } := by
+  unfold ResidentCallSite.reserveLocals
+  dsimp only
+  rw [← Array.forIn_toList, reserveLoop (requestedLocals fn) _ _ _ (by simpa using hNd)]
+  · rw [Array.empty_append]; rfl
+  intro r hr acc ha
+  unfold requestedLocals at ha ⊢
+  split
+  · rename_i hCall
+    simp only [hCall, ↓reduceIte] at ha ⊢
+    have hItems : r.locals.toList.flatMap (fun x => [x]) = r.locals.toList := by simp
+    rw [← Array.forIn_toList, reserveLoop (fun x => [x]) _ _ _ (by rwa [hItems])]
+    · rw [hItems]; rfl
+    intro l hl prev hp
+    have hF := hFresh l (List.mem_flatMap.mpr ⟨r, hr, by simpa [requestedLocals, hCall] using hl⟩)
+    have hNone : prev.find? (·.1 == l.1) = none := by
+      rw [← Array.find?_toList, List.find?_eq_none]
+      rw [List.map_append, List.nodup_append] at hp
+      intro q hq hEq
+      exact hp.2.2 q.1 (List.mem_map.mpr ⟨q, hq, rfl⟩) l.1 (by simp) (beq_iff_eq.mp hEq)
+    simp only [hF.1, hF.2, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hNone,
+      pure, Except.pure, Bind.bind, Except.bind]
+    simp
+  · rename_i hCall
+    simp [hCall, pure, Except.pure]
+
+
 /-- Specification of `ResidentCallSite.reserveLocals` on the closed-module call-site
 rewrite array (either `#[]` or `#[rrGetTagCallSiteRewrite]`). -/
 theorem reserveLocals_closed_ok
@@ -1871,15 +1930,20 @@ theorem reserveLocals_closed_ok
     by_cases hCalls : fn.body.any (rcsInstructionCalls (.runtime .getTag)) = true
     · refine ⟨{ fn with locals := fn.locals ++ #[(rrInlineGetTagObjectLocal, .tobject), (rrInlineGetTagResultLocal, .uint64)] },
         ?_, rfl, rfl, rfl, rfl, Or.inr ⟨hCalls, rfl⟩, fun _ => rfl⟩
-      unfold ResidentCallSite.reserveLocals
-      dsimp only
-      rw [← Array.forIn_toList]
-      simp only [List.forIn_cons, List.forIn_nil, rrGetTagCallSiteRewrite,
-        hCalls, ↓reduceIte, ← Array.forIn_toList,
-        hNoCollide.1.1, hNoCollide.1.2, hNoCollide.2.1, hNoCollide.2.2,
-        Bool.or_self, Bool.false_eq_true, Array.find?_empty,
-        Bind.bind, Except.bind, pure, Except.pure]
-      rfl
+      have hReq : [rrGetTagCallSiteRewrite].flatMap (requestedLocals fn) =
+          [(rrInlineGetTagObjectLocal, .tobject), (rrInlineGetTagResultLocal, .uint64)] := by
+        simp [requestedLocals, rrGetTagCallSiteRewrite, hCalls]
+      rw [reserveLocals_distinct_ok]
+      · simp only [hReq]
+      · simp only [hReq]
+        simp
+        intro h
+        have := congrArg FVarId.name h
+        contradiction
+      · simp only [hReq, List.mem_cons, List.not_mem_nil, or_false]
+        rintro _ (rfl | rfl)
+        · exact hNoCollide.1
+        · exact hNoCollide.2
     · have hCallsF : fn.body.any (rcsInstructionCalls (.runtime .getTag)) = false := by
         cases hb : fn.body.any (rcsInstructionCalls (.runtime .getTag)) <;> simp_all
       refine ⟨fn, ?_, rfl, rfl, rfl, rfl, Or.inl rfl, fun h => absurd h.2.2 hCalls⟩
@@ -2064,12 +2128,12 @@ theorem cacheGlobalBacked_mono_calls {m : Fir.Wasm.Module}
                      ih (sizeOf e) (by simp +arith) hB.1.2 rfl⟩
           | _ => trivial
 
-/-- Compositional soundness of `rlRewriteInstructionsBatch` for instruction checking,
-labels, declaration calls, cache-global backing, and runtime-op tracking when all
-rewrites target `.runtime` operations and satisfy `StackPolymorphicFor`. -/
-theorem rewriteInstructionsBatch_props
+/-- Batch rewriting may replace external declarations with whole instruction
+lists. Only unchanged declaration calls (in particular cache initializers)
+must survive. A replacement is checked under any enclosing label stack,
+and its local requirements need only hold where the target occurs. -/
+theorem rewriteInstructionsBatch_props_of_declarations
     (plan : rlRewritePlan)
-    (hOnlyRt : ∀ c, (rlPlanCallRewrites plan).get? (.declaration c) = none)
     {origCtx newCtx : CheckContext}
     (hFnName : origCtx.function.name = newCtx.function.name)
     (hFnRes : origCtx.function.results = newCtx.function.results)
@@ -2077,9 +2141,21 @@ theorem rewriteInstructionsBatch_props
     (hLab : origCtx.labels = newCtx.labels)
     (hMem : origCtx.module.memory.isSome = true → newCtx.module.memory.isSome = true)
     (hGlob : ∀ (idx : Nat) (k : AbiKind), origCtx.globalKinds[idx]? = some k → newCtx.globalKinds[idx]? = some k)
-    (hDecl : ∀ c s, origCtx.callSignature? (.declaration c) = some s →
+    (hDecl : ∀ c s, (rlPlanCallRewrites plan).get? (.declaration c) = none →
+      origCtx.callSignature? (.declaration c) = some s →
       newCtx.callSignature? (.declaration c) = some s)
+    (hLeaf : ∀ (i : Instruction) (labs : List LabelTarget),
+      (∀ rename resolve, i.mapCalls rename resolve = i) →
+      (∀ op, ¬ HasRuntimeOpInstr op i) →
+      ∀ st fl, checkInstruction { origCtx with labels := labs } st i = .ok fl →
+        checkInstructions { newCtx with labels := labs } st [i] = .ok fl)
     (xs : List Instruction)
+    (hInline : ∀ c body, xs.any (rcsInstructionCalls (.declaration c)) = true →
+      (rlPlanCallRewrites plan).get? (.declaration c) = some body →
+      (∀ labs st fl, checkInstruction { origCtx with labels := labs } st (.call (.declaration c)) = .ok fl →
+        checkInstructions { newCtx with labels := labs } st body = .ok fl) ∧
+      collectLabels body = [] ∧ NoCacheGlobalAccessInInstrs newCtx.module.cacheGlobalCount body ∧
+      ∀ op i, i ∈ body → ¬ HasRuntimeOpInstr op i)
     (hRtPoly : ∀ op body sig, (∃ i ∈ xs, HasRuntimeOpInstr op i) →
       (rlPlanCallRewrites plan).get? (.runtime op) = some body →
       origCtx.callSignature? (.runtime op) = some sig →
@@ -2097,7 +2173,7 @@ theorem rewriteInstructionsBatch_props
     (∀ st flow, checkInstructions origCtx st xs = .ok flow →
       checkInstructions newCtx st (rlRewriteInstructionsBatch plan xs) = .ok flow) ∧
     collectLabels (rlRewriteInstructionsBatch plan xs) = collectLabels xs ∧
-    (∀ c acc, c ∈ xs.foldl instructionCalls acc →
+    (∀ c acc, (rlPlanCallRewrites plan).get? (.declaration c) = none → c ∈ xs.foldl instructionCalls acc →
       c ∈ (rlRewriteInstructionsBatch plan xs).foldl instructionCalls acc) ∧
     (∀ fnName calls, origCtx.module.cacheGlobalCount = newCtx.module.cacheGlobalCount →
       origCtx.module.initializers = newCtx.module.initializers →
@@ -2117,7 +2193,7 @@ theorem rewriteInstructionsBatch_props
       cases xs with
       | nil =>
           refine ⟨fun st flow h => by rw [hUnfold]; simpa [checkInstructions] using h,
-            by simp [hUnfold], fun c acc hc => by simpa [hUnfold] using hc,
+            by simp [hUnfold], fun c acc _ hc => by simpa [hUnfold] using hc,
             fun _ _ _ _ _ => by rw [hUnfold]; unfold CacheGlobalIndicesBackedInInstrs; trivial,
             fun _ _ hi => by simp [hUnfold] at hi⟩
       | cons i rest =>
@@ -2126,7 +2202,8 @@ theorem rewriteInstructionsBatch_props
             rw [hUnfold, List.flatMap_cons, ← hUnfold]
           rw [hSplit]
           have hIHRest := ih (sizeOf rest) (by simp +arith)
-            hFnName hFnRes hLoc hLab hMem hGlob hDecl rest
+            hFnName hFnRes hLoc hLab hMem hGlob hDecl hLeaf rest
+              (fun c body hc => hInline c body (by simp [hc]))
             (fun op b s ⟨j, hj, hJ⟩ => hRtPoly op b s ⟨j, List.mem_cons_of_mem _ hj, hJ⟩)
             (fun op s ⟨j, hj, hJ⟩ => hRtKept op s ⟨j, List.mem_cons_of_mem _ hj, hJ⟩)
             (fun op b ⟨j, hj, hJ⟩ => hNoLabAll op b ⟨j, List.mem_cons_of_mem _ hj, hJ⟩)
@@ -2135,7 +2212,7 @@ theorem rewriteInstructionsBatch_props
               (∀ st f1, checkInstruction origCtx st i = .ok f1 →
                 checkInstructions newCtx st (rlRewriteInstructionBatch plan i) = .ok f1) ∧
               collectLabels (rlRewriteInstructionBatch plan i) = collectLabelsInstruction i ∧
-              (∀ c acc, c ∈ instructionCalls acc i →
+              (∀ c acc, (rlPlanCallRewrites plan).get? (.declaration c) = none → c ∈ instructionCalls acc i →
                 c ∈ (rlRewriteInstructionBatch plan i).foldl instructionCalls acc) ∧
               (∀ fnName calls, origCtx.module.cacheGlobalCount = newCtx.module.cacheGlobalCount →
                 origCtx.module.initializers = newCtx.module.initializers →
@@ -2156,6 +2233,7 @@ theorem rewriteInstructionsBatch_props
                   (rlPlanCallRewrites plan).get? (.runtime op0) = some body ∧
                   ∃ k ∈ body, HasRuntimeOpInstr op k)) := by
             have hSimpleCase : ∀ (hEq : rlRewriteInstructionBatch plan i = [i])
+                (hMap : ∀ rename resolve, i.mapCalls rename resolve = i)
                 (hNoRt : ∀ op, ¬ HasRuntimeOpInstr op i)
                 (hGlobCase : ∀ fnName calls, origCtx.module.cacheGlobalCount = newCtx.module.cacheGlobalCount →
                   origCtx.module.initializers = newCtx.module.initializers →
@@ -2173,7 +2251,7 @@ theorem rewriteInstructionsBatch_props
                 (∀ st f1, checkInstruction origCtx st i = .ok f1 →
                   checkInstructions newCtx st (rlRewriteInstructionBatch plan i) = .ok f1) ∧
                 collectLabels (rlRewriteInstructionBatch plan i) = collectLabelsInstruction i ∧
-                (∀ c acc, c ∈ instructionCalls acc i →
+                (∀ c acc, (rlPlanCallRewrites plan).get? (.declaration c) = none → c ∈ instructionCalls acc i →
                   c ∈ (rlRewriteInstructionBatch plan i).foldl instructionCalls acc) ∧
                 (∀ fnName calls, origCtx.module.cacheGlobalCount = newCtx.module.cacheGlobalCount →
                   origCtx.module.initializers = newCtx.module.initializers →
@@ -2193,18 +2271,15 @@ theorem rewriteInstructionsBatch_props
                   (∃ op0 body, HasRuntimeOpInstr op0 i ∧
                     (rlPlanCallRewrites plan).get? (.runtime op0) = some body ∧
                     ∃ k ∈ body, HasRuntimeOpInstr op k)) := by
-              intro hEq hNoRt hGlobCase
+              intro hEq hMap hNoRt hGlobCase
               rw [hEq]
               refine ⟨?_, by simp [collectLabels_eq_flatMap],
-                fun c acc hc => by simpa [List.foldl_cons] using hc, hGlobCase, ?_⟩
+                fun c acc _ hc => by simpa [List.foldl_cons] using hc, hGlobCase, ?_⟩
               · intro st f1 hCk
-                have hSingle : checkInstructions origCtx st [i] = .ok f1 := by
-                  rw [checkInstructions_cons, hCk]; simp [checkInstructions, Bind.bind, Except.bind, pure, Except.pure]
-                exact checkInstructions_mono_rt hFnName hFnRes hLoc hLab hMem hGlob hDecl
-                  (fun op s ⟨j, hj, hJ⟩ => by
-                    simp only [List.mem_singleton] at hj; subst hj
-                    exact absurd hJ (hNoRt op))
-                  hSingle
+                have hCtx : { origCtx with labels := newCtx.labels } = origCtx := by rw [← hLab]
+                have hOk := hLeaf i newCtx.labels hMap hNoRt st f1
+                rw [hCtx] at hOk
+                exact hOk hCk
               · intro op x hx hOp
                 simp only [List.mem_singleton] at hx; subst hx
                 exact absurd hOp (hNoRt op)
@@ -2212,24 +2287,46 @@ theorem rewriteInstructionsBatch_props
             | call t =>
                 cases t with
                 | declaration c =>
-                    have hD : rlRewriteInstructionBatch plan (.call (.declaration c)) = [.call (.declaration c)] := by
-                      unfold rlRewriteInstructionBatch
-                      rw [Std.HashMap.getD_eq_getD_getElem?, ← Std.HashMap.get?_eq_getElem?, hOnlyRt c]; rfl
-                    rw [hD]
-                    refine ⟨?_, by simp [collectLabels_eq_flatMap, collectLabelsInstruction],
-                      fun x acc hx => by simpa [List.foldl_cons] using hx,
-                      fun _ _ _ _ _ => by unfold CacheGlobalIndicesBackedInInstrs; exact ⟨trivial, by unfold CacheGlobalIndicesBackedInInstrs; trivial⟩,
-                      fun op x hx hOp => by simp only [List.mem_singleton] at hx; subst hx; simp [HasRuntimeOpInstr] at hOp⟩
-                    intro st f1 hCk
-                    rw [checkInstructions_cons]
-                    have hC2 : checkInstruction newCtx st (.call (.declaration c)) = .ok f1 := by
-                      unfold checkInstruction at hCk ⊢
-                      cases hS : origCtx.callSignature? (.declaration c) with
-                      | none => simp [hS, throw, throwThe, MonadExceptOf.throw] at hCk
-                      | some sig =>
-                          rw [hS] at hCk; rw [hDecl c sig hS]; simpa [hFnName] using hCk
-                    rw [hC2]
-                    simp [checkInstructions, Bind.bind, Except.bind, pure, Except.pure]
+                    cases hGet : (rlPlanCallRewrites plan).get? (.declaration c) with
+                    | some body =>
+                      have hD : rlRewriteInstructionBatch plan (.call (.declaration c)) = body := by
+                        unfold rlRewriteInstructionBatch
+                        rw [Std.HashMap.getD_eq_getD_getElem?, ← Std.HashMap.get?_eq_getElem?, hGet]; rfl
+                      rw [hD]
+                      obtain ⟨hCk, hLabBody, hCache, hNoRt⟩ := hInline c body
+                        (by simp [rcsInstructionCalls]) hGet
+                      refine ⟨?_, by simp [hLabBody, collectLabelsInstruction], ?_,
+                        fun _ _ _ _ _ => cacheGlobalBacked_of_noCacheAccess hCache,
+                        fun op j hj hop => absurd hop (hNoRt op j hj)⟩
+                      · have hCtx : { origCtx with labels := newCtx.labels } = origCtx := by rw [← hLab]
+                        have hOk := hCk newCtx.labels
+                        rw [hCtx] at hOk
+                        exact hOk
+                      · intro x acc hKeep hx
+                        simp only [instructionCalls, List.mem_cons] at hx
+                        rcases hx with rfl | hx
+                        · rw [hGet] at hKeep; cases hKeep
+                        · rw [foldl_instructionCalls_append]
+                          exact List.mem_append_right _ hx
+                    | none =>
+                      have hD : rlRewriteInstructionBatch plan (.call (.declaration c)) = [.call (.declaration c)] := by
+                        unfold rlRewriteInstructionBatch
+                        rw [Std.HashMap.getD_eq_getD_getElem?, ← Std.HashMap.get?_eq_getElem?, hGet]; rfl
+                      rw [hD]
+                      refine ⟨?_, by simp [collectLabels_eq_flatMap, collectLabelsInstruction],
+                        fun x acc _ hx => by simpa [List.foldl_cons] using hx,
+                        fun _ _ _ _ _ => by unfold CacheGlobalIndicesBackedInInstrs; exact ⟨trivial, by unfold CacheGlobalIndicesBackedInInstrs; trivial⟩,
+                        fun op x hx hOp => by simp only [List.mem_singleton] at hx; subst hx; simp [HasRuntimeOpInstr] at hOp⟩
+                      intro st f1 hCk
+                      rw [checkInstructions_cons]
+                      have hC2 : checkInstruction newCtx st (.call (.declaration c)) = .ok f1 := by
+                        unfold checkInstruction at hCk ⊢
+                        cases hS : origCtx.callSignature? (.declaration c) with
+                        | none => simp [hS, throw, throwThe, MonadExceptOf.throw] at hCk
+                        | some sig =>
+                            rw [hS] at hCk; rw [hDecl c sig hGet hS]; simpa [hFnName] using hCk
+                      rw [hC2]
+                      simp [checkInstructions, Bind.bind, Except.bind, pure, Except.pure]
                 | runtime op =>
                     unfold rlRewriteInstructionBatch
                     cases hGet : (rlPlanCallRewrites plan).get? (.runtime op) with
@@ -2238,7 +2335,7 @@ theorem rewriteInstructionsBatch_props
                           rw [Std.HashMap.getD_eq_getD_getElem?, ← Std.HashMap.get?_eq_getElem?, hGet]; rfl
                         rw [hEqD]
                         refine ⟨?_, by simp [collectLabels_eq_flatMap, collectLabelsInstruction],
-                          fun x acc hx => by simpa [List.foldl_cons, instructionCalls] using hx,
+                          fun x acc _ hx => by simpa [List.foldl_cons, instructionCalls] using hx,
                           fun _ _ _ _ _ => by unfold CacheGlobalIndicesBackedInInstrs; exact ⟨trivial, by unfold CacheGlobalIndicesBackedInInstrs; trivial⟩, ?_⟩
                         · intro st f1 hCk
                           rw [checkInstructions_cons]
@@ -2298,7 +2395,7 @@ theorem rewriteInstructionsBatch_props
                                           simpa using hPoly.onStack newCtx.labels rem _ hSm
                                         · cases hPop
                         · rw [hNoLabAll op body hMemOp hGet]; simp [collectLabelsInstruction]
-                        · intro c acc hc
+                        · intro c acc hKeep hc
                           simp only [instructionCalls] at hc
                           rw [foldl_instructionCalls_append]
                           exact List.mem_append_right _ hc
@@ -2312,7 +2409,8 @@ theorem rewriteInstructionsBatch_props
                   unfold rlRewriteInstructionBatch; rfl
                 rw [hEqB]
                 have hIHB := ih (sizeOf b) (by simp +arith)
-                  hFnName hFnRes hLoc hLab hMem hGlob hDecl b
+                  hFnName hFnRes hLoc hLab hMem hGlob hDecl hLeaf b
+                    (fun c body hc => hInline c body (by simp [rcsInstructionCalls, hc]))
                   (fun op bd s ⟨j, hj, hJ⟩ => hRtPoly op bd s ⟨.block lbl b, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact ⟨j, hj, hJ⟩⟩)
                   (fun op s ⟨j, hj, hJ⟩ => hRtKept op s ⟨.block lbl b, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact ⟨j, hj, hJ⟩⟩)
                   (fun op bd ⟨j, hj, hJ⟩ => hNoLabAll op bd ⟨.block lbl b, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact ⟨j, hj, hJ⟩⟩)
@@ -2327,7 +2425,8 @@ theorem rewriteInstructionsBatch_props
                     let n1 := { newCtx with labels := { fvarId := lbl, stack? := st } :: newCtx.labels }
                     have hB2 := ih (sizeOf b) (by simp +arith)
                       (origCtx := o1) (newCtx := n1)
-                      hFnName hFnRes hLoc (by simp [o1, n1, hLab]) hMem hGlob hDecl b
+                      hFnName hFnRes hLoc (by simp [o1, n1, hLab]) hMem hGlob hDecl hLeaf b
+                        (fun c body hc => hInline c body (by simp [rcsInstructionCalls, hc]))
                       (fun op bd s ⟨j, hj, hJ⟩ hG hS => by
                         have hP := hRtPoly op bd s ⟨.block lbl b, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact ⟨j, hj, hJ⟩⟩ hG hS
                         exact ⟨hP.noLabels, fun labs rem act hSm => hP.onStack labs rem act hSm,
@@ -2341,9 +2440,9 @@ theorem rewriteInstructionsBatch_props
                         rw [hb] at hCk; rw [hB2.1 st bf hb]; simpa [hFnName] using hCk
                   rw [hC2]; simp [checkInstructions, Bind.bind, Except.bind, pure, Except.pure]
                 · rw [collectLabels_eq_flatMap]; simp [collectLabelsInstruction, hIHB.2.1]
-                · intro c acc hc
+                · intro c acc hKeep hc
                   simp only [List.foldl_cons, List.foldl_nil, instructionCalls] at hc ⊢
-                  exact hIHB.2.2.1 c acc hc
+                  exact hIHB.2.2.1 c acc hKeep hc
                 · intro fnName calls hCC hIn hG
                   unfold CacheGlobalIndicesBackedInInstrs
                   exact ⟨hIHB.2.2.2.1 fnName calls hCC hIn hG, by unfold CacheGlobalIndicesBackedInInstrs; trivial⟩
@@ -2360,7 +2459,8 @@ theorem rewriteInstructionsBatch_props
                   unfold rlRewriteInstructionBatch; rfl
                 rw [hEqB]
                 have hIHB := ih (sizeOf b) (by simp +arith)
-                  hFnName hFnRes hLoc hLab hMem hGlob hDecl b
+                  hFnName hFnRes hLoc hLab hMem hGlob hDecl hLeaf b
+                    (fun c body hc => hInline c body (by simp [rcsInstructionCalls, hc]))
                   (fun op bd s ⟨j, hj, hJ⟩ => hRtPoly op bd s ⟨.loop lbl b, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact ⟨j, hj, hJ⟩⟩)
                   (fun op s ⟨j, hj, hJ⟩ => hRtKept op s ⟨.loop lbl b, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact ⟨j, hj, hJ⟩⟩)
                   (fun op bd ⟨j, hj, hJ⟩ => hNoLabAll op bd ⟨.loop lbl b, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact ⟨j, hj, hJ⟩⟩)
@@ -2375,7 +2475,8 @@ theorem rewriteInstructionsBatch_props
                     let n1 := { newCtx with labels := { fvarId := lbl, stack? := st } :: newCtx.labels }
                     have hB2 := ih (sizeOf b) (by simp +arith)
                       (origCtx := o1) (newCtx := n1)
-                      hFnName hFnRes hLoc (by simp [o1, n1, hLab]) hMem hGlob hDecl b
+                      hFnName hFnRes hLoc (by simp [o1, n1, hLab]) hMem hGlob hDecl hLeaf b
+                        (fun c body hc => hInline c body (by simp [rcsInstructionCalls, hc]))
                       (fun op bd s ⟨j, hj, hJ⟩ hG hS => by
                         have hP := hRtPoly op bd s ⟨.loop lbl b, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact ⟨j, hj, hJ⟩⟩ hG hS
                         exact ⟨hP.noLabels, fun labs rem act hSm => hP.onStack labs rem act hSm,
@@ -2389,9 +2490,9 @@ theorem rewriteInstructionsBatch_props
                         rw [hb] at hCk; rw [hB2.1 st bf hb]; simpa [hFnName] using hCk
                   rw [hC2]; simp [checkInstructions, Bind.bind, Except.bind, pure, Except.pure]
                 · rw [collectLabels_eq_flatMap]; simp [collectLabelsInstruction, hIHB.2.1]
-                · intro c acc hc
+                · intro c acc hKeep hc
                   simp only [List.foldl_cons, List.foldl_nil, instructionCalls] at hc ⊢
-                  exact hIHB.2.2.1 c acc hc
+                  exact hIHB.2.2.1 c acc hKeep hc
                 · intro fnName calls hCC hIn hG
                   unfold CacheGlobalIndicesBackedInInstrs
                   exact ⟨hIHB.2.2.2.1 fnName calls hCC hIn hG, by unfold CacheGlobalIndicesBackedInInstrs; trivial⟩
@@ -2408,13 +2509,15 @@ theorem rewriteInstructionsBatch_props
                   unfold rlRewriteInstructionBatch; rfl
                 rw [hEqIf]
                 have hIHT := ih (sizeOf t) (by simp +arith)
-                  hFnName hFnRes hLoc hLab hMem hGlob hDecl t
+                  hFnName hFnRes hLoc hLab hMem hGlob hDecl hLeaf t
+                    (fun c body hc => hInline c body (by simp [rcsInstructionCalls, hc]))
                   (fun op bd s ⟨j, hj, hJ⟩ => hRtPoly op bd s ⟨.ifElse t e, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact Or.inl ⟨j, hj, hJ⟩⟩)
                   (fun op s ⟨j, hj, hJ⟩ => hRtKept op s ⟨.ifElse t e, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact Or.inl ⟨j, hj, hJ⟩⟩)
                   (fun op bd ⟨j, hj, hJ⟩ => hNoLabAll op bd ⟨.ifElse t e, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact Or.inl ⟨j, hj, hJ⟩⟩)
                   (fun op bd ⟨j, hj, hJ⟩ => hNoCacheAll op bd ⟨.ifElse t e, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact Or.inl ⟨j, hj, hJ⟩⟩) rfl
                 have hIHE := ih (sizeOf e) (by simp +arith)
-                  hFnName hFnRes hLoc hLab hMem hGlob hDecl e
+                  hFnName hFnRes hLoc hLab hMem hGlob hDecl hLeaf e
+                    (fun c body hc => hInline c body (by simp [rcsInstructionCalls, hc]))
                   (fun op bd s ⟨j, hj, hJ⟩ => hRtPoly op bd s ⟨.ifElse t e, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact Or.inr ⟨j, hj, hJ⟩⟩)
                   (fun op s ⟨j, hj, hJ⟩ => hRtKept op s ⟨.ifElse t e, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact Or.inr ⟨j, hj, hJ⟩⟩)
                   (fun op bd ⟨j, hj, hJ⟩ => hNoLabAll op bd ⟨.ifElse t e, List.mem_cons_self, by simp only [HasRuntimeOpInstr]; exact Or.inr ⟨j, hj, hJ⟩⟩)
@@ -2442,15 +2545,15 @@ theorem rewriteInstructionsBatch_props
                                 rw [he] at hCk; rw [hIHE.1 bIn ef he]; simpa [hFnName] using hCk
                   rw [hC2]; simp [checkInstructions, Bind.bind, Except.bind, pure, Except.pure]
                 · rw [collectLabels_eq_flatMap]; simp [collectLabelsInstruction, hIHT.2.1, hIHE.2.1]
-                · intro c acc hc
+                · intro c acc hKeep hc
                   simp only [List.foldl_cons, List.foldl_nil, instructionCalls] at hc ⊢
                   rw [foldl_instructionCalls_append] at hc ⊢
                   simp only [List.mem_append] at hc ⊢
                   rcases hc with hcE | hcT
                   · exact Or.inl (by
-                      have := hIHE.2.2.1 c [] (by simpa using hcE)
+                      have := hIHE.2.2.1 c [] hKeep (by simpa using hcE)
                       simpa using this)
-                  · exact Or.inr (hIHT.2.2.1 c acc hcT)
+                  · exact Or.inr (hIHT.2.2.1 c acc hKeep hcT)
                 · intro fnName calls hCC hIn ⟨hT, hE⟩
                   unfold CacheGlobalIndicesBackedInInstrs
                   exact ⟨⟨hIHT.2.2.2.1 fnName calls hCC hIn hT, hIHE.2.2.2.1 fnName calls hCC hIn hE⟩,
@@ -2467,6 +2570,7 @@ theorem rewriteInstructionsBatch_props
                     · exact Or.inr ⟨op0, bd, by simp only [HasRuntimeOpInstr]; exact Or.inr ⟨j, hj, hJ⟩, hG, k, hk, hK⟩
             | globalGet _ _ | globalSet _ _ =>
                 exact hSimpleCase (by unfold rlRewriteInstructionBatch; rfl)
+                  (by intros; simp [Instruction.mapCalls])
                   (by intro op h; simp [HasRuntimeOpInstr] at h)
                   (fun fnName calls hCC hIn hG => by
                     unfold CacheGlobalIndicesBackedInInstrs
@@ -2475,6 +2579,7 @@ theorem rewriteInstructionsBatch_props
                     rw [← hCC, ← hIn]; exact hG)
             | _ =>
                 exact hSimpleCase (by unfold rlRewriteInstructionBatch; rfl)
+                  (by intros; simp [Instruction.mapCalls])
                   (by intro op h; simp [HasRuntimeOpInstr] at h)
                   (fun _ _ _ _ _ => by
                     unfold CacheGlobalIndicesBackedInInstrs
@@ -2499,21 +2604,12 @@ theorem rewriteInstructionsBatch_props
           · rw [collectLabels_eq_flatMap, List.flatMap_append, ← collectLabels_eq_flatMap,
               ← collectLabels_eq_flatMap, hOne.2.1, hIHRest.2.1, collectLabels_eq_flatMap]
             conv => rhs; rw [collectLabels_eq_flatMap, List.flatMap_cons]
-          · intro c acc hc
+          · intro c acc hKeep hc
             rw [List.foldl_cons] at hc
             rw [List.foldl_append]
-            have hIn1 : ∀ x, x ∈ instructionCalls acc i →
-                x ∈ (rlRewriteInstructionBatch plan i).foldl instructionCalls acc :=
-              fun x hx => hOne.2.2.1 x acc hx
-            have hMonoFold : ∀ (l : List Instruction) (a1 a2 : List Name),
-                (∀ x, x ∈ a1 → x ∈ a2) →
-                ∀ x, x ∈ l.foldl instructionCalls a1 → x ∈ l.foldl instructionCalls a2 := by
-              intro l a1 a2 hSub x hx
-              rw [foldl_instructionCalls_append] at hx ⊢
-              simp only [List.mem_append] at hx ⊢
-              exact hx.imp_right (hSub x)
-            have hc' := hMonoFold rest _ _ hIn1 c hc
-            exact hIHRest.2.2.1 c _ hc'
+            apply hIHRest.2.2.1 c _ hKeep
+            rw [foldl_instructionCalls_append] at hc ⊢
+            exact List.mem_append.mpr ((List.mem_append.mp hc).imp_right (hOne.2.2.1 c acc hKeep))
           · intro fnName calls hCC hIn hB
             unfold CacheGlobalIndicesBackedInInstrs at hB
             exact cacheGlobalBacked_append
@@ -2527,6 +2623,66 @@ theorem rewriteInstructionsBatch_props
             · rcases hIHRest.2.2.2.2 op x hR hOp with ⟨j, hj, hJ, hN⟩ | ⟨op0, bd, ⟨j, hj, hJ⟩, hG, k, hk, hK⟩
               · exact Or.inl ⟨j, List.mem_cons_of_mem _ hj, hJ, hN⟩
               · exact Or.inr ⟨op0, bd, ⟨j, List.mem_cons_of_mem _ hj, hJ⟩, hG, k, hk, hK⟩
+
+/-- Compositional soundness of `rlRewriteInstructionsBatch` for instruction checking,
+labels, declaration calls, cache-global backing, and runtime-op tracking when all
+rewrites target `.runtime` operations and satisfy `StackPolymorphicFor`. -/
+theorem rewriteInstructionsBatch_props
+    (plan : rlRewritePlan)
+    (hOnlyRt : ∀ c, (rlPlanCallRewrites plan).get? (.declaration c) = none)
+    {origCtx newCtx : CheckContext}
+    (hFnName : origCtx.function.name = newCtx.function.name)
+    (hFnRes : origCtx.function.results = newCtx.function.results)
+    (hLoc : ∀ v k, origCtx.localKind? v = some k → newCtx.localKind? v = some k)
+    (hLab : origCtx.labels = newCtx.labels)
+    (hMem : origCtx.module.memory.isSome = true → newCtx.module.memory.isSome = true)
+    (hGlob : ∀ (idx : Nat) (k : AbiKind), origCtx.globalKinds[idx]? = some k → newCtx.globalKinds[idx]? = some k)
+    (hDecl : ∀ c s, origCtx.callSignature? (.declaration c) = some s →
+      newCtx.callSignature? (.declaration c) = some s)
+    (xs : List Instruction)
+    (hRtPoly : ∀ op body sig, (∃ i ∈ xs, HasRuntimeOpInstr op i) →
+      (rlPlanCallRewrites plan).get? (.runtime op) = some body →
+      origCtx.callSignature? (.runtime op) = some sig →
+      StackPolymorphicFor newCtx sig body)
+    (hRtKept : ∀ op sig, (∃ i ∈ xs, HasRuntimeOpInstr op i) →
+      (rlPlanCallRewrites plan).get? (.runtime op) = none →
+      origCtx.callSignature? (.runtime op) = some sig →
+      newCtx.callSignature? (.runtime op) = some sig)
+    (hNoLabAll : ∀ op body, (∃ i ∈ xs, HasRuntimeOpInstr op i) →
+      (rlPlanCallRewrites plan).get? (.runtime op) = some body →
+      collectLabels body = [])
+    (hNoCacheAll : ∀ op body, (∃ i ∈ xs, HasRuntimeOpInstr op i) →
+      (rlPlanCallRewrites plan).get? (.runtime op) = some body →
+      NoCacheGlobalAccessInInstrs newCtx.module.cacheGlobalCount body) :
+    (∀ st flow, checkInstructions origCtx st xs = .ok flow →
+      checkInstructions newCtx st (rlRewriteInstructionsBatch plan xs) = .ok flow) ∧
+    collectLabels (rlRewriteInstructionsBatch plan xs) = collectLabels xs ∧
+    (∀ c acc, c ∈ xs.foldl instructionCalls acc →
+      c ∈ (rlRewriteInstructionsBatch plan xs).foldl instructionCalls acc) ∧
+    (∀ fnName calls, origCtx.module.cacheGlobalCount = newCtx.module.cacheGlobalCount →
+      origCtx.module.initializers = newCtx.module.initializers →
+      CacheGlobalIndicesBackedInInstrs origCtx.module fnName calls xs →
+      CacheGlobalIndicesBackedInInstrs newCtx.module fnName calls (rlRewriteInstructionsBatch plan xs)) ∧
+    (∀ op i, i ∈ rlRewriteInstructionsBatch plan xs → HasRuntimeOpInstr op i →
+      (∃ j ∈ xs, HasRuntimeOpInstr op j ∧ (rlPlanCallRewrites plan).get? (.runtime op) = none) ∨
+      (∃ op0 body, (∃ j ∈ xs, HasRuntimeOpInstr op0 j) ∧
+        (rlPlanCallRewrites plan).get? (.runtime op0) = some body ∧
+        ∃ k ∈ body, HasRuntimeOpInstr op k)) := by
+  have h := rewriteInstructionsBatch_props_of_declarations plan hFnName hFnRes hLoc hLab hMem
+    hGlob (fun c sig _ => hDecl c sig) (by
+      intro i labs _ hNoRt st fl hCk
+      have hSingle : checkInstructions { origCtx with labels := labs } st [i] = .ok fl := by
+        rw [checkInstructions_cons, hCk]
+        simp [checkInstructions, Bind.bind, Except.bind, pure, Except.pure]
+      exact checkInstructions_mono_rt (ctx1 := { origCtx with labels := labs })
+        hFnName hFnRes hLoc rfl hMem hGlob hDecl (by
+          rintro op sig ⟨j, hj, hJ⟩
+          simp only [List.mem_singleton] at hj
+          subst j
+          exact absurd hJ (hNoRt op)) hSingle)
+    xs (by intro c b _ hg; rw [hOnlyRt c] at hg; cases hg)
+    hRtPoly hRtKept hNoLabAll hNoCacheAll
+  exact ⟨h.1, h.2.1, fun c acc => h.2.2.1 c acc (hOnlyRt c), h.2.2.2⟩
 
 /-- Structured postcondition on the skeleton+probe view after running `applySteps false steps.toList`
 inside `applyPersistentPlan`. Discharging this structure yields a fully validated materialized
