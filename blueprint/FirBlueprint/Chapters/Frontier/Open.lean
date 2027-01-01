@@ -94,7 +94,7 @@ memory certificate no longer depends on the target host and `Gaps.certificate`
 is eliminated.
 :::
 
-:::theorem "open-part3-imports-covered" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.CheckedRuntime.allowed_of_lower, FirTalos.Linking.Joint.runtimeImport_covered, FirTalos.Linking.Joint.importsCovered_iff, FirTalos.Linking.Joint.meetsContract_of_gaps") (uses := "v2-joint-table-contract")
+:::theorem "open-part3-imports-covered" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.CheckedRuntime.allowed_of_lower, FirTalos.Linking.Joint.runtimeImport_covered, FirTalos.Linking.Joint.importsCovered_iff") (uses := "v2-joint-table-contract")
 *Part 3 import coverage and unreachable calls are discharged (`count-3-hypotheses`, closed).*
 For every accepted program that compiles, `Joint.runtimeImport_covered`
 classifies every runtime row as a core operation, a cache write or a closure
