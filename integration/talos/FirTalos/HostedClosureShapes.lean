@@ -906,8 +906,10 @@ theorem shapes_of_lower {out : Fir.Wasm.Module} (lowered : lower program = .ok o
   obtain ⟨arity, fixed, result, mem⟩ := Fir.Wasm.Concrete.SpecHeap.mem_packedShapes.mp packed
   have code := packs_of_lower lowered
   obtain ⟨declared, externals, rows, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp lowered
-  obtain ⟨fn, memF, called⟩ := RoutedOps.mem_collectRuntimeOps.mp mem
-  exact ⟨arity, (code fn memF).shape called⟩
+  rcases mem_addDeclaredCacheOps_iff.mp mem with hCol | ⟨_, _, _, _, _, _, _, hEq⟩
+  · obtain ⟨fn, memF, called⟩ := RoutedOps.mem_collectRuntimeOps.mp hCol
+    exact ⟨arity, (code fn memF).shape called⟩
+  · cases hEq
 
 theorem same_decl (unique : program.NamesUnique) {d d' : LCNF.Decl .impure} (mem : d ∈ program.decls)
     (mem' : d' ∈ program.decls) (name : d.name = d'.name) : d = d' := by

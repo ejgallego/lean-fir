@@ -763,7 +763,7 @@ theorem validateModule_memory_ok_of_valid {m : Fir.Wasm.Module}
   | none =>
   simp only [hD3] at hShape
   have ⟨u1, _, hShape⟩ := hBindOk hShape; cases u1
-  cases hCov : runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) with
+  cases hCov : runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) with
   | false => simp [hCov, throw, throwThe, MonadExceptOf.throw] at hShape
   | true =>
   simp only [hCov, ↓reduceIte] at hShape
@@ -1142,7 +1142,7 @@ theorem pruneToExports_ok_of_closed_noInit
     · exact hCDNd
     · exact hCDsNd
     · intro op hop; simp [pruned] at hop
-    · simp [pruned, hOpsEmpty, runtimeOperationsCover]
+    · apply runtimeOperationsValid_of_cover; simp [pruned, hOpsEmpty, runtimeOperationsCover]
     · intro op hop; simp [pruned] at hop
     · intro op hop; simp [pruned] at hop
     · rfl

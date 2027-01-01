@@ -377,7 +377,7 @@ end
 declaration is a regular non-void/non-erased `GeneralDirectBody`! -/
 def GeneralDirectProgram (mod : Spec.Module) : Prop :=
   ∀ d ∈ mod.program.decls,
-    ((mod.metaOf d.name).initClass = .regular ∧
+    (d.params.isEmpty = false ∧ (mod.metaOf d.name).initClass = .regular ∧
       (∃ ty, ImpureType.ofExpr? d.type = some ty ∧ ty ≠ .erased ∧ ty ≠ .void) ∧
       ∃ body, d.value = .code body ∧ GeneralDirectBody mod.program d.name body) ∨
     (∃ attr, d.value = .extern attr)
@@ -423,7 +423,7 @@ end
 theorem GeneralDirectProgram.applicationFree {mod : Spec.Module}
     (fragment : GeneralDirectProgram mod) : Fir.Wasm.ApplicationFree mod.program := by
   intro d member code value
-  rcases fragment d member with ⟨_, _, _, isCode, chain⟩ | ⟨_, isExtern⟩
+  rcases fragment d member with ⟨_, _, _, _, isCode, chain⟩ | ⟨_, isExtern⟩
   · rw [isCode] at value; cases value; exact chain.applies_nothing
   · rw [isExtern] at value; cases value
 
@@ -571,12 +571,28 @@ end
 theorem GeneralDirectProgram.no_cache {mod : Spec.Module}
     (fragment : GeneralDirectProgram mod) :
     cachedDeclarationNames mod.program = #[] := by
-  unfold cachedDeclarationNames
+  have hFirst : mod.program.decls.foldl (fun names decl =>
+      match decl.value with
+      | .code code => collectCachedCallsCode names code
+      | .extern _ => names) #[] = #[] := by
+    apply stable_fold_gd
+    intro d member
+    rcases fragment d member with ⟨_, _, _, body, value, hBody⟩ | ⟨_, value⟩
+    · simp only [value]; exact generalDirectBody_no_cache hBody #[]
+    · simp [value]
+  have hEq : cachedDeclarationNames mod.program =
+      mod.program.decls.foldl (fun names decl =>
+        if isCachedConstantDecl decl then addUniqueName names decl.name else names)
+      (mod.program.decls.foldl (fun names decl =>
+        match decl.value with
+        | .code code => collectCachedCallsCode names code
+        | .extern _ => names) #[]) := rfl
+  rw [hEq, hFirst]
   apply stable_fold_gd
   intro d member
-  rcases fragment d member with ⟨_, _, body, value, hBody⟩ | ⟨_, value⟩
-  · simp only [value]; exact generalDirectBody_no_cache hBody #[]
-  · simp [value]
+  rcases fragment d member with ⟨hNonempty, _, _, _, value, _⟩ | ⟨_, value⟩
+  · simp [isCachedConstantDecl, value, hNonempty]
+  · simp [isCachedConstantDecl, value]
 
 theorem GeneralDirectProgram.no_initializers {mod : Spec.Module}
     {entries : Array Name} {entry : Name}
@@ -1630,7 +1646,7 @@ theorem GeneralDirectProgram.resolved_hosts {mod : Spec.Module}
     intro fn fnMember
     obtain ⟨d, declMember, result⟩ := filterMapM_source_of_mem rowsList (by simpa using fnMember)
     have declarationMember : d ∈ mod.program.decls := Array.mem_toList_iff.mp declMember
-    rcases fragment d declarationMember with ⟨_, _, code, isCode, hBody⟩ | ⟨_, isExtern⟩
+    rcases fragment d declarationMember with ⟨_, _, _, code, isCode, hBody⟩ | ⟨_, isExtern⟩
     · have typed := (Spec.checkModule_sound checked).typed.declarations d declarationMember
       obtain ⟨_, g, _, _, typedCode⟩ := typed
       rw [isCode] at typedCode
@@ -1652,8 +1668,8 @@ theorem GeneralDirectProgram.resolved_hosts {mod : Spec.Module}
     have inSource : operation ∈ collectRuntimeOps source.functions := by
       have m' : operation ∈ art.artifact.symbolic.runtimeOperations :=
         Array.mem_toList_iff.mp member
-      rw [← same, runtimeOps,
-        (Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.2.1] at m'
+      obtain ⟨_, _, hOpsEq⟩ := (Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.2.1
+      rw [← same, runtimeOps, hOpsEq, fragment.no_cache, addDeclaredCacheOps_empty] at m'
       exact m'
     exact (collectRuntimeOps_generalDirect_good goodFunctions operation inSource).concrete_resolves
       wellFormed
@@ -1692,7 +1708,7 @@ theorem GeneralDirectProgram.internalFuncEntry {mod : Spec.Module}
     intro fn fnMem
     obtain ⟨d', hd'Mem, hd'Res⟩ := filterMapM_source_of_mem rowsList (Array.mem_toList_iff.mpr fnMem)
     have hd'In : d' ∈ mod.program.decls := Array.mem_toList_iff.mp hd'Mem
-    rcases fragment d' hd'In with ⟨_, _, b', isC', hB'⟩ | ⟨_, isE'⟩
+    rcases fragment d' hd'In with ⟨_, _, _, b', isC', hB'⟩ | ⟨_, isE'⟩
     · have hFound' := findDecl_of_nameUnique_mem names hd'In rfl
       have hUniq' := checkedModule_declarationParams_nodup checked hFound'
       obtain ⟨_, hComp'⟩ := regular_lower hUniq' isC' hd'Res
@@ -1789,7 +1805,7 @@ theorem GeneralDirectProgram.internalFuncEntry {mod : Spec.Module}
     simp at hLen
     omega
   have hResLen : fWasm.results.length = 1 := by
-    rcases fragment d hMem with ⟨_, ⟨ty, hTy, hNeE, hNeV⟩, _, _, _⟩ | ⟨_, hExt⟩
+    rcases fragment d hMem with ⟨_, _, ⟨ty, hTy, hNeE, hNeV⟩, _, _, _⟩ | ⟨_, hExt⟩
     · have hSymRes : fnSym.results.size = 1 := lowerDecl_results_size_one isCode hTy hNeV hLowerD
       unfold FirTalos.function at hAdaptFn
       cases hP : instructions art.artifact.symbolic fnSym [] fnSym.body with
@@ -1828,7 +1844,7 @@ noncomputable def GeneralDirectProgram.openObligations
       #[] none (fun _ _ _ _ => False) budgetGuard input init am0 initial),
       GeneralDirectBody mod.program st.decl.name st.body := by
     intro st
-    rcases fragment st.decl st.declMem with ⟨_, _, b, hC, hB⟩ | ⟨_, hExt⟩
+    rcases fragment st.decl st.declMem with ⟨_, _, _, b, hC, hB⟩ | ⟨_, hExt⟩
     · rw [st.declCode] at hC; cases hC
       exact hB.of_subCode st.bodySub
     · rw [st.declCode] at hExt; cases hExt
@@ -1864,12 +1880,12 @@ noncomputable def GeneralDirectProgram.openObligations
             rw [hVal] at v; cases v; rw [hFind] at hFound; cases hFound
             rcases hGuard with hNone | hNotReg | ⟨t, hTy, hBad⟩ | ⟨t, hTy, hBad⟩
             · cases hNone
-            · rcases fragment calleeDecl hMem with ⟨hReg, _, _, _, _⟩ | ⟨_, hExt⟩
+            · rcases fragment calleeDecl hMem with ⟨_, hReg, _, _, _, _⟩ | ⟨_, hExt⟩
               · rw [hCalleeName] at hReg; exact False.elim (hNotReg hReg)
               · rw [hCode] at hExt; cases hExt
             · obtain ⟨hE, hV⟩ := hKept t hTy
               rcases hBad with rfl | rfl <;> contradiction
-            · rcases fragment calleeDecl hMem with ⟨_, ⟨t', hTy', hE', hV'⟩, _, _, _⟩ | ⟨_, hExt⟩
+            · rcases fragment calleeDecl hMem with ⟨_, _, ⟨t', hTy', hE', hV'⟩, _, _, _⟩ | ⟨_, hExt⟩
               · rw [hTy] at hTy'; cases hTy'
                 rcases hBad with rfl | rfl <;> contradiction
               · rw [hCode] at hExt; cases hExt
@@ -1934,7 +1950,7 @@ private theorem generalDirect_initAndObs
     have hRawEq : raw = hEntry.fnSym := Option.some.inj (Except.ok.inj (hLow'.symm.trans hEntry.lowered))
     subst raw
     have hEqRew := hRew (by simp)
-    rcases fragment decl hDeclMem with ⟨_, _, b', hC', hB'⟩ | ⟨_, hExt⟩
+    rcases fragment decl hDeclMem with ⟨_, _, _, b', hC', hB'⟩ | ⟨_, hExt⟩
     · rw [isCode] at hC'; cases hC'
       rw [← hEntry.nameEq] at hB'
       exact hEqRew.trans (hB'.unchanged hEntry.compiled)
@@ -2042,8 +2058,8 @@ end
 theorem DirectCallProgram.toGeneralDirectProgram {mod : Spec.Module}
     (fragment : DirectCallProgram mod) : GeneralDirectProgram mod := by
   intro d hMem
-  rcases fragment d hMem with ⟨hReg, hTy, body, hCode, hBody⟩ | hExt
-  · exact .inl ⟨hReg, hTy, body, hCode, hBody.toGeneralDirectBody⟩
+  rcases fragment d hMem with ⟨hNonempty, hReg, hTy, body, hCode, hBody⟩ | hExt
+  · exact .inl ⟨hNonempty, hReg, hTy, body, hCode, hBody.toGeneralDirectBody⟩
   · exact .inr hExt
 
 /-- **Strict Subsumption Theorem (`DirectCallProgram.meetsContract_via_general`):**
@@ -2226,13 +2242,13 @@ private theorem jpBoxProgram_in_fragment : GeneralDirectProgram jpBoxModule := b
     simpa [jpBoxModule, Spec.Module.ofProgram, jpBoxProgram] using hMem
   rcases List.mem_cons.mp hList with rfl | hTail
   · left
-    refine ⟨rfl, ⟨.object, rfl, by decide, by decide⟩, _, rfl, ?_⟩
+    refine ⟨rfl, rfl, ⟨.object, rfl, by decide, by decide⟩, _, rfl, ?_⟩
     exact .erased rfl (.box rfl (by intro t h; cases h; exact ⟨by decide, by decide⟩)
       (.box rfl (by intro t h; cases h; exact ⟨by decide, by decide⟩)
         (.refCtor rfl rfl (.inc (.dec (.done _))))))
   · rcases List.mem_cons.mp hTail with rfl | hNil
     · left
-      refine ⟨rfl, ⟨.tobject, rfl, by decide, by decide⟩, _, rfl, ?_⟩
+      refine ⟨rfl, rfl, ⟨.tobject, rfl, by decide, by decide⟩, _, rfl, ?_⟩
       refine .jp
         (.done _) (.cases ?_)
       intro alt hAlt
@@ -2403,7 +2419,7 @@ private theorem kitchenSinkProgram_in_fragment : GeneralDirectProgram kitchenSin
     simpa [kitchenSinkModule, Spec.Module.ofProgram, kitchenSinkProgram] using hMem
   rcases List.mem_cons.mp hList with rfl | hTail
   · left
-    refine ⟨rfl, ⟨.tobject, rfl, by decide, by decide⟩, _, rfl, ?_⟩
+    refine ⟨rfl, rfl, ⟨.tobject, rfl, by decide, by decide⟩, _, rfl, ?_⟩
     exact .erased rfl
       (.box rfl (by intro t h; cases h; exact ⟨by decide, by decide⟩)
         (.box rfl (by intro t h; cases h; exact ⟨by decide, by decide⟩)
@@ -2418,7 +2434,7 @@ private theorem kitchenSinkProgram_in_fragment : GeneralDirectProgram kitchenSin
                           (.refCtor rfl rfl (.del (.dec (.done _))))))))))))))))
   · rcases List.mem_cons.mp hTail with rfl | hNil
     · left
-      refine ⟨rfl, ⟨.tobject, rfl, by decide, by decide⟩, _, rfl, ?_⟩
+      refine ⟨rfl, rfl, ⟨.tobject, rfl, by decide, by decide⟩, _, rfl, ?_⟩
       refine .jp
         (.done _)
         (.directCall (calleeDecl := kitchenHelperDecl) (calleeBody := _)

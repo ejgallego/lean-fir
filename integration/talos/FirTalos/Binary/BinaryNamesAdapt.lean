@@ -577,11 +577,42 @@ theorem imports_ren {m : Mod} (A : Apart m ρ) (ok : validateModule m = .ok ()) 
   have fns : (renMod m ρ).functions = m.functions.map (renFun ρ) := rfl
   have os : (renMod m ρ).runtimeOperations = m.runtimeOperations.map (renOp ρ) := rfl
   have is : (renMod m ρ).imports = m.imports.map (renImport ρ) := rfl
-  have collectRen := collect_ren m.functions (collected_apart A ok fun op => (ops op).mp)
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro op
-    rw [os, fns, collectRen, Array.mem_map, Array.mem_map]
-    simp only [ops]
+  have collectRen := collect_ren m.functions (collected_apart A ok fun op => ops.1 op)
+  refine ⟨⟨?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
+  · intro op hop
+    rw [os, Array.mem_map]
+    rw [fns, collectRen, Array.mem_map] at hop
+    obtain ⟨op0, hop0, rfl⟩ := hop
+    exact ⟨op0, ops.1 op0 hop0, rfl⟩
+  · intro op hop
+    rw [os, Array.mem_map] at hop
+    obtain ⟨op0, hop0, rfl⟩ := hop
+    rcases ops.2 op0 hop0 with hCol | hDC
+    · left
+      rw [fns, collectRen, Array.mem_map]
+      exact ⟨op0, hCol, rfl⟩
+    · right
+      cases op0 with
+      | cacheSet n k =>
+          have hRenC : renOp ρ (.cacheSet n k) = .cacheSet (ρ n) k := rfl
+          rw [hRenC]
+          simp only [isDeclaredInitializerCacheSet, Bool.and_eq_true] at hDC ⊢
+          have hInitMem : n ∈ m.initializers := Array.contains_iff_mem.mp hDC.1
+          refine ⟨Array.contains_iff_mem.mpr (Array.mem_map.mpr ⟨n, hInitMem, rfl⟩), ?_⟩
+          cases hSig : m.checkIndex.callSignature? (.declaration n) with
+          | none => simp [hSig] at hDC
+          | some sig =>
+              rw [hSig] at hDC
+              have hPubSig : m.callSignature? (.declaration n) = some sig := by
+                rw [← checkIndex_signature]; exact hSig
+              obtain ⟨idx, hIdx⟩ := resolved_of_signature hPubSig
+              have hSig' : (renMod m ρ).checkIndex.callSignature? (.declaration (ρ n)) = some sig := by
+                change (renMod m ρ).checkIndex.callSignature? (renTarget ρ (.declaration n)) = some sig
+                rw [checkIndex_signature, signature_ren A hIdx]
+                exact hPubSig
+              rw [hSig']
+              exact hDC.2
+      | _ => simp [isDeclaredInitializerCacheSet] at hDC
   · rw [os, Array.toList_map, operations_valid_ren]; exact valid
   · have e : ((m.runtimeOperations.map (renOp ρ)).mapIdx runtimeImport).toList =
         (m.runtimeOperations.mapIdx runtimeImport).toList.map (renImport ρ) := by

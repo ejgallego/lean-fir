@@ -194,7 +194,7 @@ theorem plan2_ok_of_post_cacheSets
   have hFacts3 : ModuleShapeFacts m3 := (moduleShapeFacts_iff m3).mp hParts3.1
   have hM3FnNd : (m3.functions.map (·.name)).toList.Nodup :=
     firstDuplicateIndexed?_none_nodup _ hFacts3.fnNamesNodup
-  have hM3Cover := (runtimeOperationsCover_iff m3.runtimeOperations (collectRuntimeOps m3.functions)).mp hFacts3.rtOpsCover
+  have hM3Cover := (runtimeOperationsValid_iff m3 m3.checkIndex.callSignature? m3.runtimeOperations (collectRuntimeOps m3.functions)).mp hFacts3.rtOpsCover
   have hM3RtMem := (collectRuntimeOps_nodup_and_mem m3.functions).2
   have ⟨hM3IdxRt, hM3IdxDecl, hM3CallEq⟩ := checkIndex_eq_of_runtimeImports m3 hImps hM3FnNd
   have hCKSz3 : m3.cacheGlobalKinds.size = m3.cacheGlobalCount :=
@@ -719,7 +719,7 @@ theorem plan2_ok_of_post_cacheSets
     simp only [plan, hRefId, hResId, Except.mapError, Bind.bind, Except.bind, pure, Except.pure]
     have hOpsF : ∀ op, (∃ x ∈ f.body, HasRuntimeOpInstr op x) → op ∈ m3.runtimeOperations.toList := by
       intro op ⟨x, hx, hX⟩
-      exact Array.mem_toList_iff.mpr ((hM3Cover op).mp (Array.mem_toList_iff.mp ((hM3RtMem op).mpr ⟨f, hf, x, hx, hX⟩)))
+      exact Array.mem_toList_iff.mpr (hM3Cover.1 op (Array.mem_toList_iff.mp ((hM3RtMem op).mpr ⟨f, hf, x, hx, hX⟩)))
     by_cases hE : callRewrites.isEmpty = true
     · simp only [hE, ↓reduceIte]
       have hRtEmpty : m3.runtimeOperations.isEmpty = true := by
@@ -763,7 +763,7 @@ theorem plan2_ok_of_post_cacheSets
     · rw [Array.toList_map] at hRew
       obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hRew
       exact noRuntimeOp_mapCalls_of_covered (plan2Lookup m3.runtimeOperations) g.body fun op ⟨x, hx, hX⟩ => by
-        have hIn := Array.mem_toList_iff.mpr ((hM3Cover op).mp (Array.mem_toList_iff.mp ((hM3RtMem op).mpr ⟨g, hg, x, hx, hX⟩)))
+        have hIn := Array.mem_toList_iff.mpr (hM3Cover.1 op (Array.mem_toList_iff.mp ((hM3RtMem op).mpr ⟨g, hg, x, hx, hX⟩)))
         obtain ⟨nm, hLook, _⟩ := hPlan2Total op hIn
         rw [hLook]; rfl
     · simp only [newFns, Array.toList_append, List.mem_append] at hNew
@@ -1069,7 +1069,7 @@ theorem plan2_ok_of_post_cacheSets
       hM4CD.symm ▸ hFacts3.closureDispatchNodup,
       hM4CDe.symm ▸ hFacts3.closureDescriptorsNodup,
       (by simp [m4]),
-      (by simp [m4, hCol4Empty, runtimeOperationsCover]),
+      (runtimeOperationsValid_of_cover _ _ _ _ (by simp [m4, hCol4Empty, runtimeOperationsCover])),
       (by simp only [m4]; rfl),
       (by simp only [m4]; rfl),
       (by simp [m4, firstDuplicateIndexed?]),
@@ -1177,11 +1177,11 @@ theorem plan2_ok_of_post_cacheSets
           rw [hGKEq]; exact hk)
         hM4DeclOfM3
         (fun op s ⟨x, hx, hX⟩ hNone _ => by
-          have hIn := Array.mem_toList_iff.mpr ((hM3Cover op).mp (Array.mem_toList_iff.mp ((hM3RtMem op).mpr ⟨g, hg, x, hx, hX⟩)))
+          have hIn := Array.mem_toList_iff.mpr (hM3Cover.1 op (Array.mem_toList_iff.mp ((hM3RtMem op).mpr ⟨g, hg, x, hx, hX⟩)))
           obtain ⟨nm, hLook, _⟩ := hPlan2Total op hIn
           rw [hLook] at hNone; cases hNone)
         (fun op nm s ⟨x, hx, hX⟩ hLook hRtSig => by
-          have hIn := Array.mem_toList_iff.mpr ((hM3Cover op).mp (Array.mem_toList_iff.mp ((hM3RtMem op).mpr ⟨g, hg, x, hx, hX⟩)))
+          have hIn := Array.mem_toList_iff.mpr (hM3Cover.1 op (Array.mem_toList_iff.mp ((hM3RtMem op).mpr ⟨g, hg, x, hx, hX⟩)))
           obtain ⟨nm', hLook', f', hF', hNm', hSig'⟩ := hPlan2Total op hIn
           have hNmEq : nm' = nm := Option.some.inj (hLook'.symm.trans hLook)
           rw [hM3IdxRt] at hRtSig; simp only [hIn, ↓reduceIte, Option.some.injEq] at hRtSig

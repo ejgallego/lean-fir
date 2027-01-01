@@ -10937,7 +10937,7 @@ theorem LoweredInternalDeclaration.imports_of_lower
     (lowered : Fir.Wasm.lower program = .ok source) :
     ∃ externalImports,
       source.imports =
-          (Fir.Wasm.collectRuntimeOps source.functions).mapIdx
+          source.runtimeOperations.mapIdx
               Fir.Wasm.runtimeImport ++ externalImports ∧
         (program.decls.filterMapM (fun declaration =>
             match declaration.value with

@@ -476,11 +476,68 @@ theorem collectCachedCallsCode_nonemptyFap (names : Array Name)
       collectCachedCallsCode names continuation := by
   simp only [collectCachedCallsCode, value, nonempty, Bool.false_eq_true, ↓reduceIte]
 
+/-- A nullary `.code` declaration with a singleton ABI value result gets a lazy
+cache slot even when no internal body calls it, so directly exported constants
+(`closedLazy` and `simpleGround`) share the same cache slot and persistence
+semantics as internally referenced ones. -/
+def isCachedConstantDecl (decl : LCNF.Decl .impure) : Bool :=
+  match decl.value with
+  | .code _ =>
+      decl.params.isEmpty &&
+        match abiKind? decl.type with
+        | .ok (some kind) => kind != .erased
+        | _ => false
+  | .extern _ => false
+
 def cachedDeclarationNames (program : Fir.LeanIR.ImpureProgram) : Array Name :=
-  program.decls.foldl (init := #[]) fun names decl =>
+  let called := program.decls.foldl (init := #[]) fun names decl =>
     match decl.value with
     | .code code => collectCachedCallsCode names code
     | .extern _ => names
+  program.decls.foldl (init := called) fun names decl =>
+    if isCachedConstantDecl decl then
+      if names.contains decl.name then names else names.push decl.name
+    else names
+
+theorem mem_cachedDeclarationNames_of_constant {program : Fir.LeanIR.ImpureProgram}
+    {decl : LCNF.Decl .impure} (mem : decl ∈ program.decls)
+    (constant : isCachedConstantDecl decl = true) :
+    decl.name ∈ cachedDeclarationNames program := by
+  unfold cachedDeclarationNames
+  rw [← Array.foldl_toList]
+  have memList : decl ∈ program.decls.toList := Array.mem_toList_iff.mpr mem
+  have go : ∀ (xs : List (LCNF.Decl .impure)) (acc : Array Name),
+      (decl.name ∈ acc ∨ decl ∈ xs) →
+      decl.name ∈ xs.foldl (init := acc) (fun names d =>
+        if isCachedConstantDecl d then
+          if names.contains d.name then names else names.push d.name
+        else names) := by
+    intro xs
+    induction xs with
+    | nil =>
+        intro acc h
+        rcases h with h | h
+        · exact h
+        · cases h
+    | cons d rest ih =>
+        intro acc h
+        simp only [List.foldl_cons]
+        apply ih
+        rcases h with hAcc | hMem
+        · left
+          split
+          · split
+            · exact hAcc
+            · exact Array.mem_push_of_mem _ hAcc
+          · exact hAcc
+        · rcases List.mem_cons.mp hMem with rfl | hRest
+          · left
+            simp only [constant, ↓reduceIte]
+            cases hC : acc.contains decl.name with
+            | true => simp [Array.mem_of_contains_eq_true hC]
+            | false => simp
+          · right; exact hRest
+  exact go program.decls.toList _ (.inr memList)
 
 def insertLocal (locals : LocalKinds) (fvarId : FVarId) (kind : AbiKind) : LocalKinds :=
   (fvarId, kind) :: locals.filter fun entry => entry.fst.name != fvarId.name
@@ -3036,6 +3093,20 @@ def lowerDecl (program : Fir.LeanIR.ImpureProgram)
     Except CompileError (Option Function) :=
   lowerDeclWithClosureCandidates program cachedDeclarations none decl
 
+/-- Declare `.cacheSet` runtime operations for every cached `.code` constant
+so `CachedExport.route` can route directly-exported constants without shifting
+runtime import indices. -/
+def addDeclaredCacheOps (cachedDeclarations : Array Name)
+    (declared : Array Function) (operations : Array RuntimeOp) : Array RuntimeOp :=
+  cachedDeclarations.foldl (init := operations) fun operations name =>
+    match declared.find? (·.name == name) with
+    | some fn =>
+        match fn.results.toList with
+        | [kind] =>
+            if kind != .erased then addUnique operations (.cacheSet name kind) else operations
+        | _ => operations
+    | none => operations
+
 /--
 Proof-visible whole-module implementation shared by `lower` and
 `lowerWithClosureTargets`. Keeping this definition visible lets correctness
@@ -3053,7 +3124,7 @@ def lowerWithClosureTargetFilter (program : Fir.LeanIR.ImpureProgram)
   unless program.decls.all fun decl => (applyArity? decl.name).isNone do
     throw (.malformed "a declaration uses the name of a generated apply function")
   let functions := declared ++ applied
-  let operations := collectRuntimeOps functions
+  let operations := addDeclaredCacheOps cachedDeclarations declared (collectRuntimeOps functions)
   unless operations.all RuntimeOp.abiWellFormed do
     throw (.malformed "generated runtime operation violates the semantic ABI")
   let runtimeImports := operations.mapIdx runtimeImport

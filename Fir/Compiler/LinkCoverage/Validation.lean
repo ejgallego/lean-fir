@@ -2173,7 +2173,7 @@ structure ModuleShapeFacts (m : Fir.Wasm.Module) : Prop where
   rtOpsClosures : ∀ op ∈ m.runtimeOperations.toList,
     (∀ nm, op.closureTarget? = some nm → nm ∈ m.closureDispatch.toList) ∧
     (∀ d, op.closureDescriptor? = some d → d ∈ m.closureDescriptors.toList)
-  rtOpsCover : runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) = true
+  rtOpsCover : runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) = true
   rtOpsValid : validateOperations m.runtimeOperations.toList 0 = .ok ()
   importPrefixValid : validateImportPrefix (m.runtimeOperations.mapIdx runtimeImport).toList m.imports.toList 0 = .ok ()
   importKeysNodup : firstDuplicateIndexed? (m.imports.map (·.key)) = none
@@ -2603,7 +2603,7 @@ theorem moduleShapeFacts_iff (m : Fir.Wasm.Module) :
                           else Except.error (SymbolicError.missingClosureDescriptor descriptor)
                       | _ => Except.ok (ForInStep.yield PUnit.unit)) = .ok () := by
               rw [← h4raw]; congr 1
-            by_cases h5 : runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) = true
+            by_cases h5 : runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) = true
             · simp only [h5, ↓reduceIte] at h
               cases h6 : validateOperations m.runtimeOperations.toList 0 with
               | error _ => rw [h6] at h; cases h
@@ -3283,7 +3283,7 @@ theorem prune_ok_of_validated_closed
       exact firstDuplicateIndexed?_none_of_nodup_poly _ hNd
     refine ⟨hNoDupFn, hFacts.closureDispatchNodup, hFacts.closureDescriptorsNodup,
       (fun _ h => by cases h),
-      (by simp [pruned, hColRtEmpty, runtimeOperationsCover]), rfl, rfl,
+      (by simp [pruned, hColRtEmpty, runtimeOperationsValid, runtimeOperationsCover]), rfl, rfl,
       (by simp [pruned, firstDuplicateIndexed?]),
       (by simp [pruned, firstDuplicateIndexed?]),
       (by simpa [pruned] using hNoDupFn),
@@ -4467,7 +4467,9 @@ theorem reserveRange_ok_of_general_linked
     apply (moduleShapeFacts_iff final).mpr
     refine ⟨by simpa [final, hNewFnsNames] using hFacts.fnNamesNodup,
       hFacts.closureDispatchNodup, hFacts.closureDescriptorsNodup,
-      hFacts.rtOpsClosures, by simpa [final, hFinalRtOps] using hFacts.rtOpsCover,
+      hFacts.rtOpsClosures, by
+        rw [show runtimeOperationsValid final = runtimeOperationsValid m from rfl]
+        simpa [final, hFinalRtOps, hCheckIdxEq] using hFacts.rtOpsCover,
       hFacts.rtOpsValid, hFacts.importPrefixValid, hFacts.importKeysNodup,
       hFacts.importNamesNodup, by simpa [final, hNewFnsNames] using hFacts.declNamesNodup,
       hFacts.exportsNodup, by simpa [final, hNewFnsNames] using hFacts.exportsInFns,

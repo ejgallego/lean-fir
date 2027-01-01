@@ -719,8 +719,8 @@ theorem helperTailCalls_ok_of_post_plan2
     have hNR4 : ∀ x ∈ m4.functions[i].body, NoRuntimeOpInstr x := by
       intro x hx; apply noRuntimeOp_of_forall_not_hasRuntimeOp x
       intro op hOp
-      have hCov := (runtimeOperationsCover_iff m4.runtimeOperations (collectRuntimeOps m4.functions)).mp hFacts4.rtOpsCover
-      have hIn := (hCov op).mp (Array.mem_toList_iff.mp (((collectRuntimeOps_nodup_and_mem m4.functions).2 op).mpr
+      have hCov := (runtimeOperationsValid_iff m4 m4.checkIndex.callSignature? m4.runtimeOperations (collectRuntimeOps m4.functions)).mp hFacts4.rtOpsCover
+      have hIn := hCov.1 op (Array.mem_toList_iff.mp (((collectRuntimeOps_nodup_and_mem m4.functions).2 op).mpr
         ⟨m4.functions[i], Array.mem_toList_iff.mpr (Array.getElem_mem h1), x, hx, hOp⟩))
       rw [hNoRt] at hIn; simp at hIn
     rw [hAt i h1 hi]; split
@@ -810,7 +810,7 @@ theorem helperTailCalls_ok_of_post_plan2
     apply (moduleShapeFacts_iff m5).mpr
     refine ⟨by rw [hM5Names]; exact hFacts4.fnNamesNodup,
       hFacts4.closureDispatchNodup, hFacts4.closureDescriptorsNodup,
-      hFacts4.rtOpsClosures, by have hM5Rt : m5.runtimeOperations = #[] := hNoRt; rw [runtimeOperationsCover_iff]; intro op; simp [hM5Rt, hM5NoRt],
+      hFacts4.rtOpsClosures, runtimeOperationsValid_of_cover _ _ _ _ (by have hM5Rt : m5.runtimeOperations = #[] := hNoRt; rw [runtimeOperationsCover_iff]; intro op; simp [hM5Rt, hM5NoRt]),
       hFacts4.rtOpsValid, hFacts4.importPrefixValid, hFacts4.importKeysNodup, hFacts4.importNamesNodup,
       by have hI5 : m5.imports = #[] := hNoImp
          rw [hI5, Array.filterMap_empty, Array.empty_append, hM5Names]

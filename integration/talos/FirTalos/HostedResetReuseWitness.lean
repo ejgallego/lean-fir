@@ -137,7 +137,7 @@ theorem reuseProgram_resetReuse : ResetReuseProgram reuseProgram := by
   rw [hList] at hd
   simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
   subst hd
-  exact .inl ⟨reuseEntryCode, 56, reuseEntry_isCode, reuseEntryCode_resetReuse⟩
+  exact .inl ⟨rfl, reuseEntryCode, 56, reuseEntry_isCode, reuseEntryCode_resetReuse⟩
 
 /-- Kernel-checked Tier 1 ownership acceptance of the real Lean-compiled
 `updateReuseBox` module (`Spec.checkTier1Ownership .bits32 reuseSpecModule reuseEntryName = .ok ()`). -/
@@ -292,8 +292,8 @@ private theorem fullReuseProgram_resetReuse : ResetReuseProgram fullReuseProgram
   intro d hd
   simp only [fullReuseProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
   rcases hd with rfl | rfl
-  · exact .inl ⟨fullReuseUpdateCode, 56, rfl, fullReuseUpdateCode_resetReuse⟩
-  · exact .inl ⟨delAfterResetCode, 48, rfl, delAfterResetCode_resetReuse⟩
+  · exact .inl ⟨rfl, fullReuseUpdateCode, 56, rfl, fullReuseUpdateCode_resetReuse⟩
+  · exact .inl ⟨rfl, delAfterResetCode, 48, rfl, delAfterResetCode_resetReuse⟩
 
 private theorem fullReuseModule_wf : Spec.checkModule .bits32 fullReuseModule = true := by
   cbv
@@ -395,7 +395,7 @@ private theorem branchJoinRCProgram_resetReuse : ResetReuseProgram branchJoinRCP
   intro d hd
   simp only [branchJoinRCProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
   rcases hd with rfl
-  exact .inl ⟨branchJoinRCCode, 48, rfl, branchJoinRCCode_resetReuse⟩
+  exact .inl ⟨rfl, branchJoinRCCode, 48, rfl, branchJoinRCCode_resetReuse⟩
 
 private theorem branchJoinRCModule_wf : Spec.checkModule .bits32 branchJoinRCModule = true := by
   cbv

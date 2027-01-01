@@ -85,7 +85,8 @@ theorem replace_shape {m : Fir.Wasm.Module} {i : Nat} {s : Slot}
     change shapeGlobals m = .ok ()
     exact globalsM
   have shapeN : validateModuleShapeWithIndex n.checkIndex n = .ok () := by
-    rw [shape_eq, namesN, imports, exportsN, memoryN, dataN, globalsN]
+    have hImp : shapeImportsWith n.checkIndex n = .ok () := imports
+    rw [shape_eq, namesN, hImp, exportsN, memoryN, dataN, globalsN]
     rfl
   have lazyN : validateLazyCacheInitializers n = .ok () := by
     have validInits := dataFacts.2.1

@@ -72,11 +72,12 @@ private theorem lowerWithClosureTargetFilter_imports_no_code_decl'
   apply Option.eq_none_iff_forall_not_mem.mpr
   intro idx hIdx
   have hFacts := Array.findIdx?_eq_some_iff_getElem.mp hIdx
-  have hImpLt : idx < ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps).size := hFacts.1
-  have hImpMem : ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt ∈
-      (collectRuntimeOps fns).mapIdx runtimeImport ++ extImps := Array.getElem_mem hImpLt
-  have hMatch : (((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt).declaration? =
-      some d.name := by simpa using hFacts.2.1
+  let rtOps := addDeclaredCacheOps (cachedDeclarationNames program) declared (collectRuntimeOps fns)
+  have hImpLt : idx < (rtOps.mapIdx runtimeImport ++ extImps).size := hFacts.1
+  have hImpMem : (rtOps.mapIdx runtimeImport ++ extImps)[idx]'hImpLt ∈
+      rtOps.mapIdx runtimeImport ++ extImps := Array.getElem_mem hImpLt
+  have hMatch : ((rtOps.mapIdx runtimeImport ++ extImps)[idx]'hImpLt).declaration? =
+      some d.name := by simpa [rtOps] using hFacts.2.1
   rcases Array.mem_append.mp hImpMem with hRt | hEx
   · obtain ⟨k, hk, hEq⟩ := Array.mem_iff_getElem.mp hRt
     rw [Array.getElem_mapIdx] at hEq

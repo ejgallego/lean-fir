@@ -96,7 +96,7 @@ theorem internalizeCacheSets_ok_of_post_plan1
     have hNe := hPw a b (by simpa using ha) (by simpa using hb) hlt
     simp only [List.getElem_map] at hNe
     exact hNe (congrArg ImportKey.runtime hEq)
-  have hM2Cover := (runtimeOperationsCover_iff m2.runtimeOperations (collectRuntimeOps m2.functions)).mp hFacts.rtOpsCover
+  have hM2Cover := (runtimeOperationsValid_iff m2 m2.checkIndex.callSignature? m2.runtimeOperations (collectRuntimeOps m2.functions)).mp hFacts.rtOpsCover
   have hM2RtMem := (collectRuntimeOps_nodup_and_mem m2.functions).2
   have ⟨hM2IdxRt, hM2IdxDecl, hM2Call⟩ := checkIndex_eq_of_runtimeImports m2 hImps hM2FnNd
   have hCKSz2 : m2.cacheGlobalKinds.size = m2.cacheGlobalCount :=
@@ -343,7 +343,7 @@ theorem internalizeCacheSets_ok_of_post_plan1
         obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hM
         have ⟨hNone, hOrig⟩ := (hasRuntimeOp_map_runtimeCallMap_iff _ _ hMapRca op g.body).mp ⟨i, hIIn, hHasI⟩
         have hInM2 : op ∈ m2.runtimeOperations.toList :=
-          Array.mem_toList_iff.mpr ((hM2Cover op).mp (Array.mem_toList_iff.mp ((hM2RtMem op).mpr ⟨g, hg, hOrig⟩)))
+          Array.mem_toList_iff.mpr (hM2Cover.1 op (Array.mem_toList_iff.mp ((hM2RtMem op).mpr ⟨g, hg, hOrig⟩)))
         refine ⟨hInM2, ?_⟩
         cases hCS : ResidentCache.isCacheSet op with
         | false => rfl
@@ -794,7 +794,7 @@ theorem internalizeCacheSets_ok_of_post_plan1
         (by rw [hM3CD]; exact hFacts.closureDispatchNodup),
         (by rw [hM3CDesc]; exact hFacts.closureDescriptorsNodup),
         (fun op hop => by rw [hM3CD, hM3CDesc]; exact hFacts.rtOpsClosures op (hRt1Spec op (hM3Rt ▸ hop)).1),
-        hM3RtCover,
+        runtimeOperationsValid_of_cover _ _ _ _ hM3RtCover,
         (validateOperations_iff _ 0).mpr (fun op hop => (validateOperations_iff _ 0).mp hFacts.rtOpsValid op (hRt1Spec op (hM3Rt ▸ hop)).1),
         (by rw [hM3Imps, hM3Rt]; exact validateImportPrefix_runtime_refl _),
         (by rw [hM3Imps]; exact runtimeImports_keys_nodup _ (collectRuntimeOps_nodup_and_mem fns1).1),
@@ -891,7 +891,7 @@ theorem internalizeCacheSets_ok_of_post_plan1
           · exact hM3DeclMono
           · intro op s hHas hNone hSig2
             have hInM2 : op ∈ m2.runtimeOperations.toList :=
-              Array.mem_toList_iff.mpr ((hM2Cover op).mp (Array.mem_toList_iff.mp ((hM2RtMem op).mpr
+              Array.mem_toList_iff.mpr (hM2Cover.1 op (Array.mem_toList_iff.mp ((hM2RtMem op).mpr
                 ⟨m2.functions[i], Array.mem_toList_iff.mpr (Array.getElem_mem hLtM2), hHas⟩)))
             have hInM3 : op ∈ m3.runtimeOperations.toList := by
               rw [hM3Rt]
@@ -902,7 +902,7 @@ theorem internalizeCacheSets_ok_of_post_plan1
             rw [hM3IdxRt]; simp [hInM3, hSig2]
           · intro op nm s hHas hSome hSig2
             have hInM2 : op ∈ m2.runtimeOperations.toList :=
-              Array.mem_toList_iff.mpr ((hM2Cover op).mp (Array.mem_toList_iff.mp ((hM2RtMem op).mpr
+              Array.mem_toList_iff.mpr (hM2Cover.1 op (Array.mem_toList_iff.mp ((hM2RtMem op).mpr
                 ⟨m2.functions[i], Array.mem_toList_iff.mpr (Array.getElem_mem hLtM2), hHas⟩)))
             rw [hM2IdxRt] at hSig2; simp only [hInM2, ↓reduceIte, Option.some.injEq] at hSig2
             rw [hRewFind op] at hSome

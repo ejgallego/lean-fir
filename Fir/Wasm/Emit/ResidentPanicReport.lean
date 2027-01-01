@@ -309,7 +309,7 @@ private def installPanic (module : Module) : Except Error Module := do
       params := panicFunction.params.map (·.2), results := panicFunction.results } do
     throw .incompatiblePanic
   let functions := module.functions.push panicFunction
-  let runtimeOperations := Fir.Wasm.collectRuntimeOps functions
+  let runtimeOperations := Fir.Wasm.collectRuntimeOpsFrom module.runtimeOperations #[panicFunction]
   let externalImports := module.imports.filter fun import_ =>
     import_.operation?.isNone && import_.declaration? != some panicFunction.name
   return {

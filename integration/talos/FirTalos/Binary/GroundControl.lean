@@ -41,11 +41,13 @@ private def mod : Fir.LeanIR.Spec.Module :=
 #guard match compileBinaryArtifact groundBox #[`box_answer] with
   | .error _ => false
   | .ok art =>
-      art.source.initializers.isEmpty &&
+      art.source.initializers == #[`box_answer] &&
       art.source.runtimeOperations.any (fun operation =>
         match operation with | .box _ _ => true | _ => false) &&
       art.source.imports.all (fun imp =>
-        match imp.key with | .runtime (.box _ _) => true | _ => false) &&
+        match imp.key with
+        | .runtime (.box _ _) | .runtime (.cacheSet _ _) => true
+        | _ => false) &&
       (Fir.Wasm.Emit.BinaryNames.prepare art.source).functions.all fun f =>
         Fir.Wasm.Emit.ResidentRelease.specializeCheckedDecrementFunction f == f
 

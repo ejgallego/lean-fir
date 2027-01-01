@@ -375,7 +375,7 @@ private theorem globals_init_type_of_validateModule {m : Fir.Wasm.Module}
         | none =>
           rw [h3] at shape
           obtain ⟨_, _, shape⟩ := validator_bind_ok shape
-          cases h4 : runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) with
+          cases h4 : runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) with
           | false => rw [h4] at shape; simp only [Bool.false_eq_true, ↓reduceIte] at shape; cases shape
           | true =>
             rw [h4] at shape; simp only [↓reduceIte] at shape

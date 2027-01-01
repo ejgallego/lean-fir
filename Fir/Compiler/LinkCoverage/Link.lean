@@ -271,9 +271,10 @@ theorem link_ok_of_closed_scalar_accepted
     simp only [Functor.map, Except.map, Except.ok.injEq] at hExtOk
     exact hExtOk.symm
   have hRawImp : raw.imports = #[] := by
-    rw [hRawMod]; unfold loweredModule
-    have hOps0 : collectRuntimeOps (declared ++ applyFunctions m.program m.program.decls declared) = #[] := by
+    have hOps0 : addDeclaredCacheOps (cachedDeclarationNames m.program) declared
+        (collectRuntimeOps (declared ++ applyFunctions m.program m.program.decls declared)) = #[] := by
       have := hRawOps; rw [hRawMod] at this; exact this
+    rw [hRawMod]; unfold loweredModule
     simp [hOps0, hExtEmpty]
   have hLowImp : lowered.imports = #[] := by rw [hLowEq]; exact hRawImp
   have hLowOps : lowered.runtimeOperations = #[] := by rw [hLowEq]; exact hRawOps
@@ -368,26 +369,14 @@ theorem link_ok_of_closed_scalar_accepted
     exact list_map_eq_self_of_forall _ _ (fun f _ => refineFunctionLocals_empty f)
   have hInstOpsCollect : collectRuntimeOps installed.functions = #[] := by
     have ⟨_, _, _, _, hCov, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := validateModuleShape_facts hValInst
-    rw [hInstOps] at hCov
-    cases hC : collectRuntimeOps installed.functions with
+    have hC := (runtimeOperationsValid_iff installed installed.checkIndex.callSignature? installed.runtimeOperations (collectRuntimeOps installed.functions)).mp hCov
+    cases hList : collectRuntimeOps installed.functions with
     | mk xs =>
         cases xs with
         | nil => rfl
         | cons op rest =>
-            simp only [runtimeOperationsCover, hC] at hCov
-            have hNE : ((#[] : Array RuntimeOp) == { toList := op :: rest }) = false := by
-              cases hB : ((#[] : Array RuntimeOp) == { toList := op :: rest }) with
-              | false => rfl
-              | true =>
-                  have := beq_iff_eq.mp hB
-                  exact absurd (congrArg Array.size this) (by simp)
-            rw [hNE] at hCov
-            simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, List.all_cons] at hCov
-            have hEmpty : (Std.HashSet.ofList ([] : List RuntimeOp)).contains op = false := by
-              rw [Bool.eq_false_iff]; intro hM
-              have := Std.HashSet.mem_ofList.mp (Std.HashSet.mem_iff_contains.mpr hM)
-              cases this
-            rw [hEmpty] at hCov; simp at hCov
+            have hIn : op ∈ installed.runtimeOperations := hC.1 op (by simp [hList])
+            rw [hInstOps] at hIn; simp at hIn
   have hInstNoRt : ∀ f ∈ installed.functions, ∀ i ∈ f.body, LinkerNoRuntimeOpInstr i :=
     noRuntimeOpInstr_of_collectRuntimeOps_empty hInstOpsCollect
   have hSpecId : ResidentRelease.specializeCheckedDecrements installed = installed := by
@@ -706,7 +695,7 @@ theorem link_ok_of_closed_scalar_accepted
     · have hOps0 : collectRuntimeOps pruned.functions = #[] :=
         collectRuntimeOps_eq_empty_of_no_ops pruned.functions
           (fun f hf => hM2NoOps f (hPrunedFnsSub f hf).1)
-      simp [hPrunedOps, hOps0, runtimeOperationsCover]
+      apply runtimeOperationsValid_of_cover; simp [hPrunedOps, hOps0, runtimeOperationsCover]
     · intro op hop; rw [hPrunedOps] at hop; simp at hop
     · intro op hop; rw [hPrunedOps] at hop; simp at hop
     · rw [hPrunedImp, hPrunedOps]; rfl

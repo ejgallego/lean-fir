@@ -61,8 +61,9 @@ private def lazyCacheRefinementProgram : Fir.LeanIR.ImpureProgram :=
   | .error _ => false
   | .ok source =>
       source.initializers ==
-          #[`FirTalos.Concrete.LoweringTests.lazyCacheTarget] &&
-        source.cacheGlobalKinds == #[.uint32, .object] &&
+          #[`FirTalos.Concrete.LoweringTests.lazyCacheTarget,
+            `FirTalos.Concrete.LoweringTests.lazyCacheCaller] &&
+        source.cacheGlobalKinds == #[.uint32, .object, .uint32, .tobject] &&
         match adapt source with
         | .ok _ => true
         | _ => false

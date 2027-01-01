@@ -158,7 +158,7 @@ theorem caseDefault_meetsContract
 /-- Modules can mix literal chains and scalar branches. Both case bodies
 are direct returns. The first parameter is the UInt8 discriminator. -/
 inductive ScalarCaseDecl (d : Spec.Decl) : Prop where
-  | chain {body n} (code : d.value = .code body) (chain : ScalarBody body n)
+  | chain {body n} (nonempty : d.params.isEmpty = false) (code : d.value = .code body) (chain : ScalarBody body n)
   | branch {cs : LCNF.Cases .impure} {info : LCNF.CtorInfo} {x y : FVarId}
       {p : LCNF.Param .impure} {ps : List (LCNF.Param .impure)}
       (code : d.value = .code (.cases cs))
@@ -174,9 +174,9 @@ theorem ScalarCaseProgram.importFree {program : ImpureProgram}
     (fragment : ScalarCaseProgram program) : ImportFreeProgram program := by
   intro d mem
   cases fragment d mem with
-  | chain code chain => exact chain.importFree code
+  | chain nonempty code chain => exact chain.importFree nonempty code
   | @branch cs info x y p ps code alts fit tag params which type =>
-    refine ⟨_, code, ?_, ?_⟩
+    refine ⟨by cases h : d.params with | mk xs => simp [h] at params; simp [params], _, code, ?_, ?_⟩
     · have eq : cs.alts = #[.ctorAlt info (.return x), .default (.return y)] :=
         Array.toList_inj.mp alts
       rw [collectCachedCallsCode, eq]
@@ -209,7 +209,7 @@ theorem ScalarCaseProgram.meetsContract (fragment : ScalarCaseProgram mod.progra
   | branch code alts fit tag params which type =>
     exact caseDefault_meetsContract art accepted admissible found regular code alts fit tag
       params which type repr resolved empty services tgt
-  | @chain body n code chain =>
+  | @chain body n _ code chain =>
     apply contract_of_scalar_termination art accepted admissible services tgt
     intro input init legal start
     obtain ⟨v,c,am,final,immediate,val,related,runs⟩ :=

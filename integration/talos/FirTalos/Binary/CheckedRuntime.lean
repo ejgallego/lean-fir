@@ -568,12 +568,15 @@ theorem allowed_of_lower {p : ImpureProgram} {m : Fir.Wasm.Module}
     (typed : Spec.TypedImpureProgram .bits32 p) (ok : lower p = .ok m) :
     ∀ op ∈ m.runtimeOperations, Allowed op := by
   obtain ⟨declared, _, rows, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp ok
-  refine (collectRuntimeOps_spec (P := Allowed) (declared ++ applyFunctions p p.decls declared) ?_).1
-  intro f mem
-  rcases Array.mem_append.mp mem with mem | mem
-  · obtain ⟨d, inside, compiled⟩ := Fir.Compiler.Coverage.filterMapM_source_of_mem rows mem
-    exact lowerDecl_ok (typed.declarations d inside) compiled
-  · obtain ⟨n, rfl⟩ := mem_applyFunctions mem
-    exact apply_ok ..
+  intro op hOp
+  rcases mem_addDeclaredCacheOps_iff.mp hOp with hCol | ⟨_, _, _, _, _, _, _, rfl⟩
+  · exact (collectRuntimeOps_spec (P := Allowed) (declared ++ applyFunctions p p.decls declared) (by
+      intro f mem
+      rcases Array.mem_append.mp mem with mem | mem
+      · obtain ⟨d, inside, compiled⟩ := Fir.Compiler.Coverage.filterMapM_source_of_mem rows mem
+        exact lowerDecl_ok (typed.declarations d inside) compiled
+      · obtain ⟨n, rfl⟩ := mem_applyFunctions mem
+        exact apply_ok ..)).1 op hCol
+  · trivial
 
 end FirTalos.Linking.CheckedRuntime

@@ -1445,7 +1445,7 @@ theorem specializeCheckedDecrements_ok_of_validated_closed
     checkIndex_eq_of_runtimeImports m' hM'Imps (by rw [hM'FnNames]; exact hFnNd)
   have hM'RtNdAndMem := collectRuntimeOps_nodup_and_mem m'.functions
   have hMRtNdAndMem := collectRuntimeOps_nodup_and_mem m.functions
-  have hMRtCover := (runtimeOperationsCover_iff m.runtimeOperations (collectRuntimeOps m.functions)).mp hFacts.rtOpsCover
+  have hMRtCover := (runtimeOperationsValid_iff m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions)).mp hFacts.rtOpsCover
   have hRtSub : ∀ op ∈ m'.runtimeOperations.toList, op ∈ m.runtimeOperations.toList := by
     intro op hMem
     have hIn : ∃ fn ∈ m'.functions.toList, ∃ i ∈ fn.body, HasRuntimeOpInstr op i :=
@@ -1458,7 +1458,7 @@ theorem specializeCheckedDecrements_ok_of_validated_closed
       rw [ResidentRelease.specializeCheckedDecrementFunction_eq] at hi; exact hi
     have hInCol : op ∈ collectRuntimeOps m.functions :=
       Array.mem_toList_iff.mp ((hMRtNdAndMem.2 op).mpr ⟨fn, hFn, i, hi', hOp⟩)
-    exact Array.mem_toList_iff.mpr ((hMRtCover op).mp hInCol)
+    exact Array.mem_toList_iff.mpr (hMRtCover.1 op hInCol)
   have hM'Shape : validateModuleShapeWithIndex m'.checkIndex m' = .ok () := by
     apply (moduleShapeFacts_iff m').mpr
     refine ⟨?_, hFacts.closureDispatchNodup, hFacts.closureDescriptorsNodup, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
@@ -1466,7 +1466,7 @@ theorem specializeCheckedDecrements_ok_of_validated_closed
       hFacts.globalsValid⟩
     · rw [hM'FnNames]; exact hFacts.fnNamesNodup
     · intro op hOp; exact hFacts.rtOpsClosures op (hRtSub op hOp)
-    · simp [m', ResidentRelease.specializeCheckedDecrements, runtimeOperationsCover]
+    · exact runtimeOperationsValid_of_cover _ _ _ _ (by simp [m', ResidentRelease.specializeCheckedDecrements, runtimeOperationsCover])
     · rw [validateOperations_iff]
       intro op hOp
       exact ((validateOperations_iff m.runtimeOperations.toList 0).mp hFacts.rtOpsValid) op (hRtSub op hOp)
@@ -3809,12 +3809,12 @@ theorem applyPersistentPlan_ok_of_probe_steps
                 · rcases ih (sizeOf tl) (by simp +arith) tl rfl x hR hX with ⟨z, hz, hZ, hN⟩ | ⟨op0, bd, ⟨z, hz, hZ⟩, hG, k, hk, hK⟩
                   · exact Or.inl ⟨z, List.mem_cons_of_mem _ hz, hZ, hN⟩
                   · exact Or.inr ⟨op0, bd, ⟨z, List.mem_cons_of_mem _ hz, hZ⟩, hG, k, hk, hK⟩
-      have hMCover := (runtimeOperationsCover_iff m.runtimeOperations (collectRuntimeOps m.functions)).mp hFacts.rtOpsCover
+      have hMCover := (runtimeOperationsValid_iff m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions)).mp hFacts.rtOpsCover
       have hMRt := collectRuntimeOps_nodup_and_mem m.functions
       rcases hTrace m.functions[j].body i hi hHas with ⟨y, hy, hY, hNone⟩ | ⟨op0, bd, ⟨y, hy, hY⟩, hSome, k, hk, hK⟩
       · right
         have hInM : op ∈ m.runtimeOperations.toList :=
-          Array.mem_toList_iff.mpr ((hMCover op).mp (Array.mem_toList_iff.mp ((hMRt.2 op).mpr ⟨m.functions[j], Array.getElem_mem_toList hj', y, hy, hY⟩)))
+          Array.mem_toList_iff.mpr (hMCover.1 op (Array.mem_toList_iff.mp ((hMRt.2 op).mpr ⟨m.functions[j], Array.getElem_mem_toList hj', y, hy, hY⟩)))
         obtain ⟨idx, h1, hOpEq⟩ := List.mem_iff_getElem.mp hInM
         have h1' : idx < m.runtimeOperations.size := h1
         have h2 : idx < probeFn.body.length := by simp only [probeFn, hProbeLen]; exact h1'
@@ -3841,7 +3841,7 @@ theorem applyPersistentPlan_ok_of_probe_steps
         refine ⟨idx, h1', h2, bd, hBlk, .call (.runtime op), by rw [hUnch]; exact List.mem_cons_self, by simp [HasRuntimeOpInstr]⟩
       · right
         have hInM : op0 ∈ m.runtimeOperations.toList :=
-          Array.mem_toList_iff.mpr ((hMCover op0).mp (Array.mem_toList_iff.mp ((hMRt.2 op0).mpr ⟨m.functions[j], Array.getElem_mem_toList hj', y, hy, hY⟩)))
+          Array.mem_toList_iff.mpr (hMCover.1 op0 (Array.mem_toList_iff.mp ((hMRt.2 op0).mpr ⟨m.functions[j], Array.getElem_mem_toList hj', y, hy, hY⟩)))
         obtain ⟨idx, h1, hOp0Eq⟩ := List.mem_iff_getElem.mp hInM
         have h1' : idx < m.runtimeOperations.size := h1
         have h2 : idx < probeFn.body.length := by simp only [probeFn, hProbeLen]; exact h1'
@@ -3875,7 +3875,7 @@ theorem applyPersistentPlan_ok_of_probe_steps
     refine ⟨hFnNamesNoDup,
       by rw [show materialized.closureDispatch = m.closureDispatch from hOut.closureDispatchSame]; exact hFacts.closureDispatchNodup,
       by rw [show materialized.closureDescriptors = m.closureDescriptors from hOut.closureDescriptorsSame]; exact hFacts.closureDescriptorsNodup,
-      ?_, by simp [materialized, runtimeOperations, runtimeOperationsCover], ?_,
+      ?_, runtimeOperationsValid_of_cover _ _ _ _ (by simp [materialized, runtimeOperations, runtimeOperationsCover]), ?_,
       by rw [hMatImps]; exact validateImportPrefix_runtime_refl _,
       by rw [hMatImps]; exact runtimeImports_keys_nodup _ hMatRtNdMem.1,
       by rw [hMatImps]; exact runtimeImports_names_nodup _,
@@ -4029,10 +4029,10 @@ theorem applyPersistentPlan_ok_of_probe_steps
                       probeFn.body[idx] = .block (rlRewriteProbeLabel idx) body ∧
                       body ≠ [.call (.runtime op)] := by
                   intro op body ⟨j, hj, hJ⟩ hGet
-                  have hMCover := (runtimeOperationsCover_iff m.runtimeOperations (collectRuntimeOps m.functions)).mp hFacts.rtOpsCover
+                  have hMCover := (runtimeOperationsValid_iff m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions)).mp hFacts.rtOpsCover
                   have hMRt := collectRuntimeOps_nodup_and_mem m.functions
                   have hInM : op ∈ m.runtimeOperations.toList :=
-                    Array.mem_toList_iff.mpr ((hMCover op).mp (Array.mem_toList_iff.mp ((hMRt.2 op).mpr ⟨orig, Array.getElem_mem_toList h1, j, hj, hJ⟩)))
+                    Array.mem_toList_iff.mpr (hMCover.1 op (Array.mem_toList_iff.mp ((hMRt.2 op).mpr ⟨orig, Array.getElem_mem_toList h1, j, hj, hJ⟩)))
                   obtain ⟨idx, hIdx, hOpEq⟩ := List.mem_iff_getElem.mp hInM
                   have hIdx' : idx < m.runtimeOperations.size := hIdx
                   have h2' : idx < probeFn.body.length := by simp only [probeFn, hProbeLen]; exact hIdx'

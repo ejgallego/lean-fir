@@ -108,12 +108,26 @@ theorem linkModule_and_finalize_ok_of_core
     unfold mS ResidentRelease.specializeCheckedDecrements
     dsimp only; apply Array.ext (by simp); intro i _ _
     simp [ResidentRelease.specializeCheckedDecrementFunction_eq]
-  have hMSRtMem : ∀ op, op ∈ mS.runtimeOperations.toList ↔ op ∈ routed.runtimeOperations.toList := by
-    intro op
-    have hCov := (runtimeOperationsCover_iff routed.runtimeOperations (collectRuntimeOps routed.functions)).mp hFactsR.rtOpsCover
+  have hMSRtSub : ∀ op, op ∈ mS.runtimeOperations.toList → op ∈ routed.runtimeOperations.toList := by
+    intro op hop
+    have hCov := (runtimeOperationsValid_iff routed routed.checkIndex.callSignature? routed.runtimeOperations (collectRuntimeOps routed.functions)).mp hFactsR.rtOpsCover
+    have hMapId : routed.functions.map ResidentRelease.specializeCheckedDecrementFunction = routed.functions := hMSFns
+    simp only [mS, ResidentRelease.specializeCheckedDecrements, hMapId, Array.mem_toList_iff] at hop ⊢
+    exact hCov.1 op hop
+  have hMSRtNonCache : ∀ op, (∀ n k, op ≠ .cacheSet n k) →
+      (op ∈ mS.runtimeOperations.toList ↔ op ∈ routed.runtimeOperations.toList) := by
+    intro op hNC
+    have hCov := (runtimeOperationsValid_iff routed routed.checkIndex.callSignature? routed.runtimeOperations (collectRuntimeOps routed.functions)).mp hFactsR.rtOpsCover
     have hMapId : routed.functions.map ResidentRelease.specializeCheckedDecrementFunction = routed.functions := hMSFns
     simp only [mS, ResidentRelease.specializeCheckedDecrements, hMapId, Array.mem_toList_iff]
-    exact hCov op
+    constructor
+    · exact hCov.1 op
+    · intro hop
+      rcases hCov.2 op hop with hCol | hDC
+      · exact hCol
+      · cases op with
+        | cacheSet n k => exact absurd rfl (hNC n k)
+        | _ => simp [isDeclaredInitializerCacheSet] at hDC
   have hMSNoExt : mS.imports.filter (·.operation?.isNone) = #[] := hMSAll.2.2.2.1
   -- Step 6: `sourceTailCalls policy.steps mS = .ok mT`
   let mT : Fir.Wasm.Module := { mS with functions := mS.functions.map fun f => (TailCall.rewriteFunction f).1 }
@@ -165,25 +179,25 @@ theorem linkModule_and_finalize_ok_of_core
     exact ⟨hAt, hAt ▸ hTC.1, hAt ▸ hTC.2.1, hAt ▸ hTC.2.2.1, hAt ▸ hTC.2.2.2⟩
   have hMTFnsSz : mT.functions.size = routed.functions.size := by simp [mT, hMSFns]
   have hMTCore : CoreLinkableModule mT :=
-    ⟨fun op hop => hCoreR.1 op (Array.mem_toList_iff.mp ((hMSRtMem op).mp (Array.mem_toList_iff.mpr hop))),
+    ⟨fun op hop => hCoreR.1 op (Array.mem_toList_iff.mp (hMSRtSub op (Array.mem_toList_iff.mpr hop))),
      hCoreR.2.1, hCoreR.2.2.1, hCoreR.2.2.2⟩
   have hMTTagSame : mT.runtimeOperations.contains .getTag = prep.runtimeOperations.contains .getTag := by
     rw [← hRtTagSame]; cases h : routed.runtimeOperations.contains .getTag with
-    | true => exact Array.contains_iff_mem.mpr (Array.mem_toList_iff.mp ((hMSRtMem _).mpr (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp h))))
+    | true => exact Array.contains_iff_mem.mpr (Array.mem_toList_iff.mp ((hMSRtNonCache _ (fun _ _ h => by cases h)).mpr (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp h))))
     | false =>
         cases h2 : mT.runtimeOperations.contains .getTag with
         | false => rfl
         | true =>
-            have hIn := (hMSRtMem _).mp (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp h2))
+            have hIn := hMSRtSub _ (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp h2))
             rw [Array.contains_iff_mem.mpr (Array.mem_toList_iff.mp hIn)] at h; cases h
   have hMTShSame : mT.runtimeOperations.contains .isShared = prep.runtimeOperations.contains .isShared := by
     rw [← hRtShSame]; cases h : routed.runtimeOperations.contains .isShared with
-    | true => exact Array.contains_iff_mem.mpr (Array.mem_toList_iff.mp ((hMSRtMem _).mpr (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp h))))
+    | true => exact Array.contains_iff_mem.mpr (Array.mem_toList_iff.mp ((hMSRtNonCache _ (fun _ _ h => by cases h)).mpr (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp h))))
     | false =>
         cases h2 : mT.runtimeOperations.contains .isShared with
         | false => rfl
         | true =>
-            have hIn := (hMSRtMem _).mp (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp h2))
+            have hIn := hMSRtSub _ (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp h2))
             rw [Array.contains_iff_mem.mpr (Array.mem_toList_iff.mp hIn)] at h; cases h
   -- Phase A: `plan1_ok_of_core_linkable` on `mT`!
   have hMTNoExt : mT.imports.filter (·.operation?.isNone) = #[] := hMSNoExt

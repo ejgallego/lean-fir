@@ -142,7 +142,7 @@ regular value-returning `DirectCallBody`. External declarations are allowed
 in the module table (never called by `DirectCallBody`). -/
 def DirectCallProgram (mod : Spec.Module) : Prop :=
   ∀ d ∈ mod.program.decls,
-    ((mod.metaOf d.name).initClass = .regular ∧
+    (d.params.isEmpty = false ∧ (mod.metaOf d.name).initClass = .regular ∧
       (∃ ty, ImpureType.ofExpr? d.type = some ty ∧ ty ≠ .erased ∧ ty ≠ .void) ∧
       ∃ body, d.value = .code body ∧ DirectCallBody mod.program d.name body) ∨
     (∃ attr, d.value = .extern attr)
@@ -183,7 +183,7 @@ end
 theorem DirectCallProgram.applicationFree {mod : Spec.Module}
     (fragment : DirectCallProgram mod) : ApplicationFree mod.program := by
   intro d member code value
-  rcases fragment d member with ⟨_, _, _, isCode, chain⟩ | ⟨_, isExtern⟩
+  rcases fragment d member with ⟨_, _, _, _, isCode, chain⟩ | ⟨_, isExtern⟩
   · rw [isCode] at value; cases value; exact chain.applies_nothing
   · rw [isExtern] at value; cases value
 
@@ -238,13 +238,29 @@ end
 theorem DirectCallProgram.no_cache {mod : Spec.Module}
     (fragment : DirectCallProgram mod) :
     cachedDeclarationNames mod.program = #[] := by
-  unfold cachedDeclarationNames
+  have hFirst : mod.program.decls.foldl (fun names decl =>
+      match decl.value with
+      | .code code => collectCachedCallsCode names code
+      | .extern _ => names) #[] = #[] := by
+    apply stable_fold_dc
+    intro d member
+    rcases fragment d member with ⟨_, _, _, body, value, hBody⟩ | ⟨_, value⟩
+    · simp only [value]
+      exact directCallBody_no_cache hBody #[]
+    · simp [value]
+  have hEq : cachedDeclarationNames mod.program =
+      mod.program.decls.foldl (fun names decl =>
+        if isCachedConstantDecl decl then addUniqueName names decl.name else names)
+      (mod.program.decls.foldl (fun names decl =>
+        match decl.value with
+        | .code code => collectCachedCallsCode names code
+        | .extern _ => names) #[]) := rfl
+  rw [hEq, hFirst]
   apply stable_fold_dc
   intro d member
-  rcases fragment d member with ⟨_, _, body, value, hBody⟩ | ⟨_, value⟩
-  · simp only [value]
-    exact directCallBody_no_cache hBody #[]
-  · simp [value]
+  rcases fragment d member with ⟨hNonempty, _, _, _, value, _⟩ | ⟨_, value⟩
+  · simp [isCachedConstantDecl, value, hNonempty]
+  · simp [isCachedConstantDecl, value]
 
 private theorem route_empty_dc {source : Fir.Wasm.Module} (hNone : source.initializers = #[])
     (entries : Array Name) : route source entries = .ok source := by
@@ -1181,7 +1197,7 @@ theorem DirectCallProgram.resolved_hosts {mod : Spec.Module}
     intro fn fnMember
     obtain ⟨d, declMember, result⟩ := filterMapM_source_of_mem rowsList (by simpa using fnMember)
     have declarationMember : d ∈ mod.program.decls := Array.mem_toList_iff.mp declMember
-    rcases fragment d declarationMember with ⟨_, _, code, isCode, hBody⟩ | ⟨_, isExtern⟩
+    rcases fragment d declarationMember with ⟨_, _, _, code, isCode, hBody⟩ | ⟨_, isExtern⟩
     · have typed := (Spec.checkModule_sound checked).typed.declarations d declarationMember
       obtain ⟨ty, g, _typeEq, _params, typedCode⟩ := typed
       rw [isCode] at typedCode
@@ -1202,8 +1218,8 @@ theorem DirectCallProgram.resolved_hosts {mod : Spec.Module}
     have inSource : operation ∈ collectRuntimeOps source.functions := by
       have m' : operation ∈ art.artifact.symbolic.runtimeOperations :=
         Array.mem_toList_iff.mp member
-      rw [← same, runtimeOps,
-        (Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.2.1] at m'
+      obtain ⟨_, _, hOpsEq⟩ := (Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.2.1
+      rw [← same, runtimeOps, hOpsEq, fragment.no_cache, addDeclaredCacheOps_empty] at m'
       exact m'
     exact (collectRuntimeOps_directCall_good goodFunctions operation inSource).concrete_resolves
       wellFormed
@@ -1464,11 +1480,12 @@ private theorem lowerWithClosureTargetFilter_imports_no_code_decl
   apply Option.eq_none_iff_forall_not_mem.mpr
   intro idx hIdx
   have hFacts := Array.findIdx?_eq_some_iff_getElem.mp hIdx
-  have hImpLt : idx < ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps).size := hFacts.1
-  have hImpMem : ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt ∈
-      (collectRuntimeOps fns).mapIdx runtimeImport ++ extImps := Array.getElem_mem hImpLt
-  have hMatch : (((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt).declaration? =
-      some d.name := by simpa using hFacts.2.1
+  let rtOps := addDeclaredCacheOps (cachedDeclarationNames program) declared (collectRuntimeOps fns)
+  have hImpLt : idx < (rtOps.mapIdx runtimeImport ++ extImps).size := hFacts.1
+  have hImpMem : (rtOps.mapIdx runtimeImport ++ extImps)[idx]'hImpLt ∈
+      rtOps.mapIdx runtimeImport ++ extImps := Array.getElem_mem hImpLt
+  have hMatch : ((rtOps.mapIdx runtimeImport ++ extImps)[idx]'hImpLt).declaration? =
+      some d.name := by simpa [rtOps] using hFacts.2.1
   rcases Array.mem_append.mp hImpMem with hRt | hEx
   · obtain ⟨k, hk, hEq⟩ := Array.mem_iff_getElem.mp hRt
     rw [Array.getElem_mapIdx] at hEq
@@ -1532,7 +1549,7 @@ theorem DirectCallProgram.internalFuncEntry {mod : Spec.Module}
     intro fn fnMem
     obtain ⟨d', hd'Mem, hd'Res⟩ := filterMapM_source_of_mem rowsList (Array.mem_toList_iff.mpr fnMem)
     have hd'In : d' ∈ mod.program.decls := Array.mem_toList_iff.mp hd'Mem
-    rcases fragment d' hd'In with ⟨_, _, b', isC', hB'⟩ | ⟨_, isE'⟩
+    rcases fragment d' hd'In with ⟨_, _, _, b', isC', hB'⟩ | ⟨_, isE'⟩
     · have hFound' := findDecl_of_nameUnique_mem names hd'In rfl
       have hUniq' := checkedModule_declarationParams_nodup checked hFound'
       obtain ⟨_, hComp'⟩ := regular_lower hUniq' isC' hd'Res
@@ -1620,7 +1637,7 @@ theorem DirectCallProgram.internalFuncEntry {mod : Spec.Module}
         simp only [List.length_map, Array.length_toList] at hLen
         rw [← hAdaptedFnCopy]
         simp [Wasm.Function.numParams, hLen]
-      rcases fragment d hMem with ⟨_, ⟨ty, hTy, _, hNotVoid⟩, _, _, _⟩ | ⟨_, hExt⟩
+      rcases fragment d hMem with ⟨_, _, ⟨ty, hTy, _, hNotVoid⟩, _, _, _⟩ | ⟨_, hExt⟩
       · have hResSize : fnSym.results.size = 1 :=
           lowerDecl_results_size_one isCode hTy hNotVoid hLowerD
         have hResLen : fWasm.results.length = 1 := by

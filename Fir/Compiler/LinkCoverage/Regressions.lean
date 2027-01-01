@@ -178,7 +178,9 @@ theorem probeNameCounterexample_fixed {Export Abi : Type}
         simp only [Array.append_empty, List.mem_toArray, List.mem_cons, List.not_mem_nil,
           or_false] at hf
         subst hf; intro i hi; simp [fn] at hi; rcases hi with rfl | rfl <;> simp [LinkerNoRuntimeOpInstr]
-      rw [hOps] at hop; simp at hop
+      have hCache : cachedDeclarationNames probeNameCounterexampleProgram = #[] := by
+        decide +kernel
+      rw [hCache, Fir.Wasm.addDeclaredCacheOps_empty, hOps] at hop; simp at hop
     · have hCache : cachedDeclarationNames probeNameCounterexampleProgram = #[] := by
         decide +kernel
       have hApp : Fir.Wasm.applyFunctions probeNameCounterexampleProgram
@@ -193,7 +195,7 @@ theorem probeNameCounterexample_fixed {Export Abi : Type}
         simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
         subst hf; intro i hi; simp [fn] at hi; rcases hi with rfl | rfl <;> simp [LinkerNoRuntimeOpInstr]
       dsimp only [Option.map, Option.getD]
-      simp only [Fir.Wasm.loweredModule, hCache, hApp, Array.append_empty, hOps, rawC]
+      simp only [Fir.Wasm.loweredModule, hCache, Fir.Wasm.addDeclaredCacheOps_empty, hApp, Array.append_empty, hOps, rawC]
       simp [fn, collectClosureDispatch, collectClosureDescriptors]
   have hClosedScalar : ∀ raw, Fir.Wasm.lower probeNameCounterexampleProgram = .ok raw →
       raw.runtimeOperations = #[] ∧ raw.initializers = #[] ∧ raw.closureDescriptors = #[] := by
@@ -575,7 +577,8 @@ theorem uprojCounterexample_fixed {Export Abi : Type}
           fn, op]
       have hApp0 : applyFunctions uprojCounterexampleProgram uprojCounterexampleProgram.decls #[fn] = #[] := by
         simp [Fir.Wasm.applyFunctions, fn, op, Instruction.applyCountCode, Instruction.applyCount]
-      simp only [Option.map, Option.getD, hApp0, Array.append_empty, hOps1,
+      have hCache : cachedDeclarationNames uprojCounterexampleProgram = #[] := by decide +kernel
+      simp only [Option.map, Option.getD, hApp0, Array.append_empty, hCache, Fir.Wasm.addDeclaredCacheOps_empty, hOps1,
         List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at ho
       subst ho; rfl
     · have hOps1 : collectRuntimeOps #[fn] = #[op] := by
@@ -592,7 +595,7 @@ theorem uprojCounterexample_fixed {Export Abi : Type}
         unfold collectClosureDescriptors; rw [← Array.foldl_toList]; simp [op, RuntimeOp.closureDescriptor?]
       have hImpMap : #[op].mapIdx Fir.Wasm.runtimeImport = #[Fir.Wasm.runtimeImport 0 op] := rfl
       have hExpMap : #[fn].map (·.name) = #[`main] := by simp [fn]
-      simp only [hCache, hCD, hCDs, hImpMap, hExpMap, rawC]
+      simp only [hCache, Fir.Wasm.addDeclaredCacheOps_empty, hCD, hCDs, hImpMap, hExpMap, rawC]
   have hRawEq : raw = rawC := Except.ok.inj (hLow.symm.trans hLowC)
   subst hRawEq
   have hNoSelfFn : ∀ i ∈ fn.body, NoDirectSelfCall fn.name i := by
@@ -806,7 +809,8 @@ theorem usetCounterexample_fixed {Export Abi : Type}
           fn, Std.HashSet.contains_insert, hNe]
       have hApp0 : applyFunctions usetCounterexampleProgram usetCounterexampleProgram.decls #[fn] = #[] := by
         simp [Fir.Wasm.applyFunctions, fn, opC, opS, usetBoxCtorOp, Instruction.applyCountCode, Instruction.applyCount]
-      simp only [Option.map, Option.getD, hApp0, Array.append_empty, hOps2,
+      have hCache : cachedDeclarationNames usetCounterexampleProgram = #[] := by decide +kernel
+      simp only [Option.map, Option.getD, hApp0, Array.append_empty, hCache, Fir.Wasm.addDeclaredCacheOps_empty, hOps2,
         List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at ho
       rcases ho with rfl | rfl
       · decide +kernel
@@ -829,7 +833,7 @@ theorem usetCounterexample_fixed {Export Abi : Type}
       have hImpMap : #[opC, opS].mapIdx Fir.Wasm.runtimeImport =
           #[Fir.Wasm.runtimeImport 0 opC, Fir.Wasm.runtimeImport 1 opS] := rfl
       have hExpMap : #[fn].map (·.name) = #[`main] := by simp [fn]
-      simp only [hCache, hCD, hCDs, hImpMap, hExpMap, rawC]
+      simp only [hCache, Fir.Wasm.addDeclaredCacheOps_empty, hCD, hCDs, hImpMap, hExpMap, rawC]
   have hRawEq : raw = rawC := Except.ok.inj (hLow.symm.trans hLowC)
   subst hRawEq
   have hNoSelfFn : ∀ i ∈ fn.body, NoDirectSelfCall fn.name i := by

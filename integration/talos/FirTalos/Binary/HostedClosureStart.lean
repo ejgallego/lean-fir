@@ -82,7 +82,10 @@ private theorem validateModule_facts {m : Fir.Wasm.Module}
     (hValid : Fir.Wasm.validateModule m = .ok ()) :
     (m.functions.map (·.name)).toList.Nodup ∧
     m.closureDispatch.toList.Nodup ∧
-    (∀ op, op ∈ Fir.Wasm.collectRuntimeOps m.functions ↔ op ∈ m.runtimeOperations) := by
+    ((∀ op, op ∈ Fir.Wasm.collectRuntimeOps m.functions → op ∈ m.runtimeOperations) ∧
+      (∀ op, op ∈ m.runtimeOperations →
+        op ∈ Fir.Wasm.collectRuntimeOps m.functions ∨
+        Fir.Wasm.isDeclaredInitializerCacheSet m m.checkIndex.callSignature? op = true)) := by
   unfold Fir.Wasm.validateModule at hValid
   obtain ⟨_, hShape, _⟩ := boundOk hValid
   unfold validateModuleShapeWithIndex at hShape
@@ -100,13 +103,13 @@ private theorem validateModule_facts {m : Fir.Wasm.Module}
           | none =>
               rw [hDescDup] at hShape; dsimp only at hShape
               obtain ⟨_, _, hShape⟩ := boundOk hShape
-              cases hOrd : Fir.Wasm.runtimeOperationsCover m.runtimeOperations
-                  (Fir.Wasm.collectRuntimeOps m.functions) with
+              cases hOrd : Fir.Wasm.runtimeOperationsValid m m.checkIndex.callSignature?
+                  m.runtimeOperations (Fir.Wasm.collectRuntimeOps m.functions) with
               | false => rw [hOrd] at hShape; cases hShape
               | true =>
                   exact ⟨firstDuplicateIndexed?_none_nodup _ hFnDup,
                     firstDuplicateIndexed?_none_nodup _ hDispDup,
-                    (Fir.Wasm.runtimeOperationsCover_iff _ _).mp hOrd⟩
+                    (Fir.Wasm.runtimeOperationsValid_iff _ _ _ _).mp hOrd⟩
 
 private theorem unique_function_of_valid {m : Fir.Wasm.Module}
     (hValid : Fir.Wasm.validateModule m = .ok ())
@@ -658,6 +661,68 @@ private theorem has_fragment_of_collectRuntimeOps {fs : Array Fir.Wasm.Function}
   · simp at hEmpty
   · exact ⟨f, by simpa using hf, hF⟩
 
+private theorem collectRuntimeOpsFrom_mem_base_single {op : RuntimeOp}
+    (base : Array RuntimeOp) (fn : Fir.Wasm.Function) (hOp : op ∈ base) :
+    op ∈ Fir.Wasm.collectRuntimeOpsFrom base #[fn] := by
+  have hStep : ∀ (n : Nat) (x : Fir.Wasm.Instruction), sizeOf x ≤ n →
+      ∀ (s : Array RuntimeOp × Std.HashSet RuntimeOp),
+        op ∈ s.1 → op ∈ (Fir.Wasm.collectRuntimeOpsFrom.collectInstruction s x).1 := by
+    intro n
+    induction n with
+    | zero => intro x hSz; cases x <;> simp at hSz
+    | succ k ihk =>
+        intro x hSz s hs
+        rw [Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+        cases x with
+        | call t =>
+            cases t with
+            | runtime rop =>
+                dsimp only
+                split
+                · exact hs
+                · exact Array.mem_push_of_mem _ hs
+            | declaration _ => exact hs
+        | block _ b | loop _ b =>
+            dsimp only
+            have hL : ∀ (ys : List Fir.Wasm.Instruction), (∀ y ∈ ys, sizeOf y ≤ k) →
+                ∀ s', op ∈ s'.1 → op ∈ (ys.foldl Fir.Wasm.collectRuntimeOpsFrom.collectInstruction s').1 := by
+              intro ys
+              induction ys with
+              | nil => intro _ s' hs'; exact hs'
+              | cons y ys ihy =>
+                  intro hB s' hs'
+                  exact ihy (fun z hz => hB z (List.mem_cons_of_mem _ hz)) _
+                    (ihk y (hB y List.mem_cons_self) s' hs')
+            exact hL b (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) s hs
+        | ifElse t e =>
+            dsimp only
+            have hL : ∀ (ys : List Fir.Wasm.Instruction), (∀ y ∈ ys, sizeOf y ≤ k) →
+                ∀ s', op ∈ s'.1 → op ∈ (ys.foldl Fir.Wasm.collectRuntimeOpsFrom.collectInstruction s').1 := by
+              intro ys
+              induction ys with
+              | nil => intro _ s' hs'; exact hs'
+              | cons y ys ihy =>
+                  intro hB s' hs'
+                  exact ihy (fun z hz => hB z (List.mem_cons_of_mem _ hz)) _
+                    (ihk y (hB y List.mem_cons_self) s' hs')
+            exact hL e (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) _
+              (hL t (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) s hs)
+        | _ => exact hs
+  have hBase : ∀ (ins : List Fir.Wasm.Instruction) (st : Array RuntimeOp × Std.HashSet RuntimeOp),
+      op ∈ st.1 → op ∈ (ins.foldl Fir.Wasm.collectRuntimeOpsFrom.collectInstruction st).1 := by
+    intro ins
+    induction ins with
+    | nil => intro st hMem; exact hMem
+    | cons i rest ih =>
+        intro st hMem
+        exact ih _ (hStep (sizeOf i) i (Nat.le_refl _) st hMem)
+  unfold Fir.Wasm.collectRuntimeOpsFrom
+  dsimp only
+  rw [← Array.foldl_toList]
+  have hArr : (#[fn] : Array Fir.Wasm.Function).toList = [fn] := rfl
+  rw [hArr, List.foldl_cons, List.foldl_nil]
+  exact hBase fn.body _ hOp
+
 private theorem installFunctions_init_globals {config : ResidentPanicReport.Config}
     {m out : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor}
     (ok : ResidentPanicReport.installFunctions config m = .ok (out, d)) :
@@ -674,7 +739,7 @@ private theorem installFunctions_init_globals {config : ResidentPanicReport.Conf
       mp.initializers = m.initializers ∧ mp.globals = m.globals ∧
       (∀ f ∈ m.functions, f ∈ mp.functions) ∧
       (mp.runtimeOperations = m.runtimeOperations ∨
-        mp.runtimeOperations = Fir.Wasm.collectRuntimeOps mp.functions) := by
+        mp.runtimeOperations = Fir.Wasm.collectRuntimeOpsFrom m.runtimeOperations #[ResidentPanicReport.panicFunction]) := by
     intro mp hp
     unfold installPanic at hp
     peel hp
@@ -688,10 +753,7 @@ private theorem installFunctions_init_globals {config : ResidentPanicReport.Conf
   rcases hOps with hSame | hColl
   · rw [hSame]; exact hOp
   · rw [hColl]
-    have hOpUsed : op ∈ Fir.Wasm.collectRuntimeOps m.functions :=
-      ((validateModule_facts hValIn).2.2 op).2 hOp
-    obtain ⟨f, hf, hFrag⟩ := has_fragment_of_collectRuntimeOps hOpUsed
-    exact collectRuntimeOps_indexed (hFns f hf) hFrag (List.mem_singleton_self _)
+    exact collectRuntimeOpsFrom_mem_base_single m.runtimeOperations ResidentPanicReport.panicFunction hOp
 
 private theorem match_is_application {op : RuntimeOp} (h : isClosureMatch op = true) :
     isClosureApplicationOperation op = true := by
@@ -1332,7 +1394,7 @@ private theorem takeClosure_noObjectField_of_emptyOps
   refine takeClosure_noObjectField_of_noOps hTf fun op hFrag => ?_
   have hIn := collectRuntimeOps_indexed hMem hFrag (List.mem_singleton_self _)
   have hRuntimeMember : op ∈ m.runtimeOperations :=
-    ((validateModule_facts hValid).2.2 op).1 hIn
+    (validateModule_facts hValid).2.2.1 op hIn
   rw [hOps] at hRuntimeMember
   simp at hRuntimeMember
 
@@ -2136,8 +2198,10 @@ private theorem compileBinaryArtifact_cacheFree_core
         exact ⟨op, hPOps op hMem, hIs⟩
       have hPSpecCM : HasClosureMatchOp pSpec := by
         obtain ⟨op, hMem, hIs⟩ := hPCM
-        have hOpUsed : op ∈ Fir.Wasm.collectRuntimeOps p.functions :=
-          ((validateModule_facts hPValid).2.2 op).2 hMem
+        have hOpUsed : op ∈ Fir.Wasm.collectRuntimeOps p.functions := by
+          rcases (validateModule_facts hPValid).2.2.2 op hMem with hCol | hDC
+          · exact hCol
+          · cases op <;> simp [isClosureMatch] at hIs <;> simp [Fir.Wasm.isDeclaredInitializerCacheSet] at hDC
         obtain ⟨f, hf, hFrag⟩ := has_fragment_of_collectRuntimeOps hOpUsed
         refine ⟨op, ?_, hIs⟩
         unfold pSpec ResidentRelease.specializeCheckedDecrements

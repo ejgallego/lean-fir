@@ -153,7 +153,7 @@ declarations are unrestricted because `resolveHosts_ok_of_validated` handles
 both value-returning and `void` externals unconditionally. -/
 def ResetReuseProgram (program : ImpureProgram) : Prop :=
   ∀ d ∈ program.decls,
-    (∃ body budget, d.value = .code body ∧ ResetReuseBody body budget) ∨
+    (d.params.isEmpty = false ∧ ∃ body budget, d.value = .code body ∧ ResetReuseBody body budget) ∨
     (∃ attr, d.value = .extern attr)
 
 mutual
@@ -198,7 +198,7 @@ end
 theorem ResetReuseProgram.applicationFree {program : ImpureProgram}
     (fragment : ResetReuseProgram program) : ApplicationFree program := by
   intro d member code value
-  rcases fragment d member with ⟨_, _, isCode, chain⟩ | ⟨_, isExtern⟩
+  rcases fragment d member with ⟨_, _, _, isCode, chain⟩ | ⟨_, isExtern⟩
   · rw [isCode] at value; cases value; exact chain.applies_nothing
   · rw [isExtern] at value; cases value
 
@@ -283,13 +283,29 @@ end
 theorem ResetReuseProgram.no_cache {program : ImpureProgram}
     (fragment : ResetReuseProgram program) :
     cachedDeclarationNames program = #[] := by
-  unfold cachedDeclarationNames
+  have hFirst : program.decls.foldl (fun names decl =>
+      match decl.value with
+      | .code code => collectCachedCallsCode names code
+      | .extern _ => names) #[] = #[] := by
+    apply stable_fold_rr
+    intro d member
+    rcases fragment d member with ⟨_, body, b, value, chain⟩ | ⟨attr, value⟩
+    · simp only [value]
+      exact resetReuseBody_no_cache chain #[]
+    · simp [value]
+  have hEq : cachedDeclarationNames program =
+      program.decls.foldl (fun names decl =>
+        if isCachedConstantDecl decl then addUniqueName names decl.name else names)
+      (program.decls.foldl (fun names decl =>
+        match decl.value with
+        | .code code => collectCachedCallsCode names code
+        | .extern _ => names) #[]) := rfl
+  rw [hEq, hFirst]
   apply stable_fold_rr
   intro d member
-  rcases fragment d member with ⟨body, b, value, chain⟩ | ⟨attr, value⟩
-  · simp only [value]
-    exact resetReuseBody_no_cache chain #[]
-  · simp [value]
+  rcases fragment d member with ⟨hNonempty, _, _, value, _⟩ | ⟨_, value⟩
+  · simp [isCachedConstantDecl, value, hNonempty]
+  · simp [isCachedConstantDecl, value]
 
 private theorem route_empty_rr {source : Fir.Wasm.Module} (none : source.initializers = #[])
     (entries : Array Name) : route source entries = .ok source := by
@@ -2827,7 +2843,7 @@ theorem ResetReuseProgram.resolved_hosts {mod : Spec.Module}
     obtain ⟨d, declMember, result⟩ := filterMapM_source_of_mem rowsList
       (by simpa using fnMember)
     have declarationMember : d ∈ mod.program.decls := Array.mem_toList_iff.mp declMember
-    rcases fragment d declarationMember with ⟨code, b, isCode, chain⟩ | ⟨attr, isExtern⟩
+    rcases fragment d declarationMember with ⟨_, code, b, isCode, chain⟩ | ⟨attr, isExtern⟩
     · have typed := (Spec.checkModule_sound checked).typed.declarations d declarationMember
       obtain ⟨ty, g, _typeEq, hAddParams, typedCode⟩ := typed
       rw [isCode] at typedCode
@@ -2855,8 +2871,8 @@ theorem ResetReuseProgram.resolved_hosts {mod : Spec.Module}
     have inSource : operation ∈ collectRuntimeOps source.functions := by
       have m' : operation ∈ art.artifact.symbolic.runtimeOperations :=
         Array.mem_toList_iff.mp member
-      rw [← same, runtimeOps,
-        (Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.2.1] at m'
+      obtain ⟨_, _, hOpsEq⟩ := (Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.2.1
+      rw [← same, runtimeOps, hOpsEq, fragment.no_cache, addDeclaredCacheOps_empty] at m'
       exact m'
     exact (collectRuntimeOps_resetReuse_good goodFunctions operation inSource).concrete_resolves
       wellFormed

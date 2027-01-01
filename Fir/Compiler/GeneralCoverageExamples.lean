@@ -281,6 +281,9 @@ private theorem erasedCachedProgram_lower_error :
     simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction, fs,
       Std.HashSet.contains_emptyWithCapacity]
   rw [hOps]
+  have hAdd : addDeclaredCacheOps #[`deadConst] fs #[.cacheSet `deadConst .erased] =
+      #[.cacheSet `deadConst .erased] := rfl
+  rw [hAdd]
   simp [RuntimeOp.abiWellFormed, throw, throwThe, MonadExceptOf.throw]
 
 /-- Regression 1 (`FIR-BUG-wasm-none-erased-cached-call-admission`):

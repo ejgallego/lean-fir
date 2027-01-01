@@ -922,7 +922,7 @@ private theorem exports_in_functions_of_validateModuleShape
           | none =>
               simp only [h3] at hShape
               split at hShape; · cases hShape
-              cases hCov : runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) with
+              cases hCov : runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) with
               | false => simp only [hCov, Bool.false_eq_true, ↓reduceIte] at hShape; cases hShape
               | true =>
                   simp only [hCov, ↓reduceIte] at hShape
@@ -1679,7 +1679,7 @@ private theorem bnRewrite_externalNames {m : Fir.Wasm.Module}
           | none =>
               simp only [h3] at hValid
               split at hValid; · cases hValid
-              cases hCov : runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) with
+              cases hCov : runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) with
               | false => rw [hCov] at hValid; cases hValid
               | true =>
                   simp only [hCov, ↓reduceIte] at hValid
@@ -2730,7 +2730,7 @@ private theorem validateModuleShape_bnRewrite {m : Fir.Wasm.Module}
               · cases hOrig
               · rename_i vOps hOpsLoop
                 cases vOps
-                cases hCover : runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) with
+                cases hCover : runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) with
                   | false => simp [hCover] at hOrig
                   | true =>
                       simp only [hCover, ↓reduceIte] at hOrig
@@ -2780,17 +2780,6 @@ private theorem validateModuleShape_bnRewrite {m : Fir.Wasm.Module}
                                                         reference_inj_on_safe
                                                           (hSafe.closureDispatchSafe a (Array.mem_toList_iff.mp ha))
                                                           (hSafe.closureDispatchSafe b (Array.mem_toList_iff.mp hb))
-                                                  have hCover' : runtimeOperationsCover m'.runtimeOperations (collectRuntimeOps m'.functions) = true := by
-                                                    rw [runtimeOperationsCover_iff]
-                                                    have hCov := (runtimeOperationsCover_iff _ _).mp hCover
-                                                    intro op'
-                                                    change op' ∈ collectRuntimeOps (m.functions.map (bnFun r)) ↔
-                                                      op' ∈ m.runtimeOperations.map (bnOperation r)
-                                                    rw [collectRuntimeOps_bnRewrite]
-                                                    simp only [Array.mem_map]
-                                                    constructor
-                                                    · rintro ⟨op, hOp, rfl⟩; exact ⟨op, (hCov op).mp hOp, rfl⟩
-                                                    · rintro ⟨op, hOp, rfl⟩; exact ⟨op, (hCov op).mpr hOp, rfl⟩
                                                   have hValOps' : validateOperations m'.runtimeOperations.toList 0 = .ok () := by
                                                     simpa [m', bnRewrite, Array.toList_map] using
                                                       validateOperations_bnOperation r m.runtimeOperations.toList 0 hValOps
@@ -2969,6 +2958,41 @@ private theorem validateModuleShape_bnRewrite {m : Fir.Wasm.Module}
                                                             exact Or.inl (Array.mem_map.mpr ⟨fn, Array.mem_of_find?_eq_some hF, beq_iff_eq.mp hP⟩)
                                                         | none => simp [hI, hF] at hD
                                                   -- Assemble `validateModuleShape m'` and peel the remaining tail of `hOrig` in lockstep!
+                                                  have hCover' : runtimeOperationsValid m' m'.checkIndex.callSignature?
+                                                      m'.runtimeOperations (collectRuntimeOps m'.functions) = true := by
+                                                    rw [runtimeOperationsValid_iff]
+                                                    have hCov := (runtimeOperationsValid_iff _ _ _ _).mp hCover
+                                                    constructor
+                                                    · intro op' hOp'
+                                                      change op' ∈ collectRuntimeOps (m.functions.map (bnFun r)) at hOp'
+                                                      rw [collectRuntimeOps_bnRewrite] at hOp'
+                                                      obtain ⟨op, hOp, rfl⟩ := hOp'
+                                                      exact Array.mem_map.mpr ⟨op, hCov.1 op hOp, rfl⟩
+                                                    · intro op' hOp'
+                                                      obtain ⟨op, hOp, rfl⟩ := Array.mem_map.mp hOp'
+                                                      rcases hCov.2 op hOp with hCol | hDeclCache
+                                                      · left
+                                                        change bnOperation r op ∈ collectRuntimeOps (m.functions.map (bnFun r))
+                                                        rw [collectRuntimeOps_bnRewrite]
+                                                        exact ⟨op, hCol, rfl⟩
+                                                      · right
+                                                        cases op with
+                                                        | cacheSet name kind =>
+                                                            simp only [isDeclaredInitializerCacheSet, Bool.and_eq_true,
+                                                              bnOperation] at hDeclCache ⊢
+                                                            have hInitMem : name ∈ m.initializers :=
+                                                              Array.contains_iff_mem.mp hDeclCache.1
+                                                            refine ⟨Array.contains_iff_mem.mpr
+                                                              (Array.mem_map.mpr ⟨name, hInitMem, rfl⟩), ?_⟩
+                                                            cases hSig : m.checkIndex.callSignature? (.declaration name) with
+                                                            | none => simp [hSig] at hDeclCache
+                                                            | some sig =>
+                                                                rw [hSig] at hDeclCache
+                                                                have hSig' : m'.checkIndex.callSignature? (.declaration (r name)) = some sig :=
+                                                                  (bnRewrite_checkIndex_decl hShape hSafe (hInitSafe name hInitMem)).trans hSig
+                                                                rw [hSig']
+                                                                exact hDeclCache.2
+                                                        | _ => simp [isDeclaredInitializerCacheSet] at hDeclCache
                                                   have hDupDesc' : valFirstDup? m'.closureDescriptors = none := hDupDesc
                                                   have hMemEq : m'.memory = m.memory := rfl
                                                   have hDataEq : m'.dataSegments = m.dataSegments := rfl
@@ -4837,13 +4861,20 @@ theorem prepareSafe_of_lower_binarySupported
     have hRef : runtimeOpRefName? op = some n := by
       cases op <;> simp only [RuntimeOp.closureTarget?, runtimeOpRefName?] at hCT ⊢ <;>
         first | exact hCT | cases hCT
-    obtain ⟨d, hd, hName⟩ := hAllOpsRef op hOp n hRef
-    rw [← hName]
-    exact hDeclSafe d hd
+    rcases Fir.Wasm.mem_addDeclaredCacheOps_iff.mp hOp with hCol | ⟨_, _, _, _, _, _, _, rfl⟩
+    · obtain ⟨d, hd, hName⟩ := hAllOpsRef op hCol n hRef
+      rw [← hName]
+      exact hDeclSafe d hd
+    · simp [RuntimeOp.closureTarget?] at hCT
   · intro op hOp n hRef
-    obtain ⟨d, hd, hName⟩ := hAllOpsRef op hOp n hRef
-    rw [← hName]
-    exact hDeclSafe d hd
+    rcases Fir.Wasm.mem_addDeclaredCacheOps_iff.mp hOp with hCol | ⟨name, _, fn, kind, hFind, _, _, rfl⟩
+    · obtain ⟨d, hd, hName⟩ := hAllOpsRef op hCol n hRef
+      rw [← hName]
+      exact hDeclSafe d hd
+    · simp only [runtimeOpRefName?, Option.some.injEq] at hRef
+      subst hRef
+      exact Or.inl (Array.mem_map.mpr ⟨fn, Array.mem_append_left _ (Array.mem_of_find?_eq_some hFind),
+        eq_of_beq (Array.find?_some (p := fun f : Fir.Wasm.Function => f.name == name) hFind)⟩)
   · intro mem hM; cases hM
 
 /-- `PrepareSafe` is preserved by checked tail-call elimination

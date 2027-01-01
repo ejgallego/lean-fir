@@ -365,8 +365,8 @@ def collisionExternalRunMatches (world : Nat) : Bool :=
   | _ => false
 
 #guard Fir.Wasm.supportedProgram externalProgram
-#guard collisionExternalSource.imports.size == 1
-#guard collisionExternalHosts.hosts.length == 1
+#guard collisionExternalSource.imports.size == 2
+#guard collisionExternalHosts.hosts.length == 2
 #guard collisionExternalRunMatches 0
 #guard collisionExternalRunMatches 1
 

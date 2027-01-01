@@ -1102,7 +1102,7 @@ theorem validateModule_ok_of_parts (m : Fir.Wasm.Module)
     (hOpsClosure : ∀ op ∈ m.runtimeOperations,
       (∀ n, op.closureTarget? = some n → n ∈ m.closureDispatch) ∧
       (∀ d, op.closureDescriptor? = some d → d ∈ m.closureDescriptors))
-    (hCover : runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) = true)
+    (hCover : runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) = true)
     (hOpsWF : ∀ op ∈ m.runtimeOperations, op.abiWellFormed = true)
     (hOpsNoClo : ∀ op ∈ m.runtimeOperations, op.isClosure = false)
     (hImpPre : validateImportPrefix (m.runtimeOperations.mapIdx runtimeImport).toList m.imports.toList 0 = .ok ())

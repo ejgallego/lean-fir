@@ -52,11 +52,12 @@ def abiLiteralSourceModule : Fir.Wasm.Module :=
 
 private def exampleSymbolicModule (result : AbiKind) (locals : Array (FVarId × AbiKind))
     (operations : Array RuntimeOp) (body : List Fir.Wasm.Instruction) : Fir.Wasm.Module :=
-  { imports := operations.mapIdx runtimeImport
+  let ops := operations.push (.cacheSet `main result)
+  { imports := ops.mapIdx runtimeImport
     functions := #[{ name := `main, params := #[], locals, results := #[result], body }]
     exports := #[`main]
-    initializers := #[]
-    runtimeOperations := operations }
+    initializers := #[`main]
+    runtimeOperations := ops }
 
 private def literalSymbolicModule (result : AbiKind) : Fir.Wasm.Module :=
   let operation := RuntimeOp.literal (.nat 42) .tobject

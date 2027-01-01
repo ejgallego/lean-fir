@@ -741,7 +741,7 @@ theorem ExternalImportMap.of_compiled {mod : Spec.Module} {entries : Array Name}
   obtain ⟨imp, hImpMem, hEI⟩ := filterMapM_extern_mem hListFilt hMem hExtern
   have hInArt : imp ∈ art.artifact.symbolic.imports.toList := by
     rw [hImportsEq]
-    change imp ∈ ((collectRuntimeOps _).mapIdx Fir.Wasm.runtimeImport ++ extImports).toList
+    change imp ∈ ((addDeclaredCacheOps _ declared (collectRuntimeOps _)).mapIdx Fir.Wasm.runtimeImport ++ extImports).toList
     rw [Array.toList_append]
     exact List.mem_append_right _ hImpMem
   obtain ⟨idx, hLt, hAt⟩ := List.mem_iff_getElem.mp hInArt

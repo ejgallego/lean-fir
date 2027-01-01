@@ -95,45 +95,8 @@ private theorem nullary_behavior
     simpa [zero] using len.symm
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  obtain ⟨body,count,isCode,chain⟩ := fragment decl mem
-  obtain ⟨ty,result,sourceAt⟩ :=
-    nullary_start (oracle := oracle) accepted found nullary isCode argsEmpty miss
-  rw [scalar] at result
-  cases result
-  have frame : ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.cache entry] := rfl
-  have free : entry ∉ cachedDeclarationNames mod.program := by
-    simp [fragment.no_cache (mod := mod)]
-  have lower := direct_lowered art accepted found isCode chain free
-  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
-  obtain ⟨order,compiled⟩ := regular_lower unique isCode lower
-  obtain ⟨image⟩ := entry_locals (ty := .scalar t) order unique inputs args translated
-  unfold FirTalos.function at translated
-  cases prog : instructions art.artifact.symbolic art.exportSymbol.symbolicFunction []
-      art.exportSymbol.symbolicFunction.body with
-  | error => simp [prog, bind, Except.bind] at translated
-  | ok code =>
-    simp [prog, bind, Except.bind, pure, Except.pure] at translated
-    subst f
-    obtain ⟨v,c,final,immediate,val,terminal⟩ := chain.run_frame (time := 0) (ty := t)
-      (outer := functionTerminal art.artifact.symbolic art.exportSymbol.symbolicFunction)
-      (store := entryStore art.artifact init (services.externals target))
-      (cache := fun _ => init.state.caches) (trap := services.trap target)
-      (wm := art.artifact.adapted.wasmModule) (env := (⟨[]⟩ : FirTalos.Concrete.ResolvedHosts).env)
-      (initial := entryFrame (entryStore art.artifact init (services.externals target))
-        { params := _, results := _, locals := _, body := _ } init)
-      evidence sourceAt rfl compiled prog image rfl rfl
-    have owned := owned_nullary_return_frame evidence accepted.start.2
-      argsEmpty found nullary frame final immediate
-    obtain ⟨rt,heap,w,source⟩ := finish_nullary legal.trace frame final immediate
-    refine ⟨v,c,rt,source,?_,?_⟩
-    · have res := ResultRel.of_owned_return (init := init) (out := init.state)
-        related.host (fun _ _ _ a => a) related.heap related.caches legal.caches owned val
-      simpa only [ResultRel,heap,w] using res
-    · intro out
-      rw [hostedModel.behaves_empty services target art resolved empty,
-        localBehaves_iff_terminal resolved selected terminal]
-      simp [keepHost, filterMapEvents, entryStore, world, FirTalos.Concrete.initialStore,
-        FirTalos.Concrete.initialHost]
+  obtain ⟨nonempty, body, count, isCode, chain⟩ := fragment decl mem
+  rw [nullary] at nonempty; cases nonempty
 
 /-- All legal calls to a nullary scalar export satisfy the hosted contract,
 including lazy constants evaluated on a source cache miss. -/
@@ -207,7 +170,7 @@ theorem ScalarProgram.compile_meetsContract_anyArity {t : ScalarType}
   obtain ⟨art⟩ := fragment.covers accepted supported member
   refine ⟨art, fun services => ⟨?_, ?_⟩⟩
   · intro external present attr eq
-    obtain ⟨_, _, ret, _⟩ := fragment _ present
+    obtain ⟨_, _, _, ret, _⟩ := fragment _ present
     rw [ret] at eq
     contradiction
   · intro src admissible oracle

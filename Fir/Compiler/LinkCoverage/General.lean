@@ -2345,6 +2345,7 @@ theorem link_ok_of_general_core_accepted
   have hNoPanic : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr → d.name ≠ `panicCore :=
     fun d hd attr hExt => False.elim (hNoExterns d hd attr hExt)
   have hNoErased := GeneralCoverage.noErasedCachedCalls_of_wasmSupported hSup.1
+    (Coverage.accepted_program_names_unique hAcc)
   have hDirect := GeneralCoverage.directErasedJumpsProgram_of_wasmSupported hSup.1
   have hNoApply := GeneralCoverage.noApplyNameCollision_of_wasmSupported hSup.1
   obtain ⟨raw, lowered, installed, routed, hLow, hTail, hInst, hValInst, _, hRouteInst, hValR, hExpReady⟩ :=
@@ -2952,6 +2953,30 @@ private theorem witness_bindersUnique_go_nil (seen : Std.HashSet Name) :
     ImpureHygiene.bindersUnique.go seen [] = true := by
   unfold ImpureHygiene.bindersUnique.go; rfl
 
+/-- Declaring the cached constants adds at most one operation for each of them. -/
+private theorem addDeclaredCacheOps_size_le (names : Array Name) (declared : Array Function)
+    (operations : Array RuntimeOp) :
+    (Fir.Wasm.addDeclaredCacheOps names declared operations).size ≤ operations.size + names.size := by
+  unfold Fir.Wasm.addDeclaredCacheOps
+  apply Array.foldl_induction
+    (motive := fun (i : Nat) (ops : Array RuntimeOp) => ops.size ≤ operations.size + i)
+  · exact Nat.le_refl _
+  · intro i ops h
+    have hUniq : ∀ op : RuntimeOp, (Fir.Wasm.addUnique ops op).size ≤ ops.size + 1 := by
+      intro op; unfold Fir.Wasm.addUnique; split <;> simp
+    split
+    · split
+      · split
+        · exact Nat.le_trans (hUniq _) (by omega)
+        · omega
+      · omega
+    · omega
+
+/-- Both constants of the witness get a cache slot: `cachedVal`, which is called, and `main`. -/
+private theorem generalCoreWitness_cachedDeclarationNames :
+    Fir.Wasm.cachedDeclarationNames generalCoreWitnessProgram = #[`cachedVal, `main] := by
+  decide +kernel
+
 private theorem witness_bindersUnique_go_cons (seen : Std.HashSet Name) (x : FVarId) (xs : List FVarId) :
     ImpureHygiene.bindersUnique.go seen (x :: xs) =
       (!seen.contains x.name && ImpureHygiene.bindersUnique.go (seen.insert x.name) xs) := by
@@ -3105,7 +3130,7 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
     program := generalCoreWitnessProgram
     localKinds := [(⟨`cv⟩, .object), (⟨`cls⟩, .tobject), (⟨`pair⟩, .tobject),
       (⟨`fst⟩, .tobject), (⟨`uOut⟩, .usize), (⟨`uDef⟩, .usize)]
-    cachedDeclarations := #[`cachedVal]
+    cachedDeclarations := #[`cachedVal, `main]
     closureCandidates? := none }
   let mainDispatchC : List Instruction :=
     Fir.Wasm.compileClosureDispatch mainCtx ⟨`pair⟩ ⟨`cls⟩ .tobject [.localGet ⟨`cv⟩] #[.object]
@@ -3137,34 +3162,21 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
     have hCnt : declaredC.foldl (init := 0) (fun n f => max n (Instruction.applyCountCode f.body)) = 0 := by
       decide +kernel
     simp [hCnt]
-  have hCN : Fir.Wasm.cachedDeclarationNames generalCoreWitnessProgram = #[`cachedVal] := by
-    unfold Fir.Wasm.cachedDeclarationNames
-    simp only [generalCoreWitnessProgram, witnessCachedDecl, witnessCachedCode, witnessMkPairDecl,
-      witnessMkPairCode, witnessMainDecl, witnessMainCode]
-    have hC1 : Fir.Wasm.collectCachedCallsCode #[] witnessCachedCode = #[] := by
-      simp [witnessCachedCode, Fir.Wasm.collectCachedCallsCode]
-    have hC2 : Fir.Wasm.collectCachedCallsCode #[] witnessMkPairCode = #[] := by
-      simp [witnessMkPairCode, Fir.Wasm.collectCachedCallsCode]
-    have hC3 : Fir.Wasm.collectCachedCallsCode #[] witnessMainCode = #[`cachedVal] := by
-      simp [witnessMainCode, Fir.Wasm.collectCachedCallsCode, Fir.Wasm.collectCachedCallsAlt,
-        Fir.Wasm.addUniqueName, LCNF.Cases.alts]
-    change #[witnessCachedDecl, witnessMkPairDecl, witnessMainDecl].foldl _ #[] = #[`cachedVal]
-    rw [← Array.foldl_toList]
-    simp only [List.foldl_cons, List.foldl_nil, witnessCachedDecl, witnessMkPairDecl, witnessMainDecl,
-      hC1, hC2, hC3]
-  let opsC : Array RuntimeOp := collectRuntimeOps declaredC
+  have hCN := generalCoreWitness_cachedDeclarationNames
+  let opsC : Array RuntimeOp :=
+    Fir.Wasm.addDeclaredCacheOps #[`cachedVal, `main] declaredC (collectRuntimeOps declaredC)
   let rawC : Fir.Wasm.Module := {
     imports := opsC.mapIdx Fir.Wasm.runtimeImport
     functions := declaredC
     exports := declaredC.map (·.name)
-    initializers := #[`cachedVal]
+    initializers := #[`cachedVal, `main]
     runtimeOperations := opsC
     closureDispatch := Fir.Wasm.collectClosureDispatch opsC
     closureDescriptors := Fir.Wasm.collectClosureDescriptors opsC }
   have hLowerC : Fir.Wasm.lower generalCoreWitnessProgram = .ok rawC := by
     rw [Fir.Wasm.lower, Fir.Wasm.lowerWithClosureTargetFilter_ok_iff]
     refine ⟨declaredC, #[], ?_, rfl, ?_, ?_, ?_⟩
-    · have hCachedC : Fir.Wasm.lowerDeclWithClosureCandidates generalCoreWitnessProgram #[`cachedVal] none witnessCachedDecl =
+    · have hCachedC : Fir.Wasm.lowerDeclWithClosureCandidates generalCoreWitnessProgram #[`cachedVal, `main] none witnessCachedDecl =
           .ok (some cachedFn) := by
         have hP : Fir.Wasm.addDeclarationParams generalCoreWitnessProgram witnessCachedDecl = .ok [] := rfl
         have hL : Fir.Wasm.collectLocals [] witnessCachedCode = .ok [(⟨`leaf⟩, .object), (⟨`u7⟩, .usize)] := by
@@ -3178,7 +3190,7 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
             Fir.Wasm.letValueKind, hAbiObj, hAbiUsize, Bind.bind, Except.bind, pure, Except.pure]; rfl
         let cachedCtx : Fir.Wasm.Context := {
           program := generalCoreWitnessProgram, localKinds := [(⟨`u7⟩, .usize), (⟨`leaf⟩, .object)],
-          cachedDeclarations := #[`cachedVal], closureCandidates? := none }
+          cachedDeclarations := #[`cachedVal, `main], closureCandidates? := none }
         have hCode : Fir.Wasm.compileCode cachedCtx witnessCachedCode = .ok cachedFn.body := by
           unfold witnessCachedCode
           exact Fir.Wasm.compileCode_let (valueCode := [.i32Const .usize 7]) rfl
@@ -3191,7 +3203,7 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
           List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
         dsimp only [cachedCtx] at hCode
         rw [hCode]; rfl
-      have hMkPairC : Fir.Wasm.lowerDeclWithClosureCandidates generalCoreWitnessProgram #[`cachedVal] none witnessMkPairDecl =
+      have hMkPairC : Fir.Wasm.lowerDeclWithClosureCandidates generalCoreWitnessProgram #[`cachedVal, `main] none witnessMkPairDecl =
           .ok (some mkPairFn) := by
         have hP : Fir.Wasm.addDeclarationParams generalCoreWitnessProgram witnessMkPairDecl =
             .ok [(⟨`b⟩, .object), (⟨`a⟩, .object)] := rfl
@@ -3207,7 +3219,7 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
         let mkPairCtx : Fir.Wasm.Context := {
           program := generalCoreWitnessProgram,
           localKinds := [(⟨`a⟩, .object), (⟨`b⟩, .object), (⟨`u0⟩, .usize), (⟨`box⟩, .object)],
-          cachedDeclarations := #[`cachedVal], closureCandidates? := none }
+          cachedDeclarations := #[`cachedVal, `main], closureCandidates? := none }
         have hCode : Fir.Wasm.compileCode mkPairCtx witnessMkPairCode = .ok mkPairFn.body := by
           unfold witnessMkPairCode
           exact Fir.Wasm.compileCode_let (valueCode := [.i32Const .usize 42]) rfl
@@ -3222,7 +3234,7 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
           List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
         dsimp only [mkPairCtx] at hCode
         rw [hCode]; rfl
-      have hMainC : Fir.Wasm.lowerDeclWithClosureCandidates generalCoreWitnessProgram #[`cachedVal] none witnessMainDecl =
+      have hMainC : Fir.Wasm.lowerDeclWithClosureCandidates generalCoreWitnessProgram #[`cachedVal, `main] none witnessMainDecl =
           .ok (some mainFn) := by
         have hP : Fir.Wasm.addDeclarationParams generalCoreWitnessProgram witnessMainDecl = .ok [] := rfl
         have hL : Fir.Wasm.collectLocals [] witnessMainCode =
@@ -3305,7 +3317,7 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
               .globalGet 1 .object] := by
           unfold Fir.Wasm.compileLetValue
           have hParamsEmpty : witnessCachedDecl.params.isEmpty = true := rfl
-          have hIdx : (#[`cachedVal] : Array Name).findIdx? (· == `cachedVal) = some 0 := by decide +kernel
+          have hIdx : (#[`cachedVal, `main] : Array Name).findIdx? (· == `cachedVal) = some 0 := by decide +kernel
           simp only [mainCtx, hFindC, hEffC, hParamsEmpty, hIdx, Array.isEmpty_empty,
             Bool.and_self, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure]
           rfl
@@ -3368,7 +3380,10 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
       rcases hd with rfl | rfl | rfl <;> decide +kernel
     · dsimp only [Option.map, Option.getD]
       rw [hAppliedEmpty, Array.append_empty]
-      exact (collectRuntimeOps_bounds RuntimeOp.abiWellFormed declaredC (by decide +kernel)).1
+      intro op hop
+      rcases Fir.Wasm.mem_addDeclaredCacheOps_iff.mp hop with hOld | ⟨_, _, _, kind, _, _, hNe, rfl⟩
+      · exact (collectRuntimeOps_bounds RuntimeOp.abiWellFormed declaredC (by decide +kernel)).1 op hOld
+      · simp [RuntimeOp.abiWellFormed, bne_iff_ne, hNe]
     · dsimp only [Option.map, Option.getD]
       rw [hAppliedEmpty]
       unfold Fir.Wasm.loweredModule
@@ -3408,9 +3423,16 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
       | .dec amt _ _ => decide (amt < UInt32.size)
       | .setTag tag => decide (tag < UInt32.size)
       | _ => false
-    obtain ⟨hOpsAll, hOpsSz⟩ := collectRuntimeOps_bounds coreOpBool declaredC (by decide +kernel)
+    obtain ⟨hOldAll, hOldSz⟩ := collectRuntimeOps_bounds coreOpBool declaredC (by decide +kernel)
+    have hOpsAll : ∀ op ∈ opsC, coreOpBool op = true := by
+      intro op hop
+      rcases Fir.Wasm.mem_addDeclaredCacheOps_iff.mp hop with hOld | ⟨_, _, _, _, _, _, _, rfl⟩
+      · exact hOldAll op hOld
+      · rfl
+    have hOpsSz : opsC.size ≤ (collectRuntimeOps declaredC).size + 2 :=
+      addDeclaredCacheOps_size_le #[`cachedVal, `main] declaredC (collectRuntimeOps declaredC)
     have hOpsLt : opsC.size < UInt32.size :=
-      Nat.lt_of_le_of_lt hOpsSz (by decide +kernel)
+      Nat.lt_of_le_of_lt (Nat.le_trans hOpsSz (Nat.add_le_add_right hOldSz 2)) (by decide +kernel)
     have hOpCore : ∀ op ∈ opsC, CoreLinkableRuntimeOp op := by
       intro op hop
       have hOpB := hOpsAll op hop
@@ -3443,9 +3465,13 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
       | setTag tag => simp only [coreOpBool, decide_eq_true_eq] at hOpB; exact hOpB
       | _ => cases hOpB
     obtain ⟨hDescSz, hDescMem⟩ := collectClosureDescriptors_bounds opsC
-    refine ⟨hOpCore,
-      Nat.lt_of_le_of_lt (collectClosureDispatch_size_le opsC) hOpsLt,
-      Nat.lt_of_le_of_lt hDescSz hOpsLt, fun d hd => ?_⟩
+    have hDispatchLt : (Fir.Wasm.collectClosureDispatch opsC).size < UInt32.size :=
+      Nat.lt_of_le_of_lt (collectClosureDispatch_size_le opsC) hOpsLt
+    have hDescLt : (Fir.Wasm.collectClosureDescriptors opsC).size < UInt32.size :=
+      Nat.lt_of_le_of_lt hDescSz hOpsLt
+    unfold CoreLinkableModule
+    dsimp only [rawC]
+    refine ⟨hOpCore, hDispatchLt, hDescLt, fun d hd => ?_⟩
     obtain ⟨op, hop, hOpD⟩ := hDescMem d hd
     have hCO := hOpCore op hop
     cases op with

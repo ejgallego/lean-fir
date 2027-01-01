@@ -162,7 +162,7 @@ def literalModule? : Option Module :=
 #guard literalModule?.any fun module =>
   module.functions.size == 1 &&
   module.exports == #[`main] &&
-  module.initializers.isEmpty &&
+  module.initializers == #[`main] &&
   module.runtimeOperations.contains (.literal (.nat 42) .object) &&
   module.imports.map (·.key) == module.runtimeOperations.map (.runtime ·)
 
@@ -942,7 +942,8 @@ def preciseBoxedConstantPartialApplicationProgram : Fir.LeanIR.ImpureProgram :=
 #guard match lowerSupported preciseBoxedConstantPartialApplicationProgram with
   | .ok module =>
       (validateModule module).isOk &&
-        module.cacheGlobalKinds == #[.uint32, .float, .uint32, .object] &&
+        module.cacheGlobalKinds ==
+          #[.uint32, .float, .uint32, .object, .uint32, .object] &&
         module.closureDescriptors.contains #[.object]
   | .error _ => false
 
@@ -1600,7 +1601,7 @@ private def withRuntimeTable (m : Module) (ops : Array RuntimeOp) : Module :=
   ops != m.runtimeOperations && (validateModule (withRuntimeTable m ops)).isOk
 
 #guard ctorProjectionModule?.any fun m =>
-  match validateModule (withRuntimeTable m m.runtimeOperations.pop) with
+  match validateModule (withRuntimeTable m (m.runtimeOperations.extract 1 m.runtimeOperations.size)) with
   | .error .runtimeOperationOrder => true
   | _ => false
 
@@ -1615,7 +1616,7 @@ private def withRuntimeTable (m : Module) (ops : Array RuntimeOp) : Module :=
   | _ => false
 
 #guard externalModule?.any fun module =>
-  match validateModule { module with imports := module.imports ++ module.imports } with
+  match validateModule { module with imports := module.imports.push module.imports.back! } with
   | .error .duplicateImportKey => true
   | _ => false
 
@@ -1623,11 +1624,11 @@ private def withRuntimeTable (m : Module) (ops : Array RuntimeOp) : Module :=
   let imports := module.imports.map fun import_ =>
     { import_ with externalTypes? := none }
   match validateModule { module with imports } with
-  | .error (.invalidExternalImport 0) => true
+  | .error (.invalidExternalImport _) => true
   | _ => false
 
 #guard literalModule?.any fun module =>
-  match validateModule { module with initializers := #[`missing] } with
+  match validateModule { module with initializers := module.initializers.push `missing } with
   | .error (.invalidInitializer `missing) => true
   | _ => false
 

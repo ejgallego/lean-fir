@@ -155,7 +155,7 @@ private theorem lower_success_externalImports
     ∃ imports : Array Fir.Wasm.Import,
       program.decls.filterMapM lowerExternalImport =
         (Except.ok imports : Except CompileError (Array Fir.Wasm.Import)) ∧
-      module.imports = (Fir.Wasm.collectRuntimeOps module.functions).mapIdx Fir.Wasm.runtimeImport ++ imports := by
+      module.imports = module.runtimeOperations.mapIdx Fir.Wasm.runtimeImport ++ imports := by
   obtain ⟨_, externals, _, rows, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp success
   refine ⟨externals, ?_, rfl⟩
   rw [← rows]; rfl

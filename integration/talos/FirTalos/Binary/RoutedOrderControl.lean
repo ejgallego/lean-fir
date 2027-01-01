@@ -25,7 +25,7 @@ private def reordered : ImpureProgram :=
 private def orderCheck : Bool := Id.run do
   let .ok b := typedBinaryBackend.compile reordered entries | return false
   let .ok h := FirTalos.hostedBackend.compile reordered entries | return false
-  return h.symbolic.functions.size == b.source.functions.size + 2 &&
+  return h.symbolic.functions.size == b.source.functions.size + 3 &&
     collectRuntimeOps h.symbolic.functions != b.source.runtimeOperations &&
     h.symbolic.runtimeOperations == b.source.runtimeOperations &&
     h.symbolic.imports == b.source.imports &&

@@ -148,7 +148,8 @@ theorem lowerWithTailCalls_indexed {program : ImpureProgram} {raw out : Fir.Wasm
   obtain ⟨source, ok, _, _, _, table, _⟩ := lowerWithTailCalls_preserves_module_tables lowered
   rw [before] at ok
   cases ok
-  rw [table, (lower_success_field_equations before).2.2.1]
-  exact fun _ => collectRuntimeOps_indexed member inside
+  obtain ⟨_, _, opsEq⟩ := (lower_success_field_equations before).2.2.1
+  rw [table, opsEq]
+  exact fun _ h => mem_addDeclaredCacheOps_of_mem (collectRuntimeOps_indexed member inside h)
 
 end Fir.Compiler.Coverage

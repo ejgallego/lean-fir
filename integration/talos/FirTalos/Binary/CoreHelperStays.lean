@@ -1517,7 +1517,10 @@ private theorem post_of {ε α : Type} {x : Except ε α} {a : α} {P : α → P
 
 private theorem validateModule_runtimeOps_cover {m : Fir.Wasm.Module}
     (hValid : Fir.Wasm.validateModule m = .ok ()) :
-    ∀ op, op ∈ Fir.Wasm.collectRuntimeOps m.functions ↔ op ∈ m.runtimeOperations := by
+    (∀ op, op ∈ Fir.Wasm.collectRuntimeOps m.functions → op ∈ m.runtimeOperations) ∧
+    (∀ op, op ∈ m.runtimeOperations →
+      op ∈ Fir.Wasm.collectRuntimeOps m.functions ∨
+      Fir.Wasm.isDeclaredInitializerCacheSet m m.checkIndex.callSignature? op = true) := by
   unfold Fir.Wasm.validateModule at hValid
   obtain ⟨_, hShape, _⟩ := bind_ok hValid
   unfold validateModuleShapeWithIndex at hShape
@@ -1526,9 +1529,9 @@ private theorem validateModule_runtimeOps_cover {m : Fir.Wasm.Module}
   cases h2 : firstDuplicateIndexed? m.closureDispatch <;> rw [h2] at hShape <;> try cases hShape
   cases h3 : firstDuplicateIndexed? m.closureDescriptors <;> rw [h3] at hShape <;> try cases hShape
   obtain ⟨_, _, hShape⟩ := bind_ok hShape
-  cases h4 : Fir.Wasm.runtimeOperationsCover m.runtimeOperations
+  cases h4 : Fir.Wasm.runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations
       (Fir.Wasm.collectRuntimeOps m.functions) with
-  | true => exact (Fir.Wasm.runtimeOperationsCover_iff _ _).mp h4
+  | true => exact (Fir.Wasm.runtimeOperationsValid_iff _ _ _ _).mp h4
   | false => rw [h4] at hShape; cases hShape
 
 private theorem array_mapM_mem_local {ε α β : Type} {f : α → Except ε β} {xs : Array α} {ys : Array β}
@@ -2951,7 +2954,6 @@ private theorem installFunctions_preserves_ops {config : ResidentPanicReport.Con
   cases ok
   have hPan := ‹installPanic m = Except.ok _›
   obtain ⟨rfl, _⟩ := output_same ‹_›
-  have hROpsCover := validateModule_runtimeOps_cover hValid
   have hPanFacts : (∀ op ∈ m.runtimeOperations, op ∈ (‹Fir.Wasm.Module›).runtimeOperations) ∧
       ((∀ f ∈ m.functions, f.name ≠ ResidentAllocator.rewindName) →
         ∀ f ∈ (‹Fir.Wasm.Module›).functions, f.name ≠ ResidentAllocator.rewindName) := by
@@ -2962,9 +2964,65 @@ private theorem installFunctions_preserves_ops {config : ResidentPanicReport.Con
       first
       | exact ⟨fun _ h => h, id⟩
       | refine ⟨fun op hOp => ?_, fun hNo f hf => ?_⟩
-        · obtain ⟨g, hg, hC⟩ := callsRuntime_of_collectRuntimeOps
-            ((hROpsCover op).2 hOp)
-          exact collectRuntimeOps_of_callsRuntime (Array.mem_push_of_mem _ hg) hC
+        · have hBase : ∀ (st : Array RuntimeOp × Std.HashSet RuntimeOp) (ins : List Fir.Wasm.Instruction),
+              op ∈ st.1 → op ∈ (ins.foldl Fir.Wasm.collectRuntimeOpsFrom.collectInstruction st).1 := by
+            have hStep : ∀ (n : Nat) (x : Fir.Wasm.Instruction), sizeOf x ≤ n →
+                ∀ s, op ∈ s.1 → op ∈ (Fir.Wasm.collectRuntimeOpsFrom.collectInstruction s x).1 := by
+              intro n
+              induction n with
+              | zero => intro x hSz; cases x <;> simp at hSz
+              | succ k ihk =>
+                  intro x hSz s hs
+                  rw [Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+                  cases x with
+                  | call t =>
+                      cases t with
+                      | runtime rop =>
+                          dsimp only
+                          split
+                          · exact hs
+                          · exact Array.mem_push_of_mem _ hs
+                      | declaration _ => exact hs
+                  | block _ b | loop _ b =>
+                      dsimp only
+                      have hL : ∀ (ys : List Fir.Wasm.Instruction), (∀ y ∈ ys, sizeOf y ≤ k) →
+                          ∀ s', op ∈ s'.1 → op ∈ (ys.foldl Fir.Wasm.collectRuntimeOpsFrom.collectInstruction s').1 := by
+                        intro ys
+                        induction ys with
+                        | nil => intro _ s' hs'; exact hs'
+                        | cons y ys ihy =>
+                            intro hB s' hs'
+                            exact ihy (fun z hz => hB z (List.mem_cons_of_mem _ hz)) _
+                              (ihk y (hB y List.mem_cons_self) s' hs')
+                      exact hL b (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) s hs
+                  | ifElse t e =>
+                      dsimp only
+                      have hL : ∀ (ys : List Fir.Wasm.Instruction), (∀ y ∈ ys, sizeOf y ≤ k) →
+                          ∀ s', op ∈ s'.1 → op ∈ (ys.foldl Fir.Wasm.collectRuntimeOpsFrom.collectInstruction s').1 := by
+                        intro ys
+                        induction ys with
+                        | nil => intro _ s' hs'; exact hs'
+                        | cons y ys ihy =>
+                            intro hB s' hs'
+                            exact ihy (fun z hz => hB z (List.mem_cons_of_mem _ hz)) _
+                              (ihk y (hB y List.mem_cons_self) s' hs')
+                      exact hL e (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) _
+                        (hL t (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) s hs)
+                  | _ => exact hs
+            intro st ins
+            induction ins generalizing st with
+            | nil => exact id
+            | cons i rest ih =>
+                intro hMem
+                exact ih _ (hStep (sizeOf i) i (Nat.le_refl _) st hMem)
+          change op ∈ Fir.Wasm.collectRuntimeOpsFrom m.runtimeOperations #[ResidentPanicReport.panicFunction]
+          unfold Fir.Wasm.collectRuntimeOpsFrom
+          dsimp only
+          rw [← Array.foldl_toList]
+          have hArr : (#[ResidentPanicReport.panicFunction] : Array Function).toList =
+              [ResidentPanicReport.panicFunction] := rfl
+          rw [hArr, List.foldl_cons, List.foldl_nil]
+          exact hBase _ _ hOp
         · rcases Array.mem_push.mp hf with hOld | rfl
           · exact hNo f hOld
           · show ResidentPanicReport.panicFunction.name ≠ ResidentAllocator.rewindName; decide
@@ -3126,6 +3184,7 @@ private theorem link_extract_planned_with_op {op : RuntimeOp}
     (once : policy.validateEachStep = false)
     (hNoRew : ∀ f ∈ m.functions, f.name ≠ ResidentAllocator.rewindName)
     (hNotDec : ∀ a c o, op ≠ .dec a c o)
+    (hNotCache : ∀ n k, op ≠ .cacheSet n k)
     (hOpIn : op ∈ m.runtimeOperations)
     (ok : ResidentPanicReport.link config policy m = .ok (out, d)) :
     ∃ (s x : Fir.Wasm.Module),
@@ -3159,8 +3218,12 @@ private theorem link_extract_planned_with_op {op : RuntimeOp}
   | ok _ =>
     rw [hPValid] at linked'; dsimp only at linked'
     have hPBody : ∃ f ∈ p.functions, CallsRuntime op f.body :=
-      callsRuntime_of_collectRuntimeOps
-        ((validateModule_runtimeOps_cover hPValid op).2 hOpP)
+      callsRuntime_of_collectRuntimeOps (by
+        rcases (validateModule_runtimeOps_cover hPValid).2 op hOpP with hCol | hDC
+        · exact hCol
+        · cases op with
+          | cacheSet n k => exact absurd rfl (hNotCache n k)
+          | _ => simp [Fir.Wasm.isDeclaredInitializerCacheSet] at hDC)
     have hBuild : ∀ routed s : Fir.Wasm.Module,
         ClosureTables.tables routed = ClosureTables.tables p →
         routed.runtimeOperations = p.runtimeOperations →
@@ -3213,8 +3276,12 @@ private theorem link_extract_planned_with_op {op : RuntimeOp}
               by rw [hRefSame.body, hRFB]; exact hC⟩
           exact (specializeCheckedDecrements_hasOpCall hNotDec hRefHas).1
         · exact hRouteOps ▸ hOpP
-      obtain ⟨f, hf, hC⟩ := callsRuntime_of_collectRuntimeOps
-        ((validateModule_runtimeOps_cover hSValid op).2 hOpS)
+      obtain ⟨f, hf, hC⟩ := callsRuntime_of_collectRuntimeOps (by
+        rcases (validateModule_runtimeOps_cover hSValid).2 op hOpS with hCol | hDC
+        · exact hCol
+        · cases op with
+          | cacheSet n k => exact absurd rfl (hNotCache n k)
+          | _ => simp [Fir.Wasm.isDeclaredInitializerCacheSet] at hDC)
       exact ⟨hTabS, hOpS, f, hf, hSNoRew f hf, hC⟩
     cases pub : policy.publicExports with
     | none =>
@@ -3260,6 +3327,7 @@ private theorem link_pure_ships_op {op : RuntimeOp} {target : ResidentLinker.Ste
     (once : policy.validateEachStep = false)
     (hNoRew : ∀ f ∈ m.functions, f.name ≠ ResidentAllocator.rewindName)
     (hNotDec : ∀ a c o, op ≠ .dec a c o)
+    (hNotCache : ∀ n k, op ≠ .cacheSet n k)
     (hOpIn : op ∈ m.runtimeOperations)
     {pre post : List ResidentLinker.Step}
     (hSplit : policy.steps.toList = pre ++ target :: post)
@@ -3268,7 +3336,7 @@ private theorem link_pure_ships_op {op : RuntimeOp} {target : ResidentLinker.Ste
     ∃ m_t fs, ClosureTables.tables m_t = ClosureTables.tables m ∧
       op ∈ m_t.runtimeOperations ∧ P m_t fs ∧ Kept out.functions fs := by
   obtain ⟨s, x, hTabS, hHasS, hPlan, hKeep⟩ :=
-    link_extract_planned_with_op once hNoRew hNotDec hOpIn ok
+    link_extract_planned_with_op once hNoRew hNotDec hNotCache hOpIn ok
   obtain ⟨m_t, fs, hTab, hOpInT, hP, hHasF, hPure⟩ :=
     planned_pure_ships_op spec _ _ #[] s x pre post hPlan (fun _ h => nomatch h) (by simpa using hSplit) hPres hHasS
   exact ⟨m_t, fs, hTab.trans hTabS, hOpInT, hP,
@@ -3281,6 +3349,7 @@ private theorem link_core_ships_op {op : RuntimeOp} {target : ResidentLinker.Ste
     (once : policy.validateEachStep = false)
     (hNoRew : ∀ f ∈ m.functions, f.name ≠ ResidentAllocator.rewindName)
     (hNotDec : ∀ a c o, op ≠ .dec a c o)
+    (hNotCache : ∀ n k, op ≠ .cacheSet n k)
     (hOpIn : op ∈ m.runtimeOperations)
     {pre1 pre2 post : List ResidentLinker.Step}
     (hSplit : policy.steps.toList = pre1 ++ .allocator :: (pre2 ++ target :: post))
@@ -3289,7 +3358,7 @@ private theorem link_core_ships_op {op : RuntimeOp} {target : ResidentLinker.Ste
     ∃ m_t fs, ClosureTables.tables m_t = ClosureTables.tables m ∧
       op ∈ m_t.runtimeOperations ∧ P m_t fs ∧ Kept out.functions fs := by
   obtain ⟨s, x, hTabS, hHasS, hPlan, hKeep⟩ :=
-    link_extract_planned_with_op once hNoRew hNotDec hOpIn ok
+    link_extract_planned_with_op once hNoRew hNotDec hNotCache hOpIn ok
   obtain ⟨m_t, fs, hTab, hOpInT, hP, hHasF, hCore⟩ :=
     planned_core_ships_op spec _ _ #[] s x pre1 pre2 post hPlan (fun _ h => nomatch h) (by simpa using hSplit) hPres hHasS
   exact ⟨m_t, fs, hTab.trans hTabS, hOpInT, hP,
@@ -4220,7 +4289,7 @@ theorem compiled_readProjection_ships
         rcases hMem with rfl | rfl <;> exact ⟨rfl, rfl⟩
       · rw [List.mem_singleton.mp h2]; exact ⟨rfl, rfl⟩
   obtain ⟨m_t, fs, _, hOpT, hP, hKept⟩ := link_pure_ships_op readProjections_spec rfl
-    (prepare_noRewind art.source) hNotDec hOpPrep hSplit' hPres hLink
+    (prepare_noRewind art.source) hNotDec (fun _ _ h => by rw [h] at supp; simp [ResidentRuntime.supportsReadProjection, ResidentRuntime.readProjectionName?] at supp) hOpPrep hSplit' hPres hLink
   obtain ⟨f, hfIn, hOk⟩ := hP op hOpT supp
   exact ⟨f, hOk, Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn⟩
 
@@ -4266,7 +4335,7 @@ theorem compiled_setter_ships
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at h2
         rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
   obtain ⟨m_t, fs, _, hOpT, hP, hKept⟩ := link_pure_ships_op setters_spec rfl
-    (prepare_noRewind art.source) hNotDec hOpPrep hSplit' hPres hLink
+    (prepare_noRewind art.source) hNotDec (fun _ _ h => by rw [h] at hSet; simp [ResidentMutation.isSetter] at hSet) hOpPrep hSplit' hPres hLink
   obtain ⟨ord, f, hfIn, hOk⟩ := hP op hOpT hSet
   exact ⟨ord, f, hOk, Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn⟩
 
@@ -4312,7 +4381,7 @@ theorem compiled_tagSetter_ships
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h2
       rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
   obtain ⟨m_t, fs, _, hOpT, hP, hKept⟩ := link_pure_ships_op tagSetters_spec rfl
-    (prepare_noRewind art.source) hNotDec hOpPrep hSplit' hPres hLink
+    (prepare_noRewind art.source) hNotDec (fun _ _ h => by rw [h] at hTag; simp [ResidentMutation.isTagSetter] at hTag) hOpPrep hSplit' hPres hLink
   obtain ⟨ord, f, hfIn, hOk⟩ := hP op hOpT hTag
   exact ⟨ord, f, hOk, Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn⟩
 
@@ -4355,7 +4424,7 @@ theorem compiled_increment_ships
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h2
       rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
   obtain ⟨m_t, fs, _, hOpT, ⟨_, hP⟩, hKept⟩ := link_pure_ships_op increments_spec rfl
-    (prepare_noRewind art.source) (fun _ _ _ h => by cases h) hOpPrep hSplit' hPres hLink
+    (prepare_noRewind art.source) (fun _ _ _ h => by cases h) (fun _ _ h => by cases h) hOpPrep hSplit' hPres hLink
   obtain ⟨ord, f, hfIn, hOk⟩ := hP amount check hOpT
   exact ⟨ord, f, hOk, Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn⟩
 
@@ -4402,7 +4471,7 @@ theorem compiled_constructor_ships
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h2
       rcases h2 with rfl | rfl <;> exact ⟨rfl, rfl⟩
   obtain ⟨m_t, fs, _, hOpT, hP, hKept⟩ := link_core_ships_op constructors_spec rfl
-    (prepare_noRewind art.source) hNotDec hOpPrep hSplit' hPres hLink
+    (prepare_noRewind art.source) hNotDec (fun _ _ h => by rw [h] at hCtor; simp [ResidentConstructor.isConstructor] at hCtor) hOpPrep hSplit' hPres hLink
   obtain ⟨ord, f, hfIn, hOk⟩ := hP op hOpT hCtor
   exact ⟨ord, f, hOk, Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn⟩
 
@@ -4453,7 +4522,7 @@ theorem compiled_naturalLiteral_ships
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h2
       rcases h2 with rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
   obtain ⟨m_t, fs, _, hOpT, hP, hKept⟩ := link_core_ships_op immediateNaturals_spec rfl
-    (prepare_noRewind art.source) hNotDec hOpPrep hSplit' hPres hLink
+    (prepare_noRewind art.source) hNotDec (fun _ _ h => by rw [h] at hNat; simp [ResidentLiteral.isNaturalLiteral, ResidentLiteral.isImmediateNatural, ResidentLiteral.isBigNatural] at hNat) hOpPrep hSplit' hPres hLink
   obtain ⟨ord, f, hfIn, hOk⟩ := hP op hOpT hNat
   exact ⟨ord, f, hOk, Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn⟩
 
@@ -4500,7 +4569,7 @@ theorem compiled_at_partialApplications {P : Fir.Wasm.Module → List Function �
         rcases h1b with rfl | rfl <;> exact ⟨rfl, rfl⟩
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h2
       rcases h2 with rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
-  exact link_core_ships_op spec rfl (prepare_noRewind art.source) (fun _ _ _ h => by cases h) hOpPrep hSplit' hPres
+  exact link_core_ships_op spec rfl (prepare_noRewind art.source) (fun _ _ _ h => by cases h) (fun _ _ h => by cases h) hOpPrep hSplit' hPres
     hLink
 
 /-- Every `.partialApply` in `art.source.runtimeOperations` ships its exact
@@ -4570,7 +4639,7 @@ theorem compiled_scalarBox_ships
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at h2
         rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
   obtain ⟨m_t, fs, _, hOpT, hP, hKept⟩ := link_core_ships_op scalarBoxes_spec rfl
-    (prepare_noRewind art.source) hNotDec hOpPrep hSplit' hPres hLink
+    (prepare_noRewind art.source) hNotDec (fun _ _ h => by rw [h] at hSB; simp [scalarBoxFunction?] at hSB) hOpPrep hSplit' hPres hLink
   have hfIn := hP op f hOpT hSB
   exact Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn
 
@@ -4630,7 +4699,7 @@ theorem compiled_floatBoxUnbox_ships
         rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
           first | exact ⟨rfl, hNotBox⟩ | exact ⟨rfl, rfl⟩
   obtain ⟨m_t, fs, _, hOpT, hP, hKept⟩ := link_core_ships_op floatBoxUnbox_spec rfl
-    (prepare_noRewind art.source) hNotDec hOpPrep hSplit' hPres hLink
+    (prepare_noRewind art.source) hNotDec (fun _ _ h => by rw [h] at hFB; simp [floatBoxUnboxFunction?] at hFB) hOpPrep hSplit' hPres hLink
   have hfIn := hP op f hOpT hFB
   exact Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn
 
@@ -4694,7 +4763,7 @@ theorem compiled_stringLiteral_ships
           exact ⟨rfl, rfl⟩
     | _ => simp [ResidentLiteral.isStringLiteral] at hStr
   obtain ⟨m_t, fs, _, hOpT, hP, hKept⟩ := link_core_ships_op stringLiterals_spec rfl
-    (prepare_noRewind art.source) hNotDec hOpPrep hSplit' hPres hLink
+    (prepare_noRewind art.source) hNotDec (fun _ _ h => by rw [h] at hStr; simp [ResidentLiteral.isStringLiteral] at hStr) hOpPrep hSplit' hPres hLink
   obtain ⟨ord, f, hfIn, hOk⟩ := hP op hOpT hStr
   exact ⟨ord, f, hOk, Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn⟩
 

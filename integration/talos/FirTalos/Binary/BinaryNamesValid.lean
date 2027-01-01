@@ -342,7 +342,9 @@ theorem valid_ren {m : Mod} (S : Separate m ρ) (ok : validateModule m = .ok ())
     validateModule (renMod m ρ) = .ok () := by
   have globals : shapeGlobals (renMod m ρ) = .ok () := (valid_shape ok).2.2.2.2.2
   have shape : validateModuleShapeWithIndex (renMod m ρ).checkIndex (renMod m ρ) = .ok () := by
-    rw [shape_eq, names_ren S ok, imports_ren S.toApart ok, exports_ren S.toApart ok, memory_ren S ok,
+    have hImp : shapeImportsWith (renMod m ρ).checkIndex (renMod m ρ) = .ok () :=
+      imports_ren S.toApart ok
+    rw [shape_eq, names_ren S ok, hImp, exports_ren S.toApart ok, memory_ren S ok,
       data_ren S.toApart ok, globals]; rfl
   have all : (renMod m ρ).functions.forM (validateFunction (renMod m ρ)) = .ok () := by
     refine forM_ok_of_all _ _ fun f h => ?_

@@ -447,20 +447,14 @@ theorem reserveRange_ok_of_linked_noBounds
               rprBoundedRewind floorReportDescriptor fn else fn).size = m.functions.size := by simp
         rw [hSizeEq]
   have hOldOps : collectRuntimeOps m.functions = #[] := by
-    have hC := hCov
-    rw [hOpsEmpty] at hC
-    unfold runtimeOperationsCover at hC
-    by_cases hEq : ((#[] : Array RuntimeOp) == collectRuntimeOps m.functions) = true
-    · exact (beq_iff_eq.mp hEq).symm
-    · rw [ite_eq_right hEq] at hC
-      simp only [Bool.and_eq_true] at hC
-      cases hList : collectRuntimeOps m.functions with
-      | mk xs =>
-          cases xs with
-          | nil => rfl
-          | cons op rest =>
-              have hIn := List.all_eq_true.mp hC.1 op (by simp [hList])
-              simp at hIn
+    have hC := (runtimeOperationsValid_iff m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions)).mp hCov
+    cases hList : collectRuntimeOps m.functions with
+    | mk xs =>
+        cases xs with
+        | nil => rfl
+        | cons op rest =>
+            have hIn : op ∈ m.runtimeOperations := hC.1 op (by simp [hList])
+            rw [hOpsEmpty] at hIn; simp at hIn
   have hFinalOps : collectRuntimeOps final.functions = #[] := by
     have hNoM := noRuntimeOpInstr_of_collectRuntimeOps_empty hOldOps
     apply collectRuntimeOps_eq_empty_of_no_ops
@@ -485,7 +479,7 @@ theorem reserveRange_ok_of_linked_noBounds
     · exact hCDNd
     · exact hCDsNd
     · exact hOC
-    · simp [final, hOpsEmpty, hFinalOps, runtimeOperationsCover]
+    · apply runtimeOperationsValid_of_cover; simp [final, hOpsEmpty, hFinalOps, runtimeOperationsCover]
     · exact hOWF
     · exact hONC
     · exact hIP

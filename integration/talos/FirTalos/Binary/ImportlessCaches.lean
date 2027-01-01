@@ -216,10 +216,116 @@ theorem no_slots_of_lower {mod : Spec.Module} {m : Mod}
     (lower : Fir.Wasm.lower mod.program = .ok m)
     (valid : validateModule m = .ok ()) (bare : m.imports = #[]) :
     cachedDeclarationNames mod.program = #[] := by
-  obtain ⟨_, _, declared, functions, _⟩ := lower_tables lower
-  have rows := (collected_array declared).2
+  obtain ⟨declared, ext, declaredRows, functions, _, _, imports, _, ops⟩ := lower_tables lower
+  have rows := (collected_array declaredRows).2
+  have hOpsEmpty : m.runtimeOperations = #[] := by
+    cases h : m.runtimeOperations with
+    | mk xs =>
+      cases xs with
+      | nil => rfl
+      | cons op rest =>
+        exfalso
+        have hSz := congrArg Array.size imports
+        rw [bare, h] at hSz
+        simp at hSz
+        omega
+  have hNoConst : ∀ d ∈ mod.program.decls, isCachedConstantDecl d = false := by
+    intro d mem
+    cases hC : isCachedConstantDecl d with
+    | false => rfl
+    | true =>
+      exfalso
+      have hNameMem : d.name ∈ cachedDeclarationNames mod.program :=
+        mem_cachedDeclarationNames_of_constant mem hC
+      unfold isCachedConstantDecl at hC
+      cases hVal : d.value with
+      | extern _ => simp [hVal] at hC
+      | code c =>
+        simp only [hVal, Bool.and_eq_true] at hC
+        cases hAbi : abiKind? d.type with
+        | error _ => simp [hAbi] at hC
+        | ok opt =>
+          cases opt with
+          | none => simp [hAbi] at hC
+          | some k =>
+            simp only [hAbi, bne_iff_ne] at hC
+            obtain ⟨r, made, inside⟩ := rows d mem
+            unfold lowerDeclWithClosureCandidates at made
+            rw [hVal] at made; dsimp only at made
+            obtain ⟨_, _, made⟩ := ok_bind made
+            obtain ⟨_, _, made⟩ := ok_bind made
+            obtain ⟨_, _, made⟩ := ok_bind made
+            obtain ⟨_, _, made⟩ := ok_bind made
+            have hEff : ∃ kind, effectiveDeclarationResultKind? d = some kind ∧ kind ≠ .erased := by
+              unfold effectiveDeclarationResultKind?
+              simp only [hAbi, hVal, Bind.bind, Option.bind, pure]
+              by_cases hT : (k != .tobject) = true
+              · exact ⟨k, by simp [hT], hC.2⟩
+              · have hKT : k = .tobject := by cases k <;> simp at hT <;> rfl
+                subst hKT
+                simp only [hT, Bool.false_eq_true, ↓reduceIte]
+                split
+                · split
+                  · rename_i actual _
+                    by_cases hR : actual.refines .tobject = true
+                    · refine ⟨actual, by simp [hR], ?_⟩
+                      cases actual <;> simp [AbiKind.refines] at hR <;> decide
+                    · exact ⟨.tobject, by simp [hR], by decide⟩
+                  · exact ⟨.tobject, rfl, by decide⟩
+                · exact ⟨.tobject, rfl, by decide⟩
+            obtain ⟨kind, hEffEq, hKindNe⟩ := hEff
+            rw [hEffEq] at made
+            obtain ⟨f0, hF0Eq, hF0Name, hF0Res⟩ :
+                ∃ f0 : Fir.Wasm.Function, r = some f0 ∧ f0.name = d.name ∧ f0.results = #[kind] := by
+              cases made; exact ⟨_, rfl, rfl, rfl⟩
+            have hFnMem : f0 ∈ declared := inside f0 hF0Eq
+            have hFind : ∃ fn, declared.find? (·.name == d.name) = some fn ∧
+                fn.results.toList = [kind] := by
+              cases hFD : declared.find? (·.name == d.name) with
+              | none =>
+                have := Array.find?_eq_none.mp hFD f0 hFnMem
+                simp [hF0Name] at this
+              | some fn =>
+                have hFnInM : fn ∈ m.functions := by
+                  rw [functions]; exact Array.mem_append_left _ (Array.mem_of_find?_eq_some hFD)
+                have hSelfInM : f0 ∈ m.functions := by
+                  rw [functions]; exact Array.mem_append_left _ hFnMem
+                have hNd : (m.functions.toList.map (·.name)).Nodup :=
+                  (List.nodup_append.mp (valid_names valid).2.1).2.1
+                have hEqFn := inj_of_nodup hNd
+                  (Array.mem_toList_iff.mpr hFnInM)
+                  (Array.mem_toList_iff.mpr hSelfInM)
+                  (by rw [hF0Name]; simpa using Array.find?_some (p := fun x : Fir.Wasm.Function => x.name == d.name) hFD)
+                subst hEqFn
+                exact ⟨fn, rfl, by simp [hF0Res]⟩
+            obtain ⟨fn, hFD, hRes0⟩ := hFind
+            have hOpIn : RuntimeOp.cacheSet d.name kind ∈ m.runtimeOperations := by
+              rw [ops]
+              exact mem_addDeclaredCacheOps_iff.mpr
+                (.inr ⟨d.name, hNameMem, fn, kind, hFD, hRes0, hKindNe, rfl⟩)
+            rw [hOpsEmpty] at hOpIn
+            simp at hOpIn
   have absent (name : Name) : name ∉ cachedDeclarationNames mod.program := by
-    unfold cachedDeclarationNames
+    have hStep2 : ∀ (xs : Array Spec.Decl) (acc : Array Name),
+        (∀ d ∈ xs, isCachedConstantDecl d = false) →
+        xs.foldl (fun names decl => if isCachedConstantDecl decl then addUniqueName names decl.name else names) acc = acc := by
+      intro xs acc hAll
+      rw [← Array.foldl_toList]
+      have hL : ∀ d ∈ xs.toList, isCachedConstantDecl d = false := fun d hd => hAll d (Array.mem_toList_iff.mp hd)
+      generalize xs.toList = ds at hL ⊢
+      induction ds generalizing acc with
+      | nil => rfl
+      | cons d ds ih =>
+        rw [List.foldl_cons, hL d List.mem_cons_self]
+        exact ih acc (fun x hx => hL x (List.mem_cons_of_mem _ hx))
+    have hEqC : cachedDeclarationNames mod.program =
+        mod.program.decls.foldl (fun names decl =>
+          if isCachedConstantDecl decl then addUniqueName names decl.name else names)
+        (mod.program.decls.foldl (fun names decl =>
+          match decl.value with
+          | .code code => collectCachedCallsCode names code
+          | .extern _ => names) #[]) := rfl
+    rw [hEqC, hStep2 _ _ hNoConst]
     apply Array.foldl_induction (motive := fun _ names => name ∉ names)
     · simp
     · intro i names fresh

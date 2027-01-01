@@ -35,6 +35,7 @@ theorem closure_route_op
     {m routed : Fir.Wasm.Module} {exports : Array Lean.Name} {op : RuntimeOp}
     (hValid : Fir.Wasm.validateModule m = .ok ())
     (hOp : op ∈ m.runtimeOperations)
+    (hNotCache : ∀ n k, op ≠ .cacheSet n k)
     (hRoute : Fir.Wasm.Emit.CachedExport.route m exports = .ok routed) :
     op ∈ routed.runtimeOperations ∧
       ∃ f ∈ routed.functions, Fir.Compiler.Coverage.Fragment [.call (.runtime op)] f.body := by
@@ -45,8 +46,12 @@ theorem closure_route_op
   have hRoutedValid : Fir.Wasm.validateModule routed = .ok () :=
     FirTalos.RoutedOps.validate_route hValid hRoute
   have hRoutedOp : op ∈ routed.runtimeOperations := hOpsEq ▸ hOp
-  have hCollect : op ∈ Fir.Wasm.collectRuntimeOps routed.functions :=
-    (validateModule_facts hRoutedValid).2.2 op |>.mpr hRoutedOp
+  have hCollect : op ∈ Fir.Wasm.collectRuntimeOps routed.functions := by
+    rcases (validateModule_facts hRoutedValid).2.2.2 op hRoutedOp with hCol | hDC
+    · exact hCol
+    · cases op with
+      | cacheSet n k => exact absurd rfl (hNotCache n k)
+      | _ => simp [Fir.Wasm.isDeclaredInitializerCacheSet] at hDC
   exact ⟨hRoutedOp, has_fragment_of_collectRuntimeOps hCollect⟩
 
 end FirTalos.Linking

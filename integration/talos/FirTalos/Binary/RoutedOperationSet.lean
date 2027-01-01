@@ -221,11 +221,39 @@ theorem route_covers (ok : route m names = .ok r)
       · rw [mem_collectRuntimeOps, replace_calls s hi, ← mem_collectRuntimeOps, covers]
         exact ⟨fun h => h.elim id (fun e => e ▸ has), .inl⟩
 
+/-- One-way variant: routing keeps every collected runtime operation inside the module's table. -/
+theorem route_covers_sub (ok : route m names = .ok r)
+    (covers : ∀ op, op ∈ collectRuntimeOps m.functions → op ∈ m.runtimeOperations) :
+    ∀ op, op ∈ collectRuntimeOps r.functions → op ∈ m.runtimeOperations := by
+  rw [route, ← Array.foldlM_toList] at ok
+  generalize names.toList = l at ok
+  induction l generalizing m with
+  | nil => cases ok; exact covers
+  | cons x xs ih =>
+    rw [List.foldlM_cons] at ok
+    cases first : routeOne m x with
+    | error e => rw [first] at ok; cases ok
+    | ok mid =>
+      rw [first] at ok
+      have table := routeOne_preserves_runtimeOperations m x mid first
+      rw [← table]
+      refine ih (fun op hop => ?_) ok
+      rw [table]
+      rcases routeOne_table first with rfl | ⟨i, s, hi, has, rfl⟩
+      · exact covers op hop
+      · rw [mem_collectRuntimeOps, replace_calls s hi, ← mem_collectRuntimeOps] at hop
+        exact hop.elim (covers op) (fun e => e ▸ has)
+
 /-- The same for the table of the routed module. -/
 theorem route_covers_table (ok : route m names = .ok r)
     (covers : ∀ op, op ∈ collectRuntimeOps m.functions ↔ op ∈ m.runtimeOperations) :
     ∀ op, op ∈ collectRuntimeOps r.functions ↔ op ∈ r.runtimeOperations := by
   rw [route_runtimeOperations ok]; exact route_covers ok covers
+
+theorem route_covers_table_sub (ok : route m names = .ok r)
+    (covers : ∀ op, op ∈ collectRuntimeOps m.functions → op ∈ m.runtimeOperations) :
+    ∀ op, op ∈ collectRuntimeOps r.functions → op ∈ r.runtimeOperations := by
+  rw [route_runtimeOperations ok]; exact route_covers_sub ok covers
 
 /-- Routing keeps a table without duplicates. -/
 theorem route_nodup (ok : route m names = .ok r) (nodup : m.runtimeOperations.toList.Nodup) :

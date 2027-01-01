@@ -546,7 +546,7 @@ theorem validateModuleShape_facts {m : Fir.Wasm.Module}
     (∀ op ∈ m.runtimeOperations,
       (∀ n, op.closureTarget? = some n → n ∈ m.closureDispatch) ∧
       (∀ d, op.closureDescriptor? = some d → d ∈ m.closureDescriptors)) ∧
-    runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) = true ∧
+    runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) = true ∧
     (∀ op ∈ m.runtimeOperations, op.abiWellFormed = true) ∧
     (∀ op ∈ m.runtimeOperations, op.isClosure = false) ∧
     validateImportPrefix (m.runtimeOperations.mapIdx runtimeImport).toList m.imports.toList 0 = .ok () ∧
@@ -633,7 +633,7 @@ theorem validateModuleShape_facts {m : Fir.Wasm.Module}
     | ok a => exact ⟨a, rfl, h⟩
   have ⟨u1, hOpsL, hShape⟩ := hBindOk hShape
   cases u1
-  cases hCov : runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) with
+  cases hCov : runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) with
   | false => simp [hCov, throw, throwThe, MonadExceptOf.throw] at hShape
   | true =>
   simp only [hCov, ↓reduceIte] at hShape
@@ -936,11 +936,26 @@ theorem installFunctions_ok_of_valid_no_panic
     · exact hCdNd
     · exact hDescNd
     · exact hOpsClosure
-    · show runtimeOperationsCover m.runtimeOperations
+    · show runtimeOperationsValid installed installed.checkIndex.callSignature? installed.runtimeOperations
         (collectRuntimeOps (m.functions ++ #[ResidentPanicReport.appendFunction floorReportDescriptor,
           ResidentPanicReport.resetFunction floorReportDescriptor])) = true
       rw [collectRuntimeOps_append_no_ops]
-      · exact hCov
+      · rw [runtimeOperationsValid_iff] at hCov ⊢
+        refine ⟨hCov.1, fun op hop => ?_⟩
+        rcases hCov.2 op hop with hCol | hDC
+        · exact Or.inl hCol
+        · right
+          cases op with
+          | cacheSet n k =>
+              simp only [isDeclaredInitializerCacheSet, Bool.and_eq_true] at hDC ⊢
+              refine ⟨hDC.1, ?_⟩
+              cases hS : m.checkIndex.callSignature? (.declaration n) with
+              | none => simp [hS] at hDC
+              | some sig =>
+                  rw [hS] at hDC
+                  rw [checkIndex_callSignature?_append_functions m installed _ rfl rfl (.declaration n) sig hS]
+                  exact hDC.2
+          | _ => simp [isDeclaredInitializerCacheSet] at hDC
       · intro f hf
         simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
         rcases hf with rfl | rfl

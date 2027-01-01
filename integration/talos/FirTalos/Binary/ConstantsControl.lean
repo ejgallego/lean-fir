@@ -12,7 +12,7 @@ so that theorem is not empty there.
 
 The program has three lazy constants, a ground export and a regular entry.
 
-* `groundAnswer` returns 42 without reading or writing a cache slot.
+* `groundAnswer` is a ground constant returning 42; it also receives a cache slot.
 * `objConst` is an object constant, a boxed `UInt32`. The regular entry `entry` calls it, so its cache operation
   runs and marks the object persistent. It is also an entry itself.
 * `scalarConst` is a scalar constant, called by `entry` and an entry itself.
@@ -112,33 +112,29 @@ private def keyTag : ImportKey → String
 -- `Accepted mod e` for each entry.
 #guard entries.all fun e => accepts mod e
 
--- `noGround`: no cached constant is a ground constant.
-#guard (cachedDeclarationNames program).all fun n =>
-  match (mod.metaOf n).initClass with | .simpleGround => false | _ => true
-
--- The requested ground export itself has no slot.
+-- `groundAnswer` is a directly exported `.simpleGround` constant, so it also gets a cache slot.
 #guard (mod.metaOf `groundAnswer).initClass == .simpleGround
 
--- The three constants are cached, so the program really has constants.
-#guard cachedDeclarationNames program == #[`scalarConst, `objConst, `deadConst]
+-- All four nullary constants are cached (the three called constants plus `groundAnswer`).
+#guard cachedDeclarationNames program == #[`scalarConst, `objConst, `deadConst, `groundAnswer]
 
--- The hosted backend compiles the program and exports each entry. Routing adds an evaluator for each of the two
--- constants that are entries.
+-- The hosted backend compiles the program and exports each entry. Routing adds an evaluator for each of the three
+-- constants that are entries (`scalarConst`, `objConst`, `groundAnswer`).
 #guard match FirTalos.hostedBackend.compile program entries with
   | .error _ => false
   | .ok h =>
-      h.symbolic.initializers == #[`scalarConst, `objConst, `deadConst] &&
-      h.symbolic.functions.size == 8 &&
+      h.symbolic.initializers == #[`scalarConst, `objConst, `deadConst, `groundAnswer] &&
+      h.symbolic.functions.size == 9 &&
       entries.all fun e => (FirTalos.hostedBackend.lookupExport h e).isSome
 
--- The binary backend compiles the program and exports each entry. The source has the three constants, all imports
+-- The binary backend compiles the program and exports each entry. The source has the four constants, all imports
 -- are core or cache operations (`ops`), the cache operation of the object constant and the box are among them, and the
--- checked decrements are unchanged (`unchanged`). The linker drops `deadConst`, so the binary has two slots.
+-- checked decrements are unchanged (`unchanged`). The linker drops `deadConst`, so the binary has three slots.
 #guard match typedBinaryBackend.compile program entries with
   | .error _ => false
   | .ok art =>
-      art.source.initializers == #[`scalarConst, `objConst, `deadConst] &&
-      binarySlots art == [`scalarConst, `objConst] &&
+      art.source.initializers == #[`scalarConst, `objConst, `deadConst, `groundAnswer] &&
+      binarySlots art == [`scalarConst, `objConst, `groundAnswer] &&
       art.source.imports.all (fun imp =>
         match imp.key with | .runtime op => coreOrCache op | .external _ => false) &&
       art.source.imports.any (fun imp =>
@@ -149,13 +145,13 @@ private def keyTag : ImportKey → String
         ResidentRelease.specializeCheckedDecrementFunction f == f) &&
       entries.all fun e => (typedBinaryBackend.lookupExport art e).isSome
 
--- Export routing changes the prepared module: the routed module `R` has two more functions.
+-- Export routing changes the prepared module: the routed module `R` has three more functions.
 #guard match compileBinaryArtifact program entries with
   | .error _ => false
   | .ok art =>
       match CachedExport.route (BinaryNames.prepare art.source) (entries.map Fir.Wasm.Symbol.binaryName) with
       | .error _ => false
-      | .ok R => (BinaryNames.prepare art.source).functions.size == 6 && R.functions.size == 8
+      | .ok R => (BinaryNames.prepare art.source).functions.size == 6 && R.functions.size == 9
 
 /-! ## Cold and warm runs of the binary -/
 
@@ -232,9 +228,9 @@ objConst cold: 0 reports, values=[i32 66568], caches=[objConst=66568], heap grew
 objConst warm: 0 reports, values=[i32 66568], caches=[objConst=66568], heap grew by 0, flags word=3
 scalarConst cold: 0 reports, values=[i32 7], caches=[scalarConst=7], heap grew by 0
 scalarConst warm: 0 reports, values=[i32 7], caches=[scalarConst=7], heap grew by 0
-groundAnswer cold: 0 reports, values=[i32 42], caches=[], heap grew by 0
-groundAnswer warm: 0 reports, values=[i32 42], caches=[], heap grew by 0
-groundAnswer given 85: 0 reports, values=[i32 42], caches=[scalarConst=85], heap grew by 0
+groundAnswer cold: 0 reports, values=[i32 42], caches=[groundAnswer=42], heap grew by 0
+groundAnswer warm: 0 reports, values=[i32 42], caches=[groundAnswer=42], heap grew by 0
+groundAnswer given 85: 0 reports, values=[i32 42], caches=[scalarConst=85, groundAnswer=42], heap grew by 0
 scalarConst given 85: 0 reports, values=[i32 85], caches=[scalarConst=85], heap grew by 0
 -/
 #guard_msgs in

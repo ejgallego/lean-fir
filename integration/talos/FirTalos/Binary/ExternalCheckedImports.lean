@@ -61,6 +61,6 @@ theorem absent_routed {p : ImpureProgram} {entries : Array Name} {art : BinaryAr
   have prepared := (prepare_valid_iff lowered.valid).mpr separate
   intro a o used
   exact absent_prepared lowered.valid absent a o
-    ((route_covers route (valid_table prepared).2 _).mp used)
+    (route_covers_sub route (valid_table prepared).2 _ used)
 
 end FirTalos.Binary.ExternalSlots

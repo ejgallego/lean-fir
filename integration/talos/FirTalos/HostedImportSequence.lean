@@ -218,7 +218,7 @@ module three times without resetting the store or the operand stack. -/
 private def threeCalls (world : Nat) : Bool :=
   let ls : Wasm.Locals := { params := [], locals := [], values := [.i64 90, .i32 13] }
   let start : FirTalos.Correctness.StructuredWasmState Host :=
-    ⟨collisionExternalStore world, .running ls [.call 0, .call 0, .call 0, .ret], []⟩
+    ⟨collisionExternalStore world, .running ls [.call 1, .call 1, .call 1, .ret], []⟩
   let wrong : Behavior ConcreteExternalEvent RawTargetResult ExhaustionWitness := .goesWrong #[]
   match atTime (targetStepWithTerminal hostedAtomic (fun s => s.host.runtime.trace)
       (fun _ _ => wrong) (fun _ _ => wrong) collisionExternalTarget

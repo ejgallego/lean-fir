@@ -323,9 +323,9 @@ def shapeNames (m : Mod) : E Unit := do
       unless closureDescriptors.contains descriptor do
         throw (.missingClosureDescriptor descriptor)
 
-/-- The checks of operations and imports. -/
-def shapeImports (m : Mod) : E Unit := do
-  unless runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) do
+/-- The checks of operations and imports for a given check index. -/
+def shapeImportsWith (index : CheckIndex) (m : Mod) : E Unit := do
+  unless runtimeOperationsValid m index.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) do
     throw .runtimeOperationOrder
   validateOperations m.runtimeOperations.toList 0
   validateImportPrefix (m.runtimeOperations.mapIdx runtimeImport).toList m.imports.toList 0
@@ -335,6 +335,9 @@ def shapeImports (m : Mod) : E Unit := do
     throw (.duplicateImportName moduleName itemName)
   if let some name := firstDuplicateIndexed? (m.imports.filterMap (·.declaration?) ++ m.functions.map (·.name)) then
     throw (.duplicateDeclaration name)
+
+/-- The checks of operations and imports. -/
+abbrev shapeImports (m : Mod) : E Unit := shapeImportsWith m.checkIndex m
 
 /-- The checks of exports. -/
 def shapeExports (m : Mod) : E Unit := do
@@ -382,9 +385,9 @@ def shapeGlobals (m : Mod) : E Unit := do
 
 set_option maxHeartbeats 2000000 in
 theorem shape_eq (index : CheckIndex) (m : Mod) : validateModuleShapeWithIndex index m = (do
-    shapeNames m; shapeImports m; shapeExports m; shapeMemory m; shapeData index m; shapeGlobals m) := by
+    shapeNames m; shapeImportsWith index m; shapeExports m; shapeMemory m; shapeData index m; shapeGlobals m) := by
   have thr : ∀ {α β : Type} (e : SymbolicError) (k : α → E β), ((throw e : E α) >>= k) = throw e := fun _ _ => rfl
-  simp only [validateModuleShapeWithIndex, shapeNames, shapeImports, shapeExports, shapeMemory, shapeData, shapeGlobals]
+  simp only [validateModuleShapeWithIndex, shapeNames, shapeImportsWith, shapeExports, shapeMemory, shapeData, shapeGlobals]
   cases firstDuplicateIndexed? (m.functions.map (·.name)) with
   | some => rfl
   | none =>
@@ -396,7 +399,7 @@ theorem shape_eq (index : CheckIndex) (m : Mod) : validateModuleShapeWithIndex i
   | none =>
   simp only [bind_assoc, pure_bind, thr]
   congr 1; funext _
-  cases runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) with
+  cases runtimeOperationsValid m index.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) with
   | false => rfl
   | true =>
   simp only [bind_assoc, ite_true]
@@ -612,21 +615,24 @@ theorem exports_iff (m : Mod) : shapeExports m = .ok () ↔
     | false => exact ⟨_, rfl⟩
 
 theorem imports_iff (m : Mod) : shapeImports m = .ok () ↔
-    (∀ op, op ∈ collectRuntimeOps m.functions ↔ op ∈ m.runtimeOperations) ∧
+    ((∀ op, op ∈ collectRuntimeOps m.functions → op ∈ m.runtimeOperations) ∧
+      (∀ op, op ∈ m.runtimeOperations →
+        op ∈ collectRuntimeOps m.functions ∨
+        isDeclaredInitializerCacheSet m m.checkIndex.callSignature? op = true)) ∧
     validateOperations m.runtimeOperations.toList 0 = .ok () ∧
     validateImportPrefix (m.runtimeOperations.mapIdx runtimeImport).toList m.imports.toList 0 = .ok () ∧
     (m.imports.toList.map (·.key)).Nodup ∧
     firstDuplicateIndexed? (m.imports.map fun i => (i.moduleName, i.itemName)) = none ∧
     (externals m ++ defined m).Nodup := by
-  rw [← runtimeOperationsCover_iff m.runtimeOperations (collectRuntimeOps m.functions)]
+  rw [← runtimeOperationsValid_iff m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions)]
   have a := noDuplicate (m.imports.map (·.key))
   have b := noDuplicate (m.imports.filterMap (·.declaration?) ++ m.functions.map (·.name))
   rw [Array.toList_map] at a
   rw [Array.toList_append, Array.toList_filterMap, Array.toList_map] at b
   unfold defined externals
   rw [← a, ← b]
-  simp only [shapeImports]
-  cases runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) with
+  simp only [shapeImports, shapeImportsWith]
+  cases runtimeOperationsValid m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions) with
   | false => simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
   | true =>
   cases validateOperations m.runtimeOperations.toList 0 with

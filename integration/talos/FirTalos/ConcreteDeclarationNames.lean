@@ -135,7 +135,7 @@ theorem declarationNames_perm_of_lower
             subst result
             simpa [externalName?, valueEq] using externalImport_name imported)
   have runtimeNames :
-      (((Fir.Wasm.collectRuntimeOps source.functions).mapIdx Fir.Wasm.runtimeImport).toList.filterMap
+      ((source.runtimeOperations.mapIdx Fir.Wasm.runtimeImport).toList.filterMap
         Fir.Wasm.Import.declaration?) = [] := by
     apply List.filterMap_eq_nil_iff.mpr
     intro import_ member

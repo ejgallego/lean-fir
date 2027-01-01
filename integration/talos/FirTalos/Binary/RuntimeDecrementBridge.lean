@@ -462,7 +462,7 @@ private theorem collectRuntimeOps_specialize_sub {m : Mod}
     exact hAdd _ #[] (.inr hIn)
   have hShape := Renaming.valid_shape valid
   have hOps := (Renaming.imports_iff m).mp hShape.2.1
-  exact (hOps.1 op).mp inColl
+  exact hOps.1.1 op inColl
 
 private theorem specialize_ops_ren_nodup {m : Mod} {ρ : Name → Name}
     (S : Separate m ρ) (valid : validateModule m = .ok ()) :

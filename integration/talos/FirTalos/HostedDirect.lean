@@ -306,7 +306,7 @@ theorem ScalarProgram.refines
       ValidCutIsReal art cut legal (RelatedStart heap) target := by
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  obtain ⟨body,count,code,chain⟩ := fragment decl mem
+  obtain ⟨_,body,count,code,chain⟩ := fragment decl mem
   have resolved := (fragment.compiled art accepted).2.2
   exact direct_artifact_refines art accepted admissible found regular code chain scalar
     resolved externals trap observe _ _

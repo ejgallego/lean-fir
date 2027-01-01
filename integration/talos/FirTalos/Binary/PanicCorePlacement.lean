@@ -233,7 +233,7 @@ private theorem panicCall_not_identity
         identity, FirTalos.Linker.regl_append, FirTalos.Linker.regl,
         FirTalos.Linker.reglOne, callsRuntime_append, CallsRuntime, CallsRuntimeOne]
   have inCollected := collectRuntimeOps_of_callsRuntime finalMember finalCall
-  have inRuntime := (validateModule_runtimeOps_cover valid op).mp inCollected
+  have inRuntime := (validateModule_runtimeOps_cover valid).1 op inCollected
   rw [empty] at inRuntime
   simp at inRuntime
 

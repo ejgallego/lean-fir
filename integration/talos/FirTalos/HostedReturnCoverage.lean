@@ -26,12 +26,12 @@ variable {mod : Spec.Module} {p : ImpureProgram}
 /-- Every declaration is a direct return. The compiler's ordinary admission
 checks determine which parameter and result types are supported. -/
 def ReturnProgram (program : ImpureProgram) : Prop :=
-  ∀ d ∈ program.decls, ∃ x, d.value = .code (.return x)
+  ∀ d ∈ program.decls, d.params.isEmpty = false ∧ ∃ x, d.value = .code (.return x)
 
 theorem ReturnProgram.scalar (fragment : ReturnProgram p) : ScalarProgram p := by
   intro d member
-  obtain ⟨x, eq⟩ := fragment d member
-  exact ⟨_, _, eq, .done x⟩
+  obtain ⟨nonempty, x, eq⟩ := fragment d member
+  exact ⟨nonempty, _, _, eq, .done x⟩
 
 open FirTalos.Correctness
 open private return_adapted from FirTalos.HostedReturn
@@ -116,7 +116,7 @@ private theorem ScalarProgram.rows (fragment : ScalarProgram p)
   | nil => exact ⟨[], rfl, rfl, by simp⟩
   | cons d ds ih =>
     have member := included d (by simp)
-    obtain ⟨code, _, eq, chain⟩ := fragment d member
+    obtain ⟨_, code, _, eq, chain⟩ := fragment d member
     obtain ⟨fn, result, validates, translated⟩ := lowerRow d member
     obtain ⟨_, _, _, _, _, _, _, _, compiled, _, name, _, _, _, body⟩ :=
       Coverage.lowerDecl_code_success_fields eq result
@@ -168,11 +168,12 @@ private theorem ScalarProgram.raw (fragment : ScalarProgram mod.program)
       applyFunctions_eq_empty fun fn mem => (facts fn mem).2.2.2.1
     refine lowerWithClosureTargetFilter_ok_iff.mpr
       ⟨fs, #[], by rw [empty]; exact rows, no_external fragment, noApply, ?_, ?_⟩
-    · change ∀ op ∈ collectRuntimeOps (fs ++ applyFunctions mod.program mod.program.decls fs), _
-      rw [none_, Array.append_empty, closed]; simp
+    · change ∀ op ∈ addDeclaredCacheOps (cachedDeclarationNames mod.program) fs
+        (collectRuntimeOps (fs ++ applyFunctions mod.program mod.program.decls fs)), _
+      rw [empty, addDeclaredCacheOps_empty, none_, Array.append_empty, closed]; simp
     · change _ = loweredModule mod.program fs (applyFunctions mod.program mod.program.decls fs) #[]
       rw [none_]
-      simp only [loweredModule, Array.append_empty, closed, empty]
+      simp only [loweredModule, Array.append_empty, closed, empty, addDeclaredCacheOps_empty]
       rfl
   · rw [names, List.Nodup, List.pairwise_map]
     exact unique
@@ -276,7 +277,7 @@ variable {entry : Name} {decl : Spec.Decl} {entries : Array Name}
 private theorem ReturnProgram.parameters (fragment : ReturnProgram p)
     (supported : WasmSupported p) (member : decl ∈ p.decls) :
     decl.params.isEmpty = false := by
-  obtain ⟨x, ret⟩ := fragment _ member
+  obtain ⟨_, x, ret⟩ := fragment _ member
   obtain ⟨fn, result⟩ := Coverage.lowerDecl_supported_return_success
     (cachedDeclarations := #[]) (closureCandidates? := none) supported member ret
   obtain ⟨params, actual, args, read, _⟩ :=
@@ -299,7 +300,7 @@ theorem ReturnProgram.regular (fragment : ReturnProgram mod.program)
   have valid := (Spec.checkModule_sound checked).metadata decl member
   have nonempty := fragment.parameters supported member
   unfold Spec.Module.validDecl at valid
-  obtain ⟨_, ret⟩ := fragment decl member
+  obtain ⟨_, _, ret⟩ := fragment decl member
   simp only [Id.run, empty, ret] at valid
   split at valid
   · contradiction
@@ -324,7 +325,7 @@ theorem ReturnProgram.lowered (fragment : ReturnProgram mod.program)
   refine fragment.scalar.lowered_of_rows (shape := PhysicalReturn)
     (GeneralCoverage.noApplyNameCollision_of_wasmSupported supported) unique ?_ ?_
   · intro d member
-    obtain ⟨x, ret⟩ := fragment d member
+    obtain ⟨_, x, ret⟩ := fragment d member
     obtain ⟨fn, result, validates⟩ := Coverage.lowerDecl_supported_return_validated
       (cachedDeclarations := #[]) (closureCandidates? := none) supported member ret
     exact ⟨fn, result, validates, translatedReturn supported member ret result⟩
@@ -371,7 +372,7 @@ theorem ReturnProgram.compile_meetsContract {t : ScalarType}
   rw [name] at reg
   refine ⟨art, fun services => ⟨?_, ?_⟩⟩
   · intro external present attr eq
-    obtain ⟨_, ret⟩ := fragment _ present
+    obtain ⟨_, _, ret⟩ := fragment _ present
     rw [ret] at eq
     contradiction
   · intro src admissible oracle

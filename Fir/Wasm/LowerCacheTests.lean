@@ -10,9 +10,10 @@ theorem capturedAddCacheEmpty : cachedDeclarationNames addProgram = #[] := by
   have decls : addProgram.decls = #[addEntry, addExternal] := rfl
   have external : addExternal.value =
       .extern { entries := [.standard `all "lean_nat_add"] } := rfl
+  have addEntryParams : addEntry.params.isEmpty = false := rfl
   have skip := collectCachedCallsCode_nonemptyFap #[] addCall (.return addCall.fvarId)
     ``Nat.add _ captureCall (by rfl)
-  simp [cachedDeclarationNames, decls, captureBody, external, skip,
+  simp [cachedDeclarationNames, isCachedConstantDecl, decls, captureBody, addEntryParams, external, skip,
     collectCachedCallsCode_return]
 
 run_cmd do
@@ -27,7 +28,8 @@ run_cmd do
 theorem capturedUInt64CacheEmpty : cachedDeclarationNames u64Program = #[] := by
   have decls : u64Program.decls = #[u64Entry] := rfl
   have body : u64Entry.value = .code (.return u64Entry.params[0]!.fvarId) := rfl
-  simp [cachedDeclarationNames, decls, body, collectCachedCallsCode_return]
+  have u64Params : u64Entry.params.isEmpty = false := rfl
+  simp [cachedDeclarationNames, isCachedConstantDecl, decls, body, u64Params, collectCachedCallsCode_return]
 
 private def input : FVarId := ⟨`input⟩
 private def result : FVarId := ⟨`result⟩

@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-direct-exported-lazy-constant-uncached
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: differential-testing
 first-seen: 2026-12-31
 reproduction: bugs/repro/DirectExportedLazyConstant.lean
-regression: none
+regression: bugs/repro/DirectExportedLazyConstant.lean
 ---
 
 # Summary
@@ -140,5 +140,26 @@ none
 
 ## Resolution and regression
 
-Open. Once fixed in `Fir/Wasm/Lower.lean`, `DirectExportedLazyConstant.lean` +
-`direct-exported-lazy-constant.mjs` should pass all three cases with exit code 0.
+Fixed on branch `fix/exported-constant-cache-slot`:
+
+1. `Fir.Wasm.cachedDeclarationNames` (`Fir/Wasm/Lower.lean`) now appends every
+   0-parameter `.code` declaration with a non-void, non-erased ABI result kind
+   (`isCachedConstantDecl`, covering both `.closedLazy` and `.simpleGround`
+   constants), while `CacheArity.regular_not_cached` continues to guarantee that
+   regular (parameterized) declarations never receive cache slots.
+2. `Fir.Wasm.addDeclaredCacheOps` (`Fir/Wasm/Lower.lean`) emits the matching
+   `RuntimeOp.cacheSet` entries in `module.runtimeOperations` so
+   `CachedExport.route` routes every directly exported constant without
+   shifting runtime import indices, and `ResidentRelease.specializeCheckedDecrements`
+   + `ResidentDeadCode.pruneToExports` continue to drop unused slots and ops
+   for unexported dead constants.
+3. `Fir.Wasm.validateModuleShapeWithIndex` (`Fir/Wasm/Validate.lean`) uses
+   `runtimeOperationsValid` to accept declared initializer `.cacheSet` entries,
+   and `ResidentPanicReport.installPanic` preserves pre-routed `.cacheSet`
+   entries via `collectRuntimeOpsFrom module.runtimeOperations #[panicFunction]`.
+
+Verified against both `bugs/repro/DirectExportedLazyConstant.lean` +
+`bugs/repro/direct-exported-lazy-constant.mjs` (3/3 PASS: `direct_panic`,
+`direct_obj_uaf`, `slotted_panic_control`) and the `.simpleGround`
+`LeakyConstant` reproducer (slots lists `c`, repeated calls return the same
+pointer with persistent `rc = 0` header flags `3`).

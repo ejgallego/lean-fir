@@ -148,9 +148,10 @@ def countingExternal : ExternalImpl where
 
 #guard match lowerSupported cachedExternalProgram with
   | .ok module =>
-      module.initializers == #[`cachedExternal] &&
-        module.cacheGlobalKinds == #[.uint32, .uint64] &&
-        module.runtimeOperations.contains (.cacheSet `cachedExternal .uint64)
+      module.initializers == #[`cachedExternal, `main] &&
+        module.cacheGlobalKinds == #[.uint32, .uint64, .uint32, .uint64] &&
+        module.runtimeOperations.contains (.cacheSet `cachedExternal .uint64) &&
+        module.runtimeOperations.contains (.cacheSet `main .uint64)
   | .error _ => false
 
 def relatedCachedExternalState? (result : DifferentialResult) : Bool :=

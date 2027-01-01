@@ -227,11 +227,11 @@ def fixtureRunsAs? (program : Fir.LeanIR.ImpureProgram) (kind : AbiKind)
 #guard Fir.Wasm.externalModule?.any fun source =>
   match resolveHosts source with
   | .ok hosts =>
-      hosts.operations.length == 1 &&
-        match hosts.operations[0]? with
+      hosts.operations.length == 2 &&
+        match hosts.operations[1]? with
         | some (HostOperation.external operation) =>
             operation.name == `external &&
-              operation.signature == source.imports[0]!.signature
+              operation.signature == source.imports[1]!.signature
         | _ => false
   | _ => false
 

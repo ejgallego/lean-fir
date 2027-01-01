@@ -35,11 +35,14 @@ theorem lower_success_field_equations {program : ImpureProgram} {module : Fir.Wa
         declared ++ applyFunctions program program.decls declared ∧
       module.exports = declared.map (·.name)) ∧
       module.initializers = cachedDeclarationNames program ∧
-      module.runtimeOperations = collectRuntimeOps module.functions ∧
+      (∃ declared, module.functions =
+        declared ++ applyFunctions program program.decls declared ∧
+        module.runtimeOperations = addDeclaredCacheOps (cachedDeclarationNames program) declared
+          (collectRuntimeOps module.functions)) ∧
       module.closureDispatch = collectClosureDispatch module.runtimeOperations ∧
       module.closureDescriptors = collectClosureDescriptors module.runtimeOperations := by
   obtain ⟨declared, externals, _, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp success
-  exact ⟨⟨declared, rfl, rfl⟩, rfl, rfl, rfl, rfl⟩
+  exact ⟨⟨declared, rfl, rfl⟩, rfl, ⟨declared, rfl, rfl⟩, rfl, rfl⟩
 
 private theorem list_filterMapM_mem_of_mem
     {α β ε : Type} {f : α → Except ε (Option β)}

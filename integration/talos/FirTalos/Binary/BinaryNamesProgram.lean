@@ -73,9 +73,10 @@ theorem lower_tables {p : ImpureProgram} {m : Mod} (ok : lower p = .ok m) :
       m.functions = declared ++ applyFunctions p p.decls declared ∧
       (∀ f ∈ applyFunctions p p.decls declared, ∀ d ∈ p.decls, d.name ≠ f.name) ∧
       p.decls.filterMapM externalRow = .ok ext ∧
-      m.imports = (collectRuntimeOps m.functions).mapIdx runtimeImport ++ ext ∧ m.memory = none := by
+      m.imports = m.runtimeOperations.mapIdx runtimeImport ++ ext ∧ m.memory = none ∧
+      m.runtimeOperations = addDeclaredCacheOps (cachedDeclarationNames p) declared (collectRuntimeOps m.functions) := by
   obtain ⟨declared, ext, rows, more, fresh, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp ok
-  refine ⟨declared, ext, rows, rfl, ?_, ?_, rfl, rfl⟩
+  refine ⟨declared, ext, rows, rfl, ?_, ?_, rfl, rfl, rfl⟩
   · intro f mem d inside same
     have := Array.find?_eq_none.mp (applyFunctions_fresh fresh f mem) d inside
     simp [same] at this
@@ -239,13 +240,13 @@ theorem lowered {p : ImpureProgram} {m : Mod} (ok : lowerWithTailCalls p = .ok m
   obtain ⟨s, raw, valid⟩ := (lowerWithTailCalls_success_iff p).mp ⟨m, ok⟩
   have out := Except.ok.inj (ok.symm.trans (lowerWithTailCalls_eq_of_valid raw valid))
   have valid' := validateModule_of_lowerWithTailCalls_success ok
-  obtain ⟨_, inits, ops, disp, _⟩ := lower_success_field_equations raw
-  obtain ⟨declared, ext, rows, functions, _, erows, imports, mem⟩ := lower_tables raw
+  obtain ⟨_, inits, _, disp, _⟩ := lower_success_field_equations raw
+  obtain ⟨declared, ext, rows, functions, _, erows, imports, mem, ops⟩ := lower_tables raw
   obtain ⟨back, there⟩ := collected_array rows
   obtain ⟨eback, ethere⟩ := collected_array erows
   have shape := fun f => tailCall_rewrite_preserves_shape f
   have o : m.runtimeOperations = s.runtimeOperations := by rw [out]
-  have i : m.imports = (collectRuntimeOps s.functions).mapIdx runtimeImport ++ ext := by rw [out]; exact imports
+  have i : m.imports = s.runtimeOperations.mapIdx runtimeImport ++ ext := by rw [out]; exact imports
   have fs : m.functions = s.functions.map fun f => (TailCall.rewriteFunction f).1 := by rw [out]
   have inside : ∀ {f}, f ∈ declared → f ∈ s.functions := fun h => by
     rw [functions]; exact Array.mem_append_left _ h
@@ -261,24 +262,195 @@ theorem lowered {p : ImpureProgram} {m : Mod} (ok : lowerWithTailCalls p = .ok m
     · exact h
   refine ⟨valid', by rw [out]; exact mem, by rw [out]; exact inits, by rw [out]; exact disp, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro op h
-    rw [o, ops, collect_eq] at h
-    rcases of_addUnique h with h | h
-    · obtain ⟨f, hf, h⟩ := List.mem_flatMap.mp h
-      rw [functions, Array.toList_append, List.mem_append] at hf
-      rcases hf with hf | hf
-      · obtain ⟨d, _, row⟩ := back f (by simpa using hf)
-        rcases function_row row with ⟨_, _, no⟩ | ⟨_, f', _, eq, _, clean, _⟩
-        · cases no
-        · cases eq; exact clean.names op h
-      · obtain ⟨n, rfl⟩ := mem_applyFunctions (Array.mem_toList_iff.mp hf)
-        exact (applyFunction_clean (n + 1)).names op h
-    · simp at h
+    rw [o, ops] at h
+    rcases mem_addDeclaredCacheOps_iff.mp h with hCol | ⟨name, hNameC, f, k, hFind, hRes, _, rfl⟩
+    · rw [collect_eq] at hCol
+      rcases of_addUnique hCol with hCol | hCol
+      · obtain ⟨f, hf, hCol⟩ := List.mem_flatMap.mp hCol
+        rw [functions, Array.toList_append, List.mem_append] at hf
+        rcases hf with hf | hf
+        · obtain ⟨d, _, row⟩ := back f (by simpa using hf)
+          rcases function_row row with ⟨_, _, no⟩ | ⟨_, f', _, eq, _, clean, _⟩
+          · cases no
+          · cases eq; exact clean.names op hCol
+        · obtain ⟨n, rfl⟩ := mem_applyFunctions (Array.mem_toList_iff.mp hf)
+          exact (applyFunction_clean (n + 1)).names op hCol
+      · simp at hCol
+    · refine ⟨fun _ hc => by simp [RuntimeOp.closureTarget?] at hc, fun n' k' hEq => ?_⟩
+      cases hEq
+      have hFMem : f ∈ declared := Array.mem_of_find?_eq_some hFind
+      have hFName : f.name = name := beq_iff_eq.mp (Array.find?_some (p := fun x : Fir.Wasm.Function => x.name == name) hFind)
+      obtain ⟨d, hd, row⟩ := back f hFMem
+      rcases function_row row with ⟨_, _, no⟩ | ⟨c, f', eqCode, eqF, eqName, _, _⟩
+      · cases no
+      · cases eqF
+        have hDName : d.name = name := eqName.symm.trans hFName
+        have hFindDecl : p.findDecl? name = some d := by
+          unfold Program.findDecl?
+          cases hFD : p.decls.find? (·.name == name) with
+          | none =>
+              have := Array.find?_eq_none.mp hFD d hd
+              simp [hDName] at this
+          | some d' =>
+              have hD'Mem : d' ∈ p.decls := Array.mem_of_find?_eq_some hFD
+              have hD'Name : d'.name = name := beq_iff_eq.mp (Array.find?_some (p := fun x : LCNF.Decl .impure => x.name == name) hFD)
+              have hEqD : d' = d := by
+                have hAllNames := List.nodup_append.mp (valid_names valid).2.1
+                cases hD'Val : d'.value with
+                | extern a =>
+                    obtain ⟨r', erow, emem⟩ := ethere d' hD'Mem
+                    rcases external_row erow with ⟨_, eq', _⟩ | ⟨_, j, _, eqJ, hJName, _⟩
+                    · rw [hD'Val] at eq'; cases eq'
+                    · exfalso
+                      have hExtN : name ∈ externals s := mem_externals.mpr ⟨j, by rw [imports]; exact Array.mem_append_right _ (emem j eqJ), hD'Name ▸ hJName⟩
+                      have hDefN : name ∈ defined s := List.mem_map.mpr ⟨f, Array.mem_toList_iff.mpr (inside hFMem), hFName⟩
+                      exact hAllNames.2.2 _ hExtN _ hDefN rfl
+                | code c' =>
+                    obtain ⟨r', frow, fmem⟩ := there d' hD'Mem
+                    rcases function_row frow with ⟨_, eq', _⟩ | ⟨_, g, _, eqG, hGName, _, _⟩
+                    · rw [hD'Val] at eq'; cases eq'
+                    · have hGMem : g ∈ declared := fmem g eqG
+                      have hSameIdx : g = f := inj_of_nodup hAllNames.2.1
+                        (Array.mem_toList_iff.mpr (inside hGMem))
+                        (Array.mem_toList_iff.mpr (inside hFMem))
+                        (hGName.trans (hD'Name.trans hFName.symm))
+                      -- Use `d' = d` via `filterMapM` uniqueness? Actually `d'` and `d` can't be at different indices in `p.decls`!
+                      have hD'Pos := Array.find?_eq_some_iff_getElem.mp hFD
+                      obtain ⟨_, i1, hi1, hAt1, _⟩ := hD'Pos
+                      obtain ⟨i2, hi2, hAt2⟩ := Array.mem_iff_getElem.mp hd
+                      by_cases hI : i1 = i2
+                      · subst hI; exact hAt1.symm.trans hAt2
+                      · exfalso
+                        have hRowsList := congrArg (Functor.map Array.toList) rows
+                        rw [Array.toList_filterMapM] at hRowsList
+                        -- Two distinct indices in `p.decls` both mapping to `some _` with name `name` would produce duplicate `name` in `declared.map (·.name)`!
+                        have hDup : ∀ (xs : List (LCNF.Decl .impure)) (ys : List Fir.Wasm.Function),
+                            xs.filterMapM (lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none) = .ok ys →
+                            ∀ (a b : Nat) (ha : a < xs.length) (hb : b < xs.length), a < b →
+                            (∃ fa, lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none xs[a] = .ok (some fa) ∧ fa.name = name) →
+                            (∃ fb, lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none xs[b] = .ok (some fb) ∧ fb.name = name) →
+                            ¬ (ys.map (·.name)).Nodup := by
+                          intro xs
+                          induction xs with
+                          | nil => intro _ _ a _ ha; simp at ha
+                          | cons x xs ih =>
+                              intro ys hFM a b ha hb hlt hA hB hNd
+                              rw [List.filterMapM_cons] at hFM
+                              cases hx : lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none x with
+                              | error _ => simp [hx, Bind.bind, Except.bind] at hFM
+                              | ok opt =>
+                                  simp only [hx, Bind.bind, Except.bind] at hFM
+                                  cases hRest : xs.filterMapM (lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none) with
+                                  | error _ => cases opt <;> simp [hRest] at hFM
+                                  | ok rest =>
+                                      simp only [hRest, pure, Except.pure] at hFM
+                                      cases a with
+                                      | zero =>
+                                          cases b with
+                                          | zero => omega
+                                          | succ b' =>
+                                              obtain ⟨fa, hfa, hfaN⟩ := hA
+                                              simp only [List.getElem_cons_zero] at hfa
+                                              rw [hx] at hfa; cases hfa
+                                              simp only [Except.ok.injEq] at hFM; subst hFM
+                                              obtain ⟨fb, hfb, hfbN⟩ := hB
+                                              simp only [List.getElem_cons_succ] at hfb
+                                              have hInRest : fb ∈ rest := by
+                                                have hMemList : ∀ (zs : List (LCNF.Decl .impure)) (rs : List Fir.Wasm.Function),
+                                                    zs.filterMapM (lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none) = .ok rs →
+                                                    ∀ z ∈ zs, lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none z = .ok (some fb) →
+                                                    fb ∈ rs := by
+                                                  intro zs
+                                                  induction zs with
+                                                  | nil => intro _ _ _ hz; cases hz
+                                                  | cons z0 zs0 ihz =>
+                                                      intro rs hF z hz hzf
+                                                      rw [List.filterMapM_cons] at hF
+                                                      cases hz0 : lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none z0 with
+                                                      | error _ => simp [hz0, Bind.bind, Except.bind] at hF
+                                                      | ok o0 =>
+                                                          simp only [hz0, Bind.bind, Except.bind] at hF
+                                                          cases hR0 : zs0.filterMapM (lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none) with
+                                                          | error _ => cases o0 <;> simp [hR0] at hF
+                                                          | ok r0 =>
+                                                              simp only [hR0, pure, Except.pure] at hF
+                                                              rcases List.mem_cons.mp hz with rfl | htl
+                                                              · rw [hzf] at hz0; cases hz0
+                                                                simp only [Except.ok.injEq] at hF; subst hF; exact List.mem_cons_self
+                                                              · have hIn0 := ihz r0 hR0 z htl hzf
+                                                                cases o0 with
+                                                                | none => simp only [Except.ok.injEq] at hF; subst hF; exact hIn0
+                                                                | some _ => simp only [Except.ok.injEq] at hF; subst hF; exact List.mem_cons_of_mem _ hIn0
+                                                exact hMemList xs rest hRest (xs[b']'(by simpa using hb)) (List.getElem_mem _) hfb
+                                              simp only [List.map_cons, List.nodup_cons] at hNd
+                                              exact hNd.1 (hfaN ▸ hfbN ▸ List.mem_map.mpr ⟨fb, hInRest, rfl⟩)
+                                      | succ a' =>
+                                          cases b with
+                                          | zero => omega
+                                          | succ b' =>
+                                              have hNdRest : (rest.map (·.name)).Nodup := by
+                                                cases opt with
+                                                | none => simp only [Except.ok.injEq] at hFM; subst hFM; exact hNd
+                                                | some fx => simp only [Except.ok.injEq] at hFM; subst hFM; exact (List.nodup_cons.mp hNd).2
+                                              exact ih rest hRest a' b' (by simpa using ha) (by simpa using hb) (by omega) hA hB hNdRest
+                        have hDeclNd : (declared.toList.map (·.name)).Nodup := by
+                          have hSub : (declared.toList.map (·.name)).Sublist (defined s) := by
+                            unfold defined; rw [functions, Array.toList_append, List.map_append]
+                            exact List.sublist_append_left _ _
+                          exact hAllNames.2.1.sublist hSub
+                        have hR1 : lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none
+                            (p.decls.toList[i1]'(by simpa using hi1)) = .ok (some g) := by
+                          simpa [hAt1] using frow.trans (congrArg Except.ok eqG)
+                        have hR2 : lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none
+                            (p.decls.toList[i2]'(by simpa using hi2)) = .ok (some f) := by
+                          simpa [hAt2] using row
+                        rcases Nat.lt_or_gt_of_ne hI with hLt | hGt
+                        · exact hDup p.decls.toList declared.toList hRowsList i1 i2 (by simpa using hi1) (by simpa using hi2) hLt ⟨g, hR1, hGName.trans hD'Name⟩ ⟨f, hR2, hFName⟩ hDeclNd
+                        · exact hDup p.decls.toList declared.toList hRowsList i2 i1 (by simpa using hi2) (by simpa using hi1) hGt ⟨f, hR2, hFName⟩ ⟨g, hR1, hGName.trans hD'Name⟩ hDeclNd
+              rw [hEqD]
+        have hEff : effectiveDeclarationResultKind? d = some k := by
+          unfold lowerDeclWithClosureCandidates at row
+          rw [eqCode] at row; dsimp only at row
+          obtain ⟨_, _, row⟩ := ok_bind row
+          obtain ⟨_, _, row⟩ := ok_bind row
+          obtain ⟨_, _, row⟩ := ok_bind row
+          obtain ⟨_, _, row⟩ := ok_bind row
+          split at row
+          · rename_i k' hEff'
+            cases row
+            have hK : k' = k := by simpa using hRes
+            exact hK ▸ hEff'
+          · rename_i hEffNone
+            split at row
+            · rename_i res hResK
+              cases row
+              unfold resultKinds at hResK
+              cases hAbi : abiKind? d.type with
+              | error _ => simp [hAbi, Bind.bind, Except.bind] at hResK
+              | ok opt =>
+                  cases opt with
+                  | none =>
+                      simp [hAbi, Bind.bind, Except.bind, pure, Except.pure] at hResK
+                      subst hResK; simp at hRes
+                  | some ka =>
+                      exfalso
+                      unfold effectiveDeclarationResultKind? at hEffNone
+                      simp only [hAbi, eqCode, Option.join, Bind.bind, Option.bind, pure] at hEffNone
+                      split at hEffNone
+                      · cases hEffNone
+                      · split at hEffNone
+                        · split at hEffNone
+                          · split at hEffNone <;> cases hEffNone
+                          · cases hEffNone
+                        · cases hEffNone
+            · cases row
+        exact ⟨hNameC, d, hFindDecl, hEff⟩
   · intro j h op key
     rw [i] at h
     rcases Array.mem_append.mp h with h | h
     · obtain ⟨k, lt, rfl⟩ := Array.mem_mapIdx.mp h
       cases key
-      rw [o, ops]; exact Array.getElem_mem _
+      rw [o]; exact Array.getElem_mem _
     · obtain ⟨d, _, row⟩ := eback j h
       rcases external_row row with ⟨_, _, no⟩ | ⟨_, i', _, eq, name, _⟩
       · cases no

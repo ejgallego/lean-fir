@@ -39,7 +39,7 @@ private theorem ScalarProgram.row {p : ImpureProgram}
     (fragment : ScalarProgram p) (supported : WasmSupported p)
     (d : Spec.Decl) (member : d ∈ p.decls) :
     CompilesRow p physicalChain d := by
-  obtain ⟨body, n, code, chain⟩ := fragment d member
+  obtain ⟨_, body, n, code, chain⟩ := fragment d member
   obtain ⟨lets, x, eq, shape⟩ := chain.toChain
   subst body
   obtain ⟨fn, actual, result, lowered, lookup, compatible, results, facts⟩ :=
@@ -92,7 +92,7 @@ theorem ScalarProgram.compile_meetsContract {t : ScalarType}
   obtain ⟨art⟩ := fragment.covers accepted supported member
   refine ⟨art, fun services => ⟨?_, ?_⟩⟩
   · intro external present attr eq
-    obtain ⟨_, _, ret, _⟩ := fragment _ present
+    obtain ⟨_, _, _, ret, _⟩ := fragment _ present
     rw [ret] at eq
     contradiction
   · intro src admissible oracle

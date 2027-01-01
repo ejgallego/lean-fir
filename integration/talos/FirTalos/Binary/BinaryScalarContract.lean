@@ -94,7 +94,7 @@ theorem ScalarCaseDecl.callFree_and_unchanged {mod : Spec.Module} {d : Spec.Decl
     (lowered : lowerDecl mod.program (cachedDeclarationNames mod.program) d = .ok (some fn)) :
     CallFree fn.body ∧ (TailCall.rewriteFunction fn).1 = fn := by
   cases hDecl with
-  | @chain body n code chain =>
+  | @chain body n _ code chain =>
     obtain ⟨_, compiled⟩ := regular_lower (mod := mod) unique code lowered
     have hCF := ScalarBody.callFree chain compiled
     exact ⟨hCF, tailCall_rewriteFunction_of_callFree fn hCF⟩
@@ -121,8 +121,8 @@ theorem ScalarCaseDecl.callFree_and_unchanged {mod : Spec.Module} {d : Spec.Decl
 theorem ScalarProgram.scalarCase {program : ImpureProgram}
     (fragment : ScalarProgram program) : ScalarCaseProgram program := by
   intro d mem
-  obtain ⟨body, n, code, chain⟩ := fragment d mem
-  exact .chain code chain
+  obtain ⟨nonempty, body, n, code, chain⟩ := fragment d mem
+  exact .chain nonempty code chain
 
 private theorem lower_empty_storage {program : ImpureProgram} {m : Fir.Wasm.Module}
     (ok : Fir.Wasm.lower program = .ok m) :
@@ -175,8 +175,9 @@ theorem ScalarCaseProgram.pureLowered {mod : Spec.Module} {lowered : Fir.Wasm.Mo
   have hRawOps := hIF.no_runtime checked rawOk
   have hRawInit : raw.initializers = #[] :=
     (Coverage.lower_success_field_equations rawOk).2.1.trans (hIF.no_cache (mod := mod))
-  have hOpsEq : lowered.runtimeOperations = #[] :=
-    hOps.trans ((Coverage.lower_success_field_equations rawOk).2.2.1.trans hRawOps)
+  have hOpsEq : lowered.runtimeOperations = #[] := by
+    obtain ⟨declared, _, hRawOpsEq⟩ := (Coverage.lower_success_field_equations rawOk).2.2.1
+    rw [hOps, hRawOpsEq, hIF.no_cache (mod := mod), addDeclaredCacheOps_empty, hRawOps]
   obtain ⟨hData, hGlob, hMem, hDesc⟩ := lowerWithTailCalls_empty_storage hLower
   have hDescEmpty : lowered.closureDescriptors = #[] := by
     rw [hDesc, hOpsEq]; rfl
@@ -243,7 +244,7 @@ private theorem binary_entry_lowered {mod : Spec.Module} {entries : Array Name} 
       simpa [Program.findDecl?] using Array.find?_some found
     have hIsCode : ∃ code, decl.value = .code code := by
       cases fragment decl hMem with
-      | chain code _ => exact ⟨_, code⟩
+      | chain _ code _ => exact ⟨_, code⟩
       | branch code _ _ _ _ _ _ => exact ⟨_, code⟩
     obtain ⟨code, isCode⟩ := hIsCode
     obtain ⟨fn, hRow⟩ := lower_success_has_code_row rawOk hMem isCode
@@ -624,7 +625,7 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
   let fnBin : Fir.Wasm.Function := { fn with name := Fir.Wasm.Symbol.binaryName fn.name }
   obtain ⟨code, prog, hWfBody⟩ := firTalos_function_inv (fn := fnBin) hWf
   cases fragment decl hMem with
-  | @chain body count isCode chain =>
+  | @chain body count _ isCode chain =>
     obtain ⟨ty, result, entered⟩ :=
       regular_start (oracle := oracle) accepted found regular isCode inputs
     rw [repr] at result; cases result
@@ -752,53 +753,11 @@ theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entr
   obtain ⟨wf, hWf, hWfRow⟩ := pc.entry_row
   have hMem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  have zero : decl.params = #[] := by simpa using nullary
-  have hChain : ∃ body count, decl.value = .code body ∧ ScalarBody body count := by
-    cases fragment decl hMem with
-    | chain isCode chain => exact ⟨_, _, isCode, chain⟩
-    | branch _ _ _ _ params _ _ =>
-      rw [zero] at params
-      simp at params
-  obtain ⟨body, count, isCode, chain⟩ := hChain
-  have unique := checkedModule_declarationParams_nodup checked found
-  apply binary_meetsContract_of_pure_termination art tgt
-  intro input init legal start
-  have miss : input.rt.globals.lookup entry = none := by
-    have hSlot := legal.entrySlot
-    simpa [binaryModel, pc.slots_empty] using hSlot
-  obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.1 legal.args legal.owned admissible
-  obtain ⟨world, am, related, args⟩ := start
-  obtain ⟨d, lookup, inputs⟩ := legal.args.params
-  rw [found] at lookup; cases lookup
-  have argsEmpty : input.args = #[] := by
-    have len := inputs.length
-    simpa [zero] using len.symm
-  obtain ⟨ty, result, sourceAt⟩ :=
-    nullary_start (oracle := oracle) accepted found nullary isCode argsEmpty miss
-  rw [repr] at result; cases result
-  have frame : ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.cache entry] := rfl
-  obtain ⟨order, compiled⟩ := regular_lower unique isCode hRow
-  let fnBin : Fir.Wasm.Function := { fn with name := Fir.Wasm.Symbol.binaryName fn.name }
-  obtain ⟨image⟩ := entry_locals (fn := fnBin) (ty := .scalar t)
-    (by simpa [fnBin] using order) unique inputs args hWf
-  obtain ⟨code, prog, hWfBody⟩ := firTalos_function_inv (fn := fnBin) hWf
-  obtain ⟨v, c, final, immediate, val, hExec⟩ :=
-    wasm_exec_scalarBody_frame (tm := translated art.artifact.linked rows)
-      (st := binaryInitialStore (translated art.artifact.linked rows) [] init)
-      (outer := functionTerminal art.artifact.linked fnBin)
-      chain evidence sourceAt rfl compiled prog image rfl
-  rw [← hWfBody] at hExec
-  have hRun := wasm_run_of_exec_entry pc hWf hResSize hWfRow order inputs args hExec
-  obtain ⟨outMem, hOutState, hBeh⟩ :=
-    binaryModel_behaves_of_pure_run pc related world hRun (returnedLane_physical c)
-  have owned := owned_nullary_return_frame evidence (accepted_start accepted).2
-    argsEmpty found nullary frame final immediate
-  obtain ⟨rt, heap, w, source⟩ := finish_nullary_source legal.trace frame final immediate
-  refine ⟨v, c, rt, outMem, source, ?_, hBeh tgt⟩
-  have res := resultRel_uncached (ResultRel.of_owned_return (init := init) (out := ⟨outMem, init.state.caches⟩)
-    hOutState.host (fun _ _ _ a => a) hOutState.heap hOutState.caches legal.caches owned val)
-  simpa only [ResultRel, heap, w] using res
+  cases fragment decl hMem with
+  | chain nonempty _ _ => rw [nullary] at nonempty; cases nonempty
+  | branch _ _ _ _ params _ _ =>
+    have zero : decl.params = #[] := by simpa using nullary
+    rw [zero] at params; simp at params
 
 /-- Universally quantified Tier 3 `MeetsContract binaryModel` for arbitrary-arity
 entries in any `ScalarCaseProgram` (regular, ground, or lazy). -/
@@ -960,26 +919,25 @@ private def answerDecl : Spec.Decl :=
   decl `answer #[] u64Type
     (.code (.let (letDecl x u64Type (.lit (.uint64 7))) (.return x)))
 
-/-- Concrete multi-declaration program mixing a `UInt8` `cases` branch (`choose`),
-a direct return (`identity`), a scalar literal chain (`constChain`), and a
-nullary scalar constant (`answer`). -/
+/-- Concrete multi-declaration `PureLowered` program mixing a `UInt8` `cases`
+branch (`choose`), a direct return (`identity`), and a scalar literal chain
+(`constChain`). Nullary constants like `answerDecl` now receive a cache slot
+and are covered by the general cached-constant binary contract. -/
 def witnessProgram : ImpureProgram :=
-  { decls := #[chooseDecl, identityDecl, constChainDecl, answerDecl] }
+  { decls := #[chooseDecl, identityDecl, constChainDecl] }
 
 def witnessModule : Spec.Module :=
-  Spec.Module.ofProgram witnessProgram fun n =>
-    if n == `answer then { initClass := .simpleGround } else {}
+  Spec.Module.ofProgram witnessProgram fun _ => {}
 
-def witnessEntries : Array Name := #[`choose, `identity, `constChain, `answer]
+def witnessEntries : Array Name := #[`choose, `identity, `constChain]
 
 theorem witnessProgram_scalarCase : ScalarCaseProgram witnessProgram := by
   intro d mem
   simp only [witnessProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl | rfl | rfl
+  rcases mem with rfl | rfl | rfl
   · exact .branch rfl rfl rfl rfl rfl rfl rfl
-  · exact .chain rfl (.done z)
-  · exact .chain rfl (.bind rfl (by rintro ⟨_, h⟩; cases h) (.done x))
-  · exact .chain rfl (.bind rfl (by rintro ⟨_, h⟩; cases h) (.done x))
+  · exact .chain rfl rfl (.done z)
+  · exact .chain rfl rfl (.bind rfl (by rintro ⟨_, h⟩; cases h) (.done x))
 
 private theorem witnessModule_check : Spec.checkModule .bits32 witnessModule = true := by
   cbv
@@ -1004,13 +962,9 @@ theorem witness_identity_accepted : Accepted witnessModule `identity :=
 theorem witness_constChain_accepted : Accepted witnessModule `constChain :=
   witness_accepted_aux _ (by decide +kernel)
 
-theorem witness_answer_accepted : Accepted witnessModule `answer :=
-  witness_accepted_aux _ (by decide +kernel)
-
 #guard (Spec.checkTier1Ownership .bits32 witnessModule `choose).isOk
 #guard (Spec.checkTier1Ownership .bits32 witnessModule `identity).isOk
 #guard (Spec.checkTier1Ownership .bits32 witnessModule `constChain).isOk
-#guard (Spec.checkTier1Ownership .bits32 witnessModule `answer).isOk
 
 /-- Concrete Tier 3 `MeetsContract binaryModel` theorem for `choose` on real
 compiled `.wasm` bytes from `typedBinaryBackend`. -/
@@ -1043,33 +997,22 @@ theorem witness_identity_meetsContract
   ScalarCaseProgram.binary_meetsContract witnessProgram_scalarCase art witness_identity_accepted
     admissible (decl := witnessProgram.decls[1]) (t := .uint64) rfl rfl rfl tgt
 
-/-- Concrete Tier 3 `MeetsContract binaryModel` theorem for nullary `answer`. -/
-theorem witness_answer_meetsContract
-    (art : CompiledArtifact typedBinaryBackend witnessModule.program witnessEntries `answer)
-    (src : Spec.ExternalOracle .bits32)
-    (admissible : Spec.ExternalOracle.Admissible witnessModule src)
-    (tgt : TargetOracle) :
-    MeetsContract binaryModel art src tgt :=
-  ScalarCaseProgram.binary_meetsContract_nullary witnessProgram_scalarCase art
-    witness_answer_accepted admissible (decl := witnessProgram.decls[3]) (t := .uint64)
-    rfl rfl rfl tgt
-
 -- Executable end-to-end check: production `typedBinaryBackend.compile`
 -- succeeds on `witnessProgram`, produces `.wasm` bytes within `maxBinaryBytes`,
 -- decodes cleanly, is self-contained (`binaryImports = []`), and agrees with
--- source execution across all 256 `UInt8` inputs for `choose`, plus `identity`,
--- `constChain`, and `answer`.
+-- source execution across all 256 `UInt8` inputs for `choose`, plus `identity`
+-- and `constChain`.
 #guard match typedBinaryBackend.compile witnessProgram witnessEntries with
   | .error _ => false
   | .ok art =>
     art.bytes.size ≤ maxBinaryBytes &&
     (binaryImports art).isEmpty &&
+    (binarySlots art).isEmpty &&
     match typedBinaryBackend.lookupExport art `choose,
           typedBinaryBackend.lookupExport art `identity,
           typedBinaryBackend.lookupExport art `constChain,
-          typedBinaryBackend.lookupExport art `answer,
           decodeWasmModule art.bytes with
-    | some (chooseIdx, _), some (idIdx, _), some (chainIdx, _), some (ansIdx, _), .ok decoded =>
+    | some (chooseIdx, _), some (idIdx, _), some (chainIdx, _), .ok decoded =>
       let chooseOk := (List.range 256).all fun n =>
         let u := n.toUInt8
         let expected : UInt64 := if n == 0 then 37 else 91
@@ -1091,11 +1034,6 @@ theorem witness_answer_meetsContract
         state := { mem := MemoryState.initial, caches := [] }
         world := 0 }
       let chainInit := idInit
-      let ansInit : TargetInit := {
-        args := #[]
-        hostAddrs := []
-        state := { mem := MemoryState.initial, caches := [] }
-        world := 0 }
       let idOk := match Wasm.run 64 decoded idIdx (binaryInitialStore decoded (binarySlots art) idInit)
           (binaryEntryArgs idInit) {} with
         | .Success [.i64 r] _ => r == 12345
@@ -1104,12 +1042,28 @@ theorem witness_answer_meetsContract
           (binaryEntryArgs chainInit) {} with
         | .Success [.i64 r] _ => r == 42
         | _ => false
-      let ansOk := match Wasm.run 64 decoded ansIdx (binaryInitialStore decoded (binarySlots art) ansInit)
+      chooseOk && idOk && chainOk
+    | _, _, _, _ => false
+
+-- Nullary constant `answerDecl` now receives a cache slot in the compiled binary.
+#guard match typedBinaryBackend.compile { decls := #[answerDecl] } #[`answer] with
+  | .error _ => false
+  | .ok art =>
+    art.bytes.size ≤ maxBinaryBytes &&
+    (binaryImports art).isEmpty &&
+    binarySlots art == [`answer] &&
+    match typedBinaryBackend.lookupExport art `answer, decodeWasmModule art.bytes with
+    | some (ansIdx, _), .ok decoded =>
+      let ansInit : TargetInit := {
+        args := #[]
+        hostAddrs := []
+        state := { mem := MemoryState.initial, caches := [] }
+        world := 0 }
+      match Wasm.run 128 decoded ansIdx (binaryInitialStore decoded (binarySlots art) ansInit)
           (binaryEntryArgs ansInit) {} with
-        | .Success [.i64 r] _ => r == 7
-        | _ => false
-      chooseOk && idOk && chainOk && ansOk
-    | _, _, _, _, _ => false
+      | .Success [.i64 r] _ => r == 7
+      | _ => false
+    | _, _ => false
 
 end Witness
 
@@ -1134,10 +1088,8 @@ end Witness
 #print axioms FirTalos.Binary.BinaryScalarContract.witness_choose_accepted
 #print axioms FirTalos.Binary.BinaryScalarContract.witness_identity_accepted
 #print axioms FirTalos.Binary.BinaryScalarContract.witness_constChain_accepted
-#print axioms FirTalos.Binary.BinaryScalarContract.witness_answer_accepted
 #print axioms FirTalos.Binary.BinaryScalarContract.witness_choose_meetsContract
 #print axioms FirTalos.Binary.BinaryScalarContract.witness_constChain_meetsContract
 #print axioms FirTalos.Binary.BinaryScalarContract.witness_identity_meetsContract
-#print axioms FirTalos.Binary.BinaryScalarContract.witness_answer_meetsContract
 
 end FirTalos.Binary.BinaryScalarContract

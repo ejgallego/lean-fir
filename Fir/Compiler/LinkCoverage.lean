@@ -245,7 +245,8 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
         simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction, fn]
       have hApp0 : applyFunctions reservedLocalCounterexampleProgram reservedLocalCounterexampleProgram.decls #[fn] = #[] := by
         simp [Fir.Wasm.applyFunctions, fn, Instruction.applyCountCode, Instruction.applyCount]
-      simp only [Option.map, Option.getD, hApp0, Array.append_empty, hOps1,
+      have hCache : cachedDeclarationNames reservedLocalCounterexampleProgram = #[] := by decide +kernel
+      simp only [Option.map, Option.getD, hApp0, Array.append_empty, hCache, Fir.Wasm.addDeclaredCacheOps_empty, hOps1,
         List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at ho
       subst ho; rfl
     · have hOps1 : collectRuntimeOps #[fn] = #[.getTag] := by
@@ -261,7 +262,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
         unfold collectClosureDescriptors; rw [← Array.foldl_toList]; simp [RuntimeOp.closureDescriptor?]
       have hImpMap : #[.getTag].mapIdx Fir.Wasm.runtimeImport = #[Fir.Wasm.runtimeImport 0 .getTag] := rfl
       have hExpMap : #[fn].map (·.name) = #[`main] := by simp [fn]
-      simp only [hCache, hCD, hCDs, hImpMap, hExpMap, rawC]
+      simp only [hCache, Fir.Wasm.addDeclaredCacheOps_empty, hCD, hCDs, hImpMap, hExpMap, rawC]
   have hRawEq : raw = rawC := Except.ok.inj (hLow.symm.trans hLowC)
   subst hRawEq
   have hNoSelfFn : ∀ i ∈ fn.body, NoDirectSelfCall fn.name i := by
@@ -1230,7 +1231,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
     · have hOps0 : collectRuntimeOps pruned.functions = #[] :=
         collectRuntimeOps_eq_empty_of_no_ops pruned.functions
           (fun f hf => hM2NoOps f (hPrunedFnsSub f hf).1)
-      simp [hPrunedOps, hOps0, runtimeOperationsCover]
+      apply runtimeOperationsValid_of_cover; simp [hPrunedOps, hOps0, runtimeOperationsCover]
     · intro op hop; rw [hPrunedOps] at hop; simp at hop
     · intro op hop; rw [hPrunedOps] at hop; simp at hop
     · rw [hPrunedImp, hPrunedOps]; rfl

@@ -257,7 +257,7 @@ private theorem collectRuntimeOps_mem_iff {fs : Array Function} {op : RuntimeOp}
 private theorem specialize_runtimeOps_subset {m : Mod} (ok : validateModule m = .ok ()) :
     ∀ op ∈ (specializeCheckedDecrements m).runtimeOperations, op ∈ m.runtimeOperations := by
   intro op hOp
-  apply (((imports_iff m).mp (valid_shape ok).2.1).1 op).mp
+  apply (((imports_iff m).mp (valid_shape ok).2.1).1.1 op)
   rw [collectRuntimeOps_mem_iff]
   have hMem : op ∈ Fir.Wasm.collectRuntimeOps (m.functions.map specializeCheckedDecrementFunction) := hOp
   rw [collectRuntimeOps_mem_iff] at hMem
@@ -562,10 +562,10 @@ theorem validateModule_specializeCheckedDecrements {m : Mod}
     obtain ⟨hFnNd, hDispNd, hDescNd, hOpsTab⟩ := (names_iff m).mp hN
     refine (names_iff m').mpr ⟨by rw [hDefEq]; exact hFnNd, hDispNd, hDescNd,
       fun op hop => hOpsTab op (Array.mem_toList_iff.mpr (hSubOps op (Array.mem_toList_iff.mp hop)))⟩
-  have hShapeImports : FirTalos.Renaming.shapeImports m' = .ok () := by
+  have hShapeImports : FirTalos.Renaming.shapeImportsWith m'.checkIndex m' = .ok () := by
     obtain ⟨_, hValOps, _, _, _, hDeclNd⟩ := (imports_iff m).mp hI
     have hOpsNd : m'.runtimeOperations.toList.Nodup := collectRuntimeOps_nodup _
-    refine (imports_iff m').mpr ⟨fun _ => Iff.rfl,
+    refine (imports_iff m').mpr ⟨⟨fun _ => id, fun _ h => .inl h⟩,
       validateOperations_of_subset hValOps
         (fun op hop => Array.mem_toList_iff.mpr (hSubOps op (Array.mem_toList_iff.mp hop))),
       ?_, ?_, ?_, ?_⟩

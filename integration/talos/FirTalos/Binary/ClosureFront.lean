@@ -40,12 +40,12 @@ private theorem front_application {policy : ResidentLinker.Policy} {p s : Fir.Wa
     cases e : policy.publicExports with
     | some exports =>
       rw [e] at route
-      exact closure_route_op valid mem route
+      exact closure_route_op valid mem (by intro _ _ h; subst h; cases app) route
     | none =>
       rw [e] at route
       change routed = p at route
       subst routed
-      exact closure_route_op (exports := #[]) valid mem rfl
+      exact closure_route_op (exports := #[]) valid mem (by intro _ _ h; subst h; cases app) rfl
   obtain ⟨live, f, hf, frag⟩ := keep
   have has : op ∈ (ResidentRelease.specializeCheckedDecrements (typed policy routed)).runtimeOperations := by
     unfold ResidentRelease.specializeCheckedDecrements

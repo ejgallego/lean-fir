@@ -1082,7 +1082,8 @@ private theorem collectCachedCalls_iff_and_nodup :
 
 private theorem cachedDeclarationNames_spec (program : ImpureProgram) :
     (∀ name, name ∈ cachedDeclarationNames program ↔
-      ∃ decl ∈ program.decls, ∃ code, decl.value = .code code ∧ HasNullaryFap name code) ∧
+      (∃ decl ∈ program.decls, ∃ code, decl.value = .code code ∧ HasNullaryFap name code) ∨
+      (∃ decl ∈ program.decls, isCachedConstantDecl decl = true ∧ decl.name = name)) ∧
     (cachedDeclarationNames program).toList.Nodup := by
   have go : ∀ (decls : List (LCNF.Decl .impure)) (acc : Array Name),
       (∀ name, name ∈ decls.foldl (fun names decl =>
@@ -1140,12 +1141,100 @@ private theorem cachedDeclarationNames_spec (program : ImpureProgram) :
             · intro hNd
               simp only [List.foldl_cons, hV]
               exact hR.2 (hC.2 hNd)
+  have goConst : ∀ (decls : List (LCNF.Decl .impure)) (acc : Array Name),
+      (∀ name, name ∈ decls.foldl (fun names decl =>
+          if isCachedConstantDecl decl then
+            if names.contains decl.name then names else names.push decl.name
+          else names) acc ↔
+        name ∈ acc ∨ ∃ decl ∈ decls, isCachedConstantDecl decl = true ∧ decl.name = name) ∧
+      (acc.toList.Nodup → (decls.foldl (fun names decl =>
+          if isCachedConstantDecl decl then
+            if names.contains decl.name then names else names.push decl.name
+          else names) acc).toList.Nodup) := by
+    intro decls
+    induction decls with
+    | nil =>
+        intro acc
+        exact ⟨fun _ => by simp, fun h => h⟩
+    | cons d rest ih =>
+        intro acc
+        cases hConst : isCachedConstantDecl d with
+        | false =>
+            have hR := ih acc
+            constructor
+            · intro name
+              simp only [List.foldl_cons, hConst, Bool.false_eq_true, ↓reduceIte]
+              rw [hR.1 name]
+              constructor
+              · rintro (ha | ⟨d', hd', hc, hnm⟩)
+                · exact Or.inl ha
+                · exact Or.inr ⟨d', List.mem_cons_of_mem _ hd', hc, hnm⟩
+              · rintro (ha | ⟨d', hd', hc, hnm⟩)
+                · exact Or.inl ha
+                · rcases List.mem_cons.mp hd' with rfl | hd'
+                  · rw [hConst] at hc; cases hc
+                  · exact Or.inr ⟨d', hd', hc, hnm⟩
+            · intro hNd
+              simp only [List.foldl_cons, hConst, Bool.false_eq_true, ↓reduceIte]
+              exact hR.2 hNd
+        | true =>
+            let acc' := if acc.contains d.name then acc else acc.push d.name
+            have hStepMem : ∀ name, name ∈ acc' ↔ name ∈ acc ∨ d.name = name := by
+              intro name
+              dsimp only [acc']
+              cases hC : acc.contains d.name with
+              | true =>
+                  simp only [↓reduceIte]
+                  constructor
+                  · exact Or.inl
+                  · rintro (h | rfl); exact h; exact Array.mem_of_contains_eq_true hC
+              | false =>
+                  simp only [Bool.false_eq_true, ↓reduceIte, Array.mem_push]
+                  exact ⟨fun h => h.imp_right Eq.symm, fun h => h.imp_right Eq.symm⟩
+            have hStepNd : acc.toList.Nodup → acc'.toList.Nodup := by
+              intro hNd
+              dsimp only [acc']
+              cases hC : acc.contains d.name with
+              | true => simpa using hNd
+              | false =>
+                  simp only [Bool.false_eq_true, ↓reduceIte, Array.toList_push, List.nodup_append]
+                  refine ⟨hNd, by simp, fun x hx y hy hEq => ?_⟩
+                  rw [List.mem_singleton.mp hy] at hEq
+                  rw [hEq] at hx
+                  have hT : acc.contains d.name = true :=
+                    Array.contains_eq_true_of_mem (Array.mem_toList_iff.mp hx)
+                  rw [hC] at hT; cases hT
+            have hR := ih acc'
+            constructor
+            · intro name
+              simp only [List.foldl_cons, hConst, ↓reduceIte]
+              change name ∈ rest.foldl _ acc' ↔ _
+              rw [hR.1 name, hStepMem name]
+              constructor
+              · rintro ((ha | hnm) | ⟨d', hd', hc, hnm⟩)
+                · exact Or.inl ha
+                · exact Or.inr ⟨d, List.mem_cons_self, hConst, hnm⟩
+                · exact Or.inr ⟨d', List.mem_cons_of_mem _ hd', hc, hnm⟩
+              · rintro (ha | ⟨d', hd', hc, hnm⟩)
+                · exact Or.inl (Or.inl ha)
+                · rcases List.mem_cons.mp hd' with rfl | hd'
+                  · exact Or.inl (Or.inr hnm)
+                  · exact Or.inr ⟨d', hd', hc, hnm⟩
+            · intro hNd
+              simp only [List.foldl_cons, hConst, ↓reduceIte]
+              exact hR.2 (hStepNd hNd)
   unfold cachedDeclarationNames
-  rw [← Array.foldl_toList]
-  have h := go program.decls.toList #[]
-  refine ⟨fun name => ?_, h.2 (by simp)⟩
-  refine (h.1 name).trans ?_
-  simp [Array.mem_toList_iff]
+  dsimp only
+  rw [← Array.foldl_toList, ← Array.foldl_toList]
+  have h1 := go program.decls.toList #[]
+  have h2 := goConst program.decls.toList (program.decls.toList.foldl (fun names decl =>
+    match decl.value with
+    | .code code => collectCachedCallsCode names code
+    | .extern _ => names) #[])
+  refine ⟨fun name => ?_, h2.2 (h1.2 (by simp))⟩
+  refine (h2.1 name).trans ?_
+  exact or_congr ((h1.1 name).trans (by simp [Array.mem_toList_iff]))
+    (by simp [Array.mem_toList_iff])
 
 /-- Every `WasmSupported` program satisfies `NoApplyNameCollision`. -/
 theorem noApplyNameCollision_of_wasmSupported
@@ -1473,12 +1562,53 @@ decreasing_by all_goals simp_wf <;> omega
 
 end
 
-/-- Every `WasmSupported` program satisfies `NoErasedCachedCalls`. -/
-theorem noErasedCachedCalls_of_wasmSupported
+private theorem isCachedConstantDecl_effective_not_erased {decl : LCNF.Decl .impure}
+    (hConst : isCachedConstantDecl decl = true) :
+    ∃ k, effectiveDeclarationResultKind? decl = some k ∧ k ≠ .erased := by
+  unfold isCachedConstantDecl at hConst
+  cases hV : decl.value with
+  | extern _ => simp [hV] at hConst
+  | code code =>
+      simp only [hV, Bool.and_eq_true] at hConst
+      cases hAbi : abiKind? decl.type with
+      | error _ => simp [hAbi] at hConst
+      | ok k? =>
+          cases k? with
+          | none => simp [hAbi] at hConst
+          | some k =>
+              simp only [hAbi, bne_iff_ne] at hConst
+              have hNe : k ≠ .erased := hConst.2
+              unfold effectiveDeclarationResultKind?
+              simp only [hAbi, hV, Bind.bind, Option.bind, pure]
+              by_cases hT : (k != .tobject) = true
+              · simp only [hT, ↓reduceIte]
+                exact ⟨k, rfl, hNe⟩
+              · simp only [hT, Bool.false_eq_true, ↓reduceIte]
+                split
+                · split
+                  · rename_i actual _
+                    by_cases hR : actual.refines k = true
+                    · simp only [hR, ↓reduceIte]
+                      refine ⟨actual, rfl, ?_⟩
+                      have hKT : k = .tobject := by
+                        cases k <;> simp at hT <;> rfl
+                      subst hKT
+                      cases actual <;> simp [AbiKind.refines] at hR <;> nofun
+                    · simp only [hR, Bool.false_eq_true, ↓reduceIte]
+                      exact ⟨k, rfl, hNe⟩
+                  · exact ⟨k, rfl, hNe⟩
+                · exact ⟨k, rfl, hNe⟩
+
+private abbrev NoErasedNullaryFaps (program : ImpureProgram) : Prop :=
+  ∀ d ∈ program.decls, ∀ code, d.value = .code code →
+    ∀ name target, HasNullaryFap name code →
+      program.findDecl? name = some target →
+      effectiveDeclarationResultKind? target ≠ some .erased
+
+private theorem noErasedNullaryFaps_of_wasmSupported
     {program : ImpureProgram} (hSup : WasmSupported program) :
-    NoErasedCachedCalls program := by
-  intro name hMem target hFind
-  obtain ⟨decl, hDeclMem, code, hVal, hFap⟩ := (cachedDeclarationNames_spec program).1 name |>.mp hMem
+    NoErasedNullaryFaps program := by
+  intro decl hDeclMem code hVal name target hFap hFind
   simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
   have hDecl := (Array.all_eq_true'.mp hSup.1.1) decl hDeclMem
   simp only [supportedDecl, Bool.and_eq_true] at hDecl
@@ -1488,6 +1618,36 @@ theorem noErasedCachedCalls_of_wasmSupported
   | some pLocals =>
       simp only [hP, hVal, supportedCode] at hBody
       exact hasNullaryFap_not_erased_of_supported hBody hFap target hFind
+
+/-- Every `WasmSupported`, name-unique program satisfies `NoErasedCachedCalls`. -/
+theorem noErasedCachedCalls_of_wasmSupported
+    {program : ImpureProgram} (hSup : WasmSupported program)
+    (hNames : program.NamesUnique) :
+    NoErasedCachedCalls program := by
+  intro name hMem target hFind
+  rcases (cachedDeclarationNames_spec program).1 name |>.mp hMem with
+    ⟨decl, hDeclMem, code, hVal, hFap⟩ | ⟨decl, hDeclMem, hConst, hNm⟩
+  · exact noErasedNullaryFaps_of_wasmSupported hSup decl hDeclMem code hVal name target hFap hFind
+  · have hFindL : program.decls.toList.find? (·.name == name) = some target := by
+      unfold Program.findDecl? at hFind
+      rw [← Array.find?_toList] at hFind
+      exact hFind
+    have hTMem : target ∈ program.decls.toList := List.mem_of_find?_eq_some hFindL
+    have hTName : target.name = name := eq_of_beq (List.find?_some (p := fun d : LCNF.Decl .impure => d.name == name) hFindL)
+    have hEq : decl = target :=
+      (List.pairwise_iff_getElem.mp hNames |> fun hP => by
+        obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp (Array.mem_toList_iff.mpr hDeclMem)
+        obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hTMem
+        by_cases hIJ : i = j
+        · subst hIJ; rfl
+        · rcases Nat.lt_or_gt_of_ne hIJ with hLt | hGt
+          · exact False.elim (hP i j hi hj hLt (hNm.trans hTName.symm))
+          · exact False.elim (hP j i hj hi hGt (hTName.trans hNm.symm)))
+    subst hEq
+    obtain ⟨k, hEff, hNe⟩ := isCachedConstantDecl_effective_not_erased hConst
+    rw [hEff]
+    intro hBad
+    exact hNe (Option.some.inj hBad)
 
 private theorem array_findIdx?_loop_of_mem {α : Type} [BEq α] [LawfulBEq α]
     (xs : Array α) (x : α) (i : Nat) (hEx : ∃ j, i ≤ j ∧ ∃ hjlt : j < xs.size, xs[j] = x) :
@@ -4079,7 +4239,7 @@ private theorem lowerDeclWithClosureCandidates_ok_of_supported
     {program : ImpureProgram} {decl : LCNF.Decl .impure}
     (hMem : decl ∈ program.decls)
     (hSup : supportedDecl program decl = true)
-    (hNoErased : NoErasedCachedCalls program)
+    (hNoErased : NoErasedNullaryFaps program)
     (hDirect : DirectErasedJumpsProgram program) :
     match decl.value with
     | .extern _ =>
@@ -4158,11 +4318,11 @@ private theorem lowerDeclWithClosureCandidates_ok_of_supported
             exact hD pLocals hParams
           have hCached : ∀ name, HasNullaryFap name code → name ∈ ctx.cachedDeclarations :=
             fun name hn => (cachedDeclarationNames_spec program).1 name |>.mpr
-              ⟨decl, hMem, code, hVal, hn⟩
+              (Or.inl ⟨decl, hMem, code, hVal, hn⟩)
           have hNoEr : ∀ name target, HasNullaryFap name code →
               program.findDecl? name = some target →
               effectiveDeclarationResultKind? target ≠ some .erased :=
-            fun name target hn hF => hNoErased name (hCached name hn) target hF
+            fun name target hn hF => hNoErased decl hMem code hVal name target hn hF
           obtain ⟨body, hComp, hBodyOps, hBodyLabUniq, _⟩ :=
             compileCode_ok_of_supported (ctx := ctx) hBodySup hDirectCode hAgree hRaw hEff
               hLocUpd hLocJp hCodeHyg hCached hNoEr
@@ -4271,7 +4431,7 @@ theorem lower_ok_of_supported
     {program : ImpureProgram}
     (hSup : WasmSupported program) :
     ∃ m, Fir.Wasm.lower program = .ok m := by
-  have hNoErased := noErasedCachedCalls_of_wasmSupported hSup
+  have hNoErased := noErasedNullaryFaps_of_wasmSupported hSup
   have hDirect := directErasedJumpsProgram_of_wasmSupported hSup
   have hNoApply := noApplyNameCollision_of_wasmSupported hSup
   have hAllDecl : ∀ d ∈ program.decls, supportedDecl program d = true := by
@@ -4311,7 +4471,11 @@ theorem lower_ok_of_supported
   refine ⟨loweredModule program declared applied extImports, ?_⟩
   exact lowerWithClosureTargetFilter_ok_iff.mpr ⟨declared, extImports, hFns, hExt,
     hNoApply,
-    fun op hop => (hOpsSpec.1 op hop).1, rfl⟩
+    fun op hop => by
+      rcases mem_addDeclaredCacheOps_iff.mp hop with hOld | ⟨name, _, fn, kind, _, _, hNe, rfl⟩
+      · exact (hOpsSpec.1 op hOld).1
+      · simp [RuntimeOp.abiWellFormed, bne_iff_ne, hNe],
+    rfl⟩
 
 /-! ## Section 5: General symbolic validation and `lowerWithTailCalls` coverage -/
 
@@ -4501,7 +4665,7 @@ private def validateModuleShapeSpec (index : CheckIndex) (module : Fir.Wasm.Modu
       unless closureDescriptors.contains descriptor do
         throw (.missingClosureDescriptor descriptor)
   let expectedOperations := collectRuntimeOps module.functions
-  unless runtimeOperationsCover module.runtimeOperations expectedOperations do
+  unless runtimeOperationsValid module index.callSignature? module.runtimeOperations expectedOperations do
     throw .runtimeOperationOrder
   validateOperations module.runtimeOperations.toList 0
   let expectedImports := module.runtimeOperations.mapIdx runtimeImport
@@ -5340,9 +5504,11 @@ private theorem applyFunctions_names_nodup (program : ImpureProgram)
 
 private structure LoweredModuleFacts (program : ImpureProgram) (m : Fir.Wasm.Module)
     (declared : Array Fir.Wasm.Function) (extImports : Array Fir.Wasm.Import) : Prop where
+  namesUnique : program.NamesUnique
   functionsEq : m.functions = declared ++ applyFunctions program program.decls declared
   importsEq : m.imports = m.runtimeOperations.mapIdx runtimeImport ++ extImports
-  runtimeOpsEq : m.runtimeOperations = collectRuntimeOps m.functions
+  runtimeOpsEq : m.runtimeOperations =
+    addDeclaredCacheOps m.initializers declared (collectRuntimeOps m.functions)
   exportsEq : m.exports = declared.map (·.name)
   initsEq : m.initializers = cachedDeclarationNames program
   dispatchEq : m.closureDispatch = collectClosureDispatch m.runtimeOperations
@@ -5406,10 +5572,13 @@ private theorem loweredModuleFacts_of_lower
   have hAllDecl : ∀ d ∈ program.decls, supportedDecl program d = true := by
     simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
     exact Array.all_eq_true'.mp hSup.1.1
+  have hNoErasedFaps : NoErasedNullaryFaps program := fun d hd code hV name target hFap hFind =>
+    hNoErased name ((cachedDeclarationNames_spec program).1 name |>.mpr (Or.inl ⟨d, hd, code, hV, hFap⟩))
+      target hFind
   have hLowerAll : ∀ d ∈ program.decls,
       ∃ o, lowerDeclWithClosureCandidates program (cachedDeclarationNames program) none d = .ok o := by
     intro d hd
-    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
+    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErasedFaps hDirect
     cases hV : d.value with
     | extern _ => rw [hV] at hD; exact ⟨none, hD⟩
     | code _ => rw [hV] at hD; obtain ⟨fn, hFn, _⟩ := hD; exact ⟨some fn, hFn⟩
@@ -5421,7 +5590,7 @@ private theorem loweredModuleFacts_of_lower
     intro f hf
     rcases Array.mem_append.mp hf with hD | hA
     · obtain ⟨d, hd, hEq⟩ := hFnFrom f hD
-      have hDec := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
+      have hDec := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErasedFaps hDirect
       cases hV : d.value with
       | extern _ => rw [hV] at hDec; rw [hDec] at hEq; cases hEq
       | code _ =>
@@ -5446,7 +5615,7 @@ private theorem loweredModuleFacts_of_lower
   have hDeclNamesN : (declared.map (·.name)).toList.Nodup := by
     rw [Array.toList_map]
     exact filterMapM_nodup_image hFns hNamesL fun d hd f hf => by
-      have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
+      have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErasedFaps hDirect
       cases hV : d.value with
       | extern _ => rw [hV] at hD; rw [hD] at hf; cases hf
       | code _ =>
@@ -5462,7 +5631,7 @@ private theorem loweredModuleFacts_of_lower
     obtain ⟨f1, hf1, rfl⟩ := List.mem_map.mp ha
     obtain ⟨f2, hf2, hNmEq⟩ := List.mem_map.mp hb
     obtain ⟨d, hd, hLowD⟩ := hFnFrom f1 (Array.mem_toList_iff.mp hf1)
-    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
+    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErasedFaps hDirect
     cases hV : d.value with
     | extern _ => rw [hV] at hD; rw [hD] at hLowD; cases hLowD
     | code _ =>
@@ -5522,6 +5691,7 @@ private theorem loweredModuleFacts_of_lower
     exact filterMapM_nodup_image hExt hNamesL fun d hd imp himp => by
       rw [(hExtNameMap d hd imp himp).1]
   refine ⟨declared, extImports, {
+    namesUnique := hNames
     functionsEq := rfl
     importsEq := rfl
     runtimeOpsEq := rfl
@@ -5532,9 +5702,13 @@ private theorem loweredModuleFacts_of_lower
     memoryEq := rfl
     dataSegsEq := rfl
     globalsEq := rfl
-    opsGood := hOpsSpec.1
-    opsNodup := hOpsSpec.2.1
-    fnOpsInModule := hOpsSpec.2.2
+    opsGood := fun op hop => by
+      rcases mem_addDeclaredCacheOps_iff.mp hop with hOld | ⟨name, _, fn, kind, _, _, hNe, rfl⟩
+      · exact hOpsSpec.1 op hOld
+      · exact ⟨by simp [RuntimeOp.abiWellFormed, bne_iff_ne, hNe], rfl⟩
+    opsNodup := addDeclaredCacheOps_nodup hOpsSpec.2.1
+    fnOpsInModule := fun f hf =>
+      (instrsOps_mono (fun _ ho => mem_addDeclaredCacheOps_of_mem ho)).2 f.body (hOpsSpec.2.2 f hf)
     declaredFromDecl := ?_
     appliedFresh := hFresh0
     declToFn := ?_
@@ -5548,7 +5722,7 @@ private theorem loweredModuleFacts_of_lower
     extDisjFn := ?_ }⟩
   · intro f hf
     obtain ⟨d, hd, hEq⟩ := hFnFrom f hf
-    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
+    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErasedFaps hDirect
     cases hV : d.value with
     | extern _ => rw [hV] at hD; rw [hD] at hEq; cases hEq
     | code code =>
@@ -5557,7 +5731,7 @@ private theorem loweredModuleFacts_of_lower
         rw [hFn] at hEq; cases hEq
         exact ⟨d, hd, code, hV, hFn, hNm, hPK, hER, hNR, hLab⟩
   · intro d hd code hV
-    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
+    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErasedFaps hDirect
     rw [hV] at hD
     obtain ⟨fn, hFn, hNm, hPK, hER, hNR, _, _⟩ := hD
     exact ⟨fn, Array.mem_append_left _ (hFnTo d hd fn hFn), hNm, hPK, hER, hNR⟩
@@ -5583,7 +5757,7 @@ private theorem loweredModuleFacts_of_lower
       simp [Import.declaration?, hKey1] at hDeclEq; exact hDeclEq
     rcases Array.mem_append.mp hf with hfD | hfA
     · obtain ⟨d2, hd2, hEq2⟩ := hFnFrom f hfD
-      have hD2 := lowerDeclWithClosureCandidates_ok_of_supported hd2 (hAllDecl d2 hd2) hNoErased hDirect
+      have hD2 := lowerDeclWithClosureCandidates_ok_of_supported hd2 (hAllDecl d2 hd2) hNoErasedFaps hDirect
       cases hV2 : d2.value with
       | extern _ => rw [hV2] at hD2; rw [hD2] at hEq2; cases hEq2
       | code code =>
@@ -5742,31 +5916,51 @@ private theorem loweredModule_initializer_spec
     simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
     exact Array.all_eq_true'.mp hSup.1.1
   rw [hFacts.initsEq] at hMem
-  obtain ⟨d, hd, code, hV, hFap⟩ := (cachedDeclarationNames_spec program).1 name |>.mp hMem
-  have hSD := hAllDecl d hd
-  simp only [supportedDecl, Bool.and_eq_true] at hSD
-  have hBody := hSD.2.2
-  cases hP : addSupportedDeclarationParams? program d with
-  | none => simp [hP] at hBody
-  | some pLocals =>
-      simp only [hP, hV] at hBody
-      obtain ⟨target, k, hFind, hPEmp, hEff⟩ := hasNullaryFap_supported_spec hBody hFap
-      have hFindL : program.decls.toList.find? (·.name == name) = some target := by
-        unfold Program.findDecl? at hFind
-        rw [← Array.find?_toList] at hFind
-        exact hFind
-      have hTargetMem : target ∈ program.decls :=
-        Array.mem_toList_iff.mp (List.mem_of_find?_eq_some hFindL)
-      have hTargetPred := List.find?_some (p := fun d : LCNF.Decl .impure => d.name == name) hFindL
-      have hTargetName : target.name = name := eq_of_beq hTargetPred
-      obtain ⟨sig, hCall, hIdx, hPK, hER, _⟩ := loweredModule_decl_signature hFacts hTargetMem
-      rw [hTargetName] at hCall hIdx
-      have hSigParams : sig.params = #[] := by
-        unfold declarationParameterKinds? at hPK
-        rw [hPEmp] at hPK
-        simp only [Array.mapM_empty, pure, Option.some.injEq] at hPK
-        exact hPK.symm
-      exact ⟨target, k, sig, hFind, hTargetMem, hPEmp, hEff, hCall, hIdx, hSigParams, hER k hEff⟩
+  rcases (cachedDeclarationNames_spec program).1 name |>.mp hMem with
+    ⟨d, hd, code, hV, hFap⟩ | ⟨d, hd, hConst, hNm⟩
+  · have hSD := hAllDecl d hd
+    simp only [supportedDecl, Bool.and_eq_true] at hSD
+    have hBody := hSD.2.2
+    cases hP : addSupportedDeclarationParams? program d with
+    | none => simp [hP] at hBody
+    | some pLocals =>
+        simp only [hP, hV] at hBody
+        obtain ⟨target, k, hFind, hPEmp, hEff⟩ := hasNullaryFap_supported_spec hBody hFap
+        have hFindL : program.decls.toList.find? (·.name == name) = some target := by
+          unfold Program.findDecl? at hFind
+          rw [← Array.find?_toList] at hFind
+          exact hFind
+        have hTargetMem : target ∈ program.decls :=
+          Array.mem_toList_iff.mp (List.mem_of_find?_eq_some hFindL)
+        have hTargetPred := List.find?_some (p := fun d : LCNF.Decl .impure => d.name == name) hFindL
+        have hTargetName : target.name = name := eq_of_beq hTargetPred
+        obtain ⟨sig, hCall, hIdx, hPK, hER, _⟩ := loweredModule_decl_signature hFacts hTargetMem
+        rw [hTargetName] at hCall hIdx
+        have hSigParams : sig.params = #[] := by
+          unfold declarationParameterKinds? at hPK
+          rw [hPEmp] at hPK
+          simp only [Array.mapM_empty, pure, Option.some.injEq] at hPK
+          exact hPK.symm
+        exact ⟨target, k, sig, hFind, hTargetMem, hPEmp, hEff, hCall, hIdx, hSigParams, hER k hEff⟩
+  · have hFind : program.findDecl? name = some d := by
+      rw [← hNm]
+      exact findDecl?_eq_some_of_mem_unique hFacts.namesUnique hd
+    have hPEmp : d.params = #[] := by
+      unfold isCachedConstantDecl at hConst
+      cases hV : d.value with
+      | extern _ => simp [hV] at hConst
+      | code _ =>
+          simp only [hV, Bool.and_eq_true] at hConst
+          exact Array.eq_empty_of_size_eq_zero (Array.isEmpty_iff_size_eq_zero.mp hConst.1)
+    obtain ⟨k, hEff, _⟩ := isCachedConstantDecl_effective_not_erased hConst
+    obtain ⟨sig, hCall, hIdx, hPK, hER, _⟩ := loweredModule_decl_signature hFacts hd
+    rw [hNm] at hCall hIdx
+    have hSigParams : sig.params = #[] := by
+      unfold declarationParameterKinds? at hPK
+      rw [hPEmp] at hPK
+      simp only [Array.mapM_empty, pure, Option.some.injEq] at hPK
+      exact hPK.symm
+    exact ⟨d, k, sig, hFind, hd, hPEmp, hEff, hCall, hIdx, hSigParams, hER k hEff⟩
 
 private theorem lazyCacheInitializersValid_of_lower
     {program : ImpureProgram} {m : Fir.Wasm.Module}
@@ -5912,10 +6106,32 @@ private theorem validateModuleShape_ok_of_lower
   have ⟨hDescN, hDescMem⟩ := collectClosureDescriptors_spec m.runtimeOperations
   have hDupDesc : firstDup' m.closureDescriptors = none :=
     firstDup'_none_of_nodup _ (by rw [hFacts.descriptorsEq]; exact hDescN)
-  have hCover : runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) = true := by
-    rw [hFacts.runtimeOpsEq]
-    unfold runtimeOperationsCover
-    simp
+  have hCover : runtimeOperationsValid m m.checkIndex.callSignature?
+      m.runtimeOperations (collectRuntimeOps m.functions) = true := by
+    rw [runtimeOperationsValid_iff]
+    refine ⟨fun op hop => by rw [hFacts.runtimeOpsEq]; exact mem_addDeclaredCacheOps_of_mem hop,
+      fun op hop => ?_⟩
+    rw [hFacts.runtimeOpsEq] at hop
+    rcases mem_addDeclaredCacheOps_iff.mp hop with hOld | ⟨name, hInitMem, fn, kind, hFindFn, hResFn, _, rfl⟩
+    · exact Or.inl hOld
+    · right
+      obtain ⟨target, k, sig, hFindT, hTMem, _, hEffT, _, hIdx, hSigP, hSigR⟩ :=
+        loweredModule_initializer_spec hSup hFacts hInitMem
+      have hFnMem : fn ∈ declared := Array.mem_of_find?_eq_some hFindFn
+      have hFnName : fn.name = name := eq_of_beq (Array.find?_some (p := fun f : Fir.Wasm.Function => f.name == name) hFindFn)
+      obtain ⟨d, hd, _, _, _, hNm, _, hER, _, _⟩ := hFacts.declaredFromDecl fn hFnMem
+      have hEqDT : d = target := by
+        have hF1 := findDecl?_eq_some_of_mem_unique hFacts.namesUnique hd
+        rw [← hNm, hFnName] at hF1
+        exact Option.some.inj (hF1.symm.trans hFindT)
+      subst hEqDT
+      have hFnRes : fn.results = #[k] := hER k hEffT
+      have hKindEq : kind = k := by
+        rw [hFnRes] at hResFn
+        simpa using hResFn.symm
+      subst hKindEq
+      simp only [isDeclaredInitializerCacheSet, Array.contains_eq_true_of_mem hInitMem,
+        hIdx, hSigP, hSigR, Array.isEmpty_empty, beq_self_eq_true, Bool.and_self]
   have hValOps : validateOperations m.runtimeOperations.toList 0 = .ok () :=
     validateOperations_ok_of_good m.runtimeOperations.toList 0
       (fun op hop => hFacts.opsGood op (Array.mem_toList_iff.mp hop))
@@ -10054,7 +10270,7 @@ private theorem validateFunction_ok_of_lower
           intro name hn
           dsimp only [compileCtx]
           rw [hFacts.initsEq]
-          exact (cachedDeclarationNames_spec program).1 name |>.mpr ⟨d, hdMem, code, hVal, hn⟩
+          exact (cachedDeclarationNames_spec program).1 name |>.mpr (Or.inl ⟨d, hdMem, code, hVal, hn⟩)
         have hNoEr : ∀ name target, HasNullaryFap name code →
             program.findDecl? name = some target →
             effectiveDeclarationResultKind? target ≠ some .erased :=
@@ -10095,7 +10311,7 @@ theorem validateModule_ok_of_lower
     (hNames : program.NamesUnique)
     (hLow : Fir.Wasm.lower program = .ok m) :
     Fir.Wasm.validateModule m = .ok () := by
-  have hNoErased := noErasedCachedCalls_of_wasmSupported hSup
+  have hNoErased := noErasedCachedCalls_of_wasmSupported hSup hNames
   have hDirect := directErasedJumpsProgram_of_wasmSupported hSup
   obtain ⟨declared, extImports, hFacts⟩ :=
     loweredModuleFacts_of_lower hSup hNames hNoErased hDirect hLow

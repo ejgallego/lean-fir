@@ -621,7 +621,8 @@ private theorem lower_hasNonBlockNonCall {program : ImpureProgram} {m : FwModule
       unless program.decls.all fun decl => (Fir.Wasm.applyArity? decl.name).isNone do
         throw (Fir.Wasm.CompileError.malformed "a declaration uses the name of a generated apply function")
       let functions := declared ++ applied
-      let operations := Fir.Wasm.collectRuntimeOps functions
+      let operations := Fir.Wasm.addDeclaredCacheOps
+        (Fir.Wasm.cachedDeclarationNames program) declared (Fir.Wasm.collectRuntimeOps functions)
       unless operations.all RuntimeOp.abiWellFormed do
         throw (Fir.Wasm.CompileError.malformed "generated runtime operation violates the semantic ABI")
       let runtimeImports := operations.mapIdx Fir.Wasm.runtimeImport

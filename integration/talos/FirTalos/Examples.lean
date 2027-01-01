@@ -23,10 +23,12 @@ def literalAdapted? : Option AdaptedModule := do
   | .error _ => none
 
 #guard literalAdapted?.any fun adapted =>
-  adapted.sourceMap.functionOrigins.size == 2 &&
+  adapted.sourceMap.functionOrigins.size == 3 &&
   adapted.sourceMap.origin? 0 == some (.import <|
     .runtime (.literal (.nat 42) .object)) &&
-  adapted.sourceMap.origin? 1 == some (.definition `main) &&
+  adapted.sourceMap.origin? 1 == some (.import <|
+    .runtime (.cacheSet `main .object)) &&
+  adapted.sourceMap.origin? 2 == some (.definition `main) &&
   match adapted.wasmModule.validate with
   | .ok _ => true
   | .error _ => false
@@ -87,11 +89,11 @@ def adaptProgram? (program : Fir.LeanIR.ImpureProgram) : Option AdaptedModule :=
   | .error _ => none
 
 #guard (adaptProgram? Fir.LeanIR.InterpreterExamples.directCallProgram).any fun adapted =>
-  adapted.sourceMap.origin? 1 == some (.definition `id) &&
-  adapted.sourceMap.origin? 2 == some (.definition `main) &&
+  adapted.sourceMap.origin? 2 == some (.definition `id) &&
+  adapted.sourceMap.origin? 3 == some (.definition `main) &&
   adapted.wasmModule.funcs[1]?.any fun function =>
     function.body.allInstrs.any fun
-      | .call 1 => true
+      | .call 2 => true
       | _ => false
 
 #guard (adaptProgram? Fir.LeanIR.InterpreterExamples.caseProgram).any fun adapted =>
@@ -109,8 +111,9 @@ def adaptProgram? (program : Fir.LeanIR.ImpureProgram) : Option AdaptedModule :=
 #guard Fir.Wasm.externalModule?.any fun source =>
   match adapt source with
   | .ok adapted =>
-      adapted.sourceMap.origin? 0 == some (.import (.external `external)) &&
-      adapted.sourceMap.origin? 1 == some (.definition `main)
+      adapted.sourceMap.origin? 0 == some (.import (.runtime (.cacheSet `main .uint64))) &&
+      adapted.sourceMap.origin? 1 == some (.import (.external `external)) &&
+      adapted.sourceMap.origin? 2 == some (.definition `main)
   | .error _ => false
 
 #guard match module (Fir.Wasm.fixtureModule <|

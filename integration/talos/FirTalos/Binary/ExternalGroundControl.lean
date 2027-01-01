@@ -2,11 +2,12 @@ import FirTalos.Binary.ConstantsControl
 import FirTalos.Binary.ExternalImportControl
 
 /-!
-# An uncached ground sum alongside a lazy constant
+# A cached ground sum alongside a lazy constant
 
-`groundSum` calls the private UInt32 addition primitive. A different
-export reads `scalarConst`, giving it a slot. The ground call must return
-42 and preserve a value supplied by the caller for that slot. This is a
+`groundSum` calls the private UInt32 addition primitive and now receives
+its own cache slot. A different export reads `scalarConst`, which also
+has a slot. The ground call must return 42, populate `groundSum`'s slot,
+and preserve any value supplied by the caller for `scalarConst`. This is a
 `program-instance` test at the `retain-control` stage.
 -/
 
@@ -61,12 +62,13 @@ private def checks : Bool :=
 #guard match typedBinaryBackend.compile mod.program exports with
   | .error _ => false
   | .ok art =>
-    art.source.initializers == #[`scalarConst] && binarySlots art == [`scalarConst] &&
+    art.source.initializers == #[`scalarConst, `groundSum] &&
+      binarySlots art == [`scalarConst, `groundSum] &&
       art.source.imports.any (fun i => i.key == .external ``UInt32.add) &&
       exports.all fun e => (typedBinaryBackend.lookupExport art e).isSome
 
-/-- Decode and call the linked bytes. A cold ground call leaves the lazy
-slot empty. A warm call must return the very same cache to the caller. -/
+/-- Decode and call the linked bytes. A cold ground call populates `groundSum`
+and leaves the lazy `scalarConst` slot empty. A warm call preserves `scalarConst`. -/
 private def preservesSlot (cached : Option UInt32) : Bool := Id.run do
   let .ok art := typedBinaryBackend.compile mod.program exports | return false
   let .ok d := decodeWasmModule art.bytes | return false
@@ -80,8 +82,9 @@ private def preservesSlot (cached : Option UInt32) : Bool := Id.run do
   let .Success vs last := Wasm.run 50000 d exp (binaryInitialStore d slots init)
     (binaryEntryArgs init) {} | return false
   let .terminates reports _ r := returnedBehavior d slots init last vs | return false
+  let expectedCaches := caches ++ [(`groundSum, ConcreteValue.word32 (Word32.ofUInt32 42))]
   return (match vs with | [.i32 42] => true | _ => false) &&
-    reports.isEmpty && r.final.caches == caches && r.final.mem.heapCursor == base
+    reports.isEmpty && r.final.caches == expectedCaches && r.final.mem.heapCursor == base
 
 #guard preservesSlot none
 #guard preservesSlot (some 85)

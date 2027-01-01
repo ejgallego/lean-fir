@@ -31,13 +31,13 @@ open private validator_bind_ok from FirTalos.HostedReadResolver
 declarations have a concrete single-result ABI. -/
 def ReadProgram (program : ImpureProgram) : Prop :=
   ∀ d ∈ program.decls,
-    (∃ body count cost, d.value = .code body ∧ ReadBody body count cost) ∨
+    (d.params.isEmpty = false ∧ ∃ body count cost, d.value = .code body ∧ ReadBody body count cost) ∨
     (∃ attr kind, d.value = .extern attr ∧ abiKind? d.type = .ok (some kind))
 
 theorem ReadProgram.applicationFree {program : ImpureProgram} (fragment : ReadProgram program) :
     ApplicationFree program := by
   intro d member code value
-  rcases fragment d member with ⟨_, _, _, isCode, chain⟩ | ⟨_, _, isExtern, _⟩
+  rcases fragment d member with ⟨_, _, _, _, isCode, chain⟩ | ⟨_, _, isExtern, _⟩
   · rw [isCode] at value; cases value; exact chain.applies_nothing
   · rw [isExtern] at value; cases value
 
@@ -383,7 +383,7 @@ theorem ReadProgram.runtime_ops {mod : Spec.Module} (fragment : ReadProgram mod.
       fnListMember
     have declarationMember : d ∈ mod.program.decls := Array.mem_toList_iff.mp declMember
     rcases fragment d declarationMember with
-      ⟨code, n, k, isCode, chain⟩ | ⟨attr, kind, isExtern, _abi⟩
+      ⟨_, code, n, k, isCode, chain⟩ | ⟨attr, kind, isExtern, _abi⟩
     · have typed := (Spec.checkModule_sound checked).typed.declarations d declarationMember
       obtain ⟨ty, g, _typeEq, _params, typedCode⟩ := typed
       rw [isCode] at typedCode
@@ -399,20 +399,37 @@ theorem ReadProgram.runtime_ops {mod : Spec.Module} (fragment : ReadProgram mod.
 private theorem lower_success_imports {program : ImpureProgram} {source : Fir.Wasm.Module}
     (lowered : lower program = .ok source) :
     ∃ externals, program.decls.filterMapM externalDeclarationRow = .ok externals ∧
-      source.imports = (collectRuntimeOps source.functions).mapIdx runtimeImport ++ externals := by
+      source.imports = source.runtimeOperations.mapIdx runtimeImport ++ externals := by
   obtain ⟨_, externals, _, rows, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp lowered
   exact ⟨externals, rows, rfl⟩
 
 theorem ReadProgram.no_cache (fragment : ReadProgram program) :
     cachedDeclarationNames program = #[] := by
-  unfold cachedDeclarationNames
+  have hFirst : program.decls.foldl (fun names decl =>
+      match decl.value with
+      | .code code => collectCachedCallsCode names code
+      | .extern _ => names) #[] = #[] := by
+    apply stable_fold
+    intro d member
+    rcases fragment d member with
+      ⟨_, body, count, cost, value, chain⟩ | ⟨attr, kind, value, abi⟩
+    · simp only [value]
+      exact readBody_no_cache chain #[]
+    · simp [value]
+  have hEq : cachedDeclarationNames program =
+      program.decls.foldl (fun names decl =>
+        if isCachedConstantDecl decl then addUniqueName names decl.name else names)
+      (program.decls.foldl (fun names decl =>
+        match decl.value with
+        | .code code => collectCachedCallsCode names code
+        | .extern _ => names) #[]) := rfl
+  rw [hEq, hFirst]
   apply stable_fold
   intro d member
   rcases fragment d member with
-    ⟨body, count, cost, value, chain⟩ | ⟨attr, kind, value, abi⟩
-  · simp only [value]
-    exact readBody_no_cache chain #[]
-  · simp [value]
+    ⟨hNonempty, _, _, _, value, _⟩ | ⟨_, _, value, _⟩
+  · simp [isCachedConstantDecl, value, hNonempty]
+  · simp [isCachedConstantDecl, value]
 
 private theorem route_empty {source : Fir.Wasm.Module} (none : source.initializers = #[])
     (entries : Array Name) : route source entries = .ok source := by
@@ -460,7 +477,8 @@ theorem ReadProgram.artifact_runtime_ops {mod : Spec.Module} (fragment : ReadPro
   have same : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
   intro op member
   rw [← same, runtimeOps] at member
-  rw [(Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.2.1] at member
+  obtain ⟨_, _, hOpsEq⟩ := (Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.2.1
+  rw [hOpsEq, fragment.no_cache, addDeclaredCacheOps_empty] at member
   exact fragment.runtime_ops accepted.start.1 sourceLowered op member
 
 private theorem ReadRuntimeOp.concrete_resolves {operation : RuntimeOp}
@@ -592,9 +610,7 @@ theorem ReadProgram.resolved_hosts {mod : Spec.Module} (fragment : ReadProgram m
       runtimeMember | externalMember
     · have mappedMember : sourceImport ∈ source.runtimeOperations.toList.mapIdx
             (fun index operation => Fir.Wasm.runtimeImport index operation) := by
-          have runtimeEq : source.runtimeOperations = collectRuntimeOps source.functions :=
-            (Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.2.1
-          simpa [runtimeEq, Array.toList_mapIdx] using Array.mem_toList_iff.mpr runtimeMember
+          simpa [Array.toList_mapIdx] using Array.mem_toList_iff.mpr runtimeMember
       obtain ⟨index, bound, eq⟩ := List.mem_mapIdx.mp mappedMember
       subst sourceImport
       simp [ExternalImportResolverShape, Fir.Wasm.runtimeImport]
@@ -603,7 +619,7 @@ theorem ReadProgram.resolved_hosts {mod : Spec.Module} (fragment : ReadProgram m
       have declarationMember' : declaration ∈ mod.program.decls :=
         Array.mem_toList_iff.mp declarationMember
       rcases fragment declaration declarationMember' with
-        ⟨body, count, cost, isCode, chain⟩ | ⟨attr, kind, isExtern, kindOk⟩
+        ⟨_, body, count, cost, isCode, chain⟩ | ⟨attr, kind, isExtern, kindOk⟩
       · simp [externalDeclarationRow, isCode, pure, Except.pure] at rowResult
       · have imported : Fir.Wasm.externalImport declaration = .ok sourceImport := by
           unfold externalDeclarationRow at rowResult

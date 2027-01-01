@@ -2944,7 +2944,9 @@ theorem lowerWithClosureTargetFilter_runtimeOperations_hosted
     · obtain ⟨n, rfl⟩ := mem_applyFunctions hFnMem
       exact applyFunction_onlyHostedRuntime ..
   intro op hOpMem
-  exact collectRuntimeOps_hosted hGoodFns op (Array.mem_toList_iff.mp hOpMem)
+  rcases mem_addDeclaredCacheOps_iff.mp (Array.mem_toList_iff.mp hOpMem) with hCol | ⟨_, _, _, _, _, _, _, rfl⟩
+  · exact collectRuntimeOps_hosted hGoodFns op hCol
+  · trivial
 
 /-- Every runtime operation emitted by `Fir.Wasm.lower` on a typed `bits32`
 impure program satisfies `HostedEmittedRuntimeOp`. -/

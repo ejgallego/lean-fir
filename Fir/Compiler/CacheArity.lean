@@ -561,28 +561,57 @@ theorem regular_not_cached (m : Fir.LeanIR.Spec.Module) (entry : Name)
   have regularDecl : (m.metaOf decl.name).initClass = .regular := by simpa [nameEq] using regular
   have declNonempty := regularDecl_nonempty m decl valid regularDecl
   unfold Fir.Wasm.cachedDeclarationNames
+  dsimp only
+  have calledAbsent : entry ∉ m.program.decls.foldl (init := #[]) (fun names decl =>
+      match decl.value with
+      | .code code => Fir.Wasm.collectCachedCallsCode names code
+      | .extern _ => names) := by
+    apply Array.foldl_induction (motive := fun _ names => entry ∉ names)
+    · simp
+    · intro i names absent
+      let current : LCNF.Decl .impure := m.program.decls[i]
+      have member : current ∈ m.program.decls := by
+        simp [current]
+      obtain ⟨t, g, _, paramsOk, bodyOk⟩ := wf.typed.declarations current member
+      cases value : current.value with
+      | extern attr =>
+        simpa [value, current] using absent
+      | code body =>
+        have checkedBody : Check.code g body = .ok () := by simpa [value] using bodyOk
+        have gSame : g.program = m.program := by
+          simpa [Check.Context.addParams] using addParams_program paramsOk
+        have target : TargetNonempty entry g := by
+          intro targetDecl lookup
+          have lookup' : m.program.findDecl? entry = some targetDecl := by
+            simpa [gSame] using lookup
+          have same : targetDecl = decl := Option.some.inj (lookup'.symm.trans found)
+          simpa [same] using declNonempty
+        have safe := checkedCode_noNullary entry g target body checkedBody
+        have nextAbsent := collectCode_notMem entry names body safe absent
+        simpa [value, current] using nextAbsent
   apply Array.foldl_induction (motive := fun _ names => entry ∉ names)
-  · simp
+  · exact calledAbsent
   · intro i names absent
     let current : LCNF.Decl .impure := m.program.decls[i]
-    have member : current ∈ m.program.decls := by
-      simp [current]
-    obtain ⟨t, g, _, paramsOk, bodyOk⟩ := wf.typed.declarations current member
-    cases value : current.value with
-    | extern attr =>
-      simpa [Fir.Wasm.cachedDeclarationNames, value, current] using absent
-    | code body =>
-      have checkedBody : Check.code g body = .ok () := by simpa [value] using bodyOk
-      have gSame : g.program = m.program := by
-        simpa [Check.Context.addParams] using addParams_program paramsOk
-      have target : TargetNonempty entry g := by
-        intro targetDecl lookup
-        have lookup' : m.program.findDecl? entry = some targetDecl := by
-          simpa [gSame] using lookup
-        have same : targetDecl = decl := Option.some.inj (lookup'.symm.trans found)
-        simpa [same] using declNonempty
-      have safe := checkedCode_noNullary entry g target body checkedBody
-      have nextAbsent := collectCode_notMem entry names body safe absent
-      simpa [Fir.Wasm.cachedDeclarationNames, value, current] using nextAbsent
+    have member : current ∈ m.program.decls := by simp [current]
+    change entry ∉ (if Fir.Wasm.isCachedConstantDecl current then
+      if names.contains current.name then names else names.push current.name
+    else names)
+    split
+    · rename_i hConst
+      split
+      · exact absent
+      · intro hMem
+        rcases Array.mem_push.mp hMem with hOld | hEq
+        · exact absent hOld
+        · have curValid := wf.metadata current member
+          have curRegular : (m.metaOf current.name).initClass = .regular := by
+            simpa [hEq] using regular
+          have curNonempty := regularDecl_nonempty m current curValid curRegular
+          unfold Fir.Wasm.isCachedConstantDecl at hConst
+          cases hVal : current.value with
+          | extern _ => simp [hVal] at hConst
+          | code _ => simp [hVal, curNonempty] at hConst
+    · exact absent
 
 end Fir.Compiler.CacheArity

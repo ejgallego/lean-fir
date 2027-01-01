@@ -1,6 +1,7 @@
 module
 
 public import Fir.Wasm.Lower
+import Fir.Wasm.RuntimeOpLaws
 
 /-!
 # Inversion lemmas for successful code compilation
@@ -94,11 +95,135 @@ def externalDeclarationRow (decl : LCNF.Decl .impure) : Except CompileError (Opt
       | .error error => throw (.abi error)
   | .code _ => pure none
 
+theorem addDeclaredCacheOps_empty (declared : Array Function) (operations : Array RuntimeOp) :
+    addDeclaredCacheOps #[] declared operations = operations := rfl
+
+theorem mem_addDeclaredCacheOps_of_mem {cachedDeclarations : Array Lean.Name}
+    {declared : Array Function} {operations : Array RuntimeOp} {op : RuntimeOp}
+    (mem : op ∈ operations) :
+    op ∈ addDeclaredCacheOps cachedDeclarations declared operations := by
+  unfold addDeclaredCacheOps
+  apply Array.foldl_induction (motive := fun _ ops => op ∈ ops)
+  · exact mem
+  · intro i ops hMem
+    split
+    · split
+      · split
+        · unfold addUnique
+          split
+          · exact hMem
+          · exact Array.mem_push_of_mem _ hMem
+        · exact hMem
+      · exact hMem
+    · exact hMem
+
+theorem addDeclaredCacheOps_nodup {cachedDeclarations : Array Lean.Name}
+    {declared : Array Function} {operations : Array RuntimeOp}
+    (hNd : operations.toList.Nodup) :
+    (addDeclaredCacheOps cachedDeclarations declared operations).toList.Nodup := by
+  unfold addDeclaredCacheOps
+  rw [← Array.foldl_toList]
+  generalize cachedDeclarations.toList = xs
+  induction xs generalizing operations with
+  | nil => exact hNd
+  | cons x rest ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    split
+    · split
+      · split
+        · unfold addUnique
+          split
+          · exact hNd
+          · rename_i hNot
+            rw [Array.toList_push, List.nodup_append]
+            refine ⟨hNd, by simp, fun a ha b hb hEq => ?_⟩
+            rw [List.mem_singleton.mp hb] at hEq
+            rw [hEq] at ha
+            exact hNot (Array.contains_eq_true_of_mem (Array.mem_toList_iff.mp ha))
+        · exact hNd
+      · exact hNd
+    · exact hNd
+
+theorem mem_addDeclaredCacheOps_iff
+    {cachedDeclarations : Array Lean.Name}
+    {declared : Array Function} {operations : Array RuntimeOp} {op : RuntimeOp} :
+    op ∈ addDeclaredCacheOps cachedDeclarations declared operations ↔
+      op ∈ operations ∨
+        ∃ name ∈ cachedDeclarations, ∃ fn kind,
+          declared.find? (·.name == name) = some fn ∧
+          fn.results.toList = [kind] ∧
+          kind ≠ .erased ∧
+          op = .cacheSet name kind := by
+  unfold addDeclaredCacheOps
+  rw [← Array.foldl_toList]
+  have hMemArr : ∀ name, name ∈ cachedDeclarations ↔ name ∈ cachedDeclarations.toList :=
+    fun _ => Array.mem_toList_iff.symm
+  simp only [hMemArr]
+  generalize cachedDeclarations.toList = xs
+  induction xs generalizing operations with
+  | nil => simp
+  | cons x rest ih =>
+    simp only [List.foldl_cons, ih]
+    constructor
+    · intro h
+      rcases h with hStep | ⟨name, hMem, fn, kind, hFind, hRes, hNe, hEq⟩
+      · cases hF : declared.find? (·.name == x) with
+        | none => simp [hF] at hStep; exact .inl hStep
+        | some fn =>
+          simp only [hF] at hStep
+          cases hR : fn.results.toList with
+          | nil => simp [hR] at hStep; exact .inl hStep
+          | cons kind tl =>
+            cases tl with
+            | nil =>
+              simp only [hR] at hStep
+              by_cases hE : (kind != .erased) = true
+              · simp only [hE, ↓reduceIte, addUnique] at hStep
+                split at hStep
+                · exact .inl hStep
+                · rcases Array.mem_push.mp hStep with hOld | hNew
+                  · exact .inl hOld
+                  · exact .inr ⟨x, List.mem_cons_self .., fn, kind, hF, hR,
+                      by simpa [bne_iff_ne] using hE, hNew⟩
+              · simp only [hE] at hStep; exact .inl hStep
+            | cons _ _ => simp [hR] at hStep; exact .inl hStep
+      · exact .inr ⟨name, List.mem_cons_of_mem _ hMem, fn, kind, hFind, hRes, hNe, hEq⟩
+    · intro h
+      rcases h with hAcc | ⟨name, hMem, fn, kind, hFind, hRes, hNe, hEq⟩
+      · left
+        cases hF : declared.find? (·.name == x) with
+        | none => exact hAcc
+        | some fn =>
+          dsimp only
+          cases hR : fn.results.toList with
+          | nil => exact hAcc
+          | cons k tl =>
+            cases tl with
+            | nil =>
+              dsimp only
+              split
+              · dsimp only [addUnique]
+                split
+                · exact hAcc
+                · exact Array.mem_push_of_mem _ hAcc
+              · exact hAcc
+            | cons _ _ => exact hAcc
+      · rcases List.mem_cons.mp hMem with rfl | hRest
+        · left
+          have hBne : (kind != .erased) = true := bne_iff_ne.mpr hNe
+          simp only [hFind, hRes, hBne, ↓reduceIte, addUnique]
+          cases hC : operations.contains (.cacheSet name kind) with
+          | true => simp [hEq, Array.mem_of_contains_eq_true hC]
+          | false => simp [hEq]
+        · exact .inr ⟨name, hRest, fn, kind, hFind, hRes, hNe, hEq⟩
+
 /-- The module built from the lowered declarations, the apply functions and the
 external imports. -/
 def loweredModule (program : Fir.LeanIR.ImpureProgram)
     (declared applied : Array Function) (externals : Array Import) : Module :=
-  let operations := collectRuntimeOps (declared ++ applied)
+  let operations := addDeclaredCacheOps (cachedDeclarationNames program) declared
+    (collectRuntimeOps (declared ++ applied))
   { imports := operations.mapIdx runtimeImport ++ externals
     functions := declared ++ applied
     exports := declared.map (·.name)
@@ -120,7 +245,8 @@ theorem lowerWithClosureTargetFilter_ok_iff {program : Fir.LeanIR.ImpureProgram}
           (cachedDeclarationNames program) candidates?) = .ok declared ∧
         program.decls.filterMapM externalDeclarationRow = .ok externals ∧
         (∀ decl ∈ program.decls, applyArity? decl.name = none) ∧
-        (∀ op ∈ collectRuntimeOps (declared ++ applied), op.abiWellFormed = true) ∧
+        (∀ op ∈ addDeclaredCacheOps (cachedDeclarationNames program) declared
+            (collectRuntimeOps (declared ++ applied)), op.abiWellFormed = true) ∧
         module = loweredModule program declared applied externals := by
   unfold lowerWithClosureTargetFilter
   dsimp only
@@ -131,8 +257,9 @@ theorem lowerWithClosureTargetFilter_ok_iff {program : Fir.LeanIR.ImpureProgram}
   | ok declared =>
     simp only [Bind.bind, Except.bind]
     by_cases fresh : program.decls.all (fun decl => (applyArity? decl.name).isNone) = true
-    · by_cases formed : (collectRuntimeOps (declared ++
-          applyFunctions program (candidates?.getD program.decls) declared)).all
+    · by_cases formed : (addDeclaredCacheOps (cachedDeclarationNames program) declared
+          (collectRuntimeOps (declared ++
+            applyFunctions program (candidates?.getD program.decls) declared))).all
           RuntimeOp.abiWellFormed = true
       · simp only [fresh, formed, ↓reduceIte]
         have fresh' := Array.all_eq_true_iff_forall_mem.mp fresh

@@ -245,7 +245,7 @@ theorem ScalarProgram.unary_terminates
     found unary paramType regular (ClosureTables.ofModule compiled.artifact.symbolic)
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  obtain ⟨_,_,code,chain⟩ := fragment _ mem
+  obtain ⟨_,_,_,code,chain⟩ := fragment _ mem
   obtain ⟨_,empty,resolved⟩ := fragment.compiled compiled accepted
   obtain ⟨_,result,_,_,_,_,_,runs⟩ := direct_behavior compiled accepted admissible found
     regular code chain scalar resolved (services.externals oracle) (services.trap oracle)
