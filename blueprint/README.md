@@ -15,7 +15,8 @@ Start with the [High-Level Overview of FIR](FirBlueprint/Chapters/Overview.lean)
 the [introduction](FirBlueprint/Chapters/Introduction.lean),
 [literature rationale](FirBlueprint/Chapters/Literature.lean), and
 [word-size & source machine](FirBlueprint/Chapters/ArchAndSemantics.lean), then
-follow the [parallel Codex proof frontier](FirBlueprint/Chapters/UnifiedFrontier.lean).
+follow the [parallel Codex proof frontier](FirBlueprint/Chapters/UnifiedFrontier.lean). Each track is a file of
+its own in `FirBlueprint/Chapters/Frontier/`, so an edit rebuilds only that track and the later ones.
 
 ## Build
 

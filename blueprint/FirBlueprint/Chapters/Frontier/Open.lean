@@ -1,0 +1,140 @@
+import Verso
+import VersoManual
+import VersoBlueprint
+import FirBlueprint.Chapters.Frontier.Linking
+
+open Verso.Genre Verso.Genre.Manual Informal
+open Verso.Genre.Manual.InlineLean
+
+set_option verso.blueprint.autoDeps true
+
+#doc (Manual) "Open proof-strategy obligations (live five-count frontier)" =>
+
+The {ref "high-level-overview"}[overview] lists what is open, computed from Lean.
+The nodes below describe that work. Each has the tag of its strategy count in
+`docs/proof-strategy.md`, and `python3 scripts/proof_swarm.py counts` fails if
+these nodes and Lean disagree about what is open. The first two are questions
+about the scope of the statement. They are not premises of the final theorem, so
+they have no count.
+
+:::theorem "open-part1-unrefined-lowering" (parent := "frontier") (owner := "semantics") (uses := "tier1-core-refinement")
+*Scope of the statement, domain widening:* `Unrefined` is currently inside
+`Accepted`. Removing it broadens `Accepted`
+by repairing erased-parameter lowering, replaying the same domain, and adding a
+positive regression for erased references.
+:::
+
+:::theorem "open-part1-public-report-boundary" (parent := "frontier") (owner := "semantics") (uses := "tier1-core-refinement")
+*Scope of the statement, public reports:* Resolve or scope the
+public-report observer collision (`FIR-BUG-wasm-none-public-report-collision`)
+for any public-I/O consumer path by carrying the observation from the reply.
+:::
+
+:::theorem "open-part2-warm-unchanged" (parent := "frontier") (owner := "wasm32") (tags := "count-2-passes") (lean := "FirTalos.Linking.warmUnchanged") (uses := "v2-joint-table-contract, v2-runtime-decrement-adapt")
+*Part 2 pass refinement (`count-2-passes`, closed for Theorem B):* By maintainer
+decision, `ResidentRelease.droppableKinds` was made empty for the proof of
+{bpref "v2-table-correct"}[], so `specializeCheckedDecrementFunction` leaves every function unchanged
+and `FirTalos.Linking.warmUnchanged` discharges `Gaps.unchanged`
+unconditionally for every binary artifact. Re-enabling the `tagged`-local
+decrement optimization later requires its semantic refinement proof.
+:::
+
+:::theorem "open-part3-helper-int-of-nat" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (lean := "FirTalos.Linking.Joint.IntOfNat.entry") (uses := "v2-signature-gaps")
+*Part 3 helper family (`count-3-helpers`, closed):*
+`FirTalos.Linking.Joint.IntOfNat.entry` proves unconditional `All.entry`
+membership of `Int.ofNat` at Lean's owned signature (`(x : tobject) → tobject`,
+`borrow = false`) across immediate, one-limb, and multi-limb `Nat` operands
+with free-list reuse, bump allocation, and marked OOM in both observing and
+bounded runs.
+:::
+
+:::theorem "open-part3-helper-wide-nat-div-mod-pow" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
+*Part 3 helper family (`count-3-helpers`):* Resolve tight-margin headroom for
+wide `Nat.div`, `Nat.mod`, and `Nat.pow` (production selection with private
+workspace vs. headroom charge) and prove linked `All.entry` membership with
+room and exhaustion bounds.
+:::
+
+:::theorem "open-part3-helper-int-mul" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (lean := "FirTalos.Linking.Joint.IntMul.entry") (uses := "v2-joint-table-contract")
+*Part 3 helper family (`count-3-helpers`, closed):*
+`ResidentNatMultiplication.integerFunction` multiplies signed integers directly
+(word-product fast path + Comba wide path with zero boxed `Nat` intermediates,
+resolving the `Int.mul (-2^30) 1` transient frontier bump), and
+`FirTalos.Linking.Joint.IntMul.entry` proves unconditional `All.entry`
+membership across immediate, 1-limb, and multi-limb `Int` operands with
+free-list reuse, bump allocation, and marked OOM in both observing and bounded
+runs.
+:::
+
+:::theorem "open-part3-helper-float-and-nat-staged" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (lean := "FirTalos.Linking.Joint.NatShiftLeft.entry") (uses := "v2-joint-table-contract")
+*Part 3 helper families (`count-3-helpers`, closed):*
+`ResidentNatArithmetic.shiftLeftFunction` shifts directly into a single
+exact-size allocation without materializing `2^right`, and
+`FirTalos.Linking.Joint.NatShiftLeft.entry` integrates arbitrary-precision
+`Nat.shiftLeft` unconditionally into `All.entry` across zero, immediate,
+1-limb, multi-limb, and `≥ 2^35` overflow-cap OOM cases (completing all staged
+helper families alongside all 16/16 IEEE-754 `Float` ops, Comba `Nat.mul`,
+`Nat.{log2, land, lor, shiftRight}`, `String.Pos.Raw.{next, prev, extract}`,
+and `USize.repr`).
+:::
+
+:::theorem "open-part3-helper-container-writes" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
+*Part 3 helper families (`count-3-helpers`):* Wire the remaining `Array`,
+`String` and `ByteArray` helpers into `All.entry`, then any other open helper in
+the order that the sweep of real programs gives. The
+{ref "high-level-overview"}[overview] lists the open ones, computed from Lean.
+:::
+
+:::theorem "open-part3-bridge-to-correct" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.Joint.meetsContract_of_gaps, FirTalos.Linking.Joint.correct_of_gaps") (uses := "v2-joint-table-contract, v2-binary-target-model")
+*Part 3 top-level bridge (`count-3-hypotheses`, closed):*
+`Joint.meetsContract_of_gaps` and `Joint.correct_of_gaps` bridge
+`Joint.tableContract` directly to `Correct binaryModel callPrimitives` across
+arbitrary related hosts. With `FitsHeadroom` keyed to the source host, the
+memory certificate no longer depends on the target host and `Gaps.certificate`
+is eliminated.
+:::
+
+:::theorem "open-part3-imports-covered" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.CheckedRuntime.allowed_of_lower, FirTalos.Linking.Joint.runtimeImport_covered, FirTalos.Linking.Joint.importsCovered_iff, FirTalos.Linking.Joint.Gaps.imports") (uses := "v2-joint-table-contract")
+*Part 3 import coverage is proved from external coverage.*
+For every accepted program that compiles, `Joint.runtimeImport_covered`
+classifies every runtime row as a core operation, a cache write or a closure
+operation. The proof follows checked code and generated apply functions
+through lowering. It needs no `Supported` premise. Given reachable external
+coverage, `Joint.importsCovered_iff` reduces `ImportsCovered` exactly to
+`Gaps.outside`. The theorem `Gaps.imports` supplies this result to
+`Joint.meetsContract_of_gaps`.
+:::
+
+:::theorem "open-part3-public-io-and-privacy" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract")
+*Part 3 external coverage & public I/O (`count-3-hypotheses`,
+`Gaps.externals` and `Gaps.outside`):* `Joint.private_of_publicImported` derives
+`PrivatePrimitives` from `PublicImported` and `SelfContained` for every
+compiled binary artifact. `Gaps.externals` requires hierarchical names for
+all external imports and table entries for the declarations in `CanEnter`.
+`Gaps.outside` requires a helper for any other external import called by a
+routed function, even in code unreachable from the chosen entry. An import
+outside `CanEnter` with no such call needs no helper. For reached `panicCore` calls,
+`Joint.application_refines` now derives hosted trap replay from source
+`.unreach` or earlier exhaustion via `HostedFailure.hosted_unreach` (other
+wrong-shape faults remain excluded per
+`bugs/FIR-BUG-contract-report-before-wrong-shape.md`),
+`PanicCoreService.observing_operations` (`PanicCoreOperation`) supplies
+guarded observing-mode reporting rows for both closure modes, and
+`PanicCoreService.binary_unreachable_of_reports` (`PanicCoreReplay`) consumes
+them to establish `MatchesWrongPrefix` on the actual binary. Remaining steps
+for `tableCorrect` inclusion: proving the `ReportArgs` guard on reached calls,
+bounded-mode report accounting, and wiring into `tableCorrect`. Also open: a
+table entry for every external that an accepted program can enter (the
+`count-3-helpers` nodes), and the host relation for public I/O imports beyond
+self-contained binaries.
+:::
+
+:::theorem "open-covers-stage4-link" (parent := "frontier") (owner := "wasm32") (tags := "count-covers") (uses := "v2-encode-coverage, v2-link-coverage-partial, v2-link-coverage-general")
+*Coverage Stage 4 (`count-covers`):* General core + closures Stage 4 `Covers`
+is proved in {bpref "v2-link-coverage-general"}[]
+(`Fir.Compiler.LinkCoverageGeneral.compileBinaryArtifact_ok_of_general_core_accepted`,
+covering cached constants, closures, constructors, projections, and RC
+helpers). Remaining work extends Stage 4 `LinkCoverage` to programs with
+resident external primitive declarations (`All.entry`), yielding the full
+success-or-`binaryTooLargeError` disjunction in `Covers typedBinaryBackend`.
+:::
