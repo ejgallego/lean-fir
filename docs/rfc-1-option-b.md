@@ -47,18 +47,20 @@ maximum. Write W = 4,294,967,295 and L(v) = `v.log2 / 64 + 1` in Nat.
 | `descriptorCount` | n distinct capture candidates | W |
 | `binaryBytes` | Encoded byte count | `maxBinaryBytes` |
 
-**Open.** Exact indices and sharing depend on compilation. Count distinct
+Exact indices and sharing depend on compilation. Count distinct
 partial-application sites and (declaration, proper prefix length) pairs as
-disjoint candidates. These source bounds alone cannot certify exact indices.
+disjoint candidates. The [source bounds](../Fir/Compiler/BinaryDomain.lean#L94)
+certify sufficient candidates. The [first failing check](../Fir/Compiler/LinkCoverage/FirstFailure.lean#L234)
+identifies the exact operand in the actual plan, including its probes.
 
 `Encoded` requires [this input’s successful lowering, preparation and report
-linking](../Fir/Compiler/Contract.lean#L787), memory, no runtime operations,
+linking](../Fir/Compiler/Contract.lean#L875), memory, no runtime operations,
 `operation? = none` for every import and `encode linked = .ok bytes`.
 No `Metadata.fits` or lookup. Exactly `maxBinaryBytes` passes the size check.
 
 ## Clause 2 · Widen binary support
 
-Adopt [ValidatedBinary](../Fir/Compiler/ValidationDomain.lean) only for B.
+Adopt [ValidatedBinary](../Fir/Compiler/BinaryDomain.lean#L33) only for B.
 Drop `closureFlowSafeProgram`. Keep `validateSupported` via `validated_iff`,
 distinct code entries and resident externs. Hosted compilation uses
 [`adaptHosted`](../integration/talos/FirTalos/HostedBackend.lean#L661)
@@ -70,15 +72,20 @@ and lean-zip Level1 (391) validated and compiled despite failing closure flow.
 On the 725-case corpus at `9684124a8`, binary support rose from 371 to
 410 (+39), and from 322 to 331 (+9) among the 643 accepted cases.
 The con-leche demo gained zero entries. Its 50,907-declaration capture
-had 22 nonresident externs. Source acceptance is separate. Stop widening if an admitted input shows
-a non-size failure,
-misreported operand or missing requested export within budget.
+had 22 nonresident externs. Source acceptance is separate. Stop widening
+if an admitted input shows a non-size failure, misreported operand or
+missing requested export within budget.
 
 ## Proof and implementation only
 
 Preserve typed failures at their origin through `ResidentLinker.transform`
 and `compileBinaryArtifact`, bypassing `manifest` and `reprStr`. Prove each
-refusal iff its check fails first, including planning probes. Option B coverage remains open.
+refusal iff its check fails first, including planning probes. The
+[coverage proof](../Fir/Compiler/LinkCoverage/HonestCoverage.lean) splits on
+an actual linker refusal with a source witness. In its absence, each
+installer discharges its checks after its predecessors succeed.
+[The decoded backend](../integration/talos/FirTalos/Binary/MainTheorem.lean)
+uses the closed-module decoder theorem for the successful branch.
 
 [Lean probe](../Fir/Compiler/LinkCoverage/Draft/OptionB.lean) on the three-step
 subsequence of the raw lowered module proved the 2³¹-byte string failure.
