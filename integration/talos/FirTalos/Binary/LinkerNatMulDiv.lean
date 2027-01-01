@@ -10036,13 +10036,14 @@ theorem mulGeneric_runs_storeView_reuse
         have hP := takeExact_perm (ReleasedBlockIndex.takeExact_sound hTake)
         exact hP.mem_iff.mpr (List.mem_cons_of_mem _ hyRest)
       have hYDead := sv.lists.dead y hyMem
-      have hYLeast : 36 ≤ y.bytes := sv.lists.least y hyMem
-      have hLeast : leastReusable = 36 := rfl
-      have hLinkNat : (linkAt y).toNat = y.address.value + headerBytes := by
+      have hYLeast : 32 ≤ y.bytes := sv.lists.least y hyMem
+      have hLeast : leastReusable = 32 := rfl
+      have hAux3 : headerAux3Offset = 28 := rfl
+      have hLinkNat : (linkAt y).toNat = y.address.value + headerAux3Offset := by
         unfold linkAt
-        exact UInt32.toNat_ofNat_of_lt' (by have := hYDead.limit; have := sv.lists.fits; rw [hB32, h32] at *; omega)
+        exact UInt32.toNat_ofNat_of_lt' (by have := hYDead.limit; have := sv.lists.fits; omega)
       have hNotIn := hOwn.2 y hyMem
-      exact FirTalos.Linking.mem_write32_byte_outside (by rw [hLinkNat]; rw [hLeast, hB32] at hNotIn; rw [hB32]; omega)
+      exact FirTalos.Linking.mem_write32_byte_outside (by rw [hLinkNat]; rw [hLeast] at hNotIn; omega)
   have hAddrNat : (UInt32.ofNat blk.address.value).toNat = blk.address.value :=
     UInt32.toNat_ofNat_of_lt' (by have := sv.lists.fits; omega)
   have hCurLePages : a.host.runtime.heap.heapCursor ≤ b.mem.pages * wasmPageBytes := by
@@ -11300,13 +11301,14 @@ theorem mulFunction_runs_storeView_reuse
         have hP := takeExact_perm (ReleasedBlockIndex.takeExact_sound hTake)
         exact hP.mem_iff.mpr (List.mem_cons_of_mem _ hyRest)
       have hYDead := sv.lists.dead y hyMem
-      have hYLeast : 36 ≤ y.bytes := sv.lists.least y hyMem
-      have hLeast : leastReusable = 36 := rfl
-      have hLinkNat : (linkAt y).toNat = y.address.value + headerBytes := by
+      have hYLeast : 32 ≤ y.bytes := sv.lists.least y hyMem
+      have hLeast : leastReusable = 32 := rfl
+      have hAux3 : headerAux3Offset = 28 := rfl
+      have hLinkNat : (linkAt y).toNat = y.address.value + headerAux3Offset := by
         unfold linkAt
-        exact UInt32.toNat_ofNat_of_lt' (by have := hYDead.limit; have := sv.lists.fits; rw [hB32, h32] at *; omega)
+        exact UInt32.toNat_ofNat_of_lt' (by have := hYDead.limit; have := sv.lists.fits; omega)
       have hNotIn := hOwn.2 y hyMem
-      exact FirTalos.Linking.mem_write32_byte_outside (by rw [hLinkNat]; rw [hLeast, hB32] at hNotIn; rw [hB32]; omega)
+      exact FirTalos.Linking.mem_write32_byte_outside (by rw [hLinkNat]; rw [hLeast] at hNotIn; omega)
   set out := UInt32.ofNat blk.address.value
   set b1 : Store Unit := { b with mem := b.mem.write32 place linkVal }
   have hAddrNat : out.toNat = blk.address.value :=

@@ -55,13 +55,14 @@ theorem StoreView.push (view : StoreView start g a b) {w : Word32} {hdr : Header
   rw [mirrors.cursor] at inside
   have : heapBase = 1024 := rfl
   have : headerBytes = 32 := rfl
-  have : leastReusable = 36 := rfl
+  have : leastReusable = 32 := rfl
+  have : headerAux3Offset = 28 := rfl
   have lt := slot_lt hdr.allocationBytes.toNat
   dsimp only at limit
-  have kept {x : Nat} (link : x < w.value + headerBytes ∨ w.value + leastReusable ≤ x) (table : heapBase ≤ x) :
+  have kept {x : Nat} (link : x < w.value + headerAux3Offset ∨ w.value + leastReusable ≤ x) (table : heapBase ≤ x) :
       (pushed b.mem ⟨w, hdr.allocationBytes.toNat⟩).bytes x = b.mem.bytes x :=
     pushed_bytes (by dsimp only; omega) (by dsimp only; omega) (by dsimp only; omega)
-  have get {x : Nat} (link : x < w.value + headerBytes ∨ w.value + leastReusable ≤ x) (table : heapBase ≤ x) :
+  have get {x : Nat} (link : x < w.value + headerAux3Offset ∨ w.value + leastReusable ≤ x) (table : heapBase ≤ x) :
       (bytesOf (pushed b.mem ⟨w, hdr.allocationBytes.toNat⟩) t.memory.size)[x]? = t.memory[x]? := by
     rw [bytesOf_get]
     split
@@ -129,8 +130,10 @@ theorem StoreView.markDead (view : StoreView start g a b) (rel : HeapRel tables 
     repeat' split at this
     all_goals first | assumption | cases this
   · have here : hdr.forRelease.words[i]? = some word := by
+      have lt : i < 7 := (List.getElem?_eq_some_iff.mp at_).1
       rw [← at_]
-      simp [Header.words, Header.forRelease, deadWords, Header.flags]
+      rcases i with _ | _ | _ | _ | _ | _ | _ | i
+      all_goals first | omega | simp [Header.words, Header.forRelease, deadWords, Header.flags]
     have := (residentHeaderWord memory words (by rw [inside'.size]; exact bound) here).2
     rwa [← UInt32.ofNat_add] at this
 

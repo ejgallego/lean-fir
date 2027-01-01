@@ -49,12 +49,12 @@ Analyzes `.closureMatches fn arity fixed` on `HostedStoreRel` under
    `CallGuard.strict.wrap` failed:
    - **Obstruction 1, closed (`hostedStoreRel_closureMatches_unjustified_mismatch_rejected`):**
      `Hosting.Fine` was `True` on `.closureMatches`, so `CallGuard.strict`
-     accepted a call pointing at the free-list link word of a released block
-     (`66600 = 66568 + 32`), where the host sees a fake closure header and
-     returns `0` (mismatch) while `b.mem` holds the free-list link `0` and
-     the emitted helper traps (`.unreachable`). `Hosting.Fine` now asks for a
-     live source closure, and the control shows that the strict guard refuses
-     this call.
+     accepted a call pointing into a released block (`66600 = 66568 + 32`),
+     where the host sees a fake closure header and returns `0` (mismatch).
+     `Hosting.Fine` now asks for a live source closure, and the control shows
+     that the strict guard refuses this call. The free-list link was once at
+     this address, so the two memories could also disagree there; it is now in
+     the last header word of the dead block.
    - **Obstruction 2 (`hostedStoreRel_closureMatches_dirtyGlobal_traps`):**
      `HostedStoreRel` does not track `b.globals[objGlobal]? = some (.i32 0)`;
      on a live persistent matching closure with `b.globals[objGlobal]? = some (.i32 1)`,
@@ -2093,12 +2093,14 @@ private theorem linearMemory_readUInt32_of_leBytes {m : LinearMemory} {addr : Na
 
 /-- **Control for the clause of `Hosting.Fine` on `.closureMatches`.** Before that clause the strict guard accepted
 this call. The stores `(a, b)` satisfy `HostedStoreRel`, with one released block `⟨66568, 72⟩` and the header of a live
-closure planted in `a` at the free-list link address `66600 = 66568 + 32`:
+closure planted in its payload, at `66600 = 66568 + 32`:
 1. No related source heap justifies `.closureMatches `f 2 1` on `[.i32 66600]`: a live source closure at `66600`
    would overlap the released block.
 2. So the strict guard refuses the call.
-3. The host function alone would return a mismatch, `[.i32 0]`, while `b.mem.read32 66600 = 0` is not the code of
-   a closure and the emitted helper would trap. The guard is what keeps the two sides together here. -/
+3. The host function alone would return a mismatch, `[.i32 0]`.
+
+The free-list link was once at `66600`, so there the two memories could also disagree about this header. The link is
+now in the last header word of the dead block, and both memories hold the planted header. -/
 theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
     let dispatch : ClosureDispatchTable := #[`g, `f]
     let descriptors : ClosureDescriptorTable := #[#[.uint32]]
@@ -2114,8 +2116,7 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
       ¬ Justified (.closureMatches `f 2 1) a [.i32 66600] ∧
       (∃ msg, (CallGuard.strict.wrap (.closureMatches `f 2 1) (closureMatchesFn `f 2 1)).invoke
         a [.i32 66600] = .Trap (refused a) msg) ∧
-      (closureMatchesFn `f 2 1).invoke a [.i32 66600] = .Return [.i32 0] (clearFailure a) ∧
-      b.mem.read32 (UInt32.ofNat 66600) ≠ ObjectKind.closure.code := by
+      (closureMatchesFn `f 2 1).invoke a [.i32 66600] = .Return [.i32 0] (clearFailure a) := by
   let dispatch : ClosureDispatchTable := #[`g, `f]
   let descriptors : ClosureDescriptorTable := #[#[.uint32]]
   let T : Table :=
@@ -2128,15 +2129,14 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
   let sharedByte (x : Nat) : UInt8 :=
     if 66568 ≤ x ∧ x < 66572 then leByte ObjectKind.freed.code (x - 66568)
     else if 66580 ≤ x ∧ x < 66584 then leByte (UInt32.ofNat 72) (x - 66580)
+    else if 66600 ≤ x ∧ x < 66604 then leByte ObjectKind.closure.code (x - 66600)
     else if 66604 ≤ x ∧ x < 66608 then leByte liveFlag (x - 66604)
     else if 66608 ≤ x ∧ x < 66612 then leByte 1 (x - 66608)
     else if 66612 ≤ x ∧ x < 66616 then leByte 40 (x - 66612)
     else if 66620 ≤ x ∧ x < 66624 then leByte 2 (x - 66620)
     else if 66624 ≤ x ∧ x < 66628 then leByte 1 (x - 66624)
     else 0
-  let hostByte (x : Nat) : UInt8 :=
-    if 66600 ≤ x ∧ x < 66604 then leByte ObjectKind.closure.code (x - 66600)
-    else sharedByte x
+  let hostByte (x : Nat) : UInt8 := sharedByte x
   let wasmByte (x : Nat) : UInt8 :=
     if 32 ≤ x ∧ x < 36 then leByte (UInt32.ofNat 66568) (x - 32)
     else sharedByte x
@@ -2187,13 +2187,10 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
   have hMir : Mirrors 66568 aHeap tHeap := {
     bytes := fun x hOwn hLt => by
       have hLt' : x < 2 * wasmPageBytes := by simpa [aHeap, hAMemSz] using hLt
-      obtain ⟨hGe, hNotLink⟩ := hOwn
-      have hOutLink : x < 66600 ∨ 66604 ≤ x := by
-        have := hNotLink blk (List.mem_cons_self ..)
-        simpa [blk, headerBytes, leastReusable, Word32.ofUInt32] using this
+      have hGe := hOwn.1
       simp only [aHeap, tHeap, hAGet?, hTGet?, hLt', ↓reduceIte, Option.some.injEq]
       simp only [hostByte, wasmByte]
-      rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+      rw [ite_eq_right (by omega)]
     size := by simp [aHeap, tHeap, hAMemSz, hTMemSz]
     cursor := rfl
     frontier := hTFront
@@ -2230,7 +2227,7 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
         limit := by rw [hBlkAddr]; simp only [blk]; omega
         header := fun idx w hAt => ?_
       }
-      rcases idx with _ | _ | _ | _ | _ | _ | _ | _ | idx
+      rcases idx with _ | _ | _ | _ | _ | _ | _ | idx
       · simp only [deadWords, List.getElem?_cons_zero, Option.some.injEq] at hAt; subst hAt
         rw [hBlkAddr]
         exact read32_of_leBytes (by unfold UInt32.size; omega)
@@ -2265,10 +2262,6 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
         rw [hBlkAddr]
         exact hBRead32_zero _ (by unfold UInt32.size; omega) fun k hk1 hk2 => by
           simp only [b, wasmByte, sharedByte, wasmPageBytes]; repeat' (first | rw [ite_eq_left (by omega)] | rw [ite_eq_right (by omega)])
-      · simp only [deadWords, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at hAt; subst hAt
-        rw [hBlkAddr]
-        exact hBRead32_zero _ (by unfold UInt32.size; omega) fun k hk1 hk2 => by
-          simp only [b, wasmByte, sharedByte, wasmPageBytes]; repeat' (first | rw [ite_eq_left (by omega)] | rw [ite_eq_right (by omega)])
       · simp [deadWords] at hAt
     least := fun r hr => by simp only [List.mem_singleton] at hr; subst hr; simp only [blk, leastReusable, headerBytes]; omega
     apart := List.Pairwise.cons (by simp) .nil
@@ -2285,10 +2278,10 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
             (by simp only [b, wasmByte, sharedByte, wasmPageBytes]; repeat' rw [ite_eq_left (by omega)]; rfl)
             (by simp only [b, wasmByte, sharedByte, wasmPageBytes]; repeat' rw [ite_eq_left (by omega)]; rfl)
             (by simp only [b, wasmByte, sharedByte, wasmPageBytes]; repeat' rw [ite_eq_left (by omega)]; rfl)
-        · change b.mem.read32 (UInt32.ofNat (blk.address.value + headerBytes)) = 0
+        · change b.mem.read32 (UInt32.ofNat (blk.address.value + headerAux3Offset)) = 0
           rw [hBlkAddr]
-          exact hBRead32_zero _ (by unfold UInt32.size headerBytes; omega) fun k hk1 hk2 => by
-            have hHB : headerBytes = 32 := rfl
+          exact hBRead32_zero _ (by unfold UInt32.size headerAux3Offset; omega) fun k hk1 hk2 => by
+            have hAux3 : headerAux3Offset = 28 := rfl
             simp only [b, wasmByte, sharedByte, wasmPageBytes]; repeat' (first | rw [ite_eq_left (by omega)] | rw [ite_eq_right (by omega)])
       · have hSlot : slot blk.bytes = 8 := by decide
         have hIn : inSlot [blk] idx = [] := by
@@ -2335,10 +2328,10 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
       ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     all_goals
       exact linearMemory_readUInt32_of_leBytes (by simp only [hAMemSz, wasmPageBytes]; omega)
-        (by simp only [hAGet?, hostByte, sharedByte, wasmPageBytes]; repeat' rw [ite_eq_left (by omega)]; rfl)
-        (by simp only [hAGet?, hostByte, sharedByte, wasmPageBytes]; repeat' rw [ite_eq_left (by omega)]; rfl)
-        (by simp only [hAGet?, hostByte, sharedByte, wasmPageBytes]; repeat' rw [ite_eq_left (by omega)]; rfl)
-        (by simp only [hAGet?, hostByte, sharedByte, wasmPageBytes]; repeat' rw [ite_eq_left (by omega)]; rfl)
+        (by simp only [hAGet?, hostByte, sharedByte, wasmPageBytes]; repeat' (first | rw [ite_eq_left (by omega)] | rw [ite_eq_right (by omega)]); all_goals rfl)
+        (by simp only [hAGet?, hostByte, sharedByte, wasmPageBytes]; repeat' (first | rw [ite_eq_left (by omega)] | rw [ite_eq_right (by omega)]); all_goals rfl)
+        (by simp only [hAGet?, hostByte, sharedByte, wasmPageBytes]; repeat' (first | rw [ite_eq_left (by omega)] | rw [ite_eq_right (by omega)]); all_goals rfl)
+        (by simp only [hAGet?, hostByte, sharedByte, wasmPageBytes]; repeat' (first | rw [ite_eq_left (by omega)] | rw [ite_eq_right (by omega)]); all_goals rfl)
   have hVal66600 : (Word32.ofUInt32 66600).value = 66600 := by simp [Word32.ofUInt32]
   have hCls66600 : (Word32.ofUInt32 66600).classify = .heap := by
     unfold Word32.classify; rw [hVal66600]
@@ -2417,12 +2410,7 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
     have hStepEq : Fir.Wasm.Concrete.closureMatches a.host.runtime.heap a.host.closureDispatch
         a.host.closureDescriptors (Word32.ofUInt32 66600) `f 2 1 = .ok 0 := hMatch66600
     rw [hStepEq]; rfl
-  have hWasmZero : b.mem.read32 (UInt32.ofNat 66600) ≠ ObjectKind.closure.code := by
-    have hZ : b.mem.read32 (UInt32.ofNat 66600) = 0 :=
-      hBRead32_zero 66600 (by unfold UInt32.size; omega) fun k hk1 hk2 => by
-        simp only [b, wasmByte, sharedByte, wasmPageBytes]; repeat' (first | rw [ite_eq_left (by omega)] | rw [ite_eq_right (by omega)])
-    rw [hZ]; decide
-  exact ⟨a, b, hRel, hNot, hRefused, hInvoke, hWasmZero⟩
+  exact ⟨a, b, hRel, hNot, hRefused, hInvoke⟩
 
 /-- **Obstruction 2 (missing `objGlobal = 0` invariant in `HostedStoreRel`):**
 Even for a live, persistent, matching closure (zero released blocks!),

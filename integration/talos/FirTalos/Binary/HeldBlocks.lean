@@ -57,7 +57,7 @@ theorem keeps_recycled {w : Word32} {bytes frontier : Nat} (dead : DeadBlock mem
     split
     · next least =>
       have := dead.limit; have := slot_lt bytes
-      have : heapBase = 1024 := rfl; have : headerBytes = 32 := rfl; have : leastReusable = 36 := rfl
+      have : heapBase = 1024 := rfl; have : headerBytes = 32 := rfl; have : leastReusable = 32 := rfl
       dsimp only at *
       exact pushed_bytes (by dsimp only; omega) (by dsimp only; omega) (by dsimp only; omega)
     · rfl
@@ -65,7 +65,7 @@ theorem keeps_recycled {w : Word32} {bytes frontier : Nat} (dead : DeadBlock mem
   split
   · next least =>
     have := base r at_; have := apart r at_; have := dead.limit; have := slot_lt bytes
-    have : heapBase = 1024 := rfl; have : headerBytes = 32 := rfl; have : leastReusable = 36 := rfl
+    have : heapBase = 1024 := rfl; have : headerBytes = 32 := rfl; have : leastReusable = 32 := rfl
     simp only [Apart] at *
     exact pushed_bytes (by dsimp only; omega) (by dsimp only; omega) (by dsimp only; omega)
   · rfl

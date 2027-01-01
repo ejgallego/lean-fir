@@ -67,14 +67,13 @@ The lower reserved memory prefix stores a private segregated-head table. The
 heap begins at `heapBase`, so no live Lean object can overlap these words.
 Aligned extents hash by their eight-byte size class; collisions retain an
 exact-extent check in the linked list. A dead block's private link occupies its
-first ignored payload word, keeping every semantic dead-header field zero.
-Header-only blocks have no such private lane and are conservatively excluded
-from reuse.
+last header word, which has no meaning in a dead block. So header-only blocks
+can be reused too. Every allocating helper overwrites this word.
 -/
 def freeListBucketCount : Nat := heapBase / 4
 def freeListBucketMask : Nat := freeListBucketCount - 1
-def freeListLinkOffset : Nat := headerBytes
-def minimumReusableAllocationBytes : Nat := headerBytes + 4
+def freeListLinkOffset : Nat := headerAux3Offset
+def minimumReusableAllocationBytes : Nat := headerBytes
 
 private def trapWhenTrue (condition : List Instruction) : List Instruction :=
   condition ++ [.ifElse [.unreachable] []]
@@ -298,9 +297,6 @@ authoritative exact-size discriminator.
   trapWhenTrue [
     .localGet candidate,
     .i32Load .uint32 (u32 headerAux2Offset)] ++
-  trapWhenTrue [
-    .localGet candidate,
-    .i32Load .uint32 (u32 headerAux3Offset)] ++
   [.localGet candidate,
     .i32Load .uint32 (u32 headerAllocationBytesOffset),
     .localSet allocationBytesLocal] ++
@@ -434,11 +430,7 @@ resident release helper is its only production caller.
       .localSet current,
       .localGet address,
       .localSet candidate] ++
-    validateCandidateBody ++ [
-      .localGet allocationBytesLocal,
-      .i32Const .uint32 (u32 minimumReusableAllocationBytes),
-      .i32LtU,
-      .ifElse [.ret] []] ++
+    validateCandidateBody ++
     bucketAddressBody allocationBytesLocal bucketAddress ++ [
       .localGet bucketAddress,
       .i32Load .uint32 0,
@@ -580,8 +572,8 @@ existing physical indices remain stable.
 #guard allocatorModule.memory == some ResidentRuntime.residentMemory
 #guard freeListBucketCount == 256
 #guard freeListBucketMask == 255
-#guard freeListLinkOffset == headerBytes
-#guard minimumReusableAllocationBytes == 36
+#guard freeListLinkOffset + 4 == headerBytes
+#guard minimumReusableAllocationBytes == headerBytes
 #guard Fir.Wasm.validateModule allocatorModule |>.isOk
 #guard Fir.Wasm.Emit.encode allocatorModule |>.isOk
 #guard oomFrontierMark == 4294967295

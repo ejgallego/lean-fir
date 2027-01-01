@@ -343,7 +343,7 @@ theorem descriptors_through (t : Through Q Q1) (leaf : ∀ i, MarkerCode i → Q
 
 theorem freed_through (t : Through Q Q1) (leaf : ∀ i, MarkerCode i → Q1 i) : Q canonicalFreedBody := by
   unfold canonicalFreedBody
-  rw [show List.range 4 = [0, 1, 2, 3] from rfl]
+  rw [show List.range 3 = [0, 1, 2] from rfl]
   simp only [requireTrue, trapWhenTrue, equalsConst, List.flatMap_cons, List.flatMap_nil, List.cons_append, List.nil_append,
     List.append_nil]
   through t leaf

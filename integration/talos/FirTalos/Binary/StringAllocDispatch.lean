@@ -124,16 +124,17 @@ theorem string_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n : Wasm.M
         dsimp only [SpecHeap.Apart] at hApartY
         have hDeadY := sv.lists.dead y hyMem
         have hLeastY := sv.lists.least y hyMem
-        have hLinkToNat : (linkAt y).toNat = y.address.value + headerBytes := by
+        have hAux3 : headerAux3Offset = 28 := rfl
+        have hLinkToNat : (linkAt y).toNat = y.address.value + headerAux3Offset := by
           unfold linkAt
           exact UInt32.toNat_ofNat_of_lt' (by
             have : headerBytes = 32 := rfl
             have : y.address.value + y.bytes ≤ s.heapCursor := hDeadY.limit
-            have : leastReusable = 36 := rfl
+            have : leastReusable = 32 := rfl
             omega)
         rw [hLinkToNat]
         have hB : headerBytes = 32 := rfl
-        have hLR : leastReusable = 36 := rfl
+        have hLR : leastReusable = 32 := rfl
         rcases hApartY with h1 | h2 <;> omega
     have hFront' : ({ s' with released := rest } : MemoryState).FrontierInvariant :=
       ⟨hSF'.cursorAligned, hSF'.cursorInBounds, hSF'.unusedZero⟩

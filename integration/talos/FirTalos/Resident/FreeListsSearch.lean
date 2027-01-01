@@ -22,7 +22,7 @@ def validateProgram (candidate end_ size current : Nat) : Wasm.Program :=
     .localGet end_, .localGet candidate, .ltU, trap, .localGet current, .localGet end_, .ltU, trap,
     .localGet candidate, .load32 0, .const ObjectKind.freed.code, .ne, trap,
     .localGet candidate, .load32 4, trap, .localGet candidate, .load32 8, trap, .localGet candidate, .load32 16, trap,
-    .localGet candidate, .load32 20, trap, .localGet candidate, .load32 24, trap, .localGet candidate, .load32 28, trap,
+    .localGet candidate, .load32 20, trap, .localGet candidate, .load32 24, trap,
     .localGet candidate, .load32 12, .localSet size,
     .localGet size, .const 32, .ltU, trap, .localGet size, .const 7, .and, trap,
     .localGet candidate, .localGet size, .add, .localSet end_,
@@ -30,9 +30,9 @@ def validateProgram (candidate end_ size current : Nat) : Wasm.Program :=
 
 /-- What the search does with a candidate. -/
 def candidateProgram : Wasm.Program :=
-  validateProgram 8 2 6 1 ++ [.localGet 8, .load32 32, .localSet 10, .localGet 6, .localGet 0, .eq,
+  validateProgram 8 2 6 1 ++ [.localGet 8, .load32 28, .localSet 10, .localGet 6, .localGet 0, .eq,
     .iff 0 0
-      [.localGet 9, .eqz, .iff 0 0 [.localGet 7, .localGet 10, .store32 0] [.localGet 9, .localGet 10, .store32 32],
+      [.localGet 9, .eqz, .iff 0 0 [.localGet 7, .localGet 10, .store32 0] [.localGet 9, .localGet 10, .store32 28],
         .localGet 8, .ret]
       [.localGet 8, .localSet 9, .localGet 10, .localSet 8, .br 2]]
 
@@ -171,7 +171,6 @@ theorem wp_validate {frontier candidate end_ size current : Nat} {b : ReleasedBl
   refine wp_load (n := b.address.value + 4 * 4) (getC ..) (by rw [wordNat]; rfl) (by omega) (dead.header 4 _ rfl) (wp_pass ?_)
   refine wp_load (n := b.address.value + 4 * 5) (getC ..) (by rw [wordNat]; rfl) (by omega) (dead.header 5 _ rfl) (wp_pass ?_)
   refine wp_load (n := b.address.value + 4 * 6) (getC ..) (by rw [wordNat]; rfl) (by omega) (dead.header 6 _ rfl) (wp_pass ?_)
-  refine wp_load (n := b.address.value + 4 * 7) (getC ..) (by rw [wordNat]; rfl) (by omega) (dead.header 7 _ rfl) (wp_pass ?_)
   refine wp_load (n := b.address.value + 4 * 3) (getC ..) (by rw [wordNat]; rfl) (by omega) (dead.header 3 _ rfl) ?_
   refine wp_set (setS _ _ _) (values ..) ?_
   refine wp_not_below (getS ..) (by rw [UInt32.lt_iff_toNat_lt, bytesNat]; simp; omega) ?_
@@ -196,7 +195,7 @@ def previousOf (done : ReleasedBlockIndex) : UInt32 :=
 /-- The number of blocks in the list from `head` on. -/
 def steps (mem : Wasm.Mem) : Nat → UInt32 → Nat
   | 0, _ => 0
-  | fuel + 1, head => if head = 0 then 0 else steps mem fuel (mem.read32 (head + 32)) + 1
+  | fuel + 1, head => if head = 0 then 0 else steps mem fuel (mem.read32 (head + 28)) + 1
 
 theorem steps_chain {mem : Wasm.Mem} {todo : ReleasedBlockIndex} {head : UInt32} {fuel : Nat} (chain : Chain mem head todo)
     (nonzero : ∀ b ∈ todo, word b ≠ 0) (enough : todo.length ≤ fuel) : steps mem fuel head = todo.length := by
@@ -209,7 +208,7 @@ theorem steps_chain {mem : Wasm.Mem} {todo : ReleasedBlockIndex} {head : UInt32}
     cases fuel with
     | zero => simp at enough
     | succ fuel =>
-      have link : word b + 32 = linkAt b := (UInt32.ofNat_add ..).symm
+      have link : word b + 28 = linkAt b := (UInt32.ofNat_add ..).symm
       rw [steps, ite_eq_right (by rw [chain.1]; exact nonzero b (List.mem_cons_self ..)), chain.1, link,
         ih chain.2 (fun x mem => nonzero x (List.mem_cons_of_mem _ mem)) (Nat.le_of_succ_le_succ enough)]
       rfl
@@ -239,13 +238,13 @@ theorem wp_candidate {bytes : Nat} {done : ReleasedBlockIndex} {e s n : UInt32} 
   have dead := lists.dead b at_
   have limit' := dead.limit
   have sizeMax : UInt32.size = 4294967296 := rfl
-  have header : headerBytes = 32 := rfl
+  have link_ : headerAux3Offset = 28 := rfl
   have wordNat {x : ReleasedBlock} (at_ : x ∈ blocks) : (word x).toNat = x.address.value :=
     UInt32.toNat_ofNat_of_lt' (by have := lists.bounds at_; omega)
-  have linkSum (x : ReleasedBlock) : word x + 32 = linkAt x := (UInt32.ofNat_add ..).symm
+  have linkSum (x : ReleasedBlock) : word x + 28 = linkAt x := (UInt32.ofNat_add ..).symm
   refine wp_validate (frame := fun e s => searchFrame _ _ e s _ _ _ _) dead lists.fits inside (fun _ _ => rfl) (fun _ _ => rfl)
     (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) ?_
-  refine wp_load (n := b.address.value + headerBytes) rfl (by rw [wordNat at_]; rfl) (by omega) rfl ?_
+  refine wp_load (n := b.address.value + headerAux3Offset) rfl (by rw [wordNat at_]; rfl) (by omega) rfl ?_
   refine wp_set (L' := searchFrame _ _ _ _ _ _ _ (st.mem.read32 (linkAt b))) (fun _ => rfl) rfl ?_
   simp only [Wasm.wp_localGet_cons, Wasm.wp_eq_cons,
     show ∀ a b c d e f g h, (searchFrame a b c d e f g h).get 6 = some (.i32 d) from fun _ _ _ _ _ _ _ _ => rfl,
@@ -280,7 +279,7 @@ theorem wp_candidate {bytes : Nat} {done : ReleasedBlockIndex} {e s n : UInt32} 
       rw [previous, ite_eq_right (c := word y = 0) (lists.word_ne at'), ite_eq_right (by decide)]
       refine ResidentMemoryRel.wp_store32_localGet_of_inBounds (address := word y) (tail := []) rfl rfl ?_ ?_
       · rw [wordNat at']
-        change _ + 32 + 4 ≤ _
+        change _ + 28 + 4 ≤ _
         omega
       · simpa [ResidentMemoryRel.write32Store, linkSum] using hit
   · have differ : UInt32.ofNat b.bytes ≠ UInt32.ofNat bytes := fun eq => same (by

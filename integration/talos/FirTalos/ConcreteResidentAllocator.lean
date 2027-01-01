@@ -494,9 +494,6 @@ def validateCandidateSource : List Fir.Wasm.Instruction :=
   trapWhenTrueSource [
     .localGet candidateId,
     .i32Load .uint32 (UInt32.ofNat headerAux2Offset)] ++
-  trapWhenTrueSource [
-    .localGet candidateId,
-    .i32Load .uint32 (UInt32.ofNat headerAux3Offset)] ++
   [.localGet candidateId,
     .i32Load .uint32 (UInt32.ofNat headerAllocationBytesOffset),
     .localSet allocationBytesId] ++

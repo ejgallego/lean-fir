@@ -56,7 +56,7 @@ function measure(entry, rounds) {
   const afterFirst = exp.fir_heap_frontier() >>> 0;
   const scan1 = scanArena(exp.memory, initialFrontier, afterFirst);
 
-  // Second call on the same instance (40-byte free list is now warm).
+  // Second call on the same instance (the free lists are now warm).
   const ret2 = exp[entry](rounds) >>> 0;
   assert.equal(ret2, 0);
   const afterSecond = exp.fir_heap_frontier() >>> 0;
@@ -93,32 +93,19 @@ for (const entry of scenarios) {
     console.log(JSON.stringify(r));
 
     assert.equal(r.liveCold, 0, `${entry} leaked live objects`);
-    assert.equal(r.freeHead32, 0, `${entry} unexpectedly populated 32-byte free list`);
 
-    if (entry === "arrayEmptyGrowDrop" || entry === "stringEmptyGrowDrop" ||
-        entry === "byteArrayEmptyGrowDrop") {
-      assert.equal(r.deltaCold, 40 + 32 * n);
-      assert.equal(r.deltaWarm, 32 * n);
-      assert.equal(r.dead32Cold, n);
-      assert.equal(r.dead40Cold, 1);
-      assert.notEqual(r.freeHead40, 0);
-      assert.equal(r.dead32AfterTwo, 2 * n);
-    } else if (entry === "arrayEmptyDropOnly") {
-      assert.equal(r.deltaCold, 32 * n);
-      assert.equal(r.deltaWarm, 32 * n);
-      assert.equal(r.dead32Cold, n);
-      assert.equal(r.dead40Cold, 0);
-      assert.equal(r.freeHead40, 0);
-      assert.equal(r.dead32AfterTwo, 2 * n);
-    } else if (entry === "arrayCap1PushDrop") {
-      // Control: 40-byte blocks are recycled and reused on every round.
-      assert.equal(r.deltaCold, 40);
-      assert.equal(r.deltaWarm, 0);
-      assert.equal(r.dead32Cold, 0);
-      assert.equal(r.dead40Cold, 1);
-      assert.notEqual(r.freeHead40, 0);
-    }
+    // Each size needs one block, whatever the number of rounds. The second call needs none.
+    const uses32 = entry !== "arrayCap1PushDrop";
+    const uses40 = entry !== "arrayEmptyDropOnly";
+    assert.equal(r.deltaCold, (uses32 ? 32 : 0) + (uses40 ? 40 : 0),
+      `${entry} grew with the number of rounds`);
+    assert.equal(r.deltaWarm, 0, `${entry} grew on the second call`);
+    assert.equal(r.dead32Cold, uses32 ? 1 : 0);
+    assert.equal(r.dead40Cold, uses40 ? 1 : 0);
+    assert.equal(r.dead32AfterTwo, r.dead32Cold);
+    assert.equal(r.freeHead32 !== 0, uses32, `${entry} 32-byte free list`);
+    assert.equal(r.freeHead40 !== 0, uses40, `${entry} 40-byte free list`);
   }
 }
 
-console.log("CONFIRMED: freed 32-byte blocks are never reused (delta = 32 * N bytes/call; 40-byte control delta = 0 warm).");
+console.log("PASS: freed 32-byte blocks are reused; heap growth does not depend on the number of rounds.");

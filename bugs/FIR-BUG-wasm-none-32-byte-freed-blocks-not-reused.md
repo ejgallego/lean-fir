@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-32-byte-freed-blocks-not-reused
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 9783432ed3a2cfe410bc6a86f8192b811d0890ed
@@ -9,7 +9,7 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-30
 reproduction: bugs/repro/Freed32ByteBlockLeak.lean
-regression: none
+regression: integration/talos/artifact/resident-allocator-client.mjs
 ---
 
 # Summary
@@ -362,4 +362,19 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed with option (b). The free-list link of a dead block is now its last
+header word (`headerAux3Offset`, 28), and each block of at least 32 bytes is
+reused. No live object changes its size or layout, and no trusted statement
+changes. The sections above describe the state before the fix.
+
+- `validateCandidateBody` and the persistence marker (`canonicalFreedBody`) no
+  longer read this word in a dead block. The hosted model still has 0 there;
+  `Own` in `Binary/HostedView.lean` leaves the word out of the memory relation.
+- Every helper that allocates overwrites the word or clears the whole block.
+
+`bugs/repro/freed-32-byte-block-leak.mjs` now requires bounded growth. For 100,
+1000 and 10000 rounds the heap grows by 72 bytes in the three grow-and-drop
+loops and by 32 bytes in `arrayEmptyDropOnly`; a second call adds 0 bytes.
+`resident-allocator-client.mjs` checks the reuse of a chain of two 32-byte
+blocks, and `resident-cache-client.mjs` checks that the marker accepts a dead
+child that carries a link.

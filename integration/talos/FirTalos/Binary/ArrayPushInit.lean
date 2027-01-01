@@ -322,6 +322,8 @@ private theorem link_end {mem : Wasm.Mem} {frontier bytes : Nat}
     have least := free.least y hy
     have fits := free.fits
     unfold leastReusable at least
+    have : headerBytes = 32 := rfl
+    have : headerAux3Offset = 28 := rfl
     unfold linkAt
     rw [UInt32.toNat_ofNat_of_lt' (by omega)]
     omega

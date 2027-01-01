@@ -149,6 +149,8 @@ private def ownedBody (descriptors : Array (Array AbiKind)) :
             equalsConst .uint32 ObjectKind.opaque.code ++
             [.ifElse opaqueBody [.ret]])])])
 
+/-- The last header word of a dead block is the free-list link of the allocator, so this
+check does not read it. -/
 private def canonicalFreedBody : List Instruction :=
   requireTrue (
     [.localGet kindLocal] ++
@@ -159,7 +161,7 @@ private def canonicalFreedBody : List Instruction :=
       [.localGet addressLocal,
         .i32Load .uint32 (u32 headerRefCountOffset)] ++
         equalsConst .uint32 0) ++
-    (List.range 4).flatMap fun index =>
+    (List.range 3).flatMap fun index =>
       requireTrue (
         [.localGet addressLocal,
           .i32Load .uint32 (u32 (headerAux0Offset + 4 * index))] ++

@@ -636,8 +636,10 @@ theorem byteArray_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n : Was
           have hPrevLim : prev.address.value + prev.bytes ≤ s.heapCursor := hDeadPrev.limit
           have hPrevLeast : leastReusable ≤ prev.bytes := sv.lists.least prev hPrevMem
           have hHB : headerBytes = 32 := rfl
-          have hLeR : leastReusable = 36 := rfl
-          have hLinkNat : (linkAt prev).toNat = prev.address.value + headerBytes := by
+          have hLeR : leastReusable = 32 := rfl
+          have hAux3 : headerAux3Offset = 28 := rfl
+          have hHeader : headerBytes = 32 := rfl
+          have hLinkNat : (linkAt prev).toNat = prev.address.value + headerAux3Offset := by
             unfold linkAt
             exact UInt32.toNat_ofNat_of_lt' (by omega)
           omega

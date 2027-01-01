@@ -5829,8 +5829,6 @@ private theorem validateFunction_allocateFunction {m : Fir.Wasm.Module}
           .ifElse [.unreachable] [],
           .localGet ⟨`candidate⟩, .i32Load .uint32 (UInt32.ofNat Concrete.headerAux2Offset),
           .ifElse [.unreachable] [],
-          .localGet ⟨`candidate⟩, .i32Load .uint32 (UInt32.ofNat Concrete.headerAux3Offset),
-          .ifElse [.unreachable] [],
           .localGet ⟨`candidate⟩, .i32Load .uint32 (UInt32.ofNat Concrete.headerAllocationBytesOffset),
           .localSet ⟨`allocationBytes⟩] ++
          [.localGet ⟨`allocationBytes⟩, .i32Const .uint32 (UInt32.ofNat Concrete.headerBytes), .i32LtU,
@@ -5872,8 +5870,6 @@ private theorem validateFunction_allocateFunction {m : Fir.Wasm.Module}
         [.localGet ⟨`candidate⟩, .i32Load .uint32 (UInt32.ofNat Concrete.headerAux1Offset),
          .ifElse [.unreachable] [],
          .localGet ⟨`candidate⟩, .i32Load .uint32 (UInt32.ofNat Concrete.headerAux2Offset),
-         .ifElse [.unreachable] [],
-         .localGet ⟨`candidate⟩, .i32Load .uint32 (UInt32.ofNat Concrete.headerAux3Offset),
          .ifElse [.unreachable] [],
          .localGet ⟨`candidate⟩, .i32Load .uint32 (UInt32.ofNat Concrete.headerAllocationBytesOffset),
          .localSet ⟨`allocationBytes⟩] = .ok { fallthrough := some [], branches := [] } := by

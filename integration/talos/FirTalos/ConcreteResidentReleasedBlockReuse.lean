@@ -11,7 +11,7 @@ open Fir.Wasm.Concrete
 /-!
 # Production released-block reuse attachment
 
-This module attaches W7's reduction-visible payload-link recycler to the
+This module attaches W7's reduction-visible header-link recycler to the
 representation-independent W6 contract in
 `ReleasedBlockReuseCorrectness`.  It records exact source equations and the
 semantic extent facts needed by a future instruction-execution theorem.
@@ -25,20 +25,15 @@ location from `RefinementWitness` before the address is rebound.
 
 def addressId : Lean.FVarId := ⟨`address⟩
 
-/-- Exact source body of the private recycler.  The payload link is written
+/-- Exact source body of the private recycler.  The link is written
 before the reserved-prefix head, so a published head always names a linked
-candidate.  The early return excludes allocations without a link word. -/
+candidate.  The link is the last header word, so each allocation has one. -/
 def recyclerSource (frontierIndex : Nat) : List Fir.Wasm.Instruction :=
   [.globalGet frontierIndex .uint32,
     .localSet ResidentAllocator.currentId,
     .localGet addressId,
     .localSet ResidentAllocator.candidateId] ++
-  ResidentAllocator.validateCandidateSource ++ [
-    .localGet ResidentAllocator.allocationBytesId,
-    .i32Const .uint32 (UInt32.ofNat
-      Fir.Wasm.Emit.ResidentAllocator.minimumReusableAllocationBytes),
-    .i32LtU,
-    .ifElse [.ret] []] ++
+  ResidentAllocator.validateCandidateSource ++
   Fir.Wasm.Emit.ResidentAllocator.bucketAddressBody
     ResidentAllocator.allocationBytesId ResidentAllocator.bucketAddressId ++ [
     .localGet ResidentAllocator.bucketAddressId,

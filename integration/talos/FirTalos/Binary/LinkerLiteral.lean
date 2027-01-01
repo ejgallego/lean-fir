@@ -2064,7 +2064,7 @@ theorem storeView_alloc_reuse {start g bytes : Nat} {a : Store Host} {b : Store 
     have hPW : (blk :: rest).Pairwise Apart := (hPerm.pairwise_iff Apart.symm).mp sv.lists.apart
     exact (List.pairwise_cons.mp hPW).1
   have hPlaceRange : place.toNat + 4 ≤ start ∨
-      ∃ y ∈ rest, y.address.value + headerBytes ≤ place.toNat ∧ place.toNat + 4 ≤ y.address.value + leastReusable := by
+      ∃ y ∈ rest, y.address.value + headerAux3Offset ≤ place.toNat ∧ place.toNat + 4 ≤ y.address.value + leastReusable := by
     rcases hPlace with rfl | ⟨y, hy, rfl⟩
     · left
       have hSlotLt : slot bytes < 256 := slot_lt bytes
@@ -2074,11 +2074,13 @@ theorem storeView_alloc_reuse {start g bytes : Nat} {a : Store Host} {b : Store 
     · right
       have hDeadY := hLists1.dead y hy
       have hLeastY := hMir.least y (hRestSub y hy)
-      have hLinkNat : (linkAt y).toNat = y.address.value + headerBytes := by
+      have hAux3 : headerAux3Offset = 28 := rfl
+      have hHeader : headerBytes = 32 := rfl
+      have hLinkNat : (linkAt y).toNat = y.address.value + headerAux3Offset := by
         unfold linkAt
         have := hDeadY.limit
         have hB : headerBytes = 32 := rfl
-        have hLR : leastReusable = 36 := rfl
+        have hLR : leastReusable = 32 := rfl
         exact UInt32.toNat_ofNat_of_lt' (by omega)
       exact ⟨y, hy, by omega, by unfold leastReusable; omega⟩
   -- FreeLists preserved after `writeMem` at `blk` (disjoint from `[0, heapBase)` and all `y ∈ rest`)
@@ -2099,7 +2101,7 @@ theorem storeView_alloc_reuse {start g bytes : Nat} {a : Store Host} {b : Store 
       have hLeastR := hMir.least r (hRestSub r hr)
       refine hDeadR.congr (Nat.le_refl _) fun j hj => ?_
       have hB : headerBytes = 32 := rfl
-      have hLR : leastReusable = 36 := rfl
+      have hLR : leastReusable = 32 := rfl
       have hLimR : r.address.value + r.bytes ≤ s.heapCursor := hDeadR.limit
       apply hOutWord
       · rw [UInt32.toNat_ofNat_of_lt' (by omega)]; omega
@@ -2119,9 +2121,11 @@ theorem storeView_alloc_reuse {start g bytes : Nat} {a : Store Host} {b : Store 
       have hLeastR := hMir.least r (hRestSub r hrMem)
       have hAp := hBlkApartRest r hrMem
       have hB : headerBytes = 32 := rfl
-      have hLR : leastReusable = 36 := rfl
+      have hLR : leastReusable = 32 := rfl
       have hLimR : r.address.value + r.bytes ≤ s.heapCursor := hDeadR.limit
-      have hLinkNat : (linkAt r).toNat = r.address.value + headerBytes := by
+      have hAux3 : headerAux3Offset = 28 := rfl
+      have hHeader : headerBytes = 32 := rfl
+      have hLinkNat : (linkAt r).toNat = r.address.value + headerAux3Offset := by
         unfold linkAt; exact UInt32.toNat_ofNat_of_lt' (by omega)
       apply hOutWord (linkAt r) (by omega)
       unfold Apart at hAp
@@ -2253,7 +2257,9 @@ theorem storeView_alloc_reuse {start g bytes : Nat} {a : Store Host} {b : Store 
         · have := hRestAbove y hy
           have hDeadY := hLists1.dead y hy
           have hLeastY := hMir.least y (hRestSub y hy)
-          have hLinkNat : (linkAt y).toNat = y.address.value + headerBytes := by
+          have hAux3 : headerAux3Offset = 28 := rfl
+          have hHeader : headerBytes = 32 := rfl
+          have hLinkNat : (linkAt y).toNat = y.address.value + headerAux3Offset := by
             unfold linkAt; unfold leastReusable at hLeastY
             exact UInt32.toNat_ofNat_of_lt' (by have := hDeadY.limit; omega)
           omega

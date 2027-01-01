@@ -2,7 +2,7 @@ import Fir.Compiler.Contract
 import Fir.LeanIR.Spec
 
 /-!
-Minimal reproducer for freed 32-byte (0-payload) blocks not being reused by the
+Regression test for the fixed bug that freed 32-byte (0-payload) blocks were not reused by the
 resident Wasm allocator (`Fir.Wasm.Emit.ResidentAllocator.recycleFunction`).
 
 Emits a closed `.wasm` module to `.deps/tmp/freed-32-byte-block-leak.wasm`

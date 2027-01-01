@@ -134,6 +134,11 @@ first gap. The second gap, the closure-application globals in
 `HostedStoreRel`, is open: `hostedStoreRel_closureMatches_dirtyGlobal_traps`
 is unchanged. The card therefore stays `confirmed`.
 
+2026-12-31: the fix of `FIR-BUG-wasm-none-32-byte-freed-blocks-not-reused` moved
+the free-list link to the last header word, so the host and linked memories now
+agree at `66600`. The control keeps its first four claims and drops the claim
+that the linked word there is not a closure code.
+
 ## Classification and triage
 
 W6 proof-boundary invariant gaps in `integration/talos/FirTalos/Hosting.lean`

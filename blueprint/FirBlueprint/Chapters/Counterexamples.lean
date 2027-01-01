@@ -96,8 +96,8 @@ operation proof for this helper.
 Three kernel-checked boundary theorems in `FirTalos.Binary.HostedClosureMatches`
 for `.closureMatches` on `HostedStoreRel` under `CallGuard.strict`:
 (1) `hostedStoreRel_closureMatches_unjustified_mismatch_rejected` confirms the
-strict closure guard (`d5671a6c3`) now rejects calls pointing at a released
-block's free-list link word, closing the guard half of
+strict closure guard (`d5671a6c3`) now rejects calls pointing into a released
+block, closing the guard half of
 `FIR-BUG-wasm-none-closure-matches-guard-and-globals`;
 (2) `hostedStoreRel_closureMatches_dirtyGlobal_traps` proves untracked
 closure-application globals `(objGlobal, remGlobal)` still trap when dirty; and

@@ -59,8 +59,9 @@ def allocateIn (op : MemoryState → Except ConcreteError (MemoryState × Word32
     | none => plain
     | some (b, rest) => .ok (s.moveTo t a b, rest, b.address)
 
-/-- The emitted allocator keeps the link to the next block behind the header. -/
-def leastReusable : Nat := headerBytes + 4
+/-- The emitted allocator keeps the link to the next block in the last header word. So each
+complete block can be reused. -/
+def leastReusable : Nat := headerBytes
 
 /-- The list after the block of the object at `a` is released. -/
 def ReleasedBlockIndex.free (blocks : ReleasedBlockIndex) (a : Word32) (hdr : Header) : ReleasedBlockIndex :=

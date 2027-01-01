@@ -164,11 +164,11 @@ theorem StoreView.spared {a : Store Host} {b : Store Unit} {s' u u' : MemoryStat
         mem'.read32 (UInt32.ofNat n) = b.mem.read32 (UInt32.ofNat n) :=
       read32_congr lt fun k lo hi => bytes k (out k lo hi).1 (out k lo hi).2
     have within : ∀ r ∈ a.host.runtime.heap.released, r.address.value + r.bytes ≤ u.memory.size ∧
-        r.address.value + r.bytes < UInt32.size ∧ 36 ≤ r.bytes := fun r mem => by
+        r.address.value + r.bytes < UInt32.size ∧ 32 ≤ r.bytes := fun r mem => by
       have low := (view.lists.dead r mem).limit
       have := mirrors.frontier.cursorInBounds
       rw [mirrors.cursor] at this
-      have : 36 ≤ r.bytes := view.lists.least r mem
+      have : 32 ≤ r.bytes := view.lists.least r mem
       omega
     refine ⟨small, fun r mem => (view.lists.dead r mem).congr (Nat.le_refl _) fun i lt => ?_, view.lists.least, view.lists.apart,
       fun i lt => ?_⟩
@@ -182,7 +182,7 @@ theorem StoreView.spared {a : Store Host} {b : Store Unit} {s' u u' : MemoryStat
       refine (view.lists.chain i lt).congr fun r mem => ?_
       have mem := (List.mem_filter.mp mem).1
       have := within r mem
-      have : headerBytes = 32 := rfl
+      have : headerAux3Offset = 28 := rfl
       exact word (by omega) fun k lo hi => ⟨.inr ⟨r, mem, by omega, by omega⟩, by omega⟩
   · simpa only [replaceHeap, inside.cursor] using view.frontier
 

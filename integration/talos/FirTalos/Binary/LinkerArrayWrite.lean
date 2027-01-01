@@ -2810,21 +2810,12 @@ theorem allocateEmpty_storeView_reuse {sm : Fir.Wasm.Module} {n : Wasm.Module}
     · have hYDead := sv.lists.dead y (hRestMem y hy)
       have hYLeast := sv.lists.least y (hRestMem y hy)
       have hYLim := hYDead.limit
-      have hYMin : headerBytes + 4 ≤ y.bytes := by
-        change headerBytes + 4 ≤ y.bytes at hYLeast
-        exact hYLeast
-      have hLinkFit : y.address.value + headerBytes < UInt32.size := by
-        have hMin : headerBytes ≤ y.bytes := by omega
-        have hBlockEndLe : y.address.value + headerBytes ≤ y.address.value + y.bytes :=
-          Nat.add_le_add_left hMin y.address.value
-        exact Nat.lt_of_le_of_lt (Nat.le_trans hBlockEndLe hYLim) hFitsF
-      have hLink : (linkAt y).toNat = y.address.value + headerBytes := by
+      have hYMin : headerAux3Offset + 4 ≤ y.bytes := hYLeast
+      have hLinkFit : y.address.value + headerAux3Offset < UInt32.size := by omega
+      have hLink : (linkAt y).toNat = y.address.value + headerAux3Offset := by
         unfold linkAt
         exact UInt32.toNat_ofNat_of_lt' hLinkFit
-      calc
-        (linkAt y).toNat + 4 = y.address.value + headerBytes + 4 := by rw [hLink]
-        _ ≤ y.address.value + y.bytes := Nat.add_le_add_left hYMin y.address.value
-        _ ≤ a.host.runtime.heap.heapCursor := hYLim
+      omega
   have hAddrEndMem : blk.address.value + arrayAllocBytes cap ≤ b.mem.pages * wasmPageBytes := by
     simpa [hBlkAddrNat, hB1MemPages] using hAddrEndIn
   have hWriteOutside : ∀ x, b.mem.pages * wasmPageBytes ≤ x → place.toNat + 4 ≤ x := by

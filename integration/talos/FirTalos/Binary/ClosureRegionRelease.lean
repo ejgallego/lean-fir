@@ -154,8 +154,10 @@ theorem ClosureRegion.markDead {start g : Nat} {a : Store Host} {b : Store Unit}
   refine ⟨Nat.le_trans base (mirrors.above region.read), shape.2.2,
     facts.2.2.2.1, bytesAligned, region.limit, fun i word at_ => ?_⟩
   · have wordAt : hdr.forRelease.words[i]? = some word := by
+      have lt : i < 7 := (List.getElem?_eq_some_iff.mp at_).1
       rw [← at_]
-      simp [Header.words, Header.forRelease, deadWords, Header.flags]
+      rcases i with _ | _ | _ | _ | _ | _ | _ | i
+      all_goals first | omega | simp [Header.words, Header.forRelease, deadWords, Header.flags]
     have loaded :=
       (residentHeaderWord afterRel exactAfterU (by simpa only [keeps'.size] using headerBoundU) wordAt).2
     rwa [← UInt32.ofNat_add] at loaded

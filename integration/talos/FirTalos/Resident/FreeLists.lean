@@ -5,8 +5,8 @@ import FirTalos.ConcreteResidentAllocator
 # The free lists of the emitted allocator
 
 The emitted allocator keeps released blocks in linked lists. A table of 256
-words at address 0 holds the first block of each list, and the word behind the
-header of a block holds the next one. The model has one list of all released
+words at address 0 holds the first block of each list, and the last header word
+of a block holds the next one. The model has one list of all released
 blocks. `FreeLists` relates the two: the list of each table entry contains the
 blocks of the model that belong to this entry, in the same order.
 
@@ -27,14 +27,14 @@ def slot (bytes : Nat) : Nat := (bytes / 8 - 1) % 256
 def word (b : ReleasedBlock) : UInt32 := UInt32.ofNat b.address.value
 
 /-- The address of the word that holds the next block. -/
-def linkAt (b : ReleasedBlock) : UInt32 := UInt32.ofNat (b.address.value + headerBytes)
+def linkAt (b : ReleasedBlock) : UInt32 := UInt32.ofNat (b.address.value + headerAux3Offset)
 
 /-- The address of a table entry. -/
 def entryAt (i : Nat) : UInt32 := UInt32.ofNat (4 * i)
 
-/-- The header words of a released block of this size. -/
+/-- The header words of a released block of this size. The last word is the link. -/
 def deadWords (bytes : Nat) : List UInt32 :=
-  [ObjectKind.freed.code, 0, 0, UInt32.ofNat bytes, 0, 0, 0, 0]
+  [ObjectKind.freed.code, 0, 0, UInt32.ofNat bytes, 0, 0, 0]
 
 /-- A complete released block below the frontier. -/
 structure DeadBlock (mem : Wasm.Mem) (frontier : Nat) (b : ReleasedBlock) : Prop where
@@ -106,7 +106,7 @@ theorem Chain.congr {head : UInt32} (chain : Chain mem head blocks)
     exact ih chain.2 fun x mem => same x (List.mem_cons_of_mem _ mem)
 
 theorem DeadBlock.congr {frontier' : Nat} (dead : DeadBlock mem frontier b) (grow : frontier ≤ frontier')
-    (same : ∀ i < 8, mem'.read32 (UInt32.ofNat (b.address.value + 4 * i)) =
+    (same : ∀ i < 7, mem'.read32 (UInt32.ofNat (b.address.value + 4 * i)) =
       mem.read32 (UInt32.ofNat (b.address.value + 4 * i))) : DeadBlock mem' frontier' b :=
   { dead with
     limit := Nat.le_trans dead.limit grow
@@ -124,7 +124,7 @@ theorem free_lists_frame {frontier' : Nat} (lists : FreeLists mem frontier block
     have limit := dead.limit
     have complete := dead.complete
     refine dead.congr grow fun i lt => read32_congr ?_ fun k lo hi => same k (.inr ⟨b, at_, ?_, ?_⟩)
-    all_goals simp only [headerBytes, leastReusable] at *; omega
+    all_goals simp only [headerBytes, headerAux3Offset, leastReusable] at *; omega
   · have entry : mem'.read32 (entryAt i) = mem.read32 (entryAt i) :=
       read32_congr (by unfold UInt32.size; omega) fun k lo hi => same k (.inl (by unfold heapBase; omega))
     rw [entry]
@@ -133,7 +133,7 @@ theorem free_lists_frame {frontier' : Nat} (lists : FreeLists mem frontier block
     have limit := (lists.dead b at_).limit
     have least := lists.least b at_
     refine read32_congr ?_ fun k lo hi => same k (.inr ⟨b, at_, ?_, ?_⟩)
-    all_goals simp only [headerBytes, leastReusable] at *; omega
+    all_goals simp only [headerBytes, headerAux3Offset, leastReusable] at *; omega
 
 /-- With an empty table there are no released blocks. -/
 theorem free_lists_empty (fits : frontier < UInt32.size) (zero : ∀ n < heapBase, mem.bytes n = 0) :
@@ -161,7 +161,7 @@ def pointerTo (i : Nat) (done : ReleasedBlockIndex) : UInt32 :=
 
 /-- Bounds of a block in the lists, in the form that `omega` needs. -/
 theorem FreeLists.bounds (lists : FreeLists mem frontier blocks) (at_ : b ∈ blocks) :
-    1024 ≤ b.address.value ∧ 36 ≤ b.bytes ∧ b.address.value + b.bytes < UInt32.size :=
+    1024 ≤ b.address.value ∧ 32 ≤ b.bytes ∧ b.address.value + b.bytes < UInt32.size :=
   ⟨(lists.dead b at_).base, lists.least b at_, Nat.lt_of_le_of_lt (lists.dead b at_).limit lists.fits⟩
 
 theorem FreeLists.apart_of_ne (lists : FreeLists mem frontier blocks) {x y : ReleasedBlock} (hx : x ∈ blocks) (hy : y ∈ blocks)
@@ -175,7 +175,7 @@ theorem write_entry {i : Nat} (value : UInt32) (lt : i < 256) (lists : FreeLists
       (∀ b ∈ blocks, (mem.write32 (entryAt i) value).read32 (linkAt b) = mem.read32 (linkAt b)) ∧
       (∀ j < 256, j ≠ i → (mem.write32 (entryAt i) value).read32 (entryAt j) = mem.read32 (entryAt j)) := by
   have size : UInt32.size = 4294967296 := rfl
-  have header : headerBytes = 32 := rfl
+  have link_ : headerAux3Offset = 28 := rfl
   refine ⟨fun b at_ => ?_, fun b at_ => ?_, fun j less ne => ?_⟩
   · obtain ⟨base, least, limit⟩ := lists.bounds at_
     exact (lists.dead b at_).congr (Nat.le_refl _) fun k less => read32_away value (by omega) (by omega) (by omega)
@@ -185,12 +185,12 @@ theorem write_entry {i : Nat} (value : UInt32) (lt : i < 256) (lists : FreeLists
 
 /-- A new value in the link word of `y`. The block `y` may be in the lists. -/
 theorem write_link {y : ReleasedBlock} (value : UInt32) (lists : FreeLists mem frontier blocks) (base : 1024 ≤ y.address.value)
-    (least : 36 ≤ y.bytes) (limit : y.address.value + y.bytes < UInt32.size) (apart : ∀ b ∈ blocks, b ≠ y → Apart b y) :
+    (least : 32 ≤ y.bytes) (limit : y.address.value + y.bytes < UInt32.size) (apart : ∀ b ∈ blocks, b ≠ y → Apart b y) :
     (∀ b ∈ blocks, DeadBlock (mem.write32 (linkAt y) value) frontier b) ∧
       (∀ b ∈ blocks, b ≠ y → (mem.write32 (linkAt y) value).read32 (linkAt b) = mem.read32 (linkAt b)) ∧
       (∀ j < 256, (mem.write32 (linkAt y) value).read32 (entryAt j) = mem.read32 (entryAt j)) := by
   have size : UInt32.size = 4294967296 := rfl
-  have header : headerBytes = 32 := rfl
+  have link_ : headerAux3Offset = 28 := rfl
   refine ⟨fun b at_ => ?_, fun b at_ ne => ?_, fun j less => ?_⟩
   · obtain ⟨base', least', limit'⟩ := lists.bounds at_
     refine (lists.dead b at_).congr (Nat.le_refl _) fun k less => read32_away value (by omega) (by omega) ?_
@@ -339,13 +339,13 @@ theorem FreeLists.push (lists : FreeLists mem frontier blocks) (dead : DeadBlock
   have limit := Nat.lt_of_le_of_lt dead.limit lists.fits
   have away : ∀ x ∈ blocks, x ≠ b := by
     rintro x at_ rfl
-    have least : 36 ≤ x.bytes := least
+    have least : 32 ≤ x.bytes := least
     rcases apart x at_ with h | h <;> omega
   obtain ⟨dead₁, links₁, entries₁⟩ := write_link (mem.read32 (entryAt (slot b.bytes))) lists base least limit
     fun x at_ _ => (apart x at_).symm
   have size : UInt32.size = 4294967296 := rfl
-  have header : headerBytes = 32 := rfl
-  have least' : 36 ≤ b.bytes := least
+  have link_ : headerAux3Offset = 28 := rfl
+  have least' : 32 ≤ b.bytes := least
   have headerKept : DeadBlock (pushed mem b) frontier b := dead.congr (Nat.le_refl _) fun k less => by
     refine (read32_away _ (by omega) (by omega) (by omega)).trans (read32_away _ (by omega) (by omega) (by omega))
   have linkKept : (pushed mem b).read32 (linkAt b) = mem.read32 (entryAt (slot b.bytes)) :=
@@ -373,10 +373,12 @@ theorem FreeLists.push (lists : FreeLists mem frontier blocks) (dead : DeadBlock
 
 /-- The recycler writes only the link word of the block and one table entry. -/
 theorem pushed_bytes {n : Nat} (fits : b.address.value + headerBytes < UInt32.size)
-    (link : n < b.address.value + headerBytes ∨ b.address.value + headerBytes + 4 ≤ n)
+    (link : n < b.address.value + headerAux3Offset ∨ b.address.value + headerBytes ≤ n)
     (entry : n < 4 * slot b.bytes ∨ 4 * slot b.bytes + 4 ≤ n) : (pushed mem b).bytes n = mem.bytes n := by
   have one := entry_toNat (slot_lt b.bytes)
-  have two : (linkAt b).toNat = _ := UInt32.toNat_ofNat_of_lt' fits
+  have header : headerBytes = 32 := rfl
+  have link_ : headerAux3Offset = 28 := rfl
+  have two : (linkAt b).toNat = _ := UInt32.toNat_ofNat_of_lt' (by omega)
   rw [pushed, ResidentMemoryRel.bytes_write32_of_disjoint _ _ _ _ (by omega),
     ResidentMemoryRel.bytes_write32_of_disjoint _ _ _ _ (by omega)]
 

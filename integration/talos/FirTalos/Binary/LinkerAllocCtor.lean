@@ -1582,7 +1582,9 @@ theorem allocCtor_storeView_runs_with_oom_guard {sm : Fir.Wasm.Module} {n : Wasm
                         have hYDead := sv.lists.dead y hYMem
                         have hYLeast := sv.lists.least y hYMem
                         have hYLim := hYDead.limit
-                        have hLink : (linkAt y).toNat = y.address.value + headerBytes := by
+                        have hAux3 : headerAux3Offset = 28 := rfl
+                        have hHeader : headerBytes = 32 := rfl
+                        have hLink : (linkAt y).toNat = y.address.value + headerAux3Offset := by
                           unfold linkAt; exact UInt32.toNat_ofNat_of_lt' (by unfold leastReusable at hYLeast; omega)
                         rw [hLink]; unfold leastReusable at hYLeast; omega
                     have hOutPlace : mem1.bytes x = b.mem.bytes x :=

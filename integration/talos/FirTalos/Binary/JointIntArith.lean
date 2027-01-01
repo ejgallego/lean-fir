@@ -858,7 +858,9 @@ theorem integer_allocBlock_dispatch {V : Type} {sm : Fir.Wasm.Module} {n : Wasm.
         have hDeadR := sv.lists.dead r hrMem
         have hDeadLim : r.address.value + r.bytes ≤ s.heapCursor := hDeadR.limit
         have hLeastR := hMirT.least r hrMem
-        have hLink : (linkAt r).toNat = r.address.value + headerBytes := by
+        have hAux3 : headerAux3Offset = 28 := rfl
+        have hHeader : headerBytes = 32 := rfl
+        have hLink : (linkAt r).toNat = r.address.value + headerAux3Offset := by
           unfold linkAt; unfold leastReusable at hLeastR; exact UInt32.toNat_ofNat_of_lt' (by omega)
         have hDisj := hNotRel r hrMem
         unfold leastReusable at hLeastR

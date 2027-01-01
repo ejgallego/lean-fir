@@ -118,50 +118,34 @@ function checkReleasedReallocation(exports) {
     const prefix = memory.slice(0, checkpoint);
     const first = exports[entry](...args);
     equal(first, checkpoint, `${entry}: initial arena address`);
-    if (extent === 32) {
-      // Header-only blocks are deliberately ineligible in the accepted recycler.
-      exports.resident_dec_checked(first);
-      expect(header(exports.memory, first).every((word, i) =>
-        word === [255, 0, 0, extent, 0, 0, 0, 0][i]),
-      `${entry}: header-only retirement is not canonical`);
-      memory.fill(0xa5, checkpoint + extent, checkpoint + 2 * extent + 16);
-      const next = exports[entry](...args);
-      equal(next, checkpoint + extent, `${entry}: recycled a header-only block`);
-      equal(exports.fir_heap_frontier(), checkpoint + 2 * extent,
-        `${entry}: header-only fallback frontier`);
-      expectBytes(memory, next, expected, `${entry}: header-only initialized bytes`);
-      snapshots.push(Array.from(memory.slice(next, next + extent)));
-      exports.resident_dec_checked(next);
-    } else {
-      const second = exports[entry](...args);
-      equal(second, first + extent, `${entry}: second arena address`);
-      const frontier = exports.fir_heap_frontier();
-      exports.resident_dec_checked(first);
-      exports.resident_dec_checked(second);
-      const bucket = (((extent / 8) - 1) & 255) * 4;
-      equal(u32(exports.memory, bucket), second, `${entry}: release missed reuse list`);
-      equal(u32(exports.memory, second + 32), first, `${entry}: nonempty reuse link`);
-      for (const address of [first, second]) {
-        expect(header(exports.memory, address).every((word, i) =>
-          word === [255, 0, 0, extent, 0, 0, 0, 0][i]),
-        `${entry}: release did not leave a canonical dead header`);
-        // Only dead payload is poisoned; preserve both the canonical header
-        // and the real first-word free-list link. No index/header fabrication.
-        memory.fill(0xa5, address + 36, address + extent);
-      }
-      memory.fill(0xa5, frontier, frontier + 16);
-      for (const address of [second, first]) {
-        equal(exports[entry](...args), address, `${entry}: exact recycled address`);
-        equal(exports.fir_heap_frontier(), frontier,
-          `${entry}: recycled allocation grew frontier`);
-        expectBytes(memory, address, expected,
-          `${entry}: recycled header/capture/padding bytes`);
-        snapshots.push(Array.from(memory.slice(address, address + extent)));
-      }
-      equal(u32(exports.memory, bucket), 0, `${entry}: reuse list was not consumed`);
-      exports.resident_dec_checked(second);
-      exports.resident_dec_checked(first);
+    const second = exports[entry](...args);
+    equal(second, first + extent, `${entry}: second arena address`);
+    const frontier = exports.fir_heap_frontier();
+    exports.resident_dec_checked(first);
+    exports.resident_dec_checked(second);
+    const bucket = (((extent / 8) - 1) & 255) * 4;
+    equal(u32(exports.memory, bucket), second, `${entry}: release missed reuse list`);
+    equal(u32(exports.memory, second + 28), first, `${entry}: nonempty reuse link`);
+    for (const [address, link] of [[first, 0], [second, first]]) {
+      expect(header(exports.memory, address).every((word, i) =>
+        word === [255, 0, 0, extent, 0, 0, 0, link][i]),
+      `${entry}: release did not leave a canonical dead header`);
+      // Only dead payload is poisoned; preserve the canonical header, whose
+      // last word is the real free-list link. No index/header fabrication.
+      memory.fill(0xa5, address + 32, address + extent);
     }
+    memory.fill(0xa5, frontier, frontier + 16);
+    for (const address of [second, first]) {
+      equal(exports[entry](...args), address, `${entry}: exact recycled address`);
+      equal(exports.fir_heap_frontier(), frontier,
+        `${entry}: recycled allocation grew frontier`);
+      expectBytes(memory, address, expected,
+        `${entry}: recycled header/capture/padding bytes`);
+      snapshots.push(Array.from(memory.slice(address, address + extent)));
+    }
+    equal(u32(exports.memory, bucket), 0, `${entry}: reuse list was not consumed`);
+    exports.resident_dec_checked(second);
+    exports.resident_dec_checked(first);
     expect(memory.subarray(checkpoint + 2 * extent, checkpoint + 2 * extent + 16)
       .every((byte) => byte === 0xa5), `${entry}: recycled allocation crossed canary`);
     // Every output was copied, every scratch closure released, and only the

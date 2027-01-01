@@ -456,7 +456,9 @@ theorem storeView_after_block_reuse {start g bytes : Nat} {a : Store Host} {b : 
       have hYDead := sv.lists.dead y hYMem
       have hYLim := hYDead.limit
       have hYComp := hYDead.complete
-      have hLinkNat : (linkAt y).toNat = y.address.value + headerBytes := by
+      have hAux3 : headerAux3Offset = 28 := rfl
+      have hHeader : headerBytes = 32 := rfl
+      have hLinkNat : (linkAt y).toNat = y.address.value + headerAux3Offset := by
         unfold linkAt; exact UInt32.toNat_ofNat_of_lt' (by omega)
       have hNotInY := hOwn.2 y hy
       rw [hLinkNat]; unfold leastReusable at hNotInY; omega
@@ -473,7 +475,9 @@ theorem storeView_after_block_reuse {start g bytes : Nat} {a : Store Host} {b : 
       have hYDead := sv.lists.dead y hYMem
       have hYLim := hYDead.limit
       have hYLeast := sv.lists.least y hYMem
-      have hLinkNat : (linkAt y).toNat = y.address.value + headerBytes := by
+      have hAux3 : headerAux3Offset = 28 := rfl
+      have hHeader : headerBytes = 32 := rfl
+      have hLinkNat : (linkAt y).toNat = y.address.value + headerAux3Offset := by
         unfold linkAt; exact UInt32.toNat_ofNat_of_lt' (by unfold leastReusable at hYLeast; omega)
       rw [hLinkNat]; unfold leastReusable at hYLeast; dsimp only [frontier, s]; omega
   refine {
@@ -823,9 +827,11 @@ theorem reportBytes_after_block_reuse {start bytes frontier : Nat} {b : Store Un
   · have hYStart := hRestStart y hy
     have hYLim := hRestDead y hy
     have hYLeast := hRestLeast y hy
-    have hLink : (linkAt y).toNat = y.address.value + headerBytes := by
+    have hAux3 : headerAux3Offset = 28 := rfl
+    have hHeader : headerBytes = 32 := rfl
+    have hLink : (linkAt y).toNat = y.address.value + headerAux3Offset := by
       unfold linkAt
-      exact UInt32.toNat_ofNat_of_lt' (by unfold leastReusable headerBytes at hYLeast; unfold headerBytes; omega)
+      exact UInt32.toNat_ofNat_of_lt' (by unfold leastReusable at hYLeast; omega)
     rw [hLink]
     omega
 

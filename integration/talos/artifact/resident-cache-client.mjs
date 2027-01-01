@@ -264,6 +264,8 @@ export async function checkResidentCache(bytes) {
     kind: 255,
     flags: 0,
     refCount: 0,
+    // The allocator links a freed block to the next one through this word.
+    aux3: 1024,
   });
   writeSlot(exports.memory, staleParent, 0, staleChild);
   setFrontier(exports, 1400);

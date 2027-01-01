@@ -181,8 +181,22 @@ export async function checkResidentAllocator(bytes) {
   const headerOnly = reuseAllocate(32) >>> 0;
   writeFreedHeader(reuse.memory, headerOnly, 32);
   reuseRecycle(headerOnly);
-  expect(reuseAllocate(32) >>> 0 !== headerOnly,
-    "resident allocator indexed a header-only block without a private link lane");
+  equal(reuseAllocate(32) >>> 0, headerOnly,
+    "resident allocator did not reuse a header-only block");
+  const headerOnlySecond = reuseAllocate(32) >>> 0;
+  const headerOnlyEnd = reuseFrontier() >>> 0;
+  for (const block of [headerOnly, headerOnlySecond]) {
+    writeFreedHeader(reuse.memory, block, 32);
+    reuseRecycle(block);
+  }
+  equal(new DataView(reuse.memory.buffer).getUint32(headerOnlySecond + 28, true),
+    headerOnly, "resident recycler did not link through the last header word");
+  equal(reuseAllocate(32) >>> 0, headerOnlySecond,
+    "resident allocator did not reuse the head of a header-only chain");
+  equal(reuseAllocate(32) >>> 0, headerOnly,
+    "resident allocator did not reuse the tail of a header-only chain");
+  equal(reuseFrontier() >>> 0, headerOnlyEnd,
+    "header-only reuse advanced the bump frontier");
 
   const collision = reuseAllocate(2088) >>> 0;
   writeFreedHeader(reuse.memory, collision, 2088);

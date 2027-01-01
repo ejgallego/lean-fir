@@ -1969,7 +1969,7 @@ theorem storeView_box_reuse {start g : Nat} {a : Store Host} {b : Store Unit}
   intro s mem'
   have hU32Sz : UInt32.size = 4294967296 := rfl
   have hHdr32 : headerBytes = 32 := rfl
-  have hLeast36 : leastReusable = 36 := rfl
+  have hLeast36 : leastReusable = 32 := rfl
   have hBase1024 : heapBase = 1024 := rfl
   obtain ⟨t, hRel, hMir⟩ := sv.memory
   obtain ⟨t0, hBox0, hCur0, hSz0, hRel0⟩ := boxScalar_initial_heap scalar hHeap
@@ -2022,7 +2022,9 @@ theorem storeView_box_reuse {start g : Nat} {a : Store Host} {b : Store Unit}
     · have hYDead := sv.lists.dead y (hRestSub y hy)
       have hYLeast := sv.lists.least y (hRestSub y hy)
       have hYLim := Nat.lt_of_le_of_lt hYDead.limit sv.lists.fits
-      have hYL : (linkAt y).toNat = y.address.value + headerBytes :=
+      have hAux3 : headerAux3Offset = 28 := rfl
+      have hHeader : headerBytes = 32 := rfl
+      have hYL : (linkAt y).toNat = y.address.value + headerAux3Offset :=
         UInt32.toNat_ofNat_of_lt' (by omega)
       have hYInT : y.address.value + y.bytes ≤ t.memory.size := by
         have := hMir.frontier.cursorInBounds; rw [hMir.cursor] at this; exact Nat.le_trans hYDead.limit this
@@ -2057,7 +2059,9 @@ theorem storeView_box_reuse {start g : Nat} {a : Store Host} {b : Store Unit}
     · have hYDead := sv.lists.dead y (hRestSub y hy)
       have hYLeast := sv.lists.least y (hRestSub y hy)
       have hYLim := Nat.lt_of_le_of_lt hYDead.limit sv.lists.fits
-      have hYL : (linkAt y).toNat = y.address.value + headerBytes :=
+      have hAux3 : headerAux3Offset = 28 := rfl
+      have hHeader : headerBytes = 32 := rfl
+      have hYL : (linkAt y).toNat = y.address.value + headerAux3Offset :=
         UInt32.toNat_ofNat_of_lt' (by omega)
       rw [hYL]
       rcases hOwn.2 y hy with hL | hR
@@ -2100,7 +2104,9 @@ theorem storeView_box_reuse {start g : Nat} {a : Store Host} {b : Store Unit}
             · have hYDead := sv.lists.dead y (hRestSub y hy)
               have hYLeast := sv.lists.least y (hRestSub y hy)
               have hYLim := Nat.lt_of_le_of_lt hYDead.limit sv.lists.fits
-              have hYL : (linkAt y).toNat = y.address.value + headerBytes :=
+              have hAux3 : headerAux3Offset = 28 := rfl
+              have hHeader : headerBytes = 32 := rfl
+              have hYL : (linkAt y).toNat = y.address.value + headerAux3Offset :=
                 UInt32.toNat_ofNat_of_lt' (by omega)
               rw [hYL]; rw [hMir.cursor] at hGe; have := hYDead.limit; omega
           rw [hFrBox x hOutBox, hFrPlaceAt x hOutPlace]
@@ -2188,7 +2194,9 @@ theorem storeView_box_reuse {start g : Nat} {a : Store Host} {b : Store Unit}
       have hYDead := sv.lists.dead y (hRestSub y hy)
       have hYLeast := sv.lists.least y (hRestSub y hy)
       have hYLim := Nat.lt_of_le_of_lt hYDead.limit sv.lists.fits
-      have hYL : (linkAt y).toNat = y.address.value + headerBytes :=
+      have hAux3 : headerAux3Offset = 28 := rfl
+      have hHeader : headerBytes = 32 := rfl
+      have hYL : (linkAt y).toNat = y.address.value + headerAux3Offset :=
         UInt32.toNat_ofNat_of_lt' (by omega)
       rw [hYL]; omega
   refine ⟨s', hAllocIn, ?_, hS'F, fun y hy => hAbove y (hRestSub y hy), hZero', hReport⟩

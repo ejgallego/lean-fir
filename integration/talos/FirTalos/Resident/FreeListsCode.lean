@@ -325,9 +325,8 @@ end Allocator
 /-- The code of the recycler. Local 0 is the address of the block. -/
 def recycleProgram (frontierIndex : Nat) : Wasm.Program :=
   [.globalGet frontierIndex, .localSet 1, .localGet 0, .localSet 5] ++ validateProgram 5 2 3 1 ++
-    [.localGet 3, .const 36, .ltU, .iff 0 0 [.ret] [],
-      .localGet 3, .const 3, .shrU, .const 1, .sub, .const 255, .and, .const 4, .mul, .localSet 4,
-      .localGet 4, .load32 0, .localSet 6, .localGet 0, .localGet 6, .store32 32, .localGet 4, .localGet 0, .store32 0, .ret]
+    [.localGet 3, .const 3, .shrU, .const 1, .sub, .const 255, .and, .const 4, .mul, .localSet 4,
+      .localGet 4, .load32 0, .localSet 6, .localGet 0, .localGet 6, .store32 28, .localGet 4, .localGet 0, .store32 0, .ret]
 
 def recycleTarget (frontierIndex : Nat) (suffix : Wasm.Program) : Wasm.Function where
   params := [.i32]
@@ -376,7 +375,7 @@ theorem adaptedRecycle_eq (adapted : FirTalos.function sourceModule (recycleFunc
   simp only [Bind.bind, Except.bind, pure, Except.pure, Except.ok.injEq] at adapted
   simpa [recycleTarget, recycleFunction, FirTalos.abiKind, Fir.Wasm.AbiKind.valueType, FirTalos.valueType] using adapted.symm
 
-/-- The memory after the recycler. A block without room for the link is not kept. -/
+/-- The memory after the recycler. Each complete block has room for the link. -/
 def recycled (mem : Wasm.Mem) (b : ReleasedBlock) : Wasm.Mem := if leastReusable ≤ b.bytes then pushed mem b else mem
 
 theorem recycled_pages (mem : Wasm.Mem) (b : ReleasedBlock) : (recycled mem b).pages = mem.pages := by
@@ -396,7 +395,7 @@ theorem wp_recycle {b : ReleasedBlock} (here : AtFrontier st frontierIndex front
   have lt := slot_lt b.bytes
   have wordNat : (word b).toNat = b.address.value := UInt32.toNat_ofNat_of_lt' (by omega)
   have bytesNat : (UInt32.ofNat b.bytes).toNat = b.bytes := UInt32.toNat_ofNat_of_lt' (by omega)
-  have link : word b + 32 = linkAt b := (UInt32.ofNat_add ..).symm
+  have link : word b + 28 = linkAt b := (UInt32.ofNat_add ..).symm
   simp only [recycleProgram, List.cons_append, List.nil_append]
   rw [Wasm.wp_globalGet_cons, here.global]
   refine wp_set (L' := recycleFrame (word b) (UInt32.ofNat frontier) 0 0 0 0 0) (fun _ => rfl) rfl ?_
@@ -404,16 +403,7 @@ theorem wp_recycle {b : ReleasedBlock} (here : AtFrontier st frontierIndex front
   refine wp_set (L' := recycleFrame (word b) (UInt32.ofNat frontier) 0 0 0 (word b) 0) (fun _ => rfl) rfl ?_
   refine wp_validate (frame := fun e s => recycleFrame _ _ e s _ _ _) dead fits inside (fun _ _ => rfl) (fun _ _ => rfl)
     (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) ?_
-  by_cases small : b.bytes < leastReusable
-  · rw [recycled, ite_eq_right (Nat.not_le.mpr small)] at done
-    simp only [Wasm.wp_localGet_cons, recycleFrame, Wasm.Locals.get, List.length_cons, List.length_nil, List.getElem?_cons_succ,
-      List.getElem?_cons_zero, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ite_true, ite_false, Wasm.wp_const_cons, Wasm.wp_ltU_cons]
-    refine Wasm.wp_iff_cons rfl ?_
-    rw [ite_eq_left (c := UInt32.ofNat b.bytes < 36) (by rw [UInt32.lt_iff_toNat_lt, bytesNat]; exact small), ite_eq_left (by decide)]
-    simpa using done
-  rw [recycled, ite_eq_left (Nat.not_lt.mp small)] at done
-  have least' : 36 ≤ b.bytes := Nat.not_lt.mp small
-  refine wp_not_below (x := UInt32.ofNat b.bytes) rfl (by rw [UInt32.lt_iff_toNat_lt, bytesNat]; exact Nat.not_lt.mpr least') ?_
+  rw [recycled, ite_eq_left (show leastReusable ≤ b.bytes from least)] at done
   refine wp_entry (L' := recycleFrame (word b) (UInt32.ofNat frontier) _ _ (entryAt (slot b.bytes)) (word b) 0) (by omega) (by omega)
     rfl (fun _ => rfl) rfl ?_
   refine wp_load (n := 4 * slot b.bytes) (x := entryAt (slot b.bytes)) rfl (by rw [entry]; rfl) (by omega) rfl ?_
@@ -423,7 +413,7 @@ theorem wp_recycle {b : ReleasedBlock} (here : AtFrontier st frontierIndex front
     (entryAt (slot b.bytes)) (word b) (st.mem.read32 (entryAt (slot b.bytes)))
   refine ResidentMemoryRel.wp_store32_localGet_of_inBounds (locals := last) (address := word b) (tail := []) rfl rfl ?_ ?_
   · rw [wordNat]
-    change _ + 32 + 4 ≤ _
+    change _ + 28 + 4 ≤ _
     omega
   refine ResidentMemoryRel.wp_store32_localGet_of_inBounds (locals := last) (address := entryAt (slot b.bytes)) (tail := [])
     rfl rfl ?_ ?_
@@ -433,7 +423,7 @@ theorem wp_recycle {b : ReleasedBlock} (here : AtFrontier st frontierIndex front
   simpa [ResidentMemoryRel.write32Store, link, pushed] using done
 
 /-- The recycler puts a released block in front of the list, like `ReleasedBlockIndex.free`. By `pushed_bytes` it changes only
-the link word of the block and one table entry. A block of less than 36 bytes changes nothing. -/
+the link word of the block and one table entry. -/
 theorem recycle_push (adapted : FirTalos.function sourceModule (recycleFunction frontierIndex) = .ok target)
     (notImport : m.imports[functionIndex]? = none) (found : m.funcs[functionIndex - m.imports.length]? = some target)
     (here : AtFrontier st frontierIndex frontier) (lists : FreeLists st.mem frontier blocks) {address : Word32} {hdr : Header}
