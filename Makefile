@@ -25,7 +25,7 @@ $(shell mkdir -p "$(TMPDIR)")
 export FIR_VERBOSE FIR_NICE FIR_TOOL_LOG_DIR TMPDIR
 
 
-.PHONY: help build examples build-coverage scalar-surface-check private-float-check inspect validate-harness validate validate-direct-lcnf validate-v8 validate-source-from-v8 validate-native-oracle-attestations validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests proof-trust no-placeholders tooling-unit-check tooling-check check beam talos-setup talos-check blueprint blueprint-targets clean
+.PHONY: help build examples build-coverage scalar-surface-check private-float-check inspect validate-harness validate validate-direct-lcnf validate-v8 validate-source-from-v8 validate-native-oracle-attestations validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests proof-trust no-placeholders tooling-unit-check tooling-check check beam talos-setup talos-check talos-artifact-check blueprint blueprint-targets land-gate clean
 
 help:
 	@printf '%s\n' 'FIR commands are concise by default; use FIR_VERBOSE=1 for live tool output.' \
@@ -33,6 +33,7 @@ help:
 		'  make talos-check        Talos proof gate (after talos-setup)' \
 		'  make blueprint          build and verify the compiler correctness Blueprint' \
 		'  make blueprint-targets  audit non-draft Blueprint targets and test compiled calls' \
+		'  make land-gate          full main landing gate (check + talos + artifact + blueprint)' \
 		'  python3 scripts/proof_swarm.py counts   live 5 proof-strategy counts from Blueprint' \
 		'  coordination/STATUS.md  live operational lane roster'
 
@@ -187,6 +188,11 @@ talos-setup:
 
 talos-check:
 	@bash scripts/quiet-run.sh talos-check -- bash tooling/talos-435/check.sh
+
+talos-artifact-check:
+	@bash integration/talos/artifact/check.sh
+
+land-gate: check talos-setup talos-check talos-artifact-check blueprint blueprint-targets build-coverage
 
 clean:
 	@bash scripts/quiet-run.sh clean -- lake clean
