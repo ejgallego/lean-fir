@@ -1,5 +1,7 @@
-import FirTalos.ExportRoutingRefinement
-import FirTalos.TailCallRefinement
+module
+
+public import FirTalos.ExportRoutingRefinement
+public import FirTalos.TailCallRefinement
 
 /-!
 # Export routing followed by tail-call elimination
@@ -10,6 +12,8 @@ The protocol on the original rows and the final interpreter can simulate
 each other. Their observations agree except for the indices of a trap,
 where both machines must reach exactly the same store.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

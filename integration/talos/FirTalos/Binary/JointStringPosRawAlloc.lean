@@ -68,7 +68,7 @@ open Fir.Wasm.Emit.BinaryNames (prepare)
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned checkPostconditions
   transform isTailCallStep helperTailCalls applyPersistentPlan)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 open private HasExtImport hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
   same_eq_of_locals_eq exact_of_same_limb exact_of_same_magnitudeLimb

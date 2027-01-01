@@ -1,4 +1,6 @@
-import FirTalos.HostedForward
+module
+
+public import FirTalos.HostedForward
 
 /-!
 # Source read progress
@@ -6,6 +8,8 @@ import FirTalos.HostedForward
 Local reads cannot cause an external refusal or panic. They either
 continue or violate a data-shape requirement on the source side.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

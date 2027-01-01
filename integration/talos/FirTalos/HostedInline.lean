@@ -1,6 +1,12 @@
-import FirTalos.HostedForward
-import FirTalos.HostedReadFaults
-import Fir.Compiler.HeapConstructors
+module
+
+public import FirTalos.HostedForward
+public import FirTalos.HostedReadFaults
+public import Fir.Compiler.HeapConstructors
+import all Fir.Compiler.PrimitiveHost
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Immediate results and constructor tags
@@ -8,6 +14,8 @@ import Fir.Compiler.HeapConstructors
 The empty constructor import encodes a tag directly. This path is
 independent of the current heap cursor, even at the address-space limit.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -86,7 +94,7 @@ variable {info : LCNF.CtorInfo} {d : LCNF.LetDecl .impure} {tail : Spec.Code}
 
 private theorem no_fields (tag : info.isRef = false) :
     info.size = 0 ∧ info.usize = 0 ∧ info.ssize = 0 := by
-  simp [LCNF.CtorInfo.isRef] at tag
+  simp [Fir.LeanIR.CoreBodies.ctorInfo_isRef] at tag
   omega
 
 theorem enum_compiled (ctor : d.value = .ctor info #[])

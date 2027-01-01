@@ -1,10 +1,14 @@
-import Lean.Util.CollectAxioms
-import Lean.Elab.Command
+module
+
+public import Lean.Util.CollectAxioms
+public import Lean.Elab.Command
 
 /-!
 Compiled dependency checks of `make talos-check`. The expected lists are exact.
 `sorryAx` is forbidden even in an expected list.
 -/
+
+@[expose] public section
 
 namespace FirTalos.TrustAudit
 

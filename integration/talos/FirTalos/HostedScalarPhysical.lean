@@ -1,8 +1,13 @@
-import FirTalos.HostedScalarValidator
-import FirTalos.HostedScalarPrefix
-import FirTalos.HostedReturnCoverage
-import Fir.Wasm.LowerInversion
-import Fir.Compiler.HeapLiterals
+module
+
+public import FirTalos.HostedScalarValidator
+public import FirTalos.HostedScalarPrefix
+public import FirTalos.HostedReturnCoverage
+public import Fir.Wasm.LowerInversion
+public import Fir.Compiler.HeapLiterals
+import all FirTalos.HostedReturnCoverage
+import all Fir.Compiler.HeapLiterals
+import all Fir.Compiler.Coverage
 
 /-!
 # Physical scalar literal chains
@@ -11,6 +16,8 @@ Successful ordinary lowering and adaptation preserve the numeric instruction
 sequence for a scalar literal chain. The local table and result signature are
 the ones emitted by the same declaration lowering.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

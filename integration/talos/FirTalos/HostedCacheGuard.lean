@@ -1,5 +1,8 @@
-import Fir.Compiler.CacheCalls
-import FirTalos.HostedCacheEvaluator
+module
+
+public import Fir.Compiler.CacheCalls
+public import FirTalos.HostedCacheEvaluator
+import all FirTalos.HostedContinuation
 
 /-!
 # The common cache guard in compiled lets and routed exports
@@ -8,6 +11,8 @@ Both producers emit the same physical pair of globals. Only the evaluator
 name and the continuation differ. Invert successful adaptation to recover
 both numeric call indices and the exact guard at any label depth.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

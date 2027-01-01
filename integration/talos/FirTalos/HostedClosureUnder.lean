@@ -1,10 +1,12 @@
-import FirTalos.HostedClosureArguments
-import Fir.Compiler.HeapConstructors
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedClosureFields
-import FirTalos.HostedClosureCreate
-import FirTalos.HostedOperands
-import FirTalos.HostedTrace
+module
+
+public import FirTalos.HostedClosureArguments
+public import Fir.Compiler.HeapConstructors
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedClosureFields
+public import FirTalos.HostedClosureCreate
+public import FirTalos.HostedOperands
+public import FirTalos.HostedTrace
 
 /-!
 # Underapplied closure argument loads
@@ -14,6 +16,8 @@ A successful nonempty closure application compiles its new arguments with
 the `ReadsLocals` evidence into word32 loads for the hosted instruction
 segment.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

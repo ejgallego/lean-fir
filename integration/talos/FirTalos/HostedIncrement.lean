@@ -1,6 +1,12 @@
-import FirTalos.HostedModel
-import Fir.LeanIR.InterpreterExamples
-import Fir.Wasm.Concrete.SpecHeapRC
+module
+
+public import FirTalos.HostedModel
+public import Fir.LeanIR.InterpreterExamples
+public import Fir.Wasm.Concrete.SpecHeapRC
+meta import FirTalos.HostedModel
+meta import Fir.LeanIR.InterpreterExamples
+meta import Fir.LeanIR.Spec.Ownership.Check
+meta import Fir.Wasm.WellFormed
 
 /-!
 # Nonpersistent reference-count increments on the hosted machine
@@ -9,6 +15,8 @@ When the operand is an object, a nonpersistent retain and the generated
 import share one heap transition. The erased-input regression below shows
 why the operand premise matters.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -216,10 +224,11 @@ private def source := Spec.Module.ofProgram program
 private def args : Array (Spec.Value .bits32) := #[.erased]
 
 example : Spec.EntryArgs source `retain args [] := by
-  refine ⟨⟨entryDecl, rfl, .cons (t := .tobject) rfl rfl .nil⟩, ?_⟩
+  have found : source.program.findDecl? `retain = some entryDecl := by
+    simp [source, program, Spec.Module.ofProgram, Program.findDecl?, entryDecl, decl]
+  refine ⟨⟨entryDecl, found, .cons (t := .tobject) rfl rfl .nil⟩, ?_⟩
   intro i hi
   have empty : (Spec.Roots.arguments {} source `retain args).borrowed = [] := by
-    have found : source.program.findDecl? `retain = some entryDecl := rfl
     simp [Spec.Roots.arguments, found, entryDecl, decl, args,
       Spec.Roots.add, Spec.Value.loc?]
   rw [empty] at hi

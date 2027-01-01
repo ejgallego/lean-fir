@@ -1,5 +1,9 @@
-import FirTalos.Binary.BinaryModel
-import FirTalos.Binary.LinkedRuns
+module
+
+public import FirTalos.Binary.BinaryModel
+public import FirTalos.Binary.LinkedRuns
+meta import FirTalos.Binary.BinaryModel
+meta import FirTalos.Binary.LinkedRuns
 
 /-!
 # Tier 3 binary target-model probes and axiom checks
@@ -13,6 +17,8 @@ Executable and proof probes exercising:
    `compileBinaryArtifact` and `typedBinaryBackend`, verifying decoding,
    self-containment, and `binaryRuns` execution on a concrete `TargetInit`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

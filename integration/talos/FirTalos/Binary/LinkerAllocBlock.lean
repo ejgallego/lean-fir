@@ -1,8 +1,10 @@
-import FirTalos.Binary.HelperTrap
-import FirTalos.Binary.HostedView
-import FirTalos.Binary.LinkerCall
-import FirTalos.Resident.FreeListsCode
-import FirTalos.ConcreteReuse
+module
+
+public import FirTalos.Binary.HelperTrap
+public import FirTalos.Binary.HostedView
+public import FirTalos.Binary.LinkerCall
+public import FirTalos.Resident.FreeListsCode
+public import FirTalos.ConcreteReuse
 
 /-!
 # Shared bare-block allocation over `StoreView` for the linking theorem
@@ -27,6 +29,8 @@ and `StoreView start g a b` preservation once for all allocating operations:
   `UInt32.size ≤ s.heapCursor + bytes` or `memory.grow` hits `memoryCap`, runs
   `allocateFunction` via `Reuse.alloc_oom`, trapping in `setFrontierStore b g oomFrontierMark`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

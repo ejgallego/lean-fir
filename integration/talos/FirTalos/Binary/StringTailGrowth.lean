@@ -1,7 +1,11 @@
-import FirTalos.Binary.HelperTrap
-import Fir.Wasm.Emit.ResidentString
-import Interpreter.Wasm.Syntax
-import FirTalos.Correctness.Semantics
+module
+
+public import FirTalos.Binary.HelperTrap
+public import Fir.Wasm.Emit.ResidentString
+public import Interpreter.Wasm.Syntax
+public import FirTalos.Correctness.Semantics
+
+@[expose] public section
 
 open Fir.Wasm
 

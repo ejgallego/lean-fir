@@ -1,9 +1,13 @@
-import FirTalos.TrustAuditCore
+module
+
+public import FirTalos.TrustAuditCore
 
 /-!
 The axioms of the main compiler theorems. The audit also covers every proof they
 use. A change here needs a review; there are no wildcard rules.
 -/
+
+@[expose] public section
 
 namespace FirTalos.TrustAudit
 

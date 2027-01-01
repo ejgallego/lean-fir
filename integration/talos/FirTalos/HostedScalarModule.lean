@@ -1,4 +1,10 @@
-import FirTalos.HostedScalarPrefix
+module
+
+public import FirTalos.HostedScalarPrefix
+import all Fir.Wasm.Emit.CachedExport
+import all FirTalos.HostedBackend
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedReturn
 
 /-!
 # Import and initialization tables for scalar programs
@@ -8,6 +14,8 @@ Scalar literal chains satisfy these obligations, as do simple branches on
 scalar parameters. Tail-call rewriting keeps the import table. Cache routing
 does nothing for any list of entry names.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

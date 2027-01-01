@@ -1,6 +1,12 @@
-import FirTalos.Binary.BinaryPureBridge
-import FirTalos.Binary.LowerStorage
-import FirTalos.ExportRoutingRefinementExports
+module
+
+public import FirTalos.Binary.BinaryPureBridge
+public import FirTalos.Binary.LowerStorage
+public import FirTalos.ExportRoutingRefinementExports
+import all FirTalos.HostedAdapterCoverage
+import all FirTalos.Binary.BinaryPureBridge
+import all FirTalos.Binary.CompilerExports
+import all Fir.Wasm.Emit.ResidentPanicReport
 
 /-!
 # The start of the heap in a linked module
@@ -10,13 +16,15 @@ the heap. So the heap of every artifact starts at the same address, and the
 exported function that sets the frontier works on every artifact.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 set_option linter.unusedTactic false
 namespace FirTalos.Linker
 open Lean Fir.Compiler.Contract Fir.Wasm.Emit
 open Fir.Wasm (Function)
 open FirTalos.Binary FirTalos.Binary.CompiledAbi FirTalos.Binary.CompiledTransport FirTalos.Binary.BinaryModel Fir.Wasm.Concrete
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private applyStepsPlanned_preserves_data_and_init findExport_of_mem_exports_unique helper_export_unique_str
   from FirTalos.Binary.BinaryPureBridge
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
@@ -165,9 +173,12 @@ theorem Reserved.heapStart {d : ResidentPanicReport.Descriptor} {m out : Fir.Was
   refine ⟨?_, fun named => ?_, fun named => ?_, ?_, ?_, data, ?_⟩
   · rw [functions]
     exact Array.mem_map.mpr ⟨_, Array.mem_of_find?_eq_some r.allocator.allocate,
-      keeps _ (show ResidentAllocator.allocateName ≠ ResidentAllocator.rewindName by decide)⟩
-  · exact there (exports ▸ named) (by decide) r.allocator.frontier rfl
-  · exact there (exports ▸ named) (by decide) r.allocator.setFrontier rfl
+      keeps _ (show ResidentAllocator.allocateName ≠ ResidentAllocator.rewindName by
+      simp [ResidentAllocator.allocateName, ResidentAllocator.rewindName])⟩
+  · exact there (exports ▸ named) (by simp [ResidentAllocator.frontierName, ResidentAllocator.rewindName])
+      r.allocator.frontier rfl
+  · exact there (exports ▸ named) (by simp [ResidentAllocator.setFrontierName, ResidentAllocator.rewindName])
+      r.allocator.setFrontier rfl
   · rw [kinds]; omega
   · rw [kinds]; exact r.start
   · exact r.memory

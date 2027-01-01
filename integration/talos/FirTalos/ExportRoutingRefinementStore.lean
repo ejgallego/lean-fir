@@ -1,5 +1,8 @@
-import FirTalos.ExportRoutingRefinementTables
-import FirTalos.HostedCacheState
+module
+
+public import FirTalos.ExportRoutingRefinementTables
+public import FirTalos.HostedCacheState
+import all FirTalos.HostedCacheState
 
 /-!
 # Starting a routed instance
@@ -9,6 +12,8 @@ new globals or change host declarations. Initialization commutes with
 reserving their IDs, even for invalid supplied caches and partial restores.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 
 namespace FirTalos.ExportRoutingRefinement
@@ -17,7 +22,7 @@ open Lean Fir.Wasm Fir.Wasm.Emit.CachedExport
 
 open Fir.Compiler.Contract Fir.Wasm.Concrete
 open FirTalos.Correctness FirTalos.Concrete FirTalos.HostedSteps
-open private initializeCacheSlot from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlot)
 open FirTalos.HostedSteps (initializeCacheSlots)
 
 variable {m n : Fir.Wasm.Module} {a b : AdaptedModule} {spell : Name → String}

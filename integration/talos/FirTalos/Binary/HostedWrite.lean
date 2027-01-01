@@ -1,7 +1,10 @@
-import FirTalos.Binary.HostedView
-import FirTalos.Binary.LinkerMutation
-import FirTalos.Binary.HeapMask
-import FirTalos.HostedUpdateSteps
+module
+
+public import FirTalos.Binary.HostedView
+public import FirTalos.Binary.LinkerMutation
+public import FirTalos.Binary.HeapMask
+public import FirTalos.HostedUpdateSteps
+import all Fir.Wasm.Concrete.Memory
 
 /-!
 # Writes into live objects as operations of the linked module
@@ -10,6 +13,8 @@ An operation that changes one live object writes only bytes of that object. The
 same writes on the linked memory give a memory that still mirrors the hosted
 one, and they do not touch the free lists or the panic report.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

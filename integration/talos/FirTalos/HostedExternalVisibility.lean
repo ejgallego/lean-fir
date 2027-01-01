@@ -1,5 +1,9 @@
-import FirTalos.HostedOracleBridge
-import Fir.Compiler.Simulation.Paths
+module
+
+public import FirTalos.HostedOracleBridge
+public import Fir.Compiler.Simulation.Paths
+meta import FirTalos.HostedOracleBridge
+meta import Fir.Compiler.Simulation.Paths
 
 /-!
 # Visibility of external-call trace extensions
@@ -8,6 +12,8 @@ The hosted external function records every successful concrete call. The
 public projection skips private calls without reports. Public calls and
 reported events each append one observation, preserving its order.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

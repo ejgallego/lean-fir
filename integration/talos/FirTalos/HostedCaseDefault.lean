@@ -1,5 +1,10 @@
-import FirTalos.HostedReadContract
-import FirTalos.HostedCases
+module
+
+public import FirTalos.HostedReadContract
+public import FirTalos.HostedCases
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -218,7 +223,9 @@ theorem caseDefault_run
           ⟨.code sc (.cases cs), [], input.rt⟩ sc (.cases cs) =
           .ok ⟨.code sc (.return x), [], input.rt⟩ := by
         simp [Spec.runCode, discr, Spec.discriminator, altsArray, hit, tag,
-          Spec.need, Spec.ensure, Spec.Value.loc?, LCNF.Alt.getCode, Bind.bind, Except.bind, Pure.pure, Except.pure]
+          Spec.need, Spec.ensure, Spec.Value.loc?,
+          Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default,
+          Bind.bind, Except.bind, Pure.pure, Except.pure]
       simp [Spec.step, Spec.advance, runCode]
     have sourceNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (n + 1) =
@@ -273,7 +280,9 @@ theorem caseDefault_run
           ⟨.code sc (.cases cs), [], input.rt⟩ sc (.cases cs) =
           .ok ⟨.code sc (.return y), [], input.rt⟩ := by
         simp [Spec.runCode, discr, Spec.discriminator, altsArray, tagNe,
-          Spec.need, LCNF.Alt.getCode, Bind.bind, Except.bind, Pure.pure, Except.pure]
+          Spec.need,
+          Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default,
+          Bind.bind, Except.bind, Pure.pure, Except.pure]
       simp [Spec.step, Spec.advance, runCode]
     have sourceNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (n + 1) =

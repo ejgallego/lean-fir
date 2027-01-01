@@ -1,5 +1,20 @@
-import FirTalos.Binary.CompiledDecode
-import FirTalos.ConcreteDeclarationValidation
+module
+
+public import FirTalos.Binary.CompiledDecode
+public import FirTalos.ConcreteDeclarationValidation
+import all FirTalos.HostedAdapterCoverage
+import all FirTalos.HostedBackend
+import all FirTalos.Binary.CompilerExports
+import all FirTalos.Binary.CompiledDecode
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.CachedExport
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentDeadCode
+import all Fir.Wasm.Emit.ResidentRelease
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Types of linked functions
@@ -9,6 +24,8 @@ and results, and adds helpers after it. Pruning selects functions by name. So
 a requested entry has the type that lowering gave to it.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 set_option linter.unusedTactic false
 
@@ -16,7 +33,7 @@ namespace FirTalos.Binary.CompiledAbi
 
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
 open private entry_name_unique resident_prefix from FirTalos.Binary.CompiledDecode
@@ -366,15 +383,14 @@ theorem install_kept {config : ResidentPanicReport.Config} {m out : Fir.Wasm.Mod
 theorem SameHeader.symm {f g : Fir.Wasm.Function} (h : SameHeader f g) : SameHeader g f :=
   ⟨h.name.symm, h.params.symm, h.results.symm⟩
 
-private theorem fvar_eq {x y : Lean.FVarId} (h : (x == y) = true) : x = y := by
-  cases x; cases y; exact congrArg _ (eq_of_beq h)
+private theorem fvar_eq {x y : Lean.FVarId} (h : (x == y) = true) : x = y :=
+  Fir.LeanIR.CoreBodies.fvarId_lawfulBEq.eq_of_beq h
 
 private theorem kind_eq {x y : AbiKind} (h : (x == y) = true) : x = y := by
   cases x <;> cases y <;> first | rfl | cases h
 
 private theorem beq_header {f g : Fir.Wasm.Function} (h : (f == g) = true) : SameHeader g f := by
-  have : LawfulBEq Lean.FVarId :=
-    { eq_of_beq := fvar_eq, rfl := fun {x} => beq_self_eq_true x.name }
+  have : LawfulBEq Lean.FVarId := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
   have : LawfulBEq AbiKind := { eq_of_beq := kind_eq, rfl := fun {x} => by cases x <;> rfl }
   cases f; cases g
   simp only [BEq.beq, instBEqFunction.beq, Bool.and_eq_true] at h

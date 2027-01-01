@@ -1,5 +1,7 @@
-import FirTalos.Binary.SilentRuns
-import FirTalos.Binary.Endless
+module
+
+public import FirTalos.Binary.SilentRuns
+public import FirTalos.Binary.Endless
 
 /-!
 # Leaving out decrements: the simulation
@@ -12,6 +14,8 @@ run before the pass. The run after the pass can have fewer steps.
 Kinds of locals belong to a function, and a machine state does not say which
 function runs. `Active` follows the calls of a run and names the functions.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,10 @@
-import FirTalos.Binary.LinkerCache
+module
+
+public import FirTalos.Binary.LinkerCache
 
 /-! # All steps together: the program's functions only get their calls replaced -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

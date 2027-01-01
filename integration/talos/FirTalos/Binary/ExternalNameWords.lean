@@ -1,9 +1,17 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.LinkerClosureTables
-import FirTalos.Binary.HelperExports
-import FirTalos.Binary.ExternalNameCallSite
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.LinkerClosureTables
+public import FirTalos.Binary.HelperExports
+public import FirTalos.Binary.ExternalNameCallSite
+import all Fir.Wasm.Emit.ResidentPlatform
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentUSize
 
 /-! # Function-name growth for scalar linker families -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

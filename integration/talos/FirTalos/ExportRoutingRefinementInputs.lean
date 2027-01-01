@@ -1,5 +1,8 @@
-import FirTalos.ExportRoutingRefinementLayout
-import FirTalos.ExportRoutingRefinementExecution
+module
+
+public import FirTalos.ExportRoutingRefinementLayout
+public import FirTalos.ExportRoutingRefinementExecution
+import all FirTalos.ExportRoutingRefinementStore
 
 /-!
 # Executing the input when only the routed artifact has been adapted
@@ -8,6 +11,8 @@ The compiler does not apply Talos validation to the input before routing.
 We run its translated rows, resolve its original imports and restore
 its cache declarations. The public result uses the input projection.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

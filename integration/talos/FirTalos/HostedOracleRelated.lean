@@ -1,5 +1,7 @@
-import FirTalos.HostedOracleBridge
-import Fir.Wasm.ValidateLaws
+module
+
+public import FirTalos.HostedOracleBridge
+public import Fir.Wasm.ValidateLaws
 
 /-!
 # A hosted call with related source and target oracles
@@ -8,6 +10,8 @@ The result and the heap can change. The observer only needs to recognize
 the reply at the actual call site. The event carries the post-call world
 returned by the target oracle.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

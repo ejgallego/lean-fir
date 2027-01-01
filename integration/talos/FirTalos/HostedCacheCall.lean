@@ -1,4 +1,6 @@
-import FirTalos.HostedCacheProgress
+module
+
+public import FirTalos.HostedCacheProgress
 
 /-!
 # Local lazy calls at an arbitrary reached source binding
@@ -7,6 +9,8 @@ A hit returns directly to the bind frame. A miss pushes the cache frame,
 evaluates exactly once, publishes the scalar and then resumes that same
 binding. The resulting environment and runtime are explicit in both cases.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

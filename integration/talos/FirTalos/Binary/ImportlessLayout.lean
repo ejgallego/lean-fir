@@ -18,7 +18,7 @@ namespace FirTalos.Linker
 open Lean Fir.Compiler.Contract Fir.Wasm.Emit Fir.Wasm.Symbol
 open Fir.Wasm (CallTarget Function)
 open FirTalos.Binary FirTalos.Binary.BinaryPureBridge FirTalos.Binary.CompiledAbi
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private route_empty from FirTalos.HostedScalarModule
 open private boundsFunctions_all_helper from FirTalos.Binary.BinaryPureBridge
 open private installPanic_of_no_panic from Fir.Wasm.Emit.ResidentPanicReport

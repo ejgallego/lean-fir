@@ -1,5 +1,10 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.ExternalNameCallSite
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.ExternalNameCallSite
+import all Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

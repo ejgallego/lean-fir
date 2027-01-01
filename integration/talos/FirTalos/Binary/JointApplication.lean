@@ -33,7 +33,7 @@ open Fir.Wasm.Emit.ResidentPanicReport
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open FirTalos.HostedValidate
 open Headroom
-open private initializeCacheSlot from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlot)
 open FirTalos.HostedSteps (initializeCacheSlots)
 open private rows_of_decoded from FirTalos.Binary.HostedStoreRuns
 open private reportDescriptor_translated_eq from FirTalos.Binary.HostedStoreStart

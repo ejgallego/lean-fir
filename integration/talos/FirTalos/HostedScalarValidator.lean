@@ -1,4 +1,9 @@
-import FirTalos.HostedReturnInterface
+module
+
+public import FirTalos.HostedReturnInterface
+import all FirTalos.HostedReturnInterface
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

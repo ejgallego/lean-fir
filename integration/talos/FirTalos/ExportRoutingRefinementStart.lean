@@ -1,4 +1,7 @@
-import FirTalos.ExportRoutingRefinementReorder
+module
+
+public import FirTalos.ExportRoutingRefinementReorder
+import all FirTalos.ExportRoutingRefinementStore
 
 /-!
 # Initialization across both export routing and self-call elimination
@@ -7,6 +10,8 @@ The translated store reserves the private evaluator indices while keeping
 all global, memory and cache sections. The same proof covers incomplete
 and invalid restores.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

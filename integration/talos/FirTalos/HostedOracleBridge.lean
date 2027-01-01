@@ -1,5 +1,9 @@
-import FirTalos.HostedModel
-import Fir.LeanIR.InterpreterExamples
+module
+
+public import FirTalos.HostedModel
+public import Fir.LeanIR.InterpreterExamples
+meta import FirTalos.HostedModel
+meta import Fir.LeanIR.InterpreterExamples
 
 /-!
 # Oracle calls at the hosted Wasm import boundary
@@ -9,6 +13,8 @@ declaration. This file records the bridge from that executable host function
 to the contract oracle and checks a public scalar import against the actual
 adapter, resolver, and Wasm call dispatcher.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

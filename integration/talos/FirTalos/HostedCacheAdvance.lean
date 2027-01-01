@@ -1,7 +1,10 @@
-import FirTalos.HostedCacheBinding
-import FirTalos.HostedCacheImage
-import FirTalos.HostedCacheStep
-import Fir.Compiler.EmptyStart
+module
+
+public import FirTalos.HostedCacheBinding
+public import FirTalos.HostedCacheImage
+public import FirTalos.HostedCacheStep
+public import Fir.Compiler.EmptyStart
+import all Fir.Compiler.EmptyStart
 
 /-!
 # Advancing local lazy calls through successful cache reads and publications
@@ -11,6 +14,8 @@ the declaration under the cache label, writes the host table with the
 resolved import, then writes the value and flag globals. A hit only reads.
 The caller can therefore reuse the resulting slot at the next code image.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

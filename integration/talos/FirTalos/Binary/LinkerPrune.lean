@@ -1,7 +1,12 @@
-import FirTalos.Binary.LinkerAdapt
-import FirTalos.Binary.LinkerCache
+module
+
+public import FirTalos.Binary.LinkerAdapt
+public import FirTalos.Binary.LinkerCache
+import all Fir.Wasm.Emit.ResidentDeadCode
 
 /-! # Pruning drops functions and gives the globals new places -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

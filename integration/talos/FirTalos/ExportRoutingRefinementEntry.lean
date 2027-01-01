@@ -1,7 +1,9 @@
-import FirTalos.ExportRoutingRefinementCache
-import FirTalos.ExportRoutingRefinementExecution
-import FirTalos.ExportRoutingRefinementRoute
-import FirTalos.ExportRoutingRefinementPath
+module
+
+public import FirTalos.ExportRoutingRefinementCache
+public import FirTalos.ExportRoutingRefinementExecution
+public import FirTalos.ExportRoutingRefinementRoute
+public import FirTalos.ExportRoutingRefinementPath
 
 /-!
 # From the routing request to execution of a cache slot
@@ -11,6 +13,8 @@ definition table. Even when a request is repeated, every intermediate
 guard and the evaluator at the end of the chain have the same nullary
 signature. The execution lemmas start at a hosted entry frame.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,11 @@
-import FirTalos.Binary.Supplied.Typing
+module
+
+public import FirTalos.Binary.Supplied.Typing
+import all Fir.Wasm.Validate
 
 /-! The stack effect of each emitted atomic instruction. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

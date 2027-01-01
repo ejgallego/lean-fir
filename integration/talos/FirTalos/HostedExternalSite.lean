@@ -1,4 +1,7 @@
-import FirTalos.HostedDirectCall
+module
+
+public import FirTalos.HostedDirectCall
+import all FirTalos.HostedContinuation
 
 /-!
 # Reaching a named external call site
@@ -8,6 +11,8 @@ The source step suspends at the named call, while the compiled target reaches
 the numeric `.call` with exactly the corresponding concrete arguments and the
 assignment and continuation still queued after it.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

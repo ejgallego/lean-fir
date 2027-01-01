@@ -1,6 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.CompilerExports
-import FirTalos.HostedAdapterCoverage
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.CompilerExports
+public import FirTalos.HostedAdapterCoverage
+import Fir.LeanIR.CoreBodies
+import Init.Data.String.Lemmas.Pattern.TakeDrop.String
+import all FirTalos.Binary.RoundTrip
+import all FirTalos.HostedAdapterCoverage
+import all FirTalos.HostedBackend
 
 /-!
 # Compiled binaries decode
@@ -9,6 +16,8 @@ The encoder writes sizes and indices as u32 and does not check that they fit.
 This file bounds the source sizes by the size of the emitted file. A compiled
 binary of at most `maxBytes` bytes therefore always decodes.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -33,7 +42,7 @@ open FirTalos.Binary.BinaryRoundTrip (selectSections SectionChoice)
 open FirTalos.Binary.BinaryRoundTrip (emittedSections)
 open FirTalos.Binary.BinaryRoundTrip (emittedChoices signatures globalRows memoryExportName)
 open FirTalos.Binary.BinaryRoundTrip (functionEncodeContext)
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 
 /-- Every compiled binary up to this size decodes: 256 MiB (`maxBinaryBytes`). -/
@@ -466,24 +475,12 @@ private theorem find_named {names : List Lean.Name} {index : Lean.Name → Optio
       | none => simpa [h] using later
       | some k => simpa [h, different] using later
 
-open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
-  from Init.Data.ToString.Name
-
-private theorem simple_toString (s : String) (nonempty : 0 < s.utf8ByteSize)
-    (first : Lean.isIdFirst (s.front?.getD 'A') = true)
-    (rest : (s.toRawSubstring.drop 1).all Lean.isIdRest = true) :
-    (Lean.Name.mkSimple s).toString = s := by
-  have escaped : Lean.Name.escapePart s false = some s := by
-    simp [Lean.Name.escapePart, Lean.Name.needsNoEscape, nonempty, first, rest]
-  simp [Lean.Name.mkSimple, Lean.Name.toString, Lean.Name.toStringWithToken,
-    Lean.Name.toStringWithSep, Lean.Name.toStringWithSep.maybeEscape, escaped]
-
-private theorem helper_prefix (s : String) (nonempty : 0 < s.utf8ByteSize)
-    (first : Lean.isIdFirst (s.front?.getD 'A') = true)
-    (rest : (s.toRawSubstring.drop 1).all Lean.isIdRest = true)
-    (pre : s.startsWith "fir_" = true) :
+private theorem helper_prefix (s : String)
+    (first : s.toList.head?.any (fun c => c.isAlpha || c == '_') = true)
+    (rest : s.toList.all (fun c => c.isAlphanum || c == '_') = true) (pre : "fir_".toList <+: s.toList) :
     (Lean.Name.mkSimple s).toString.startsWith "fir_" = true := by
-  rw [simple_toString s nonempty first rest]; exact pre
+  rw [Fir.LeanIR.CoreBodies.toString_mkSimple s first rest]
+  exact String.startsWith_string_iff.mpr pre
 
 private theorem resident_prefix : ∀ n ∈ (ResidentLinker.allocatorExports.push
     ResidentPanicReport.resetName).toList, n.toString.startsWith "fir_" = true := by
@@ -491,11 +488,11 @@ private theorem resident_prefix : ∀ n ∈ (ResidentLinker.allocatorExports.pus
   simp only [ResidentLinker.allocatorExports, List.push_toArray, List.cons_append, List.nil_append,
     List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl | rfl | rfl
-  · exact helper_prefix "fir_heap_frontier" (by decide) (by cbv) (by cbv) (by cbv)
-  · exact helper_prefix "fir_heap_set_frontier" (by decide) (by cbv) (by cbv) (by cbv)
-  · exact helper_prefix "fir_heap_rewind" (by decide) (by cbv) (by cbv) (by cbv)
-  · exact helper_prefix "fir_heap_alloc" (by decide) (by cbv) (by cbv) (by cbv)
-  · exact helper_prefix "fir_panic_report_reset" (by decide) (by cbv) (by cbv) (by cbv)
+  · exact helper_prefix "fir_heap_frontier" (by decide) (by decide) (by decide)
+  · exact helper_prefix "fir_heap_set_frontier" (by decide) (by decide) (by decide)
+  · exact helper_prefix "fir_heap_rewind" (by decide) (by decide) (by decide)
+  · exact helper_prefix "fir_heap_alloc" (by decide) (by decide) (by decide)
+  · exact helper_prefix "fir_panic_report_reset" (by decide) (by decide) (by decide)
 
 private theorem binaryName_ne {n helper : Lean.Name}
     (named : helper.toString.startsWith "fir_" = true) : Fir.Wasm.Symbol.binaryName n ≠ helper := by
@@ -507,9 +504,8 @@ private theorem binaryName_ne {n helper : Lean.Name}
 theorem binaryName_ne_replaced (n : Lean.Name) :
     Fir.Wasm.Symbol.binaryName n ≠ ResidentAllocator.rewindName ∧
       Fir.Wasm.Symbol.binaryName n ≠ ResidentPanicReport.appendBoundsName :=
-  ⟨binaryName_ne (helper_prefix "fir_heap_rewind" (by decide) (by cbv) (by cbv) (by cbv)),
-    binaryName_ne (helper_prefix "fir_panic_report_append_bounds" (by decide)
-      (by cbv) (by cbv) (by cbv))⟩
+  ⟨binaryName_ne (helper_prefix "fir_heap_rewind" (by decide) (by decide) (by decide)),
+    binaryName_ne (helper_prefix "fir_panic_report_append_bounds" (by decide) (by decide) (by decide))⟩
 
 /-- No other export of a compiled module has the wire name of a requested entry. -/
 private theorem entry_name_unique {entries : Array Lean.Name} {entry n : Lean.Name}

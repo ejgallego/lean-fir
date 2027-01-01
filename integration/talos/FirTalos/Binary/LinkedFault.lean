@@ -1,10 +1,14 @@
-import FirTalos.Binary.LinkedRuns
+module
+
+public import FirTalos.Binary.LinkedRuns
 
 /-!
 A finite prefix ending at an explicit Wasm trap can be transported without
 assuming that the whole hosted run is safe. The linker keeps the unreachable
 instruction. An allocation in the prefix may instead exhaust memory.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,7 +1,24 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedDecrement
-import FirTalos.HostedReadModule
-import FirTalos.HostedAllocateStep
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedDecrement
+public import FirTalos.HostedReadModule
+public import FirTalos.HostedAllocateStep
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedReads
+import all FirTalos.HostedConstants
+import all FirTalos.HostedConstructors
+import all FirTalos.HostedAllocation
+import all FirTalos.HostedBackend
+import all FirTalos.HostedReadResolver
+import all FirTalos.HostedTrace
+import all FirTalos.HostedDecrement
+import all FirTalos.HostedInline
+meta import FirTalos.HostedDecrement
+meta import FirTalos.HostedReadModule
+meta import FirTalos.HostedAllocateStep
 
 /-!
 # Balanced RC, allocation, and projection programs on the hosted model
@@ -16,6 +33,8 @@ for compiled modules whose bodies contain arbitrary finite sequences of:
 - constructor/scalar/unbox/isShared projections
 - direct scalar, tagged, or object returns.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

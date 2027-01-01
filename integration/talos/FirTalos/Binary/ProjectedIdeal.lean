@@ -1,4 +1,6 @@
-import FirTalos.Binary.IdealLaws
+module
+
+public import FirTalos.Binary.IdealLaws
 
 /-!
 # Projecting private calls in closed resident runs
@@ -9,6 +11,8 @@ and the exhaustion witness intact. The closed observer uses the initial world.
 Equality with the public hosted outcome therefore requires that it has the
 same world. We keep that condition explicit at the comparison boundary.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

@@ -1,4 +1,6 @@
-import FirTalos.TailCallRefinement
+module
+
+public import FirTalos.TailCallRefinement
 
 /-!
 # Runs that differ in silent steps
@@ -7,6 +9,8 @@ The first machine may take more steps than the second. `Matched` says that each
 step of the second machine is a few steps of the first, and that the store does
 not change before the last of them. Then both machines have the same runs.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,8 @@
-import Fir.LeanIR.Spec.Model
-import Fir.LeanIR.Spec.HeapWF
-import Fir.LeanIR.Spec.Ownership.Params
+module
+
+public import Fir.LeanIR.Spec.Model
+public import Fir.LeanIR.Spec.HeapWF
+public import Fir.LeanIR.Spec.Ownership.Params
 
 /-!
 # Argument contract for `Array.mkEmpty` and `Array.emptyWithCapacity`
@@ -8,6 +10,8 @@ import Fir.LeanIR.Spec.Ownership.Params
 This module isolates the parser-level signature and argument admission facts
 from the Talos linker theorem. It depends only on the source `Spec` model.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -80,9 +84,9 @@ theorem arrayAllocNatArg : ArrayAllocNatArg := by
     · rw [hName]
       rfl
   have hNoProvedIndex : Spec.provedIndex q.name = false := by
-    rcases hOwn with hName | hName <;> rw [hName] <;> decide
+    rcases hOwn with hName | hName <;> rw [hName] <;> simp [Spec.provedIndex]
   have hNotDecode : q.name ≠ ``String.decodeChar := by
-    rcases hOwn with hName | hName <;> rw [hName] <;> decide
+    rcases hOwn with hName | hName <;> rw [hName] <;> simp [Spec.provedIndex]
   have hCapacity : Spec.ArgType.nat.admits h v1 = true := by
     have hTyped' := hTyped
     simp [Spec.Request.typed, hPrivate, hArgTypes, hNoProvedIndex, hNotDecode, hArgs] at hTyped'

@@ -1,7 +1,14 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.ExternalNameCallSite
-import Fir.Wasm.Emit.ResidentArray
-import Fir.Wasm.Emit.ResidentByteArray
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.ExternalNameCallSite
+public import Fir.Wasm.Emit.ResidentArray
+public import Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentByteArray
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

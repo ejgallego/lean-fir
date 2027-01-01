@@ -1,4 +1,6 @@
-import FirTalos.HostedScalarPrefix
+module
+
+public import FirTalos.HostedScalarPrefix
 
 /-!
 # Passing a value through a local join
@@ -7,6 +9,8 @@ A jump to a unary local join transfers an argument through a block,
 a load and store, and a branch to the continuation. The source restores
 the captured environment before installing the parameter.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

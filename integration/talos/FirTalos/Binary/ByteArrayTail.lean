@@ -1,5 +1,7 @@
-import Fir.Wasm.Emit.ResidentByteArray
-import FirTalos.Binary.ContainerAlloc
+module
+
+public import Fir.Wasm.Emit.ResidentByteArray
+public import FirTalos.Binary.ContainerAlloc
 
 /-!
 # ByteArray growth-capacity facts used by linked execution proofs
@@ -7,6 +9,8 @@ import FirTalos.Binary.ContainerAlloc
 These facts mirror the one public capacity function consumed by the emitter.
 They deliberately avoid a second executable definition of the growth policy.
 -/
+
+@[expose] public section
 
 namespace FirTalos.Binary.ByteArrayTail
 

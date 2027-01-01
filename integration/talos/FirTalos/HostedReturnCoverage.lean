@@ -1,10 +1,16 @@
-import Fir.Compiler.GeneralCoverage
-import FirTalos.HostedAdapterCoverage
-import FirTalos.HostedModel
-import FirTalos.ReturnShape
-import FirTalos.HostedReturnInterface
-import FirTalos.HostedReturnTypes
-import FirTalos.HostedReturnValidator
+module
+
+public import Fir.Compiler.GeneralCoverage
+public import FirTalos.HostedAdapterCoverage
+public import FirTalos.HostedModel
+public import FirTalos.ReturnShape
+public import FirTalos.HostedReturnInterface
+public import FirTalos.HostedReturnTypes
+public import FirTalos.HostedReturnValidator
+import all FirTalos.HostedScalarModule
+import all FirTalos.HostedReturn
+import all FirTalos.ReturnShape
+import all FirTalos.HostedReturnInterface
 
 /-!
 # Whole-module coverage for direct returns
@@ -13,6 +19,8 @@ Every declaration emits exactly one function in declaration order.
 The functions validate independently of their environment and remain
 unchanged by the self-tail-call pass.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

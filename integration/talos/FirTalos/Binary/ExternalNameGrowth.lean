@@ -1,10 +1,14 @@
-import FirTalos.Binary.HelperExports
+module
+
+public import FirTalos.Binary.HelperExports
 
 /-!
 # Flat function-name growth under linker steps
 
 When a linker step appends generated functions, any name that did not come
 from the input function table is a single-component generated name. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

@@ -1,8 +1,22 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedDirectCallContract
-import FirTalos.HostedBoxes
-import FirTalos.HostedUpdateSteps
-import FirTalos.HostedMemRel
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedDirectCallContract
+public import FirTalos.HostedBoxes
+public import FirTalos.HostedUpdateSteps
+public import FirTalos.HostedMemRel
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedReads
+import all FirTalos.HostedEntry
+import all FirTalos.HostedReadResolver
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedUpdateSteps
+import all FirTalos.HostedAllocation
+import all FirTalos.HostedConstructors
+import all FirTalos.HostedDirectCallContract
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Hosted Wave 5: General Hosted Simulation Helpers
@@ -28,6 +42,8 @@ helpers powering `HostedGeneralSimulation.lean`:
 8. Trace-general source-run world and prefix lemmas supporting non-empty public
    traces from future external-call plugins.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -2185,6 +2201,12 @@ theorem checkInstructions_jmp_validated
             exact List.mem_append_right _ (List.mem_append_left _ (by simp))
           · simp [throw, throwThe, MonadExceptOf.throw] at hF1
 
+private theorem leanCompatible_of_common {a b c : AbiKind}
+    (h1 : a.leanCompatible b = true) (h2 : a.leanCompatible c = true) :
+    b.leanCompatible c = true := by
+  revert h1 h2
+  cases a <;> cases b <;> cases c <;> decide
+
 /-- Execute a complete compiled `.jmp j args` (argument loads + reverse
 `.localSet`s + `.br depth`) on `returnMachine`, updating `LocalImage` and
 `KindSound` for `Spec.bindParams jc.env jc.decl.params rawVals`! -/
@@ -2684,10 +2706,8 @@ theorem jmp_step_exec
         -- every other kind is ONLY leanCompatible with itself!
         -- So `actual.leanCompatible expected` ∧ `actual.leanCompatible k` → `expected.leanCompatible k`!
         have hSymmTrans : ∀ {a b c : AbiKind},
-            a.leanCompatible b = true → a.leanCompatible c = true → b.leanCompatible c = true := by
-          intro a b c h1 h2
-          cases a <;> cases b <;> cases c <;>
-            simp [AbiKind.leanCompatible, AbiKind.refines, AbiKind.isObjectLike] at h1 h2 ⊢
+            a.leanCompatible b = true → a.leanCompatible c = true → b.leanCompatible c = true :=
+          leanCompatible_of_common
         -- Extract `actuals` pushed by `argCode` (with `actuals[idx].leanCompatible expected`)
         -- and popped by `ps.reverse.map .localSet` (with `actuals[idx].leanCompatible k`)!
         let checkCtx := fnCheckContextWithLabels source fn checkLabels
@@ -3015,7 +3035,7 @@ theorem cases_step_exec_general
   subst chainSym
   have hFindList : cs.alts.toList.find?
       (fun | .ctorAlt i _ => i.cidx == tag | .default _ => true) = some chosenAlt := by
-    simpa [Array.find?_toList] using hFind
+    rw [Array.find?_toList]; exact hFind
   have walk : ∀ (alts : List (LCNF.Alt .impure))
       (nNone : Nat) (curSym : List Instruction) (curProg curOuter : Wasm.Program)
       (accLabels : List StructuredWasmFrame) (curTime : Nat) (curFlow : Flow),
@@ -3069,7 +3089,8 @@ theorem cases_step_exec_general
               exact (Except.ok.inj hCh).symm
             subst curSym
             exact ⟨fallback, curProg, nNone, curOuter, accLabels, curFlow, 0,
-              hFbB, hEm, hChk, fun _ h => h, hAccLen, hAll, .inr rfl, hCur⟩
+              by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact hFbB, hEm, hChk, fun _ h => h,
+              hAccLen, hAll, .inr (Fir.LeanIR.CoreBodies.alt_getCode_default b), hCur⟩
         | ctorAlt info arm =>
             have hFbRest : Fir.Wasm.compileCaseFallback ctx rest = .ok fallback := by
               unfold Fir.Wasm.compileCaseFallback at hFb ⊢
@@ -3138,7 +3159,8 @@ theorem cases_step_exec_general
                           subst ts'
                           exact ⟨thenSym, thenProg, nNone + 1, [],
                             .label 0 [] curOuter :: accLabels, ft, 4,
-                            hThenComp, by simpa [List.replicate_succ] using hTs'E, hThenChk,
+                            by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact hThenComp,
+                            by simpa [List.replicate_succ] using hTs'E, hThenChk,
                             hSubThen, by simp [hAccLen], hAll, .inl (by omega),
                             by simpa [List.cons_append, hEmpty] using hAt4⟩
                         · have hMiss32 : UInt32.ofNat u.toNat ≠ UInt32.ofNat info.cidx :=
@@ -3222,7 +3244,8 @@ theorem cases_step_exec_general
                           subst ts'
                           exact ⟨thenSym, thenProg, nNone + 1, [],
                             .label 0 [] curOuter :: accLabels, ft, 5,
-                            hThenComp, by simpa [List.replicate_succ] using hTs'E, hThenChk,
+                            by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact hThenComp,
+                            by simpa [List.replicate_succ] using hTs'E, hThenChk,
                             hSubThen, by simp [hAccLen], hAll, .inl (by omega),
                             by simpa [List.cons_append, hEmpty] using hAt5⟩
                         · have hMiss64 : UInt64.ofNat tag ≠ UInt64.ofNat info.cidx :=
@@ -3253,10 +3276,10 @@ theorem cases_step_exec_general
   · right
     have hMem : chosenAlt ∈ cs.alts.toList := List.mem_of_find?_eq_some hFindList
     have hSizeAlt : sizeOf chosenAlt.getCode < sizeOf chosenAlt := by
-      cases chosenAlt <;> simp [LCNF.Alt.getCode]
+      exact Fir.LeanIR.CoreBodies.alt_getCode_size chosenAlt
     have hSizeList : sizeOf chosenAlt < sizeOf cs.alts.toList := List.sizeOf_lt_of_mem hMem
     have hSizeCs : sizeOf cs.alts.toList < sizeOf (LCNF.Code.cases cs) := by
-      rcases cs with ⟨_, _, _, ⟨alts⟩⟩; simp [LCNF.Cases.alts]; omega
+      rcases cs with ⟨_, _, _, ⟨alts⟩⟩; simp [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
     omega
 
 /-- Generalized resolved compilation record for any internal `.code` declaration

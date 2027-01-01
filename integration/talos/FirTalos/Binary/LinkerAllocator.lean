@@ -1,15 +1,22 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.InstructionLaws
-import Fir.Wasm.Emit.ResidentPanicReport
-import FirTalos.Binary.CompiledAbi
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.InstructionLaws
+public import Fir.Wasm.Emit.ResidentPanicReport
+public import FirTalos.Binary.CompiledAbi
+import all FirTalos.HostedAdapterCoverage
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentAllocator
 
 /-! # What the linker knows about the allocator when it reserves the report range -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean Fir.Wasm.Emit
 open Fir.Wasm (Function)
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open FirTalos.Binary.CompiledAbi (output_same mapError_ok)
 open private heapStartGlobal boundedRewind validateInput from Fir.Wasm.Emit.ResidentPanicReport
 open Fir.Wasm.Emit.ResidentPanicReport (allocatorGlobals? AllocatorGlobals

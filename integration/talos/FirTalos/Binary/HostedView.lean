@@ -1,12 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedDirectCall
-import FirTalos.HostedReads
-import FirTalos.Binary.LinkerGetTag
-import FirTalos.Binary.LinkerIsShared
-import FirTalos.Binary.LinkerObjectProj
-import FirTalos.Binary.LinkerCall
-import FirTalos.ConcreteResidentMemory
-import FirTalos.Resident.FreeLists
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedDirectCall
+public import FirTalos.HostedReads
+public import FirTalos.Binary.LinkerGetTag
+public import FirTalos.Binary.LinkerIsShared
+public import FirTalos.Binary.LinkerObjectProj
+public import FirTalos.Binary.LinkerCall
+public import FirTalos.ConcreteResidentMemory
+public import FirTalos.Resident.FreeLists
+import all FirTalos.HostedReads
 
 /-!
 # Hosted memory and linked memory
@@ -19,6 +22,8 @@ memory also explains the linked memory (`Mirrors.heapRel`).
 A read of a live object therefore gives the same result in both memories. The
 guard of the hosts says that the object is live.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

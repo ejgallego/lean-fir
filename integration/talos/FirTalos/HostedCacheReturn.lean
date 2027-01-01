@@ -1,4 +1,6 @@
-import FirTalos.HostedScalarNullary
+module
+
+public import FirTalos.HostedScalarNullary
 
 /-!
 # Scalar provenance of a previously filled cache
@@ -8,6 +10,8 @@ witness guarantees a terminating call, but carries no ownership certificate
 for that call. Follow the actual source transitions to recover the declared
 scalar type without assuming that certificate.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

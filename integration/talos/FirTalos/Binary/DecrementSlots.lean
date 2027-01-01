@@ -1,4 +1,6 @@
-import FirTalos.Binary.DecrementHost
+module
+
+public import FirTalos.Binary.DecrementHost
 
 /-!
 # What the locals of a run hold
@@ -7,6 +9,8 @@ import FirTalos.Binary.DecrementHost
 of the locals holds in every activation all along a run if it holds of the values
 that are written and of the arguments of calls.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

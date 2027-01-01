@@ -1,9 +1,50 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.BinaryModel
-import FirTalos.Binary.BinaryNamesTyping
-import FirTalos.HostedScalarModule
-import FirTalos.Resident.FreeListsCode
-import FirTalos.Binary.LinkerAllocator
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.BinaryModel
+public import FirTalos.Binary.BinaryNamesTyping
+public import FirTalos.HostedScalarModule
+public import FirTalos.Resident.FreeListsCode
+public import FirTalos.Binary.LinkerAllocator
+import all FirTalos.HostedScalarModule
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentAllocator
+import all FirTalos.HostedAdapterCoverage
+import all FirTalos.HostedBackend
+import all Fir.Wasm.Validate
+import all FirTalos.Binary.CompiledDecode
+import all FirTalos.Binary.CompilerExports
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentMutation
+import Fir.LeanIR.CoreBodies
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.ResidentDeadCode
+import all Fir.Wasm.Emit.ResidentFallback
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentHash
+import all Fir.Wasm.Emit.ResidentName
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentPlatform
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentString
+import all Fir.Wasm.Emit.ResidentUSize
+import all Fir.Wasm.Emit.TailCall
+import Init.Data.String.Lemmas.Pattern.TakeDrop.String
 
 /-!
 # Tier 3 binary pure-body bridge
@@ -27,6 +68,8 @@ directly to decoded-Wasm `binaryModel.Behaves`:
    `[physicalOfLane c.toLaneValue]` without mutating `store` uniquely
    determines `binaryModel.Behaves tgt art exp init`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedTactic false
@@ -214,14 +257,14 @@ open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind)
 open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
 open private trapWhenTrue requireAligned pagesForEnd u32
   address current requiredPages currentPages from Fir.Wasm.Emit.ResidentAllocator
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open private declarationNames_nodup from Fir.Wasm.Validate
-open private find_named simple_toString from FirTalos.Binary.CompiledDecode
+open private find_named from FirTalos.Binary.CompiledDecode
 open private ResidentPanicReport.validateInput from Fir.Wasm.Emit.ResidentPanicReport
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
 
-private def renCallFreeFn (f : Fir.Wasm.Function) (nm : Name) : Fir.Wasm.Function :=
+def renCallFreeFn (f : Fir.Wasm.Function) (nm : Name) : Fir.Wasm.Function :=
   { f with
     name := nm
     params := f.params.map fun p => (Fir.Wasm.Symbol.binaryLocalName p.1, p.2)
@@ -847,6 +890,7 @@ theorem specializeCheckedDecrementFunction_of_noRuntime (f : Fir.Wasm.Function)
   unfold ResidentRelease.specializeCheckedDecrementFunction
   rw [specializeCheckedDecrementInstructions_of_noRuntime _ hnr]
 
+set_option maxHeartbeats 1000000 in
 private theorem containsDirectSelfTailCall_false_of_callFree (fn : Fir.Wasm.Function) :
     ∀ {is : List Fir.Wasm.Instruction}, CallFree is →
       containsDirectSelfTailCall fn is = false := by
@@ -2367,9 +2411,11 @@ private theorem preCache_persistent_spec {m out : Fir.Wasm.Module}
           rw [hProbeName] at hN
           exact hName hN.symm
       have hFNew := mem_extract_of_mem_ge hFIn
-        (hNotBefore _ rfl (by decide))
+        (hNotBefore _ rfl (by simp [ResidentAllocator.frontierFunction, ResidentAllocator.setFrontierFunction,
+          ResidentAllocator.frontierName, ResidentAllocator.setFrontierName, rewriteProbeName]))
       have hSFNew := mem_extract_of_mem_ge hSFIn
-        (hNotBefore _ rfl (by decide))
+        (hNotBefore _ rfl (by simp [ResidentAllocator.frontierFunction, ResidentAllocator.setFrontierFunction,
+          ResidentAllocator.frontierName, ResidentAllocator.setFrontierName, rewriteProbeName]))
       exact ⟨collectRuntimeOps_eq_empty_of_noRuntime hOutAll,
         hPlanGlob,
         Array.mem_append.mpr (.inr hFNew),
@@ -2483,12 +2529,13 @@ private theorem applyStepsPlanned_closedApp_empty
     exact Array.mem_of_getElem? hAt
   exact ⟨h1Kept.trans hKeptAll,
     by rw [h4Glob, h3Glob, h1G1],
-    hMemKept _ h1F (callFree_frontierFunction 0) (by decide),
-    hMemKept _ h1SF (callFree_setFrontierFunction 0) (by decide)⟩
+    hMemKept _ h1F (callFree_frontierFunction 0) (by simp [ResidentAllocator.frontierFunction, ResidentAllocator.setFrontierFunction,
+          ResidentAllocator.frontierName, ResidentAllocator.setFrontierName, ResidentAllocator.rewindName]),
+    hMemKept _ h1SF (callFree_setFrontierFunction 0) (by simp [ResidentAllocator.frontierFunction, ResidentAllocator.setFrontierFunction,
+          ResidentAllocator.frontierName, ResidentAllocator.setFrontierName, ResidentAllocator.rewindName])⟩
 
 section PrunePreservation
-open private reachableNames functionCalls from Fir.Wasm.Emit.ResidentDeadCode
-open private ResidentDeadCode.instructionCalls from Fir.Wasm.Emit.ResidentDeadCode
+open Fir.Wasm.Emit.ResidentDeadCode (reachableNames functionCalls)
 
 mutual
 
@@ -2921,23 +2968,23 @@ private theorem findExport_of_mem_exports_unique {m : Fir.Wasm.Module} {rows : L
 
 private theorem frontierName_toString :
     ResidentAllocator.frontierName.toString = "fir_heap_frontier" :=
-  simple_toString "fir_heap_frontier" (by decide) (by cbv) (by cbv)
+  Fir.LeanIR.CoreBodies.toString_mkSimple "fir_heap_frontier" (by decide) (by decide)
 
 private theorem setFrontierName_toString :
     ResidentAllocator.setFrontierName.toString = "fir_heap_set_frontier" :=
-  simple_toString "fir_heap_set_frontier" (by decide) (by cbv) (by cbv)
+  Fir.LeanIR.CoreBodies.toString_mkSimple "fir_heap_set_frontier" (by decide) (by decide)
 
 private theorem rewindName_toString :
     ResidentAllocator.rewindName.toString = "fir_heap_rewind" :=
-  simple_toString "fir_heap_rewind" (by decide) (by cbv) (by cbv)
+  Fir.LeanIR.CoreBodies.toString_mkSimple "fir_heap_rewind" (by decide) (by decide)
 
 private theorem allocateName_toString :
     ResidentAllocator.allocateName.toString = "fir_heap_alloc" :=
-  simple_toString "fir_heap_alloc" (by decide) (by cbv) (by cbv)
+  Fir.LeanIR.CoreBodies.toString_mkSimple "fir_heap_alloc" (by decide) (by decide)
 
 private theorem resetName_toString :
     ResidentPanicReport.resetName.toString = "fir_panic_report_reset" :=
-  simple_toString "fir_panic_report_reset" (by decide) (by cbv) (by cbv)
+  Fir.LeanIR.CoreBodies.toString_mkSimple "fir_panic_report_reset" (by decide) (by decide)
 
 private theorem helper_export_unique_str {entries : Array Name} {target : Name}
     (hTarget : target = ResidentAllocator.frontierName ∨
@@ -2948,8 +2995,8 @@ private theorem helper_export_unique_str {entries : Array Name} {target : Name}
     (hSame : n.toString = target.toString) : n = target := by
   have hTargetPrefix : target.toString.startsWith "fir_" = true := by
     rcases hTarget with rfl | rfl
-    · rw [frontierName_toString]; cbv
-    · rw [setFrontierName_toString]; cbv
+    · rw [frontierName_toString]; exact String.startsWith_string_iff.mpr (by decide)
+    · rw [setFrontierName_toString]; exact String.startsWith_string_iff.mpr (by decide)
   simp only [Array.toList_push, Array.toList_append, Array.toList_map, List.append_assoc,
     List.mem_append, List.mem_map] at hMem
   rcases hMem with ⟨e, _, rfl⟩ | hRes
@@ -3313,9 +3360,11 @@ theorem binaryCompiled_pure_facts {program : ImpureProgram} {entries : Array Nam
   have hFnFinal : fnPrep ∈ art.artifact.linked.functions :=
     hRKeep _ hBFn (CompiledDecode.binaryName_ne_replaced entry).1
   have hFFinal : ResidentAllocator.frontierFunction 0 ∈ art.artifact.linked.functions :=
-    hRKeep _ hBF (by decide)
+    hRKeep _ hBF (by simp [ResidentAllocator.frontierFunction, ResidentAllocator.setFrontierFunction,
+      ResidentAllocator.frontierName, ResidentAllocator.setFrontierName, ResidentAllocator.rewindName])
   have hSFFinal : ResidentAllocator.setFrontierFunction 0 ∈ art.artifact.linked.functions :=
-    hRKeep _ hBSF (by decide)
+    hRKeep _ hBSF (by simp [ResidentAllocator.frontierFunction, ResidentAllocator.setFrontierFunction,
+      ResidentAllocator.frontierName, ResidentAllocator.setFrontierName, ResidentAllocator.rewindName])
   -- Step 3: Exports & rows in `translated art.artifact.linked rows`
   have hFrontExp := findExport_of_mem_exports_unique d.closed d.valid hExpEq d.translated
     (by rw [hExpEq]; exact Array.mem_push.mpr (.inl (Array.mem_append.mpr

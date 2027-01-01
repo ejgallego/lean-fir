@@ -1,4 +1,6 @@
-import FirTalos.HostedOracleTraps
+module
+
+public import FirTalos.HostedOracleTraps
 
 /-!
 # Oracle replies at a resolved external import
@@ -8,6 +10,8 @@ They retain arbitrary caller locals, stack tails, continuations, and structured
 frames. A successful reply returns to the same caller; an oracle failure
 records the exact concrete trap before the caller's trap policy classifies it.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

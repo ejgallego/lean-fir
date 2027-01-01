@@ -1,4 +1,11 @@
-import FirTalos.Binary.HelperExports
+module
+
+public import FirTalos.Binary.HelperExports
+import all Fir.Wasm.Symbol
+import all FirTalos.HostedAdapterCoverage
+import all FirTalos.HostedBackend
+import all Fir.Wasm.Emit.ResidentPanicReport
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Entries of a compiled binary have a body
@@ -7,6 +14,8 @@ The compiler refuses a primitive as an entry. Lowering exports the functions
 that it makes, one for each declaration with a body, and the linker adds
 helpers only. The binary name of a source declaration is never a helper name.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -18,77 +27,18 @@ open HelperExports
 
 /-! ## A source name is never a helper name -/
 
-private theorem split_length (s sep : String) (b i j : String.Pos.Raw) (r : List String) :
-    r.length + 1 ≤ (String.splitOnAux s sep b i j r).length := by
-  fun_induction String.splitOnAux s sep b i j r with
-  | case1 b i _ r _ =>
-    change _ ≤ (List.reverse (String.Pos.Raw.extract s b i :: r)).length
-    simp
-  | case2 _ _ _ _ _ _ _ _ _ ih => exact Nat.le_of_succ_le ih
-  | case3 _ _ _ _ _ _ _ _ _ ih => exact ih
-  | case4 _ _ _ _ _ _ ih => exact ih
-
-/-- When a text has one part, the part starts with the first character of the text. -/
-private theorem split_first {s sep p : String} {c : Char} {cs : List Char}
-    (text : s.toList = c :: cs) (i j : String.Pos.Raw)
-    (one : String.splitOnAux s sep 0 i j [] = [p]) : ∃ rest, p.toList = c :: rest := by
-  generalize hb : (0 : String.Pos.Raw) = b at one
-  generalize hr : ([] : List String) = r at one
-  fun_induction String.splitOnAux s sep b i j r with
-  | case1 b i j r last =>
-    subst hb hr
-    have one : [String.Pos.Raw.extract s 0 i] = [p] := one
-    cases one
-    have size : 0 < s.utf8ByteSize := by
-      rcases Nat.eq_zero_or_pos s.utf8ByteSize with zero | pos
-      · rw [String.utf8ByteSize_eq_zero_iff.mp zero] at text; simp at text
-      · exact pos
-    have past : 0 < i.byteIdx := by
-      simp only [String.Pos.Raw.atEnd, ge_iff_le, decide_eq_true_eq] at last
-      exact Nat.lt_of_lt_of_le size last
-    have start : (0 : String.Pos.Raw) ≠ i := by rintro rfl; exact absurd past (by simp)
-    refine ⟨String.Pos.Raw.extract.go₂ cs ((0 : String.Pos.Raw) + c) i, ?_⟩
-    unfold String.Pos.Raw.extract
-    dsimp only
-    rw [ite_eq_right (by simpa using Nat.pos_iff_ne_zero.mp past), String.toList_ofList, text]
-    simp only [String.Pos.Raw.extract.go₁, ite_true, String.Pos.Raw.extract.go₂,
-      ite_eq_right start]
-  | case2 b i j r _ _ i' j' _ ih =>
-    subst hr
-    have := split_length s sep i' i' 0 [String.Pos.Raw.extract s b (i'.unoffsetBy j')]
-    rw [one] at this
-    simp at this
-  | case3 _ _ _ _ _ _ _ _ _ ih => exact ih hb hr one
-  | case4 _ _ _ _ _ _ ih => exact ih hb hr one
-
 open private readOrdinary escapedName from Fir.Wasm.Symbol
 
-open private Name.escape Name.toStringWithSep.maybeEscape Name.needsNoEscape
-  from Init.Data.ToString.Name in
 /-- A name of one component that reads back prints without quotes. -/
 private theorem ordinary_simple {s : String} (f : Char) (tail : List Char)
     (text : s.toList = f :: tail) (letter : f ≠ '«')
     (reads : readOrdinary (Name.str .anonymous s).toString = .str .anonymous s) :
     (Name.str .anonymous s).toString = s := by
-  have prints : (Name.str .anonymous s).toString = s ∨
-      (Name.str .anonymous s).toString = Name.escape s := by
-    unfold Name.toString Name.toStringWithToken
-    simp only [Name.toStringWithSep, Name.toStringWithSep.maybeEscape]
-    split
-    · unfold Name.escapePart
-      split
-      · split
-        · exact .inl rfl
-        · split
-          · exact .inl rfl
-          · exact .inr rfl
-      · exact .inr rfl
-    · exact .inl rfl
+  have prints := Fir.LeanIR.CoreBodies.toString_simple_cases s
   refine prints.resolve_right fun quoted => ?_
   rw [quoted] at reads
-  unfold readOrdinary String.splitOn at reads
-  rw [ite_eq_right (by decide)] at reads
-  generalize parts : String.splitOnAux (Name.escape s) "." 0 0 0 [] = ps at reads
+  unfold readOrdinary at reads
+  generalize parts : String.splitOn ("«" ++ s ++ "»") "." = ps at reads
   have single : ps = [s] := by
     rcases List.eq_nil_or_concat ps with rfl | ⟨before, last, rfl⟩
     · cases reads
@@ -104,8 +54,8 @@ private theorem ordinary_simple {s : String} (f : Char) (tail : List Char)
           simp only [List.foldl_cons, List.foldl_nil] at parent
           split at parent <;> cases parent
   subst single
-  obtain ⟨rest, first⟩ := split_first (c := '«') (cs := s.toList ++ ['»'])
-    (by simp [Name.escape, Lean.idBeginEscape, Lean.idEndEscape, String.toList_append]) 0 0 parts
+  obtain ⟨rest, first⟩ := Fir.LeanIR.CoreBodies.splitOn_dot_single (c := '«') (cs := s.toList ++ ['»'])
+    (by simp [String.toList_append]) parts
   rw [text] at first
   injection first with eq
   exact letter eq
@@ -131,7 +81,7 @@ theorem binaryName_not_helper (n : Name) : ¬Helper (Fir.Wasm.Symbol.binaryName 
 /-! ## Requested entries have a body -/
 
 section
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open CompiledAbi (mapError_ok output_same requested_of_resolved entry_type)
 open private lower_success_has_code_row
   sourceEntryAbi_of_lowerDecl_success from FirTalos.HostedBackend

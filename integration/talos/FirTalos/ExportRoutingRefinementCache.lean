@@ -1,7 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ExportRoutingRefinementPlan
-import FirTalos.HostedCacheStep
-import FirTalos.HostedExecution
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ExportRoutingRefinementPlan
+public import FirTalos.HostedCacheStep
+public import FirTalos.HostedExecution
+import all FirTalos.HostedCacheStep
 
 /-!
 # Executable lazy routing cache guards
@@ -11,6 +14,8 @@ stored value. A miss enters the original evaluator with its publication
 continuation installed, and a later successful evaluation is published value
 first and initialized flag second.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

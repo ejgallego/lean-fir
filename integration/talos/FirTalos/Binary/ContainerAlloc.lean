@@ -1,5 +1,7 @@
-import Fir.Wasm.Bits32.Layout
-import Fir.Wasm.Emit.ResidentContainerLayout
+module
+
+public import Fir.Wasm.Bits32.Layout
+public import Fir.Wasm.Emit.ResidentContainerLayout
 
 /-!
 # Shared arithmetic for resident String and ByteArray allocation
@@ -8,6 +10,8 @@ The emitted container allocators guard logical capacity at
 `ResidentContainerLayout.maxContainerBytes`. These lemmas carry that bound
 through the physical header and 8-byte-rounded allocation calculation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

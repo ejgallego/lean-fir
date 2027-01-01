@@ -237,7 +237,7 @@ open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
 open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open Fir.Wasm.Emit.BinaryNames (rewrite)
 

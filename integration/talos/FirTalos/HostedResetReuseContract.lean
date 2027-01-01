@@ -1,8 +1,26 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.WideCheck
-import FirTalos.HostedResetReuseExec
-import FirTalos.HostedReadFaults
-import FirTalos.HostedReadControl
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.WideCheck
+public import FirTalos.HostedResetReuseExec
+public import FirTalos.HostedReadFaults
+public import FirTalos.HostedReadControl
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedConstants
+import all FirTalos.HostedConstructors
+import all FirTalos.HostedReads
+import all FirTalos.HostedInline
+import all FirTalos.HostedReadResolver
+import all FirTalos.HostedBackend
+import all Fir.Compiler.Coverage
+import all FirTalos.HostedDecrement
+import all FirTalos.HostedUpdateSteps
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedResetReuseExec
+import Fir.LeanIR.CoreBodies
+import all Fir.Wasm.Concrete.Memory
 
 /-!
 # Hosted Reset/Reuse, Constructor Updates, & `isShared` Branching `MeetsContract`
@@ -21,6 +39,8 @@ Proves:
    regular entry, requiring no external `ClosedReturn`, `OrdinaryTraps`, or
    static budget bound.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -1103,7 +1123,7 @@ private theorem allocateConstructor_budget_ref {info : LCNF.CtorInfo} (ref : inf
     (∀ n, allocateConstructor state info fields = .error (.target (.addressSpaceExhausted n)) →
       wordModulus < state.heapCursor + ((ConstructorLayout.ofInfo info).allocationBytes + 8)) := by
   have hNotEmpty : (info.size = 0 ∧ info.usize = 0 ∧ info.ssize = 0) → False := by
-    intro ⟨h1, h2, h3⟩; simp [LCNF.CtorInfo.isRef, h1, h2, h3] at ref
+    intro ⟨h1, h2, h3⟩; simp [Fir.LeanIR.CoreBodies.ctorInfo_isRef, h1, h2, h3] at ref
   have hCondBool : (decide (info.size = 0) && decide (info.usize = 0) && decide (info.ssize = 0)) = false := by
     cases h1 : decide (info.size = 0) <;> cases h2 : decide (info.usize = 0) <;> cases h3 : decide (info.ssize = 0)
     all_goals first | rfl | (exfalso; exact hNotEmpty ⟨of_decide_eq_true h1, of_decide_eq_true h2, of_decide_eq_true h3⟩)
@@ -2325,7 +2345,7 @@ private theorem ResetReuseBody.ends_or_validCut_aux
             cases cs with
             | mk _ _ _ altsArr =>
                 cases altsArr with
-                | mk l => change sizeOf l < _; simp_wf; omega
+                | mk l => rw [Fir.LeanIR.CoreBodies.cases_alts_mk]; simp_wf; omega
           have hAltsSz : sizeOf cs.alts.toList ≤ sz :=
             Nat.le_of_lt_succ (Nat.lt_of_lt_of_le hAltsLt hSz)
           have hAltsWalk : ∀ {alts : List (LCNF.Alt .impure)} {bA bFb : Nat}
@@ -2610,7 +2630,7 @@ private theorem ResetReuseBody.ends_or_validCut_aux
               fun time' store' ls' hNF' hAt' =>
                 ih (ctx := joinCtx) bodyRR
                   (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le
-                    (by cases jd with | mk _ _ _ _ v => change sizeOf v < _; simp_wf; omega) hSz))
+                    (by cases jd with | mk _ _ _ _ v => rw [Fir.LeanIR.CoreBodies.funDecl_value_mk]; simp_wf; omega) hSz))
                   hBodyComp hBodyEmit hNF' fstack hAt'⟩
           have hRes := ih (ctx := joinCtx) (outer := []) contRR
             (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (by simp_wf) hSz))
@@ -2980,14 +3000,14 @@ private theorem resetReuse_source_terminates_aux
             have hMemSize : sizeOf alt < sizeOf cs.alts.toList := List.sizeOf_lt_of_mem hMem
             have hAltCode : sizeOf alt.getCode < sizeOf alt := by
               cases alt with
-              | default _ => simp only [LCNF.Alt.getCode]; simp_wf
-              | ctorAlt _ _ => simp only [LCNF.Alt.getCode]; simp_wf
+              | default _ => simp only [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]; simp_wf
+              | ctorAlt _ _ => simp only [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]; simp_wf
               | alt _ _ _ h => nomatch h
             cases cs with
             | mk tn rt0 d0 arr =>
                 cases arr with
                 | mk l =>
-                    change sizeOf alt < sizeOf l at hMemSize
+                    simp only [Fir.LeanIR.CoreBodies.cases_alts_mk] at hMemSize
                     have hCsLt : sizeOf l < sizeOf (LCNF.Code.cases (LCNF.Cases.mk tn rt0 d0 ⟨l⟩)) := by
                       simp_wf; omega
                     omega
@@ -3004,7 +3024,7 @@ private theorem resetReuse_source_terminates_aux
               ((jd.fvarId, ⟨jd, sc.env, sc.joins⟩) :: sc.joins) :=
             ⟨hJTS, fun n' sc' rt' hAt' hTr' hW' hRT' hJs =>
               ih bodyRR (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le
-                (by cases jd with | mk _ _ _ _ v => change sizeOf v < _; simp_wf; omega) hSz))
+                (by cases jd with | mk _ _ _ _ v => rw [Fir.LeanIR.CoreBodies.funDecl_value_mk]; simp_wf; omega) hSz))
                 hAt' hTr' hW' hRT' (hJs ▸ hJTS)⟩
           exact ih contRR (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (by simp_wf) hSz))
             hAt1 hTr hW hResTy hJTS'

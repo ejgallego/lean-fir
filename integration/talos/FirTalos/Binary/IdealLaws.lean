@@ -1,8 +1,10 @@
-import FirTalos.Binary.LinkedRuns
-import FirTalos.HostedModel
-import FirTalos.HostedRuntimeLaws
-import FirTalos.HostedAllocation
-import FirTalos.HostedReturn
+module
+
+public import FirTalos.Binary.LinkedRuns
+public import FirTalos.HostedModel
+public import FirTalos.HostedRuntimeLaws
+public import FirTalos.HostedAllocation
+public import FirTalos.HostedReturn
 
 /-!
 # `Linking.Ideal` and `Ideal.Laws` for the concrete hosted machine
@@ -34,6 +36,8 @@ Key components:
    on a hosted step instruction—an actual imported call `i = .call id` with
    `mod.imports[id]? = some imp`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

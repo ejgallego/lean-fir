@@ -1,7 +1,9 @@
-import FirTalos.ResidentArrayReads
-import FirTalos.Binary.HostedView
-import Fir.Compiler.ReuseBoundary
-import FirTalos.ConcreteResidentMemory
+module
+
+public import FirTalos.ResidentArrayReads
+public import FirTalos.Binary.HostedView
+public import Fir.Compiler.ReuseBoundary
+public import FirTalos.ConcreteResidentMemory
 
 /-!
 # Reading an array length through mirrored memories
@@ -10,6 +12,8 @@ Recover the mapped live cell, its extent and the physical header needed
 by the resident helper. The source and linked heaps may differ outside
 the mirrored range.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

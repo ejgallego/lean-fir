@@ -1,5 +1,7 @@
-import FirTalos.HostedExternalSource
-import FirTalos.HostedExternalReplies
+module
+
+public import FirTalos.HostedExternalSource
+public import FirTalos.HostedExternalReplies
 
 /-!
 # External refusal and panic at a compiled call
@@ -9,6 +11,8 @@ target call is an arbitrary reached import call selected by the real resolver.
 `OracleRel` connects their replies; target trap classification remains under
 the explicit service law.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

@@ -1,7 +1,13 @@
-import FirTalos.Binary.ExternalNameCallSite
-import FirTalos.Binary.CompiledAbi
+module
+
+public import FirTalos.Binary.ExternalNameCallSite
+public import FirTalos.Binary.CompiledAbi
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentNatShift
 
 /-! # Names of the resident Nat.mod, shiftRight and log2 helpers -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

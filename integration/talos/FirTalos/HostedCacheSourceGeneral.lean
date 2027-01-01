@@ -1,8 +1,12 @@
-import FirTalos.HostedCacheProgress
+module
+
+public import FirTalos.HostedCacheProgress
 
 /-! General source semantics for a nullary closed lazy call.  This layer does
 not constrain the result representation or initializer body.  The body return
 is an induction boundary, and heap persistence is exposed as its own premise. -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

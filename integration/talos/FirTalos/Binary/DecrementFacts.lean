@@ -1,4 +1,6 @@
-import FirTalos.Binary.DecrementSlots
+module
+
+public import FirTalos.Binary.DecrementSlots
 
 /-!
 # Facts about locals along a run
@@ -9,6 +11,8 @@ is `declared` and the premise about the run says what is written. Code that cann
 be reached need not be good.
 `held` proves that then the locals have their shapes all along the run.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,7 +1,20 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedBalancedRC
-import FirTalos.HostedCases
-import Fir.Wasm.ValidateLaws
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedBalancedRC
+public import FirTalos.HostedCases
+public import Fir.Wasm.ValidateLaws
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedReads
+import all FirTalos.HostedBackend
+import all FirTalos.HostedReadResolver
+import all FirTalos.HostedEntry
+import all Fir.Wasm.Validate
+import all FirTalos.HostedBalancedRC
+import all Fir.Wasm.Emit.TailCall
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Hosted Wave 4: Multi-Frame Internal Direct Calls (`fap`) & Cases
@@ -29,6 +42,8 @@ Key public theorems:
    `.scalarUInt8` and `.objectTag` (`getTag`) discriminators with optional
    default arm and arbitrary enclosing frames.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -178,7 +193,8 @@ theorem DirectCallAlt.applies_nothing {program : ImpureProgram} {selfName : Name
     {alt : LCNF.Alt .impure} (chain : DirectCallAlt program selfName alt) :
     ¬ Applies alt.getCode := by
   match chain with
-  | .ctor body | .default body => exact body.applies_nothing
+  | .ctor body | .default body =>
+    simpa only [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] using body.applies_nothing
 end
 
 theorem DirectCallProgram.applicationFree {mod : Spec.Module}
@@ -724,17 +740,18 @@ private theorem directCallBody_no_selfTail :
                     | default c =>
                         have hMem : LCNF.Alt.default c ∈ cs.alts.toList := List.mem_of_find?_eq_some hFind
                         exact directCallAlt_no_selfTail (altsOk (.default c) hMem)
-                          (finishCompileResult_eq_ok_iff.mpr hFb)
+                          (by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact finishCompileResult_eq_ok_iff.mpr hFb)
               exact containsDirectSelfTailCall_cases_chain fn hFbNo
-                (fun info c hm code' hc' => directCallAlt_no_selfTail (altsOk (.ctorAlt info c) hm) hc')
+                (fun info c hm code' hc' => directCallAlt_no_selfTail (altsOk (.ctorAlt info c) hm)
+                  (by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact hc'))
                 hCore
 
 private theorem directCallAlt_no_selfTail :
     ∀ {alt : LCNF.Alt .impure}, DirectCallAlt program fn.name alt →
       ∀ {ctx : Fir.Wasm.Context} {code : List Instruction},
         compileCode ctx alt.getCode = .ok code → containsDirectSelfTailCall fn code = false
-  | _, .ctor hB, _, _, ok => directCallBody_no_selfTail hB ok
-  | _, .default hB, _, _, ok => directCallBody_no_selfTail hB ok
+  | _, .ctor hB, _, _, ok => directCallBody_no_selfTail hB (by rwa [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt] at ok)
+  | _, .default hB, _, _, ok => directCallBody_no_selfTail hB (by rwa [Fir.LeanIR.CoreBodies.alt_getCode_default] at ok)
 
 end
 
@@ -946,13 +963,13 @@ theorem check_cases_alts_dc {g : Spec.Check.Context} {cs : LCNF.Cases .impure}
             unfold Spec.Check.alternatives at hC
             obtain ⟨_, hHead, hTail⟩ := validator_bind_ok hC
             rcases List.mem_cons.mp hM with rfl | hT
-            · exact ⟨_, hHead⟩
+            · simp only [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact ⟨_, hHead⟩
             · exact ih fb hTail alt hT
         | ctorAlt info c =>
             unfold Spec.Check.alternatives at hC
             obtain ⟨_, hHead, hTail⟩ := validator_bind_ok hC
             rcases List.mem_cons.mp hM with rfl | hT
-            · exact ⟨g.branch cs.discr info.cidx info.isRef, hHead⟩
+            · simp only [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact ⟨g.branch cs.discr info.cidx info.isRef, hHead⟩
             · exact ih _ hTail alt hT
         | alt _ _ _ h => nomatch h
   exact go none cs.alts.toList checked
@@ -1147,11 +1164,12 @@ theorem DirectCallBody.only_runtime_ops {program : ImpureProgram} {selfName : Na
                         have hMem : LCNF.Alt.default c ∈ cs.alts.toList := List.mem_of_find?_eq_some hFind
                         obtain ⟨g', hG'⟩ := hAltsCheck (.default c) hMem
                         exact DirectCallAlt.only_runtime_ops (altsOk (.default c) hMem)
-                          hG' (finishCompileResult_eq_ok_iff.mpr hFb)
+                          hG' (by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact finishCompileResult_eq_ok_iff.mpr hFb)
               exact onlyDirectCallRuntime_cases_chain hFbOk
                 (fun info c hm code' hc' => by
                   obtain ⟨g', hG'⟩ := hAltsCheck (.ctorAlt info c) hm
-                  exact DirectCallAlt.only_runtime_ops (altsOk (.ctorAlt info c) hm) hG' hc')
+                  exact DirectCallAlt.only_runtime_ops (altsOk (.ctorAlt info c) hm) hG'
+                    (by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact hc'))
                 hCore
 
 private theorem DirectCallAlt.only_runtime_ops {program : ImpureProgram} {selfName : Name} :
@@ -1160,8 +1178,10 @@ private theorem DirectCallAlt.only_runtime_ops {program : ImpureProgram} {selfNa
         Spec.Check.code g alt.getCode = .ok () →
         compileCode ctx alt.getCode = .ok code →
         onlyDirectCallRuntime code
-  | _, .ctor hB, _, _, _, hC, hComp => DirectCallBody.only_runtime_ops hB hC hComp
-  | _, .default hB, _, _, _, hC, hComp => DirectCallBody.only_runtime_ops hB hC hComp
+  | _, .ctor hB, _, _, _, hC, hComp => DirectCallBody.only_runtime_ops hB
+      (by rwa [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt] at hC) (by rwa [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt] at hComp)
+  | _, .default hB, _, _, _, hC, hComp => DirectCallBody.only_runtime_ops hB
+      (by rwa [Fir.LeanIR.CoreBodies.alt_getCode_default] at hC) (by rwa [Fir.LeanIR.CoreBodies.alt_getCode_default] at hComp)
 
 end
 

@@ -1,4 +1,8 @@
-import FirTalos.Binary.DecrementCode
+module
+
+public import FirTalos.Binary.DecrementCode
+import all FirTalos.TailCallRefinementStatic
+import all Fir.Wasm.Emit.ResidentRelease
 
 /-!
 # Leaving out decrements: the theorem
@@ -8,6 +12,8 @@ host function before and after the pass (`callee`), although the imports are
 collected again. `rawAt_pass` says that hosted runs of the module after the pass
 are the hosted runs before it.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

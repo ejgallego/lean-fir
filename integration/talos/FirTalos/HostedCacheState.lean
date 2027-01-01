@@ -1,4 +1,6 @@
-import FirTalos.HostedDirect
+module
+
+public import FirTalos.HostedDirect
 
 /-!
 # Concrete instance cache state
@@ -8,6 +10,8 @@ the paired Wasm globals used by generated lazy-cache publication. The result
 projection reads those physical pairs in source initializer order.
 -/
 
+@[expose] public section
+
 namespace FirTalos.HostedSteps
 
 open Lean
@@ -16,11 +20,11 @@ open FirTalos.Concrete
 
 /-- Restore one already-persisted concrete cache value without re-persisting
 its heap graph, then write the value global and initialized flag. -/
-private def initializationFailure (store : Wasm.Store Host)
+def initializationFailure (store : Wasm.Store Host)
     (failure : HostFailure) : Wasm.Store Host :=
   { store with host := { store.host with failure? := some failure } }
 
-private def initializeCacheSlot (store : Wasm.Store Host) (index : Nat)
+def initializeCacheSlot (store : Wasm.Store Host) (index : Nat)
     (name : Name) (kind : AbiKind) (value : ConcreteValue) : Wasm.Store Host :=
   let physical := physicalOfLane value.toLaneValue
   match decodePhysicalLane kind physical with

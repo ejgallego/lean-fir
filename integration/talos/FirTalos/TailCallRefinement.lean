@@ -1,6 +1,10 @@
-import FirTalos.TailCallRefinementSim
-import FirTalos.HostedExecution
-import FirTalos.HostedReturnInterface
+module
+
+public import FirTalos.TailCallRefinementSim
+public import FirTalos.HostedExecution
+public import FirTalos.HostedReturnInterface
+import all Fir.Wasm.Emit.TailCall
+import all Fir.Wasm.Validate
 
 /-!
 # Pure Wasm-to-Wasm Refinement for `Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls`
@@ -30,9 +34,12 @@ with zero reference to Lean source semantics:
      where `res.rewrittenCalls = 1 ≥ 1`).
 -/
 
-open private exampleModule exampleName exampleFunction argument resultLocal scratchLocal
-  functionBodyFallsThrough_of_checked
-  from Fir.Wasm.Emit.TailCall
+@[expose] public section
+
+open private functionBodyFallsThrough_of_checked from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (argument resultLocal scratchLocal)
+open Fir.Wasm.Emit.TailCall (exampleName exampleFunction)
+open Fir.Wasm.Emit.TailCall (exampleModule)
 open Fir.Wasm.Emit.TailCall (zeroValue isFunctionLocal)
 open Fir.Wasm.Emit.TailCall (parameterAssignments localInitializations localsNeedingInitialization
   functionLocalNames containsFVar insertFVar analyzeInstructions analyzeInstruction)
@@ -1215,7 +1222,7 @@ private theorem exampleFunction_checked :
     change exampleModule.checkIndex.callSignature? (.declaration exampleName) =
       some exampleFunction.signature
     rw [checkIndex_callSignature?_eq]
-    rfl
+    simp [Module.callSignature?, exampleModule, exampleFunction]
   have hCtxRet : ctx.function.results = #[.uint32] := rfl
   change checkInstructions ctx (some []) exampleFunction.body = .ok { fallthrough := none }
   have hThen : checkInstructions ctx (some []) [.localGet scratchLocal, .ret] =

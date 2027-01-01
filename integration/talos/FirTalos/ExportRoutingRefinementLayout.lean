@@ -1,6 +1,8 @@
-import FirTalos.ExportRoutingRefinementExports
-import FirTalos.ExportRoutingRefinementStore
-import FirTalos.HostedAdapterCoverage
+module
+
+public import FirTalos.ExportRoutingRefinementExports
+public import FirTalos.ExportRoutingRefinementStore
+public import FirTalos.HostedAdapterCoverage
 
 /-!
 # Recovering the input to dispatch
@@ -10,6 +12,8 @@ Symbolic validation alone produces all translations needed on the input
 side. When the adapter also succeeds there, the recovered module is exactly
 its output, including the export, global, and memory sections.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

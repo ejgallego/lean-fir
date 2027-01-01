@@ -1,5 +1,7 @@
-import FirTalos.Correctness.StructuredWasmMachine
-import FirTalos.Correctness.WeakSimulation
+module
+
+public import FirTalos.Correctness.StructuredWasmMachine
+public import FirTalos.Correctness.WeakSimulation
 
 /-!
 # Frame-append lifting for non-halting structured Wasm paths
@@ -9,6 +11,8 @@ transitions whose terminal control is not `.halted _` can be lifted by appending
 arbitrary outer frames `extra` to both endpoint states, with no frame-preservation
 assumption on the path.
 -/
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

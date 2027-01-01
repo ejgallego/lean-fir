@@ -1,6 +1,9 @@
-import FirTalos.ExportRoutingRefinementEntry
-import FirTalos.ExportRoutingRefinementInputs
-import FirTalos.ExportRoutingRefinementPhysical
+module
+
+public import FirTalos.ExportRoutingRefinementEntry
+public import FirTalos.ExportRoutingRefinementInputs
+public import FirTalos.ExportRoutingRefinementPhysical
+import all FirTalos.HostedBackend
 
 /-!
 # Behavioral correctness of cached-export routing
@@ -19,6 +22,8 @@ particular it does not fetch a function body from the routed artifact.
 * `route_cached` derives the public guard, the evaluator and the persistence
   call needed by `Installed.hit`, `Installed.miss` and `Installed.publish`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

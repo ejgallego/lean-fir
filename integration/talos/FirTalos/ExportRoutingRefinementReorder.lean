@@ -1,6 +1,9 @@
-import FirTalos.ExportRoutingRefinementBehavior
-import FirTalos.ExportRoutingRefinementPrecheck
-import FirTalos.ExportRoutingRefinementFresh
+module
+
+public import FirTalos.ExportRoutingRefinementBehavior
+public import FirTalos.ExportRoutingRefinementPrecheck
+public import FirTalos.ExportRoutingRefinementFresh
+import all FirTalos.HostedBackend
 
 /-!
 # Recovering a routed input for tail-call refinement
@@ -9,6 +12,8 @@ An actual hosted artifact supplies the lookup, the final adapter success
 and both symbolic validations. The decision to route first is confined
 to the proof. The generated module and its public ABI stay unchanged.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

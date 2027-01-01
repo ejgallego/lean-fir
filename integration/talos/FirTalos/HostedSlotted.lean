@@ -1,4 +1,8 @@
-import FirTalos.HostedDirect
+module
+
+public import FirTalos.HostedDirect
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

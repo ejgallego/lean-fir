@@ -1,10 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkedRuns
-import FirTalos.HostedModel
-import FirTalos.HostedRuntimeLaws
-import FirTalos.TailCallRefinementSim
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkedRuns
+public import FirTalos.HostedModel
+public import FirTalos.HostedRuntimeLaws
+public import FirTalos.TailCallRefinementSim
+import all Fir.Wasm.Validate
 
 /-! What the validator's checks say about the operand stack. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

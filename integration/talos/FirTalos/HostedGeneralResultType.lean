@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedEntry
-import FirTalos.HostedBalancedRC
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedEntry
+public import FirTalos.HostedBalancedRC
+import all FirTalos.HostedEntry
 
 /-!
 # Return types and removal of a suspended frame
@@ -8,6 +11,8 @@ import FirTalos.HostedBalancedRC
 These source-machine invariants support both general return ownership
 and the type of a value returned by a genuine cache initializer.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

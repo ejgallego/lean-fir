@@ -1,6 +1,8 @@
-import FirTalos.HostedDirect
-import FirTalos.HostedRuntimeLaws
-import Fir.Compiler.ReuseBoundary
+module
+
+public import FirTalos.HostedDirect
+public import FirTalos.HostedRuntimeLaws
+public import Fir.Compiler.ReuseBoundary
 
 /-!
 # Runs of a hosted export
@@ -14,6 +16,8 @@ The external-call bridge is a parameter. Its obligations to implement
 the target oracle and the compiler's public event policy are separate
 from totality and determinism of the selected machine.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

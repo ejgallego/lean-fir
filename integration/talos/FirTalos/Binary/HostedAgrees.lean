@@ -1,7 +1,10 @@
-import FirTalos.Binary.ProjectedIdeal
-import FirTalos.Binary.HostedView
-import FirTalos.Binary.BinaryPureBridge
-import FirTalos.Binary.PanicReportProof
+module
+
+public import FirTalos.Binary.ProjectedIdeal
+public import FirTalos.Binary.HostedView
+public import FirTalos.Binary.BinaryPureBridge
+public import FirTalos.Binary.PanicReportProof
+import all FirTalos.Binary.BinaryPureBridge
 
 /-!
 # Reading a linked store at the end of a run
@@ -11,6 +14,8 @@ function. Its result contains a snapshot of linear memory, including the free
 lists. Transport the hosted result relation through that snapshot, dropping
 dead addresses only at the closed return boundary.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

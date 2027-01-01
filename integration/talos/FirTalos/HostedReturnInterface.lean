@@ -1,4 +1,8 @@
-import FirTalos.HostedAdapterCoverage
+module
+
+public import FirTalos.HostedAdapterCoverage
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

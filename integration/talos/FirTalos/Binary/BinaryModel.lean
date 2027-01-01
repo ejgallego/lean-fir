@@ -1,9 +1,12 @@
-import FirTalos.Binary.CompiledTransport
-import FirTalos.Binary.CompiledEntry
-import FirTalos.ConcreteResidentMemory
-import FirTalos.HostedModel
-import FirTalos.Binary.EndlessTransport
-import FirTalos.Resident.FreeLists
+module
+
+public import FirTalos.Binary.CompiledTransport
+public import FirTalos.Binary.CompiledEntry
+public import FirTalos.ConcreteResidentMemory
+public import FirTalos.HostedModel
+public import FirTalos.Binary.EndlessTransport
+public import FirTalos.Resident.FreeLists
+import all Fir.Wasm.Emit.ResidentPanicReport
 
 /-!
 # Tier 3 binary target model
@@ -35,6 +38,8 @@ Design invariants:
    `CompiledTransport.translated art.linked rows` (and `adapted.wasmModule` when
    `FirTalos.adapt` accepts `art.linked`) via `CompiledTransport`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,11 @@
-import FirTalos.ResidentArrayBang
-import FirTalos.Binary.BinaryModel
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.ResidentArrayBang
+public import FirTalos.Binary.BinaryModel
+public import Batteries.Tactic.OpenPrivate
+import all Fir.Wasm.Emit.ResidentPanicReport
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -947,11 +952,17 @@ theorem appendBoundsFunction_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
   have hLocs : (appendBoundsFunction desc).params.toList ++ (appendBoundsFunction desc).locals.toList =
       [(usedLocal, .uint32), (remainingLocal, .uint32), (recordLocal, .uint32)] := rfl
   have l0 : FirTalos.findFVar? ((appendBoundsFunction desc).params.toList ++
-      (appendBoundsFunction desc).locals.toList) usedLocal = some 0 := by rw [hLocs]; decide
+      (appendBoundsFunction desc).locals.toList) usedLocal = some 0 := by
+    rw [hLocs]
+    simp [FirTalos.findFVar?, usedLocal, remainingLocal, recordLocal]
   have l1 : FirTalos.findFVar? ((appendBoundsFunction desc).params.toList ++
-      (appendBoundsFunction desc).locals.toList) remainingLocal = some 1 := by rw [hLocs]; decide
+      (appendBoundsFunction desc).locals.toList) remainingLocal = some 1 := by
+    rw [hLocs]
+    simp [FirTalos.findFVar?, usedLocal, remainingLocal, recordLocal]
   have l2 : FirTalos.findFVar? ((appendBoundsFunction desc).params.toList ++
-      (appendBoundsFunction desc).locals.toList) recordLocal = some 2 := by rw [hLocs]; decide
+      (appendBoundsFunction desc).locals.toList) recordLocal = some 2 := by
+    rw [hLocs]
+    simp [FirTalos.findFVar?, usedLocal, remainingLocal, recordLocal]
   have hBody : (appendBoundsFunction desc).body =
       ([.i32Const .uint32 (u32 desc.start), .i32Load .uint32 (u32 overflowOffset), .ifElse [.ret] [],
         .i32Const .uint32 (u32 desc.start), .i32Load .uint32 (u32 usedOffset), .localSet usedLocal,

@@ -1,4 +1,7 @@
-import FirTalos.HostedCacheReturn
+module
+
+public import FirTalos.HostedCacheReturn
+import all FirTalos.HostedScalarPrefix
 
 /-!
 # Source progress for calls of cached scalar declarations
@@ -6,6 +9,8 @@ import FirTalos.HostedCacheReturn
 Every literal binding takes one step and the return guard enforces the
 declared scalar type. The cache and bind frames are left to the caller.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

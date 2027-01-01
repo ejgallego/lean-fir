@@ -1,12 +1,20 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Lower
-import Fir.Wasm.LoweredCalls
-import Fir.Compiler.Coverage
-import Fir.Wasm.Emit.TailCall
-import FirTalos.ConcreteCompilerCorrectness
-import FirTalos.HostedResetReuse
-import FirTalos.ConcreteDeclarationNames
-import FirTalos.ConcreteDeclarationValidation
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Lower
+public import Fir.Wasm.LoweredCalls
+public import Fir.Compiler.Coverage
+public import Fir.Wasm.Emit.TailCall
+public import FirTalos.ConcreteCompilerCorrectness
+public import FirTalos.HostedResetReuse
+public import FirTalos.ConcreteDeclarationNames
+public import FirTalos.ConcreteDeclarationValidation
+import all FirTalos.HostedResetReuse
+import all Fir.Wasm.Validate
+import all Fir.LeanIR.Spec.HeapWF
+import Fir.LeanIR.CoreBodies
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -1736,9 +1744,9 @@ private theorem code_safe (fn : Fir.Wasm.Function) (code : LCNF.Code .impure) :
   · intro branch branchSafe
     exact branchSafe
   · intro fvarId binderName params type body bodySafe
-    exact bodySafe
+    simpa only [Fir.LeanIR.CoreBodies.funDecl_value_mk] using bodySafe
   · intro typeName resultType discr alts altsSafe alt member
-    have memberList : alt ∈ alts.toList := by simpa only [LCNF.Cases.alts] using member
+    have memberList : alt ∈ alts.toList := by simpa only [Fir.LeanIR.CoreBodies.cases_alts_mk] using member
     exact altsSafe alt memberList
   · intro decl continuation continuationSafe context output good compiled
     rcases good with ⟨unique, selfDecl, selfFound, selfParamsEmpty, genericDispatch⟩

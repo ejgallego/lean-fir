@@ -1,6 +1,8 @@
-import FirTalos.ExportRoutingRefinementStore
-import FirTalos.ExportRoutingRefinementMachine
-import FirTalos.HostedModel
+module
+
+public import FirTalos.ExportRoutingRefinementStore
+public import FirTalos.ExportRoutingRefinementMachine
+public import FirTalos.HostedModel
 
 /-!
 # From internal dispatch to the hosted boundary
@@ -10,6 +12,8 @@ original module. The original resolver still handles imports. Observation,
 failure classification, the start world and the cache projection are
 unchanged. There is no step renumbering or restriction on trap classifiers.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

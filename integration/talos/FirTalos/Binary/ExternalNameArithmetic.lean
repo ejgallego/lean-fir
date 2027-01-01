@@ -1,8 +1,14 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.ExternalNameCallSite
-import FirTalos.Binary.HelperExports
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.ExternalNameCallSite
+public import FirTalos.Binary.HelperExports
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatMultiplication
 
 /-! # Function-name growth through Nat arithmetic installation -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

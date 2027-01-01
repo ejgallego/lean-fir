@@ -1,5 +1,8 @@
-import FirTalos.Binary.LinkerAdapt
-import FirTalos.Binary.CompiledAbi
+module
+
+public import FirTalos.Binary.LinkerAdapt
+public import FirTalos.Binary.CompiledAbi
+import all Fir.Wasm.Validate
 
 /-!
 # Where code ends
@@ -8,6 +11,8 @@ The adapter puts `unreachable` behind a body that never reaches its end. The
 checker decides this. Here it is read from the code alone, so that the linked
 function gets this instruction exactly when the function of the program does.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

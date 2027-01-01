@@ -1,9 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedReuse
-import FirTalos.HostedUpdateSteps
-import FirTalos.HostedIncrement
-import FirTalos.HostedCachePersist
-import Fir.Wasm.Concrete.SpecHeapPersist
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedReuse
+public import FirTalos.HostedUpdateSteps
+public import FirTalos.HostedIncrement
+public import FirTalos.HostedCachePersist
+public import Fir.Wasm.Concrete.SpecHeapPersist
 
 /-!
 # The heap relation of a store with released blocks at every kind of step
@@ -15,6 +17,8 @@ calls. A general simulation can then use `StoreRel` in place of `HeapRel`.
 A start and the answer of an external host bring their own list of released
 blocks. The heap relation `MemRel true` says that this list is correct.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedReuse

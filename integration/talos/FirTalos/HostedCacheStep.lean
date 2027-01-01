@@ -1,5 +1,7 @@
-import FirTalos.HostedSteps
-import FirTalos.HostedCacheState
+module
+
+public import FirTalos.HostedSteps
+public import FirTalos.HostedCacheState
 
 /-!
 # Executable steps of a generated lazy cache load
@@ -9,6 +11,8 @@ These lemmas expose the concrete target steps for the cache branch emitted by
 an argument so the global operations can be admitted by the shared hosted
 machine without changing this proof's statement.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

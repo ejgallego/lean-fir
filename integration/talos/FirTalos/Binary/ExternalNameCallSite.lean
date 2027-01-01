@@ -1,7 +1,12 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.LinkerKeep
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.LinkerKeep
+import all Fir.Wasm.Emit.ResidentCallSite
 
 /-! # Names through the common call-site rewriter -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

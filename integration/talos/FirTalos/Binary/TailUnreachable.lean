@@ -1,10 +1,16 @@
-import FirTalos.TailCallRefinement
+module
+
+public import FirTalos.TailCallRefinement
+import all FirTalos.TailCallRefinementSim
+import all FirTalos.TailCallRefinement
 
 /-!
 Direct self-call elimination preserves reaching an explicit trap. Matching
 terminal traces alone would lose the distinction between an unreachable
 instruction and a failure in an imported operation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

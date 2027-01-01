@@ -1,7 +1,20 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedResetReuse
-import FirTalos.HostedCaseDefault
-import FirTalos.HostedReadControl
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedResetReuse
+public import FirTalos.HostedCaseDefault
+public import FirTalos.HostedReadControl
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all FirTalos.HostedConstants
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedAllocation
+import all FirTalos.HostedConstructors
+import all FirTalos.HostedReadResolver
+import all FirTalos.HostedDecrement
+import all FirTalos.HostedUpdateSteps
+import all FirTalos.HostedBalancedRC
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Hosted Reset/Reuse Execution & Simulation
@@ -20,6 +33,8 @@ heap/enum `ctor`, projections, scalar literals, multi-arm `cases` on both
 - `smallRun_transport_resetReuse`: `SmallRun` transports across external
   oracles because `ResetReuseBody` makes no declaration or external calls.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -111,11 +126,10 @@ private theorem noFail_modifyCtor {h : Spec.Heap .bits32} {v : Spec.Value .bits3
   | _ => intro _ hEq; cases hEq
 
 private theorem fvar_eq_of_beq {a b : FVarId} (h : (a == b) = true) : a = b := by
-  cases a; cases b; exact congrArg FVarId.mk (beq_iff_eq.mp h)
+  exact Fir.LeanIR.CoreBodies.fvarId_lawfulBEq.eq_of_beq h
 
 private theorem fvar_beq_self (a : FVarId) : (a == a) = true := by
-  change (a.name == a.name) = true
-  exact beq_self_eq_true _
+  exact Fir.LeanIR.CoreBodies.fvarId_lawfulBEq.rfl
 
 private theorem scalarType_eq_of_impure_beq {a b : ScalarType}
     (h : (ImpureType.scalar a == ImpureType.scalar b) = true) : a = b := by
@@ -690,7 +704,7 @@ private theorem checkInstructions_getTag_not_wide_scalar
                       subst sig
                       have hPopOk : ∃ stk, Fir.Wasm.popKinds vctx.function.name (s ++ [k]) [.tobject] = .ok stk := by
                         simp only [hSig, RuntimeOp.signature] at hCall
-                        obtain ⟨st?, hMap, _⟩ := validator_bind_ok hCall
+                        obtain ⟨st?, hMap, _⟩ := Concrete.validator_bind_ok hCall
                         simp only [Option.mapM, Functor.map, Except.map] at hMap
                         cases hP : Fir.Wasm.popKinds vctx.function.name (s ++ [k]) [.tobject] with
                         | error _ => simp [hP, Bind.bind, Except.bind] at hMap
@@ -983,7 +997,7 @@ private theorem exec_jump_args_and_sets
     simp [hArgsSz, hSz]
   simp only [hArityFalse, Bool.false_eq_true, ↓reduceIte] at compiled
   rw [← Array.foldlM_toList] at compiled
-  obtain ⟨argInstrs, hArgFold, hEqCode⟩ := validator_bind_ok compiled
+  obtain ⟨argInstrs, hArgFold, hEqCode⟩ := Concrete.validator_bind_ok compiled
   simp only [pure, Except.pure, Except.ok.injEq] at hEqCode
   subst code
   -- Split `instructions` into `(argProg ++ setProg) ++ brProg`
@@ -1055,8 +1069,8 @@ private theorem exec_jump_args_and_sets
                 obtain ⟨vs', hMapRest, hEqV⟩ := Spec.bind_ok hMap
                 cases hEqV
                 rw [List.zip_cons_cons, List.foldlM_cons] at hFold
-                obtain ⟨mid, hMid, hFoldRest⟩ := validator_bind_ok hFold
-                obtain ⟨expected, _, hMid⟩ := validator_bind_ok hMid
+                obtain ⟨mid, hMid, hFoldRest⟩ := Concrete.validator_bind_ok hFold
+                obtain ⟨expected, _, hMid⟩ := Concrete.validator_bind_ok hMid
                 -- Extract single instruction `argInstr` and concrete value `c`
                 have hOne : ∃ (argInstr : Fir.Wasm.Instruction) (c : ConcreteValue),
                     mid = acc ++ [argInstr] ∧
@@ -1141,7 +1155,7 @@ private theorem exec_jump_args_and_sets
                       | object =>
                           exact hErasedStep .object hArgV.symm (hDone (.i32Const .object 0) .object hMid)
                       | _ =>
-                          obtain ⟨⟨c0, act0⟩, hCA, hBr⟩ := validator_bind_ok hMid
+                          obtain ⟨⟨c0, act0⟩, hCA, hBr⟩ := Concrete.validator_bind_ok hMid
                           simp only [compileArg, Except.ok.injEq, Prod.mk.injEq] at hCA
                           obtain ⟨rfl, rfl⟩ := hCA
                           exact hErasedStep .erased hArgV.symm (hDone (.i32Const .erased 0) .erased hBr)
@@ -1149,7 +1163,7 @@ private theorem exec_jump_args_and_sets
                       simp only [Spec.Scope.arg] at hArgV
                       cases expected with
                       | object =>
-                          obtain ⟨⟨c0, act0⟩, hCA, hBr⟩ := validator_bind_ok hMid
+                          obtain ⟨⟨c0, act0⟩, hCA, hBr⟩ := Concrete.validator_bind_ok hMid
                           simp only [compileArg] at hCA
                           cases hF : findLocalKind? ctx.localKinds y with
                           | none => simp [hF] at hCA
@@ -1160,7 +1174,7 @@ private theorem exec_jump_args_and_sets
                               · exact hFVarStep y true hArgV (hDone (.localGetObject y) .object hBr)
                               · exact hFVarStep y false hArgV (hDone (.localGet y) fk hBr)
                       | _ =>
-                          obtain ⟨⟨c0, act0⟩, hCA, hBr⟩ := validator_bind_ok hMid
+                          obtain ⟨⟨c0, act0⟩, hCA, hBr⟩ := Concrete.validator_bind_ok hMid
                           simp only [compileArg] at hCA
                           cases hF : findLocalKind? ctx.localKinds y with
                           | none => simp [hF] at hCA
@@ -1689,8 +1703,8 @@ termination_by c => sizeOf c
 decreasing_by
   all_goals simp_all <;> try omega
   all_goals first
-    | cases jd; simp_wf; simp only [LCNF.FunDecl.value]; omega
-    | rcases cs with ⟨_, _, _, ⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+    | cases jd; simp_wf; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; omega
+    | rcases cs with ⟨_, _, _, ⟨alts⟩⟩; simp_all [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
 
 def AltsDefaultLast : List (LCNF.Alt .impure) → Prop
   | [] => True
@@ -1720,10 +1734,10 @@ private theorem altsDefaultLast_of_normalized {g : Spec.Check.Context}
       have hArm : ∃ g', Spec.Check.code g' arm = .ok () := by
         cases fb with
         | none =>
-            obtain ⟨_, hC, _⟩ := validator_bind_ok hAlts
+            obtain ⟨_, hC, _⟩ := Concrete.validator_bind_ok hAlts
             exact ⟨g, hC⟩
         | some n =>
-            obtain ⟨_, hC, _⟩ := validator_bind_ok hAlts
+            obtain ⟨_, hC, _⟩ := Concrete.validator_bind_ok hAlts
             exact ⟨g.branch x n false, hC⟩
       obtain ⟨g', hC⟩ := hArm
       simp only [AltsDefaultLast]
@@ -1731,7 +1745,7 @@ private theorem altsDefaultLast_of_normalized {g : Spec.Check.Context}
   | .ctorAlt info arm :: rest =>
       simp only [Spec.Check.normalized.go, Bool.and_eq_true] at hNorm
       unfold Spec.Check.alternatives at hAlts
-      obtain ⟨_, hC, hRest⟩ := validator_bind_ok hAlts
+      obtain ⟨_, hC, hRest⟩ := Concrete.validator_bind_ok hAlts
       simp only [AltsDefaultLast]
       exact ⟨bodyDefaultLast_of_check hC, altsDefaultLast_of_normalized hNorm.2 hRest⟩
 termination_by sizeOf alts
@@ -1746,70 +1760,69 @@ theorem bodyDefaultLast_of_check {g : Spec.Check.Context} {body : Spec.Code}
   | .fun _ _ h => nomatch h
   | .let d tail =>
       unfold Spec.Check.code at hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hTail⟩ := validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hTail⟩ := Concrete.validator_bind_ok hCheck
       simp only [BodyDefaultLast]
       exact bodyDefaultLast_of_check hTail
   | .oset _ _ _ tail =>
       unfold Spec.Check.code at hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hTail⟩ := validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hTail⟩ := Concrete.validator_bind_ok hCheck
       simp only [BodyDefaultLast]
       exact bodyDefaultLast_of_check hTail
   | .uset _ _ _ tail =>
       unfold Spec.Check.code at hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hTail⟩ := validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hTail⟩ := Concrete.validator_bind_ok hCheck
       simp only [BodyDefaultLast]
       exact bodyDefaultLast_of_check hTail
   | .sset _ _ _ _ _ tail =>
       unfold Spec.Check.code at hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hTail⟩ := validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hTail⟩ := Concrete.validator_bind_ok hCheck
       simp only [BodyDefaultLast]
       exact bodyDefaultLast_of_check hTail
   | .setTag _ _ tail =>
       unfold Spec.Check.code at hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hTail⟩ := validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hTail⟩ := Concrete.validator_bind_ok hCheck
       simp only [BodyDefaultLast]
       exact bodyDefaultLast_of_check hTail
   | .inc _ _ _ _ tail =>
       unfold Spec.Check.code at hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hTail⟩ := validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hTail⟩ := Concrete.validator_bind_ok hCheck
       simp only [BodyDefaultLast]
       exact bodyDefaultLast_of_check hTail
   | .dec _ _ _ _ count tail =>
       unfold Spec.Check.code at hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
       simp only [BodyDefaultLast]
       cases count with
       | none => exact bodyDefaultLast_of_check hCheck
       | some m =>
-          obtain ⟨_, _, hTail⟩ := validator_bind_ok hCheck
+          obtain ⟨_, _, hTail⟩ := Concrete.validator_bind_ok hCheck
           exact bodyDefaultLast_of_check hTail
   | .del _ tail =>
       unfold Spec.Check.code at hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hTail⟩ := validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hTail⟩ := Concrete.validator_bind_ok hCheck
       simp only [BodyDefaultLast]
       exact bodyDefaultLast_of_check hTail
   | .jp ⟨fvar, bName, jpParams, jpTy, jpVal⟩ k =>
       unfold Spec.Check.code at hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨gBody, _, hCheck⟩ := validator_bind_ok hCheck
-      dsimp only [LCNF.FunDecl.value, LCNF.FunDecl.params, LCNF.FunDecl.fvarId] at hCheck
-      simp only [BodyDefaultLast]
-      change BodyDefaultLast jpVal ∧ BodyDefaultLast k
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨gBody, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk, Fir.LeanIR.CoreBodies.funDecl_params_mk] at hCheck
+      simp only [BodyDefaultLast, Fir.LeanIR.CoreBodies.funDecl_value_mk]
       cases hV : Spec.Check.code gBody jpVal with
       | ok _ =>
           simp only [hV, bind, Except.bind, pure, Except.pure] at hCheck
@@ -1837,17 +1850,16 @@ theorem bodyDefaultLast_of_check {g : Spec.Check.Context} {body : Spec.Code}
                               exact ⟨bodyDefaultLast_of_check hV2, bodyDefaultLast_of_check hCheck⟩
   | .cases ⟨typeName, resTy, discr, ⟨alts⟩⟩ =>
       unfold Spec.Check.code at hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, _, hCheck⟩ := validator_bind_ok hCheck
-      obtain ⟨_, hReq, hAlts⟩ := validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, _, hCheck⟩ := Concrete.validator_bind_ok hCheck
+      obtain ⟨_, hReq, hAlts⟩ := Concrete.validator_bind_ok hCheck
       have hNorm : Spec.Check.normalized g alts = true := by
         unfold Spec.Check.requireThat at hReq
         split at hReq
-        · rename_i hB; simp only [Bool.and_eq_true] at hB; exact hB.2
+        · rename_i hB; simp only [Bool.and_eq_true, Fir.LeanIR.CoreBodies.cases_alts_mk] at hB; exact hB.2
         · cases hReq
-      change Spec.Check.alternatives g discr none alts = .ok () at hAlts
-      simp only [BodyDefaultLast]
-      change AltsDefaultLast alts
+      simp only [Fir.LeanIR.CoreBodies.cases_alts_mk, Fir.LeanIR.CoreBodies.cases_discr_mk] at hAlts
+      simp only [BodyDefaultLast, Fir.LeanIR.CoreBodies.cases_alts_mk]
       exact altsDefaultLast_of_normalized hNorm hAlts
 termination_by sizeOf body
 decreasing_by
@@ -2403,16 +2415,16 @@ private theorem checkInstructions_ifElse_inv
             Except.ok.injEq] at hIf
           subst fIf
           unfold Fir.Wasm.checkInstruction at hOne
-          obtain ⟨brIn, hPop, hOne⟩ := validator_bind_ok hOne
+          obtain ⟨brIn, hPop, hOne⟩ := Concrete.validator_bind_ok hOne
           have hBrSome : ∃ sIn, brIn = some sIn := by
             simp only [Option.mapM, Option.bind] at hPop
             cases hP : Fir.Wasm.popKinds vctx.function.name s' [.uint32] with
             | error _ => simp [hP] at hPop
             | ok sIn => simp only [hP, Functor.map, Except.map, Except.ok.injEq] at hPop; exact ⟨sIn, hPop.symm⟩
           obtain ⟨sIn, rfl⟩ := hBrSome
-          obtain ⟨thenFlow, hThen, hOne⟩ := validator_bind_ok hOne
-          obtain ⟨elseFlow, hElse, hOne⟩ := validator_bind_ok hOne
-          obtain ⟨ft, _, hOne⟩ := validator_bind_ok hOne
+          obtain ⟨thenFlow, hThen, hOne⟩ := Concrete.validator_bind_ok hOne
+          obtain ⟨elseFlow, hElse, hOne⟩ := Concrete.validator_bind_ok hOne
+          obtain ⟨ft, _, hOne⟩ := Concrete.validator_bind_ok hOne
           have hEqOne : fOne = { fallthrough := ft, branches := thenFlow.branches ++ elseFlow.branches } := by
             cases ft with
             | none =>
@@ -2465,10 +2477,10 @@ private theorem compileJump_prefix_simple
           | cons pair ps ih =>
               intro acc res hA hO
               rw [List.foldlM_cons] at hO
-              obtain ⟨mid, hMid, hRest⟩ := validator_bind_ok hO
+              obtain ⟨mid, hMid, hRest⟩ := Concrete.validator_bind_ok hO
               have hMidSimple : ∀ i ∈ mid, i.hasSimpleFallthrough := by
                 rcases pair with ⟨p, a⟩
-                obtain ⟨expected, _, hMid⟩ := validator_bind_ok hMid
+                obtain ⟨expected, _, hMid⟩ := Concrete.validator_bind_ok hMid
                 have hFinish : ∀ (argCode : List Instruction) (actual : AbiKind),
                     (∀ i ∈ argCode, i.hasSimpleFallthrough) →
                     (if actual.leanCompatible expected = true then
@@ -2497,21 +2509,21 @@ private theorem compileJump_prefix_simple
                         exact hFinish [.i32Const .object 0] .object
                           (fun i hi => by simp at hi; subst i; trivial) hMid
                     | _ =>
-                        obtain ⟨⟨argCode, actual⟩, hArg, hDone⟩ := validator_bind_ok hMid
+                        obtain ⟨⟨argCode, actual⟩, hArg, hDone⟩ := Concrete.validator_bind_ok hMid
                         exact hFinish argCode actual (compileArg_all_simple hArg) hDone
                 | fvar y =>
                     cases expected with
                     | object =>
-                        obtain ⟨⟨c0, act0⟩, hArg, hBr⟩ := validator_bind_ok hMid
+                        obtain ⟨⟨c0, act0⟩, hArg, hBr⟩ := Concrete.validator_bind_ok hMid
                         split at hBr
                         · exact hFinish [.localGetObject y] .object
                             (fun i hi => by simp at hi; subst i; trivial) hBr
                         · exact hFinish c0 act0 (compileArg_all_simple hArg) hBr
                     | _ =>
-                        obtain ⟨⟨argCode, actual⟩, hArg, hDone⟩ := validator_bind_ok hMid
+                        obtain ⟨⟨argCode, actual⟩, hArg, hDone⟩ := Concrete.validator_bind_ok hMid
                         exact hFinish argCode actual (compileArg_all_simple hArg) hDone
               exact ih mid res hMidSimple hRest
-        obtain ⟨argInstrs, hArgFold, hPure⟩ := validator_bind_ok ok
+        obtain ⟨argInstrs, hArgFold, hPure⟩ := Concrete.validator_bind_ok ok
         simp only [pure, Except.pure, Except.ok.injEq] at hPure
         refine ⟨argInstrs ++ jd.params.toList.reverse.map (fun p => Instruction.localSet p.fvarId),
           hPure.symm, ?_⟩
@@ -3728,7 +3740,7 @@ private theorem run_or_exhaust_aux
       obtain ⟨fb2, hFb2, hChainComp⟩ := compileCode_cases_inv compiled
       have hFbEq : fb2 = fallback := Except.ok.inj (hFb2.symm.trans hFbCompiled)
       subst hFbEq
-      exact ih.2 altsOk (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (by cases cs with | mk _ _ _ alts => cases alts; simp only [LCNF.Cases.alts]; simp_wf; omega) hSz))
+      exact ih.2 altsOk (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (by cases cs with | mk _ _ _ alts => cases alts; simp only [Fir.LeanIR.CoreBodies.cases_alts_mk]; simp_wf; omega) hSz))
         reachedArm traceEq worldEq globalsEq kept localKindsEq bodyScal bodyNonU8
         hUbAlts hEdAlts bodyDefLast hJdAlts joinsAgree hGetDiscr hDiscr hAltFind hFbCompiled
         hChainComp hChain image scKinds empty heap descriptors ready hFsAlts
@@ -3778,7 +3790,7 @@ private theorem run_or_exhaust_aux
               simp only [hRestFl, pure, Except.pure, Except.ok.injEq] at hValid
               subst flValid
               unfold Fir.Wasm.checkInstruction at hBlk
-              obtain ⟨fEntry, hEntryFlow, hBlkRest⟩ := validator_bind_ok hBlk
+              obtain ⟨fEntry, hEntryFlow, hBlkRest⟩ := Concrete.validator_bind_ok hBlk
               have hBlkEq : ∃ normal : Bool,
                   fBlk = { fallthrough := if normal || fEntry.branches.any (·.name == jd.fvarId.name) then some sValid else none,
                            branches := fEntry.branches.filter (·.name != jd.fvarId.name) } := by
@@ -3901,7 +3913,7 @@ private theorem run_or_exhaust_aux
                   hDisjK image scKinds bodyScal.1 bodyNonU8.1 hUbSplit.2.2.2.2.1 hDisjBody
                   hBodyCaught
                   (fun hAt' hTr' hW' hGl' hImg' hKds' hED' hEmp' hHeap' hDesc' hRdy' hFS' hVal' hTgt' =>
-                    ih.1 (ctx := joinCtx) bodyRR (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (by cases jd; simp only [LCNF.FunDecl.value]; simp_wf; omega) hSz))
+                    ih.1 (ctx := joinCtx) bodyRR (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (by cases jd; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; simp_wf; omega) hSz))
                       hAt' hTr' hW' hGl' kept localKindsEq bodyScal.2.1 bodyNonU8.2.1
                       hUbSplit.2.2.1 hED' bodyDefLast.1 hJoinsDisjBody hJoinsAgreeBody
                       hBodyComp hBodyEmit hImg' hKds' hEmp' hHeap' hDesc' hRdy'
@@ -4026,11 +4038,14 @@ private theorem run_or_exhaust_aux
   | @default armCode rest bArm bRest armRR moreRR =>
       simp only [AltsDefaultLast] at altsDefLast
       obtain ⟨rfl, hArmDef⟩ := altsDefLast
-      simp only [AltsScalarKindsAligned, LCNF.Alt.getCode] at altsScal
-      simp only [AltsNonUInt8Aligned, LCNF.Alt.getCode] at altsNonU8
+      simp only [AltsScalarKindsAligned,
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at altsScal
+      simp only [AltsNonUInt8Aligned,
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at altsNonU8
       simp only [List.find?, Option.some.injEq] at hFindAlt
       subst alt
-      simp only [LCNF.Alt.getCode] at reachedArm
+      simp only [
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at reachedArm
       have hArmComp : compileCode ctx armCode = .ok fallback := by
         unfold compileCaseFallback compileCaseFallbackWithM at hFbCompiled
         simpa [isDefaultAlt] using hFbCompiled
@@ -4046,7 +4061,8 @@ private theorem run_or_exhaust_aux
       have hEmitArm : instructions src fn labels fallback = .ok program :=
         CaseChainAdapted.nil_eq (CaseChainAdapted.default_eq hChain)
       have hBindEq : ImpureHygiene.altsBinders [.default armCode] = ImpureHygiene.codeBinders armCode := by
-        simp [ImpureHygiene.altsBinders, ImpureHygiene.altBinders, LCNF.Alt.getCode]
+        simp [ImpureHygiene.altsBinders, ImpureHygiene.altBinders,
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
       rw [hBindEq] at uniqueAlts envDisj joinsDisj fstack
       exact ih.1 armRR (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (by simp_wf; try omega) hSz)) reachedArm
         traceEq worldEq globalsEq kept localKindsEq altsScal.1 altsNonU8.1
@@ -4054,11 +4070,14 @@ private theorem run_or_exhaust_aux
         heap descriptors ready fstack hValid targetAt
   | @ctor info armCode rest bArm bRest fit notRef armRR moreRR =>
       simp only [AltsDefaultLast] at altsDefLast
-      simp only [AltsScalarKindsAligned, LCNF.Alt.getCode] at altsScal
-      simp only [AltsNonUInt8Aligned, LCNF.Alt.getCode] at altsNonU8
+      simp only [AltsScalarKindsAligned,
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at altsScal
+      simp only [AltsNonUInt8Aligned,
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at altsNonU8
       have hBindSplit : ImpureHygiene.altsBinders (.ctorAlt info armCode :: rest) =
           ImpureHygiene.codeBinders armCode ++ ImpureHygiene.altsBinders rest := by
-        simp [ImpureHygiene.altsBinders, ImpureHygiene.altBinders, LCNF.Alt.getCode]
+        simp [ImpureHygiene.altsBinders, ImpureHygiene.altBinders,
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
       have hArmSub : ∀ x ∈ ImpureHygiene.codeBinders armCode,
           x ∈ ImpureHygiene.altsBinders (.ctorAlt info armCode :: rest) :=
         fun x hx => hBindSplit ▸ List.mem_append.mpr (.inl hx)
@@ -4155,7 +4174,8 @@ private theorem run_or_exhaust_aux
                   by_cases hMatch : info.cidx = v.toNat
                   · simp only [List.find?, beq_iff_eq.mpr hMatch, Option.some.injEq] at hFindAlt
                     subst alt
-                    simp only [LCNF.Alt.getCode] at reachedArm
+                    simp only [
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at reachedArm
                     have hTgtThen : atTime (returnMachine cache trap target.wasmModule hosts.env)
                         initial (time + 4) =
                         .inr ⟨store, .running ls (thenProg ++ []), .label 0 [] outer :: frames⟩ := by
@@ -4204,8 +4224,8 @@ private theorem run_or_exhaust_aux
                 discr (.ctorAlt info armCode :: rest) fallback = .ok code at hChainComp
               rw [compileCaseChainWithM.eq_def] at hChainComp
               simp only [caseConstructorTagFits, hMode, hFits64, ↓reduceIte] at hChainComp
-              obtain ⟨tC, _, hChainComp⟩ := validator_bind_ok hChainComp
-              obtain ⟨eC, _, hChainComp⟩ := validator_bind_ok hChainComp
+              obtain ⟨tC, _, hChainComp⟩ := Concrete.validator_bind_ok hChainComp
+              obtain ⟨eC, _, hChainComp⟩ := Concrete.validator_bind_ok hChainComp
               simp only [pure, Except.pure, Except.ok.injEq] at hChainComp
               subst code
               have hBad := (checkInstructions_getTag_not_wide_scalar
@@ -4230,8 +4250,8 @@ private theorem run_or_exhaust_aux
                 discr (.ctorAlt info armCode :: rest) fallback = .ok code at hChainComp
               rw [compileCaseChainWithM.eq_def] at hChainComp
               simp only [caseConstructorTagFits, hMode, hFits64, ↓reduceIte] at hChainComp
-              obtain ⟨tC, _, hChainComp⟩ := validator_bind_ok hChainComp
-              obtain ⟨eC, _, hChainComp⟩ := validator_bind_ok hChainComp
+              obtain ⟨tC, _, hChainComp⟩ := Concrete.validator_bind_ok hChainComp
+              obtain ⟨eC, _, hChainComp⟩ := Concrete.validator_bind_ok hChainComp
               simp only [pure, Except.pure, Except.ok.injEq] at hChainComp
               subst code
               have hBad := (checkInstructions_getTag_not_wide_scalar
@@ -4338,7 +4358,8 @@ private theorem run_or_exhaust_aux
               by_cases hMatch : info.cidx = tag
               · simp only [List.find?, beq_iff_eq.mpr hMatch, Option.some.injEq] at hFindAlt
                 subst alt
-                simp only [LCNF.Alt.getCode] at reachedArm
+                simp only [
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at reachedArm
                 have hTgtThen : atTime (returnMachine cache trap target.wasmModule hosts.env)
                     initial (time + 5) =
                     .inr ⟨store, .running ls (thenProg ++ []), .label 0 [] outer :: frames⟩ := by
@@ -4465,11 +4486,13 @@ private theorem resetReuseAlts_mem {alts : List (LCNF.Alt .impure)} {b : Nat}
   | .nil => cases mem
   | .ctor _ _ arm more =>
       rcases List.mem_cons.mp mem with rfl | h
-      · exact ⟨_, arm⟩
+      · simp only [
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]; exact ⟨_, arm⟩
       · exact resetReuseAlts_mem more h
   | .default arm more =>
       rcases List.mem_cons.mp mem with rfl | h
-      · exact ⟨_, arm⟩
+      · simp only [
+        Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]; exact ⟨_, arm⟩
       · exact resetReuseAlts_mem more h
 
 private theorem resetReuse_step_next {mod : Spec.Module} {oracle : Spec.ExternalOracle .bits32}

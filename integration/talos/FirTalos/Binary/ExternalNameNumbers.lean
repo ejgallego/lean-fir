@@ -1,6 +1,10 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.LinkerClosureTables
-import FirTalos.Binary.ExternalNameCallSite
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.LinkerClosureTables
+public import FirTalos.Binary.ExternalNameCallSite
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentBigNumeric
 
 /-!
 # Function names installed by numeric linker families
@@ -8,6 +12,8 @@ import FirTalos.Binary.ExternalNameCallSite
 Numeric resident installers preserve caller names and append only flat helper
 names, including private helpers that are not exports.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

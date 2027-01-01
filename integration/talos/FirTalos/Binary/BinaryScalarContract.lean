@@ -61,7 +61,7 @@ open private nullary_start owned_nullary_return_frame from FirTalos.HostedScalar
 open private lower_functions_of_success filterMapM_source_of_mem
   findDecl_of_nameUnique_mem lower_success_has_code_row from FirTalos.HostedBackend
 open private list_filterMapM_mem_of_mem from Fir.Compiler.Coverage
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
 
 /-! ## 1. Call-free and `PureLowered` classification for scalar and case programs -/

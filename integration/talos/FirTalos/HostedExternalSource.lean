@@ -1,4 +1,6 @@
-import FirTalos.HostedOracleRelated
+module
+
+public import FirTalos.HostedOracleRelated
 
 /-!
 # Source semantics for a non-nullary external call
@@ -7,6 +9,8 @@ These lemmas expose the exact request and source transition at a `.fap` call.
 They keep refusal, panic, report, public-I/O, and returned values explicit for
 the target refinement consumer.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

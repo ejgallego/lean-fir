@@ -1,5 +1,9 @@
-import FirTalos.ConcreteRuntimeAlignment
-import FirTalos.ConcreteReuseCapacityCacheCorrectness
+module
+
+public import FirTalos.ConcreteRuntimeAlignment
+public import FirTalos.ConcreteReuseCapacityCacheCorrectness
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

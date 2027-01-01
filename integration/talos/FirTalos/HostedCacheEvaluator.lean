@@ -1,4 +1,11 @@
-import FirTalos.HostedScalarNullary
+module
+
+public import FirTalos.HostedScalarNullary
+import all FirTalos.HostedScalarPrefix
+import all FirTalos.HostedConstants
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all FirTalos.HostedBackend
 
 /-!
 # A cached evaluator is an ordinary returning Wasm call
@@ -7,6 +14,8 @@ A miss runs the nullary evaluator under the cache guard's label. The
 callee's local variables disappear at return. Its caller keeps every
 operand below the single result, every enclosing frame and the store.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

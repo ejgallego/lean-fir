@@ -1,9 +1,13 @@
-import FirTalos.Binary.LinkerFlow
-import FirTalos.Binary.LinkerFinal
-import FirTalos.Binary.Linking
-import FirTalos.TailCallRefinementSim
-import FirTalos.HostedAdapterCoverage
-import FirTalos.HostedDirectCallContract
+module
+
+public import FirTalos.Binary.LinkerFlow
+public import FirTalos.Binary.LinkerFinal
+public import FirTalos.Binary.Linking
+public import FirTalos.TailCallRefinementSim
+public import FirTalos.HostedAdapterCoverage
+public import FirTalos.HostedDirectCallContract
+import all FirTalos.HostedBackend
+import all FirTalos.TailCallRefinementSim
 
 /-!
 # The table of the linking theorem
@@ -12,6 +16,8 @@ import FirTalos.HostedDirectCallContract
 results of the adapter comes the table of the linking theorem, and the proof that the
 linked module has a function for each function that the program can call.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

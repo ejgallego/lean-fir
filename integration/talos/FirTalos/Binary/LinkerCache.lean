@@ -1,7 +1,13 @@
-import FirTalos.Binary.LinkerKeep
-import FirTalos.Binary.CompiledAbi
+module
+
+public import FirTalos.Binary.LinkerKeep
+public import FirTalos.Binary.CompiledAbi
+import all FirTalos.HostedBackend
+import all Fir.Wasm.Emit.ResidentCache
 
 /-! # The cache step, and the steps together -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

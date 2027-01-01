@@ -1,4 +1,7 @@
-import FirTalos.HostedCacheStep
+module
+
+public import FirTalos.HostedCacheStep
+import all FirTalos.HostedCacheStep
 
 /-!
 # Effectful generated cache misses
@@ -7,6 +10,8 @@ The cache evaluator may change the entire concrete store before returning.
 The cache host and the paired Wasm global writes then continue from that
 post-evaluation store, retaining its heap, trace, world, and unrelated state.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

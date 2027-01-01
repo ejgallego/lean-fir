@@ -1,5 +1,8 @@
-import Fir.Compiler.HeapClosureSteps
-import FirTalos.HostedBalancedRC
+module
+
+public import Fir.Compiler.HeapClosureSteps
+public import FirTalos.HostedBalancedRC
+import all FirTalos.HostedAllocation
 
 /-!
 # Actual heap exhaustion while creating or extending a closure
@@ -9,6 +12,8 @@ Once those checks pass, a short heap causes the concrete allocator's
 address-space trap. The matching hosted cut is at the real import index
 after operand evaluation, with the allocator's aligned byte count.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

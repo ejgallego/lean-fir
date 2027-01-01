@@ -1,5 +1,8 @@
-import FirTalos.Binary.DecrementPass
-import FirTalos.HostedRuntimeLaws
+module
+
+public import FirTalos.Binary.DecrementPass
+public import FirTalos.HostedRuntimeLaws
+import all FirTalos.HostedTrace
 
 /-!
 # Leaving out decrements: the host
@@ -8,6 +11,8 @@ A checked decrement does not change the heap for a word that no counter belongs
 to (`Uncounted`). The host also resets its failure marker. The marker is empty
 all along a run (`marker_empty`), so the whole store stays the same.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

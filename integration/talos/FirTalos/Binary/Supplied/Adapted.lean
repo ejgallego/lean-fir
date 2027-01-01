@@ -1,7 +1,12 @@
-import FirTalos.Binary.Supplied.Atomic
-import FirTalos.Binary.Supplied.Checks
+module
+
+public import FirTalos.Binary.Supplied.Atomic
+public import FirTalos.Binary.Supplied.Checks
+import all Fir.Wasm.Validate
 
 /-! Adapted programs are stack-height typed. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,5 +1,13 @@
-import FirTalos.HostedReadContract
-import FirTalos.HostedReadResolver
+module
+
+public import FirTalos.HostedReadContract
+public import FirTalos.HostedReadResolver
+import all FirTalos.HostedBackend
+import all FirTalos.HostedReturn
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedReads
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReadResolver
 
 /-!
 # Module-wide premises for read-only entries
@@ -8,6 +16,8 @@ Read-only bodies use only concrete projection, constructor-allocation, and
 scalar-unboxing runtime helpers. Every external row has a value result, so
 the concrete resolver can instantiate every import in a compiled module.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

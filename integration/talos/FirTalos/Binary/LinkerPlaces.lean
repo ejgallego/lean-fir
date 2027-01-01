@@ -1,4 +1,8 @@
-import FirTalos.Binary.LinkerFinal
+module
+
+public import FirTalos.Binary.LinkerFinal
+import all Fir.Wasm.Emit.ResidentDeadCode
+import all Fir.Wasm.Emit.ResidentLinker
 
 /-!
 # Where pruning puts the globals
@@ -6,6 +10,8 @@ import FirTalos.Binary.LinkerFinal
 The module starts with two globals for each lazy constant, and the globals of the runtime follow. Pruning drops the constants that
 nothing reaches and closes the gaps. So a slot that is still there belongs to the same constant, and the others keep their order.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

@@ -34,7 +34,7 @@ open Fir.Wasm.Emit
 open Fir.Wasm.Emit.ResidentRuntime (isClosureMatch)
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private binaryInitialStore_eq_of_blocks from FirTalos.Binary.HostedStoreStart

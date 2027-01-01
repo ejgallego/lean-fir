@@ -1,8 +1,27 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedBalancedRC
-import FirTalos.HostedUpdateSteps
-import FirTalos.HostedCases
-import FirTalos.HostedReadControl
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedBalancedRC
+public import FirTalos.HostedUpdateSteps
+public import FirTalos.HostedCases
+public import FirTalos.HostedReadControl
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedReads
+import all FirTalos.HostedConstants
+import all FirTalos.HostedConstructors
+import all FirTalos.HostedAllocation
+import all FirTalos.HostedBackend
+import all FirTalos.HostedReadResolver
+import all FirTalos.HostedTrace
+import all FirTalos.HostedDecrement
+import all FirTalos.HostedUpdateSteps
+import all FirTalos.HostedInline
+import all FirTalos.HostedBalancedRC
+import all Fir.Wasm.Emit.TailCall
+import Fir.LeanIR.CoreBodies
+import all Fir.Wasm.ABI
 
 /-!
 # Hosted Reset/Reuse, Constructor Updates, `UInt8` Cases, and Local Joins
@@ -21,6 +40,8 @@ quantified `MeetsContract` theorem for compiled modules whose bodies combine:
   `.localGetObject` narrowing)
 - direct scalar, tagged, or heap-object returns.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -191,7 +212,7 @@ theorem ResetReuseAlts.applies_nothing {alts : List (LCNF.Alt .impure)} {budget 
   | .ctor _ _ arm more | .default arm more =>
     intro alt mem
     rcases List.mem_cons.mp mem with rfl | mem
-    · exact arm.applies_nothing
+    · simpa only [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] using arm.applies_nothing
     · exact more.applies_nothing alt mem
 end
 
@@ -1154,8 +1175,8 @@ termination_by c => sizeOf c
 decreasing_by
   all_goals simp_all <;> try omega
   all_goals first
-    | cases jd; simp_wf; simp only [LCNF.FunDecl.value]; omega
-    | rcases cs with ⟨_, _, _, ⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+    | cases jd; simp_wf; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; omega
+    | rcases cs with ⟨_, _, _, ⟨alts⟩⟩; simp_all [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
 
 def AltsScalarKindsAligned (localKinds : LocalKinds) : List (LCNF.Alt .impure) → Prop
   | [] => True
@@ -1164,7 +1185,7 @@ def AltsScalarKindsAligned (localKinds : LocalKinds) : List (LCNF.Alt .impure) �
 termination_by xs => sizeOf xs
 decreasing_by
   all_goals simp_wf
-  all_goals first | omega | (cases alt <;> simp [LCNF.Alt.getCode] <;> omega)
+  all_goals first | omega | (have := Fir.LeanIR.CoreBodies.alt_getCode_size alt; omega)
 
 end
 
@@ -1364,8 +1385,10 @@ private theorem resetReuseAlts_effective_sub_insertions (program : ImpureProgram
   | _, _, .nil, _, _, _, hU, _, hp => by
       simp [collectEffectiveLocalKindUpdatesAlts] at hU; subst hU; cases hp
   | _, _, @ResetReuseAlts.ctor _ code rest _ _ _ _ arm more, ins, upd, hI, hU, p, hp => by
-      simp only [collectLocalKindInsertionsAlts, LCNF.Alt.getCode] at hI
-      simp only [collectEffectiveLocalKindUpdatesAlts, LCNF.Alt.getCode] at hU
+      simp only [collectLocalKindInsertionsAlts,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hI
+      simp only [collectEffectiveLocalKindUpdatesAlts,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hU
       cases hIA : collectLocalKindInsertions code with
       | error e => simp [hIA, bind, Except.bind] at hI
       | ok insA =>
@@ -1386,8 +1409,10 @@ private theorem resetReuseAlts_effective_sub_insertions (program : ImpureProgram
                       · exact .inl (resetReuse_effective_sub_insertions program arm insA updA hIA hUA p h1)
                       · exact .inr (resetReuseAlts_effective_sub_insertions program more insR updR hIR hUR p h2)
   | _, _, @ResetReuseAlts.default code rest _ _ arm more, ins, upd, hI, hU, p, hp => by
-      simp only [collectLocalKindInsertionsAlts, LCNF.Alt.getCode] at hI
-      simp only [collectEffectiveLocalKindUpdatesAlts, LCNF.Alt.getCode] at hU
+      simp only [collectLocalKindInsertionsAlts,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hI
+      simp only [collectEffectiveLocalKindUpdatesAlts,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hU
       cases hIA : collectLocalKindInsertions code with
       | error e => simp [hIA, bind, Except.bind] at hI
       | ok insA =>
@@ -1574,7 +1599,8 @@ private theorem altsScalarKindsAligned_of_ins (localKinds : LocalKinds) :
         AltsScalarKindsAligned localKinds alts
   | _, _, .nil, _, _, _ => by simp [AltsScalarKindsAligned]
   | _, _, @ResetReuseAlts.ctor _ code rest _ _ _ _ arm more, ins, hI, hHit => by
-      simp only [collectLocalKindInsertionsAlts, LCNF.Alt.getCode] at hI
+      simp only [collectLocalKindInsertionsAlts,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hI
       cases hIA : collectLocalKindInsertions code with
       | error e => simp [hIA, bind, Except.bind] at hI
       | ok insA =>
@@ -1583,13 +1609,15 @@ private theorem altsScalarKindsAligned_of_ins (localKinds : LocalKinds) :
           | ok insR =>
               simp only [hIA, hIR, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at hI
               subst ins
-              simp only [AltsScalarKindsAligned, LCNF.Alt.getCode]
+              simp only [AltsScalarKindsAligned,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
               exact ⟨bodyScalarKindsAligned_of_ins localKinds arm insA hIA
                   (fun p hp => hHit p (List.mem_append.mpr (.inl hp))),
                 altsScalarKindsAligned_of_ins localKinds more insR hIR
                   (fun p hp => hHit p (List.mem_append.mpr (.inr hp)))⟩
   | _, _, @ResetReuseAlts.default code rest _ _ arm more, ins, hI, hHit => by
-      simp only [collectLocalKindInsertionsAlts, LCNF.Alt.getCode] at hI
+      simp only [collectLocalKindInsertionsAlts,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hI
       cases hIA : collectLocalKindInsertions code with
       | error e => simp [hIA, bind, Except.bind] at hI
       | ok insA =>
@@ -1598,7 +1626,8 @@ private theorem altsScalarKindsAligned_of_ins (localKinds : LocalKinds) :
           | ok insR =>
               simp only [hIA, hIR, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at hI
               subst ins
-              simp only [AltsScalarKindsAligned, LCNF.Alt.getCode]
+              simp only [AltsScalarKindsAligned,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
               exact ⟨bodyScalarKindsAligned_of_ins localKinds arm insA hIA
                   (fun p hp => hHit p (List.mem_append.mpr (.inl hp))),
                 altsScalarKindsAligned_of_ins localKinds more insR hIR
@@ -1733,8 +1762,8 @@ termination_by c => sizeOf c
 decreasing_by
   all_goals simp_all <;> try omega
   all_goals first
-    | cases jd; simp_wf; simp only [LCNF.FunDecl.value]; omega
-    | rcases cs with ⟨_, _, _, ⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+    | cases jd; simp_wf; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; omega
+    | rcases cs with ⟨_, _, _, ⟨alts⟩⟩; simp_all [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
 
 def AltsNonUInt8Aligned (localKinds : LocalKinds) : List (LCNF.Alt .impure) → Prop
   | [] => True
@@ -1743,7 +1772,7 @@ def AltsNonUInt8Aligned (localKinds : LocalKinds) : List (LCNF.Alt .impure) → 
 termination_by xs => sizeOf xs
 decreasing_by
   all_goals simp_wf
-  all_goals first | omega | (cases alt <;> simp [LCNF.Alt.getCode] <;> omega)
+  all_goals first | omega | (have := Fir.LeanIR.CoreBodies.alt_getCode_size alt; omega)
 
 end
 
@@ -1829,7 +1858,8 @@ private theorem altsNonUInt8Aligned_of_ins (localKinds : LocalKinds) :
   | _, _, .nil, _, _, _ => by simp [AltsNonUInt8Aligned]
   | _, _, @ResetReuseAlts.ctor _ code rest _ _ _ _ arm more, ins, hI, hHit
   | _, _, @ResetReuseAlts.default code rest _ _ arm more, ins, hI, hHit => by
-      simp only [collectLocalKindInsertionsAlts, LCNF.Alt.getCode] at hI
+      simp only [collectLocalKindInsertionsAlts,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hI
       cases hIA : collectLocalKindInsertions code with
       | error e => simp [hIA, bind, Except.bind] at hI
       | ok insA =>
@@ -1838,7 +1868,8 @@ private theorem altsNonUInt8Aligned_of_ins (localKinds : LocalKinds) :
           | ok insR =>
               simp only [hIA, hIR, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at hI
               subst ins
-              simp only [AltsNonUInt8Aligned, LCNF.Alt.getCode]
+              simp only [AltsNonUInt8Aligned,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
               exact ⟨bodyNonUInt8Aligned_of_ins localKinds arm insA hIA
                   (fun p hp => hHit p (List.mem_append.mpr (.inl hp))),
                 altsNonUInt8Aligned_of_ins localKinds more insR hIR
@@ -2674,12 +2705,14 @@ private theorem resetReuseAlts_fallback_only_runtime_ops :
   | _, _, .nil, _, _, _, _, fallback, _, _, _, ok => by
       rw [compileCaseFallback_nil ok]; simp [onlyResetReuseRuntime]
   | _, _, .ctor _ _ _ more, g, discr, fb, ctx, fallback, checked, hG, hBody, ok => by
-      simp only [AltsScalarKindsAligned, LCNF.Alt.getCode] at hBody
+      simp only [AltsScalarKindsAligned,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hBody
       unfold Spec.Check.alternatives at checked
       obtain ⟨_, _, restChecked⟩ := validator_bind_ok checked
       exact resetReuseAlts_fallback_only_runtime_ops more restChecked hG hBody.2 (compileCaseFallback_ctor ok)
   | _, _, .default arm _, g, discr, fb, ctx, fallback, checked, hG, hBody, ok => by
-      simp only [AltsScalarKindsAligned, LCNF.Alt.getCode] at hBody
+      simp only [AltsScalarKindsAligned,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hBody
       unfold Spec.Check.alternatives at checked
       have ok' := compileCaseFallback_default ok
       cases fb with
@@ -2706,14 +2739,16 @@ private theorem resetReuseAlts_chain_only_runtime_ops :
       simp only [pure, Except.pure, Except.ok.injEq] at ok
       subst ok; exact hFb
   | _, _, .default _ more, g, discr, fb, ctx, fallback, code, checked, hG, hBody, hFb, ok => by
-      simp only [AltsScalarKindsAligned, LCNF.Alt.getCode] at hBody
+      simp only [AltsScalarKindsAligned,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hBody
       unfold Spec.Check.alternatives at checked
       obtain ⟨_, _, restChecked⟩ := validator_bind_ok checked
       unfold compileCaseChain compileCaseChainWith at ok
       rw [compileCaseChainWithM.eq_def] at ok
       exact resetReuseAlts_chain_only_runtime_ops more restChecked hG hBody.2 hFb ok
   | _, _, @ResetReuseAlts.ctor info armCode rest _ _ _ _ arm more, g, discr, fb, ctx, fallback, code, checked, hG, hBody, hFb, ok => by
-      simp only [AltsScalarKindsAligned, LCNF.Alt.getCode] at hBody
+      simp only [AltsScalarKindsAligned,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default] at hBody
       unfold Spec.Check.alternatives at checked
       obtain ⟨_, armChecked, restChecked⟩ := validator_bind_ok checked
       unfold compileCaseChain compileCaseChainWith at ok

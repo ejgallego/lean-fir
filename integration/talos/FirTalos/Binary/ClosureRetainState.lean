@@ -1,5 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ClosureReuseHeap
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ClosureReuseHeap
+import all Fir.Compiler.HeapClosureCall
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,8 @@
-import Fir.Compiler.ArrayHost
-import FirTalos.HostedCacheImage
-import Fir.Wasm.Concrete.SpecHeapPersist
+module
+
+public import Fir.Compiler.ArrayHost
+public import FirTalos.HostedCacheImage
+public import Fir.Wasm.Concrete.SpecHeapPersist
 
 /-!
 # Heap-valued cache publication
@@ -10,6 +12,8 @@ typed host global.  The physical value returned to the emitted Wasm sequence
 is unchanged; this proof relates the concrete persistent heap back to the
 source `Spec.persistAt` result.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

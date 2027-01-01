@@ -1,4 +1,6 @@
-import FirTalos.HostedReadControl
+module
+
+public import FirTalos.HostedReadControl
 
 /-!
 # Read-only correctness under the Tier 1 data guards
@@ -8,6 +10,8 @@ It cannot produce a defined program failure or a visible event.
 We use the contract's wrong-prefix case, preserving the independent
 requirement that target exhaustion must be real.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

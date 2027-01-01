@@ -1,4 +1,36 @@
-import FirTalos.Binary.HelperExports
+module
+
+public import FirTalos.Binary.HelperExports
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.HostedAdapterCoverage
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentFallback
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentHash
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentName
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentPlatform
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentString
+import all Fir.Wasm.Emit.ResidentUSize
+import all Fir.Wasm.Emit.ResidentDeadCode
 
 /-!
 # The closure tables of the binary
@@ -11,6 +43,8 @@ names of the targets change, by the renaming of `BinaryNames.prepare`.
 The proof goes through every step of the linker, for any policy that checks the
 module once. It says nothing about the code that reads the tables.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedTactic false
@@ -410,7 +444,7 @@ open private installPanic_facts from Fir.Wasm.Emit.ResidentPanicReport
 open Fir.Wasm.Emit.ResidentPanicReport (installPanic)
 open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind)
 open CompiledAbi (mapError_ok transform_ok)
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 
 theorem cacheRewind {m out : Fir.Wasm.Module} {n : Nat}
     (ok : installCacheAwareRewind m n = .ok out) : tables out = tables m := by

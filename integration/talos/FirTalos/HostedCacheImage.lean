@@ -1,4 +1,7 @@
-import FirTalos.HostedCacheState
+module
+
+public import FirTalos.HostedCacheState
+import all FirTalos.HostedCacheState
 
 /-!
 # One-slot cache initialization image
@@ -8,13 +11,15 @@ the subsequent cache projection. The caller may supply any other cache names;
 only the declaration named by the single module slot is consumed.
 -/
 
+@[expose] public section
+
 namespace FirTalos.HostedSteps
 
 open Lean
 open Fir.Wasm Fir.Wasm.Concrete
 open FirTalos.Concrete
 
-open private initializeCacheSlot from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlot)
 open FirTalos.HostedSteps (initializeCacheSlots readDeclaredCaches readDeclaredCachesFrom)
 
 /-- A physical lane whose Wasm value type matches the concrete scalar value's

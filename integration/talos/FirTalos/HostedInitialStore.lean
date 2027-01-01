@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedCacheState
-import Fir.Compiler.HeapClosures
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedCacheState
+public import Fir.Compiler.HeapClosures
+import all FirTalos.HostedCacheState
 
 /-!
 # Hosted store initialization
@@ -10,6 +13,8 @@ the caller's memory and world, the fresh trace, the closure descriptors,
 and the external implementation, even if a later slot fails.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 
 namespace FirTalos.HostedSteps
@@ -18,7 +23,8 @@ open Lean Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete
 
-open private initializationFailure initializeCacheSlot from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializationFailure)
+open FirTalos.HostedSteps (initializeCacheSlot)
 open FirTalos.HostedSteps (initializeCacheSlots)
 
 private theorem initializeCacheSlot_preserves_fields

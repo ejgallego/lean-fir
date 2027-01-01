@@ -1,10 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkedRuns
-import FirTalos.HostedModel
-import FirTalos.HostedRuntimeLaws
-import FirTalos.TailCallRefinementSim
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkedRuns
+public import FirTalos.HostedModel
+public import FirTalos.HostedRuntimeLaws
+public import FirTalos.TailCallRefinementSim
+import all Fir.Wasm.Validate
 
 /-! Stack-height typing of adapted programs, and its preservation by steps. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

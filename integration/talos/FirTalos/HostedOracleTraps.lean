@@ -1,4 +1,6 @@
-import FirTalos.HostedOracleBridge
+module
+
+public import FirTalos.HostedOracleBridge
 
 /-!
 # Refusing and panicking oracle replies at hosted Wasm imports
@@ -8,6 +10,8 @@ faults. This file follows each through the real imported-call dispatcher and
 the hosted target step, with the trap service's exact classification law
 stated as an explicit premise.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

@@ -1,7 +1,9 @@
-import FirTalos.HostedScalarModule
-import Fir.Compiler.CacheArity
-import Fir.Compiler.DirectResult
-import Fir.Compiler.HeapClosures
+module
+
+public import FirTalos.HostedScalarModule
+public import Fir.Compiler.CacheArity
+public import Fir.Compiler.DirectResult
+public import Fir.Compiler.HeapClosures
 
 /-!
 # Scalar literal bindings and returns through the hosted compiler
@@ -10,6 +12,8 @@ A scalar literal chain ending in a direct return performs no imports,
 cache operations, or heap operations. This permits arbitrary related
 target memory and any already installed cache snapshot.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

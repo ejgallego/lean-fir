@@ -1,5 +1,9 @@
-import FirTalos.Binary.DecrementRuns
-import FirTalos.HostedReadResolver
+module
+
+public import FirTalos.Binary.DecrementRuns
+public import FirTalos.HostedReadResolver
+import all FirTalos.ConcreteResolver
+import all Fir.Wasm.Emit.ResidentRelease
 
 /-!
 # Leaving out decrements: the hosts exist
@@ -7,6 +11,8 @@ import FirTalos.HostedReadResolver
 If the module before the pass has a host function for each runtime operation, then
 the module after the pass has one too.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

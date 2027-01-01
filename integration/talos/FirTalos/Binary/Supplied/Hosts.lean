@@ -1,7 +1,12 @@
-import FirTalos.Binary.Supplied.Typing
-import FirTalos.Binary.Supplied.Checks
+module
+
+public import FirTalos.Binary.Supplied.Typing
+public import FirTalos.Binary.Supplied.Checks
+import all Fir.Wasm.Validate
 
 /-! The resolved hosts return as many results as declared. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

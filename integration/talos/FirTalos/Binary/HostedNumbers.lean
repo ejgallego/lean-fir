@@ -1,6 +1,8 @@
-import FirTalos.Binary.HostedView
-import FirTalos.Binary.LinkerScalarProj
-import FirTalos.Binary.LinkerUnbox
+module
+
+public import FirTalos.Binary.HostedView
+public import FirTalos.Binary.LinkerScalarProj
+public import FirTalos.Binary.LinkerUnbox
 
 /-!
 # Number reads as operations of the linked module
@@ -10,6 +12,8 @@ of a small number must be a tagged value in range, and any other word must be a
 heap address. The step of the source gives both, because a small number is
 never in a heap box (`BoxedLarge`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

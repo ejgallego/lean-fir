@@ -1,5 +1,12 @@
-import FirTalos.HostedReadOnly
-import FirTalos.HostedReadFaults
+module
+
+public import FirTalos.HostedReadOnly
+public import FirTalos.HostedReadFaults
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all FirTalos.HostedReads
+import all FirTalos.HostedConstants
+import all Fir.Compiler.HeapLiterals
 
 /-!
 # Resource safety of a read-only compiled entry
@@ -8,6 +15,8 @@ Even if a source read violates the upstream data-shape contract,
 execution of the concrete entry still cannot run out of memory.
 This proof follows the emitted code from arbitrary physical locals.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

@@ -1,4 +1,34 @@
-import FirTalos.Binary.CompiledAbi
+module
+
+public import FirTalos.Binary.CompiledAbi
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.HostedBackend
+import all FirTalos.HostedAdapterCoverage
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentFallback
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentHash
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentName
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentPlatform
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentString
+import all Fir.Wasm.Emit.ResidentUSize
 
 /-!
 # Exports that the linker adds
@@ -8,6 +38,8 @@ adds is a helper: one component that starts with `fir_`. Pruning refuses a
 requested export that is absent, so a requested name that is not a helper was
 an export of the module that the linker received.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedTactic false
@@ -763,7 +795,7 @@ open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private route_preserves_exports from FirTalos.HostedBackend
 open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind)
 open CompiledAbi (mapError_ok transform_ok)
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 
 theorem cacheRewind_exports {m out : Fir.Wasm.Module} {n : Nat}
     (ok : installCacheAwareRewind m n = .ok out) : out.exports = m.exports := by

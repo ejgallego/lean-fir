@@ -1,4 +1,6 @@
-import FirTalos.HostedStoreSteps
+module
+
+public import FirTalos.HostedStoreSteps
 
 /-!
 # One heap relation for the hosts with and without reuse
@@ -8,6 +10,8 @@ list its released blocks correctly. The steps without a result are here. They
 have the same statement for both kinds of hosts, so the general simulation
 needs one proof only. `HostedMemSteps` has the steps that allocate.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedReuse

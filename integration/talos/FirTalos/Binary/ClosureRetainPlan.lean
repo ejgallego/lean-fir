@@ -1,8 +1,12 @@
-import FirTalos.Binary.LinkerClosureRead
+module
+
+public import FirTalos.Binary.LinkerClosureRead
 
 /-! Memory effects and the resolved call of each capture in a shared take.
 The slots are read in descriptor order, after the parent count change and
 after retaining the preceding captures. -/
+
+@[expose] public section
 set_option autoImplicit false
 namespace FirTalos.Linking
 open Wasm Fir.Wasm Fir.Wasm.Concrete

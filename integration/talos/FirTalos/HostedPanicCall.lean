@@ -1,4 +1,6 @@
-import FirTalos.HostedOracleTraps
+module
+
+public import FirTalos.HostedOracleTraps
 
 /-!
 # Hosted panicCore calls
@@ -7,6 +9,8 @@ import FirTalos.HostedOracleTraps
 an admissible external-oracle request. These lemmas expose that source
 transition and the exact boundary left to the hosted target adapter.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

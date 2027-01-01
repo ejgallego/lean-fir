@@ -1,5 +1,9 @@
-import FirTalos.Binary.CompiledDecode
-import FirTalos.Binary.Transport
+module
+
+public import FirTalos.Binary.CompiledDecode
+public import FirTalos.Binary.Transport
+import all FirTalos.HostedAdapterCoverage
+import all Fir.Compiler.Coverage
 
 /-!
 # Execution of the decoded module
@@ -10,13 +14,15 @@ Both runs give the same flow, so the decoded module executes like the
 translated one.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 
 namespace FirTalos.Binary.CompiledTransport
 
 open Fir.Wasm
 open FirTalos.Binary.BinaryRoundTrip FirTalos.Binary.CompiledDecode FirTalos.Binary.Transport
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private validationContext_localKind?_eq_findLocalKind? from Fir.Compiler.Coverage
 open Fir.Wasm (insertDeclarationCall)
 open FirTalos.Binary.BinaryRoundTrip (encoderFunctionFlow)

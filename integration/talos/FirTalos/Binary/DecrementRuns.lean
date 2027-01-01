@@ -1,4 +1,6 @@
-import FirTalos.Binary.DecrementHost
+module
+
+public import FirTalos.Binary.DecrementHost
 
 /-!
 # Leaving out decrements: hosted runs
@@ -7,6 +9,8 @@ import FirTalos.Binary.DecrementHost
 The premise is about the run before the pass. At a decrement of a local that has
 kind `tagged`, the word in the local has no counter (`TaggedKinds`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

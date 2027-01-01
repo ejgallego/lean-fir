@@ -1,9 +1,14 @@
-import Fir.Wasm.ValidateLaws
-import Batteries.Tactic.OpenPrivate
+module
+
+public import Fir.Wasm.ValidateLaws
+public import Batteries.Tactic.OpenPrivate
+import Fir.LeanIR.CoreBodies
 
 /-!
 Symbolic-validator lemmas that inspect private helpers in `Fir.Wasm.Validate`.
 -/
+
+@[expose] public section
 
 open Lean Fir.Wasm
 open Fir.Wasm (firstDuplicateIndexed? insertDeclarationCall)
@@ -56,16 +61,7 @@ theorem firstDuplicateIndexed_eq_none_of_nodup [BEq α] [Hashable α]
 /-- Specialization of `firstDuplicateIndexed_eq_none_of_nodup` to `FVarId` arrays. -/
 theorem firstDuplicateFVarIds_eq_none_of_nodup (values : Array FVarId) (unique : values.toList.Nodup) :
     firstDuplicateIndexed? values = none := by
-  have : LawfulBEq FVarId := {
-    eq_of_beq := by
-      intro a b h
-      cases a; cases b
-      exact congrArg FVarId.mk (LawfulBEq.eq_of_beq (α := Name) h)
-    rfl := by
-      intro a
-      cases a
-      exact beq_self_eq_true (α := Name) _
-  }
+  have : LawfulBEq FVarId := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
   have : LawfulHashable FVarId := {
     hash_eq := by
       intro a b h

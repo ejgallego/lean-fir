@@ -1,4 +1,8 @@
-import FirTalos.HostedClosureSite
+module
+
+public import FirTalos.HostedClosureSite
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

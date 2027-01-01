@@ -1,5 +1,8 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.LinkerFinal
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.LinkerFinal
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Function names through persistent linker plans
@@ -9,6 +12,8 @@ the new suffix survives that planning pass. The rewritten source cohort
 keeps its own names. At a materialization boundary the same reasoning
 starts again on the functions accumulated so far.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

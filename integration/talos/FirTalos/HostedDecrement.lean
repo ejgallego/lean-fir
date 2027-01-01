@@ -1,7 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedIncrement
-import FirTalos.HostedContinuation
-import FirTalos.HostedSegments
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedIncrement
+public import FirTalos.HostedContinuation
+public import FirTalos.HostedSegments
+import all FirTalos.HostedContinuation
 
 /-!
 # Nonpersistent reference-count decrements and hosted RC step advancement
@@ -11,6 +14,8 @@ objects and `.erased`) to `decrementFn` on the concrete hosted machine, and
 advances `CodeImage` across both nonpersistent `.inc` and `.dec` instructions
 in two exact target machine steps (`localGet`, `call`).
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

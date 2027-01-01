@@ -1,5 +1,7 @@
-import FirTalos.Binary.BinaryNamesValid
-import FirTalos.Binary.CompiledAbi
+module
+
+public import FirTalos.Binary.BinaryNamesValid
+public import FirTalos.Binary.CompiledAbi
 
 /-!
 # The source definition is the first matching prepared row
@@ -8,6 +10,8 @@ The binary-name preparation pass keeps function order and result types. A
 routed installation extends that prepared table only by a suffix, so a
 source definition remains the first row with its binary name.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

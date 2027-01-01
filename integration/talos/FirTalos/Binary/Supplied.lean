@@ -1,10 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkedRuns
-import FirTalos.HostedModel
-import FirTalos.HostedRuntimeLaws
-import FirTalos.TailCallRefinementSim
-import FirTalos.Binary.Supplied.Adapted
-import FirTalos.Binary.Supplied.Hosts
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkedRuns
+public import FirTalos.HostedModel
+public import FirTalos.HostedRuntimeLaws
+public import FirTalos.TailCallRefinementSim
+public import FirTalos.Binary.Supplied.Adapted
+public import FirTalos.Binary.Supplied.Hosts
+import all Fir.Wasm.Validate
 
 /-!
 # `Linking.Supplied` along reachable runs of validated, adapted modules
@@ -35,6 +38,8 @@ module (`FirTalos.adapt source spell = .ok target`):
    `supplied_of_hosted_topCall_run`), with zero extra hypotheses beyond
    `adapt` / `resolveHostsIn`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

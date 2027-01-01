@@ -1,5 +1,10 @@
-import FirTalos.Binary.LinkerSteps
-import FirTalos.Binary.LinkerPrune
+module
+
+public import FirTalos.Binary.LinkerSteps
+public import FirTalos.Binary.LinkerPrune
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentArray
 
 /-!
 # The whole linker on the functions of a program
@@ -8,6 +13,8 @@ import FirTalos.Binary.LinkerPrune
 the helpers and prunes. `link` adds the panic report before and after this. The
 theorem `link_shape` says what happens to each function after the front part.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

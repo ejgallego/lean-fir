@@ -1,7 +1,11 @@
-import FirTalos.ExportRoutingRefinement
-import FirTalos.ExportRoutingRefinementCommute
-import FirTalos.HostedAdapterCoverage
-import FirTalos.ValidateCalls
+module
+
+public import FirTalos.ExportRoutingRefinement
+public import FirTalos.ExportRoutingRefinementCommute
+public import FirTalos.HostedAdapterCoverage
+public import FirTalos.ValidateCalls
+import all FirTalos.ExportRoutingRefinementTransport
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Validation of the intermediate module
@@ -11,6 +15,8 @@ The same checks also validate the routed module before tail-call elimination.
 Original bodies keep their successful validator flows under routing. A guard
 is unchanged by the tail-call pass, so we read its validation from the output.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.ExportRoutingRefinement
@@ -83,7 +89,8 @@ theorem route_valid_before_tail {exports : Array Name}
   | cached s otherName =>
     have same : (rewriteFunction r.functions[i]!).1 = r.functions[i]! := by
       rw [row, eq]
-      rfl
+      simp [Row.symbolic, loadBody, rewriteFunction, containsDirectSelfTailCall,
+        instructionContainsDirectSelfTailCall]
     apply validateFunction_ok_of_validateModule _ _ after
     have hmem : r.functions[i]! ∈ (tailModule r).functions := Array.mem_map.mpr
       ⟨r.functions[i]!, by rw [atBang hi]; exact Array.getElem_mem _, same⟩

@@ -1,5 +1,9 @@
-import FirTalos.Binary.DecrementSim
-import Fir.Wasm.Emit.ResidentRelease
+module
+
+public import FirTalos.Binary.DecrementSim
+public import Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Validate
 
 /-!
 # Leaving out decrements: the code
@@ -8,6 +12,8 @@ import Fir.Wasm.Emit.ResidentRelease
 adapted code (`Spec.code`) and that validation sees the same control flow
 (`Spec.flow`), which decides if the adapter adds a last `unreachable`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

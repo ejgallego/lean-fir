@@ -1,7 +1,13 @@
-import FirTalos.HostedDirectCall
+module
+
+public import FirTalos.HostedDirectCall
+import all Fir.Wasm.Lower
+import all Fir.Compiler.Coverage
 
 /-! Effective declaration results and retained source values share a lane.
 In particular a typed declaration cannot select a reuse token. -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

@@ -1,6 +1,8 @@
-import FirTalos.HostedClosureSite
-import FirTalos.ClosureReuseHeap
-import FirTalos.HostedDecrement
+module
+
+public import FirTalos.HostedClosureSite
+public import FirTalos.ClosureReuseHeap
+public import FirTalos.HostedDecrement
 
 /-!
 # A closure transfer at a suspended application
@@ -10,6 +12,8 @@ paths, including the retain of each repeated capture. Recover the header
 used by the matcher and the snapshot used by the selected branch from
 one source step. The branch then extends the closure or calls its code.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

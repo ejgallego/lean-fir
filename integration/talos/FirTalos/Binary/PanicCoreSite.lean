@@ -11,7 +11,7 @@ open Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
 open FirTalos.Binary.PanicCorePlacement
 open FirTalos.Linking
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private installed_panic from FirTalos.Binary.PanicCorePlacement
 
 /-- Name lookup in the prepared module selects the same import record,

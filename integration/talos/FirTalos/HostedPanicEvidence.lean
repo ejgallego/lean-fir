@@ -1,4 +1,8 @@
-import FirTalos.HostedPanicCall
+module
+
+public import FirTalos.HostedPanicCall
+
+@[expose] public section
 
 set_option autoImplicit false
 

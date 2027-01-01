@@ -1,9 +1,17 @@
-import Fir.Wasm.Emit.ResidentLinker
-import Batteries.Tactic.OpenPrivate
+module
+
+public import Fir.Wasm.Emit.ResidentLinker
+public import Batteries.Tactic.OpenPrivate
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentDeadCode
+import all Fir.Wasm.Validate
+
 
 /-! Shared proofs about the resident linker. The call graph retains the
 declaration order and only the names needed by the reachability check.
 The validation rule accepts an arbitrary module and a proof for each row. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -11,7 +19,7 @@ namespace FirTalos.Resident.LinkFacts
 
 open Lean Fir.Wasm Fir.Wasm.Emit
 open Fir.Wasm.Emit.ResidentLinker (applySteps applyStep)
-open private functionCalls instructionCalls reachableNames from Fir.Wasm.Emit.ResidentDeadCode
+open Fir.Wasm.Emit.ResidentDeadCode (functionCalls instructionCalls reachableNames)
 open Fir.Wasm (validateLazyCacheInitializers)
 
 theorem forIn_ok_of_yield {α ε : Type} (xs : Array α)

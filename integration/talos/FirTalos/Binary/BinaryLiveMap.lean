@@ -1,4 +1,6 @@
-import FirTalos.Binary.BinaryModel
+module
+
+public import FirTalos.Binary.BinaryModel
 
 /-!
 # Released objects in the address map of the binary
@@ -7,6 +9,8 @@ import FirTalos.Binary.BinaryModel
 that maps live objects only. The legal inputs, the related starts and the related results are the same.
 The two relations differ only while an object has an open field, that is, in what the host laws cover.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.BinaryModel

@@ -12,7 +12,7 @@ namespace FirTalos.HostedSteps
 
 open Lean Fir.LeanIR Fir.Compiler.Contract Fir.Wasm Fir.Wasm.Concrete
 open FirTalos FirTalos.Concrete
-open private initializeCacheSlot from FirTalos.HostedCacheState
+open FirTalos.HostedSteps (initializeCacheSlot)
 open FirTalos.HostedSteps (initializeCacheSlots)
 open private lookup_cache_rel lookup_none_cache_rel from FirTalos.HostedCacheSource
 

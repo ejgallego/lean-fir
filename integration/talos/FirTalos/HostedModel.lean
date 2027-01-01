@@ -1,7 +1,9 @@
-import FirTalos.HostedExecution
-import Fir.Compiler.EmptyStart
-import FirTalos.HostedSlotted
-import FirTalos.HostedCacheState
+module
+
+public import FirTalos.HostedExecution
+public import Fir.Compiler.EmptyStart
+public import FirTalos.HostedSlotted
+public import FirTalos.HostedCacheState
 
 /-!
 # Hosted target model and scalar module correctness
@@ -11,6 +13,8 @@ This file proves the laws of the resulting model. The scalar fragment
 needs no assumption about external replies because its programs make
 no imports. It still uses the actual resolver, adapter and machine.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

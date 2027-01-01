@@ -1,6 +1,13 @@
-import FirTalos.HostedModel
-import FirTalos.HostedReadSource
-import FirTalos.HostedInline
+module
+
+public import FirTalos.HostedModel
+public import FirTalos.HostedReadSource
+public import FirTalos.HostedInline
+import all FirTalos.HostedReturn
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReads
+import all Fir.Compiler.HeapLiterals
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Mixed straight-line execution without allocation
@@ -9,6 +16,8 @@ Empty constructors, field reads and reference-count tests run the concrete runti
 Persistent reference-count operations consume no target instructions.
 Neither operation needs spare space at the allocation cursor.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

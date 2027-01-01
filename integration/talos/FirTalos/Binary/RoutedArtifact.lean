@@ -1,5 +1,7 @@
-import FirTalos.HostedAdapterCoverage
-import FirTalos.Binary.RoutedValidate
+module
+
+public import FirTalos.HostedAdapterCoverage
+public import FirTalos.Binary.RoutedValidate
 
 /-!
 # Hosted compilation after routing cached exports
@@ -7,6 +9,8 @@ import FirTalos.Binary.RoutedValidate
 The same adapted module serves every requested entry. Reordering the first
 uses of runtime calls cannot invalidate the routed module's import table.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,5 +1,7 @@
-import FirTalos.HostedCacheGuard
-import FirTalos.HostedCacheCall
+module
+
+public import FirTalos.HostedCacheGuard
+public import FirTalos.HostedCacheCall
 
 /-!
 # Resuming the code image after a cache load
@@ -8,6 +10,8 @@ The value slot may change on a miss, so the new store need not be a
 heap-only update. Preserve the heap, world and trace separately and prove
 the destination local is written by the adapted instruction.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

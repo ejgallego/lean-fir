@@ -1,5 +1,8 @@
-import FirTalos.HostedClosureExhaustion
-import Fir.Compiler.HeapClosureCall
+module
+
+public import FirTalos.HostedClosureExhaustion
+public import Fir.Compiler.HeapClosureCall
+import all Fir.Compiler.HeapClosureCall
 
 /-!
 # Partial applications from arbitrary related heaps
@@ -8,6 +11,8 @@ The heap relation does not bound the caller's initial cursor by the source
 allocation charge. Split on actual available space. Use the charge only to
 exclude an observed failure when the caller supplies headroom.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

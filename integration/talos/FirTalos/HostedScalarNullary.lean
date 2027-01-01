@@ -1,4 +1,11 @@
-import FirTalos.HostedDirect
+module
+
+public import FirTalos.HostedDirect
+import all FirTalos.HostedScalarPrefix
+import all FirTalos.HostedConstants
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all Fir.Compiler.HeapLiterals
 
 /-!
 # Nullary scalar chains through the hosted compiler
@@ -7,6 +14,8 @@ Nullary constants enter through a ground or lazy-cache frame. The scalar
 body itself preserves that frame; its final persistence step is analyzed at
 the call boundary below.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

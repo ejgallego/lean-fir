@@ -14,7 +14,7 @@ open Lean Fir.Wasm.Emit Fir.Compiler.Contract Fir.Wasm.Emit.ResidentPanicReport
 open FirTalos.Linking FirTalos.Binary.CompiledAbi FirTalos.Binary.BinaryModel
 open FirTalos.Binary.CompiledTransport FirTalos.Binary.CompiledDecode
 open FirTalos.Linker (reserveRange_reserved link_reserved)
-open private boundOk from FirTalos.HostedAdapterCoverage
+open FirTalos.HostedSteps (boundOk)
 open private function_eq_of_beq from FirTalos.Binary.ReadWriteOpsPlaced
 
 private theorem reserve_appender {d : Descriptor} {m out : Fir.Wasm.Module}

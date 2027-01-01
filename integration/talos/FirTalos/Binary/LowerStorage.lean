@@ -1,6 +1,8 @@
-import Fir.Compiler.Contract
-import Fir.Compiler.Coverage
-import Fir.Wasm.LowerInversion
+module
+
+public import Fir.Compiler.Contract
+public import Fir.Compiler.Coverage
+public import Fir.Wasm.LowerInversion
 
 /-!
 # Empty initial storage after lowering and tail-call elimination
@@ -9,6 +11,8 @@ import Fir.Wasm.LowerInversion
 no globals, and no linear memory, and their closure descriptors are
 determined directly by `runtimeOperations`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedDecrement
-import Fir.Wasm.Concrete.SpecHeapUpdate
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedDecrement
+public import Fir.Wasm.Concrete.SpecHeapUpdate
+import all FirTalos.HostedContinuation
 
 /-!
 # Hosted constructor updates and shallow deletion on mixed heaps
@@ -11,6 +14,8 @@ shallow deletion (`HeapRel.del`) to the concrete hosted host functions
 advances `CodeImage` across each update instruction sequence to its
 continuation `tail`.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

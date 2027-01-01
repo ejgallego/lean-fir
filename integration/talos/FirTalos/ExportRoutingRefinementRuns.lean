@@ -1,4 +1,7 @@
-import FirTalos.ExportRoutingRefinementStart
+module
+
+public import FirTalos.ExportRoutingRefinementStart
+import all FirTalos.HostedBackend
 
 /-!
 # Execution of a compiled export on the pre-pass protocol
@@ -7,6 +10,8 @@ Entry legality and the related start supply the argument count used by
 the tail-call simulation. Neither the input nor the intermediate routed
 module has to pass a second target validation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

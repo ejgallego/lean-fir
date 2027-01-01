@@ -1,4 +1,7 @@
-import FirTalos.Binary.DecrementStatic
+module
+
+public import FirTalos.Binary.DecrementStatic
+import all FirTalos.TailCallRefinementSim
 
 /-!
 # Leaving out decrements: adapted code
@@ -7,6 +10,8 @@ import FirTalos.Binary.DecrementStatic
 checked decrements are left out by these kinds. `body_code`
 relates the adapted body of a function before and after.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

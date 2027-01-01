@@ -1,6 +1,26 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedDirectCall
-import Fir.LeanIR.InterpreterExamples
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedDirectCall
+public import Fir.LeanIR.InterpreterExamples
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedReads
+import all FirTalos.HostedConstants
+import all FirTalos.HostedConstructors
+import all FirTalos.HostedAllocation
+import all FirTalos.HostedInline
+import all FirTalos.HostedDecrement
+import all FirTalos.HostedEntry
+import all FirTalos.HostedBackend
+import all Fir.Wasm.Validate
+import all Fir.Wasm.Lower
+import all FirTalos.HostedReadResolver
+import all FirTalos.HostedBalancedRC
+meta import FirTalos.HostedDirectCall
+meta import Fir.LeanIR.InterpreterExamples
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Hosted Wave 4: Universally Quantified Multi-Function `MeetsContract` & Witnesses
@@ -27,6 +47,8 @@ of `DirectCallProgram.meetsContract` / `DirectCallProgram.behavior`:
 4. Arbitrary-depth recursive linked-chain copy (`copyChain`) with `getTag` `.cases`,
    `oproj`, `inc`/`dec`, heap allocation, and non-tail self-recursion (`DirectCallProgram.behavior`).
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -399,13 +421,15 @@ private theorem check_cases_normalized_and_alts {g : Spec.Check.Context}
             unfold Spec.Check.alternatives at hA
             obtain ⟨_, hHead, hTail⟩ := validator_bind_ok hA
             rcases List.mem_cons.mp hMem with rfl | hR
-            · exact ⟨_, hHead⟩
+            · simp only [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
+              exact ⟨_, hHead⟩
             · exact ih _ hTail alt hR
         | default b =>
             unfold Spec.Check.alternatives at hA
             obtain ⟨_, hHead, hTail⟩ := validator_bind_ok hA
             rcases List.mem_cons.mp hMem with rfl | hR
-            · exact ⟨_, hHead⟩
+            · simp only [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
+              exact ⟨_, hHead⟩
             · exact ih _ hTail alt hR
   exact ⟨hNormTrue, go cs.alts.toList none checked⟩
 

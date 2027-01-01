@@ -1,6 +1,10 @@
-import FirTalos.HostedScalarModule
-import Fir.Wasm.ValidateLaws
-import Fir.Wasm.RuntimeOpLaws
+module
+
+public import FirTalos.HostedScalarModule
+public import Fir.Wasm.ValidateLaws
+public import Fir.Wasm.RuntimeOpLaws
+import all FirTalos.HostedScalarModule
+import all Fir.Wasm.Validate
 
 /-!
 # Total translation of symbolically checked functions
@@ -9,6 +13,8 @@ The symbolic checker resolves names through precomputed indices. The
 Talos adapter searches the original ordered tables. We only need the
 existence of a row here, irrespective of the order of name resolution.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -167,7 +173,7 @@ private theorem coversLabels.conditional {ts : List LabelTarget} {ls : LabelCont
   obtain ⟨i, older⟩ := prior x r found
   exact ⟨i + 1, by simp [findLabel?, older]⟩
 
-private theorem boundOk {α β ε : Type} {a : Except ε α} {f : α → Except ε β} {b : β}
+theorem boundOk {α β ε : Type} {a : Except ε α} {f : α → Except ε β} {b : β}
     (success : (a >>= f) = .ok b) :
     ∃ x, a = .ok x ∧ f x = .ok b := by
   cases a with

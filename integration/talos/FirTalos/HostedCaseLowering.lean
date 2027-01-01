@@ -1,7 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.Contract
-import FirTalos.HostedReadContract
-import FirTalos.HostedCases
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.Contract
+public import FirTalos.HostedReadContract
+public import FirTalos.HostedCases
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Lowered direct-return constructor cases
@@ -10,6 +13,8 @@ Recover the exact compiler case chain from a successful compilation, then use
 its branch shape to show tail-call rewriting leaves the exported function
 alone.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
