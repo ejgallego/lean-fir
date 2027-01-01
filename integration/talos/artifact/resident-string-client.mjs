@@ -117,6 +117,7 @@ export async function checkResidentString({
   const positionNext = optionalExport(instance, "fir_ext_String_Pos_next");
   const decodeChar = optionalExport(instance, "fir_ext_String_decodeChar");
   const ofList = optionalExport(instance, "fir_ext_String_ofList");
+  const contains = optionalExport(instance, "fir_ext_String_Internal_contains");
   const usizeRepr = optionalExport(instance, "fir_ext_USize_repr");
   if (requireUSizeRepr) {
     assert.equal(typeof usizeRepr, "function",
@@ -306,6 +307,35 @@ export async function checkResidentString({
   assert.equal(naturalValue(host, posOf(ownedPosOfSource, 0x03bb)), 5n);
   assert.equal(host.readHeader(ownedPosOfSource, false).live, false,
     "String.Internal.posOf leaked its owned exclusive source string");
+  if (contains !== undefined) {
+    // Regression (FIR-BUG-wasm-none-string-contains-owned-leak):
+    // String.Internal.contains owns its String parameter and must decrement it.
+    const ownedContainsHit = stringInput(host, "A💩λ");
+    assert.equal(contains(ownedContainsHit, 0x03bb), 1,
+      "String.Internal.contains hit");
+    assert.equal(host.readHeader(ownedContainsHit, false).live, false,
+      "String.Internal.contains leaked its owned exclusive source string (hit)");
+
+    const ownedContainsMiss = stringInput(host, "A💩λ");
+    assert.equal(contains(ownedContainsMiss, 0x2603), 0,
+      "String.Internal.contains miss");
+    assert.equal(host.readHeader(ownedContainsMiss, false).live, false,
+      "String.Internal.contains leaked its owned exclusive source string (miss)");
+
+    const sharedContains = stringInput(host, "A💩λ");
+    host.writeHeader(sharedContains, { ...host.readHeader(sharedContains), rc: 2 });
+    assert.equal(contains(sharedContains, 0x03bb), 1,
+      "String.Internal.contains shared hit");
+    assert.equal(host.readHeader(sharedContains).rc, 1,
+      "String.Internal.contains did not decrement shared source string");
+
+    const persistentContains = stringInput(host, "A💩λ");
+    host.markPersistentWord(persistentContains);
+    assert.equal(contains(persistentContains, 0x03bb), 1,
+      "String.Internal.contains persistent hit");
+    assert.equal(host.readHeader(persistentContains).persistent, true,
+      "String.Internal.contains altered persistent source string");
+  }
   assert.equal(naturalValue(host,
     posOf(stringInput(host, "A💩λ💩"), 0x2603)), 11n);
   assert.equal(naturalValue(host,
@@ -506,6 +536,38 @@ export async function checkResidentString({
       "String.ofList persistent-spine payload");
     assert.equal(host.readHeader(persistentList.list).persistent, true,
       "String.ofList changed persistent List ownership");
+
+    // Regression (FIR-BUG-wasm-none-require-list-cons-exact-allocation-trap):
+    // List.cons reusing a larger freed block (allocationBytes = 56 >= 40) must
+    // succeed in String.ofList; undersized (allocationBytes = 32 < 40) must trap.
+    synchronize(host);
+    const oversizedNode = host.allocate(1, 24, {
+      aux0: 1,
+      aux1: 2,
+      aux2: 0,
+      aux3: 0,
+    });
+    assert.equal(host.readHeader(oversizedNode).bytes, 56);
+    host.writeWordSlot(oversizedNode + 32,
+      host.box({ scalar: "uint32" }, [0x03bb]) >>> 0);
+    host.writeWordSlot(oversizedNode + 36, host.encodeImmediate(0n));
+    synchronize(host);
+    assert.equal(stringValue(host, ofList(oversizedNode | 0)), "λ",
+      "String.ofList rejected List.cons in a larger (> 40B) reused block");
+    assert.equal(host.readHeader(oversizedNode, false).live, false,
+      "String.ofList did not consume oversized unique List.cons node");
+
+    synchronize(host);
+    const undersizedNode = host.allocate(1, 0, {
+      aux0: 1,
+      aux1: 2,
+      aux2: 0,
+      aux3: 0,
+    });
+    assert.equal(host.readHeader(undersizedNode).bytes, 32);
+    synchronize(host);
+    expectTrap(() => ofList(undersizedNode | 0),
+      "String.ofList must still trap on undersized (< 40B) List.cons");
   }
 
   expectTrap(() =>

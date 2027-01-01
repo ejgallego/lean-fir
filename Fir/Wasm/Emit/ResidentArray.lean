@@ -272,8 +272,9 @@ private def requireListCons (list : FVarId) : List Instruction :=
   requireLiveObject list ++
   trapUnless (load32 list headerKindOffset ++
     equalsConst .uint32 ObjectKind.constructor.code) ++
-  trapUnless (load32 list headerAllocationBytesOffset ++
-    equalsConst .uint32 (u32 listConsAllocationBytes)) ++
+  trapWhenTrue (load32 list headerAllocationBytesOffset ++ [
+    .i32Const .uint32 (u32 listConsAllocationBytes),
+    .i32LtU]) ++
   trapUnless (load32 list headerAux0Offset ++ equalsConst .uint32 1) ++
   trapUnless (load32 list headerAux1Offset ++ equalsConst .uint32 2) ++
   trapWhenTrue (load32 list headerAux2Offset) ++
@@ -2303,6 +2304,18 @@ shared array of `size` elements (resulting in `size + 1` elements). -/
   (callSiteContains (.call (.declaration ResidentAllocator.oomTrapName)))
 #guard !(decodeProofNaturalIndex .checked indexParam indexLocal).any
   (callSiteContains (.call (.declaration ResidentAllocator.oomTrapName)))
+-- Regression (`FIR-BUG-wasm-none-require-list-cons-exact-allocation-trap`):
+-- `requireListCons` must accept reused blocks with `allocationBytes ≥ 40`
+-- (trapping only when `allocationBytes < 40`, never requiring `== 40`).
+#guard containsSequence
+  (load32 listLocal headerAllocationBytesOffset ++ [
+    .i32Const .uint32 (u32 listConsAllocationBytes),
+    .i32LtU])
+  (requireListCons listLocal)
+#guard !containsSequence
+  (load32 listLocal headerAllocationBytesOffset ++
+    equalsConst .uint32 (u32 listConsAllocationBytes))
+  (requireListCons listLocal)
 #guard #[allocateEmptyFunction, mkFunction, pushFunctionFor .trusted,
     popFunctionFor .trusted, usetFunctionFor .trusted .trusted,
     setFunctionFor .trusted .trusted, swapFunctionFor .trusted .trusted,

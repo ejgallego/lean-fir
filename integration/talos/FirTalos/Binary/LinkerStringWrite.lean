@@ -617,15 +617,17 @@ theorem stringWrite_settled {d : Name} (h : StringWriteDecl d) :
     · exact isHelper_of_name _ "fir_string_make_natural32" rfl (by decide) (by decide)
   · refine settled_of_declCalls hFree (by decide +kernel) (cs := [
         ResidentString.validateName, ResidentString.encodeCodePointName,
-        ResidentString.byteLengthName, ResidentString.findCodePointName])
+        ResidentString.byteLengthName, ResidentString.findCodePointName,
+        ResidentRelease.decrementOnceName])
       (by decide +kernel) (fun n hn => ?_)
       (by rw [stringWriteHelper_name (.inr (.inr (.inl rfl))), stringExtName_contains]; decide)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-    rcases hn with rfl | rfl | rfl | rfl
+    rcases hn with rfl | rfl | rfl | rfl | rfl
     · exact isHelper_of_name _ "fir_string_validate" rfl (by decide) (by decide)
     · exact isHelper_of_name _ "fir_string_encode_code_point" rfl (by decide) (by decide)
     · exact isHelper_of_name _ "fir_string_byte_length" rfl (by decide) (by decide)
     · exact isHelper_of_name _ "fir_string_find_code_point" rfl (by decide) (by decide)
+    · exact isHelper_decrementOnce
   · refine settled_of_declCalls hFree (by decide +kernel) (cs := [
         ResidentString.validateName, ResidentString.validateName,
         ResidentNumeric.validateNaturalName, ResidentNumeric.validateNaturalName,
@@ -759,8 +761,9 @@ theorem stringWrite_settled {d : Name} (h : StringWriteDecl d) :
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hn; subst hn
     exact isHelper_of_name _ "fir_ext_String_Internal_extract" stringExtName_internalExtract (by decide) (by decide)
 
-/-- Non-allocating closed `Group` for `String.Internal.contains` and
-`String.Slice.Pattern.Internal.memcmpStr`. -/
+/-- Non-allocating closed `Group` for `String.Slice.Pattern.Internal.memcmpStr`.
+(`String.Internal.contains` decrements its owned string via `ResidentRelease.decrementOnceName`
+and is covered by `stringWrite_settled` / `stringWrite_internalizeAvailable_installs`.) -/
 def stringSearchGroup : List Fir.Wasm.Function := [
   ResidentNumeric.validateNaturalFunction,
   ResidentNumeric.naturalLowFunction,
@@ -768,15 +771,12 @@ def stringSearchGroup : List Fir.Wasm.Function := [
   ResidentString.expectedAllocationFunction,
   ResidentString.validateFunction,
   ResidentString.byteLengthFunction,
-  ResidentString.encodeCodePointFunction,
-  ResidentString.findCodePointFunction,
-  ResidentString.containsFunction,
   ResidentString.memcmpStrFunction]
 
 theorem stringSearchGroup_still : ∀ f ∈ stringSearchGroup, Still f.body := by
   intro f hf
   simp only [stringSearchGroup, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     exact still_of_noGlobals _ (by decide +kernel)
 
 theorem stringSearchGroup_group : Group stringSearchGroup := by
@@ -784,26 +784,21 @@ theorem stringSearchGroup_group : Group stringSearchGroup := by
       ResidentNumeric.validateNaturalName, ResidentNumeric.naturalLowName,
       ResidentNumeric.naturalHighName, ResidentString.expectedAllocationName,
       ResidentString.validateName, ResidentString.byteLengthName,
-      ResidentString.encodeCodePointName, ResidentString.findCodePointName,
-      ResidentString.externalName `String.Internal.contains,
       ResidentString.externalName `String.Slice.Pattern.Internal.memcmpStr],
       ∃ h ∈ stringSearchGroup, h.name = nm := by
     intro nm hnm
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hnm
-    rcases hnm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hnm with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact ⟨ResidentNumeric.validateNaturalFunction, by simp [stringSearchGroup], rfl⟩
     · exact ⟨ResidentNumeric.naturalLowFunction, by simp [stringSearchGroup], rfl⟩
     · exact ⟨ResidentNumeric.naturalHighFunction, by simp [stringSearchGroup], rfl⟩
     · exact ⟨ResidentString.expectedAllocationFunction, by simp [stringSearchGroup], rfl⟩
     · exact ⟨ResidentString.validateFunction, by simp [stringSearchGroup], rfl⟩
     · exact ⟨ResidentString.byteLengthFunction, by simp [stringSearchGroup], rfl⟩
-    · exact ⟨ResidentString.encodeCodePointFunction, by simp [stringSearchGroup], rfl⟩
-    · exact ⟨ResidentString.findCodePointFunction, by simp [stringSearchGroup], rfl⟩
-    · exact ⟨ResidentString.containsFunction, by simp [stringSearchGroup], rfl⟩
     · exact ⟨ResidentString.memcmpStrFunction, by simp [stringSearchGroup], rfl⟩
   intro f hf
   simp only [stringSearchGroup, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · refine ⟨settled_of_declCalls (free_of_name _ "fir_numeric_validate_natural" rfl (by decide) (by decide) (by decide))
       (by decide +kernel) (cs := []) rfl (fun _ h => by cases h) (by simp),
       calls_of_declCalls _ (by decide +kernel) (fun _ h => by cases h)⟩
@@ -826,19 +821,6 @@ theorem stringSearchGroup_group : Group stringSearchGroup := by
   · refine ⟨settled_of_declCalls (free_of_name _ "fir_string_byte_length" rfl (by decide) (by decide) (by decide))
       (by decide +kernel) (cs := []) rfl (fun _ h => by cases h) (by simp),
       calls_of_declCalls _ (by decide +kernel) (fun _ h => by cases h)⟩
-  · refine ⟨settled_of_declCalls (free_of_name _ "fir_string_encode_code_point" rfl (by decide) (by decide) (by decide))
-      (by decide +kernel) (cs := []) rfl (fun _ h => by cases h) (by simp),
-      calls_of_declCalls _ (by decide +kernel) (fun _ h => by cases h)⟩
-  · refine ⟨settled_of_declCalls (free_of_name _ "fir_string_find_code_point" rfl (by decide) (by decide) (by decide))
-      (by decide +kernel) (cs := []) rfl (fun _ h => by cases h) (by simp),
-      calls_of_declCalls _ (by decide +kernel) (fun _ h => by cases h)⟩
-  · refine ⟨stringWrite_settled (.inr (.inr (.inl rfl))),
-      calls_of_declCalls _ (by decide +kernel) (fun n hn => by
-        have hL : declCalls ResidentString.containsFunction.body = [
-            ResidentString.validateName, ResidentString.encodeCodePointName,
-            ResidentString.byteLengthName, ResidentString.findCodePointName] := rfl
-        rw [hL] at hn; simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-        rcases hn with rfl | rfl | rfl | rfl <;> exact hNames _ (by simp))⟩
   · refine ⟨stringWrite_settled (.inr (.inr (.inr (.inl rfl)))),
       calls_of_declCalls _ (by decide +kernel) (fun n hn => by
         have hL : declCalls ResidentString.memcmpStrFunction.body = [
@@ -2787,17 +2769,19 @@ theorem offsetOfPos_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       List.set_cons_zero, List.set_cons_succ, List.take_zero, List.drop_zero, List.nil_append]
     simpa [List.append_assoc] using hTail 0 1 s.utf8ByteSize (by omega)
 
-/-- `ResidentString.containsFunction` (`String.Internal.contains`) returns `1` iff `c` occurs in
-`s` and `0` otherwise, leaving the entire store bit-for-bit unchanged. -/
+/-- `ResidentString.containsFunction` (`String.Internal.contains`) searches for `c` in `s`,
+**decrements owned `source`** via `ResidentRelease.decrementOnceName` (verifying
+`FIR-BUG-wasm-none-string-contains-owned-leak`), and returns `1` iff `c` occurs in `s` else `0`. -/
 theorem contains_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valIdx encIdx lenIdx findIdx : Nat} {gf gEnc gLen gFind : Wasm.Function}
-    {b : Wasm.Store Unit} {wStr : Word32} {s : String} {hdr : Header}
+    {idx valIdx encIdx lenIdx findIdx decIdx : Nat} {gf gEnc gLen gFind : Wasm.Function}
+    {b b1 : Wasm.Store Unit} {wStr : Word32} {s : String} {hdr : Header}
     {c : Char} {tail : List Wasm.Value}
     (hClosed : n.imports = [])
     (hValCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valIdx)
     (hEncCall : FirTalos.callIndex? sm (.declaration ResidentString.encodeCodePointName) = some encIdx)
     (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
     (hFindCall : FirTalos.callIndex? sm (.declaration ResidentString.findCodePointName) = some findIdx)
+    (hDecCall : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx)
     (hAdapt : FirTalos.function sm ResidentString.containsFunction = .ok gf)
     (hFound : n.funcs[idx]? = some gf)
     (hValRun : ∀ vs, Wasm.TerminatesWith {} n valIdx b (.i32 (UInt32.ofNat wStr.value) :: vs)
@@ -2808,10 +2792,13 @@ theorem contains_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hLenFound : n.funcs[lenIdx]? = some gLen)
     (hFindAdapt : FirTalos.function sm ResidentString.findCodePointFunction = .ok gFind)
     (hFindFound : n.funcs[findIdx]? = some gFind)
-    (hStr : StringHeaderAt b.mem wStr s hdr) :
+    (hStr : StringHeaderAt b.mem wStr s hdr)
+    (hDecRun : Wasm.TerminatesWith {} n decIdx b [.i32 1, .i32 (UInt32.ofNat wStr.value)]
+      (fun st' vs => st' = b1 ∧ vs = []))
+    (hPages1 : 0 < b1.mem.pages) :
     let enc := wasmEncodeChar c
     Wasm.TerminatesWith {} n idx b ([.i32 c.val, .i32 (UInt32.ofNat wStr.value)] ++ tail)
-      (fun b' out => b' = b ∧
+      (fun b' out => b' = b1 ∧
         out = .i32 (if wasmFindCodePoint (stringUtf8Bytes s) enc.1 enc.2.1 enc.2.2.1 enc.2.2.2.1 enc.2.2.2.2 0 < s.utf8ByteSize
           then 1 else 0) :: tail) := by
   dsimp only
@@ -2821,23 +2808,37 @@ theorem contains_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       .localSet 6, .localSet 5, .localSet 4, .localSet 3, .localSet 2,
       .localGet 0, .call lenIdx, .localSet 7,
       .localGet 0, .localGet 7, .const 0, .localGet 2, .localGet 3, .localGet 4, .localGet 5, .localGet 6,
-      .call findIdx, .localGet 7, .ltU] ++
+      .call findIdx, .localGet 7, .ltU, .localSet 9,
+      .localGet 0, .extendUI32, .wrapI64, .localSet 12] ++
+      checkedDecProg 12 decIdx ++ [.localGet 9] ++
       FirTalos.Concrete.ResidentNat.retypeRawObjectResultProgram 9 10 11 ++
       FirTalos.functionTerminal sm ResidentString.containsFunction :=
-    adapted_body_of_map [
+    adapted_ba_body [
       (ResidentString.validateName, valIdx),
       (ResidentString.encodeCodePointName, encIdx),
       (ResidentString.byteLengthName, lenIdx),
-      (ResidentString.findCodePointName, findIdx)] hAdapt
-      (by simp [hValCall, hEncCall, hLenCall, hFindCall]) rfl
+      (ResidentString.findCodePointName, findIdx),
+      (ResidentRelease.decrementOnceName, decIdx)] hAdapt
+      (by simp [hValCall, hEncCall, hLenCall, hFindCall, hDecCall]) rfl
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.containsFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.containsFunction]
-  have hLoc : gf.locals = List.replicate 10 .i32 := by rw [hSig.2.1]; rfl
+  have hLoc : gf.locals = List.replicate 11 .i32 := by rw [hSig.2.1]; rfl
+  have hEven : (1 : UInt32) &&& UInt32.ofNat wStr.value ≠ 1 := by
+    intro h1
+    have hAlign := hStr.live.aligned
+    have hM : (UInt32.ofNat wStr.value &&& UInt32.ofNat (target.heapAlignment - 1)).toNat = 0 := by
+      rw [hAlign]; rfl
+    rw [UInt32.toNat_and, show (UInt32.ofNat (target.heapAlignment - 1)).toNat = 7 by decide,
+      show (7 : Nat) = 2 ^ 3 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod] at hM
+    have hE := congrArg UInt32.toNat h1
+    rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 by decide, Nat.and_comm,
+      Nat.and_two_pow_sub_one_eq_mod _ 1] at hE
+    omega
+  have hNe0 : UInt32.ofNat wStr.value ≠ 0 := by
+    intro h0; have := hStr.live.base; rw [h0] at this; unfold heapBase at this; simp at this
   have hWRange : 1 ≤ (wasmEncodeChar c).1 ∧ (wasmEncodeChar c).1 ≤ 4 := by
     unfold wasmEncodeChar; dsimp only; split <;> [omega; split <;> [omega; split <;> omega]]
-  have hPages : 0 < b.mem.pages := by
-    have hP := hStr.inPages; have hB := hStr.live.base; unfold heapBase wasmPageBytes at *; omega
   have hFindLe : wasmFindCodePoint (stringUtf8Bytes s) (wasmEncodeChar c).1
       (wasmEncodeChar c).2.1 (wasmEncodeChar c).2.2.1 (wasmEncodeChar c).2.2.2.1 (wasmEncodeChar c).2.2.2.2 0 ≤
       s.utf8ByteSize := by
@@ -2857,13 +2858,13 @@ theorem contains_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     change (UInt32.ofNat _).toNat < (UInt32.ofNat s.utf8ByteSize).toNat ↔ _
     rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]
   refine terminatesWith_of_wp_closed hClosed hFound ?_
-  rw [hBody, List.append_assoc]
+  rw [hBody]
   have hInitEq : gf.toLocals ((([Wasm.Value.i32 c.val, .i32 (UInt32.ofNat wStr.value)] ++ tail) : List Wasm.Value).take gf.numParams).reverse =
       { params := [.i32 (UInt32.ofNat wStr.value), .i32 c.val],
-        locals := List.replicate 10 (.i32 0), values := [] } := by
+        locals := List.replicate 11 (.i32 0), values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
-  simp only [List.cons_append, List.replicate]
+  simp only [List.append_assoc, List.cons_append, List.nil_append, List.replicate]
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
     show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
   refine Wasm.wp_call_tw (hValRun []) ?_; rintro b' _ ⟨rfl, rfl⟩
@@ -2881,10 +2882,16 @@ theorem contains_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     ↓reduceIte, List.set_cons_zero, List.set_cons_succ, List.getElem?_cons_zero, List.getElem?_cons_succ]
   refine Wasm.wp_call_tw (findCodePoint_runs hClosed hFindAdapt hFindFound hStr hWRange (Nat.zero_le _) (tail := [])) ?_
   rintro b' _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, Wasm.wp_ltU_cons, Wasm.Locals.get, List.length_cons,
-    List.length_nil, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ↓reduceIte,
+  simp only [Wasm.wp_localGet_cons, Wasm.wp_ltU_cons, Wasm.wp_localSet_cons, Wasm.wp_extendUI32_cons,
+    Wasm.wp_wrapI64_cons, wrap_extendUI32_self, Wasm.Locals.get, Wasm.Locals.set?,
+    List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ↓reduceIte,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero, List.set_cons_succ]
+  refine wp_checkedDec (valIdx := 12) (decIdx := decIdx) (val := UInt32.ofNat wStr.value) (st' := b1)
+    rfl (.inr ⟨hEven, hNe0, hDecRun⟩) ?_
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+    Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ↓reduceIte,
     List.getElem?_cons_zero, List.getElem?_cons_succ]
-  refine wp_retypeRaw_append hPages rfl rfl rfl rfl rfl rfl ?_
+  refine wp_retypeRaw_append hPages1 rfl rfl rfl rfl rfl rfl ?_
   simp only [FirTalos.Correctness.FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
     List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append, hLtEq]
   exact ⟨trivial, trivial⟩
@@ -6786,7 +6793,7 @@ inductive ListCharAt (mem : Wasm.Mem) : UInt32 → List Char → Prop where
       (hHeader : FirTalos.ResidentArrayReads.HeaderAt mem w hdr)
       (hLive : FirTalos.ResidentArrayReads.LiveHeader w hdr)
       (hKind : hdr.kind = .constructor)
-      (hAlloc : hdr.allocationBytes = UInt32.ofNat (headerBytes + 2 * objectSlotBytes))
+      (hAlloc : headerBytes + 2 * objectSlotBytes ≤ hdr.allocationBytes.toNat)
       (hTag : hdr.aux0 = 1)
       (hArity : hdr.aux1 = 2)
       (hAux2 : hdr.aux2 = 0)
@@ -6811,8 +6818,8 @@ def requireListConsProg (listIdx : Nat) : Wasm.Program := [
   .localGet listIdx, .load32 (UInt32.ofNat headerKindOffset), .const ObjectKind.constructor.code, .eq,
   .const 0, .eq, .iff 0 0 [.unreachable] [],
   .localGet listIdx, .load32 (UInt32.ofNat headerAllocationBytesOffset),
-  .const (UInt32.ofNat (headerBytes + 2 * objectSlotBytes)), .eq,
-  .const 0, .eq, .iff 0 0 [.unreachable] [],
+  .const (UInt32.ofNat (headerBytes + 2 * objectSlotBytes)), .ltU,
+  .iff 0 0 [.unreachable] [],
   .localGet listIdx, .load32 (UInt32.ofNat headerAux0Offset), .const 1, .eq,
   .const 0, .eq, .iff 0 0 [.unreachable] [],
   .localGet listIdx, .load32 (UInt32.ofNat headerAux1Offset), .const 2, .eq,
@@ -6827,7 +6834,7 @@ private theorem wp_requireListCons {n : Wasm.Module} {rest : Wasm.Program}
     (hHeader : FirTalos.ResidentArrayReads.HeaderAt st.mem w hdr)
     (hLive : FirTalos.ResidentArrayReads.LiveHeader w hdr)
     (hKind : hdr.kind = .constructor)
-    (hAlloc : hdr.allocationBytes = UInt32.ofNat (headerBytes + 2 * objectSlotBytes))
+    (hAlloc : headerBytes + 2 * objectSlotBytes ≤ hdr.allocationBytes.toNat)
     (hTag : hdr.aux0 = 1) (hArity : hdr.aux1 = 2) (hAux2 : hdr.aux2 = 0) (hAux3 : hdr.aux3 = 0)
     (hInPages : w.toNat + headerBytes + 2 * objectSlotBytes ≤ st.mem.pages * wasmPageBytes)
     (hNext : Wasm.wp n rest Q st { params := ps, locals := ls, values := [] } {}) :
@@ -6858,8 +6865,8 @@ private theorem wp_requireListCons {n : Wasm.Module} {rest : Wasm.Program}
     [.localGet listIdx, .load32 (UInt32.ofNat headerKindOffset), .const ObjectKind.constructor.code, .eq,
      .const 0, .eq, .iff 0 0 [.unreachable] [],
      .localGet listIdx, .load32 (UInt32.ofNat headerAllocationBytesOffset),
-     .const (UInt32.ofNat (headerBytes + 2 * objectSlotBytes)), .eq,
-     .const 0, .eq, .iff 0 0 [.unreachable] [],
+     .const (UInt32.ofNat (headerBytes + 2 * objectSlotBytes)), .ltU,
+     .iff 0 0 [.unreachable] [],
      .localGet listIdx, .load32 (UInt32.ofNat headerAux0Offset), .const 1, .eq,
      .const 0, .eq, .iff 0 0 [.unreachable] [],
      .localGet listIdx, .load32 (UInt32.ofNat headerAux1Offset), .const 2, .eq,
@@ -6912,13 +6919,17 @@ private theorem wp_requireListCons {n : Wasm.Module} {rest : Wasm.Program}
       rw [← hKind]; exact hRd 0 hdr.kind.code rfl,
     Wasm.wp_const_cons, Wasm.wp_eq_cons]
   apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
+  have hNotLtAlloc : ¬ (hdr.allocationBytes < UInt32.ofNat (headerBytes + 2 * objectSlotBytes)) := by
+    change ¬ hdr.allocationBytes.toNat < (UInt32.ofNat (headerBytes + 2 * objectSlotBytes)).toNat
+    have h40 : (UInt32.ofNat (headerBytes + 2 * objectSlotBytes)).toNat =
+        headerBytes + 2 * objectSlotBytes := by decide
+    omega
   simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
     Wasm.wp_localGet_cons, hGet [], Wasm.wp_load32_cons,
     ite_eq_right (hIn headerAllocationBytesOffset (by decide)),
-    show st.mem.read32 (w + UInt32.ofNat headerAllocationBytesOffset) =
-        UInt32.ofNat (headerBytes + 2 * objectSlotBytes) by
-      rw [← hAlloc]; exact hRd 3 hdr.allocationBytes rfl,
-    Wasm.wp_const_cons, Wasm.wp_eq_cons]
+    show st.mem.read32 (w + UInt32.ofNat headerAllocationBytesOffset) = hdr.allocationBytes from
+      hRd 3 hdr.allocationBytes rfl,
+    Wasm.wp_const_cons, Wasm.wp_ltU_cons, ite_eq_right hNotLtAlloc]
   apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
   simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
     Wasm.wp_localGet_cons, hGet [], Wasm.wp_load32_cons,

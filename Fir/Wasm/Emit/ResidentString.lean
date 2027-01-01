@@ -269,8 +269,9 @@ private def requireListCons (list : FVarId) : List Instruction :=
         trapWhenTrue (load32 list headerRefCountOffset))]) ++
   trapUnlessTrue (load32 list headerKindOffset ++
     equalsConst .uint32 ObjectKind.constructor.code) ++
-  trapUnlessTrue (load32 list headerAllocationBytesOffset ++
-    equalsConst .uint32 (u32 listConsAllocationBytes)) ++
+  trapWhenTrue (load32 list headerAllocationBytesOffset ++ [
+    .i32Const .uint32 (u32 listConsAllocationBytes),
+    .i32LtU]) ++
   trapUnlessTrue (load32 list headerAux0Offset ++ equalsConst .uint32 1) ++
   trapUnlessTrue (load32 list headerAux1Offset ++ equalsConst .uint32 2) ++
   trapWhenTrue (load32 list headerAux2Offset) ++
@@ -1708,7 +1709,8 @@ private def extractAliasFunction (declaration : Name) : Function := {
   locals := encodedLocals ++ #[(sourceLengthLocal, .uint32),
     (indexParam, .uint32), (rawLocal, .uint32),
     (savedScratchLocal, .uint32),
-    (decisionResultLocal, .uint8)]
+    (decisionResultLocal, .uint8),
+    (inputTobjectLocal, .tobject)]
   body := [
     .localGet sourceParam,
     .call (.declaration validateName)] ++ receiveEncodedCodePoint ++ [
@@ -1725,7 +1727,14 @@ private def extractAliasFunction (declaration : Name) : Function := {
     .localGet byte3Local,
     .call (.declaration findCodePointName),
     .localGet sourceLengthLocal,
-    .i32LtU] ++
+    .i32LtU,
+    .localSet rawLocal,
+    .localGet sourceParam,
+    .i64ExtendI32U .uint64,
+    .i32WrapI64 .tobject,
+    .localSet inputTobjectLocal] ++
+    ResidentRelease.checkedDecrementLocal inputTobjectLocal ++ [
+    .localGet rawLocal] ++
     retypeRaw .uint8 decisionResultLocal }
 
 @[no_expose] def memcmpStrFunction : Function := {
@@ -2676,5 +2685,28 @@ private partial def instructionContains (target : Instruction) :
   body.any (instructionContains (.call (.declaration ResidentBigNumeric.validateNaturalName))) &&
   body.any (instructionContains (.call (.declaration ResidentBigNumeric.naturalCountName))) &&
   !body.any (instructionContains (.call (.declaration ResidentNumeric.validateNaturalName)))
+
+-- Regression (`FIR-BUG-wasm-none-string-contains-owned-leak`):
+-- `String.Internal.contains` owns its String parameter and must release it.
+#guard containsFunction.body.any
+  (instructionContains (.call (.declaration ResidentRelease.decrementOnceName)))
+
+-- Regression (`FIR-BUG-wasm-none-require-list-cons-exact-allocation-trap`):
+-- `requireListCons` must accept reused blocks with `allocationBytes ≥ 40`
+-- (checking `<u 40`, never `== 40`).
+private def containsSublist (needle haystack : List Instruction) : Bool :=
+  match haystack with
+  | [] => needle.isEmpty
+  | _ :: rest =>
+      (haystack.take needle.length == needle) || containsSublist needle rest
+#guard containsSublist
+  (load32 listLocal headerAllocationBytesOffset ++ [
+    .i32Const .uint32 (u32 listConsAllocationBytes),
+    .i32LtU])
+  (requireListCons listLocal)
+#guard !containsSublist
+  (load32 listLocal headerAllocationBytesOffset ++
+    equalsConst .uint32 (u32 listConsAllocationBytes))
+  (requireListCons listLocal)
 
 end Fir.Wasm.Emit.ResidentString

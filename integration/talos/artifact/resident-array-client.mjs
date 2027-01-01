@@ -354,6 +354,42 @@ export async function checkResidentArrays(bytes) {
     "Array.toList empty did not consume its Array");
   expectTrap(() => arrayMk(0, 3), "Array.mk malformed immediate List");
 
+  // Regression (FIR-BUG-wasm-none-require-list-cons-exact-allocation-trap):
+  // A List.cons reusing a larger freed block (allocationBytes = 64 >= 40) must
+  // be accepted, while an undersized block (allocationBytes = 32 < 40) traps.
+  const oversizedCons = exports.fir_heap_alloc(64);
+  const oversizedView = new DataView(exports.memory.buffer);
+  oversizedView.setUint32(oversizedCons, KIND_CONSTRUCTOR, true);
+  oversizedView.setUint32(oversizedCons + 4, LIVE, true);
+  oversizedView.setUint32(oversizedCons + 8, 1, true);
+  oversizedView.setUint32(oversizedCons + 12, 64, true);
+  oversizedView.setUint32(oversizedCons + 16, 1, true);
+  oversizedView.setUint32(oversizedCons + 20, 2, true);
+  oversizedView.setUint32(oversizedCons + 24, 0, true);
+  oversizedView.setUint32(oversizedCons + 28, 0, true);
+  oversizedView.setUint32(oversizedCons + 32, immediateNatural(99), true);
+  oversizedView.setUint32(oversizedCons + 36, 1, true);
+  const oversizedArray = arrayMk(0, oversizedCons);
+  equal(arrayState(exports.memory, oversizedArray).words.join(","),
+    String(immediateNatural(99)),
+    "Array.mk rejected List.cons in a larger (> 40B) reused block");
+  equal(heapObjectState(exports.memory, oversizedCons).kind, KIND_FREED,
+    "Array.mk did not consume oversized unique List.cons node");
+  release(oversizedArray);
+
+  const undersizedCons = exports.fir_heap_alloc(32);
+  const undersizedView = new DataView(exports.memory.buffer);
+  undersizedView.setUint32(undersizedCons, KIND_CONSTRUCTOR, true);
+  undersizedView.setUint32(undersizedCons + 4, LIVE, true);
+  undersizedView.setUint32(undersizedCons + 8, 1, true);
+  undersizedView.setUint32(undersizedCons + 12, 32, true);
+  undersizedView.setUint32(undersizedCons + 16, 1, true);
+  undersizedView.setUint32(undersizedCons + 20, 2, true);
+  undersizedView.setUint32(undersizedCons + 24, 0, true);
+  undersizedView.setUint32(undersizedCons + 28, 0, true);
+  expectTrap(() => arrayMk(0, undersizedCons),
+    "Array.mk must still trap on undersized (< 40B) List.cons");
+
   const sharedListChild = allocateOwnedOpaque(exports);
   const sharedList = allocateListCons(sharedListChild, 1);
   new DataView(exports.memory.buffer).setUint32(sharedList + 8, 2, true);
