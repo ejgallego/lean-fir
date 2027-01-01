@@ -267,7 +267,7 @@ cover all 17 core runtime families, warm/cold constants, unemitted core ops,
 and major concrete external families directly in `binaryModel`; and Stages 1–3
 of `Covers` ({bpref "v2-general-coverage"}[], {bpref "v2-routed-coverage"}[],
 {bpref "v2-encode-coverage"}[]) reduce total binary compilation coverage to
-Stage 4 `LinkCoverage`. Remaining open work: Stage 4 `LinkCoverage`, dynamic
+Stage 4, which {bpref "open-covers-stage4-link"}[] proves. Remaining open work: dynamic
 `SmallRun` checked-`.dec`, remaining allocating external families (`Nat`/`Int`
 arithmetic, `String` position ops and `Array` mutation), composition of the
 joint entries and the linked closure globals.
@@ -279,8 +279,8 @@ export ABI, the concrete `binaryModel`, unconditional hosted artifact recovery,
 all-entry-classes warm/cold constant linking, checked-decrement adaptation,
 unemitted core op closure, concrete external helper contracts (fixed-width,
 `Array.size`, 7 zero-position `String`/`ByteArray` reads, `Nat`/`Int`
-decisions, 16 `Nat` ↔ fixed-width conversions), and Stages 1–3 of `Covers`
-with the remaining Stage 4 `LinkCoverage`, dynamic `SmallRun`, allocating
+decisions, 16 `Nat` ↔ fixed-width conversions), and `Covers`
+with the remaining dynamic `SmallRun`, allocating
 external helper, and closure obligations.
 :::
 
@@ -301,7 +301,7 @@ external helper coverage (`SourceFailure.Reaches (All.entry.scope m) m entry`)
 in `FirTalos.Linking.Joint.Gaps` ({bpref "open-part3-public-io-and-privacy"}[]).
 :::
 
-:::theorem "v2-table-correct" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.tableCorrect, FirTalos.Linking.Joint.correct_of_tableCorrect, FirTalos.Linking.Joint.goal_of_gaps") (uses := "v2-joint-table-contract, open-part2-warm-unchanged, open-part3-bridge-to-correct")
+:::theorem "v2-table-correct" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.tableCorrect, FirTalos.Linking.Joint.correct_of_tableCorrect, FirTalos.Linking.Joint.goal_of_gaps, FirTalos.Linking.Joint.goal_of_gaps_covered") (uses := "v2-joint-table-contract, open-part2-warm-unchanged, open-part3-bridge-to-correct")
 *First goal, proved (`Joint.tableCorrect`):* the bytes behave like the source
 for every accepted program that uses only proved helpers, for every entry and
 every pair of related hosts. The only premise beyond those of `Correct` is
@@ -311,6 +311,8 @@ external calls and unselected dead imports need no helper and carry no global
 naming restriction. The program sweep measures how many programs satisfy
 `Accepted` and `Gaps`. `Joint.goal_of_gaps` derives `CompilerV2Goal` from
 `Gaps` for all accepted programs and `Covers typedBinaryBackend`.
+`Joint.goal_of_gaps_covered` supplies the proof of `Covers`
+({bpref "open-covers-stage4-link"}[]), so only `Gaps` is left.
 :::
 
 :::theorem "v2-signature-gaps" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.SignatureGaps.utf8ByteSize, FirTalos.Linking.Joint.SignatureGaps.length, FirTalos.Linking.Joint.SignatureGaps.byteArraySize, FirTalos.Linking.Joint.SignatureGaps.getUTF8Byte, FirTalos.Linking.Joint.SignatureGaps.intNegSucc, FirTalos.Linking.Joint.SignatureGaps.uint8OfBitVec, FirTalos.Linking.Joint.SignatureGaps.uint32OfBitVec, FirTalos.Linking.Joint.SignatureGaps.uint64OfBitVec, FirTalos.Linking.Joint.SignatureGaps.byteArrayEmpty, FirTalos.Linking.Joint.SignatureGaps.byteArrayPush, FirTalos.Linking.Joint.SignatureGaps.byteArrayCopySlice")

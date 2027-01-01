@@ -20,7 +20,7 @@ means found in those docs or sources. Nothing was prototyped.
 Items 2, 3 and 4 need the requirements below to work well.
 
 State on 1 January 2027. Items 2 and 3 are done for the scorecard: the overview
-shows the premises of `goal_of_gaps` and the coverage of each helper, computed by
+shows the premises of `goal_of_gaps_covered` and the coverage of each helper, computed by
 `blueprint/FirBlueprint/Status/`. The premise reader there is a stopgap. Delete
 it when Verso Blueprint has `open_premises`, its approved design for R4, where
 each premise becomes a node. Helper coverage is specific to FIR and stays.

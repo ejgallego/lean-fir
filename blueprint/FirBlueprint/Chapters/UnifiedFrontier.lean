@@ -57,22 +57,21 @@ the first goal `Joint.tableCorrect` ({bpref "v2-table-correct"}[]),
 five registered Lean `v4.37.1` signatures ({bpref "v2-signature-gaps"}[]),
 `Int.ofNat`, `Int.mul`, and `Nat.shiftLeft` ({bpref "open-part3-helper-int-of-nat"}[],
 {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[]),
-and Stages 1–3 + closed-scalar Stage 4 `Covers` ({bpref "v2-main-theorem-facade"}[],
-{bpref "v2-link-coverage-partial"}[]) are kernel-proved. The
+and `Covers typedBinaryBackend` ({bpref "open-covers-stage4-link"}[]) are
+kernel-proved. The
 {ref "high-level-overview"}[overview] lists the conditions that are still open,
-computed from `Joint.goal_of_gaps`. Closing the remaining
+computed from `Joint.goal_of_gaps_covered`. Closing the remaining
 open obligations ({bpref "open-part1-unrefined-lowering"}[],
 {bpref "open-part1-public-report-boundary"}[],
 {bpref "open-part3-helper-wide-nat-div-mod-pow"}[],
-{bpref "open-part3-helper-container-writes"}[],
-{bpref "open-part3-public-io-and-privacy"}[], and
-{bpref "open-covers-stage4-link"}[]) completes the goal.
+{bpref "open-part3-helper-container-writes"}[], and
+{bpref "open-part3-public-io-and-privacy"}[]) completes the goal.
 :::
 
 :::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, v2-joint-table-contract, v2-table-correct, v2-main-theorem-facade, open-part1-unrefined-lowering, open-part1-public-report-boundary, open-part2-warm-unchanged, open-part3-helper-int-of-nat, open-part3-helper-wide-nat-div-mod-pow, open-part3-helper-int-mul, open-part3-helper-float-and-nat-staged, open-part3-helper-container-writes, open-part3-bridge-to-correct, open-part3-imports-covered, open-part3-public-io-and-privacy, open-covers-stage4-link, behavior-refines-trans")
 Assemble source preservation, Pure Wasm32 lowering and sticky RC, Tier 1 hosted
 simulation ({bpref "tier1-core-refinement"}[]), the unified joint-table binary
-contract ({bpref "v2-joint-table-contract"}[]), and Stages 1–3 `Covers`
-({bpref "v2-main-theorem-facade"}[]) with the tagged five-count open
+contract ({bpref "v2-joint-table-contract"}[]), and `Covers`
+({bpref "open-covers-stage4-link"}[]) with the tagged five-count open
 obligations to discharge `CompilerV2Goal`.
 :::

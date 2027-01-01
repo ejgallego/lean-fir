@@ -129,12 +129,15 @@ table entry for every external that an accepted program can enter (the
 self-contained binaries.
 :::
 
-:::theorem "open-covers-stage4-link" (parent := "frontier") (owner := "wasm32") (tags := "count-covers") (uses := "v2-encode-coverage, v2-link-coverage-partial, v2-link-coverage-general")
-*Coverage Stage 4 (`count-covers`):* General core + closures Stage 4 `Covers`
-is proved in {bpref "v2-link-coverage-general"}[]
-(`Fir.Compiler.LinkCoverageGeneral.compileBinaryArtifact_ok_of_general_core_accepted`,
-covering cached constants, closures, constructors, projections, and RC
-helpers). Remaining work extends Stage 4 `LinkCoverage` to programs with
-resident external primitive declarations (`All.entry`), yielding the full
-success-or-`binaryTooLargeError` disjunction in `Covers typedBinaryBackend`.
+:::theorem "open-covers-stage4-link" (parent := "frontier") (owner := "wasm32") (tags := "count-covers") (lean := "FirTalos.Binary.MainTheorem.covers_typedBinaryBackend, FirTalos.Binary.MainTheorem.honesty_typedBinaryBackend, FirTalos.Binary.MainTheorem.binaryBytes_iff, FirTalos.Binary.MainTheorem.firstFailure_iff") (uses := "v2-encode-coverage, v2-link-coverage-partial, v2-link-coverage-general")
+*Coverage Stage 4 (`count-covers`, closed):*
+`MainTheorem.covers_typedBinaryBackend` proves `Covers typedBinaryBackend` with
+no premise. Every accepted and supported program, with any of the external
+primitives that the linker implements, compiles to a binary that exports the
+requested entry, or is refused with a typed size error.
+`MainTheorem.honesty_typedBinaryBackend` proves that these refusals are honest:
+an early refusal names a limit that the source program exceeds, and a refusal
+for the size of the binary reports the exact number of encoded bytes
+(`binaryBytes_iff`). An early refusal also identifies the first installer that
+fails in the link plan (`firstFailure_iff`).
 :::

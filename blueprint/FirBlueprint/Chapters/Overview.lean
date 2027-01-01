@@ -31,7 +31,7 @@ computed from Lean (also printed by `python3 scripts/proof_swarm.py counts`).
 The production binary compiler `Fir.Compiler.Contract.compileBinaryArtifact`
 transforms a checked {bpref "lcnf_phase_program"}[`ImpureProgram`] and requested
 export list into a self-contained `.wasm` binary (rejecting outputs above
-`maxBinaryBytes = 256 MiB` with `binaryTooLargeError`) in six verified stages:
+`maxBinaryBytes = 256 MiB` with a typed size error) in six verified stages:
 
 ```
 Final Impure LCNF (Spec.checkModule / Spec.checkTier1Ownership)
@@ -116,8 +116,9 @@ CompilerV2Goal binaryModel callPrimitives  :=
   host; and (3) `ValidCutIsReal` ensuring every permitted exhaustion cut is
   backed by an actual machine prefix reaching a trapping resource check.
 * *`Covers typedBinaryBackend`:* Every `Supported` module compiles to a binary
-  artifact resolving all requested entries (allowing only `binaryTooLargeError`
-  when the encoded `.wasm` exceeds 256 MiB).
+  artifact resolving the requested entry, or is refused with a typed size error.
+  The error reports the limit that is exceeded, such as 256 MiB for the encoded
+  `.wasm`. Proved in {bpref "open-covers-stage4-link"}[].
 * *`SelfContained binaryModel`:* Every decoded binary artifact has zero private
   imports (`decodedImportNames = []`).
 * *`BytesOnlyRuns binaryModel`:* Target execution depends strictly on the
@@ -189,8 +190,8 @@ composable stages matching the production pipeline:
 *
   * Stage 4
   * `Fir/Compiler/LinkCoverageGeneral.lean` ({bpref "v2-link-coverage-general"}[], {bpref "open-covers-stage4-link"}[])
-  * *General core + closures proved; externals open*
-  * `link_ok_of_general_core_accepted`, `compileBinaryArtifact_ok_of_general_core_accepted`, `generalCoreWitness_compiles` prove `ResidentPanicReport.link` + validation + encoding for extern-free `Accepted` core+closures modules; external-family Stage 4 `Covers` remains open.
+  * *Proved*
+  * `link_ok_of_general_core_accepted`, `compileBinaryArtifact_ok_of_general_core_accepted`, `generalCoreWitness_compiles` prove `ResidentPanicReport.link` + validation + encoding for extern-free `Accepted` core+closures modules. `MainTheorem.covers_typedBinaryBackend` adds the external primitives and proves `Covers typedBinaryBackend`.
 :::
 
 # Trusted Computing Base (TCB)
@@ -233,15 +234,14 @@ Lean kernel and what remains in the TCB ({ref "proof-scope"}[]):
 
 This section is computed from Lean when the Blueprint is built. Nobody edits it.
 The counts are those of `docs/proof-strategy.md`. An open condition is a premise
-of `FirTalos.Linking.Joint.goal_of_gaps`. A premise that Lean gains or loses
+of `FirTalos.Linking.Joint.goal_of_gaps_covered`. A premise that Lean gains or loses
 changes this page, and the build fails until it has a strategy count.
 
 {fir_scorecard}
 
 A count is zero when that theorem has no premise of this kind. The work on each
 open part is described in {ref "unified-frontier"}[the proof frontier]:
-{bpref "open-part3-public-io-and-privacy"}[] for the conditions of `Gaps`, and
-{bpref "open-covers-stage4-link"}[] for `Covers`.
+{bpref "open-part3-public-io-and-privacy"}[] for the conditions of `Gaps`.
 
 ## Conditions of the final theorem
 

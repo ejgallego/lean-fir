@@ -60,7 +60,7 @@ lake -d blueprint exe vbp query frontier compiler-v2-refinement
 ```
 
 [`FirBlueprint/Status/`](FirBlueprint/Status/Current.lean) reads the premises of
-`goal_of_gaps` and checks each helper of the linker against `All.entry`. Nobody
+`goal_of_gaps_covered` and checks each helper of the linker against `All.entry`. Nobody
 edits the numbers. Two things remain by hand, and the build checks both:
 
 - `premiseCounts` gives each open premise its strategy count. A missing or stale

@@ -1,13 +1,13 @@
 import FirBlueprint.Status.Extract
 import FirTalos.Binary.JointCheck
-import FirTalos.Binary.JointCorrect
+import FirTalos.Binary.JointGoal
 import Fir.Compiler.InventoryProbes
 
 /-!
 # The state of the FIR proof
 
-`current` is computed when this module is built, from the statement of `goal_of_gaps` and from the
-table `All.entry`. It is rebuilt when either of them changes.
+`current` is computed when this module is built, from the statement of `goal_of_gaps_covered` and
+from the table `All.entry`. It is rebuilt when either of them changes.
 -/
 
 set_option autoImplicit false
@@ -16,8 +16,7 @@ open Lean Meta Elab Fir.LeanIR Fir.Compiler.InventoryProbes FirTalos.Linking.Joi
 
 /-- The strategy count of each open premise. The build fails if Lean has other premises. -/
 def premiseCounts : List (Name × String) := [
-  (`closed.externals, "count-3-hypotheses"),
-  (`covers, "count-covers")]
+  (`closed.externals, "count-3-hypotheses")]
 
 /-- Check one helper at the signature that Lean's own pipeline gives it. -/
 def coverage (name : Name) : CoreM Coverage := do
@@ -26,7 +25,7 @@ def coverage (name : Name) : CoreM Coverage := do
   return if (Check.covers? mod name).isSome then .covered else .notFound
 
 def compute : MetaM Snapshot := do
-  let theoremName := ``goal_of_gaps
+  let theoremName := ``goal_of_gaps_covered
   let (goal, premises) ← openPremises theoremName ``Gaps
     [`Fir.Compiler.Contract, `Fir.Compiler.Primitives, `FirTalos.Binary.BinaryModel, `FirTalos.Linking.Joint]
   let premises ← ofExcept (categorize premiseCounts premises)

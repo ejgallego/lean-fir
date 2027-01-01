@@ -10,8 +10,8 @@ namespace FirBlueprint.Targets.Status
 open Lean Meta FirBlueprint.Status
 
 /-- The theorem behind the status, for the axiom audit. -/
-theorem goal_of_gaps_audit : type_of% @FirTalos.Linking.Joint.goal_of_gaps :=
-  @FirTalos.Linking.Joint.goal_of_gaps
+theorem goal_of_gaps_covered_audit : type_of% @FirTalos.Linking.Joint.goal_of_gaps_covered :=
+  @FirTalos.Linking.Joint.goal_of_gaps_covered
 
 /-! ## Small theorems with known open premises -/
 

@@ -42,7 +42,7 @@ today from what remains open toward {bpref "compiler-v2-refinement"}[].
   `Interprets`), and Lean's leaf-primitive table ({bpref "v2-leaf-primitive-table"}[]:
   `scalarPrimitives`, `leafTable`) with its Wasm32 host
   ({bpref "v2-leaf-primitive-host"}[]).
-* *Generated `apply_n` & 4-stage `Covers` pipeline (Stages 1–3 proved):*
+* *Generated `apply_n` & 4-stage `Covers` pipeline (proved):*
   `Fir.Wasm.lower` synthesizes `fir_apply.<n>` dispatchers for closure sites
   ({bpref "wasm-generated-apply-n"}[]). Stage 1 ({bpref "v2-general-coverage"}[]),
   Stage 2 ({bpref "v2-routed-coverage"}[]), and Stage 3 ({bpref "v2-encode-coverage"}[])
@@ -91,24 +91,20 @@ today from what remains open toward {bpref "compiler-v2-refinement"}[].
 
 ## What remains open toward full `CompilerV2Goal`
 
-1. *Stage 4 `Covers` (`LinkCoverage`):* Connect Stage 3 (`EncodeCoverage`,
-   `prepared_then_routed_ok_of_accepted`) through `ResidentPanicReport.link`
-   (`ResidentLinker` + `ResidentDeadCode`) to `compileBinaryArtifact_of_linked_valid`,
-   closing `Covers typedBinaryBackend`.
-2. *Dynamic `SmallRun` for checked-decrement specialization:* Discharge the
+1. *Dynamic `SmallRun` for checked-decrement specialization:* Discharge the
    remaining dynamic `DecrementPass.SmallRun` premise in
    `binary_regular_placed_of_smallRun_allResults` when the release pass is
    active.
-3. *Remaining resident external helper families:* Prove resident allocating
+2. *Remaining resident external helper families:* Prove resident allocating
    `Nat`/`Int` arithmetic (`add`, `sub`, `mul`, `div`, `mod`, shifts),
    multi-limb `String` position ops (addressing
    `FIR-BUG-wasm-none-string-pos-multilimb-nat`), and `Array` read/update helpers.
    Compose the proved joint entries, including `USize.repr`, into a program contract.
-4. *Linked closures.* Compose the match and projection operations
+3. *Linked closures.* Compose the match and projection operations
    ({bpref "v2-joint-closure-operations"}[]) with the rest of the table.
    The program simulation must preserve the idle or pending application
    state, including both closure globals.
-5. *Boundary decisions:* Resolve the `noGround`
+4. *Boundary decisions:* Resolve the `noGround`
    (`FIR-BUG-wasm-none-ground-repeat-io`), public-report observer
    (`FIR-BUG-wasm-none-public-report-collision`), and erased-admission
    boundaries ({bpref "probe-general-coverage-admissions"}[]).

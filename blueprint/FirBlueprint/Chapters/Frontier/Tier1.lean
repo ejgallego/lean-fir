@@ -76,15 +76,17 @@ heaps and headroom for small runs with a frugal host. The current thresholds
 are 1 MiB of charged heap, 1,000 frames and 64 KiB of report records.
 :::
 
-:::definition "v2-compiler-goals" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.Accepted, Fir.Compiler.Contract.PublicImported, Fir.Compiler.Contract.MeetsContract, Fir.Compiler.Contract.Correct, Fir.Compiler.Contract.Covers, Fir.Compiler.Contract.SelfContained, Fir.Compiler.Contract.BytesOnlyRuns, Fir.Compiler.Contract.Tier1Goal, Fir.Compiler.Contract.CompilerV2Goal")
+:::definition "v2-compiler-goals" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.Accepted, Fir.Compiler.Contract.PublicImported, Fir.Compiler.Contract.MeetsContract, Fir.Compiler.Contract.Correct, Fir.Compiler.Contract.Covers, Fir.Compiler.Contract.BinaryHonesty, Fir.Compiler.Contract.SelfContained, Fir.Compiler.Contract.BytesOnlyRuns, Fir.Compiler.Contract.Tier1Goal, Fir.Compiler.Contract.CompilerV2Goal")
 `Tier1Goal` combines `Correct` for hosted Wasm32 with compilation coverage
-(`Covers`). `CompilerV2Goal` requires `Correct`, `Covers` (allowing
-`binaryTooLargeError` above `maxBinaryBytes = 256 MiB`), `SelfContained` (no
+(`Covers`). `CompilerV2Goal` requires `Correct`, `Covers` (allowing typed size
+errors, such as a binary above `maxBinaryBytes = 256 MiB`), `SelfContained` (no
 private imports in the decoded binary), and `BytesOnlyRuns` (target runs depend
 only on `art.bytes` and `T.slots`, with `T.slots a = T.slots b` preserving warm
 cache-slot names). For each compiled entry with consistent public-import
 metadata and related hosts, `MeetsContract` requires behavioral refinement, no
 exhaustion inside headroom, and an actual run witnessing each allowed cut.
+`BinaryHonesty` is a separate statement about the size errors that `Covers`
+allows: each one reports a limit that is really exceeded.
 :::
 
 :::theorem "v2-upstream-composition" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.SameIO, Fir.Compiler.Contract.UpstreamRefines, Fir.Compiler.Contract.Correct.compose")
@@ -621,20 +623,20 @@ with positive non-vacuity witness `generalCoreWitness_compiles`.
 :::
 
 :::theorem "tier1-coverage" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, wasm32-lower-correctness, target-backend")
-*Stages 1–3 and general core Stage 4 proved; external-family Stage 4 open.*
+*All four stages proved for the binary backend.*
 Stages 1–3 of total compilation coverage ({bpref "v2-general-coverage"}[],
 {bpref "v2-routed-coverage"}[], {bpref "v2-encode-coverage"}[]) are
 unconditional, {bpref "v2-hosted-validate"}[] closes `.targetValidation`
 unconditionally from any checked binary, and
 {bpref "v2-link-coverage-general"}[] closes general core + closures Stage 4
-coverage. External-family Stage 4 `LinkCoverage` is tracked in
-{bpref "open-covers-stage4-link"}[].
+coverage. {bpref "open-covers-stage4-link"}[] proves Stage 4 with external
+primitives, and with it `Covers typedBinaryBackend`.
 :::
 
 :::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage, v2-tailcall-validation, v2-general-coverage, v2-routed-coverage, v2-encode-coverage, v2-link-coverage-partial, v2-link-coverage-general, v2-hosted-validate, open-covers-stage4-link")
 Combine Stages 1–3 (`GeneralCoverage`, `RoutedCoverage`, `EncodeCoverage`),
 unconditional Talos physical validation ({bpref "v2-hosted-validate"}[]),
 general core + closures Stage 4 ({bpref "v2-link-coverage-general"}[]), and
-the open external-family Stage 4 obligation ({bpref "open-covers-stage4-link"}[])
+Stage 4 with external primitives ({bpref "open-covers-stage4-link"}[])
 to establish total coverage.
 :::
