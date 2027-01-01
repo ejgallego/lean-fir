@@ -364,7 +364,7 @@ are declared. An empty initializer table preserves the caller's cache
 list and yields the ordinary entry store.
 :::
 
-:::theorem "v2-hosted-model" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.reachedPrefix, FirTalos.HostedSteps.instanceCut, FirTalos.HostedSteps.hostedModel, FirTalos.HostedSteps.hostedModel.cut_real")
+:::theorem "v2-hosted-model" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.reachedPrefix, FirTalos.HostedSteps.instanceCut, FirTalos.HostedSteps.hostedModel, FirTalos.HostedSteps.hostedModel.cut_real, FirTalos.HostedSteps.hostedModel.behaves_empty")
 A choice of external callbacks, event interpretation and trap policy
 determines a hosted target model. Live address maps implement the heap
 boundary. Every valid cut has a structured path and a machine prefix
@@ -372,7 +372,7 @@ that reaches its final step. The failed import then produces exactly
 the reported exhaustion. This result applies to arbitrary exports.
 :::
 
-:::theorem "v2-scalar-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.hostedModel.behaves_empty, FirTalos.HostedSteps.ScalarProgram.meetsContract")
+:::theorem "v2-scalar-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarProgram.meetsContract")
 For any compiled scalar module, an accepted regular entry with a scalar
 result satisfies `MeetsContract` for every
 admissible source oracle and every hosted service policy. No import is
