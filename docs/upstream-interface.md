@@ -38,6 +38,25 @@ need `checkTier1Wide`, which rejects most large programs.
 It would not give `UpstreamRefines` in [Contract.lean](../Fir/Compiler/Contract.lean).
 That asks for a related Lean behavior also when the run diverges.
 
+### A first version is proved
+
+An experiment on the branch `experiment/lean-heap-link`, outside of `main`, proves the
+theorem under conditions on the run (commit `bebae05f6`,
+`integration/lean-semantics/`). `Spec` is unchanged there, and the proof uses only the
+three standard axioms.
+
+- **Statement:** call a function in a state that satisfies its contract. As long as the run
+  meets no excluded state and no count overflows, `Spec.step` does not go wrong before the
+  function returns, and the returned value satisfies the contract.
+- **Excluded states:** the differences below, and what is not covered yet: constants, host
+  calls, literals for floats and byte arrays, `inc` and `dec` marked persistent, and
+  functions that return several values.
+- **Use:** list reversal as Lean compiles it, with its contract proved in Lean's semantics.
+  The theorem gives the result of `Spec.step` on `[1, 2, 3]`.
+
+The excluded states are computed for one input at a time. To remove a condition for all
+runs, one side must change, or a proof must show that compiled programs avoid the state.
+
 ## Where the definitions agree
 
 Values, objects and undefined scalar fields; counts of a single thread; the order of
@@ -48,16 +67,23 @@ before the first call, while Lean's runtime does it after that call
 
 ## Where FIR's machine goes wrong and Lean's semantics does not
 
-Each of these blocks the connecting theorem until one side changes, or until the proof
-shows that compiled programs avoid it.
+"Scan" is a search of the compiled code of about 72,700 functions of Lean's own library,
+about half on v4.37.1 and half on #17732. It is a test, not a proof.
 
-| Case | Lean's `Heap` semantics | `Spec.step` |
-| --- | --- | --- |
-| Applying an erased function | returns it, as the runtime does | goes wrong ([card](../bugs/FIR-BUG-impure-none-erased-value-applied.md)) |
-| Writing to a shared object | allowed | goes wrong |
-| `cases` or `unbox` on an erased value | reads 0; erased is `box 0` | goes wrong; erased is a separate value |
-| `cases` arm with fields, immediate value | allowed until a field is read | goes wrong |
-| `dec` with `n > 1` | releases `n` times | goes wrong; `emitDec` asserts `n == 1` |
+| Case | Lean's `Heap` semantics | `Spec.step` | In compiled code |
+| --- | --- | --- | --- |
+| Applying an erased function | returns it, as the runtime does | goes wrong | yes ([card](../bugs/FIR-BUG-impure-none-erased-value-applied.md)); none in the scan, which follows calls within one file |
+| Writing to a shared object | allowed | goes wrong | none in the scan |
+| `cases` on an erased value | reads 0; erased is `box 0` | goes wrong; erased is a separate value | none directly in the scan |
+| `cases` arm with fields, immediate value | allowed until a field is read | goes wrong | not scanned |
+| `unbox` of an erased value, or of an immediate too large for the type | reads 0, or truncates | goes wrong | not examined |
+| `USize` in the area of the other scalars | allowed | goes wrong | none in the scan |
+| `dec` with `n > 1` | releases `n` times | goes wrong; `emitDec` asserts `n == 1` | none in the scan |
+| `del` of an immediate value | allowed | goes wrong | none in the scan |
+| Type of a captured value | checked at the call | checked when the closure is made | not examined |
+
+For `cases`, Lean's `Impure` semantics, before the impure passes, has both rules that
+FIR's machine needs (`DiscrOk` and `ShapeClaim`). `Heap` drops them.
 
 ## Other differences
 
@@ -89,8 +115,8 @@ borrowed join point parameter
 
 ## Questions
 
-1. Can the word size be a parameter of the `Heap` semantics?
+1. Can `Heap` keep the two `cases` rules of the `Impure` semantics?
 2. Should writes to an object require that it is exclusive?
-3. `dec` with `n > 1`: can `coalesceRC` produce it?
+3. Can the word size be a parameter of the `Heap` semantics?
 4. Is a statement about diverging runs planned?
 5. Who would own the connecting theorem?
