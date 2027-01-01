@@ -48,7 +48,7 @@ theorem install (n : Nat) (big : Concrete.maxImmediatePayload < n) :
     ResidentPanicReport.installFunctions {capacity := floorReportBytes} (rawSource n) =
       .ok (installed n, floorReportDescriptor) ∧ validateModule (installed n) = .ok () := by
   have result := installFunctions_ok_of_valid_no_panic (lowered n big).2 rfl rfl
-    (by intro i hi; simp [rawSource] at hi; subst i; intro h; cases h)
+    (by intro i hi; simp [rawSource] at hi; subst i; exact ResidentPanicReport.isPanicImport_runtimeImport _ _)
     (by intro i hi; simp [rawSource] at hi; subst i; exact ⟨nofun,nofun,nofun⟩)
     (by intro f hf; simp [rawSource] at hf; subst f; simp only [fn] <;> decide +kernel)
     (by intro e he; simp [rawSource] at he; subst e; simp [mainString])

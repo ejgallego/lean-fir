@@ -148,7 +148,7 @@ theorem source (acc : Accepted m entry) (sup : WasmSupported m.program)
 sharing rewrites forces a resident linker error before byte encoding. -/
 theorem failure {Export Abi : Type} {lookup : ByteArray → Name → Option (Export × Abi)}
     (acc : Accepted m entry) (sup : (binaryBackend lookup).Supported m.program entries)
-    (noPanic : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr → d.name ≠ `panicCore)
+    (noPanic : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr → Spec.isPanicCore d.name attr = false)
     (low : Fir.Wasm.lower m.program = .ok raw) (plain : Plain raw) (bad : ¬ Ready raw) :
     LinkFailure m.program entries := by
   obtain ⟨r,s,base,_,hr,tail,inst,_⟩ :=

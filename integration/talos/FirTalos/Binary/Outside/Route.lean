@@ -89,7 +89,7 @@ theorem kept_of_reaches (accepted : Accepted mod entry)
       · intro init
         apply quiet g.name init
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hRep
-        rcases hRep with rfl | rfl <;> helper)
+        rcases hRep with hEq | hEq <;> rw [hEq] <;> helper)
     (fun x mem init => by
       apply quiet x init
       simp only [Array.mem_push, ResidentLinker.allocatorExports, List.mem_toArray, List.mem_cons,

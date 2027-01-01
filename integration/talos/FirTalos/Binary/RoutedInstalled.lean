@@ -64,12 +64,11 @@ private theorem collectRuntimeOpsFrom_mem_elim {op : RuntimeOp} {init : Array Ru
             rcases ihy (fun z hz => hB z (List.mem_cons_of_mem _ hz)) _ hs' with h1 | hRest
             · rcases ihk y (hB y List.mem_cons_self) s' h1 with hOld | hY
               · exact .inl hOld
-              · exact .inr ⟨y, List.mem_cons_self, hY⟩
-            · obtain ⟨z, hz, hZ⟩ := hRest
-              exact .inr ⟨z, List.mem_cons_of_mem _ hz, hZ⟩
+              · exact .inr (by simp [CallsRuntime, hY])
+            · exact .inr (by simp [CallsRuntime, hRest])
         rcases hL b (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) s hs with hOld | hB
         · exact .inl hOld
-        · exact .inr hB
+        · exact .inr (by simp [CallsRuntimeOne, hB])
       | ifElse t e =>
         dsimp only at hs
         have hL : ∀ (ys : List Instruction), (∀ y ∈ ys, sizeOf y ≤ k) →
@@ -84,14 +83,13 @@ private theorem collectRuntimeOpsFrom_mem_elim {op : RuntimeOp} {init : Array Ru
             rcases ihy (fun z hz => hB z (List.mem_cons_of_mem _ hz)) _ hs' with h1 | hRest
             · rcases ihk y (hB y List.mem_cons_self) s' h1 with hOld | hY
               · exact .inl hOld
-              · exact .inr ⟨y, List.mem_cons_self, hY⟩
-            · obtain ⟨z, hz, hZ⟩ := hRest
-              exact .inr ⟨z, List.mem_cons_of_mem _ hz, hZ⟩
+              · exact .inr (by simp [CallsRuntime, hY])
+            · exact .inr (by simp [CallsRuntime, hRest])
         rcases hL e (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) _ hs with h1 | hE
         · rcases hL t (fun y hy => by have := List.sizeOf_lt_of_mem hy; simp_all; omega) s h1 with hOld | hT
           · exact .inl hOld
-          · exact .inr (.inl hT)
-        · exact .inr (.inr hE)
+          · exact .inr (by simp [CallsRuntimeOne, hT])
+        · exact .inr (by simp [CallsRuntimeOne, hE])
       | _ => exact .inl hs
   have hList : ∀ (ys : List Instruction) (s : Array RuntimeOp × Std.HashSet RuntimeOp),
       op ∈ (ys.foldl collectRuntimeOpsFrom.collectInstruction s).1 →
@@ -101,11 +99,11 @@ private theorem collectRuntimeOpsFrom_mem_elim {op : RuntimeOp} {init : Array Ru
     | nil => intro s hs; exact .inl hs
     | cons y ys ih =>
       intro s hs
-      rcases ih _ hs with h1 | ⟨z, hz, hZ⟩
+      rcases ih _ hs with h1 | hRest
       · rcases hStep (sizeOf y) y (Nat.le_refl _) s h1 with hOld | hY
         · exact .inl hOld
-        · exact .inr ⟨y, List.mem_cons_self, hY⟩
-      · exact .inr ⟨z, List.mem_cons_of_mem _ hz, hZ⟩
+        · exact .inr (by simp [CallsRuntime, hY])
+      · exact .inr (by simp [CallsRuntime, hRest])
   have hFns : ∀ (fs : List Function) (s : Array RuntimeOp × Std.HashSet RuntimeOp),
       op ∈ (fs.foldl (fun acc fn => fn.body.foldl collectRuntimeOpsFrom.collectInstruction acc) s).1 →
       op ∈ s.1 ∨ ∃ f ∈ fs, CallsRuntime op f.body := by

@@ -61,7 +61,7 @@ theorem install (s : String) :
     ResidentPanicReport.installFunctions { capacity := floorReportBytes } (rawSource s) =
       .ok (installed s, floorReportDescriptor) ∧ validateModule (installed s) = .ok () := by
   have result := installFunctions_ok_of_valid_no_panic (lowered s).2 rfl rfl
-    (by intro i hi; simp [rawSource] at hi; subst i; intro h; cases h)
+    (by intro i hi; simp [rawSource] at hi; subst i; exact ResidentPanicReport.isPanicImport_runtimeImport _ _)
     (by intro i hi; simp [rawSource] at hi; subst i; exact ⟨nofun,nofun,nofun⟩)
     (by
       intro f hf; simp [rawSource] at hf

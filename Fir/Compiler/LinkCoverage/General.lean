@@ -2435,9 +2435,9 @@ theorem link_ok_of_general_core_accepted
       exports := prep.exports.push ResidentPanicReport.resetName
       memory := some ResidentRuntime.residentMemory } := by
     have hI2 := (LinkCoverage.installFunctions_ok_of_valid_no_panic hValPrep hPrepMem hPrepData
-      (fun imp himp hEq => by
+      (fun imp himp => by
         have h0 := (Array.filter_eq_empty_iff.mp hPrepNoExt) imp himp
-        cases hK : imp.key <;> simp [Import.declaration?, Import.operation?, hK] at hEq h0)
+        cases hK : imp.key <;> simp [ResidentPanicReport.isPanicImport, Import.declaration?, Import.operation?, hK] at h0 ⊢)
       (fun imp himp => by
         have h0 := (Array.filter_eq_empty_iff.mp hPrepNoExt) imp himp
         cases hK : imp.key <;> simp [Import.declaration?, Import.operation?, hK] at h0 ⊢)

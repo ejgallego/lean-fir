@@ -1435,7 +1435,7 @@ theorem link_ok_of_providers_accepted
   have hRawExtSpec : ∀ imp ∈ (raw.imports.filter (·.operation?.isNone)).toList,
       imp.moduleName ≠ "fir" ∧
       ∀ d, imp.declaration? = some d →
-        suite.Report d imp.signature := by
+        suite.Report d imp.signature ∧ ResidentLinker.implements d imp.signature = true := by
     have hExtBack := genArrayFilterMapMMem hRawExtOk
     have hRawImpEq : raw.imports.filter (·.operation?.isNone) = externals := by
       apply Array.ext'
@@ -1487,7 +1487,7 @@ theorem link_ok_of_providers_accepted
                 dsimp only at hRes
                 rw [hS] at hRes
                 simp only [Bind.bind, Except.bind, pure, Except.pure] at hRes
-                exact ExtFamilySuite.report_of_resident hOwned hRes
+                exact ⟨ExtFamilySuite.report_of_resident hOwned hRes, hRes⟩
   let prep := BinaryNames.prepare lowered
   have hPrepExtEq : prep.imports.filter (·.operation?.isNone) = raw.imports.filter (·.operation?.isNone) := by
     have hLowImp : lowered.imports = raw.imports := by rw [hLowEq]
@@ -1540,7 +1540,7 @@ theorem link_ok_of_providers_accepted
         rw [← Array.find?_toList] at hImpF
         have hImpMem := List.mem_of_find?_eq_some hImpF
         have hD : imp.declaration? = some nm := beq_iff_eq.mp (List.find?_some (p := fun x : Fir.Wasm.Import => x.declaration? == some nm) hImpF)
-        have route := (hRawExtSpec imp (hPrepExtEq ▸ hImpMem)).2 nm hD
+        have route := ((hRawExtSpec imp (hPrepExtEq ▸ hImpMem)).2 nm hD).1
         exact absurd (Array.isEmpty_iff.mp hParamsEmpty) route.params
     | none =>
         rw [hImpF] at hSig
@@ -1550,9 +1550,65 @@ theorem link_ok_of_providers_accepted
             rw [← Array.find?_toList] at hFnF
             exact Array.mem_map.mpr ⟨fn, Array.mem_toList_iff.mp (List.mem_of_find?_eq_some hFnF),
               beq_iff_eq.mp (List.find?_some (p := fun x : Function => x.name == nm) hFnF)⟩
+  have hResNoFir : ∀ d sig, ResidentLinker.implements d sig = true →
+      coreFamilyOfName d = 0 ∧ isFirSimpleName d = false := by
+    intro d sig hImpl
+    have hAll : (ResidentLinker.residentFamilies.all fun fam =>
+        fam.1.all fun nm => (coreFamilyOfName nm == 0) && !isFirSimpleName nm) = true := by
+      decide +kernel
+    unfold ResidentLinker.implements ResidentLinker.residentSignature? at hImpl
+    have hSome : (if ExternalRuntime.mathDeclarations.contains d then none
+        else ResidentLinker.residentFamilies.findSome? fun x =>
+          if x.1.contains d then x.2 d else none) = some sig := optSig_eq_of_beq _ _ hImpl
+    split at hSome
+    · cases hSome
+    · have hMem : ∃ fam ∈ ResidentLinker.residentFamilies, d ∈ fam.1 := by
+        have go : ∀ (l : List (Array Name × (Name → Option Signature))),
+            l.findSome? (fun x => if x.1.contains d then x.2 d else none) = some sig →
+            ∃ fam ∈ l, d ∈ fam.1 := by
+          intro l
+          induction l with
+          | nil => intro h; cases h
+          | cons fam rest ih =>
+            intro h
+            simp only [List.findSome?_cons] at h
+            cases hC : fam.1.contains d with
+            | true =>
+              cases hS : fam.2 d with
+              | none =>
+                simp only [hC, hS, ↓reduceIte] at h
+                obtain ⟨f, hf, hd⟩ := ih h
+                exact ⟨f, List.mem_cons_of_mem _ hf, hd⟩
+              | some _ => exact ⟨fam, List.mem_cons_self, Array.contains_iff_mem.mp hC⟩
+            | false =>
+              simp only [hC, Bool.false_eq_true, ↓reduceIte] at h
+              obtain ⟨f, hf, hd⟩ := ih h
+              exact ⟨f, List.mem_cons_of_mem _ hf, hd⟩
+        exact go ResidentLinker.residentFamilies hSome
+      obtain ⟨fam, hFam, hd⟩ := hMem
+      have hFamAll := List.all_eq_true.mp hAll fam hFam
+      have hD := Array.all_eq_true'.mp hFamAll d hd
+      have hPair := Bool.and_eq_true _ _ |>.mp hD
+      exact ⟨beq_iff_eq.mp hPair.1, by simpa using hPair.2⟩
   have report : PanicCoverage.Inputs prep := ⟨hValPrep, hPrepMem, hPrepData,
     (fun imp himp => (hRawExtSpec imp (hPrepExtEq ▸ himp)).1),
-    (fun imp himp eq => ((hRawExtSpec imp (hPrepExtEq ▸ himp)).2 `panicCore eq).panic),
+    (fun imp himp eq => ((hRawExtSpec imp (hPrepExtEq ▸ himp)).2 `panicCore eq).1.panic),
+    (fun imp himp eq => by
+      have hNoFir := (hResNoFir _ _ ((hRawExtSpec imp (hPrepExtEq ▸ himp)).2 _ eq).2).2
+      exact absurd hNoFir (by decide +kernel)),
+    (fun imp himp => by
+      have hOpNone : imp.operation?.isNone = true := by
+        have h' := himp
+        rw [Provider.externals, Array.toList_filter, List.mem_filter] at h'
+        exact h'.2
+      cases hK : imp.key with
+      | runtime _ => simp [Import.operation?, hK] at hOpNone
+      | external d =>
+        have hD : imp.declaration? = some d := by simp [Import.declaration?, hK]
+        have hNe := ((hRawExtSpec imp (hPrepExtEq ▸ himp)).2 d hD).1.params
+        cases hE : imp.signature.params.isEmpty with
+        | false => rfl
+        | true => exact absurd (Array.isEmpty_iff.mp hE) hNe),
     (fun imp himp => by
       cases hD : imp.declaration? with
       | none => exact ⟨by simp, by simp, by simp⟩
@@ -1560,7 +1616,7 @@ theorem link_ok_of_providers_accepted
           have hInExt : imp ∈ (prep.imports.filter (·.operation?.isNone)).toList := by
             rw [Array.toList_filter, List.mem_filter]; refine ⟨Array.mem_toList_iff.mpr himp, ?_⟩
             cases hK : imp.key with | runtime _ => simp [Import.declaration?, hK] at hD | external _ => simp [Import.operation?, hK]
-          obtain ⟨a, b, c⟩ := ((hRawExtSpec imp (hPrepExtEq ▸ hInExt)).2 d hD).clean
+          obtain ⟨a, b, c⟩ := ((hRawExtSpec imp (hPrepExtEq ▸ hInExt)).2 d hD).1.clean
           exact ⟨fun h => a (Option.some.inj h), fun h => b (Option.some.inj h), fun h => c (Option.some.inj h)⟩),
     (fun fn hfn => by
       obtain ⟨n, hN⟩ := hPrepFnBin fn hfn; have hD := genBinaryNameDisjointAll n
@@ -1603,8 +1659,9 @@ theorem link_ok_of_providers_accepted
     intro f hf; dsimp only [installed, PanicCoverage.output] at hf ⊢
     rcases Array.mem_append.mp hf with hP | hAR
     · exact hStrictPrep f hP
-    · rcases PanicCoverage.additions_mem hAR with rfl | rfl | rfl
-      · exact genStrictCacheOfNoGlobal _ _ _ (by decide +kernel)
+    · rcases PanicCoverage.additions_mem hAR with ⟨imp, _, rfl⟩ | rfl | rfl
+      · rcases PanicCoverage.panicFunctionOf_body imp with hB | hB <;>
+          rw [hB] <;> exact genStrictCacheOfNoGlobal _ _ _ (by decide +kernel)
       · exact genStrictCacheOfNoGlobal _ _ _ panicReport_noGlobalAccess.1
       · exact genStrictCacheOfNoGlobal _ _ _ panicReport_noGlobalAccess.2
   have hInstInitNd := firstDuplicateIndexed?_none_nodup _ ((moduleShapeFacts_iff installed).mp (ecValidateModuleParts hValInst).1).initializersNodup
@@ -1655,7 +1712,13 @@ theorem link_ok_of_providers_accepted
       rcases Array.mem_append.mp hf with h | h
       · obtain ⟨n, hn⟩ := hPrepFnBin f h
         rw [hn]; exact (genBinaryNameDisjointAll n).2.2.2.2.2.2.1
-      rcases PanicCoverage.additions_mem h with rfl | rfl | rfl <;> decide +kernel
+      rcases PanicCoverage.additions_mem h with ⟨imp, hImp, rfl⟩ | rfl | rfl
+      · obtain ⟨hExt, hIsPan⟩ := PanicCoverage.panicImports_mem_externals (Array.mem_toList_iff.mpr hImp)
+        obtain ⟨_, nm, hD⟩ := PanicCoverage.isPanicImport_external hIsPan
+        rw [PanicCoverage.panicFunctionOf_name hD]
+        exact ((hRawExtSpec imp (hPrepExtEq ▸ hExt)).2 nm hD).1.clean.2.1
+      · decide +kernel
+      · decide +kernel
     · intro mod f nm slot kind _ h _ _; exact h
     · intro mod f nm _ _ _ _; exact (genFreshEvalDisj mod nm).2.2.2.2.2.2.1
   have hGuardedR : ∀ f ∈ routed.functions, NumericRefinement.Guarded f.body := by
@@ -1669,7 +1732,11 @@ theorem link_ok_of_providers_accepted
         rw [hLowEq] at hg
         obtain ⟨v, hv, rfl⟩ := Array.mem_map.mp hg
         exact NumericRefinement.guarded_tail _ (NumericRefinement.guarded_lower hLow v hv)
-      rcases PanicCoverage.additions_mem h with rfl | rfl | rfl <;> apply NumericRefinement.guarded_of_noEq <;> decide +kernel
+      rcases PanicCoverage.additions_mem h with ⟨imp, _, rfl⟩ | rfl | rfl
+      · rcases PanicCoverage.panicFunctionOf_body imp with hB | hB <;>
+          rw [hB] <;> apply NumericRefinement.guarded_of_noEq <;> decide +kernel
+      · apply NumericRefinement.guarded_of_noEq; decide +kernel
+      · apply NumericRefinement.guarded_of_noEq; decide +kernel
     · intro mod f nm slot kind _ _ _ _
       apply NumericRefinement.guarded_of_noEq
       simp [CachedExport.loadBody, NumericRefinement.noEq]
@@ -1684,7 +1751,13 @@ theorem link_ok_of_providers_accepted
         have hLoc := BinaryNames.prepare_locals_separate lowered f h
         have pref := laterTemp_prefixed v hv
         exact ⟨hArrNoPrefixed f.params v hLoc.1 pref, hArrNoPrefixed f.locals v hLoc.2 pref⟩
-      rcases PanicCoverage.additions_mem h with rfl | rfl | rfl <;> apply Plan1Witness.fresh_of_unused <;> decide +kernel
+      rcases PanicCoverage.additions_mem h with ⟨imp, _, rfl⟩ | rfl | rfl
+      · intro v hv
+        have pref := laterTemp_prefixed v hv
+        exact ⟨hArrNoPrefixed _ v (PanicCoverage.panicFunctionOf_params_noPrefix imp) pref,
+               by simp [PanicCoverage.panicFunctionOf_locals]⟩
+      · apply Plan1Witness.fresh_of_unused; decide +kernel
+      · apply Plan1Witness.fresh_of_unused; decide +kernel
     · intro mod f nm slot kind _ hf _ _ v hv
       exact ⟨(hf v hv).1, by simp⟩
     · intro mod f nm _ hf _ _
@@ -1719,18 +1792,48 @@ theorem link_ok_of_providers_accepted
           · exact absurd (hN.symm.trans hEq) hD.2.2.2.2.2.2.2
         · exact ⟨⟨hArrNoPrefixed fn.params _ hLoc.1 hObjPref, hArrNoPrefixed fn.locals _ hLoc.2 hObjPref⟩,
                  ⟨hArrNoPrefixed fn.params _ hLoc.1 hResPref, hArrNoPrefixed fn.locals _ hLoc.2 hResPref⟩⟩
-      · rcases PanicCoverage.additions_mem hAR with rfl | rfl | rfl
-        · refine ⟨by decide +kernel, by decide +kernel,
-            suite.panic_free,
-            by decide +kernel,
-            ⟨fun b hb => (bne_iff_ne.mp (List.all_eq_true.mp (by decide +kernel :
-               ((ResidentArray.boundsFunctions none).toList.all fun b => b.name != `panicCore) = true) b hb)).symm,
-             fun r hr => (bne_iff_ne.mp (List.all_eq_true.mp (by decide +kernel :
-               ((ResidentArray.boundsFunctions (some ResidentPanicReport.appendBoundsName)).toList.all fun r => r.name != `panicCore) = true) r hr)).symm⟩,
+      · rcases PanicCoverage.additions_mem hAR with ⟨imp, hImp, rfl⟩ | rfl | rfl
+        · obtain ⟨hExt, hIsPan⟩ := PanicCoverage.panicImports_mem_externals (Array.mem_toList_iff.mpr hImp)
+          obtain ⟨_, nm, hD⟩ := PanicCoverage.isPanicImport_external hIsPan
+          have hSpec := (hRawExtSpec imp (hPrepExtEq ▸ hExt)).2 nm hD
+          obtain ⟨hZero, hNoFir⟩ := hResNoFir nm imp.signature hSpec.2
+          have hNmEq : (PanicCoverage.panicFunctionOf imp).name = nm := PanicCoverage.panicFunctionOf_name hD
+          have hNeProbe : nm ≠ rlRewriteProbeName := by
+            rcases hSpec.1 with (hRoute | ⟨rfl, _⟩) | ⟨rfl, _⟩
+            · exact hRoute.safe.2.1
+            · decide +kernel
+            · decide +kernel
+          refine ⟨hNmEq ▸ hZero,
+            hNmEq ▸ hNeProbe,
+            by rw [hNmEq]; cases hB : suite.reserved nm with
+               | false => rfl
+               | true => exact absurd ((suite.reservedDisjoint hB).2.2.2.2.2.2.2.2) (by simp [hNoFir]),
+            by rw [hNmEq, fallback_helperNames_eq]; intro hIn
+               simp only [List.mem_singleton] at hIn
+               exact absurd (hIn ▸ hNoFir) (by decide +kernel),
+            ⟨fun b hb hEq => by
+               have hFirB : isFirSimpleName b.name = true := by
+                 have hAll : ((ResidentArray.boundsFunctions none).toList.all fun x => isFirSimpleName x.name) = true := by
+                   decide +kernel
+                 exact List.all_eq_true.mp hAll b hb
+               rw [hNmEq] at hEq; rw [← hEq, hNoFir] at hFirB; exact Bool.false_ne_true hFirB,
+             fun r hr hEq => by
+               have hFirR : isFirSimpleName r.name = true := by
+                 have hAll : ((ResidentArray.boundsFunctions (some ResidentPanicReport.appendBoundsName)).toList.all
+                     fun x => isFirSimpleName x.name) = true := by decide +kernel
+                 exact List.all_eq_true.mp hAll r hr
+               rw [hNmEq] at hEq; rw [← hEq, hNoFir] at hFirR; exact Bool.false_ne_true hFirR⟩,
             fun f hf hEq => by
+              rw [hNmEq] at hEq
               simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-              rcases hf with rfl | rfl | rfl <;> first | rfl | exact absurd hEq (by decide +kernel),
-            ⟨⟨by decide +kernel, by decide +kernel⟩, ⟨by decide +kernel, by decide +kernel⟩⟩⟩
+              rcases hf with rfl | rfl | rfl
+              · exact absurd hEq hSpec.1.clean.1
+              · exact absurd hEq hSpec.1.clean.2.1
+              · exact absurd hEq hSpec.1.clean.2.2,
+            ⟨⟨hArrNoPrefixed _ _ (PanicCoverage.panicFunctionOf_params_noPrefix imp) hObjPref,
+              by simp [PanicCoverage.panicFunctionOf_locals]⟩,
+             ⟨hArrNoPrefixed _ _ (PanicCoverage.panicFunctionOf_params_noPrefix imp) hResPref,
+              by simp [PanicCoverage.panicFunctionOf_locals]⟩⟩⟩
         · refine ⟨coreFamilyOfName_zero_specials.2.1, by decide +kernel,
             by change suite.reserved ResidentPanicReport.appendName = false; cases hB : suite.reserved ResidentPanicReport.appendName with | false => rfl | true => exact absurd rfl (suite.reservedDisjoint hB).2.2.2.2.1,
             by decide +kernel,
@@ -1838,7 +1941,7 @@ theorem link_ok_of_providers_accepted
     linkModule_and_finalize_ok_of_ext_suite suite prep installed routed entries
       hEntriesNd hValInst hRouteInst hValR hCacheR hMemR hDataR
       (fun imp himp => (hRawExtSpec imp (remaining imp himp).1).1)
-      (fun imp himp d he => ((hRawExtSpec imp (remaining imp himp).1).2 d he).route
+      (fun imp himp d he => ((hRawExtSpec imp (remaining imp himp).1).2 d he).1.route
         (fun eq => (remaining imp himp).2 (he.trans (congrArg some eq))))
       (by rw [hRtOpsR]; exact report.unchanged _ (by rintro (h | h) <;> cases h))
       (by rw [hRtOpsR]; exact report.unchanged _ (by rintro (h | h) <;> cases h)) hCoreR hInitsInFnsR

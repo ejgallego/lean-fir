@@ -188,14 +188,20 @@ theorem linked (plain : Plain prep)
 private theorem panic (h : rprInstallPanic m = .ok out) :
     Keeps (inventory m) (inventory out) := by
   unfold rprInstallPanic at h
-  split at h
-  · split at h
-    · cases h
-      refine bodies rfl rfl ?_
-      exact fun f hf => ⟨f,Array.mem_push_of_mem _ hf,rfl⟩
-    · cases h
-  · cases h
+  dsimp only at h
+  by_cases hEmp : (m.imports.filter ResidentPanicReport.isPanicImport).isEmpty = true
+  · simp only [hEmp, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at h
+    cases h
     exact Keeps.same _
+  · simp only [hEmp, Bind.bind, Except.bind] at h
+    cases hM : Array.mapM (m := Except ResidentPanicReport.Error) _ (m.imports.filter ResidentPanicReport.isPanicImport) with
+    | error _ => rw [hM] at h; cases h
+    | ok added =>
+      rw [hM] at h
+      simp only [pure, Except.pure, Except.ok.injEq] at h
+      cases h
+      refine bodies rfl rfl ?_
+      exact fun f hf => ⟨f, Array.mem_append_left _ hf, rfl⟩
 
 private theorem output (h : rprValidateOutput m = .ok out) : out = m := by
   unfold rprValidateOutput at h

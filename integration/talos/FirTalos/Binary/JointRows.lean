@@ -403,7 +403,7 @@ theorem ordinary_row (site : Site mod entries entry art hosted before p s d c ρ
     have dName : d.name = n := by simpa [Program.findDecl?] using Array.find?_some found
     simp only [targetOf, key] at covered
     exact ExternalNames.hierarchical_absent (m := mod) site.compiled (ExternalNames.closed_steps _ _)
-      found ext (E.names covered) (dName ▸ E.ordinary covered found ext)
+      found ext (E.names covered) (dName ▸ E.ordinary (dName ▸ covered) (dName ▸ found) ext)
   · exact absurd own other
   · exact E.operates site at_ imported covered made moved
       (apart row (Array.mem_of_getElem? orig) core notPanic) hit kit.store kit.mode

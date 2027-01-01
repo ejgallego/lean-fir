@@ -334,7 +334,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
     have hI2 := (installFunctions_ok_of_valid_no_panic hValP rfl rfl
       (fun imp himp => by
         simp only [prepC, rawC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at himp
-        subst himp; simp [Fir.Wasm.runtimeImport, Import.declaration?])
+        subst himp; exact ResidentPanicReport.isPanicImport_runtimeImport _ _)
       (fun imp himp => by
         simp only [prepC, rawC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at himp
         subst himp; simp [Fir.Wasm.runtimeImport, Import.declaration?])
