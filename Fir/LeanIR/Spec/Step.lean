@@ -14,8 +14,9 @@ A run goes wrong when `advance` returns `Fault.invalid`. That covers C's undefin
 behavior and every condition of this machine that C does not check; see `Guard`.
 In some of these cases the C code is defined:
 
-- `unreach` aborts, and a `cases` without a matching arm takes the last arm. Only
-  an unsound proof leads there.
+- `unreach` aborts, and a `cases` with two or more arms and no match takes the last
+  one. Only an unsound proof leads there.
+- `del` on an immediate value does nothing.
 - Applying an erased function returns it; see `applyClosure`.
 - `cases` and `unbox` read an erased value as 0.
 - An argument for a void parameter is dropped, even if it is a heap object.

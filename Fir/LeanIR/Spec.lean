@@ -2,6 +2,7 @@ module
 
 public import Fir.LeanIR.Spec.Ownership.Check
 public import Fir.LeanIR.Spec.Proofs.ArgsLive
+public import Fir.LeanIR.Spec.Proofs.NativeCount
 
 /-!
 # Semantics of Final Impure LCNF
@@ -30,6 +31,8 @@ The definitions, in reading order:
 The main results:
 
 - `executes_unique`: every start has exactly one behavior.
+- `represents_retain`, `represents_release`, `represents_exclusive`: reference counts
+  agree with Lean's own verified model of them.
 - `checked_executes`: a program that passes the strict check `checkOwnership`
   never goes wrong, for every admissible host and exclusivity policy.
 - `wide_preservation`: for the larger class of `checkTier1Wide`, which the
