@@ -319,7 +319,9 @@ private theorem generated {n : Nat} {raw : Fir.Wasm.Module}
         subst decls
         exact List.mem_toArray.mpr (List.mem_cons_self ..)
   rw [eq]
-  simp only [loweredModule, ← Array.mem_toList_iff]
+  simp only [loweredModule]
+  apply mem_addDeclaredCacheOps_of_mem
+  rw [← Array.mem_toList_iff]
   apply ((collectRuntimeOps_nodup_and_mem _).2 op).mpr
   obtain ⟨i, hi, has⟩ := occurs cache
   exact ⟨fn n cache, Array.mem_toList_iff.mpr (Array.mem_append.mpr (.inl head)), i, hi, has⟩

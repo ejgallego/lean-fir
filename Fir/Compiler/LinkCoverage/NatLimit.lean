@@ -267,7 +267,8 @@ theorem rawEq (n : Nat) {raw : Fir.Wasm.Module}
     (low : Fir.Wasm.lower (program n) = .ok raw) : raw = rawSource n := by
   obtain ⟨decls, externals, rows, ext, _, _, eq⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
   have cache : cachedDeclarationNames (program n) = #[] := by
-    simp [cachedDeclarationNames, program, mainDecl, code, collectCachedCallsCode]
+    simp [cachedDeclarationNames, isCachedConstantDecl, program, mainDecl, code,
+      collectCachedCallsCode]
   have one : (program n).decls = [mainDecl n].toArray := rfl
   dsimp only [Option.map, Option.getD] at rows eq
   rw [cache, one, List.filterMapM_toArray] at rows

@@ -102,7 +102,7 @@ theorem plan2_ok_of_ext_suite
     firstDuplicateIndexed?_none_nodup _ hFacts3.exportsNodup
   have hM3DeclNd : (m3.imports.filterMap (·.declaration?) ++ m3.functions.map (·.name)).toList.Nodup :=
     firstDuplicateIndexed?_none_nodup _ hFacts3.declNamesNodup
-  have hM3Cover := (runtimeOperationsCover_iff m3.runtimeOperations (collectRuntimeOps m3.functions)).mp hFacts3.rtOpsCover
+  have hM3Cover := (runtimeOperationsValid_iff m3 m3.checkIndex.callSignature? m3.runtimeOperations (collectRuntimeOps m3.functions)).mp hFacts3.rtOpsCover
   have hM3RtMem := (collectRuntimeOps_nodup_and_mem m3.functions).2
   let extDecls := extImps.filterMap (·.declaration?)
   have hImpDeclsEq : m3.imports.filterMap (·.declaration?) = extDecls := by
@@ -448,7 +448,7 @@ theorem plan2_ok_of_ext_suite
           ∀ sig, m3.checkIndex.callSignature? (.runtime op) = some sig →
             m4.checkIndex.callSignature? (.declaration n) = some sig := by
       rintro op ⟨x, hx, hX⟩
-      have hIn := Array.mem_toList_iff.mpr ((hM3Cover op).mp
+      have hIn := Array.mem_toList_iff.mpr (hM3Cover.1 op
         (Array.mem_toList_iff.mp ((hM3RtMem op).mpr ⟨g, hg, x, hx, hX⟩)))
       obtain ⟨nm, hLook, f, hf, hn, hs⟩ := hRtCov op hIn
       refine ⟨nm, ?_, ?_⟩
@@ -580,7 +580,7 @@ theorem plan2_ok_of_ext_suite
       hPmEndCD.symm ▸ hFacts3.closureDispatchNodup,
       hPmEndCDe.symm ▸ hFacts3.closureDescriptorsNodup,
       (by simp [m4]),
-      (by simp [m4, hCol4Empty, runtimeOperationsCover]),
+      runtimeOperationsValid_of_cover _ _ _ _ (by simp [m4, hCol4Empty, runtimeOperationsCover]),
       (by simp only [m4]; rfl),
       (by simp only [m4]; rfl),
       (by simp [m4, firstDuplicateIndexed?]),

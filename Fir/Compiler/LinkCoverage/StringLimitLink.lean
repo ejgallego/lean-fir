@@ -80,7 +80,7 @@ theorem routed (s : String) : CachedExport.route (installed s) publicNames = .ok
 private theorem actual (s : String) (fs : Array Function)
     (closed : fs.toList.all (fun f => f.body.all noRuntimeOpBool) = true) :
     collectRuntimeOps ((installed s).functions ++ fs) = #[op s] := by
-  exact LiteralFailure.actual _ _ (install s).2 rfl fs closed
+  exact LiteralFailure.actual _ _ (install s).2 rfl rfl fs closed
 
 theorem specialized (s : String) :
     ResidentRelease.specializeCheckedDecrements (installed s) = installed s := by

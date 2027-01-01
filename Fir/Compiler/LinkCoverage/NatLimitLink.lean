@@ -57,7 +57,7 @@ theorem install (n : Nat) (big : Concrete.maxImmediatePayload < n) :
 theorem specialized (n : Nat) (big : Concrete.maxImmediatePayload < n) :
     ResidentRelease.specializeCheckedDecrements (installed n) = installed n := by
   have ops : collectRuntimeOps (installed n).functions = #[op n] := by
-    simpa only [Array.append_empty] using actual _ (op n) (install n big).2 rfl #[] rfl
+    simpa only [Array.append_empty] using actual _ (op n) (install n big).2 rfl rfl #[] rfl
   have fs : (installed n).functions.map ResidentRelease.specializeCheckedDecrementFunction =
       (installed n).functions := Array.ext (by simp) fun i _ _ => by
         simp [ResidentRelease.specializeCheckedDecrementFunction_eq]

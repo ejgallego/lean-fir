@@ -390,12 +390,23 @@ variable {n : Nat} {raw : Fir.Wasm.Module}
 private theorem ops (low : Fir.Wasm.lower (program n) = .ok raw) :
     raw.runtimeOperations = collectRuntimeOps (mainFn :: targetFn :: (List.range n).map fn).toArray := by
   apply TableLimit.operations (ds := rest n) low _ (declared n)
-  intro f hf
-  rcases List.mem_cons.mp hf with rfl | hf
-  · simp [targetFn, Instruction.applyCountCode, Instruction.applyCount]
-  obtain ⟨i, _, rfl⟩ := List.mem_map.mp hf
-  simp [fn, instructions, List.append_assoc, Instruction.applyCountCode, Instruction.applyCount,
-    argumentCount]
+  · intro f hf
+    rcases List.mem_cons.mp hf with rfl | hf
+    · simp [targetFn, Instruction.applyCountCode, Instruction.applyCount]
+    obtain ⟨i, _, rfl⟩ := List.mem_map.mp hf
+    simp [fn, instructions, List.append_assoc, Instruction.applyCountCode, Instruction.applyCount,
+      argumentCount]
+  · apply TableLimit.noCache_of_noCalls_nonempty
+    · intro d hd
+      rcases List.mem_cons.mp hd with rfl | hd
+      · intro acc; simp [collectCachedCallsCode]
+      obtain ⟨i, _, rfl⟩ := List.mem_map.mp hd
+      intro acc; simp [call, collectCachedCallsCode]
+    · intro d hd
+      rcases List.mem_cons.mp hd with rfl | hd
+      · rfl
+      obtain ⟨i, _, rfl⟩ := List.mem_map.mp hd
+      rfl
 
 private def collect (capacity n : Nat) :=
   ((List.range n).map fn).foldl (fun st f =>

@@ -46,11 +46,18 @@ def reports : Array Function :=
     ResidentPanicReport.resetFunction floorReportDescriptor]
 
 theorem actual (m : Fir.Wasm.Module) (r : RuntimeOp) (valid : validateModule m = .ok ())
-    (ops : m.runtimeOperations = #[r]) (fs : Array Function)
+    (ops : m.runtimeOperations = #[r]) (noInit : m.initializers = #[]) (fs : Array Function)
     (closed : fs.toList.all (fun f => f.body.all noRuntimeOpBool) = true) :
     collectRuntimeOps (m.functions ++ fs) = #[r] := by
   have parts := (moduleShapeFacts_iff _).mp (ecValidateModuleParts valid).1
-  have cov := (runtimeOperationsCover_iff _ _).mp parts.rtOpsCover
+  have covV := (runtimeOperationsValid_iff _ _ _ _).mp parts.rtOpsCover
+  have cov : ∀ op, op ∈ collectRuntimeOps m.functions ↔ op ∈ m.runtimeOperations := by
+    intro op
+    refine ⟨covV.1 op, fun h => (covV.2 op h).resolve_right fun hDC => ?_⟩
+    cases op with
+    | cacheSet n k =>
+      simp [isDeclaredInitializerCacheSet, noInit] at hDC
+    | _ => simp [isDeclaredInitializerCacheSet] at hDC
   obtain ⟨nd, eq⟩ := collectRuntimeOps_nodup_and_mem (m.functions ++ fs)
   have mem : ∀ i, i ∈ (collectRuntimeOps (m.functions ++ fs)).toList ↔ i = r := by
     intro i

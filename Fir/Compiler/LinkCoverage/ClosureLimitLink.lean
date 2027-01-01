@@ -54,14 +54,16 @@ private theorem onlyClosures (low : Fir.Wasm.lower (program n) = .ok raw) :
     exact applyCalls _ _ _
 
 private theorem quiet (low : Fir.Wasm.lower (program n) = .ok raw) : Plain raw := by
-  have ops : raw.runtimeOperations = collectRuntimeOps raw.functions := by
-    obtain ⟨_,_,_,_,_,_,rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
-    rfl
   have all := (CoreCoverage.collected _ (onlyClosures low)).1
   apply Plain.of_ops
   intro op mem
-  have valid := all op (ops ▸ mem)
-  constructor <;> intro eq <;> subst op <;> cases valid
+  obtain ⟨declared, _, _, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
+  change op ∈ Fir.Wasm.addDeclaredCacheOps (cachedDeclarationNames (program n)) declared
+    (collectRuntimeOps (declared ++ applyFunctions (program n) (program n).decls declared)) at mem
+  rcases Fir.Wasm.mem_addDeclaredCacheOps_iff.mp mem with hOld | ⟨_, _, _, _, _, _, _, rfl⟩
+  · have valid := all op hOld
+    constructor <;> intro eq <;> subst op <;> cases valid
+  · constructor <;> intro eq <;> cases eq
 
 private def unused (_ : ByteArray) (_ : Name) : Option (Unit × Unit) := none
 

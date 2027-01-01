@@ -58,11 +58,17 @@ theorem functions (accepted : Accepted m entry) (supported : WasmSupported m.pro
 theorem traced (accepted : Accepted m entry) (supported : WasmSupported m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) :
     ∀ op ∈ raw.runtimeOperations, Traced m.program op := by
-  have ops : raw.runtimeOperations = collectRuntimeOps raw.functions := by
-    obtain ⟨_,_,_,_,_,_,eq⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
-    rw [eq]; rfl
-  rw [ops]
-  exact (collected _ (functions accepted supported low)).1
+  obtain ⟨declared, _, _, _, _, _, eq⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
+  have hCol := (collected _ (functions accepted supported low)).1
+  intro op hOp
+  rw [eq] at hOp
+  change op ∈ Fir.Wasm.addDeclaredCacheOps (cachedDeclarationNames m.program) declared
+    (collectRuntimeOps (declared ++ applyFunctions m.program m.program.decls declared)) at hOp
+  rcases mem_addDeclaredCacheOps_iff.mp hOp with hOld | ⟨name, _, _, kind, _, _, _, rfl⟩
+  · have hFns : raw.functions = declared ++ applyFunctions m.program m.program.decls declared := by
+      rw [eq]; rfl
+    exact hCol op (hFns ▸ hOld)
+  · exact ⟨trivial, fun _ _ => trivial⟩
 
 /-- All source-specific builder checks and all declaration provenance facts,
 before any restriction on the lengths of literals or tables. -/

@@ -271,7 +271,8 @@ private theorem extend_ok (m : Fir.Wasm.Module) (valid : validateModule m = .ok 
   have shape : validateModuleShapeWithIndex n.checkIndex n = .ok () := by
     apply (moduleShapeFacts_iff n).mpr
     refine ⟨firstDuplicateIndexed?_none_of_nodup_poly _ nd', facts.closureDispatchNodup,
-      facts.closureDescriptorsNodup, facts.rtOpsClosures, by simp [rt, noCalls, runtimeOperationsCover],
+      facts.closureDescriptorsNodup, facts.rtOpsClosures,
+      runtimeOperationsValid_of_cover _ _ _ _ (by simp [rt, noCalls, runtimeOperationsCover]),
       facts.rtOpsValid, facts.importPrefixValid, facts.importKeysNodup, facts.importNamesNodup,
       firstDuplicateIndexed?_none_of_nodup_poly _ (by simpa [im] using nd'),
       facts.exportsNodup, ?_, facts.noDataWithoutMem, facts.memValid, facts.initializersNodup,
@@ -1013,7 +1014,9 @@ theorem linkModule_and_finalize_ok_of_ext_suite
   have hMSCDe : mS.closureDescriptors = routed.closureDescriptors := by rw [hMSDef]; rfl
   have hMSExp : mS.exports = routed.exports := by rw [hMSDef]; rfl
   have hMSImp : mS.imports.filter (·.operation?.isNone) = routed.imports.filter (·.operation?.isNone) := hMSAll.2.2.2.1
-  have hMSRtIff : ∀ op, op ∈ mS.runtimeOperations.toList ↔ op ∈ routed.runtimeOperations.toList := hMSAll.2.2.2.2
+  have hMSRtSub : ∀ op, (op ∈ mS.runtimeOperations.toList → op ∈ routed.runtimeOperations.toList) ∧
+      ((∀ n k, op ≠ .cacheSet n k) →
+        (op ∈ mS.runtimeOperations.toList ↔ op ∈ routed.runtimeOperations.toList)) := hMSAll.2.2.2.2
   obtain ⟨mT, hMTDef⟩ : ∃ mT, mT = { mS with functions := mS.functions.map fun f => (TailCall.rewriteFunction f).1 } := ⟨_, rfl⟩
   have hSTCOk' : rlSourceTailCalls (closedReportPolicy prep entries).steps mS = .ok mT := by
     rw [hMTDef]; exact sourceTailCalls_closedApplicationAvailable_ok prep mS entries
@@ -1070,7 +1073,7 @@ theorem linkModule_and_finalize_ok_of_ext_suite
       simp only [hMTFnsDef, Array.getElem_map]
     rw [hAt]; exact Coverage.tailCall_rewrite_preserves_shape routed.functions[i]
   have hCoreMT : CoreLinkableModule mT :=
-    ⟨fun op hop => hCoreR.1 op (Array.mem_toList_iff.mp ((hMSRtIff op).mp (by rw [hMTDef] at hop; exact Array.mem_toList_iff.mpr hop))),
+    ⟨fun op hop => hCoreR.1 op (Array.mem_toList_iff.mp ((hMSRtSub op).1 (by rw [hMTDef] at hop; exact Array.mem_toList_iff.mpr hop))),
      hMTCD.symm ▸ hCoreR.2.1, hMTCDe.symm ▸ hCoreR.2.2.1, hMTCDe.symm ▸ hCoreR.2.2.2⟩
   have initsT : ∀ init ∈ mT.initializers.toList, init ∈ (mT.functions.map (·.name)).toList := by
     intro init hInit
@@ -1225,14 +1228,15 @@ theorem linkModule_and_finalize_ok_of_ext_suite
   -- 7. `applyStepsPlanned` splits cleanly into Plan 1 + `.cacheSets` + Plan 2 + `helperTailCalls`
   have hApplyPlannedOk : rlApplyStepsPlanned mT.functions.size (closedReportPolicy prep entries).steps.toList #[] mT = .ok m5 := by
     rw [applyStepsPlanned_closedApp_split mT.functions.size prep mT entries]
-    have hMTRtIff : ∀ op, op ∈ mT.runtimeOperations.toList ↔ op ∈ routed.runtimeOperations.toList := by
-      intro op; rw [hMTDef]; exact hMSRtIff op
+    have hMTRtIff : ∀ op, (∀ n k, op ≠ .cacheSet n k) →
+        (op ∈ mT.runtimeOperations.toList ↔ op ∈ routed.runtimeOperations.toList) := by
+      intro op hNe; rw [hMTDef]; exact (hMSRtSub op).2 hNe
     have hTagMT : mT.runtimeOperations.contains .getTag = prep.runtimeOperations.contains .getTag := by
       rw [← hRtTagSame]; apply Bool.eq_iff_iff.mpr
-      simp only [Array.contains_iff_mem, ← Array.mem_toList_iff, hMTRtIff]
+      simp only [Array.contains_iff_mem, ← Array.mem_toList_iff, hMTRtIff .getTag (by intro _ _ h; cases h)]
     have hShMT : mT.runtimeOperations.contains .isShared = prep.runtimeOperations.contains .isShared := by
       rw [← hRtSharedSame]; apply Bool.eq_iff_iff.mpr
-      simp only [Array.contains_iff_mem, ← Array.mem_toList_iff, hMTRtIff]
+      simp only [Array.contains_iff_mem, ← Array.mem_toList_iff, hMTRtIff .isShared (by intro _ _ h; cases h)]
     rw [← hTagMT, ← hShMT]
     simp only [hPlan1Ok, Bind.bind, Except.bind, pure, Except.pure]
     have hCS : rlApplyStep false .cacheSets m2 = .ok m3 := by

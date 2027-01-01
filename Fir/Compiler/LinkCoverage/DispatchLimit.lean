@@ -168,6 +168,13 @@ theorem operations (low : Fir.Wasm.lower (program n) = .ok raw) :
       intro f hf
       obtain ⟨i, _, rfl⟩ := List.mem_map.mp hf
       simp [fn, Instruction.applyCountCode, Instruction.applyCount])
+    (TableLimit.noCache_of_noCalls_nonempty
+      (fun d hd => by
+        obtain ⟨i, _, rfl⟩ := List.mem_map.mp hd
+        intro acc; simp [aux, unary, call, collectCachedCallsCode])
+      (fun d hd => by
+        obtain ⟨i, _, rfl⟩ := List.mem_map.mp hd
+        rfl))
   rw [compiled]
   simp only [collectRuntimeOps, collectRuntimeOpsFrom, ← Array.foldl_toList,
     List.foldl_cons, List.foldl_nil, mainFn,

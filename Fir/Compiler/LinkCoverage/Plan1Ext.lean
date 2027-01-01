@@ -45,7 +45,9 @@ theorem specializeCheckedDecrements_ok_of_validated_with_ext (m : Fir.Wasm.Modul
     CacheGlobalsBacked mS ∧
     mS.functions = m.functions ∧
     mS.imports.filter (·.operation?.isNone) = m.imports.filter (·.operation?.isNone) ∧
-    (∀ op, op ∈ mS.runtimeOperations.toList ↔ op ∈ m.runtimeOperations.toList) := by
+    (∀ op, (op ∈ mS.runtimeOperations.toList → op ∈ m.runtimeOperations.toList) ∧
+      ((∀ n k, op ≠ .cacheSet n k) →
+        (op ∈ mS.runtimeOperations.toList ↔ op ∈ m.runtimeOperations.toList))) := by
   intro mS
   obtain ⟨hSplit, hExtValid, hExtDisj⟩ := imports_and_validExtImps_of_validate m hVal hModName
   let extImps := m.imports.filter (·.operation?.isNone)
@@ -87,10 +89,13 @@ theorem specializeCheckedDecrements_ok_of_validated_with_ext (m : Fir.Wasm.Modul
     rw [Array.filter_eq_self]
     intro imp himp; rw [hExtValid.allOpNone imp (Array.mem_toList_iff.mpr himp)]; rfl
   have hFactsM : ModuleShapeFacts m := (moduleShapeFacts_iff m).mp (ecValidateModuleParts hVal).1
-  have hCovM := (runtimeOperationsCover_iff m.runtimeOperations (collectRuntimeOps m.functions)).mp hFactsM.rtOpsCover
+  have hCovM := (runtimeOperationsValid_iff m m.checkIndex.callSignature? m.runtimeOperations (collectRuntimeOps m.functions)).mp hFactsM.rtOpsCover
   refine ⟨hValS, hCacheS, hFnsS, hExtS, fun op => ?_⟩
   simp only [mS, ResidentRelease.specializeCheckedDecrements, hSpecId, Array.mem_toList_iff]
-  exact hCovM op
+  refine ⟨hCovM.1 op, fun hNotCache => ⟨hCovM.1 op, fun hIn => (hCovM.2 op hIn).resolve_right fun hDC => ?_⟩⟩
+  cases op with
+  | cacheSet n k => exact hNotCache n k rfl
+  | _ => simp [isDeclaredInitializerCacheSet] at hDC
 
 private theorem array_extract_append_left {α : Type} (a b : Array α) :
     (a ++ b).extract 0 a.size = a := by
@@ -187,7 +192,9 @@ theorem closedView_ok (m : Fir.Wasm.Module) (valid : validateModule m = .ok ())
       (by rw [show v.functions = m.functions.map _ from rfl, Array.toList_map]; exact List.mem_map.mpr ⟨f,hf,rfl⟩)
     subst n
     exact ⟨sig, hv.trans (hs'.symm.trans hs), hp, hr⟩
-  have cover : runtimeOperationsCover v.runtimeOperations (collectRuntimeOps v.functions) = true := by
+  have cover : runtimeOperationsValid v v.checkIndex.callSignature? v.runtimeOperations
+      (collectRuntimeOps v.functions) = true := by
+    apply runtimeOperationsValid_of_cover
     apply (runtimeOperationsCover_iff _ _).mpr
     intro op
     rw [← Array.mem_toList_iff, (collectRuntimeOps_nodup_and_mem _).2]
@@ -201,8 +208,20 @@ theorem closedView_ok (m : Fir.Wasm.Module) (valid : validateModule m = .ok ())
       simp [HasRuntimeOpInstr] at hop
       subst o; exact Array.mem_toList_iff.mp ho
     · intro ho
-      have use := (runtimeOperationsCover_iff _ _).mp fm.rtOpsCover op |>.mpr ho
-      obtain ⟨f, hf, _⟩ := (collectRuntimeOps_nodup_and_mem _).2 op |>.mp (Array.mem_toList_iff.mpr use)
+      have hCov := (runtimeOperationsValid_iff _ _ _ _).mp fm.rtOpsCover
+      have hNonempty : ∃ f ∈ m.functions.toList, True := by
+        rcases hCov.2 op ho with hUse | hDC
+        · obtain ⟨f, hf, _⟩ := (collectRuntimeOps_nodup_and_mem _).2 op |>.mp (Array.mem_toList_iff.mpr hUse)
+          exact ⟨f, hf, trivial⟩
+        · cases op with
+          | cacheSet nm k =>
+            simp only [isDeclaredInitializerCacheSet, Bool.and_eq_true, Array.contains_iff_mem] at hDC
+            have hMem := inits nm (Array.mem_toList_iff.mpr hDC.1)
+            rw [Array.toList_map] at hMem
+            obtain ⟨f, hf, _⟩ := List.mem_map.mp hMem
+            exact ⟨f, hf, trivial⟩
+          | _ => simp [isDeclaredInitializerCacheSet] at hDC
+      obtain ⟨f, hf, _⟩ := hNonempty
       refine ⟨{ f with body := deadBody m.runtimeOperations }, ?_, .call (.runtime op), ?_,
         by simp [HasRuntimeOpInstr]⟩
       · simp only [v, closedView, Array.toList_map]; exact List.mem_map.mpr ⟨f,hf,rfl⟩

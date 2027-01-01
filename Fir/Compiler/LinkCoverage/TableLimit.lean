@@ -175,12 +175,75 @@ private theorem declaredEntry (ds : List (LCNF.Decl .impure)) (cache : Array Nam
   rfl'
 
 
+theorem noCache_of_noCalls_nonempty {ds : List (LCNF.Decl .impure)}
+    (noCalls : ∀ d ∈ ds, match d.value with
+      | .code c => ∀ acc, collectCachedCallsCode acc c = acc
+      | .extern _ => True)
+    (nonempty : ∀ d ∈ ds, d.params.isEmpty = false) :
+    cachedDeclarationNames (withEntry ds) = #[] := by
+  have hCalled : (withEntry ds).decls.foldl (init := #[]) (fun names decl =>
+      match decl.value with
+      | .code code => collectCachedCallsCode names code
+      | .extern _ => names) = #[] := by
+    rw [show (withEntry ds).decls = (entry :: ds).toArray from rfl, ← Array.foldl_toList,
+      List.toList_toArray, List.foldl_cons]
+    have hEntry : collectCachedCallsCode #[] (.return ⟨`u⟩) = #[] := by
+      simp [collectCachedCallsCode]
+    change ds.foldl (fun names decl => match decl.value with | .code code => collectCachedCallsCode names code | .extern _ => names)
+      (collectCachedCallsCode #[] (.return ⟨`u⟩)) = #[]
+    rw [hEntry]
+    have go : ∀ xs : List (LCNF.Decl .impure),
+        (∀ d ∈ xs, match d.value with | .code c => ∀ acc, collectCachedCallsCode acc c = acc | .extern _ => True) →
+        xs.foldl (fun names decl => match decl.value with | .code code => collectCachedCallsCode names code | .extern _ => names) #[] = #[] := by
+      intro xs
+      induction xs with
+      | nil => intro _; rfl
+      | cons d rest ih =>
+        intro h
+        have hd := h d List.mem_cons_self
+        rw [List.foldl_cons]
+        cases hv : d.value with
+        | code c =>
+          rw [hv] at hd
+          simp only [hv, hd #[]]
+          exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+        | extern _ =>
+          simp only [hv]
+          exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+    exact go ds noCalls
+  unfold cachedDeclarationNames
+  change (withEntry ds).decls.foldl (init := (withEntry ds).decls.foldl (init := #[]) (fun names decl =>
+      match decl.value with
+      | .code code => collectCachedCallsCode names code
+      | .extern _ => names)) (fun names decl =>
+      if isCachedConstantDecl decl then
+        if names.contains decl.name then names else names.push decl.name
+      else names) = #[]
+  rw [hCalled, show (withEntry ds).decls = (entry :: ds).toArray from rfl, ← Array.foldl_toList,
+    List.toList_toArray, List.foldl_cons]
+  have hEntryNot : isCachedConstantDecl entry = false := rfl
+  simp only [hEntryNot, Bool.false_eq_true, ↓reduceIte]
+  have go2 : ∀ xs : List (LCNF.Decl .impure), (∀ d ∈ xs, d.params.isEmpty = false) →
+      xs.foldl (fun names decl => if isCachedConstantDecl decl then if names.contains decl.name then names else names.push decl.name else names) #[] = #[] := by
+    intro xs
+    induction xs with
+    | nil => intro _; rfl
+    | cons d rest ih =>
+      intro h
+      rw [List.foldl_cons]
+      have hNot : isCachedConstantDecl d = false := by
+        cases hv : d.value <;> simp [isCachedConstantDecl, hv, h d List.mem_cons_self]
+      simp only [hNot, Bool.false_eq_true, ↓reduceIte]
+      exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+  exact go2 ds nonempty
+
 theorem operations {ds : List (LCNF.Decl .impure)} {raw : Fir.Wasm.Module}
     (low : Fir.Wasm.lower (withEntry ds) = .ok raw)
     (rows : List Function)
     (compiled : ∀ cache, ds.filterMapM
       (lowerDeclWithClosureCandidates (withEntry ds) cache none) = .ok rows)
-    (simple : ∀ f ∈ rows, Instruction.applyCountCode f.body = 0) :
+    (simple : ∀ f ∈ rows, Instruction.applyCountCode f.body = 0)
+    (noCache : cachedDeclarationNames (withEntry ds) = #[]) :
     raw.runtimeOperations = collectRuntimeOps (mainFn :: rows).toArray := by
   obtain ⟨decls, _, decl, _, _, _, eq⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
   dsimp only [Option.map, Option.getD] at decl eq
@@ -205,7 +268,8 @@ theorem operations {ds : List (LCNF.Decl .impure)} {raw : Fir.Wasm.Module}
       simp [mainFn, Instruction.applyCountCode, Instruction.applyCount]
     simp only [applyFunctions, List.foldl_toArray, List.foldl_cons, e, Nat.max_self, count rows simple]
     simp [Array.range]
-  rw [eq, loweredModule, noApply, Array.append_empty]
+  rw [eq, loweredModule, noApply, Array.append_empty, noCache]
+  rfl
 
 theorem binderChecks (ids : List FVarId) (unique : ImpureHygiene.BinderNamesUnique ids) :
     ImpureHygiene.bindersUnique ids = true ∧

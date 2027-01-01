@@ -996,7 +996,17 @@ theorem validateModule_stub_iff (mA mB : Fir.Wasm.Module)
       closureDescriptorsNodup := hCDescEq ▸ hFactsA.closureDescriptorsNodup
       rtOpsClosures := fun op hop => by
         rw [← hCDEq, ← hCDescEq]; exact hFactsA.rtOpsClosures op (hRtEq ▸ hop)
-      rtOpsCover := by rw [← hRtEq, hColEq]; exact hFactsA.rtOpsCover
+      rtOpsCover := by
+        have hCov := (runtimeOperationsValid_iff _ _ _ _).mp hFactsA.rtOpsCover
+        refine (runtimeOperationsValid_iff _ _ _ _).mpr ⟨by rw [← hRtEq, hColEq]; exact hCov.1, fun op hop => ?_⟩
+        rw [← hRtEq] at hop
+        rcases hCov.2 op hop with hIn | hDC
+        · exact .inl (hColEq ▸ hIn)
+        · right
+          cases op with
+          | cacheSet n k =>
+            simpa [isDeclaredInitializerCacheSet, hInitEq, hSigEq (.declaration n)] using hDC
+          | _ => simp [isDeclaredInitializerCacheSet] at hDC
       rtOpsValid := hRtEq ▸ hFactsA.rtOpsValid
       importPrefixValid := by
         rw [hImpsB]
@@ -1068,7 +1078,17 @@ theorem validateModule_stub_iff (mA mB : Fir.Wasm.Module)
       closureDescriptorsNodup := hCDescEq.symm ▸ hFactsB.closureDescriptorsNodup
       rtOpsClosures := fun op hop => by
         rw [hCDEq, hCDescEq]; exact hFactsB.rtOpsClosures op (hRtEq ▸ hop)
-      rtOpsCover := by rw [hRtEq, ← hColEq]; exact hFactsB.rtOpsCover
+      rtOpsCover := by
+        have hCov := (runtimeOperationsValid_iff _ _ _ _).mp hFactsB.rtOpsCover
+        refine (runtimeOperationsValid_iff _ _ _ _).mpr ⟨by rw [hRtEq, ← hColEq]; exact hCov.1, fun op hop => ?_⟩
+        rw [hRtEq] at hop
+        rcases hCov.2 op hop with hIn | hDC
+        · exact .inl (hColEq.symm ▸ hIn)
+        · right
+          cases op with
+          | cacheSet n k =>
+            simpa [isDeclaredInitializerCacheSet, hInitEq, hSigEq (.declaration n)] using hDC
+          | _ => simp [isDeclaredInitializerCacheSet] at hDC
       rtOpsValid := hRtEq.symm ▸ hFactsB.rtOpsValid
       importPrefixValid := by
         rw [hImpsA]; exact validateImportPrefix_of_rt_append_ext mA.runtimeOperations extImps hExtValid

@@ -265,10 +265,25 @@ theorem Change.valid (h : Change xs before after) (fns : a.functions = pre ++ be
     have old := (moduleShapeFacts_iff _).mp (ecValidateModuleParts v).1
     have metaOk := old.memValid _ mem
     apply e.valid_module rfl rfl (fun _ h => Or.inl h) (ImportFacts.operations_nodup a old)
-    · change runtimeOperationsCover a.runtimeOperations
+    · change runtimeOperationsValid n n.checkIndex.callSignature? a.runtimeOperations
         (collectRuntimeOps (pre ++ (fs ++ #[tagFn] ++ gs))) = true
       rw [(Change.installed i hi decl sig fs gs).collected pre, ← fns]
-      exact old.rtOpsCover
+      have hOld := (runtimeOperationsValid_iff _ _ _ _).mp old.rtOpsCover
+      refine (runtimeOperationsValid_iff _ _ _ _).mpr ⟨hOld.1, fun op hop => ?_⟩
+      rcases hOld.2 op hop with hIn | hDC
+      · exact .inl hIn
+      · right
+        cases op with
+        | cacheSet nm k =>
+          simp only [isDeclaredInitializerCacheSet, Bool.and_eq_true] at hDC ⊢
+          refine ⟨hDC.1, ?_⟩
+          cases hS : a.checkIndex.callSignature? (.declaration nm) with
+          | none => simp [hS] at hDC
+          | some sg =>
+            rw [hS] at hDC
+            rw [e.calls (.declaration nm) sg hS]
+            exact hDC.2
+        | _ => simp [isDeclaredInitializerCacheSet] at hDC
     · exact firstDuplicateIndexed?_none_nodup _ old.exportsNodup
     · intro d hd
       have ex := old.exportsInFns d hd

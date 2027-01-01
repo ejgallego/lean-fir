@@ -89,12 +89,14 @@ private theorem noPrefix {m : Fir.Wasm.Module} (plain : Plain m) : Plain (Binary
       exact Bool.false_ne_true (plain.noShared.symm.trans (Array.contains_eq_true_of_mem mem))
 
 private theorem ready_of_prepared {m : Fir.Wasm.Module}
-    (calls : m.runtimeOperations = collectRuntimeOps m.functions)
+    (calls : ∀ name arity fixed fields k,
+      RuntimeOp.partialApply name arity fixed fields k ∈ m.runtimeOperations →
+      RuntimeOp.partialApply name arity fixed fields k ∈ collectRuntimeOps m.functions)
     (dispatch : m.closureDispatch = collectClosureDispatch m.runtimeOperations)
     (chk : CheckedTables (BinaryNames.prepare m)) : Ready m := by
   intro name arity fixed fields k mem
   have reached : RuntimeOp.partialApply name arity fixed fields k ∈ collectRuntimeOps m.functions :=
-    calls ▸ mem
+    calls name arity fixed fields k mem
   unfold BinaryNames.prepare at chk
   dsimp only at chk
   split at chk
@@ -129,10 +131,16 @@ theorem source (acc : Accepted m entry) (sup : WasmSupported m.program)
   cases tail
   refine ready_of_prepared
     (m := {raw with functions := raw.functions.map (fun f => (TailCall.rewriteFunction f).1)}) ?_ ?_ chk
-  · dsimp only
+  · intro name arity fixed fields k hMem
+    dsimp only
     rw [TailCall.collectRuntimeOps_rewriteFunctions]
-    obtain ⟨_,_,_,_,_,_,rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
-    rfl
+    obtain ⟨declared, _, _, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
+    change RuntimeOp.partialApply name arity fixed fields k ∈
+      Fir.Wasm.addDeclaredCacheOps (cachedDeclarationNames m.program) declared
+        (collectRuntimeOps (declared ++ applyFunctions m.program m.program.decls declared)) at hMem
+    rcases Fir.Wasm.mem_addDeclaredCacheOps_iff.mp hMem with hOld | ⟨_, _, _, _, _, _, _, hEq⟩
+    · exact hOld
+    · cases hEq
   · obtain ⟨_,_,_,_,_,_,rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
     rfl
 
@@ -145,7 +153,7 @@ theorem failure {Export Abi : Type} {lookup : ByteArray → Name → Option (Exp
     LinkFailure m.program entries := by
   obtain ⟨r,s,base,_,hr,tail,inst,_⟩ :=
     installFunctions_and_route_ok_of_accepted acc sup.1 sup.2 noPanic
-      (noErasedCachedCalls_of_wasmSupported sup.1.1)
+      (noErasedCachedCalls_of_wasmSupported sup.1.1 (Coverage.accepted_program_names_unique acc))
       (directErasedJumpsProgram_of_wasmSupported sup.1.1)
       (noApplyNameCollision_of_wasmSupported sup.1.1)
   have valid := validateModule_ok_of_lower sup.1.1 (Coverage.accepted_program_names_unique acc) low

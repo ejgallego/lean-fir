@@ -26,7 +26,7 @@ def additions (m : Fir.Wasm.Module) : Array Function :=
   if (source m).isSome then #[panicFunction] ++ writers else writers
 
 def operations (m : Fir.Wasm.Module) : Array RuntimeOp :=
-  collectRuntimeOps (m.functions.push panicFunction)
+  collectRuntimeOpsFrom m.runtimeOperations #[panicFunction]
 
 def output (m : Fir.Wasm.Module) : Fir.Wasm.Module := {
   m with
@@ -55,16 +55,78 @@ theorem collected (fs gs : Array Function) (op : RuntimeOp) :
   exact ⟨fun ⟨f, h, body⟩ => h.elim (fun a => .inl ⟨f,a,body⟩) (fun b => .inr ⟨f,b,body⟩),
     fun h => h.elim (fun ⟨f,a,body⟩ => ⟨f,.inl a,body⟩) (fun ⟨f,b,body⟩ => ⟨f,.inr b,body⟩)⟩
 
+private theorem collectRuntimeOpsFrom_nodup_and_mem (init : Array RuntimeOp)
+    (hInitNd : init.toList.Nodup) (fns : Array Function) :
+    (collectRuntimeOpsFrom init fns).toList.Nodup ∧
+    ∀ op, op ∈ (collectRuntimeOpsFrom init fns).toList ↔
+      op ∈ init.toList ∨ ∃ fn ∈ fns.toList, ∃ i ∈ fn.body, HasRuntimeOpInstr op i := by
+  unfold collectRuntimeOpsFrom
+  have hSeen : ∀ (xs : List RuntimeOp) (s : Std.HashSet RuntimeOp),
+      (∀ x, (xs.foldl (fun acc op => acc.insert op) s).contains x = true ↔
+        x ∈ xs ∨ s.contains x = true) := by
+    intro xs
+    induction xs with
+    | nil => intro s x; simp
+    | cons a tl ih =>
+      intro s x
+      rw [List.foldl_cons, ih]
+      simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq, List.mem_cons]
+      grind
+  have hGo : ∀ (ls : List Function) (st : Array RuntimeOp × Std.HashSet RuntimeOp),
+      st.1.toList.Nodup → (∀ x, st.2.contains x = true ↔ x ∈ st.1.toList) →
+      let res := ls.foldl (fun state fn =>
+        fn.body.foldl collectRuntimeOpsFrom.collectInstruction state) st
+      res.1.toList.Nodup ∧
+      (∀ x, res.2.contains x = true ↔ x ∈ res.1.toList) ∧
+      (∀ x, x ∈ res.1.toList ↔ x ∈ st.1.toList ∨ ∃ fn ∈ ls, ∃ i ∈ fn.body, HasRuntimeOpInstr x i) := by
+    intro ls
+    induction ls with
+    | nil => intro st hNd hInv; exact ⟨hNd, hInv, by intro x; simp⟩
+    | cons fn rest ih =>
+      intro st hNd hInv
+      rw [List.foldl_cons]
+      have h1 := collectInstruction_foldl_spec fn.body st hNd hInv
+      have h2 := ih _ h1.1 h1.2.1
+      refine ⟨h2.1, h2.2.1, fun x => ?_⟩
+      rw [h2.2.2 x, h1.2.2 x]
+      constructor
+      · rintro ((hS | hFn) | ⟨g, hg, hG⟩)
+        · exact .inl hS
+        · exact .inr ⟨fn, List.mem_cons_self, hFn⟩
+        · exact .inr ⟨g, List.mem_cons_of_mem _ hg, hG⟩
+      · rintro (hS | ⟨g, hg, hG⟩)
+        · exact .inl (.inl hS)
+        · rcases List.mem_cons.mp hg with rfl | hRest
+          · exact .inl (.inr hG)
+          · exact .inr ⟨g, hRest, hG⟩
+  dsimp only
+  rw [← Array.foldl_toList, ← Array.foldl_toList]
+  have hInitInv : ∀ x,
+      (init.toList.foldl (fun seen op => seen.insert op)
+        (Std.HashSet.emptyWithCapacity (init.size + fns.size))).contains x = true ↔
+        x ∈ init.toList := by
+    intro x
+    rw [hSeen]
+    simp [Std.HashSet.contains_emptyWithCapacity]
+  have hRes := hGo fns.toList (init, _) hInitNd hInitInv
+  exact ⟨hRes.1, hRes.2.2⟩
+
+theorem operations_nodup (v : validateModule m = .ok ()) :
+    (operations m).toList.Nodup := by
+  have fact := (moduleShapeFacts_iff _).mp (ecValidateModuleParts v).1
+  exact (collectRuntimeOpsFrom_nodup_and_mem m.runtimeOperations
+    (ImportFacts.operations_nodup m fact) #[panicFunction]).1
+
 theorem operations_mem (v : validateModule m = .ok ()) (op : RuntimeOp) :
     op ∈ (operations m).toList ↔ op ∈ m.runtimeOperations.toList ∨ Extra op := by
   have fact := (moduleShapeFacts_iff _).mp (ecValidateModuleParts v).1
-  have cover := (runtimeOperationsCover_iff _ _).mp fact.rtOpsCover op
-  have single : op ∈ (collectRuntimeOps #[panicFunction]).toList ↔ Extra op := by
-    rw [(collectRuntimeOps_nodup_and_mem _).2]
+  have hSpec := (collectRuntimeOpsFrom_nodup_and_mem m.runtimeOperations
+    (ImportFacts.operations_nodup m fact) #[panicFunction]).2 op
+  have single : (∃ fn ∈ (#[panicFunction] : Array Function).toList,
+      ∃ i ∈ fn.body, HasRuntimeOpInstr op i) ↔ Extra op := by
     simp [panicFunction, HasRuntimeOpInstr, Extra]
   unfold operations
-  rw [← Array.append_singleton, collected, single, Array.mem_toList_iff, cover,
-    Array.mem_toList_iff]
+  rw [hSpec, single]
 
 def ref : Fir.Wasm.Module := { coreMemRefModule with
   functions := #[appendFunction floorReportDescriptor]
@@ -182,11 +244,44 @@ theorem Inputs.validated (p : Inputs m) {i : Fir.Wasm.Import} (found : source m 
     · exact .inl h
     · right; unfold Ordinary; decide +kernel
     · right; unfold Ordinary; decide +kernel
-  · rw [opEq]; exact (collectRuntimeOps_nodup_and_mem _).1
-  · rw [fnEq, opEq, runtimeOperationsCover_iff]
-    intro op
-    rw [← Array.mem_toList_iff, collected, writer_ops]
-    simp [operations]
+  · rw [opEq]; exact operations_nodup p.valid
+  · rw [fnEq, opEq, runtimeOperationsValid_iff]
+    have hOld := (runtimeOperationsValid_iff _ _ _ _).mp old.rtOpsCover
+    have hSingle : ∀ op, op ∈ (collectRuntimeOps #[panicFunction]).toList ↔ Extra op := by
+      intro op
+      rw [(collectRuntimeOps_nodup_and_mem _).2]
+      simp [panicFunction, HasRuntimeOpInstr, Extra]
+    constructor
+    · intro op hop
+      rw [← Array.mem_toList_iff, collected, writer_ops] at hop
+      simp only [List.not_mem_nil, or_false] at hop
+      rw [← Array.append_singleton, collected, hSingle] at hop
+      rw [← Array.mem_toList_iff, operations_mem p.valid]
+      rcases hop with hM | hEx
+      · exact .inl (Array.mem_toList_iff.mpr (hOld.1 op (Array.mem_toList_iff.mp hM)))
+      · exact .inr hEx
+    · intro op hop
+      rw [← Array.mem_toList_iff, operations_mem p.valid] at hop
+      rcases hop with hM | hEx
+      · rcases hOld.2 op (Array.mem_toList_iff.mp hM) with hIn | hDC
+        · left
+          rw [← Array.mem_toList_iff, collected, ← Array.append_singleton, collected]
+          exact .inl (.inl (Array.mem_toList_iff.mpr hIn))
+        · right
+          cases op with
+          | cacheSet nm k =>
+            simp only [isDeclaredInitializerCacheSet, Bool.and_eq_true] at hDC ⊢
+            refine ⟨hDC.1, ?_⟩
+            cases hS : m.checkIndex.callSignature? (.declaration nm) with
+            | none => simp [hS] at hDC
+            | some sg =>
+              rw [hS] at hDC
+              rw [e.calls (.declaration nm) sg hS]
+              exact hDC.2
+          | _ => simp [isDeclaredInitializerCacheSet] at hDC
+      · left
+        rw [← Array.mem_toList_iff, collected, ← Array.append_singleton, collected, hSingle]
+        exact .inl (.inr hEx)
   · have fresh : resetName ∉ m.exports.toList :=
       fun h => (p.fresh _ (show resetFunction floorReportDescriptor ∈ writers.toList from by
         simp)).1 (old.exportsInFns _ h)

@@ -845,10 +845,45 @@ theorem core {p : ImpureProgram} (src : ∀ d ∈ p.decls, ∀ code, d.value = .
   dsimp only [Option.map, Option.getD]
   rw [Fir.Wasm.loweredModule, applied, Array.append_empty, empty]
   dsimp only
-  exact ⟨by simp,
-    by change (collectClosureDispatch #[]).size < UInt32.size; decide +kernel,
-    by change (collectClosureDescriptors #[]).size < UInt32.size; decide +kernel,
-    by simp [Fir.Wasm.collectClosureDescriptors, RuntimeOp.closureDescriptor?]⟩
+  let ops := Fir.Wasm.addDeclaredCacheOps (cachedDeclarationNames p) declared #[]
+  have hCacheOnly : ∀ op ∈ ops, ∃ n k, op = .cacheSet n k := by
+    intro op hop
+    rcases Fir.Wasm.mem_addDeclaredCacheOps_iff.mp hop with hEmpty | ⟨n, _, _, k, _, _, _, rfl⟩
+    · simp at hEmpty
+    · exact ⟨n, k, rfl⟩
+  have hDispEmpty : collectClosureDispatch ops = #[] := by
+    unfold collectClosureDispatch
+    rw [← Array.foldl_toList]
+    have go : ∀ xs : List RuntimeOp, (∀ op ∈ xs, ∃ n k, op = .cacheSet n k) →
+        xs.foldl (fun targets operation => match operation.closureTarget? with | none => targets | some target => if targets.contains target then targets else targets.push target) #[] = #[] := by
+      intro xs
+      induction xs with
+      | nil => intro _; rfl
+      | cons op tl ih =>
+        intro h
+        obtain ⟨n, k, rfl⟩ := h op List.mem_cons_self
+        rw [List.foldl_cons]
+        exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+    exact go ops.toList (fun op hop => hCacheOnly op (Array.mem_toList_iff.mp hop))
+  have hDescEmpty : collectClosureDescriptors ops = #[] := by
+    unfold collectClosureDescriptors
+    rw [← Array.foldl_toList]
+    have go : ∀ xs : List RuntimeOp, (∀ op ∈ xs, ∃ n k, op = .cacheSet n k) →
+        xs.foldl (fun descriptors operation => match operation.closureDescriptor? with | none => descriptors | some descriptor => if descriptors.contains descriptor then descriptors else descriptors.push descriptor) #[] = #[] := by
+      intro xs
+      induction xs with
+      | nil => intro _; rfl
+      | cons op tl ih =>
+        intro h
+        obtain ⟨n, k, rfl⟩ := h op List.mem_cons_self
+        rw [List.foldl_cons]
+        exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+    exact go ops.toList (fun op hop => hCacheOnly op (Array.mem_toList_iff.mp hop))
+  refine ⟨fun op hop => ?_, ?_, ?_, ?_⟩
+  · obtain ⟨n, k, rfl⟩ := hCacheOnly op hop; trivial
+  · change (collectClosureDispatch ops).size < UInt32.size; rw [hDispEmpty]; decide +kernel
+  · change (collectClosureDescriptors ops).size < UInt32.size; rw [hDescEmpty]; decide +kernel
+  · intro d hd; change d ∈ collectClosureDescriptors ops at hd; rw [hDescEmpty] at hd; simp at hd
 
 end DirectCalls
 

@@ -844,12 +844,7 @@ theorem floatWitness_compiles {Export Abi : Type}
     rw [Fir.Wasm.lower, Fir.Wasm.lowerWithClosureTargetFilter_ok_iff] at hLow
     obtain ⟨declared, externals, hDeclOk, _, _, _, hRawMod⟩ := hLow
     have hCN : Fir.Wasm.cachedDeclarationNames floatWitnessProgram = #[] := by
-      unfold Fir.Wasm.cachedDeclarationNames
-      have hCMain : Fir.Wasm.collectCachedCallsCode #[] fltWitnessMainCode = #[] := by
-        simp [fltWitnessMainCode, Fir.Wasm.collectCachedCallsCode]
-      change #[roundDecl, fltWitnessMainDecl].foldl _ #[] = #[]
-      rw [← Array.foldl_toList]
-      simp [roundDecl, fltWitnessMainDecl, hCMain]
+      decide +kernel
     rw [hCN] at hDeclOk
     -- Exact lowered `mainFn`
     have hAbiFloat : Fir.Wasm.checkedAbiKind LCNF.ImpureType.float = .ok .float := rfl
@@ -934,7 +929,7 @@ theorem floatWitness_compiles {Export Abi : Type}
       rcases hx with rfl | rfl | rfl | rfl | rfl <;> simp [HasRuntimeOpInstr] at hH
     rw [hRawMod]
     dsimp only [Option.map, Option.getD]
-    rw [Fir.Wasm.loweredModule, hAppliedEmpty, Array.append_empty, hOpsEq]
+    rw [Fir.Wasm.loweredModule, hAppliedEmpty, Array.append_empty, hOpsEq, hCN, Fir.Wasm.addDeclaredCacheOps_empty]
     dsimp only
     refine ⟨fun op hop => ?_,
       (by change (Fir.Wasm.collectClosureDispatch #[]).size < UInt32.size; decide +kernel),

@@ -1101,12 +1101,7 @@ theorem arrayWitness_compiles {Export Abi : Type}
     rw [Fir.Wasm.lower, Fir.Wasm.lowerWithClosureTargetFilter_ok_iff] at hLow
     obtain ⟨declared, externals, hDeclOk, _, _, _, hRawMod⟩ := hLow
     have hCN : Fir.Wasm.cachedDeclarationNames arrayWitnessProgram = #[] := by
-      unfold Fir.Wasm.cachedDeclarationNames
-      have hCMain : Fir.Wasm.collectCachedCallsCode #[] arrWitnessMainCode = #[] := by
-        simp [arrWitnessMainCode, Fir.Wasm.collectCachedCallsCode]
-      change #[setBangDecl, arrWitnessMainDecl].foldl _ #[] = #[]
-      rw [← Array.foldl_toList]
-      simp [setBangDecl, arrWitnessMainDecl, hCMain]
+      decide +kernel
     rw [hCN] at hDeclOk
     -- Exact lowered `mainFn`
     have hAbiObj : Fir.Wasm.checkedAbiKind LCNF.ImpureType.object = .ok .object := rfl
@@ -1194,7 +1189,7 @@ theorem arrayWitness_compiles {Export Abi : Type}
       rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [HasRuntimeOpInstr] at hH
     rw [hRawMod]
     dsimp only [Option.map, Option.getD]
-    rw [Fir.Wasm.loweredModule, hAppliedEmpty, Array.append_empty, hOpsEq]
+    rw [Fir.Wasm.loweredModule, hAppliedEmpty, Array.append_empty, hOpsEq, hCN, Fir.Wasm.addDeclaredCacheOps_empty]
     dsimp only
     refine ⟨fun op hop => ?_,
       (by change (Fir.Wasm.collectClosureDispatch #[]).size < UInt32.size; decide +kernel),
