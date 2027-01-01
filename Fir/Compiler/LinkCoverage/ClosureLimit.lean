@@ -247,7 +247,7 @@ theorem admission {Export Abi : Type} (lookup : ByteArray → Name → Option (E
       · simp only [wide, List.mem_toArray, List.mem_map] at hp
         obtain ⟨i, _, rfl⟩ := hp
         rfl
-  refine ⟨acc, ⟨supported n, by decide +kernel, ?_⟩, ?_⟩
+  refine ⟨acc, ⟨validated_of_supported (supported n), by decide +kernel, ?_⟩, ?_⟩
   · intro e he
     simp only [entries, List.mem_toArray, List.mem_singleton] at he
     subst e
@@ -492,7 +492,7 @@ theorem obstruction {Export Abi : Type} (lookup : ByteArray → Name → Option 
         raw.runtimeOperations ∧ ¬CoreLinkableModule raw := by
   have bound : 65536 ≤ firstOverflow := by decide
   obtain ⟨acc, sup⟩ := admission lookup n (by omega)
-  obtain ⟨raw, low⟩ := lower_ok_of_supported sup.1.1
+  obtain ⟨raw, low⟩ := lower_ok_of_validated sup.1.1
   refine ⟨acc, sup, raw, low, matchers low (by omega), ?_, fun h => ?_⟩
   · have eq : firstOverflow - 1 + 1 = firstOverflow := by omega
     simpa only [eq] using allocations (fixed := firstOverflow - 1) low (by omega)
@@ -504,7 +504,7 @@ theorem allocation_failure (indices : Std.HashMap (Array AbiKind) Nat) (ord id :
     (fields : Array AbiKind) (count : fields.size = firstOverflow)
     (found : indices[fields]? = some id) (small : id < UInt32.size) :
     ResidentClosureAllocation.partialApplicationFunction indices ord fields .object =
-      .error (.metadataOverflow "closure allocation bytes" UInt32.size) := by
+      .error (.metadataOverflow .closureBytes UInt32.size) := by
   have bound : firstOverflow < UInt32.size := by decide
   have size : (Concrete.ClosureLayout.ofCaptures fields).allocationBytes = UInt32.size := by
     simp only [Concrete.ClosureLayout.ofCaptures, count]
@@ -526,9 +526,9 @@ theorem arity_failure (accepted : Accepted (source n) `site)
     (low : Fir.Wasm.lower (program n) = .ok raw) (over : UInt32.size ≤ n) (own : Bool) :
     raw.closureDispatch.size ≤ 2 ∧ n ≤ raw.closureDescriptors.size ∧
     rrClosureMatchFn raw.closureDispatch own (.closureMatches `wide n 0) =
-      .error (.closureMetadataOverflow n) := by
+      .error (.closureMetadataOverflow .closureArity n) := by
   have small : raw.closureDispatch.size ≤ 2 :=
-    CoreCoverage.dispatchSize accepted (supported n) low
+    CoreCoverage.dispatchSize accepted (validated_of_supported (supported n)) low
   refine ⟨small, descriptorCount low, ?_⟩
   have pos : 0 < n := Nat.lt_of_lt_of_le (by decide : 0 < UInt32.size) over
   have mem : `wide ∈ raw.closureDispatch := by

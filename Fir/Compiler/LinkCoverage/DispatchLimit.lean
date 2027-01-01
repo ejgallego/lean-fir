@@ -255,14 +255,14 @@ theorem index (low : Fir.Wasm.lower (program n) = .ok raw) {i : Nat} (hi : i < n
 target is the first with an unrepresentable ID. -/
 theorem last_index (low : Fir.Wasm.lower (program n) = .ok raw) (over : UInt32.size ≤ n) :
     ∃ id, (indices raw.closureDispatch).get? (target (UInt32.size-1)) = some id ∧
-      (rcaCheckedWord "closure target id" id).isOk = true := by
+      (rcaCheckedWord .targetIndex id).isOk = true := by
   have pos : 0 < UInt32.size := by decide
   exact ⟨_, index low (by omega), by rfl'⟩
 
 theorem index_failure (low : Fir.Wasm.lower (program n) = .ok raw) (over : UInt32.size < n) :
     op UInt32.size ∈ raw.runtimeOperations ∧
     ∃ id, (indices raw.closureDispatch).get? (target UInt32.size) = some id ∧
-      rcaCheckedWord "closure target id" id = .error (.metadataOverflow "closure target id" UInt32.size) := by
+      rcaCheckedWord .targetIndex id = .error (.metadataOverflow .targetIndex UInt32.size) := by
   refine ⟨?_, UInt32.size, index low over, by rfl'⟩
   rw [operations low]
   exact List.mem_toArray.mpr (List.mem_map_of_mem (List.mem_range.mpr over))
@@ -275,7 +275,7 @@ theorem obstruction {Export Abi : Type} (lookup : ByteArray → Name → Option 
       raw.closureDescriptors = #[#[]] ∧ raw.closureDispatch.size = n ∧
       ¬CoreLinkableModule raw := by
   obtain ⟨acc, sup⟩ := admission lookup n
-  obtain ⟨raw, low⟩ := lower_ok_of_supported sup.1.1
+  obtain ⟨raw, low⟩ := lower_ok_of_validated sup.1.1
   refine ⟨acc, sup, raw, low, individually low, ?_, ?_, ?_⟩
   · have ne := Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide : 0 < UInt32.size) over)
     simp [descriptors low, ne]

@@ -142,7 +142,7 @@ theorem admission {Export Abi : Type} (lookup : ByteArray → Name → Option (E
     · intro d hd
       obtain ⟨c, eq, _, reuse⟩ := (good d hd).body
       rw [eq]; exact reuse
-  refine ⟨acc, ⟨sup, by decide +kernel, ?_⟩, ?_⟩
+  refine ⟨acc, ⟨validated_of_supported sup, by decide +kernel, ?_⟩, ?_⟩
   · intro e he
     simp only [List.mem_toArray, List.mem_singleton] at he
     subst e

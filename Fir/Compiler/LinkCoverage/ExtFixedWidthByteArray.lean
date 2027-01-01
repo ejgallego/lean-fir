@@ -2295,7 +2295,7 @@ and whose lowered runtime ops satisfy `CoreLinkableModule` links cleanly through
 theorem link_ok_of_fixedWidth_byteArray_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -2336,7 +2336,7 @@ and whose lowered runtime ops satisfy `CoreLinkableModule` compiles through
 theorem compileBinaryArtifact_ok_of_fixedWidth_byteArray_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -2352,8 +2352,8 @@ theorem compileBinaryArtifact_ok_of_fixedWidth_byteArray_accepted
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ Fir.Compiler.Contract.maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
-      .error Fir.Compiler.Contract.binaryTooLargeError :=
+    ∃ n, Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
+      .error (Fir.Compiler.Contract.binaryTooLargeError n) :=
   compileBinaryArtifact_ok_of_general_ext_accepted fixedWidthByteArraySuite hAcc hSup hEntriesNd hResExt
     (fun d hd attr hV => by
       rw [fixedWidthByteArraySuite.ownsDecl_iff]
@@ -2458,7 +2458,7 @@ theorem fixedWidthByteArrayWitness_compiles {Export Abi : Type}
       compileBinaryArtifact fixedWidthByteArrayWitnessModule.program #[`main] = .ok art ∧
       art.bytes.size ≤ maxBinaryBytes ∧
       binaryName `main ∈ art.linked.exports) ∨
-     compileBinaryArtifact fixedWidthByteArrayWitnessModule.program #[`main] = .error binaryTooLargeError) := by
+     ∃ n, compileBinaryArtifact fixedWidthByteArrayWitnessModule.program #[`main] = .error (binaryTooLargeError n)) := by
   have hHygAll : ∀ d ∈ fixedWidthByteArrayWitnessProgram.decls, ImpureHygiene.declHygienic d = true := by
     intro d hd
     simp only [fixedWidthByteArrayWitnessProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -2719,10 +2719,10 @@ theorem fixedWidthByteArrayWitness_compiles {Export Abi : Type}
     simp only [List.mem_toArray, List.mem_singleton] at hop; subst hop
     exact ⟨by decide +kernel, by decide +kernel⟩
   obtain ⟨_, lowered, linked, report, _, hTail, hLink, hVal, hMem, hRtEmpty, _, hImpEmpty, hExp⟩ :=
-    link_ok_of_fixedWidth_byteArray_accepted hAcc hSupEntries hEntriesNd hResExt hExtsInFamily hCore
-  have hComp := compileBinaryArtifact_ok_of_fixedWidth_byteArray_accepted hAcc hSupEntries hEntriesNd hResExt hExtsInFamily hCore
+    link_ok_of_fixedWidth_byteArray_accepted hAcc (validatedEntries_of_supported hSupEntries) hEntriesNd hResExt hExtsInFamily hCore
+  have hComp := compileBinaryArtifact_ok_of_fixedWidth_byteArray_accepted hAcc (validatedEntries_of_supported hSupEntries) hEntriesNd hResExt hExtsInFamily hCore
   refine ⟨hAcc, ?_, ⟨lowered, linked, report, hTail, hLink, hVal, hMem, hImpEmpty, hRtEmpty, hExp `main (by simp)⟩, ?_⟩
-  · exact ⟨hSupEntries, hResExt⟩
+  · exact ⟨validatedEntries_of_supported hSupEntries, hResExt⟩
   · rcases hComp with ⟨art, hC, _, _, _, _, hSz, hE⟩ | hTL
     · exact Or.inl ⟨art, hC, hSz, hE `main (by simp)⟩
     · exact Or.inr hTL

@@ -569,7 +569,7 @@ theorem index_failure (low : Fir.Wasm.lower (program (n+1)) = .ok raw)
     op n ∈ raw.runtimeOperations ∧
     ResidentClosureAllocation.partialApplicationFunction (indices raw.closureDescriptors)
       ordinal (shape n) .object =
-        .error (.metadataOverflow "closure descriptor id" UInt32.size) := by
+        .error (.metadataOverflow .descriptorIndex UInt32.size) := by
   constructor
   · rw [operations low (Nat.le_of_eq last)]
     exact List.mem_toArray.mpr (List.mem_cons_of_mem _ (List.mem_map_of_mem (by simp)))
@@ -588,7 +588,7 @@ theorem obstruction {Export Abi : Type} (lookup : ByteArray → Name → Option 
       raw.closureDispatch = #[`target] ∧ raw.closureDescriptors.size = n + 2 ∧
       (∀ fields ∈ raw.closureDescriptors, fields.size ≤ 32) ∧ ¬CoreLinkableModule raw := by
   obtain ⟨acc, sup⟩ := admission lookup (n+1)
-  obtain ⟨raw, low⟩ := lower_ok_of_supported sup.1.1
+  obtain ⟨raw, low⟩ := lower_ok_of_validated sup.1.1
   refine ⟨acc, sup, raw, low, individually low bound, dispatch low bound, ?_, ?_, ?_⟩
   · simp [descriptors low bound]
   · simp [descriptors low bound, shape]

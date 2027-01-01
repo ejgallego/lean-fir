@@ -248,7 +248,7 @@ def LinkFailure (p : ImpureProgram) (entries : Array Name) : Prop :=
     ResidentPanicReport.installFunctions {capacity := floorReportBytes}
       (BinaryNames.prepare src) = .ok (base,floorReportDescriptor) ∧
     ResidentLinker.linkModule (closedReportPolicy (BinaryNames.prepare src) entries) base = .error e ∧
-    compileBinaryArtifact p entries = .error (reprStr (ResidentPanicReport.Error.linker e))
+    compileBinaryArtifact p entries = .error (binaryReportError (ResidentPanicReport.Error.linker e))
 
 theorem reject {p : ImpureProgram} {src : Fir.Wasm.Module}
     (tail : lowerWithTailCalls p = .ok src)
@@ -271,17 +271,16 @@ theorem reject {p : ImpureProgram} {src : Fir.Wasm.Module}
       rw [link]
       rfl
     unfold compileBinaryArtifact
-    simp only [tail, Bind.bind, Except.bind]
+    simp only [tail, Except.mapError, Bind.bind, Except.bind]
     unfold prep at report
     rw [report]
-    rfl
 
 theorem LinkFailure.both {Export Abi : Type} {p : ImpureProgram}
     {entries : Array Name} (f : LinkFailure p entries)
     (lookup : ByteArray → Name → Option (Export × Abi)) :
     ∃ e : Source.CompileError,
-      compileBinaryArtifact p entries = .error (reprStr (ResidentPanicReport.Error.linker e)) ∧
-      (binaryBackend lookup).compile p entries = .error (reprStr (ResidentPanicReport.Error.linker e)) := by
+      compileBinaryArtifact p entries = .error (binaryReportError (ResidentPanicReport.Error.linker e)) ∧
+      (binaryBackend lookup).compile p entries = .error (binaryReportError (ResidentPanicReport.Error.linker e)) := by
   obtain ⟨e,_,_,_,_,_,failed⟩ := f
   exact ⟨e,failed,by simp only [binaryBackend, failed, Bind.bind, Except.bind]⟩
 

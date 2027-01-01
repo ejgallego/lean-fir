@@ -58,7 +58,7 @@ theorem sourceFits_iff (p : ImpureProgram) :
     · rfl
 
 theorem widths_of_source {m : Spec.Module} {entry : Name} {raw : Fir.Wasm.Module}
-    (acc : Accepted m entry) (sup : WasmSupported m.program)
+    (acc : Accepted m entry) (sup : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) (fit : sourceFits m.program = true) :
     Widths raw := by
   obtain ⟨size,count,arity,str,nat⟩ := (sourceFits_iff _).mp fit
@@ -66,9 +66,9 @@ theorem widths_of_source {m : Spec.Module} {entry : Name} {raw : Fir.Wasm.Module
     (Nat.lt_of_le_of_lt (dispatchSize acc sup low) size)
     (Nat.lt_of_le_of_lt (descriptorSize acc sup low) count)
   · intro s k mem
-    exact str s (traced acc sup low _ mem).1
+    exact str s (traced_validated acc sup low _ mem).1
   · intro n k mem
-    exact nat n (traced acc sup low _ mem).1
+    exact nat n (traced_validated acc sup low _ mem).1
   · intro d hd _
     rw [capturesFit_iff]
     have stat := arity d hd
@@ -92,8 +92,8 @@ theorem compileBinaryArtifact_ok_of_source
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    compileBinaryArtifact m.program entries = .error binaryTooLargeError := by
-  obtain ⟨raw,low⟩ := lower_ok_of_supported sup.1.1
+    ∃ n, compileBinaryArtifact m.program entries = .error (binaryTooLargeError n) := by
+  obtain ⟨raw,low⟩ := lower_ok_of_validated sup.1.1
   exact compileBinaryArtifact_ok_of_widths acc sup low (Metadata.widths_of_source acc sup.1.1 low fit)
 
 end Fir.Compiler.LinkCoverageGeneral

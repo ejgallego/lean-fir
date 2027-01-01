@@ -117,7 +117,7 @@ structure Required (targets : Array Name) (descs : Array (Array AbiKind))
   descriptor : HasId descs fields
   allocation : CapturesFit fields.size
 
-private theorem word {label : String} {x : Nat} {b : UInt32}
+private theorem word {label : ResidentClosureAllocation.Field} {x : Nat} {b : UInt32}
     (ok : rcaCheckedWord label x = .ok b) : x < UInt32.size := by
   unfold rcaCheckedWord at ok
   split at ok

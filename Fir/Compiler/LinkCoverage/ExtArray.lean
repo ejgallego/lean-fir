@@ -315,7 +315,7 @@ theorem arrayWitness_supported {Export Abi : Type}
     rcases hd with rfl | rfl
     · decide +kernel
     · cases hV
-  refine ⟨hAcc, ⟨hSupEntries, hResExt⟩, ?_⟩
+  refine ⟨hAcc, ⟨validatedEntries_of_supported hSupEntries, hResExt⟩, ?_⟩
   intro d hd attr hV
   simp only [arrayWitnessModule, Spec.Module.ofProgram, arrayWitnessProgram,
     List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -1016,7 +1016,7 @@ def arraySuite : ExtFamilySuite where
 theorem link_ok_of_arraySuite_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -1048,7 +1048,7 @@ theorem link_ok_of_arraySuite_accepted
 theorem compileBinaryArtifact_ok_of_arraySuite_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -1063,8 +1063,8 @@ theorem compileBinaryArtifact_ok_of_arraySuite_accepted
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ Fir.Compiler.Contract.maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
-      .error Fir.Compiler.Contract.binaryTooLargeError :=
+    ∃ n, Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
+      .error (Fir.Compiler.Contract.binaryTooLargeError n) :=
   compileBinaryArtifact_ok_of_general_ext_accepted arraySuite hAcc hSup hEntriesNd hResExt
     (fun d hd attr hV => by
       rw [arraySuite.ownsDecl_iff]
@@ -1093,7 +1093,7 @@ theorem arrayWitness_compiles {Export Abi : Type}
       compileBinaryArtifact arrayWitnessModule.program #[`main] = .ok art ∧
       art.bytes.size ≤ maxBinaryBytes ∧
       binaryName `main ∈ art.linked.exports) ∨
-     compileBinaryArtifact arrayWitnessModule.program #[`main] = .error binaryTooLargeError) := by
+     ∃ n, compileBinaryArtifact arrayWitnessModule.program #[`main] = .error (binaryTooLargeError n)) := by
   obtain ⟨hAcc, ⟨hSupEntries, hResExt⟩, hExtsInFamily⟩ := arrayWitness_supported lookupExport
   have hEntriesNd : #[`main].toList.Nodup := by simp
   have hCore : ∀ raw, Fir.Wasm.lower arrayWitnessProgram = .ok raw → CoreLinkableModule raw := by

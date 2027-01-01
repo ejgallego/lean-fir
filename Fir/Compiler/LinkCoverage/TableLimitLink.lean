@@ -22,7 +22,7 @@ namespace DispatchLimit
 theorem compile_overflow {n : Nat} (over : UInt32.size < n) :
     LinkFailure (program n) #[`main] := by
   obtain ⟨acc,sup⟩ := admission unused n
-  obtain ⟨raw,low⟩ := lower_ok_of_supported sup.1.1
+  obtain ⟨raw,low⟩ := lower_ok_of_validated sup.1.1
   change Fir.Wasm.lower (program n) = .ok raw at low
   refine PartialRequirements.failure (m := source n) (entry := `main)
     (lookup := unused) acc sup ?_ low ?_ ?_
@@ -46,9 +46,9 @@ theorem admitted_failure {Export Abi : Type} (lookup : ByteArray → Name → Op
     {n : Nat} (over : UInt32.size < n) :
     Accepted (source n) `main ∧ (binaryBackend lookup).Supported (program n) #[`main] ∧
     ∃ e : Source.CompileError,
-      compileBinaryArtifact (program n) #[`main] = .error (reprStr (ResidentPanicReport.Error.linker e)) ∧
+      compileBinaryArtifact (program n) #[`main] = .error (binaryReportError (ResidentPanicReport.Error.linker e)) ∧
       (binaryBackend lookup).compile (program n) #[`main] =
-        .error (reprStr (ResidentPanicReport.Error.linker e)) :=
+        .error (binaryReportError (ResidentPanicReport.Error.linker e)) :=
   ⟨(admission lookup n).1,(admission lookup n).2,(compile_overflow over).both lookup⟩
 
 end DispatchLimit
@@ -58,7 +58,7 @@ namespace DescriptorLimit
 theorem compile_overflow {n : Nat} (last : n + 1 = UInt32.size) :
     LinkFailure (program (n+1)) #[`main] := by
   obtain ⟨acc,sup⟩ := admission unused (n+1)
-  obtain ⟨raw,low⟩ := lower_ok_of_supported sup.1.1
+  obtain ⟨raw,low⟩ := lower_ok_of_validated sup.1.1
   refine PartialRequirements.failure (m := source (n+1)) (entry := `main)
     (lookup := unused) acc sup ?_ low ?_ ?_
   · intro d hd attr ext
@@ -81,9 +81,9 @@ theorem admitted_failure {Export Abi : Type} (lookup : ByteArray → Name → Op
     {n : Nat} (last : n + 1 = UInt32.size) :
     Accepted (source (n+1)) `main ∧ (binaryBackend lookup).Supported (program (n+1)) #[`main] ∧
     ∃ e : Source.CompileError,
-      compileBinaryArtifact (program (n+1)) #[`main] = .error (reprStr (ResidentPanicReport.Error.linker e)) ∧
+      compileBinaryArtifact (program (n+1)) #[`main] = .error (binaryReportError (ResidentPanicReport.Error.linker e)) ∧
       (binaryBackend lookup).compile (program (n+1)) #[`main] =
-        .error (reprStr (ResidentPanicReport.Error.linker e)) :=
+        .error (binaryReportError (ResidentPanicReport.Error.linker e)) :=
   ⟨(admission lookup (n+1)).1,(admission lookup (n+1)).2,(compile_overflow last).both lookup⟩
 
 end DescriptorLimit

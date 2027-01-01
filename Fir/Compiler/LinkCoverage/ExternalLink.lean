@@ -1991,7 +1991,7 @@ theorem link_ok_of_providers_accepted
     (suite : ExtFamilySuite)
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -2011,7 +2011,7 @@ theorem link_ok_of_providers_accepted
       linked.imports.all (·.operation?.isNone) = true ∧
       linked.imports = #[] ∧
       (∀ e ∈ entries, binaryName e ∈ linked.exports) :=
-  link_ok_of_providers_validated suite hAcc (validatedEntries_of_supported hSup) hEntriesNd hResExt hSuiteExterns hCore
+  link_ok_of_providers_validated suite hAcc hSup hEntriesNd hResExt hSuiteExterns hCore
 
 /-- **Stage 4 General External-Family `compileBinaryArtifact` Coverage (`compileBinaryArtifact_ok_of_providers_accepted`):**
 Composes `link_ok_of_providers_accepted` with `EncodeCoverage.compileBinaryArtifact_of_linked_valid`.
@@ -2023,7 +2023,7 @@ theorem compileBinaryArtifact_ok_of_providers_accepted
     (suite : ExtFamilySuite)
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -2038,8 +2038,8 @@ theorem compileBinaryArtifact_ok_of_providers_accepted
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ Fir.Compiler.Contract.maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
-      .error Fir.Compiler.Contract.binaryTooLargeError := by
+    ∃ n, Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
+      .error (Fir.Compiler.Contract.binaryTooLargeError n) := by
   obtain ⟨_, lowered, linked, report, _, hTail, hLink, hVal, hMem, hRtEmpty, hImpNone, hImpEmpty, hExp⟩ :=
     link_ok_of_providers_accepted suite hAcc hSup hEntriesNd hResExt hSuiteExterns hCore
   rcases EncodeCoverage.compileBinaryArtifact_of_linked_valid hTail hLink hVal hMem hRtEmpty hImpNone with
@@ -2056,7 +2056,7 @@ theorem link_ok_of_report_accepted
     (suite : ExtFamilySuite)
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -2084,7 +2084,7 @@ theorem compileBinaryArtifact_ok_of_report_accepted
     (suite : ExtFamilySuite)
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -2099,8 +2099,8 @@ theorem compileBinaryArtifact_ok_of_report_accepted
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ Fir.Compiler.Contract.maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
-      .error Fir.Compiler.Contract.binaryTooLargeError :=
+    ∃ n, Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
+      .error (Fir.Compiler.Contract.binaryTooLargeError n) :=
   compileBinaryArtifact_ok_of_providers_accepted suite hAcc hSup hEntriesNd hResExt
     (fun d hd a he => (hSuiteExterns d hd a he).imp_right Or.inr) hCore
 
@@ -2109,7 +2109,7 @@ theorem link_ok_of_planned_accepted
     (suite : ExtFamilySuite)
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -2137,7 +2137,7 @@ theorem compileBinaryArtifact_ok_of_planned_accepted
     (suite : ExtFamilySuite)
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -2152,8 +2152,8 @@ theorem compileBinaryArtifact_ok_of_planned_accepted
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ Fir.Compiler.Contract.maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
-      .error Fir.Compiler.Contract.binaryTooLargeError :=
+    ∃ n, Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
+      .error (Fir.Compiler.Contract.binaryTooLargeError n) :=
   compileBinaryArtifact_ok_of_report_accepted suite hAcc hSup hEntriesNd hResExt
     (fun d hd a he => Or.inl (hSuiteExterns d hd a he)) hCore
 
@@ -2162,7 +2162,7 @@ theorem link_ok_of_general_ext_accepted
     (suite : ExtFamilySuite)
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -2190,7 +2190,7 @@ theorem compileBinaryArtifact_ok_of_general_ext_accepted
     (suite : ExtFamilySuite)
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -2205,8 +2205,8 @@ theorem compileBinaryArtifact_ok_of_general_ext_accepted
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ Fir.Compiler.Contract.maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
-      .error Fir.Compiler.Contract.binaryTooLargeError :=
+    ∃ n, Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
+      .error (Fir.Compiler.Contract.binaryTooLargeError n) :=
   compileBinaryArtifact_ok_of_planned_accepted suite hAcc hSup hEntriesNd hResExt
     (fun d hd a he => Or.inl (hSuiteExterns d hd a he)) hCore
 

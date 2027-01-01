@@ -63,7 +63,7 @@ theorem compileBinaryArtifact_ok_of_all_resident_accepted (acc : Accepted m entr
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    compileBinaryArtifact m.program entries = .error binaryTooLargeError :=
+    ∃ n, compileBinaryArtifact m.program entries = .error (binaryTooLargeError n) :=
   compileBinaryArtifact_ok_of_providers_accepted NatCoverage.withArithmetic.suite
     acc sup.1 sup.1.2.1 sup.2 (fun d hd attr he => NatCoverage.planned_cases (sup.2 d hd attr he)) core
 
@@ -80,7 +80,7 @@ theorem compileBinaryArtifact_ok_of_all_direct_calls (acc : Accepted m entry)
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    compileBinaryArtifact m.program entries = .error binaryTooLargeError :=
+    ∃ n, compileBinaryArtifact m.program entries = .error (binaryTooLargeError n) :=
   compileBinaryArtifact_ok_of_all_resident_accepted acc sup (DirectCalls.core code)
 
 /-- Interface to the Tier 3 decoder proof. The first premise is the
@@ -173,7 +173,7 @@ theorem tagReport_compiles
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ maxBinaryBytes ∧
       binaryName `main ∈ artifact.linked.exports) ∨
-    compileBinaryArtifact exampleModule.program #[`main] = .error binaryTooLargeError) := by
+    ∃ n, compileBinaryArtifact exampleModule.program #[`main] = .error (binaryTooLargeError n)) := by
   have hHygAll : ∀ d ∈ program.decls, ImpureHygiene.declHygienic d = true := by
     intro d hd
     simp only [program, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -278,7 +278,7 @@ theorem tagReport_compiles
       cases hV
       exact .call rfl rfl rfl (.call rfl rfl rfl (.ret _))
   have hSup : (binaryBackend lookupExport).Supported exampleModule.program #[`main] :=
-    ⟨hSupEntries, hResExt⟩
+    ⟨validatedEntries_of_supported hSupEntries, hResExt⟩
   refine ⟨hAcc, hSup, ?_⟩
   rcases compileBinaryArtifact_ok_of_all_direct_calls hAcc hSup hCode with
     ⟨art, ok, valid, imp, rt, mem, size, exports⟩ | tooLarge

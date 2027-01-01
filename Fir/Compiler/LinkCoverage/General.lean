@@ -2349,7 +2349,7 @@ theorem link_ok_of_general_core_accepted
   have hDirect := GeneralCoverage.directErasedJumpsProgram_of_wasmSupported hSup.1
   have hNoApply := GeneralCoverage.noApplyNameCollision_of_wasmSupported hSup.1
   obtain ⟨raw, lowered, installed, routed, hLow, hTail, hInst, hValInst, _, hRouteInst, hValR, hExpReady⟩ :=
-    LinkCoverage.installFunctions_and_route_ok_of_accepted hAcc hSup hResExt hNoPanic hNoErased hDirect hNoApply
+    LinkCoverage.installFunctions_and_route_ok_of_accepted hAcc (Fir.Compiler.validatedEntries_of_supported hSup) hResExt hNoPanic hNoErased hDirect hNoApply
   have hValRaw : Fir.Wasm.validateModule raw = .ok () := by
     obtain ⟨r', hL', hVR'⟩ := (Coverage.lowerWithTailCalls_success_iff m.program).mp ⟨lowered, hTail⟩
     have hEqR : r' = raw := Except.ok.inj (hL'.symm.trans hLow)
@@ -2692,7 +2692,7 @@ theorem compileBinaryArtifact_ok_of_general_core_accepted
       (∀ e ∈ entries,
         binaryName e ∈ art.linked.exports ∧
         ∃ fn ∈ art.linked.functions, fn.name = binaryName e)) ∨
-    compileBinaryArtifact m.program entries = .error binaryTooLargeError := by
+    ∃ n, compileBinaryArtifact m.program entries = .error (binaryTooLargeError n) := by
   obtain ⟨source, linked, hTail, hLink, _, _, _, _, _⟩ :=
     link_ok_of_general_core_accepted hAcc hSup hNoExterns hCore hEntriesNd
   rcases LinkCoverage.compileBinaryArtifact_of_link_ok hTail hLink with
@@ -3011,7 +3011,7 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
       (∀ e ∈ #[`main, `cachedVal],
         binaryName e ∈ art.linked.exports ∧
         ∃ fn ∈ art.linked.functions, fn.name = binaryName e)) ∨
-     compileBinaryArtifact generalCoreWitnessModule.program #[`main, `cachedVal] = .error binaryTooLargeError) := by
+     ∃ n, compileBinaryArtifact generalCoreWitnessModule.program #[`main, `cachedVal] = .error (binaryTooLargeError n)) := by
   have hHygCached : ImpureHygiene.declHygienic witnessCachedDecl = true := by
     simp [ImpureHygiene.declHygienic, witnessCachedDecl, witnessCachedCode, ImpureHygiene.paramIds,
       ImpureHygiene.codeBinders, ImpureHygiene.bindersUnique, witness_bindersUnique_go_cons,
@@ -3479,7 +3479,7 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
         simp only [RuntimeOp.closureDescriptor?, Option.some.injEq] at hOpD
         subst hOpD; exact hCO.2.2.1
     | _ => simp [RuntimeOp.closureDescriptor?] at hOpD
-  exact ⟨hAcc, ⟨hSupEntries, hResExt⟩,
+  exact ⟨hAcc, ⟨validatedEntries_of_supported hSupEntries, hResExt⟩,
     link_ok_of_general_core_accepted hAcc hSupEntries hNoExterns hCore hEntriesNd,
     compileBinaryArtifact_ok_of_general_core_accepted hAcc hSupEntries hNoExterns hCore hEntriesNd⟩
 

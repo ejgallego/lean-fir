@@ -37,7 +37,7 @@ private theorem onlyClosures (low : Fir.Wasm.lower (program n) = .ok raw) :
   rw [eq] at mem
   simp only [loweredModule, Array.mem_append] at mem
   rcases mem with old | added
-  · obtain ⟨d,hd,compiled⟩ := CoreCoverage.filterMapMem rows fn old
+  · obtain ⟨d,hd,compiled⟩ := Coverage.filterMapM_source_of_mem rows old
     simp only [program, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     rcases hd with rfl | rfl
     · dsimp only [Option.map] at compiled
@@ -70,7 +70,7 @@ private def unused (_ : ByteArray) (_ : Name) : Option (Unit × Unit) := none
 theorem compile_overflow (over : firstOverflow < n) :
     LinkFailure (program n) entries := by
   obtain ⟨acc,sup⟩ := admission unused n (Nat.le_trans (by decide : 65536 ≤ firstOverflow) (Nat.le_of_lt over))
-  obtain ⟨raw,low⟩ := lower_ok_of_supported sup.1.1
+  obtain ⟨raw,low⟩ := lower_ok_of_validated sup.1.1
   refine PartialRequirements.failure (m := source n) (lookup := unused) acc sup ?_ low
     (quiet low) ?_
   · intro d hd attr ext
@@ -88,9 +88,9 @@ theorem admitted_failure {Export Abi : Type} (lookup : ByteArray → Name → Op
     (over : firstOverflow < n) :
     Accepted (source n) `site ∧ (binaryBackend lookup).Supported (program n) entries ∧
     ∃ e : Source.CompileError,
-      compileBinaryArtifact (program n) entries = .error (reprStr (ResidentPanicReport.Error.linker e)) ∧
+      compileBinaryArtifact (program n) entries = .error (binaryReportError (ResidentPanicReport.Error.linker e)) ∧
       (binaryBackend lookup).compile (program n) entries =
-        .error (reprStr (ResidentPanicReport.Error.linker e)) := by
+        .error (binaryReportError (ResidentPanicReport.Error.linker e)) := by
   obtain ⟨acc,sup⟩ := admission lookup n (Nat.le_trans (by decide : 65536 ≤ firstOverflow) (Nat.le_of_lt over))
   exact ⟨acc,sup,(compile_overflow over).both lookup⟩
 

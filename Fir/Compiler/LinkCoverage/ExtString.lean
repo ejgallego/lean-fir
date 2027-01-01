@@ -1505,7 +1505,7 @@ def stringSuite : ExtFamilySuite where
 theorem link_ok_of_stringSuite_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -1542,7 +1542,7 @@ theorem link_ok_of_stringSuite_accepted
 theorem compileBinaryArtifact_ok_of_stringSuite_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -1559,8 +1559,8 @@ theorem compileBinaryArtifact_ok_of_stringSuite_accepted
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ Fir.Compiler.Contract.maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
-      .error Fir.Compiler.Contract.binaryTooLargeError :=
+    ∃ n, Fir.Compiler.Contract.compileBinaryArtifact m.program entries =
+      .error (Fir.Compiler.Contract.binaryTooLargeError n) :=
   compileBinaryArtifact_ok_of_general_ext_accepted stringSuite hAcc hSup hEntriesNd hResExt
     (fun d hd attr hV => by
       rw [stringSuite.ownsDecl_iff]
@@ -1626,7 +1626,7 @@ theorem stringWitness_compiles {Export Abi : Type}
       compileBinaryArtifact stringWitnessModule.program #[`main] = .ok art ∧
       art.bytes.size ≤ maxBinaryBytes ∧
       binaryName `main ∈ art.linked.exports) ∨
-     compileBinaryArtifact stringWitnessModule.program #[`main] = .error binaryTooLargeError) := by
+     ∃ n, compileBinaryArtifact stringWitnessModule.program #[`main] = .error (binaryTooLargeError n)) := by
   have hHygAll : ∀ d ∈ stringWitnessProgram.decls, ImpureHygiene.declHygienic d = true := by
     intro d hd
     simp only [stringWitnessProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -1804,10 +1804,10 @@ theorem stringWitness_compiles {Export Abi : Type}
         simp [Fir.Wasm.collectClosureDescriptors, RuntimeOp.closureDescriptor?] at hd⟩
     simp at hop
   obtain ⟨_, lowered, linked, report, _, hTail, hLink, hVal, hMem, hRtEmpty, _, hImpEmpty, hExp⟩ :=
-    link_ok_of_stringSuite_accepted hAcc hSupEntries hEntriesNd hResExt hExtsInFamily hCore
-  have hComp := compileBinaryArtifact_ok_of_stringSuite_accepted hAcc hSupEntries hEntriesNd hResExt hExtsInFamily hCore
+    link_ok_of_stringSuite_accepted hAcc (validatedEntries_of_supported hSupEntries) hEntriesNd hResExt hExtsInFamily hCore
+  have hComp := compileBinaryArtifact_ok_of_stringSuite_accepted hAcc (validatedEntries_of_supported hSupEntries) hEntriesNd hResExt hExtsInFamily hCore
   refine ⟨hAcc, ?_, ⟨lowered, linked, report, hTail, hLink, hVal, hMem, hImpEmpty, hRtEmpty, hExp `main (by simp)⟩, ?_⟩
-  · exact ⟨hSupEntries, hResExt⟩
+  · exact ⟨validatedEntries_of_supported hSupEntries, hResExt⟩
   · rcases hComp with ⟨art, hC, _, _, _, _, hSz, hE⟩ | hTL
     · exact Or.inl ⟨art, hC, hSz, hE `main (by simp)⟩
     · exact Or.inr hTL

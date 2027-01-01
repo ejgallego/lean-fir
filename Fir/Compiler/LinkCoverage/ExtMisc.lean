@@ -907,7 +907,7 @@ theorem compileBinaryArtifact_ok_of_direct_calls
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    compileBinaryArtifact m.program entries = .error binaryTooLargeError :=
+    ∃ n, compileBinaryArtifact m.program entries = .error (binaryTooLargeError n) :=
   compileBinaryArtifact_ok_of_general_ext_accepted catalog.suite hAcc hSup.1 hSup.1.2.1 hSup.2
     (fun d hd attr h => (catalog.coversDecl _).mp (hExt d hd attr h)) (DirectCalls.core hCode)
 
@@ -980,7 +980,7 @@ theorem mixedWitness_compiles {Export Abi : Type}
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ maxBinaryBytes ∧
       binaryName `main ∈ artifact.linked.exports) ∨
-    compileBinaryArtifact mixedWitnessModule.program #[`main] = .error binaryTooLargeError) := by
+    ∃ n, compileBinaryArtifact mixedWitnessModule.program #[`main] = .error (binaryTooLargeError n)) := by
   have hHygAll : ∀ d ∈ mixedWitnessProgram.decls, ImpureHygiene.declHygienic d = true := by
     intro d hd
     simp only [mixedWitnessProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -1094,7 +1094,7 @@ theorem mixedWitness_compiles {Export Abi : Type}
       cases hV
       exact .call rfl rfl rfl (.call rfl rfl rfl (.ret _))
   have hSup : (binaryBackend lookupExport).Supported mixedWitnessModule.program #[`main] :=
-    ⟨hSupEntries, hResExt⟩
+    ⟨validatedEntries_of_supported hSupEntries, hResExt⟩
   refine ⟨hAcc, hSup, ?_⟩
   rcases compileBinaryArtifact_ok_of_direct_calls withPlatform hAcc hSup hExt hCode with
     ⟨art, ok, valid, imp, rt, mem, size, exports⟩ | tooLarge

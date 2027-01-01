@@ -1,3 +1,4 @@
+import Fir.Compiler.LinkCoverage.LiteralRefusal
 import Fir.Compiler.LinkCoverage.MetadataCheck
 import Fir.Compiler.LinkCoverage.CoreAll
 
@@ -14,17 +15,6 @@ It does not change the compiler's error handling.
 namespace Fir.Compiler.LinkCoverageGeneral.Metadata
 open Lean Lean.Compiler Fir.LeanIR Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Symbol
 open Fir.Compiler.Contract Fir.Compiler.GeneralCoverage Fir.Compiler.LinkCoverage CoreCoverage
-
-theorem limbs (n : Nat) : (Concrete.naturalLimbs n).length = n.log2 / 64 + 1 := by
-  by_cases z : n = 0
-  · subst n
-    rw [Concrete.naturalLimbs, dite_eq_left (by decide)]
-    rfl
-  obtain ⟨lo, hi⟩ := Concrete.naturalLimbs_pow_bounds n (Nat.pos_of_ne_zero z)
-  rw [show UInt64.size = 2 ^ 64 from rfl, ← Nat.pow_mul] at lo hi
-  have := (Nat.le_log2 z).mpr lo
-  have := (Nat.log2_lt z).mpr hi
-  omega
 
 theorem naturalFits_iff (n : Nat) : NaturalFits n ↔ n.log2 < naturalBits := by
   rw [NaturalFits, limbs]
@@ -104,13 +94,13 @@ theorem linker_input (acc : Accepted m entry) (sup : WasmSupported m.program)
 the linker, using only table sizes and metadata. -/
 theorem failed_check {Export Abi : Type} {lookup : ByteArray → Name → Option (Export × Abi)}
     (acc : Accepted m entry) (sup : (binaryBackend lookup).Supported m.program entries)
-    {e : String} (failure : compileBinaryArtifact m.program entries = .error e)
-    (unexpected : e ≠ binaryTooLargeError) :
+    {e : BinaryCompileError} (failure : compileBinaryArtifact m.program entries = .error e)
+    (unexpected : ∀ n, e ≠ binaryTooLargeError n) :
     ∃ src, lowerWithTailCalls m.program = .ok src ∧ fits (BinaryNames.prepare src) = false := by
   obtain ⟨r, low, bad⟩ := metadata_failure_of_compile_error acc sup failure unexpected
-  obtain ⟨_, src, _, _, tail, _⟩ := lowerWithTailCalls_ok_of_accepted acc sup.1
+  obtain ⟨_, src, _, _, tail, _⟩ := lowerWithTailCalls_ok_of_validatedEntries acc sup.1
   refine ⟨src, tail, ?_⟩
-  rw [prepare, tailCalls acc sup.1.1 low tail, ← Bool.not_eq_true, fits_iff]
+  rw [prepare, tailCalls_validated acc sup.1.1 low tail, ← Bool.not_eq_true, fits_iff]
   exact bad
 
 end Fir.Compiler.LinkCoverageGeneral.Metadata

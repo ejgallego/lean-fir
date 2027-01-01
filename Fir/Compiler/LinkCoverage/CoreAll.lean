@@ -33,24 +33,25 @@ theorem compileBinaryArtifact_ok_of_widths (acc : Accepted m entry)
       artifact.linked.memory.isSome = true ∧
       artifact.bytes.size ≤ maxBinaryBytes ∧
       (∀ e ∈ entries, binaryName e ∈ artifact.linked.exports)) ∨
-    compileBinaryArtifact m.program entries = .error binaryTooLargeError :=
+    ∃ n, compileBinaryArtifact m.program entries = .error (binaryTooLargeError n) :=
   compileBinaryArtifact_ok_of_all_resident_accepted acc sup fun other h => by
     have e := Except.ok.inj (low.symm.trans h)
     subst other
-    exact CoreCoverage.core acc sup.1.1 low fit
+    exact CoreCoverage.core_validated acc sup.1.1 low fit
 
 /-- An unexpected compiler refusal on admitted input witnesses failure of a
 specific numerical metadata bound. -/
 theorem metadata_failure_of_compile_error (acc : Accepted m entry)
-    (sup : (binaryBackend lookupExport).Supported m.program entries) {e : String}
+    (sup : (binaryBackend lookupExport).Supported m.program entries) {e : BinaryCompileError}
     (failure : compileBinaryArtifact m.program entries = .error e)
-    (unexpected : e ≠ binaryTooLargeError) :
+    (unexpected : ∀ n, e ≠ binaryTooLargeError n) :
     ∃ raw, Fir.Wasm.lower m.program = .ok raw ∧ ¬CoreCoverage.Widths raw := by
-  obtain ⟨raw,low⟩ := GeneralCoverage.lower_ok_of_supported sup.1.1
+  obtain ⟨raw,low⟩ := GeneralCoverage.lower_ok_of_validated sup.1.1
   refine ⟨raw,low,fun fit => ?_⟩
   rcases compileBinaryArtifact_ok_of_widths acc sup low fit with ⟨_,ok,_⟩ | size
   · rw [failure] at ok; contradiction
-  · exact unexpected (Except.error.inj (failure.symm.trans size))
+  · obtain ⟨n, size⟩ := size
+    exact unexpected n (Except.error.inj (failure.symm.trans size))
 
 /-- The caller supplies the compiler's behavior on metadata overflow, plus
 `binary_covers_of_linked_encode` from the backend-specific proof. -/
@@ -59,7 +60,7 @@ theorem covers_binaryBackend_of_metadata_refusal
     (refusal : ∀ (m : Spec.Module) (entry : Name) (entries : Array Name),
       Accepted m entry → (binaryBackend lookup).Supported m.program entries → entry ∈ entries →
       ∀ raw, Fir.Wasm.lower m.program = .ok raw → ¬CoreCoverage.Widths raw →
-        compileBinaryArtifact m.program entries = .error binaryTooLargeError)
+        ∃ k n, compileBinaryArtifact m.program entries = .error (.tooLarge k n))
     (decode : ∀ {program : ImpureProgram} {entries : Array Name} {entry : Name}
       {lowered linked : Fir.Wasm.Module} {desc : ResidentPanicReport.Descriptor} {bytes : ByteArray},
       lowerWithTailCalls program = .ok lowered →
@@ -73,20 +74,20 @@ theorem covers_binaryBackend_of_metadata_refusal
       ∃ e, (binaryBackend lookup).compile program entries = .error e ∧ (binaryBackend lookup).tooLarge e) :
     Covers (binaryBackend lookup) := by
   intro m entry entries acc sup req
-  obtain ⟨raw,low⟩ := GeneralCoverage.lower_ok_of_supported sup.1.1
+  obtain ⟨raw,low⟩ := GeneralCoverage.lower_ok_of_validated sup.1.1
   by_cases fit : CoreCoverage.Widths raw
   · have core : ∀ r, Fir.Wasm.lower m.program = .ok r → CoreLinkableModule r := by
       intro r hr
       have e := Except.ok.inj (low.symm.trans hr)
       subst r
-      exact CoreCoverage.core acc sup.1.1 low fit
+      exact CoreCoverage.core_validated acc sup.1.1 low fit
     obtain ⟨_,_,_,_,lowered,link,closed,mem,ops,enc,_⟩ :=
       linked_encode_of_all_resident_accepted acc sup core
     rcases decode lowered link closed mem ops enc req with ⟨art,_⟩ | size
     · exact .inl ⟨art,trivial⟩
     · exact .inr size
-  · have failed := refusal m entry entries acc sup req raw low fit
-    refine .inr ⟨binaryTooLargeError,?_,rfl⟩
+  · obtain ⟨k,n,failed⟩ := refusal m entry entries acc sup req raw low fit
+    refine .inr ⟨.tooLarge k n,?_,k,n,rfl⟩
     simp only [binaryBackend, failed, Bind.bind, Except.bind]
 
 end Fir.Compiler.LinkCoverageGeneral

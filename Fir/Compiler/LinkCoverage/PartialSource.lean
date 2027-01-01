@@ -122,11 +122,11 @@ private theorem ready_of_prepared {m : Fir.Wasm.Module}
 
 variable {m : Spec.Module} {entry : Name} {entries : Array Name} {raw src : Fir.Wasm.Module}
 
-theorem source (acc : Accepted m entry) (sup : WasmSupported m.program)
+theorem source (acc : Accepted m entry) (sup : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw)
     (tail : lowerWithTailCalls m.program = .ok src)
     (chk : CheckedTables (BinaryNames.prepare src)) : Ready raw := by
-  have valid := validateModule_ok_of_lower sup (Coverage.accepted_program_names_unique acc) low
+  have valid := validateModule_ok_of_validated sup (Coverage.accepted_program_names_unique acc) low
   rw [Coverage.lowerWithTailCalls_eq_of_valid low valid] at tail
   cases tail
   refine ready_of_prepared
@@ -153,10 +153,10 @@ theorem failure {Export Abi : Type} {lookup : ByteArray → Name → Option (Exp
     LinkFailure m.program entries := by
   obtain ⟨r,s,base,_,hr,tail,inst,_⟩ :=
     installFunctions_and_route_ok_of_accepted acc sup.1 sup.2 noPanic
-      (noErasedCachedCalls_of_wasmSupported sup.1.1 (Coverage.accepted_program_names_unique acc))
-      (directErasedJumpsProgram_of_wasmSupported sup.1.1)
-      (noApplyNameCollision_of_wasmSupported sup.1.1)
-  have valid := validateModule_ok_of_lower sup.1.1 (Coverage.accepted_program_names_unique acc) low
+      (noErasedCachedCalls_of_validated sup.1.1 (Coverage.accepted_program_names_unique acc))
+      (directErasedJumpsProgram_of_validated sup.1.1)
+      (noApplyNameCollision_of_validated sup.1.1)
+  have valid := validateModule_ok_of_validated sup.1.1 (Coverage.accepted_program_names_unique acc) low
   have rewritten := Except.ok.inj (tail.symm.trans (Coverage.lowerWithTailCalls_eq_of_valid low valid))
   apply reject tail inst (noPrefix ?_)
   · exact fun chk => bad (source acc sup.1.1 low tail chk)

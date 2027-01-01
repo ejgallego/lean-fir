@@ -1207,15 +1207,16 @@ theorem extPlan1Rel_step_commutes
     ∃ pmA', rlApplyStep false step pmA = .ok pmA' ∧
       Nonempty (ExtPlan1Rel extImps skelSrc skelStubs extBlocks fr pmA' pmB') ∧
       (∀ e ∈ pmB'.exports.toList, e ∈ pmB.exports.toList ∨ 1 ≤ coreFamilyOfName e) := by
-  have hTransf : ∀ {ε : Type} [Repr ε] (lbl : String) (f : Fir.Wasm.Module → Except ε Fir.Wasm.Module),
+  have hTransf : ∀ {ε : Type} [Repr ε] (lbl : String) (f : Fir.Wasm.Module → Except ε Fir.Wasm.Module)
+      {limit : ε → Option Source.CompileError},
       (∀ y, f pmB = .ok y → ∃ x, f pmA = .ok x ∧
         Nonempty (ExtPlan1Rel extImps skelSrc skelStubs extBlocks fr x y) ∧
         (∀ e ∈ y.exports.toList, e ∈ pmB.exports.toList ∨ 1 ≤ coreFamilyOfName e)) →
-      rlTransform lbl f pmB = .ok pmB' →
-      ∃ pmA', rlTransform lbl f pmA = .ok pmA' ∧
+      rlTransform lbl f pmB limit = .ok pmB' →
+      ∃ pmA', rlTransform lbl f pmA limit = .ok pmA' ∧
         Nonempty (ExtPlan1Rel extImps skelSrc skelStubs extBlocks fr pmA' pmB') ∧
         (∀ e ∈ pmB'.exports.toList, e ∈ pmB.exports.toList ∨ 1 ≤ coreFamilyOfName e) := by
-    intro ε _ lbl f hF hT
+    intro ε _ lbl f limit hF hT
     unfold rlTransform at hT ⊢
     cases hB : f pmB with
     | error e => rw [hB] at hT; cases hT
