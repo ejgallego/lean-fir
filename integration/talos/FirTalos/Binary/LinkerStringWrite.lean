@@ -55,7 +55,7 @@ open FirTalos.Binary.HelperStays FirTalos.Binary.CoreHelperStays
 open FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Binary.LinkerStringPosRaw
-open FirTalos.Binary.LinkerByteArray (adaptBAInstr adaptBAInstrs adapted_ba_body
+open FirTalos.Binary.LinkerByteArray (adapted_ba_body
   checkedDecProg memmoveMem mem_write8_bytes_eq mem_write32_bytes_eq)
 open FirTalos.Linker (Free)
 
@@ -4819,7 +4819,8 @@ theorem publicAppend_runs {sm : Fir.Wasm.Module} {n : Wasm.Module} {idx appIdx :
       FirTalos.functionTerminal sm ResidentString.publicAppendFunction :=
     adapted_body_of_map [(ResidentString.externalName `String.Internal.append, appIdx)] hAdapt
       (by simp [hAppCall])
-      (by simp [adaptInstrs, adaptInstr, ResidentString.publicAppendFunction, FirTalos.findFVar?]; rfl)
+      (by simp [adaptInstrs, AdaptInstr.instrs, AdaptInstr.instr,
+          ResidentString.publicAppendFunction, FirTalos.findFVar?]; rfl)
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.publicAppendFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.publicAppendFunction]
@@ -4854,7 +4855,8 @@ theorem publicPush_runs {sm : Fir.Wasm.Module} {n : Wasm.Module} {idx pushnIdx :
       FirTalos.functionTerminal sm ResidentString.publicPushFunction :=
     adapted_body_of_map [(ResidentString.externalName `String.Internal.pushn, pushnIdx)] hAdapt
       (by simp [hPushnCall])
-      (by simp [adaptInstrs, adaptInstr, ResidentString.publicPushFunction, FirTalos.findFVar?]; rfl)
+      (by simp [adaptInstrs, AdaptInstr.instrs, AdaptInstr.instr,
+          ResidentString.publicPushFunction, FirTalos.findFVar?]; rfl)
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.publicPushFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.publicPushFunction]
@@ -4892,7 +4894,7 @@ theorem positionNext_runs {sm : Fir.Wasm.Module} {n : Wasm.Module} {idx nextIdx 
       FirTalos.functionTerminal sm ResidentString.positionNextFunction :=
     adapted_body_of_map [(ResidentString.externalName `String.Internal.next, nextIdx)] hAdapt
       (by simp [hNextCall])
-      (by simp [adaptInstrs, adaptInstr, ResidentString.positionNextFunction,
+      (by simp [adaptInstrs, AdaptInstr.instrs, AdaptInstr.instr, ResidentString.positionNextFunction,
             FirTalos.Concrete.ResidentNat.retypeRawObjectResultProgram, FirTalos.findFVar?]; rfl)
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 3 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.positionNextFunction]
@@ -4929,11 +4931,11 @@ theorem publicExtract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module} {idx extIdx 
     adapted_body_of_map [(ResidentString.externalName `String.Internal.extract, extIdx)] hAdapt
       (by simp [hExtCall])
       (by
-        change adaptInstrs [(⟨`source⟩, .object), (⟨`begin⟩, .tobject), (⟨`end⟩, .tobject)]
+        change AdaptInstr.instrs .string [(⟨`source⟩, .object), (⟨`begin⟩, .tobject), (⟨`end⟩, .tobject)]
           [(ResidentString.externalName `String.Internal.extract, extIdx)] []
           [.localGet ⟨`source⟩, .localGet ⟨`begin⟩, .localGet ⟨`end⟩,
            .call (.declaration (ResidentString.externalName `String.Internal.extract)), .ret] = _
-        simp [adaptInstrs, adaptInstr, FirTalos.findFVar?])
+        simp [AdaptInstr.instrs, AdaptInstr.instr, FirTalos.findFVar?]; rfl)
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 3 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.publicExtractFunction]; rfl
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.publicExtractFunction]; rfl

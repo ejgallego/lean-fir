@@ -61,8 +61,7 @@ open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open FirTalos.Concrete.ResidentRelease (releaseHeaderMemory)
 open Fir.Wasm.Emit.ResidentAllocator (allocateFunction oomTrapFunction oomFrontierMark)
 
-open private adaptArrInstr adaptArrInstrs adaptedArr_body_of_map adaptedArr_body_prefix
-  adaptedArr_body_ifElse_then adaptArrInstrs_sound
+open private adaptedArr_body_of_map adaptedArr_body_prefix adaptedArr_body_ifElse_then
   locals_set?_values locals_set?_withValues locals_get_withValues locals_withValues_eq_self
   locals_set?_step u32_ofNat_lt_iff u32_wrap_extend u32_double_double wp_load_hdr encodeImmediate_shr1
   from FirTalos.Binary.LinkerArrayWrite

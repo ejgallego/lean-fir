@@ -2588,199 +2588,6 @@ private def intMulFullProg (valIntIdx intSignIdx intCntIdx intHiIdx intLoIdx mak
   .or, .eqz, .and,
   .iff 0 0 (intMulWordProg intLoIdx makeIntIdx) (intMulWideProg makeIntIdx bigAllocIdx)]
 
-mutual
-private def adaptIntMulInstr (locals : List (FVarId × AbiKind)) (calls : List (Name × Nat))
-    (labels : FirTalos.LabelContext) : Fir.Wasm.Instruction → Option Wasm.Instruction
-  | .i32Const _ v => some (.const v)
-  | .i64Const _ v => some (.constI64 v)
-  | .localGet fv => (FirTalos.findFVar? locals fv).map .localGet
-  | .localGetObject fv => (FirTalos.findFVar? locals fv).map .localGet
-  | .localSet fv => (FirTalos.findFVar? locals fv).map .localSet
-  | .call (.declaration nm) => (calls.lookup nm).map .call
-  | .i32Eqz => some .eqz
-  | .i32Eq => some .eq
-  | .i32Ne => some .ne
-  | .i32LtU => some .ltU
-  | .i32GtU => some .gtU
-  | .i32LeU => some .leU
-  | .i32GeU => some .geU
-  | .i32Add => some .add
-  | .i32Sub => some .sub
-  | .i32Mul => some .mul
-  | .i32And => some .and
-  | .i32Or => some .or
-  | .i32Xor => some .xor
-  | .i32Shl => some .shl
-  | .i32ShrU => some .shrU
-  | .i64Eqz => some .eqzI64
-  | .i64Eq => some .eqI64
-  | .i64Ne => some .neI64
-  | .i64LtU => some .ltUI64
-  | .i64GtU => some .gtUI64
-  | .i64Add => some .addI64
-  | .i64Sub => some .subI64
-  | .i64Mul => some .mulI64
-  | .i64And => some .andI64
-  | .i64Or => some .orI64
-  | .i64Shl => some .shlI64
-  | .i64ShrU => some .shrUI64
-  | .i64ExtendI32U _ => some .extendUI32
-  | .i32WrapI64 _ => some .wrapI64
-  | .i32Load _ off => some (.load32 off)
-  | .i32Store _ off => some (.store32 off)
-  | .i64Load _ off => some (.load64 off)
-  | .i64Store _ off => some (.store64 off)
-  | .block l body => (adaptIntMulInstrs locals calls (some l :: labels) body).map (.block 0 0)
-  | .loop l body => (adaptIntMulInstrs locals calls (some l :: labels) body).map (.loop 0 0)
-  | .ifElse t e =>
-      match adaptIntMulInstrs locals calls (none :: labels) t,
-            adaptIntMulInstrs locals calls (none :: labels) e with
-      | some wt, some we => some (.iff 0 0 wt we)
-      | _, _ => none
-  | .br l => (FirTalos.findLabel? labels l).map .br
-  | .ret => some .ret
-  | _ => none
-
-private def adaptIntMulInstrs (locals : List (FVarId × AbiKind)) (calls : List (Name × Nat))
-    (labels : FirTalos.LabelContext) : List Fir.Wasm.Instruction → Option Wasm.Program
-  | [] => some []
-  | i :: is =>
-      match adaptIntMulInstr locals calls labels i, adaptIntMulInstrs locals calls labels is with
-      | some w, some ws => some (w :: ws)
-      | _, _ => none
-end
-
-private theorem lookup_mem_intMul {α β : Type} [BEq α] [LawfulBEq α] :
-    ∀ (l : List (α × β)) (k : α) (v : β), l.lookup k = some v → (k, v) ∈ l
-  | [], _, _, h => by cases h
-  | (a, b) :: xs, k, v, h => by
-      simp only [List.lookup] at h
-      by_cases hk : (k == a) = true
-      · simp only [hk, Option.some.injEq] at h
-        have ha : k = a := eq_of_beq hk
-        subst ha; subst h; exact List.mem_cons_self
-      · simp only [hk] at h
-        exact List.mem_cons_of_mem _ (lookup_mem_intMul xs k v h)
-
-private theorem adaptIntMul_sound_aux {sm : FwModule} {f : FwFunction}
-    {calls : List (Name × Nat)}
-    (hCalls : ∀ p ∈ calls, FirTalos.callIndex? sm (.declaration p.1) = some p.2) :
-    ∀ (sz : Nat),
-      (∀ (i : Fir.Wasm.Instruction), sizeOf i ≤ sz → ∀ labels w,
-        adaptIntMulInstr (f.params.toList ++ f.locals.toList) calls labels i = some w →
-        FirTalos.instruction sm f labels i = .ok w) ∧
-      (∀ (is : List Fir.Wasm.Instruction), sizeOf is ≤ sz → ∀ labels ws,
-        adaptIntMulInstrs (f.params.toList ++ f.locals.toList) calls labels is = some ws →
-        FirTalos.instructions sm f labels is = .ok ws)
-  | 0 => ⟨fun i h => by cases i <;> simp at h, fun is h => by cases is <;> simp at h⟩
-  | sz + 1 =>
-    let ih := adaptIntMul_sound_aux hCalls sz
-    ⟨fun i hSz labels w h => by
-      cases i with
-      | i32Const _ _ => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Const _ _ => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | localGet _ =>
-        simp only [adaptIntMulInstr, Option.map_eq_some_iff] at h
-        obtain ⟨idx, hIdx, rfl⟩ := h; simp [FirTalos.instruction, hIdx, pure, Except.pure]
-      | localGetObject _ =>
-        simp only [adaptIntMulInstr, Option.map_eq_some_iff] at h
-        obtain ⟨idx, hIdx, rfl⟩ := h; simp [FirTalos.instruction, hIdx, pure, Except.pure]
-      | localSet _ =>
-        simp only [adaptIntMulInstr, Option.map_eq_some_iff] at h
-        obtain ⟨idx, hIdx, rfl⟩ := h; simp [FirTalos.instruction, hIdx, pure, Except.pure]
-      | call target =>
-        cases target with
-        | declaration nm =>
-          simp only [adaptIntMulInstr, Option.map_eq_some_iff] at h
-          obtain ⟨idx, hLk, rfl⟩ := h
-          have hMem := lookup_mem_intMul calls nm idx hLk
-          simp [FirTalos.instruction, hCalls _ hMem, pure, Except.pure]
-        | runtime _ => simp [adaptIntMulInstr] at h
-      | i32Eqz => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32Eq => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32Ne => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32LtU => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32GtU => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32LeU => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32GeU => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32Add => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32Sub => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32Mul => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32And => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32Or => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32Xor => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32Shl => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32ShrU => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Eqz => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Eq => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Ne => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64LtU => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64GtU => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Add => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Sub => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Mul => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64And => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Or => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Shl => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64ShrU => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64ExtendI32U _ => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32WrapI64 _ => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32Load _ _ => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i32Store _ _ => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Load _ _ => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | i64Store _ _ => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | block l body =>
-        simp only [adaptIntMulInstr, Option.map_eq_some_iff] at h
-        obtain ⟨ws, hWs, rfl⟩ := h
-        have hSub : sizeOf body ≤ sz := by simp at hSz; omega
-        rw [FirTalos.instruction, ih.2 body hSub (some l :: labels) ws hWs]; rfl
-      | loop l body =>
-        simp only [adaptIntMulInstr, Option.map_eq_some_iff] at h
-        obtain ⟨ws, hWs, rfl⟩ := h
-        have hSub : sizeOf body ≤ sz := by simp at hSz; omega
-        rw [FirTalos.instruction, ih.2 body hSub (some l :: labels) ws hWs]; rfl
-      | ifElse t e =>
-        simp only [adaptIntMulInstr] at h
-        cases ht : adaptIntMulInstrs (f.params.toList ++ f.locals.toList) calls (none :: labels) t with
-        | none => rw [ht] at h; cases h
-        | some wt =>
-          cases he : adaptIntMulInstrs (f.params.toList ++ f.locals.toList) calls (none :: labels) e with
-          | none => rw [ht, he] at h; cases h
-          | some we =>
-            rw [ht, he] at h; cases h
-            have hSubT : sizeOf t ≤ sz := by simp at hSz; omega
-            have hSubE : sizeOf e ≤ sz := by simp at hSz; omega
-            rw [FirTalos.instruction, ih.2 t hSubT (none :: labels) wt ht,
-              ih.2 e hSubE (none :: labels) we he]; rfl
-      | br _ =>
-        simp only [adaptIntMulInstr, Option.map_eq_some_iff] at h
-        obtain ⟨idx, hIdx, rfl⟩ := h; simp [FirTalos.instruction, hIdx, pure, Except.pure]
-      | ret => cases h; simp [FirTalos.instruction, pure, Except.pure]
-      | _ => simp [adaptIntMulInstr] at h,
-     fun is hSz labels ws h => by
-      cases is with
-      | nil => cases h; simp [FirTalos.instructions, pure, Except.pure]
-      | cons hd tl =>
-        simp only [adaptIntMulInstrs] at h
-        cases hi : adaptIntMulInstr (f.params.toList ++ f.locals.toList) calls labels hd with
-        | none => rw [hi] at h; cases h
-        | some w =>
-          cases his : adaptIntMulInstrs (f.params.toList ++ f.locals.toList) calls labels tl with
-          | none => rw [hi, his] at h; cases h
-          | some ws' =>
-            rw [hi, his] at h; cases h
-            have hSubH : sizeOf hd ≤ sz := by simp at hSz; omega
-            have hSubT : sizeOf tl ≤ sz := by simp at hSz; omega
-            rw [FirTalos.instructions, ih.1 hd hSubH labels w hi, ih.2 tl hSubT labels ws' his]; rfl⟩
-
-private theorem adaptIntMulInstrs_sound {sm : FwModule} {f : FwFunction}
-    {calls : List (Name × Nat)}
-    (hCalls : ∀ p ∈ calls, FirTalos.callIndex? sm (.declaration p.1) = some p.2)
-    (labels : FirTalos.LabelContext) (is : List Fir.Wasm.Instruction) (ws : Wasm.Program)
-    (h : adaptIntMulInstrs (f.params.toList ++ f.locals.toList) calls labels is = some ws) :
-    FirTalos.instructions sm f labels is = .ok ws :=
-  (adaptIntMul_sound_aux hCalls (sizeOf is)).2 is (Nat.le_refl _) labels ws h
-
 set_option maxRecDepth 4096 in
 private theorem intMulFunction_body_adapted {sm : FwModule} {n : Wasm.Module} {g : Nat}
     (inst : IntMulCoreInstalled sm n g)
@@ -2791,22 +2598,20 @@ private theorem intMulFunction_body_adapted {sm : FwModule} {n : Wasm.Module} {g
     fn.body = intMulFullProg inst.validateIntIdx inst.integerSignIdx inst.integerCountIdx
       inst.integerHighIdx inst.integerLowIdx inst.makeIntIdx inst.bigAllocIdx ++
       FirTalos.functionTerminal sm actual := by
-  have hProg : FirTalos.instructions sm ResidentNatArithmetic.intMulFunction []
-      ResidentNatArithmetic.intMulFunction.body =
-      .ok (intMulFullProg inst.validateIntIdx inst.integerSignIdx inst.integerCountIdx
-        inst.integerHighIdx inst.integerLowIdx inst.makeIntIdx inst.bigAllocIdx) :=
-    adaptIntMulInstrs_sound
-      (calls := [(ResidentBigNumeric.validateIntegerName, inst.validateIntIdx),
+  obtain ⟨hP, hL, hR, hB⟩ :=
+    adapted_body_of_same_fragment .intMul
+      (prog := intMulFullProg inst.validateIntIdx inst.integerSignIdx inst.integerCountIdx
+        inst.integerHighIdx inst.integerLowIdx inst.makeIntIdx inst.bigAllocIdx)
+      [(ResidentBigNumeric.validateIntegerName, inst.validateIntIdx),
         (ResidentBigNumeric.integerSignName, inst.integerSignIdx),
         (ResidentBigNumeric.integerCountName, inst.integerCountIdx),
         (ResidentBigNumeric.integerHighName, inst.integerHighIdx),
         (ResidentBigNumeric.integerLowName, inst.integerLowIdx),
         (ResidentNumeric.makeIntegerName, inst.makeIntIdx),
-        (ResidentBigNumeric.allocateName, inst.bigAllocIdx)])
+        (ResidentBigNumeric.allocateName, inst.bigAllocIdx)]
+      hSame hAdapt
       (by simp [inst.validateIntAt, inst.integerSignAt, inst.integerCountAt,
-        inst.integerHighAt, inst.integerLowAt, inst.makeIntAt, inst.bigAllocAt])
-      [] _ _ rfl
-  obtain ⟨hP, hL, hR, hB⟩ := LinkerNatArith.function_decomp_of_same hSame hAdapt hProg
+        inst.integerHighAt, inst.integerLowAt, inst.makeIntAt, inst.bigAllocAt]) rfl
   exact ⟨by simp [Wasm.Function.numParams, hP, ResidentNatArithmetic.intMulFunction,
       ResidentNatMultiplication.integerFunction],
     by simp [hR, ResidentNatArithmetic.intMulFunction, ResidentNatMultiplication.integerFunction],

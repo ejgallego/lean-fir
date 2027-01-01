@@ -2,6 +2,7 @@ import Batteries.Tactic.OpenPrivate
 import Fir.Wasm.Emit.ResidentByteArray
 import Fir.Wasm.Emit.ResidentLinker
 import Fir.Compiler.Contract
+import FirTalos.Binary.AdaptInstr
 import FirTalos.Binary.CoreHelperStays
 import FirTalos.Binary.ExternalNameArrays
 import FirTalos.Binary.ExternalSlots
@@ -2397,153 +2398,10 @@ theorem wp_decodeSatNat32Prog {nMod : Wasm.Module} {rest : Wasm.Program}
     simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, hLoc'Val]
     exact hNext
 
-/-! ### Full-instruction body adapter covering 64-bit loads/stores/shifts used by `ResidentByteArray` -/
+/-! ### Adapted byte array bodies -/
 
-mutual
-def adaptBAInstr (locals : List (FVarId × AbiKind)) (calls : List (Name × Nat))
-    (labels : FirTalos.LabelContext) : Fir.Wasm.Instruction → Option Wasm.Instruction
-  | .i32Const _ v => some (.const v)
-  | .i64Const _ v => some (.constI64 v)
-  | .localGet fv => (FirTalos.findFVar? locals fv).map .localGet
-  | .localGetObject fv => (FirTalos.findFVar? locals fv).map .localGet
-  | .localSet fv => (FirTalos.findFVar? locals fv).map .localSet
-  | .globalGet i _ => some (.globalGet i)
-  | .globalSet i _ => some (.globalSet i)
-  | .call (.declaration n) => (calls.lookup n).map .call
-  | .i32Eqz => some .eqz
-  | .i32Eq => some .eq
-  | .i32Ne => some .ne
-  | .i32LtU => some .ltU
-  | .i32GtU => some .gtU
-  | .i32Add => some .add
-  | .i32Sub => some .sub
-  | .i32And => some .and
-  | .i32ShrU => some .shrU
-  | .i64ShrU => some .shrUI64
-  | .i64ExtendI32U _ => some .extendUI32
-  | .i32WrapI64 _ => some .wrapI64
-  | .i32Load _ off => some (.load32 off)
-  | .i32Load8U _ off => some (.load8U off)
-  | .i64Load _ off => some (.load64 off)
-  | .i32Store _ off => some (.store32 off)
-  | .i32Store8 _ off => some (.store8 off)
-  | .i64Store _ off => some (.store64 off)
-  | .block l body => (adaptBAInstrs locals calls (some l :: labels) body).map (.block 0 0)
-  | .loop l body => (adaptBAInstrs locals calls (some l :: labels) body).map (.loop 0 0)
-  | .ifElse t e =>
-      match adaptBAInstrs locals calls (none :: labels) t,
-            adaptBAInstrs locals calls (none :: labels) e with
-      | some wt, some we => some (.iff 0 0 wt we)
-      | _, _ => none
-  | .br l => (FirTalos.findLabel? labels l).map .br
-  | .ret => some .ret
-  | .unreachable => some .unreachable
-  | _ => none
-
-def adaptBAInstrs (locals : List (FVarId × AbiKind)) (calls : List (Name × Nat))
-    (labels : FirTalos.LabelContext) : List Fir.Wasm.Instruction → Option Wasm.Program
-  | [] => some []
-  | i :: is =>
-      match adaptBAInstr locals calls labels i, adaptBAInstrs locals calls labels is with
-      | some w, some ws => some (w :: ws)
-      | _, _ => none
-end
-
-private theorem mem_of_lookup_eq_some {α β : Type} [BEq α] [LawfulBEq α]
-    {xs : List (α × β)} {k : α} {v : β} (h : xs.lookup k = some v) : (k, v) ∈ xs := by
-  induction xs with
-  | nil => simp [List.lookup] at h
-  | cons hd tl ih =>
-    rcases hd with ⟨a, b⟩
-    simp only [List.lookup] at h
-    by_cases heq : (k == a) = true
-    · simp only [heq, Option.some.injEq] at h
-      have hka : k = a := beq_iff_eq.mp heq
-      subst hka; subst h; exact List.Mem.head _
-    · simp only [Bool.eq_false_iff.mpr heq] at h
-      exact List.Mem.tail _ (ih h)
-
-mutual
-private theorem adaptBAInstr_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Function)
-    (calls : List (Name × Nat))
-    (hCalls : ∀ p ∈ calls, FirTalos.callIndex? sm (.declaration p.1) = some p.2) :
-    ∀ L i w, adaptBAInstr (f.params.toList ++ f.locals.toList) calls L i = some w →
-      FirTalos.instruction sm f L i = .ok w
-  | L, i, w, h => by
-    cases i with
-    | localGet fv =>
-      simp only [adaptBAInstr, Option.map_eq_some_iff] at h
-      obtain ⟨idx, hidx, rfl⟩ := h
-      simp [FirTalos.instruction, hidx, pure, Except.pure]
-    | localGetObject fv =>
-      simp only [adaptBAInstr, Option.map_eq_some_iff] at h
-      obtain ⟨idx, hidx, rfl⟩ := h
-      simp [FirTalos.instruction, hidx, pure, Except.pure]
-    | localSet fv =>
-      simp only [adaptBAInstr, Option.map_eq_some_iff] at h
-      obtain ⟨idx, hidx, rfl⟩ := h
-      simp [FirTalos.instruction, hidx, pure, Except.pure]
-    | call t =>
-      cases t with
-      | declaration nm =>
-        simp only [adaptBAInstr, Option.map_eq_some_iff] at h
-        obtain ⟨idx, hidx, rfl⟩ := h
-        have hMem : (nm, idx) ∈ calls := mem_of_lookup_eq_some hidx
-        simp [FirTalos.instruction, hCalls _ hMem, pure, Except.pure]
-      | runtime _ => simp [adaptBAInstr] at h
-    | block l body =>
-      simp only [adaptBAInstr, Option.map_eq_some_iff] at h
-      obtain ⟨wb, hwb, rfl⟩ := h
-      simp [FirTalos.instruction, adaptBAInstrs_sound sm f calls hCalls (some l :: L) body wb hwb,
-        Bind.bind, Except.bind, pure, Except.pure]
-    | loop l body =>
-      simp only [adaptBAInstr, Option.map_eq_some_iff] at h
-      obtain ⟨wb, hwb, rfl⟩ := h
-      simp [FirTalos.instruction, adaptBAInstrs_sound sm f calls hCalls (some l :: L) body wb hwb,
-        Bind.bind, Except.bind, pure, Except.pure]
-    | ifElse t e =>
-      simp only [adaptBAInstr] at h
-      cases ht : adaptBAInstrs (f.params.toList ++ f.locals.toList) calls (none :: L) t with
-      | none => simp [ht] at h
-      | some wt =>
-        cases he : adaptBAInstrs (f.params.toList ++ f.locals.toList) calls (none :: L) e with
-        | none => simp [ht, he] at h
-        | some we =>
-          simp only [ht, he, Option.some.injEq] at h; subst h
-          simp [FirTalos.instruction,
-            adaptBAInstrs_sound sm f calls hCalls (none :: L) t wt ht,
-            adaptBAInstrs_sound sm f calls hCalls (none :: L) e we he,
-            Bind.bind, Except.bind, pure, Except.pure]
-    | br l =>
-      simp only [adaptBAInstr, Option.map_eq_some_iff] at h
-      obtain ⟨idx, hidx, rfl⟩ := h
-      simp [FirTalos.instruction, hidx, pure, Except.pure]
-    | _ =>
-      first
-      | (simp [adaptBAInstr] at h; done)
-      | (simp [adaptBAInstr] at h; subst h; simp [FirTalos.instruction, pure, Except.pure])
-termination_by _ i _ _ => sizeOf i
-
-private theorem adaptBAInstrs_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Function)
-    (calls : List (Name × Nat))
-    (hCalls : ∀ p ∈ calls, FirTalos.callIndex? sm (.declaration p.1) = some p.2) :
-    ∀ L is ws, adaptBAInstrs (f.params.toList ++ f.locals.toList) calls L is = some ws →
-      FirTalos.instructions sm f L is = .ok ws
-  | _, [], ws, h => by simp [adaptBAInstrs] at h; subst h; simp [FirTalos.instructions]; rfl
-  | L, i :: is, ws, h => by
-      simp only [adaptBAInstrs] at h
-      cases hi : adaptBAInstr (f.params.toList ++ f.locals.toList) calls L i with
-      | none => simp [hi] at h
-      | some w =>
-        cases his : adaptBAInstrs (f.params.toList ++ f.locals.toList) calls L is with
-        | none => simp [hi, his] at h
-        | some ws' =>
-          simp only [hi, his, Option.some.injEq] at h; subst h
-          simp [FirTalos.instructions, adaptBAInstr_sound sm f calls hCalls L i w hi,
-            adaptBAInstrs_sound sm f calls hCalls L is ws' his,
-            Bind.bind, Except.bind, pure, Except.pure]
-termination_by _ is _ _ => sizeOf is
-end
+abbrev adaptBAInstr := AdaptInstr.instr .byteArray
+abbrev adaptBAInstrs := AdaptInstr.instrs .byteArray
 
 theorem adapted_ba_body {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {g : Wasm.Function}
     {prog : Wasm.Program} (calls : List (Name × Nat))
@@ -2551,8 +2409,7 @@ theorem adapted_ba_body {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {g : Wasm
     (hCalls : ∀ p ∈ calls, FirTalos.callIndex? sm (.declaration p.1) = some p.2)
     (hEq : adaptBAInstrs (f.params.toList ++ f.locals.toList) calls [] f.body = some prog) :
     g.body = prog ++ FirTalos.functionTerminal sm f :=
-  ResidentPrimitives.adaptedFunction_body_of_exact hAdapt
-    (adaptBAInstrs_sound sm f calls hCalls [] f.body prog hEq)
+  AdaptInstr.body_of_map .byteArray calls hAdapt hCalls hEq
 
 /-- Adapt the emitter's one shared clamped-growth helper into the linked Wasm
 instruction language. The executable helper stays the source of truth; these

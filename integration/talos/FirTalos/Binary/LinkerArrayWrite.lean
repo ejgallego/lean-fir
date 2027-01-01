@@ -1,5 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import Fir.Wasm.Emit.ResidentArray
+import FirTalos.Binary.AdaptInstr
 import FirTalos.Binary.LinkerStringRead
 import FirTalos.Binary.LinkerStringPosRaw
 import FirTalos.Binary.LinkerAllocBlock
@@ -1382,193 +1383,18 @@ open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open FirTalos.Concrete.ResidentRelease (releaseHeaderMemory)
 open Fir.Wasm.Emit.ResidentAllocator (allocateFunction oomTrapFunction oomFrontierMark)
 
-/-! ### 4A. Structural Adapter (including `i64ExtendI32U` / `i32WrapI64`) & Shared WP Subprograms -/
+/-! ### 4A. Array bodies and shared WP subprograms -/
 
-mutual
-private def adaptArrInstr (locals : List (FVarId × AbiKind)) (calls : List (Name × Nat))
-    (labels : FirTalos.LabelContext) : Fir.Wasm.Instruction → Option Wasm.Instruction
-  | .i32Const _ v => some (.const v)
-  | .localGet fv => (FirTalos.findFVar? locals fv).map .localGet
-  | .localGetObject fv => (FirTalos.findFVar? locals fv).map .localGet
-  | .localSet fv => (FirTalos.findFVar? locals fv).map .localSet
-  | .globalGet i _ => some (.globalGet i)
-  | .globalSet i _ => some (.globalSet i)
-  | .call (.declaration n) => (calls.lookup n).map .call
-  | .i32Eqz => some .eqz
-  | .i32Eq => some .eq
-  | .i32Ne => some .ne
-  | .i32LtU => some .ltU
-  | .i32GtU => some .gtU
-  | .i32Add => some .add
-  | .i32Sub => some .sub
-  | .i32And => some .and
-  | .i32ShrU => some .shrU
-  | .i32Load _ off => some (.load32 off)
-  | .i32Load8U _ off => some (.load8U off)
-  | .i32Store _ off => some (.store32 off)
-  | .i32Store8 _ off => some (.store8 off)
-  | .i64Const _ v => some (.constI64 v)
-  | .i64Store _ off => some (.store64 off)
-  | .i64ExtendI32U _ => some .extendUI32
-  | .i32WrapI64 _ => some .wrapI64
-  | .block l body => (adaptArrInstrs locals calls (some l :: labels) body).map (.block 0 0)
-  | .loop l body => (adaptArrInstrs locals calls (some l :: labels) body).map (.loop 0 0)
-  | .ifElse t e =>
-      match adaptArrInstrs locals calls (none :: labels) t, adaptArrInstrs locals calls (none :: labels) e with
-      | some t', some e' => some (.iff 0 0 t' e')
-      | _, _ => none
-  | .br l => (FirTalos.findLabel? labels l).map .br
-  | .ret => some .ret
-  | .unreachable => some .unreachable
-  | _ => none
+/-- The prefix and branch proofs in this file and in `LinkerArrayWriteFull` use the same fragment. -/
+abbrev adaptArrInstrs := AdaptInstr.instrs .array
 
-private def adaptArrInstrs (locals : List (FVarId × AbiKind)) (calls : List (Name × Nat))
-    (labels : FirTalos.LabelContext) : List Fir.Wasm.Instruction → Option Wasm.Program
-  | [] => some []
-  | i :: is =>
-      match adaptArrInstr locals calls labels i, adaptArrInstrs locals calls labels is with
-      | some w, some ws => some (w :: ws)
-      | _, _ => none
-end
-
-private theorem arrLookup_mem {α β : Type} [BEq α] [LawfulBEq α] :
-    ∀ (l : List (α × β)) (k : α) (v : β), l.lookup k = some v → (k, v) ∈ l
-  | [], _, _, h => by cases h
-  | (a, b) :: xs, k, v, h => by
-      simp only [List.lookup] at h
-      by_cases hk : (k == a) = true
-      · simp only [hk, Option.some.injEq] at h
-        have ha : k = a := eq_of_beq hk
-        subst ha; subst h; exact List.mem_cons_self
-      · simp only [hk] at h
-        exact List.mem_cons_of_mem _ (arrLookup_mem xs k v h)
-
-mutual
-private theorem adaptArrInstr_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Function)
-    (calls : List (Name × Nat))
-    (hCalls : ∀ p ∈ calls, FirTalos.callIndex? sm (.declaration p.1) = some p.2)
-    (L : FirTalos.LabelContext) : ∀ (i : Fir.Wasm.Instruction) (w : Wasm.Instruction),
-    adaptArrInstr (f.params.toList ++ f.locals.toList) calls L i = some w →
-    FirTalos.instruction sm f L i = .ok w
-  | .i32Const _ v, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .localGet fv, w, h => by
-      simp only [adaptArrInstr, Option.map_eq_some_iff] at h
-      obtain ⟨idx, hIdx, rfl⟩ := h
-      simp [FirTalos.instruction, hIdx, pure, Except.pure]
-  | .localGetObject fv, w, h => by
-      simp only [adaptArrInstr, Option.map_eq_some_iff] at h
-      obtain ⟨idx, hIdx, rfl⟩ := h
-      simp [FirTalos.instruction, hIdx, pure, Except.pure]
-  | .localSet fv, w, h => by
-      simp only [adaptArrInstr, Option.map_eq_some_iff] at h
-      obtain ⟨idx, hIdx, rfl⟩ := h
-      simp [FirTalos.instruction, hIdx, pure, Except.pure]
-  | .globalGet i _, w, h => by cases h; unfold FirTalos.instruction; rfl
-  | .globalSet i _, w, h => by cases h; unfold FirTalos.instruction; rfl
-  | .call (.declaration n), w, h => by
-      simp only [adaptArrInstr, Option.map_eq_some_iff] at h
-      obtain ⟨idx, hLk, rfl⟩ := h
-      have hMem : (n, idx) ∈ calls := arrLookup_mem calls n idx hLk
-      simp [FirTalos.instruction, hCalls _ hMem, pure, Except.pure]
-  | .i32Eqz, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32Eq, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32Ne, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32LtU, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32GtU, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32Add, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32Sub, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32And, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32ShrU, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32Load _ off, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32Load8U _ off, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32Store _ off, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32Store8 _ off, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i64Const _ _, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i64Store _ _, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i64ExtendI32U _, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .i32WrapI64 _, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .block l body, w, h => by
-      simp only [adaptArrInstr, Option.map_eq_some_iff] at h
-      obtain ⟨b', hb, rfl⟩ := h
-      simp [FirTalos.instruction, adaptArrInstrs_sound sm f calls hCalls (some l :: L) body b' hb,
-        Bind.bind, Except.bind, pure, Except.pure]
-  | .loop l body, w, h => by
-      simp only [adaptArrInstr, Option.map_eq_some_iff] at h
-      obtain ⟨b', hb, rfl⟩ := h
-      simp [FirTalos.instruction, adaptArrInstrs_sound sm f calls hCalls (some l :: L) body b' hb,
-        Bind.bind, Except.bind, pure, Except.pure]
-  | .ifElse t e, w, h => by
-      simp only [adaptArrInstr] at h
-      cases ht : adaptArrInstrs (f.params.toList ++ f.locals.toList) calls (none :: L) t with
-      | none => simp [ht] at h
-      | some t' =>
-        cases he : adaptArrInstrs (f.params.toList ++ f.locals.toList) calls (none :: L) e with
-        | none => simp [ht, he] at h
-        | some e' =>
-          simp only [ht, he, Option.some.injEq] at h; subst h
-          simp [FirTalos.instruction,
-            adaptArrInstrs_sound sm f calls hCalls (none :: L) t t' ht,
-            adaptArrInstrs_sound sm f calls hCalls (none :: L) e e' he,
-            Bind.bind, Except.bind, pure, Except.pure]
-  | .br l, w, h => by
-      simp only [adaptArrInstr, Option.map_eq_some_iff] at h
-      obtain ⟨idx, hIdx, rfl⟩ := h
-      simp [FirTalos.instruction, hIdx, pure, Except.pure]
-  | .ret, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .unreachable, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
-  | .f32Const _, _, h | .f64Const _, _, h | .call (.runtime _), _, h
-  | .i32LtS, _, h | .i32GtS, _, h | .i32LeS, _, h | .i32LeU, _, h | .i32GeS, _, h | .i32GeU, _, h
-  | .i32Clz, _, h | .i32Ctz, _, h | .i32Popcnt, _, h | .i32Mul, _, h | .i32DivS, _, h | .i32DivU, _, h
-  | .i32RemS, _, h | .i32RemU, _, h | .i32Or, _, h | .i32Xor, _, h | .i32Shl, _, h | .i32ShrS, _, h
-  | .i32Rotl, _, h | .i32Rotr, _, h | .i64Eqz, _, h | .i64Eq, _, h | .i64Ne, _, h | .i64LtS, _, h
-  | .i64LtU, _, h | .i64GtS, _, h | .i64GtU, _, h | .i64LeS, _, h | .i64LeU, _, h | .i64GeS, _, h
-  | .i64GeU, _, h | .i64Clz, _, h | .i64Ctz, _, h | .i64Popcnt, _, h | .i64Add, _, h | .i64Sub, _, h
-  | .i64Mul, _, h | .i64DivS, _, h | .i64DivU, _, h | .i64RemS, _, h | .i64RemU, _, h | .i64And, _, h
-  | .i64Or, _, h | .i64Xor, _, h | .i64Shl, _, h | .i64ShrS, _, h | .i64ShrU, _, h | .i64Rotl, _, h
-  | .i64Rotr, _, h | .f32Eq, _, h | .f32Ne, _, h | .f32Lt, _, h | .f32Gt, _, h | .f32Le, _, h
-  | .f32Ge, _, h | .f32Abs, _, h | .f32Neg, _, h | .f32Ceil, _, h | .f32Floor, _, h | .f32Trunc, _, h
-  | .f32Nearest, _, h | .f32Sqrt, _, h | .f32Add, _, h | .f32Sub, _, h | .f32Mul, _, h | .f32Div, _, h
-  | .f32Min, _, h | .f32Max, _, h | .f32Copysign, _, h | .f64Eq, _, h | .f64Ne, _, h | .f64Lt, _, h
-  | .f64Gt, _, h | .f64Le, _, h | .f64Ge, _, h | .f64Abs, _, h | .f64Neg, _, h | .f64Ceil, _, h
-  | .f64Floor, _, h | .f64Trunc, _, h | .f64Nearest, _, h | .f64Sqrt, _, h | .f64Add, _, h
-  | .f64Sub, _, h | .f64Mul, _, h | .f64Div, _, h | .f64Min, _, h | .f64Max, _, h | .f64Copysign, _, h
-  | .i32Load8S _ _, _, h | .i32Load16S _ _, _, h | .i32Load16U _ _, _, h | .i64Load _ _, _, h
-  | .i64Load8S _ _, _, h | .i64Load8U _ _, _, h | .i64Load16S _ _, _, h | .i64Load16U _ _, _, h
-  | .i64Load32S _ _, _, h | .i64Load32U _ _, _, h | .f32Load _, _, h | .f64Load _, _, h
-  | .i32Store16 _ _, _, h | .i64Store8 _ _, _, h | .i64Store16 _ _, _, h
-  | .i64Store32 _ _, _, h | .f32Store _, _, h | .f64Store _, _, h | .memorySize, _, h | .memoryGrow, _, h
-  | .i64ExtendI32S _, _, h | .i32Extend8S _, _, h
-  | .i32Extend16S _, _, h | .i64Extend8S _, _, h | .i64Extend16S _, _, h | .i64Extend32S _, _, h
-  | .f32ConvertI32S, _, h | .f32ConvertI32U, _, h | .f32ConvertI64S, _, h | .f32ConvertI64U, _, h
-  | .f64ConvertI32S, _, h | .f64ConvertI32U, _, h | .f64ConvertI64S, _, h | .f64ConvertI64U, _, h
-  | .i32TruncF32S _, _, h | .i32TruncF32U _, _, h | .i32TruncF64S _, _, h | .i32TruncF64U _, _, h
-  | .i64TruncF32S _, _, h | .i64TruncF32U _, _, h | .i64TruncF64S _, _, h | .i64TruncF64U _, _, h
-  | .i32TruncSatF32S _, _, h | .i32TruncSatF32U _, _, h | .i32TruncSatF64S _, _, h
-  | .i32TruncSatF64U _, _, h | .i64TruncSatF32S _, _, h | .i64TruncSatF32U _, _, h
-  | .i64TruncSatF64S _, _, h | .i64TruncSatF64U _, _, h | .f32DemoteF64, _, h | .f64PromoteF32, _, h
-  | .i32ReinterpretF32 _, _, h | .i64ReinterpretF64 _, _, h | .f32ReinterpretI32 _, _, h
-  | .f64ReinterpretI64 _, _, h => by cases h
-
-private theorem adaptArrInstrs_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Function)
+theorem adaptArrInstrs_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Function)
     (calls : List (Name × Nat))
     (hCalls : ∀ p ∈ calls, FirTalos.callIndex? sm (.declaration p.1) = some p.2)
     (L : FirTalos.LabelContext) : ∀ (xs : List Fir.Wasm.Instruction) (ws : Wasm.Program),
     adaptArrInstrs (f.params.toList ++ f.locals.toList) calls L xs = some ws →
-    FirTalos.instructions sm f L xs = .ok ws
-  | [], ws, h => by cases h; simp [FirTalos.instructions, pure, Except.pure]
-  | i :: is, ws, h => by
-      simp only [adaptArrInstrs] at h
-      cases hi : adaptArrInstr (f.params.toList ++ f.locals.toList) calls L i with
-      | none => simp [hi] at h
-      | some w =>
-        cases his : adaptArrInstrs (f.params.toList ++ f.locals.toList) calls L is with
-        | none => simp [hi, his] at h
-        | some ws' =>
-          simp only [hi, his, Option.some.injEq] at h; subst h
-          simp [FirTalos.instructions, adaptArrInstr_sound sm f calls hCalls L i w hi,
-            adaptArrInstrs_sound sm f calls hCalls L is ws' his,
-            Bind.bind, Except.bind, pure, Except.pure]
-end
+    FirTalos.instructions sm f L xs = .ok ws :=
+  AdaptInstr.instrs_sound .array sm f calls hCalls L
 
 private theorem adaptedArr_body_of_map {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {g : Wasm.Function}
     {prog : Wasm.Program} (calls : List (Name × Nat))
@@ -1576,7 +1402,7 @@ private theorem adaptedArr_body_of_map {sm : Fir.Wasm.Module} {f : Fir.Wasm.Func
     (hCalls : ∀ p ∈ calls, FirTalos.callIndex? sm (.declaration p.1) = some p.2)
     (hEq : adaptArrInstrs (f.params.toList ++ f.locals.toList) calls [] f.body = some prog) :
     g.body = prog ++ FirTalos.functionTerminal sm f :=
-  adapted_body_eq hAdapt (adaptArrInstrs_sound sm f calls hCalls [] f.body prog hEq)
+  AdaptInstr.body_of_map .array calls hAdapt hCalls hEq
 
 /-- Adapt ONLY a short prefix `f.body.take k` via `adaptArrInstrs`, leaving `f.body.drop k`
 existential. Keeps exclusive-path proofs fast (avoiding recursion-depth blowups on shared tails)
