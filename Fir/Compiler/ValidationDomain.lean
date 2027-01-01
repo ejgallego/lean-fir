@@ -6,17 +6,14 @@ public import Fir.Compiler.Contract
 # The domain checked by the executable Wasm validator
 
 The local closure-flow diagnostic is stronger than validation. These predicates
-let the coverage proofs use exactly the checks the validator performs, without
-changing the supported domain of either backend.
+let the coverage proofs use exactly the checks the validator performs, while the
+hosted backend keeps the closure-flow diagnostic.
 -/
 
 @[expose] public section
 
 namespace Fir.Compiler
 open Lean Fir.LeanIR Fir.Wasm Fir.Compiler.Contract
-
-def ValidatedProgram (p : ImpureProgram) : Prop :=
-  p.decls.all (supportedDecl p) = true ∧ reuseCapacitySafeProgram p = true
 
 theorem validated_of_supported {p : ImpureProgram} (h : WasmSupported p) :
     ValidatedProgram p := by
@@ -49,21 +46,13 @@ theorem validated_iff (p : ImpureProgram) :
   cases h : d.value with
   | extern | code => simp [validateSupportedDecl, h, throw, throwThe, MonadExceptOf.throw, pure, Except.pure]
 
-def ValidatedEntries (p : ImpureProgram) (entries : Array Name) : Prop :=
-  ValidatedProgram p ∧ entries.toList.Nodup ∧
-    ∀ e ∈ entries, ∃ d ∈ p.decls, d.name = e ∧ ∃ code, d.value = .code code
-
 theorem validatedEntries_of_supported {p : ImpureProgram} {es : Array Name}
     (h : SupportedEntries p es) : ValidatedEntries p es :=
   ⟨validated_of_supported h.1, h.2⟩
 
-def ValidatedBinary (p : ImpureProgram) (entries : Array Name) : Prop :=
-  ValidatedEntries p entries ∧
-    ∀ d ∈ p.decls, ∀ attr, d.value = .extern attr → residentExtern d = true
-
 theorem validatedBinary_of_supported {Export Abi : Type}
     {lookup : ByteArray → Name → Option (Export × Abi)} {p : ImpureProgram} {es : Array Name}
     (h : (binaryBackend lookup).Supported p es) : ValidatedBinary p es :=
-  ⟨validatedEntries_of_supported h.1, h.2⟩
+  h
 
 end Fir.Compiler

@@ -18,6 +18,10 @@ def addressLocal : FVarId := ⟨`address⟩
 def targetIdLocal : FVarId := ⟨`targetId⟩
 def arityLocal : FVarId := ⟨`arity⟩
 
+inductive Field where
+  | descriptorIndex | captureCount | closureBytes | targetIndex | closureArity
+  deriving Inhabited, Repr
+
 inductive LinkError where
   | invalidInput (error : SymbolicError)
   | missingAllocator
@@ -26,7 +30,7 @@ inductive LinkError where
   | reservedDeclaration (name : Name)
   | unsupportedOperation
   | unsupportedResult (result : AbiKind)
-  | metadataOverflow (label : String) (value : Nat)
+  | metadataOverflow (field : Field) (value : Nat)
   | incompatibleMemory
   | invalidOutput (error : SymbolicError)
   deriving Inhabited, Repr
@@ -43,12 +47,12 @@ def partialApplicationName (ordinal : Nat) : Name :=
 def captureId (index : Nat) : FVarId :=
   ⟨Name.mkSimple s!"capture_{index}"⟩
 
-private def checkedWord (label : String) (value : Nat) :
+private def checkedWord (field : Field) (value : Nat) :
     Except LinkError UInt32 :=
   if value < UInt32.size then
     pure (u32 value)
   else
-    throw (.metadataOverflow label value)
+    throw (.metadataOverflow field value)
 
 private def store32 (kind : AbiKind) (value : List Instruction)
     (offset : UInt32) : List Instruction :=
@@ -160,10 +164,10 @@ private def partialApplicationFunctionForKey
     throw (.unsupportedResult result)
   let some descriptorIndex := descriptorIndices.get? fields |
     throw (.missingClosureDescriptor fields)
-  let descriptorId ← checkedWord "closure descriptor id" descriptorIndex
-  let fixedField ← checkedWord "closure fixed count" fields.size
+  let descriptorId ← checkedWord .descriptorIndex descriptorIndex
+  let fixedField ← checkedWord .captureCount fields.size
   let layout := ClosureLayout.ofCaptures fields
-  let allocationBytes ← checkedWord "closure allocation bytes" layout.allocationBytes
+  let allocationBytes ← checkedWord .closureBytes layout.allocationBytes
   let stores ← captureStores fields
   return {
     name := partialApplicationName ordinal
@@ -366,8 +370,8 @@ physical closure layout.
       throw .unsupportedOperation
     let some name := helperNames.get? key |
       throw .unsupportedOperation
-    let targetId ← checkedWord "closure target id" targetIndex
-    let arity ← checkedWord "closure arity" arity
+    let targetId ← checkedWord .targetIndex targetIndex
+    let arity ← checkedWord .closureArity arity
     return rewrites.insert operation { name, targetId, arity }
   let functions := module.functions.map fun function =>
     { function with body := rewriteInstructions rewrites function.body }

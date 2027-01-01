@@ -13,43 +13,7 @@ namespace Fir.Compiler.LinkCoverageGeneral.CoreCoverage
 open Lean Lean.Compiler Fir.LeanIR Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Symbol
 open Fir.Compiler.Contract Fir.Compiler.GeneralCoverage Fir.Compiler.LinkCoverage Internal
 
-theorem smallerAlt {cs : LCNF.Cases .impure} {a : LCNF.Alt .impure} (ha : a ∈ cs.alts.toList) :
-    sizeOf a.getCode < sizeOf (LCNF.Code.cases cs) := by
-  have lt : sizeOf a < sizeOf (LCNF.Code.cases cs) := by
-    cases cs with
-    | mk tn rt d alts =>
-      cases alts with
-      | mk l =>
-        change a ∈ l at ha
-        have h1 := List.sizeOf_lt_of_mem ha
-        simp +arith at h1 ⊢
-        omega
-  cases a with
-  | default body => change sizeOf body < _; simp +arith at lt ⊢; omega
-  | ctorAlt info body => change sizeOf body < _; simp +arith at lt ⊢; omega
-  | alt _ _ _ imp => nomatch imp
-
-/-- Visit each source let once, including join bodies and all alternatives. -/
-def lets : LCNF.Code .impure → List (LCNF.LetDecl .impure)
-  | .let decl cont => decl :: lets cont
-  | .fun _ _ imp => nomatch imp
-  | .jp decl cont => lets decl.value ++ lets cont
-  | .cases cs => cs.alts.toList.attach.flatMap fun a => lets a.val.getCode
-  | .oset _ _ _ cont | .uset _ _ _ cont | .sset _ _ _ _ _ cont
-  | .setTag _ _ cont | .inc _ _ _ _ cont | .dec _ _ _ _ _ cont
-  | .del _ cont => lets cont
-  | .jmp _ _ | .return _ | .unreach _ => []
-termination_by c => sizeOf c
-decreasing_by
-  all_goals first
-    | exact smallerAlt (Subtype.property _)
-    | simp +arith
-  all_goals cases ‹LCNF.FunDecl .impure›; simp +arith [LCNF.FunDecl.value]
-
-def declLets (d : LCNF.Decl .impure) : List (LCNF.LetDecl .impure) :=
-  match d.value with
-  | .code c => lets c
-  | .extern _ => []
+export Fir.Compiler.BinarySource (smallerAlt lets declLets HasLiteral)
 
 /-- The kinds in scope for the entire body, independent of the current joins. -/
 def globals? (p : ImpureProgram) (d : LCNF.Decl .impure) : Option LocalKinds := do
@@ -64,9 +28,6 @@ def Site (p : ImpureProgram) (globals : LocalKinds) (l : LCNF.LetDecl .impure) :
 
 def Sites (p : ImpureProgram) (globals : LocalKinds) (c : LCNF.Code .impure) : Prop :=
   ∀ l ∈ lets c, Site p globals l
-
-def HasLiteral (p : ImpureProgram) (v : LCNF.LitValue) : Prop :=
-  ∃ d ∈ p.decls, ∃ l ∈ declLets d, l.value = .lit v
 
 /-- At most one descriptor can come from this source binding. -/
 def direct? (p : ImpureProgram) (d : LCNF.Decl .impure) (l : LCNF.LetDecl .impure) :

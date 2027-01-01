@@ -1,6 +1,7 @@
 module
 
 public import Fir.Compiler.LCNF
+public import Fir.Wasm.Concrete.SizeLimit
 public import Fir.Wasm.Emit.BitExactFloat
 public import Fir.Wasm.Emit.ClosureDispatch
 public import Fir.Wasm.Emit.CompilerPrivate
@@ -23,6 +24,7 @@ open Fir.LeanIR.Impure
 inductive CompileError where
   | lowering (error : Fir.Wasm.SupportedLoweringError)
   | encoding (error : Fir.Wasm.Emit.EncodeError)
+  | tooLarge (kind : Concrete.TargetSizeLimit) (n : Nat) (early : kind ≠ .binaryBytes)
   | manifest (message : String)
   deriving Inhabited, Repr
 

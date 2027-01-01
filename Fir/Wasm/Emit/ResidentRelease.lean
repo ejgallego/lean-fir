@@ -34,6 +34,8 @@ inductive LinkError where
   | unsupportedOperation
   | amountOverflow (amount : Nat)
   | descriptorOverflow (count : Nat)
+  | captureCountOverflow (count : Nat)
+  | descriptorIndexOverflow (index : Nat)
   | incompatibleMemory
   | invalidOutput (error : SymbolicError)
   deriving Inhabited, Repr
@@ -184,8 +186,8 @@ def descriptorOwnedFields (descriptor : Array AbiKind) :
     List (Array AbiKind) → Nat → Except LinkError (List Instruction)
   | [], _ => pure [.unreachable]
   | descriptor :: descriptors, index => do
-    let descriptorIndex ← checkedWord index
-    let captureCount ← checkedWord descriptor.size
+    let descriptorIndex ← (checkedWord index).mapError fun _ => .descriptorIndexOverflow index
+    let captureCount ← (checkedWord descriptor.size).mapError fun _ => .captureCountOverflow descriptor.size
     let rest ← descriptorReleaseBody recycle descriptors (index + 1)
     return (
       [.localGet descriptorLocal] ++

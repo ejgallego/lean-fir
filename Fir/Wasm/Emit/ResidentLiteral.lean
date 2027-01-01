@@ -15,12 +15,16 @@ private def addressLocal : FVarId := ⟨`address⟩
 private def savedScratchLocal : FVarId := ⟨`savedScratch⟩
 private def resultLocal : FVarId := ⟨`result⟩
 
+inductive Field where
+  | stringBytes | immediate | naturalLimbs | naturalBytes | stringAllocation
+  deriving Inhabited, Repr
+
 inductive LinkError where
   | invalidInput (error : SymbolicError)
   | missingAllocator
   | reservedDeclaration (name : Name)
   | unsupportedOperation
-  | metadataOverflow (label : String) (value : Nat)
+  | metadataOverflow (field : Field) (value : Nat)
   | incompatibleMemory
   | invalidOutput (error : SymbolicError)
   deriving Inhabited, Repr
@@ -63,12 +67,12 @@ def operationName (ordinal : Nat) : RuntimeOp → Name
   | .literal (.str _) _ => stringName ordinal
   | _ => Name.mkSimple s!"fir_unsupported_literal_{ordinal}"
 
-private def checkedWord (label : String) (value : Nat) :
+private def checkedWord (field : Field) (value : Nat) :
     Except LinkError UInt32 :=
   if value < UInt32.size then
     pure (u32 value)
   else
-    throw (.metadataOverflow label value)
+    throw (.metadataOverflow field value)
 
 /-- The byte count of a string literal. A literal above the size limit of
 strings is rejected, since `stringFunction` allocates its block directly. -/
@@ -76,7 +80,7 @@ private def checkedByteCount (value : Nat) : Except LinkError UInt32 :=
   if value ≤ maxImmediatePayload then
     pure (u32 value)
   else
-    throw (.metadataOverflow "string UTF-8 byte count" value)
+    throw (.metadataOverflow .stringBytes value)
 
 #guard (checkedByteCount maxImmediatePayload).toOption == some 0x7fffffff
 #guard (checkedByteCount (maxImmediatePayload + 1)).toOption == none
@@ -139,7 +143,7 @@ private def naturalFunction (name : Name) (value : Nat)
   unless isNaturalLiteral (.literal (.nat value) result) do
     throw .unsupportedOperation
   if value ≤ maxImmediatePayload then
-    let encoded ← checkedWord "immediate natural literal" (value * 2 + 1)
+    let encoded ← checkedWord .immediate (value * 2 + 1)
     return {
       name
       params := #[]
@@ -148,9 +152,9 @@ private def naturalFunction (name : Name) (value : Nat)
       body := [.i32Const result encoded, .ret] }
   else
     let limbs := naturalLimbs value
-    let limbCount ← checkedWord "natural literal limb count" limbs.length
+    let limbCount ← checkedWord .naturalLimbs limbs.length
     let allocationSize := align8 (headerBytes + naturalLimbBytes * limbs.length)
-    let allocationBytes ← checkedWord "natural allocation bytes"
+    let allocationBytes ← checkedWord .naturalBytes
       allocationSize
     return {
       name
@@ -188,7 +192,7 @@ private def stringFunction (name : Name) (value : String)
   let bytes := value.toUTF8.data.toList
   let byteCount ← checkedByteCount bytes.length
   let allocationSize := align8 (headerBytes + bytes.length)
-  let allocationBytes ← checkedWord "string allocation bytes" allocationSize
+  let allocationBytes ← checkedWord .stringAllocation allocationSize
   return {
     name
     params := #[]

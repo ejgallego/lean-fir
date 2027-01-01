@@ -35,6 +35,8 @@ inductive LinkError where
   | reservedDeclaration (name : Name)
   | unsupportedOperation
   | descriptorOverflow (count : Nat)
+  | captureCountOverflow (count : Nat)
+  | descriptorIndexOverflow (index : Nat)
   | incompatibleMemory
   | malformedAllocator
   | malformedLazyCache (name : Name)
@@ -119,7 +121,7 @@ def descriptorBody
   if h : index < descriptors.size then
     let descriptor := descriptors[index]
     if UInt32.size ≤ index || UInt32.size ≤ descriptor.size then
-      throw (.descriptorOverflow (max index descriptor.size))
+      throw (if UInt32.size ≤ index then .descriptorIndexOverflow index else .captureCountOverflow descriptor.size)
     let rest ← descriptorBody descriptors (index + 1)
     return (
       [.localGet descriptorLocal] ++

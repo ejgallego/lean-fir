@@ -1,6 +1,7 @@
 module
 
 public import Fir.Compiler.Target
+public import Fir.Compiler.BinaryDomain
 public import Fir.LeanIR.Spec.Proofs.Execution
 public import Fir.LeanIR.Spec.Ownership.Check
 public import Fir.Compiler.Unrefined
@@ -763,11 +764,15 @@ def hostedBackend {Artifact Export Abi : Type} (adapt : Fir.Wasm.Module → Exce
   tooLarge := fun e => e = hostedTooLargeError
 
 /-- Explicit size limit (256 MiB) for closed `.wasm` binaries. -/
-def maxBinaryBytes : Nat := 2 ^ 28
+def maxBinaryBytes : Nat := binaryByteLimit
 
-/-- Refusal returned when an encoded `.wasm` binary exceeds `maxBinaryBytes`. -/
-def binaryTooLargeError : String :=
-  "encoded .wasm binary exceeds 256 MiB limit"
+/-- Preserve the actual encoded length, even when it exceeds a machine word. -/
+def binaryTooLargeError (n : Nat) : BinaryCompileError := .tooLarge .binaryBytes n
+
+/-- Only native size errors can cross the binary boundary as refusals. -/
+def binaryReportError : Fir.Wasm.Emit.ResidentPanicReport.Error → BinaryCompileError
+  | .linker (.tooLarge k n _) => .tooLarge k n
+  | e => .other (reprStr e)
 
 /-- A compiled `.wasm` binary paired with the linked symbolic module that
 encoded to it. Decoding and execution inspect only `bytes`. -/
@@ -785,25 +790,25 @@ same physical export name that this pipeline requests from the linker.
 Binaries exceeding `maxBinaryBytes` (256 MiB) are refused with
 `binaryTooLargeError`. -/
 def compileBinaryArtifact (program : ImpureProgram) (entries : Array Name) :
-    Except String BinaryArtifact := do
-  let source ← lowerWithTailCalls program
+    Except BinaryCompileError BinaryArtifact := do
+  let source ← (lowerWithTailCalls program).mapError .other
   let module := Fir.Wasm.Emit.BinaryNames.prepare source
   let exports := entries.map Fir.Wasm.Symbol.binaryName
   let (linked,_) ← Fir.Wasm.Emit.ResidentPanicReport.link { capacity := floorReportBytes }
     (Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy module exports) module
-    |>.mapError reprStr
-  unless linked.memory.isSome do throw "module without resident linear memory"
-  unless linked.runtimeOperations.isEmpty do throw "unlinked runtime operations"
-  unless linked.imports.all (·.operation?.isNone) do throw "private runtime imports"
+    |>.mapError binaryReportError
+  unless linked.memory.isSome do throw (.other "module without resident linear memory")
+  unless linked.runtimeOperations.isEmpty do throw (.other "unlinked runtime operations")
+  unless linked.imports.all (·.operation?.isNone) do throw (.other "private runtime imports")
   match hEnc : Fir.Wasm.Emit.encode linked with
-  | .error e => throw (reprStr e)
+  | .error e => throw (.other (reprStr e))
   | .ok bytes =>
     if bytes.size ≤ maxBinaryBytes then
       return ⟨bytes, linked, source, hEnc⟩
     else
-      throw binaryTooLargeError
+      throw (binaryTooLargeError bytes.size)
 
-def compileBinary (program : ImpureProgram) (entries : Array Name) : Except String ByteArray :=
+def compileBinary (program : ImpureProgram) (entries : Array Name) : Except BinaryCompileError ByteArray :=
   (compileBinaryArtifact program entries).map (·.bytes)
 
 theorem compileBinaryArtifact_size_le {program : ImpureProgram} {entries : Array Name}
@@ -823,9 +828,9 @@ theorem compileBinaryArtifact_source {program : ImpureProgram} {entries : Array 
     lowerWithTailCalls program = .ok art.source := by
   unfold compileBinaryArtifact at h
   cases lowered : lowerWithTailCalls program with
-  | error e => simp [lowered, Bind.bind, Except.bind] at h
+  | error e => simp [lowered, Except.mapError, Bind.bind, Except.bind] at h
   | ok m =>
-    simp only [lowered, Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe,
+    simp only [lowered, Except.mapError, Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe,
       MonadExceptOf.throw] at h
     repeat' first
       | split at h
@@ -847,12 +852,6 @@ theorem compileBinary_size_le {program : ImpureProgram} {entries : Array Name}
   obtain ⟨art, hArt, rfl⟩ := compileBinary_eq_ok_iff.mp h
   exact compileBinaryArtifact_size_le hArt
 
-/-- The linker implements this extern at the signature that lowering gives it. -/
-def residentExtern (d : Spec.Decl) : Bool :=
-  match Fir.Wasm.externalImport d with
-  | .ok i => Fir.Wasm.Emit.ResidentLinker.implements d.name i.signature
-  | .error _ => false
-
 /-- Tier 3: `.wasm` bytes paired with their linked module. `lookupExport` is
 the trusted decoder and inspects only `art.bytes`. Coverage asks only for
 primitives that the linker implements, at the signatures it implements, and
@@ -862,16 +861,36 @@ def binaryBackend {Export Abi : Type} (lookupExport : ByteArray → Name → Opt
   Artifact := BinaryArtifact
   Export := Export
   EntryAbi := Abi
-  CompileError := String
+  CompileError := BinaryCompileError
   compile := fun program entries => do
     let art ← compileBinaryArtifact program entries
     if entries.all (fun name => (lookupExport art.bytes (Fir.Wasm.Symbol.binaryName name)).isSome) then
       return art
-    else throw "missing requested export in decoded .wasm binary"
+    else throw (.other "missing requested export in decoded .wasm binary")
   lookupExport := fun art name => lookupExport art.bytes (Fir.Wasm.Symbol.binaryName name)
-  Supported := fun program entries => SupportedEntries program entries ∧
-    ∀ d ∈ program.decls, ∀ attr, d.value = .extern attr → residentExtern d = true
-  tooLarge := fun e => e = binaryTooLargeError
+  Supported := ValidatedBinary
+  tooLarge := fun e => ∃ k n, e = .tooLarge k n
+
+/-- The actual bytes produced before the final size check and export lookup. -/
+def Encoded (p : ImpureProgram) (entries : Array Name) (bytes : ByteArray) : Prop :=
+  ∃ lowered linked desc,
+    lowerWithTailCalls p = .ok lowered ∧
+    Fir.Wasm.Emit.ResidentPanicReport.link { capacity := floorReportBytes }
+      (Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy
+        (Fir.Wasm.Emit.BinaryNames.prepare lowered) (entries.map Fir.Wasm.Symbol.binaryName))
+      (Fir.Wasm.Emit.BinaryNames.prepare lowered) = .ok (linked, desc) ∧
+    linked.memory.isSome = true ∧ linked.runtimeOperations.isEmpty = true ∧
+    linked.imports.all (·.operation?.isNone) = true ∧ Fir.Wasm.Emit.encode linked = .ok bytes
+
+/-- Required alongside Covers at the decoded binary backend. -/
+def BinaryHonesty {Export Abi : Type} (lookup : ByteArray → Name → Option (Export × Abi)) : Prop :=
+  ∀ (m : Spec.Module) (entry : Name) (entries : Array Name),
+    Accepted m entry → (binaryBackend lookup).Supported m.program entries → entry ∈ entries →
+    let result := (binaryBackend lookup).compile m.program entries
+    (∀ k ≠ TargetSizeLimit.binaryBytes, ∀ n,
+      result = .error (.tooLarge k n) → Exceeds m.program k n) ∧
+    (∀ n, result = .error (.tooLarge .binaryBytes n) ↔
+      ∃ bytes, Encoded m.program entries bytes ∧ n = bytes.size ∧ maxBinaryBytes < n)
 
 /-- Target execution for the binary backend depends only on the encoded `.wasm`
 bytes and on the names of the cache slots. The bytes do not contain the names of the

@@ -173,11 +173,50 @@ private def validatePolicy (policy : Policy) : Except Source.CompileError Unit :
       throw (.manifest
         s!"resident linker policy contains duplicate allowed imports: {declarations}")
 
+/-- The measured operand crosses the planning and report layers before any
+diagnostic is rendered. The encoder alone can report the artifact length. -/
+def literalLimit : ResidentLiteral.LinkError → Option Source.CompileError
+  | .metadataOverflow .stringBytes n => some (.tooLarge .stringBytes n (by decide))
+  | .metadataOverflow .naturalLimbs n => some (.tooLarge .naturalLimbs n (by decide))
+  | .metadataOverflow .naturalBytes n => some (.tooLarge .naturalBytes n (by decide))
+  | _ => none
+
+def closureLimit : ResidentClosureAllocation.LinkError → Option Source.CompileError
+  | .metadataOverflow .targetIndex n => some (.tooLarge .targetIndex n (by decide))
+  | .metadataOverflow .descriptorIndex n => some (.tooLarge .descriptorIndex n (by decide))
+  | .metadataOverflow .captureCount n => some (.tooLarge .captureCount n (by decide))
+  | .metadataOverflow .closureArity n => some (.tooLarge .closureArity n (by decide))
+  | .metadataOverflow .closureBytes n => some (.tooLarge .closureBytes n (by decide))
+  | _ => none
+
+def runtimeLimit : ResidentRuntime.LinkError → Option Source.CompileError
+  | .projectionOffsetOverflow n => some (.tooLarge .projectionOffset n (by decide))
+  | .closureMetadataOverflow .targetIndex n => some (.tooLarge .targetIndex n (by decide))
+  | .closureMetadataOverflow .descriptorIndex n => some (.tooLarge .descriptorIndex n (by decide))
+  | .closureMetadataOverflow .captureCount n => some (.tooLarge .captureCount n (by decide))
+  | .closureMetadataOverflow .closureArity n => some (.tooLarge .closureArity n (by decide))
+  | _ => none
+
+def releaseLimit : ResidentRelease.LinkError → Option Source.CompileError
+  | .descriptorOverflow n => some (.tooLarge .descriptorCount n (by decide))
+  | .descriptorIndexOverflow n => some (.tooLarge .descriptorIndex n (by decide))
+  | .captureCountOverflow n => some (.tooLarge .captureCount n (by decide))
+  | _ => none
+
+def cacheLimit : ResidentCache.LinkError → Option Source.CompileError
+  | .descriptorOverflow n => some (.tooLarge .descriptorCount n (by decide))
+  | .descriptorIndexOverflow n => some (.tooLarge .descriptorIndex n (by decide))
+  | .captureCountOverflow n => some (.tooLarge .captureCount n (by decide))
+  | _ => none
+
 def transform [Repr error] (label : String)
-    (link : Module → Except error Module) (module : Module) :
+    (link : Module → Except error Module) (module : Module)
+    (limit? : error → Option Source.CompileError := fun _ => none) :
     Except Source.CompileError Module :=
   link module |>.mapError fun error =>
-    .manifest s!"failed to internalize resident {label}: {repr error}"
+    match limit? error with
+    | some cause => cause
+    | none => .manifest s!"failed to internalize resident {label}: {repr error}"
 
 def applyStep (validate : Bool) (step : Step) (module : Module) :
     Except Source.CompileError Module :=
@@ -192,31 +231,31 @@ def applyStep (validate : Bool) (step : Step) (module : Module) :
         (ResidentRuntime.internalizeReadProjections · validate) module
   | .closureProjections =>
       transform "closure projections"
-        (ResidentRuntime.internalizeClosureProjections · validate) module
+        (ResidentRuntime.internalizeClosureProjections · validate) module runtimeLimit
   | .closureMatches =>
       transform "closure matches"
-        (ResidentRuntime.internalizeClosureMatches · validate) module
+        (ResidentRuntime.internalizeClosureMatches · validate) module runtimeLimit
   | .allocator => transform "allocator" (ResidentAllocator.install · validate) module
   | .constructors =>
       transform "constructor allocation"
         (ResidentConstructor.internalizeConstructors · validate) module
   | .immediateNaturals =>
       transform "immediate Naturals"
-        (ResidentLiteral.internalizeImmediateNaturals · validate) module
+        (ResidentLiteral.internalizeImmediateNaturals · validate) module literalLimit
   | .partialApplications =>
       transform "partial applications"
-        (ResidentClosureAllocation.internalizePartialApplications · validate) module
+        (ResidentClosureAllocation.internalizePartialApplications · validate) module closureLimit
   | .setters =>
       transform "setters" (ResidentMutation.internalizeSetters · validate) module
   | .increments =>
       transform "increments"
         (ResidentReferenceCount.internalizeIncrements · validate) module
   | .releases =>
-      transform "releases" (ResidentRelease.internalizeReleases · validate) module
+      transform "releases" (ResidentRelease.internalizeReleases · validate) module releaseLimit
   | .tagSetters =>
       transform "tag setters" (ResidentMutation.internalizeTagSetters · validate) module
   | .cacheSets =>
-      transform "cache publication" (ResidentCache.internalizeCacheSets · validate) module
+      transform "cache publication" (ResidentCache.internalizeCacheSets · validate) module cacheLimit
   | .scalarBoxesAvailable =>
       transform "available scalar boxes"
         (ResidentScalarBox.internalizeAvailable · validate) module
@@ -246,7 +285,7 @@ def applyStep (validate : Bool) (step : Step) (module : Module) :
       transform "available Name operations"
         (ResidentName.internalizeAvailable · validate) module
   | .stringLiterals =>
-      transform "String literals" (ResidentLiteral.internalizeStrings · validate) module
+      transform "String literals" (ResidentLiteral.internalizeStrings · validate) module literalLimit
   | .fallbacks =>
       transform "fallbacks" (ResidentFallback.internalize · validate) module
   | .fallbacksAvailable =>

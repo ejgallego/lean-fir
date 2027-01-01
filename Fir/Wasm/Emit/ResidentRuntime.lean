@@ -1,6 +1,7 @@
 module
 
 public import Fir.Wasm.ConstructorField
+public import Fir.Wasm.Concrete.SizeLimit
 public import Fir.Wasm.Concrete.RuntimeLayout
 public import Fir.Wasm.Emit.Binary
 public import Fir.Wasm.Emit.MapCalls
@@ -332,6 +333,10 @@ def isSharedModule : Module := {
   runtimeOperations := #[]
   memory := some residentMemory }
 
+inductive Field where
+  | descriptorIndex | captureCount | targetIndex | closureArity
+  deriving Inhabited, Repr
+
 inductive LinkError where
   | invalidInput (error : SymbolicError)
   | missingOperation (name : Name)
@@ -342,7 +347,7 @@ inductive LinkError where
   | unsupportedClosureMatch
   | missingClosureTarget (function : Name)
   | missingClosureApplicationGlobals
-  | closureMetadataOverflow (value : Nat)
+  | closureMetadataOverflow (field : Field) (value : Nat)
   | projectionOffsetOverflow (value : Nat)
   | callSite (error : ResidentCallSite.Error)
   | incompatibleMemory
@@ -1061,11 +1066,11 @@ def isClosureMatch : RuntimeOp → Bool
   | .closureMatches .. => true
   | _ => false
 
-private def checkedClosureWord (value : Nat) : Except LinkError UInt32 :=
+private def checkedClosureWord (field : Field) (value : Nat) : Except LinkError UInt32 :=
   if value < UInt32.size then
     pure (UInt32.ofNat value)
   else
-    throw (.closureMetadataOverflow value)
+    throw (.closureMetadataOverflow field value)
 
 private def projectedCaptureCount (descriptor : Array AbiKind) : Nat :=
   descriptor.foldl (init := 0) fun count kind =>
@@ -1094,7 +1099,7 @@ private def beginClosureApplication
     (globals : ClosureApplicationGlobals) (descriptor : Array AbiKind)
     (recycle : Bool := false) :
     Except LinkError (List Instruction) := do
-  let projectionCount ← checkedClosureWord (projectedCaptureCount descriptor)
+  let projectionCount ← checkedClosureWord .captureCount (projectedCaptureCount descriptor)
   let clearIfComplete :=
     if projectionCount == 0 then clearClosureApplication globals else []
   let exclusiveBody :=
@@ -1151,8 +1156,8 @@ private def closureDescriptorApplicationBody
     Except LinkError (List Instruction) := do
   if h : index < descriptors.size then
     let descriptor := descriptors[index]
-    let descriptorId ← checkedClosureWord index
-    let fixed ← checkedClosureWord descriptor.size
+    let descriptorId ← checkedClosureWord .descriptorIndex index
+    let fixed ← checkedClosureWord .captureCount descriptor.size
     let body ← beginClosureApplication globals descriptor recycle
     let rest ← closureDescriptorApplicationBody descriptors globals
       (index + 1) recycle
@@ -1192,9 +1197,9 @@ def takeClosureApplicationName : Name := `fir_take_closure_application
     | none => throw .unsupportedClosureMatch
   let some name := closureMatchName? dispatch operation |
     throw .unsupportedClosureMatch
-  let targetId ← checkedClosureWord targetId
-  let arity ← checkedClosureWord arity
-  let fixed ← checkedClosureWord fixed
+  let targetId ← checkedClosureWord .targetIndex targetId
+  let arity ← checkedClosureWord .closureArity arity
+  let fixed ← checkedClosureWord .captureCount fixed
   let compareMetadata :=
     [.localGet objectParam,
       .i32Load .uint32 (offset headerAux0Offset)] ++
