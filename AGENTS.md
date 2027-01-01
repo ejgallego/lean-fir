@@ -36,8 +36,9 @@ times. If your work breaks one, stop and tell Emilio.
     When a hard step fails, say so at once and do not adjust the goal.
 11. **Long-term quality over shortcuts; avoid rabbit holes.** Invest in clean
     statements, sound architecture, and fast builds even when refactoring is
-    real work. Use the shortest path to prevent rabbit holes, and defer extra
-    features and runtime micro-optimizations until after the proof, chosen by
+    real work. Among the paths that keep commandments 1–10, take the shortest.
+    Quality decides statements and architecture; speed decides features and
+    runtime tuning, which wait until after the proof and are then chosen by
     benchmarks.
 
 ## Autonomy and coordination
@@ -103,25 +104,37 @@ They cover `CompilerV2Goal`, `Correct`, `ResultRel`, `LegalInput`, `Accepted`,
   approved by Emilio, before any work on it lands. Agents do not negotiate
   clauses in parallel threads. Drafts stay on one branch.
 - **Diagnose elective widening first:** before proposing or proving an elective
-  statement or domain widening, list the exact first refusal cause and measured
-  marginal gain on `prettyM`, `lean-zip`, `con-leche`, and the corpus. A small
-  gain is a stop signal for elective widening, never a veto on correctness
-  fixes, non-vacuity, or universal proof obligations.
-- **Direction separate from diff:** on material statement or contract proposals,
-  reviewers answer separately (a) whether the direction is right and (b) whether
-  the exact text/proof holds, with a falsification attempt and written stop
-  condition run first (not forced per lemma).
+  statement or domain widening (elective = not needed to make a current
+  statement true or non-vacuous, and not a proof obligation already owed), list
+  the exact first refusal cause and measured marginal gain (programs or
+  declarations newly accepted) on `prettyM`, `lean-zip`, `con-leche`, and the
+  corpus. A small gain is a stop signal for elective widening, never a veto on
+  correctness fixes, non-vacuity, or universal proof obligations.
+- **Direction separate from diff:** on material statement or contract
+  proposals, the proposer runs a falsification attempt and writes a stop
+  condition before asking for review; reviewers then answer separately (a)
+  whether the direction is right and (b) whether the exact text/proof holds
+  (not forced per lemma).
 - **One-page walkthrough & exact-words approval:** every statement RFC includes
   a one-page walkthrough with a concrete example before heavy proof work. Only
   Emilio's exact quoted words linked to revision and scope count as approval
-  (general preference is not clause approval).
-- **Standing class for pure additive primitive rows:** purely additive
-  `PrimitiveTypes.lean`/`PrimitiveTable.lean` rows whose meaning is Lean's own
-  non-opaque function (zero `Contract.lean`, `Spec/{Model,Step,HeapWF}`, or
-  layout edits) may land via the Primitives Track with exact Lean citations,
-  two independent reviews, 3-way validation, and the Blueprint sync in the same
-  landing. Opaque C models, new `argTypes` preconditions, modified meanings,
-  and layout edits stay in the Core RFC queue.
+  (general preference is not clause approval, and approval of one revision does
+  not carry to the next).
+- **Standing class for pure additive primitive rows** *(Emilio's standing
+  approval on `f52148cf8`: `"1 done 2 sure"` and `"1 ok"` approving Choice (i)
+  with Fable's tightenings)*: purely additive
+  `PrimitiveTypes.lean`/`PrimitiveTable.lean` rows for previously unlisted
+  names may land via the Primitives Track without a separate Core RFC when they
+  use only existing `ArgType` constructors (first `argTypes` row for that name,
+  no new `ArgType` constructor or rule), use an existing call route and charge,
+  cite a Lean definition body that the row implements (zero `Contract.lean`,
+  `Spec/{Model,Step,HeapWF}`, borrow-signature, allocation-route/reserve, or
+  layout edits), and land together with their proof, exact Lean citations, two
+  independent reviews, 3-way validation (native Lean, `Spec` machine, Wasm
+  binary), and the Blueprint sync in the same landing. Opaque `@[extern]`
+  functions without a cited Lean body, new `ArgType` constructors or rules, new
+  call routes/reserves, modified meanings, borrow-signature changes, and layout
+  edits stay in the Core RFC queue.
 - **Defects become cards:** file a `bugs/` card and repair the implementation.
 - **Milestones first:** do not mix a new statement with proof work that is
   about to land.
