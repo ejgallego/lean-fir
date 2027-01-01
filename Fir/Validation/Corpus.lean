@@ -9,6 +9,7 @@ import Fir.Validation.Corpus.PostConversion3
 import Fir.Validation.Corpus.PostConversion4
 import Fir.Validation.Corpus.FixedWidth
 import Fir.Validation.Corpus.ResetReuse
+import Fir.Validation.Corpus.ByteArrayMk
 
 namespace Fir.Validation.Corpus
 
@@ -44,6 +45,7 @@ private def withWordSizeTags (validationCase : Case) : Case :=
 private def rawCases : Array Case :=
   preConversionCases ++ signedEntryCases ++ signedResultCases ++
     conversionCases ++ postConversionCases ++ expandResetReuseCases ++
+    byteArrayMkCases ++
     int8Cases ++ int16Cases ++ int32Cases ++ int64Cases ++ isizeCases ++
       signedCrossConversionCases
 

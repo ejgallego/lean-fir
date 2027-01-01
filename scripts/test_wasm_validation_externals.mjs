@@ -1632,6 +1632,35 @@ for (const [handler, leftValue, rightValue, expected] of [
 }
 
 {
+  const mkByteArray = validationExternalRegistry["ByteArray.mk"];
+  const boxed = values => values.map(value => ({ kind: "tagged", payload: BigInt(value) }));
+  const pack = (values, capacity, prepare = () => {}) => {
+    const host = new SemanticHost();
+    const source = host.alloc({ kind: "array", elements: boxed(values), capacity });
+    prepare(host, source);
+    const packed = invoke(mkByteArray, host, [source]);
+    assert.notEqual(packed.location, source.location);
+    assert.equal(host.liveCell(packed.location).rc, 1);
+    assert.deepStrictEqual(host.liveCell(packed.location).object,
+      { kind: "byteArray", value: values });
+    return { host, source };
+  };
+  for (const [values, capacity] of [[[], 0], [[0, 255], 2], [[0, 255], 4]]) {
+    const { host, source } = pack(values, capacity);
+    assert.throws(() => host.liveCell(source.location)); // the only owner was consumed
+  }
+  const shared = pack([0, 255], 2, (host, source) => host.incLocation(source.location, 1));
+  assert.equal(shared.host.liveCell(shared.source.location).rc, 1);
+  assert.deepStrictEqual(shared.host.liveCell(shared.source.location).object,
+    { kind: "array", elements: boxed([0, 255]), capacity: 2 });
+  const persistent = pack([0, 255], 2, (host, source) => {
+    host.liveCell(source.location).persistent = true;
+  });
+  assert.equal(persistent.host.liveCell(persistent.source.location).persistent, true);
+  assert.throws(() => pack([256], 1), /boxed UInt8/);
+}
+
+{
   const setArray = validationExternalRegistry["Array.set!"];
   const usetArray = validationExternalRegistry["Array.uset"];
   const emptyArrayWithCapacity =

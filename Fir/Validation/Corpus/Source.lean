@@ -448,6 +448,42 @@ def cachedSharedUInt8ArrayDagReuse
   let second := cachedSharedUInt8ArrayOwner
   (first, outside, result, second)
 
+/-- Lean compiles the constructor `ByteArray.mk` to a runtime call that consumes the array. -/
+@[noinline]
+def byteArrayPack (bytes : Array UInt8) : ByteArray :=
+  ⟨bytes⟩
+
+@[noinline]
+def byteArrayPackShared (bytes : Array UInt8) : Array UInt8 × ByteArray :=
+  (bytes, ⟨bytes⟩)
+
+/-- With a large enough `capacity` the packed array has more room than elements. -/
+@[noinline]
+def byteArrayPackPushed (capacity : Nat) (first second : UInt8) : ByteArray :=
+  ⟨((Array.emptyWithCapacity capacity).push first).push second⟩
+
+/-- `cachedSharedUInt8ArrayOwner` with a `ByteArray` child, which source code packs itself. -/
+structure CachedSharedByteArrayOwner where
+  left : ByteArray
+  right : ByteArray
+  payload : Nat
+
+@[noinline]
+def cachedSharedByteArrayOwner : CachedSharedByteArrayOwner :=
+  let data : Array UInt8 :=
+    ((((Array.emptyWithCapacity 4).push 0).push 127).push 128).push 255
+  let child : ByteArray := ⟨data⟩
+  { left := child, right := child, payload := 18446744073709551616 }
+
+@[noinline]
+def cachedSharedByteArrayCopyOnWrite (index : Nat) :
+    CachedSharedByteArrayOwner × ByteArray × ByteArray × CachedSharedByteArrayOwner :=
+  let first := cachedSharedByteArrayOwner
+  let outside := first.left
+  let result := first.right.set! index 255
+  let second := cachedSharedByteArrayOwner
+  (first, outside, result, second)
+
 @[noinline]
 def stringPushnNonBmp (source : String) (count : Nat) : String :=
   String.Internal.pushn source '😀' count

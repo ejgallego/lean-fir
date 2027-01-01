@@ -72,7 +72,7 @@ run_cmd do
       caught := caught + 1
   if caught < 80 then logError m!"control: only {caught} programs with exchanged arms differ"
   let counts := (Corpus.cases.size, strict, wide, ordered)
-  unless counts == (725, 448, 643, 47) do
+  unless counts == (730, 451, 647, 48) do
     logError m!"programs, accepted by checkOwnership, accepted by checkTier1Wide, \
       rejected with an initialization order: {counts}"
   setEnv saved

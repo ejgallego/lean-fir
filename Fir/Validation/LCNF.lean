@@ -1247,6 +1247,26 @@ private def byteArraySetExternal (request : ExternalRequest) (runtime : RuntimeS
     nextLocation := runtime.nextLocation
     world := runtime.world }
 
+/-- `lean_byte_array_mk` consumes its array and always allocates: the bytes are
+unpacked from the boxed elements into a new object, also when the array is unique. -/
+private def byteArrayMkExternal (request : ExternalRequest) (runtime : RuntimeState) :
+    Except RuntimeFault ExternalResponse := do
+  let [array] := request.args.toList
+    | throw (.arityMismatch 1 request.args.size)
+  let (location, _, elements, _) ← externalArrayCell request runtime array
+  let bytes ← elements.mapM fun
+    | .object (.tagged payload) =>
+      if payload.toNat < UInt8.size then pure payload.toUInt8
+      else throw (.externalFailure request.name "element is not a boxed UInt8")
+    | _ => throw (.externalFailure request.name "element is not a boxed UInt8")
+  let runtime ← decLocation runtime location
+  let (runtime, reference) := alloc runtime (.byteArray bytes)
+  return {
+    value := .object reference
+    heap := runtime.heap
+    nextLocation := runtime.nextLocation
+    world := runtime.world }
+
 private def replaceArrayAtExternal
     (request : ExternalRequest) (runtime : RuntimeState) (array : Value)
     (index : Nat) (replacement : Value) (requireInBounds : Bool) :
@@ -1663,6 +1683,41 @@ private def byteArraySetSharedGuard : Bool :=
 
 #guard byteArraySetUniqueGuard
 #guard byteArraySetSharedGuard
+
+/-- Packs `payloads` from an array of the given capacity that has `owners` owners, or is
+persistent when `owners` is zero. The call takes one owner; the array dies with its last one. -/
+private def byteArrayMkGuard (payloads : Array UInt64) (capacity owners : Nat)
+    (expected : Array UInt8) : Bool :=
+  let object := HeapObject.array (payloads.map fun payload => .object (.tagged payload)) capacity
+  let (runtime, reference) := alloc {} object
+  let result : Except RuntimeFault Bool := do
+    let .heap location := reference | return false
+    let cell ← getLiveCell runtime location
+    let runtime ← setCell runtime location { cell with rc := owners, persistent := owners == 0 }
+    let response ← byteArrayMkExternal {
+      name := ``ByteArray.mk, paramTypes := #[], resultType := default
+      args := #[.object reference] } runtime
+    let after : RuntimeState := {
+      runtime with
+      heap := response.heap
+      nextLocation := response.nextLocation
+      world := response.world }
+    let .object (.heap packed) := response.value | return false
+    let packedCell ← getLiveCell after packed
+    let sourceOk := match getLiveCell after location with
+      | .ok source => owners != 1 && source.rc == owners - 1 && source.object == object
+      | .error _ => owners == 1
+    return sourceOk && packed == runtime.nextLocation &&
+      after.nextLocation == runtime.nextLocation + 1 &&
+      packedCell.rc == 1 && !packedCell.persistent && packedCell.object == .byteArray expected
+  result.toOption.getD false
+
+#guard byteArrayMkGuard #[] 0 1 #[]
+#guard byteArrayMkGuard #[0, 255] 2 1 #[0, 255]
+#guard byteArrayMkGuard #[0, 255] 4 1 #[0, 255]
+#guard byteArrayMkGuard #[0, 255] 2 2 #[0, 255]
+#guard byteArrayMkGuard #[0, 255] 2 0 #[0, 255]
+#guard !byteArrayMkGuard #[256] 1 1 #[0]
 
 private def intOfNatExternal (request : ExternalRequest) (runtime : RuntimeState) :
     Except RuntimeFault ExternalResponse := do
@@ -3339,6 +3394,8 @@ def validationExternals : ExternalImpl where
       byteArrayGetExternal request runtime
     else if request.name == ``ByteArray.set! then
       byteArraySetExternal request runtime
+    else if request.name == ``ByteArray.mk then
+      byteArrayMkExternal request runtime
     else if request.name == ``Array.set! then
       arraySetExternal request runtime
     else if request.name == ``Array.uset then

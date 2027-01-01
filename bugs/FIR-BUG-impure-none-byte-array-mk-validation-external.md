@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-impure-none-byte-array-mk-validation-external
-status: candidate
+status: fixed
 classification: validation-harness
 lean-toolchain: leanprover/lean4:v4.33.0
 lean-revision: d8b18978322de05a8f3dba51ef03cf5461676c17
@@ -9,7 +9,7 @@ pass: none
 discovered-by: differential-test
 first-seen: 2026-08-23
 reproduction: bugs/FIR-BUG-impure-none-byte-array-mk-validation-external.md
-regression: none
+regression: Fir/Validation/Corpus/ByteArrayMk.lean
 ---
 
 # Summary
@@ -95,6 +95,23 @@ none
 
 ## Resolution and regression
 
-Unresolved. After both validation candidates implement the operation, restore
-a source-built ByteArray case that pins construction, cache publication,
-copy-on-write mutation, and the second cache hit against native Lean.
+Both validation backends now implement `ByteArray.mk` with the ownership of
+`lean_byte_array_mk` (`lean_obj_arg` in `lean.h`): the call consumes one owner of
+the array and always allocates a new `ByteArray` with one owner, also when the
+array is unique. An element that is not a boxed byte is refused.
+
+- LCNF, and `Spec` through its oracle: `byteArrayMkExternal` in
+  `Fir/Validation/LCNF.lean`. Its `#guard`s check contents and counts for an empty
+  array, bytes 0 and 255, spare capacity, two owners and a persistent array.
+- V8: `mkByteArray` in `scripts/wasm_validation_externals.mjs`, with the same
+  checks in `scripts/test_wasm_validation_externals.mjs`.
+
+Five corpus cases carry the tag `byte-array-mk`. The case
+`byte-array-mk-cached-copy-on-write` has the cached owner of the reproducer. It
+pins construction, cache publication, one copy-on-write update and the second
+cache hit. It replaces the two cases named above. A second case on the same
+cached constant would have a trace that depends on the first, because Lean then
+compiles the constant again with its closed terms already extracted.
+
+The V8 run uses the operation in `scripts/`. It does not test the resident Wasm
+helper for `ByteArray.mk` in `Fir/Wasm/Emit/ResidentByteArray.lean`.

@@ -581,6 +581,22 @@ function stringBinaryUInt8(declaration, operation) {
   };
 }
 
+// lean_byte_array_mk consumes its array and always allocates.
+function mkByteArray({ args, host, world }) {
+  assert.equal(args.length, 1, "ByteArray.mk external arity mismatch");
+  const source = args[0];
+  assert.equal(source.kind, "heap", "ByteArray.mk operand must be a heap Array");
+  const cell = host.liveCell(source.location);
+  assert.equal(cell.object.kind, "array", "ByteArray.mk heap object must be an Array");
+  const bytes = cell.object.elements.map(element => {
+    assert.ok(element.kind === "tagged" && element.payload >= 0n && element.payload <= 0xffn,
+      "ByteArray.mk element must be a boxed UInt8");
+    return Number(element.payload);
+  });
+  if (!cell.persistent) host.decLocation(source.location);
+  return { value: host.alloc({ kind: "byteArray", value: bytes }), world };
+}
+
 function setByteArray({ args, host, world }) {
   assert.equal(args.length, 3, "ByteArray.set! external arity mismatch");
   const source = args[0];
@@ -1141,6 +1157,7 @@ export const validationExternalRegistry = {
       world,
     };
   },
+  "ByteArray.mk": mkByteArray,
   "ByteArray.set!": setByteArray,
   "instInhabitedUInt8": inhabitedUInt8,
   "instInhabitedFloat": ({ args, world }) => {
