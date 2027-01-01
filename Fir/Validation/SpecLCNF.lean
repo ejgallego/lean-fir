@@ -173,8 +173,12 @@ private partial def visit (p : ImpureProgram) (state : NameSet × List Name) (n 
     | none => seen
 
 /-- Classify declarations as `EmitC.emitDeclInit` does. An imported constant
-is data of another module, which that module has already initialized. -/
-def moduleOf (env : Environment) (p : ImpureProgram) (isPublic : Name → Bool) : Spec.Module :=
+is data of another module, which that module has already initialized.
+Optional `closedTermNames` and `simpleGroundNames` carry the snapshots taken
+from Lean's transient `closedTermCacheExt` and `simpleGroundDeclExt` before
+`withoutModifyingEnv` unwinds the capture environment. -/
+def moduleOf (env : Environment) (p : ImpureProgram) (isPublic : Name → Bool)
+    (closedTermNames : Array Name := #[]) (simpleGroundNames : Array Name := #[]) : Spec.Module :=
   let kind (d : Spec.Decl) : Spec.DeclMeta :=
     let io := { publicIO := isPublic d.name : Spec.DeclMeta }
     if d.value matches .extern _ then
@@ -183,12 +187,22 @@ def moduleOf (env : Environment) (p : ImpureProgram) (isPublic : Name → Bool) 
     else if !d.params.isEmpty then io
     else if let some f := getInitFnNameFor? env d.name then
       { io with initClass := .ioInit, initializer? := some f }
-    else if LCNF.isSimpleGroundDecl env d.name then { io with initClass := .simpleGround }
-    else { io with initClass := .closedLazy, eager := !isClosedTermName env d.name }
+    else if LCNF.isSimpleGroundDecl env d.name || simpleGroundNames.contains d.name then
+      { io with initClass := .simpleGround }
+    else
+      { io with
+        initClass := .closedLazy
+        eager := !(isClosedTermName env d.name || closedTermNames.contains d.name) }
   let table : NameMap Spec.DeclMeta := p.decls.foldl (fun t d => t.insert d.name (kind d)) {}
   let metaOf n := (table.find? n).getD {}
   let order := (p.decls.foldl (fun s d => visit p s d.name) ({}, [])).2.reverse
   Spec.Module.ofProgram p metaOf (order.filter fun n => (metaOf n).scheduled)
+
+/-- Build a `Spec.Module` directly from a captured `Lcnf.Artifact`, using its
+snapshotted `closedTermNames` and `simpleGroundNames` metadata. -/
+def moduleOfArtifact (env : Environment) (artifact : Lcnf.Artifact)
+    (isPublic : Name → Bool) : Spec.Module :=
+  moduleOf env artifact.program isPublic artifact.closedTermNames artifact.simpleGroundNames
 
 /-! ## Decoding and execution -/
 
@@ -314,7 +328,7 @@ def drive (m : Spec.Module) (projections : Array Corpus.EffectProjection) :
 
 def execute (env : Environment) (case : Corpus.Case) (artifact : Lcnf.Artifact) :
     BackendResult × Spec.Module :=
-  let m := moduleOf env artifact.program fun n => case.effectProjections.any (·.external == n)
+  let m := moduleOfArtifact env artifact fun n => case.effectProjections.any (·.external == n)
   let result : Except String Run := do
     let (rt, args) ← Lcnf.encodeArgs case.argSchemas case.args case.argumentAliases
       case.nestedArgumentAliases

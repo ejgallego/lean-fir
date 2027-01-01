@@ -252,7 +252,9 @@ references them.
   return { artifact with
     program
     externalNames := artifact.externalNames.filter reachable.contains
-    forms := Fir.Compiler.Lcnf.collectForms program }
+    forms := Fir.Compiler.Lcnf.collectForms program
+    closedTermNames := artifact.closedTermNames.filter reachable.contains
+    simpleGroundNames := artifact.simpleGroundNames.filter reachable.contains }
 
 private def capturedExternDecl (sig : LCNF.Signature .impure)
     (data : ExternAttrData) : LCNF.Decl .impure :=
@@ -447,7 +449,9 @@ private def compileEntryFinalCaptured (entry : Name) (dependencies : Array Name 
     entry
     program
     externalNames
-    forms := Fir.Compiler.Lcnf.collectForms program }
+    forms := Fir.Compiler.Lcnf.collectForms program
+    closedTermNames := Fir.Compiler.Lcnf.collectClosedTermNames env program
+    simpleGroundNames := Fir.Compiler.Lcnf.collectSimpleGroundNames env program }
 
 private def mergeSeparatelyCompiledArtifacts (entry : Name)
     (artifacts : Array Fir.Compiler.Lcnf.Artifact) : CoreM Fir.Compiler.Lcnf.Artifact := do
@@ -480,12 +484,20 @@ private def mergeSeparatelyCompiledArtifacts (entry : Name)
           decls := decls.push decl
   let externalNames := decls.filterMap fun decl =>
     if localNames.contains decl.name then none else some decl.name
+  let closedTermNames := artifacts.foldl (init := #[]) fun acc artifact =>
+    artifact.closedTermNames.foldl (init := acc) fun acc name =>
+      if localNames.contains name then addUniqueName acc name else acc
+  let simpleGroundNames := artifacts.foldl (init := #[]) fun acc artifact =>
+    artifact.simpleGroundNames.foldl (init := acc) fun acc name =>
+      if localNames.contains name then addUniqueName acc name else acc
   let program : Fir.LeanIR.ImpureProgram := { decls }
   return {
     entry
     program
     externalNames
-    forms := Fir.Compiler.Lcnf.collectForms program }
+    forms := Fir.Compiler.Lcnf.collectForms program
+    closedTermNames
+    simpleGroundNames }
 
 private def discoveredOrdinarySourceRoots (artifact : Fir.Compiler.Lcnf.Artifact)
     (retainedExternalNames : Array String) (excluded : Array Name) :
@@ -676,7 +688,9 @@ private def artifactFromCapturedModule (entry : Name) : CoreM Fir.Compiler.Lcnf.
     entry
     program
     externalNames := externalDecls.map (·.name)
-    forms := Fir.Compiler.Lcnf.collectForms program }
+    forms := Fir.Compiler.Lcnf.collectForms program
+    closedTermNames := Fir.Compiler.Lcnf.collectClosedTermNames environment program
+    simpleGroundNames := Fir.Compiler.Lcnf.collectSimpleGroundNames environment program }
 
 private def replayDeferredModuleFinalCaptured (moduleName entry : Name)
     (options : Options) : CoreM Fir.Compiler.Lcnf.Artifact := do

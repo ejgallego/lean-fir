@@ -328,11 +328,13 @@ private def encodeImpureProgram (p : ImpureProgram) : Expr :=
     (mkArrayExpr declTy (p.decls.map encodeDecl))
 
 private def encodeArtifact (a : Fir.Compiler.Lcnf.Artifact) : Expr :=
-  mkApp4 (.const ``Fir.Compiler.Lcnf.Artifact.mk [])
+  mkApp6 (.const ``Fir.Compiler.Lcnf.Artifact.mk [])
     (toExpr a.entry)
     (encodeImpureProgram a.program)
     (mkArrayExpr (.const ``Name []) (a.externalNames.map toExpr))
     (mkArrayExpr (.const ``String []) (a.forms.map toExpr))
+    (mkArrayExpr (.const ``Name []) (a.closedTermNames.map toExpr))
+    (mkArrayExpr (.const ``Name []) (a.simpleGroundNames.map toExpr))
 
 -- Capture `Fir.Compiler.Lcnf.compileEntry ``sliceEntry #[]` directly as the
 -- kernel definition `Fir.Compiler.VerticalSliceBits32.sliceArtifact`.
@@ -361,7 +363,9 @@ run_cmd do
   let metaEq :=
     art.entry == a.entry &&
     art.externalNames == a.externalNames &&
-    art.forms == a.forms
+    art.forms == a.forms &&
+    art.closedTermNames == a.closedTermNames &&
+    art.simpleGroundNames == a.simpleGroundNames
   let declsEq := art.program.decls == a.program.decls
   unless metaEq && declsEq do
     throwError "captured sliceArtifact differs from fresh Lcnf.compileEntry output"

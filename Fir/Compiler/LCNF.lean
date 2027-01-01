@@ -3,6 +3,8 @@ module
 public import Fir.LeanIR.Phase
 public import Lean.Compiler.LCNF
 public import Lean.Compiler.LCNF.EmitUtil
+public import Lean.Compiler.ClosedTermCache
+public import Lean.Compiler.LCNF.SimpleGroundExpr
 
 /-!
 Production final-LCNF capture. This module owns the reusable artifact and
@@ -23,6 +25,12 @@ structure Artifact where
   program : ImpureProgram
   externalNames : Array Name
   forms : Array String
+  /-- Nullary code declarations recorded in Lean's transient `closedTermCacheExt`
+  during the compiler run that produced `program`. -/
+  closedTermNames : Array Name := #[]
+  /-- Nullary code declarations recorded in Lean's transient `simpleGroundDeclExt`
+  during the compiler run that produced `program`. -/
+  simpleGroundNames : Array Name := #[]
 
 private def pushUnique (forms : Array String) (form : String) : Array String :=
   if forms.contains form then forms else forms.push form
@@ -86,6 +94,32 @@ private partial def codeForms (code : LCNF.Code .impure) : Array String :=
     | .code code => addForms forms (codeForms code)
     | .extern _ => pushUnique forms "extern"
 
+/-- Snapshot nullary code declarations registered in Lean's transient
+`closedTermCacheExt` while the post-`LCNF.main` environment is still live. -/
+@[no_expose] def collectClosedTermNames (env : Environment) (program : ImpureProgram) :
+    Array Name :=
+  program.decls.filterMap fun decl =>
+    match decl.value with
+    | .code _ =>
+        if decl.params.isEmpty && isClosedTermName env decl.name then
+          some decl.name
+        else
+          none
+    | .extern _ => none
+
+/-- Snapshot nullary code declarations registered in Lean's transient
+`simpleGroundDeclExt` while the post-`LCNF.main` environment is still live. -/
+@[no_expose] def collectSimpleGroundNames (env : Environment) (program : ImpureProgram) :
+    Array Name :=
+  program.decls.filterMap fun decl =>
+    match decl.value with
+    | .code _ =>
+        if decl.params.isEmpty && LCNF.isSimpleGroundDecl env decl.name then
+          some decl.name
+        else
+          none
+    | .extern _ => none
+
 /-- Stable human-readable compiler artifact retained beside the machine result. -/
 def Artifact.format (artifact : Artifact) : CoreM String := do
   let declarations ← artifact.program.decls.mapM fun decl => do
@@ -120,17 +154,19 @@ For an `@[implemented_by]` entry, `Artifact.entry` names the compiled implementa
     entry := compiledName entry
     program
     externalNames := externalSigs.map (·.name)
-    forms := collectForms program }
+    forms := collectForms program
+    closedTermNames := collectClosedTermNames env program
+    simpleGroundNames := collectSimpleGroundNames env program }
 
 end Fir.Compiler.Lcnf
 
 /-! Compatibility names: aliases only, with no dependency on the validation harness. -/
 namespace Fir.Validation.Lcnf
 
-export Fir.Compiler.Lcnf (Artifact collectForms compileEntry)
+export Fir.Compiler.Lcnf (Artifact collectForms collectClosedTermNames collectSimpleGroundNames compileEntry)
 
 namespace Artifact
-export Fir.Compiler.Lcnf.Artifact (mk entry program externalNames forms format)
+export Fir.Compiler.Lcnf.Artifact (mk entry program externalNames forms closedTermNames simpleGroundNames format)
 end Artifact
 
 end Fir.Validation.Lcnf

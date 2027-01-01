@@ -83,7 +83,9 @@ def CapturedModule.artifact (captured : CapturedModule) (entry : Name) :
       entry
       program
       externalNames := signatures.map (·.name)
-      forms := Fir.Compiler.Lcnf.collectForms program }
+      forms := Fir.Compiler.Lcnf.collectForms program
+      closedTermNames := Fir.Compiler.Lcnf.collectClosedTermNames captured.environment program
+      simpleGroundNames := Fir.Compiler.Lcnf.collectSimpleGroundNames captured.environment program }
   collect.toIO' {
     fileName := captured.sourceFile.toString
     fileMap := default

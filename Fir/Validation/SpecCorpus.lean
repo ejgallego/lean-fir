@@ -77,4 +77,40 @@ run_cmd do
       rejected with an initialization order: {counts}"
   setEnv saved
 
+/-- Regression test for `FIR-BUG-capture-transient-closed-term-env-ext`:
+`closedTermCacheExt` and `simpleGroundDeclExt` are transient `EnvExtension`s in
+Lean 4.37.1. Capturing inside `withoutModifyingEnv` must snapshot both sets onto
+`Lcnf.Artifact` so `SpecLcnf.moduleOfArtifact` still classifies extracted
+`_closed_` and simple-ground constants as non-eager after the environment unwinds. -/
+private def closedTermRegressionHelper (b : Bool) : String :=
+  if b then "closed-term-alpha" else "closed-term-beta"
+
+run_cmd do
+  let saved ← getEnv
+  -- 1. Locally defined helper: verify both closedTermNames and simpleGroundNames
+  --    are snapshotted onto Artifact before `withoutModifyingEnv` unwinds.
+  let localArt ← liftCoreM <| withoutModifyingEnv <|
+    Lcnf.compileEntry ``closedTermRegressionHelper #[]
+  unless !localArt.closedTermNames.isEmpty do
+    logError "expected closedTermNames snapshot on captured Artifact"
+  unless !localArt.simpleGroundNames.isEmpty do
+    logError "expected simpleGroundNames snapshot on captured Artifact"
+  -- 2. Imported declaration (`Int.toNat`): neither transient EnvExtension has
+  --    entries for it in `saved`, so an unwound `withoutModifyingEnv` capture
+  --    misclassifies `Int.toNat._closed_0` as eager without the snapshot.
+  let impArt ← liftCoreM <| withoutModifyingEnv <|
+    Lcnf.compileEntry ``Int.toNat #[]
+  let unwoundEnv ← getEnv
+  unless impArt.closedTermNames.contains `Int.toNat._closed_0 do
+    logError s!"expected Int.toNat._closed_0 in closedTermNames, got {impArt.closedTermNames}"
+  let mUnwound := SpecLcnf.moduleOf unwoundEnv impArt.program (fun _ => false)
+  unless !mUnwound.initOrder.isEmpty do
+    logError "control: expected unwound env without snapshot to misclassify Int.toNat._closed_0 as eager"
+  let mFixed := SpecLcnf.moduleOfArtifact unwoundEnv impArt (fun _ => false)
+  unless mFixed.initOrder.isEmpty do
+    logError m!"expected empty initOrder from moduleOfArtifact, got {mFixed.initOrder}"
+  unless Fir.LeanIR.Spec.checkModule SpecLcnf.arch mFixed do
+    logError "expected checkModule = true on moduleOfArtifact"
+  setEnv saved
+
 end Fir.Validation.SpecCorpus
