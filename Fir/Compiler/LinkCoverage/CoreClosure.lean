@@ -38,7 +38,7 @@ private theorem fixedFields (mem : d ∈ p.decls) (params : declarationParameter
     | reuseToken => contradiction
     | erased => exact ⟨trivial,trivial⟩
     | _ =>
-      refine ⟨trivial,⟨⟨d,mem,rfl,size.symm⟩, fun _ fit => ?_⟩,trivial⟩
+      refine ⟨trivial,⟨rfl,⟨d,mem,rfl,size.symm⟩, fun _ fit => ?_⟩,trivial⟩
       exact closureProjection fit (by decide) (by decide)
 
 private abbrev Row := List Instruction × List Instruction

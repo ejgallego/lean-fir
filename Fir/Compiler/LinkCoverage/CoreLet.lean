@@ -67,9 +67,10 @@ private theorem literal {v : LCNF.LitValue} {k : AbiKind}
     (kind : abiValueKind? d.type = some k) (inv : k.acceptsLiteralInvariant v = true) :
     InstrsOps (Traced p) (compileLiteral k v) := by
   cases v with
-  | str s => exact ⟨⟨src,trivial,fun ok size => string s k size ok⟩,trivial⟩
+  | str s => exact ⟨⟨src,trivial,trivial,fun ok size => string s k size ok⟩,trivial⟩
   | nat n =>
-    refine ⟨⟨src,trivial,fun _ size => natural n k size ?_⟩,trivial⟩
+    suffices repr : k = .tobject ∨ (k = .tagged ∧ n ≤ Concrete.maxImmediatePayload) from
+      ⟨⟨src,naturalSelected n k repr,trivial,fun _ size => natural n k size repr⟩,trivial⟩
     simp only [AbiKind.acceptsLiteralInvariant, Bool.or_eq_true, beq_iff_eq] at inv
     rcases inv with rfl | rfl
     · exact .inr ⟨rfl, typed.natural eq kind⟩

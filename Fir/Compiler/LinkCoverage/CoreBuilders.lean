@@ -41,12 +41,9 @@ theorem string (s : String) (k : AbiKind) (fit : StringFits s)
   simp only [abi, good, fit, alloc, ↓reduceIte]
   rfl
 
-theorem natural (n : Nat) (k : AbiKind) (fit : NaturalFits n)
+theorem naturalSelected (n : Nat) (k : AbiKind)
     (repr : k = .tobject ∨ (k = .tagged ∧ n ≤ Concrete.maxImmediatePayload)) :
-    CoreLinkableRuntimeOp (.literal (.nat n) k) := by
-  have abi : (RuntimeOp.literal (.nat n) k).abiWellFormed = true := by
-    rcases repr with h | ⟨h,_⟩ <;> subst k <;> rfl
-  have good : ResidentLiteral.isNaturalLiteral (.literal (.nat n) k) = true := by
+    ResidentLiteral.isNaturalLiteral (.literal (.nat n) k) = true := by
     rcases repr with h | ⟨h,s⟩
     · subst k
       simp [ResidentLiteral.isNaturalLiteral, ResidentLiteral.isImmediateNatural,
@@ -54,6 +51,13 @@ theorem natural (n : Nat) (k : AbiKind) (fit : NaturalFits n)
       omega
     · subst k
       simp [ResidentLiteral.isNaturalLiteral, ResidentLiteral.isImmediateNatural, s]
+
+theorem natural (n : Nat) (k : AbiKind) (fit : NaturalFits n)
+    (repr : k = .tobject ∨ (k = .tagged ∧ n ≤ Concrete.maxImmediatePayload)) :
+    CoreLinkableRuntimeOp (.literal (.nat n) k) := by
+  have abi : (RuntimeOp.literal (.nat n) k).abiWellFormed = true := by
+    rcases repr with h | ⟨h,_⟩ <;> subst k <;> rfl
+  have good := naturalSelected n k repr
   refine ⟨good, ?_⟩
   unfold ResidentLiteral.literalFunction rlitNaturalFn rlitCheckedWord
   simp only [abi, good, ↓reduceIte]

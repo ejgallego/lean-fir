@@ -45,14 +45,23 @@ def Prefix (p : ImpureProgram) (fields : Array AbiKind) : Prop :=
   ∃ d ∈ p.decls, ∃ kinds, declarationParameterKinds? p d = some kinds ∧
     ∃ fixed < d.params.size, kinds.extract 0 fixed = fields
 
+/-- Lowering chooses a representation handled by the relevant installer
+even when the operand later fails its size check. -/
+def Selected : RuntimeOp → Prop
+  | op@(.literal (.nat _) _) => ResidentLiteral.isNaturalLiteral op = true
+  | op@(.closureProj ..) => ResidentRuntime.supportsClosureProjection op = true
+  | _ => True
+
 def Traced (p : ImpureProgram) : RuntimeOp → Prop
-  | op@(.literal v _) => HasLiteral p v ∧ Checked p op
+  | op@(.literal v _) => HasLiteral p v ∧ Selected op ∧ Checked p op
+  | op@(.closureProj ..) => Selected op ∧ Checked p op
   | op@(.partialApply _ _ _ fields _) => (Prefix p fields ∨ Direct p fields) ∧ Checked p op
   | op => Checked p op
 
 theorem Traced.checked {p : ImpureProgram} {op : RuntimeOp} (h : Traced p op) : Checked p op := by
   cases op with
-  | literal | partialApply => exact h.2
+  | literal => exact h.2.2
+  | closureProj | partialApply => exact h.2
   | _ => exact h
 
 theorem Site.literal {p : ImpureProgram} {g : LocalKinds} {l : LCNF.LetDecl .impure}

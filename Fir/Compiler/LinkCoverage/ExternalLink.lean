@@ -1,3 +1,4 @@
+import Fir.Compiler.LinkCoverage.Selection
 import Fir.Compiler.LinkCoverage.ExtRuntimeLink
 import Fir.Compiler.LinkCoverage.ExtFallback
 import Fir.Compiler.LinkCoverage.ExternalFamily
@@ -38,6 +39,7 @@ local elab "open_priv_gen " mod:ident decl:ident " as " localName:ident : comman
   let ns ← getCurrNamespace
   modifyEnv fun e => addAlias e (ns ++ localName.getId) full
 
+open_priv_gen Fir.Compiler.LinkCoverage.FirstFailure Fir.Compiler.LinkCoverageGeneral.FirstFailure.probe_iff as probeFailure
 open_priv_gen Fir.Compiler.LinkCoverage.General Fir.Compiler.LinkCoverageGeneral.array_filterMapM_mem as genArrayFilterMapMMem
 open_priv_gen Fir.Compiler.LinkCoverage.General Fir.Compiler.LinkCoverageGeneral.StrictCacheGlobalsBacked as genStrictCache
 open_priv_gen Fir.Compiler.LinkCoverage.General Fir.Compiler.LinkCoverageGeneral.strictCache_of_noGlobalAccess as genStrictCacheOfNoGlobal
@@ -821,7 +823,44 @@ private theorem linkModule_of_refined
   rw [hPruneOk]; simp only [Except.mapError]
   rw [hCheckPost]
 
-set_option maxHeartbeats 600000 in
+private theorem linkModule_refusal
+    (policy : ResidentLinker.Policy) (inst original routed mT : Fir.Wasm.Module)
+    (pubExports : Array Name)
+    (hPolVal : rlValidatePolicy policy = .ok ())
+    (hValInst : validateModule inst = .ok ())
+    (hPolPub : policy.publicExports = some pubExports)
+    (hPolValEach : policy.validateEachStep = false)
+    (hRouteOk : CachedExport.route inst pubExports = .ok original)
+    (hValCS : ResidentCallSite.validateRewrites (rlAvailableCallSiteRewrites policy.steps original) original = .ok ())
+    (hRefEq : NumericRefinement.applyToModule (rlAvailableCallSiteRewrites policy.steps original)
+      original = routed)
+    (hHasRel : policy.steps.contains .releases = true)
+    (hSTCOk : rlSourceTailCalls policy.steps (ResidentRelease.specializeCheckedDecrements routed) = .ok mT)
+    (hMTVal : validateModule mT = .ok ())
+    {k n} (early : k ≠ Concrete.TargetSizeLimit.binaryBytes)
+    (bad : rlApplyStepsPlanned mT.functions.size policy.steps.toList #[] mT =
+      .error (.tooLarge k n early)) :
+    ResidentLinker.linkModule policy inst = .error (.tooLarge k n early) := by
+  unfold ResidentLinker.linkModule
+  simp only [hPolVal, hValInst, hPolPub, Bind.bind, Except.bind, pure, Except.pure]
+  rw [hRouteOk]; simp only [Except.mapError]
+  rw [hValCS]; dsimp only
+  unfold NumericRefinement.applyToModule at hRefEq
+  rw [hRefEq]
+  simp only [hHasRel, ↓reduceIte]
+  rw [hSTCOk]; dsimp only
+  rw [hMTVal]; simp only [hPolValEach, Bool.false_eq_true, ↓reduceIte]
+  rw [bad]
+
+/-- Either static bounds suffice or every genuine oversize failure of
+the actual linker has been excluded. -/
+def RoutedChecks (prep inst routed : Fir.Wasm.Module) (entries : Array Name) : Prop :=
+  CoreLinkableModule routed ∨ ∃ p, FirstFailure.Surface routed ∧ FirstFailure.Sources p routed ∧
+    ∀ k n (early : k ≠ Concrete.TargetSizeLimit.binaryBytes),
+      ResidentLinker.linkModule (closedReportPolicy prep entries) inst = .error (.tooLarge k n early) →
+      Exceeds p k n → False
+
+set_option maxHeartbeats 1800000 in
 /-- Complete end-to-end `ResidentLinker.linkModule` + `ResidentPanicReport.reserveRange` coverage
 for any validated `prep` / `installed` / `routed` pipeline carrying suite-owned external imports! -/
 theorem linkModule_and_finalize_ok_of_ext_suite
@@ -839,7 +878,7 @@ theorem linkModule_and_finalize_ok_of_ext_suite
       suite.BeforePlan d imp.signature)
     (hRtTagSame : original.runtimeOperations.contains .getTag = prep.runtimeOperations.contains .getTag)
     (hRtSharedSame : original.runtimeOperations.contains .isShared = prep.runtimeOperations.contains .isShared)
-    (hCoreR : CoreLinkableModule original)
+    (hCoreR : RoutedChecks prep inst original entries)
     (hInitsInFnsR : ∀ init ∈ original.initializers.toList, init ∈ (original.functions.map (·.name)).toList)
     (hSrcZeroR : ∀ fn ∈ original.functions.toList, coreFamilyOfName fn.name = 0)
     (hNoProbeR : ∀ fn ∈ original.functions.toList, fn.name ≠ rlRewriteProbeName)
@@ -954,8 +993,11 @@ theorem linkModule_and_finalize_ok_of_ext_suite
     rw [← hRefEq]; exact hRtTagSame
   have hRtSharedSame : routed.runtimeOperations.contains .isShared = prep.runtimeOperations.contains .isShared := by
     rw [← hRefEq]; exact hRtSharedSame
-  have hCoreR : CoreLinkableModule routed := by
-    rw [← hRefEq]; exact hCoreR
+  have hCoreR : RoutedChecks prep inst routed entries := by
+    rw [← hRefEq]
+    rcases hCoreR with core | ⟨p,ops,src,no⟩
+    · exact .inl core
+    · exact .inr ⟨p,ops,⟨src.ops,src.dispatch,src.descriptors,src.captures⟩,no⟩
   have hNoSuiteHelpExpR : ∀ e ∈ routed.exports.toList, suite.reserved e = false := by
     rw [← hRefEq]; exact hNoSuiteHelpExpR
   have hExpNoMemR : routed.exports.any (·.toString == "memory") = false := by
@@ -1072,9 +1114,47 @@ theorem linkModule_and_finalize_ok_of_ext_suite
     have hAt : mT.functions[i] = (TailCall.rewriteFunction routed.functions[i]).1 := by
       simp only [hMTFnsDef, Array.getElem_map]
     rw [hAt]; exact Coverage.tailCall_rewrite_preserves_shape routed.functions[i]
-  have hCoreMT : CoreLinkableModule mT :=
-    ⟨fun op hop => hCoreR.1 op (Array.mem_toList_iff.mp ((hMSRtSub op).1 (by rw [hMTDef] at hop; exact Array.mem_toList_iff.mpr hop))),
-     hMTCD.symm ▸ hCoreR.2.1, hMTCDe.symm ▸ hCoreR.2.2.1, hMTCDe.symm ▸ hCoreR.2.2.2⟩
+  have hMTRtIff : ∀ op, (∀ n k, op ≠ .cacheSet n k) →
+      (op ∈ mT.runtimeOperations.toList ↔ op ∈ routed.runtimeOperations.toList) := by
+    intro op hNe; rw [hMTDef]; exact (hMSRtSub op).2 hNe
+  have hTagMT : mT.runtimeOperations.contains .getTag = prep.runtimeOperations.contains .getTag := by
+    rw [← hRtTagSame]; apply Bool.eq_iff_iff.mpr
+    simp only [Array.contains_iff_mem, ← Array.mem_toList_iff, hMTRtIff .getTag (by intro _ _ h; cases h)]
+  have hShMT : mT.runtimeOperations.contains .isShared = prep.runtimeOperations.contains .isShared := by
+    rw [← hRtSharedSame]; apply Bool.eq_iff_iff.mpr
+    simp only [Array.contains_iff_mem, ← Array.mem_toList_iff, hMTRtIff .isShared (by intro _ _ h; cases h)]
+  have hCoreMT : CoreLinkableModule mT ∨
+      ∃ p, FirstFailure.Surface mT ∧ FirstFailure.Sources p mT ∧
+        ∀ k n (early : k ≠ Concrete.TargetSizeLimit.binaryBytes),
+          rlApplyStepsPlanned mT.functions.size (closedReportPolicy prep entries).steps.toList #[] mT =
+            .error (.tooLarge k n early) → Exceeds p k n → False := by
+    have fromR : ∀ op ∈ mT.runtimeOperations, op ∈ routed.runtimeOperations :=
+      fun op h => Array.mem_toList_iff.mp ((hMSRtSub op).1 (by rw [hMTDef] at h; exact Array.mem_toList_iff.mpr h))
+    rcases hCoreR with core | ⟨p,ops,src,no⟩
+    · exact .inl ⟨fun op h => core.1 op (fromR op h), hMTCD.symm ▸ core.2.1,
+        hMTCDe.symm ▸ core.2.2.1, hMTCDe.symm ▸ core.2.2.2⟩
+    refine .inr ⟨p,fun op h => ops op (fromR op h),⟨fun op h => src.ops op (fromR op h),
+      by rw [hMTCD]; exact src.dispatch, by rw [hMTCDe]; exact src.descriptors,
+      by rw [hMTCDe]; exact src.captures⟩,?_⟩
+    intro k n early bad
+    exact no k n early (linkModule_refusal (closedReportPolicy prep entries) inst original routed mT pubExports
+      hPolVal hValInst rfl rfl hRouteOk hValCS hRefEq (closedReportPolicy_hasReleases prep entries)
+      (hMSDef ▸ hSTCOk') hMTVal early bad)
+  have eligible : Eligible mT := by
+    rcases hCoreMT with core | ⟨_,ops,_⟩
+    · exact core.eligible
+    · exact fun op h => (ops op h).1
+  have checks : ProviderChecks mT := by
+    rcases hCoreMT with core | ⟨p,_,src,no⟩
+    · exact .inl core
+    refine .inr ⟨p,src,?_⟩
+    intro k n fail exc
+    have early : k ≠ .binaryBytes := by rintro rfl; exact exc.2
+    refine no k n early ?_ exc
+    have bad := (probeFailure (early := early)).mpr fail
+    unfold Plan1Witness.firstBatch at bad
+    rw [applyStepsPlanned_closedApp_split mT.functions.size prep mT entries, ← hTagMT, ← hShMT, bad]
+    rfl
   have initsT : ∀ init ∈ mT.initializers.toList, init ∈ (mT.functions.map (·.name)).toList := by
     intro init hInit
     have hInR := hInitsInFnsR init (hMTIn ▸ hInit)
@@ -1092,7 +1172,7 @@ theorem linkModule_and_finalize_ok_of_ext_suite
     rw [hAt.2.1, hAt.2.2.2]
     exact hLaterR routed.functions[i] (Array.getElem_mem_toList (hMTSz ▸ hi)) v hv
   -- Plan 1 installs the tag helper if it is imported.
-  obtain ⟨m2,hPlan1Ok,hNeeded,hM2Val,hM2Cache,hM2Mem,hM2Imps,hExtValid,hM2In,hM2CD,hM2CDe,hM2DS,
+  obtain ⟨bounds,m2,hPlan1Ok,hNeeded,hM2Val,hM2Cache,hM2Mem,hM2Imps,hExtValid,hM2In,hM2CD,hM2CDe,hM2DS,
       hM2Sz,hM2Pref,hM2NewFam,hM2ExpSub,hM2AllocExp,hM2FamFns,hM2FamExps,hM2RtSpec,hM2RtNd,
       frontPos,hFrontLt2,hFrontGlob2,hAllocIn2,hOnceIn2,hDecIn2⟩ :=
     TagCoverage.plan mT hMTVal hMTCache (hMTImp ▸ hExtModNameR)
@@ -1108,7 +1188,7 @@ theorem linkModule_and_finalize_ok_of_ext_suite
         obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp (Array.mem_toList_iff.mp hfn)
         have hAt := hMTAt i (hMTSz ▸ hi) hi
         rw [hAt.2.1, hAt.2.2.2]; exact hNoGTLocR routed.functions[i] (Array.getElem_mem_toList (hMTSz ▸ hi)))
-      hCoreMT
+      eligible checks
   -- Only imports for the second batch should still be present.
   have remaining : ∀ i ∈ extImps.toList, ∀ d, i.declaration? = some d → suite.Routed d i.signature := by
     intro i hi d decl
@@ -1122,8 +1202,8 @@ theorem linkModule_and_finalize_ok_of_ext_suite
       hFrontLt3, hFrontGlob3, hFrontFn3, hSetFrontFn3, hAllocFn3, hRecFn3, hOomFn3, hOnceFn3, hDecIn3, hRew3⟩ :=
     TagCoverage.cache m2 frontPos extImps hExtValid (fun i hi d he => (remaining i hi d he).safe)
       hM2Imps hM2Val hM2Cache hM2Mem hM2FamFns hM2FamExps
-      (by rw [hM2CDe,hMTCDe]; exact hCoreR.2.2.1)
-      (by rw [hM2CDe,hMTCDe]; exact hCoreR.2.2.2)
+      (by rw [hM2CDe]; exact bounds.1)
+      (by rw [hM2CDe]; exact bounds.2)
       hFrontLt2 hFrontGlob2 hAllocIn2 hOnceIn2 hDecIn2
   -- 5. Plan 2 (`plan2Batch`) via `plan2_ok_of_ext_suite`!
   have hM3NoProbe : ∀ fn ∈ m3.functions.toList, fn.name ≠ rlRewriteProbeName := by
@@ -1214,7 +1294,22 @@ theorem linkModule_and_finalize_ok_of_ext_suite
       hM3NoSuiteHelp hM3FamExps hM3NoSuiteHelpExp
       (fun op hop => by
         have hSp := hM3RtSpec op hop; have hSp2 := hM2RtSpec op hSp.1
-        exact coreOp_post_cacheSets_classify op (hCoreMT.1 op (Array.mem_toList_iff.mp hSp2.1)) hSp2.2 hSp.2)
+        refine FirstFailure.classify ?_ hSp2.2 hSp.2
+        rcases hCoreMT with core | ⟨p,ops,src,no⟩
+        · exact .inl (core.1 op (Array.mem_toList_iff.mp hSp2.1))
+        refine .inr ⟨ops op (Array.mem_toList_iff.mp hSp2.1),p,?_,?_⟩
+        · intro v kind mem
+          have h := (hM3RtSpec _ (Array.mem_toList_iff.mpr mem)).1
+          exact src.ops _ (Array.mem_toList_iff.mp (hM2RtSpec _ h).1)
+        intro k n fail exc
+        have early : k ≠ .binaryBytes := by rintro rfl; exact exc.2
+        refine no k n early ?_ exc
+        have bad := (probeFailure (early := early)).mpr fail
+        rw [applyStepsPlanned_closedApp_split mT.functions.size prep mT entries, ← hTagMT, ← hShMT]
+        simp only [hPlan1Ok, Bind.bind, Except.bind, pure, Except.pure]
+        have hCS : rlApplyStep false .cacheSets m2 = .ok m3 := by
+          unfold rlApplyStep rlTransform; dsimp only; rw [hCacheOk]; rfl
+        rw [hCS]; dsimp only; rw [bad])
       ⟨ResidentAllocator.allocateFunction _, hAllocFn3, rfl, rfl⟩
       ⟨ResidentAllocator.recycleFunction _, hRecFn3, rfl, rfl⟩
       ⟨ResidentAllocator.oomTrapFunction _, hOomFn3, rfl, rfl⟩
@@ -1228,15 +1323,6 @@ theorem linkModule_and_finalize_ok_of_ext_suite
   -- 7. `applyStepsPlanned` splits cleanly into Plan 1 + `.cacheSets` + Plan 2 + `helperTailCalls`
   have hApplyPlannedOk : rlApplyStepsPlanned mT.functions.size (closedReportPolicy prep entries).steps.toList #[] mT = .ok m5 := by
     rw [applyStepsPlanned_closedApp_split mT.functions.size prep mT entries]
-    have hMTRtIff : ∀ op, (∀ n k, op ≠ .cacheSet n k) →
-        (op ∈ mT.runtimeOperations.toList ↔ op ∈ routed.runtimeOperations.toList) := by
-      intro op hNe; rw [hMTDef]; exact (hMSRtSub op).2 hNe
-    have hTagMT : mT.runtimeOperations.contains .getTag = prep.runtimeOperations.contains .getTag := by
-      rw [← hRtTagSame]; apply Bool.eq_iff_iff.mpr
-      simp only [Array.contains_iff_mem, ← Array.mem_toList_iff, hMTRtIff .getTag (by intro _ _ h; cases h)]
-    have hShMT : mT.runtimeOperations.contains .isShared = prep.runtimeOperations.contains .isShared := by
-      rw [← hRtSharedSame]; apply Bool.eq_iff_iff.mpr
-      simp only [Array.contains_iff_mem, ← Array.mem_toList_iff, hMTRtIff .isShared (by intro _ _ h; cases h)]
     rw [← hTagMT, ← hShMT]
     simp only [hPlan1Ok, Bind.bind, Except.bind, pure, Except.pure]
     have hCS : rlApplyStep false .cacheSets m2 = .ok m3 := by
@@ -1390,12 +1476,9 @@ theorem linkModule_and_finalize_ok_of_ext_suite
   exact ⟨pruned, final, hLinkModOk, hResOk⟩
 
 set_option maxHeartbeats 1200000 in
-/-- **Stage 4 General External-Family Linking Coverage (`link_ok_of_providers_validated`):**
-Every `Accepted ∧ ValidatedEntries` module whose imports are handled by the
-report installer, the runtime tag step or an `ExtFamilySuite` (and whose lowered runtime ops satisfy `CoreLinkableModule`) links
-cleanly through `ResidentPanicReport.link` into a validated, zero-import, zero-runtime-op
-resident Wasm module with every requested `binaryName e` exported! -/
-theorem link_ok_of_providers_validated
+/-- Linking succeeds when no checked prefix of the resident plan can
+produce a source-justified size refusal. Static bounds also suffice. -/
+theorem link_ok_of_providers_checked
     (suite : ExtFamilySuite)
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
@@ -1405,7 +1488,9 @@ theorem link_ok_of_providers_validated
       Fir.Compiler.Contract.residentExtern d = true)
     (hSuiteExterns : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       suite.planned d.name ∨ d.name = TagCoverage.name ∨ d.name = `panicCore)
-    (hCore : ∀ raw, Fir.Wasm.lower m.program = .ok raw → CoreLinkableModule raw) :
+    (hCore : (∀ raw, Fir.Wasm.lower m.program = .ok raw → CoreLinkableModule raw) ∨
+      (∀ k n, Fir.Compiler.BinaryHonesty.LinkRefusal m.program entries k n →
+        Exceeds m.program k n → False)) :
     ∃ raw lowered linked report,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
@@ -1643,13 +1728,45 @@ theorem link_ok_of_providers_validated
   have hMemR : routed.memory = some ResidentRuntime.residentMemory := hRME.1
   have hDataR : routed.dataSegments = #[] := hRME.2.1.trans hPrepData
   have hRtOpsR : routed.runtimeOperations = installed.runtimeOperations := hRM.2.2.2.1
-  have hCoreLow : CoreLinkableModule lowered := by rw [hLowEq]; exact hCore raw hLow
-  have hCoreR : CoreLinkableModule routed := by
-    have hCP := report.core (genCoreLinkableOfPrepare lowered hCoreLow)
-    exact ⟨by rw [hRtOpsR]; exact hCP.1,
-      by rw [hRME.2.2.1]; exact hCP.2.1,
-      by rw [hRME.2.2.2]; exact hCP.2.2.1,
-      by rw [hRME.2.2.2]; exact hCP.2.2.2⟩
+  have hCoreR : RoutedChecks prep installed routed entries := by
+    rcases hCore with hCore | no
+    · left
+      have hCoreLow : CoreLinkableModule lowered := by rw [hLowEq]; exact hCore raw hLow
+      have hCP := report.core (genCoreLinkableOfPrepare lowered hCoreLow)
+      exact ⟨by rw [hRtOpsR]; exact hCP.1,
+        by rw [hRME.2.2.1]; exact hCP.2.1,
+        by rw [hRME.2.2.2]; exact hCP.2.2.1,
+        by rw [hRME.2.2.2]; exact hCP.2.2.2⟩
+    have surface := FirstFailure.preparedSurface hAcc hSup.1 hTail
+    have src := FirstFailure.preparedSources hAcc hSup.1 hTail
+    refine .inr ⟨m.program,?_,⟨?_,by rw [hRME.2.2.1]; exact src.dispatch,
+      by rw [hRME.2.2.2]; exact src.descriptors,by rw [hRME.2.2.2]; exact src.captures⟩,?_⟩
+    · intro op mem
+      rw [hRtOpsR] at mem
+      rcases report.origins op mem with h | rfl | rfl
+      · exact surface op h
+      all_goals
+        refine ⟨?_,trivial,by intros; contradiction⟩
+        simp only [EligibleOp, CoreLinkableRuntimeOp]
+        <;> decide +kernel
+    · intro op mem
+      rw [hRtOpsR] at mem
+      rcases report.origins op mem with h | rfl | rfl
+      · exact src.ops op h
+      all_goals trivial
+    · intro k n early bad exc
+      refine no k n ⟨lowered,hTail,early,?_⟩ exc
+      change ResidentPanicReport.link { capacity := floorReportBytes }
+        (ResidentLinker.closedApplicationAvailablePolicy prep (entries.map binaryName)) prep = _
+      unfold ResidentPanicReport.link
+      simp only [hInst, Bind.bind, Except.bind, Except.mapError, pure, Except.pure]
+      have hPolEq :
+          { ResidentLinker.closedApplicationAvailablePolicy prep (entries.map binaryName) with
+            publicExports :=
+              (ResidentLinker.closedApplicationAvailablePolicy prep (entries.map binaryName)).publicExports.map
+                (·.push ResidentPanicReport.resetName) } =
+          closedReportPolicy prep entries := rfl
+      rw [hPolEq, bad]
   -- `CacheGlobalsBacked routed`
   have hStrictLow : ∀ f ∈ lowered.functions, genStrictCache lowered.initializers f.body f.body := by
     intro f hf; rw [hLowEq] at hf ⊢; obtain ⟨g, hg, rfl⟩ := Array.mem_map.mp hf
@@ -1986,6 +2103,37 @@ theorem link_ok_of_providers_validated
   refine ⟨raw, lowered, final, floorReportDescriptor, hLow, hTail, hLinkOk, hPost.1, hPost.2.1,
     by rw [hPost.2.2.1]; rfl,
     by rw [hPost.2.2.2.1]; simp, hPost.2.2.2.1, fun e he => (hPost.2.2.2.2.2 e he).1⟩
+
+/-- **Stage 4 General External-Family Linking Coverage (`link_ok_of_providers_validated`):**
+Every `Accepted ∧ ValidatedEntries` module whose imports are handled by the
+report installer, the runtime tag step or an `ExtFamilySuite` (and whose lowered runtime ops satisfy `CoreLinkableModule`) links
+cleanly through `ResidentPanicReport.link` into a validated, zero-import, zero-runtime-op
+resident Wasm module with every requested `binaryName e` exported! -/
+theorem link_ok_of_providers_validated
+    (suite : ExtFamilySuite)
+    {m : Spec.Module} {entry : Name} {entries : Array Name}
+    (hAcc : Accepted m entry)
+    (hSup : ValidatedEntries m.program entries)
+    (hEntriesNd : entries.toList.Nodup)
+    (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
+      Fir.Compiler.Contract.residentExtern d = true)
+    (hSuiteExterns : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
+      suite.planned d.name ∨ d.name = TagCoverage.name ∨ d.name = `panicCore)
+    (hCore : ∀ raw, Fir.Wasm.lower m.program = .ok raw → CoreLinkableModule raw) :
+    ∃ raw lowered linked report,
+      Fir.Wasm.lower m.program = .ok raw ∧
+      Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
+      ResidentPanicReport.link { capacity := floorReportBytes }
+        (ResidentLinker.closedApplicationAvailablePolicy
+          (BinaryNames.prepare lowered) (entries.map binaryName))
+        (BinaryNames.prepare lowered) = .ok (linked, report) ∧
+      Fir.Wasm.validateModule linked = .ok () ∧
+      linked.memory.isSome = true ∧
+      linked.runtimeOperations.isEmpty = true ∧
+      linked.imports.all (·.operation?.isNone) = true ∧
+      linked.imports = #[] ∧
+      (∀ e ∈ entries, binaryName e ∈ linked.exports) :=
+  link_ok_of_providers_checked suite hAcc hSup hEntriesNd hResExt hSuiteExterns (.inl hCore)
 
 theorem link_ok_of_providers_accepted
     (suite : ExtFamilySuite)
