@@ -2,6 +2,7 @@ import FirTalos.HostedCaseDefault
 import FirTalos.HostedCaseParameter
 import FirTalos.HostedCaseLowering
 import FirTalos.HostedReadContract
+import FirTalos.HostedSimpleGround
 import Fir.LeanIR.InterpreterExamples
 
 /-!
@@ -155,10 +156,11 @@ theorem caseDefault_meetsContract
   exact ⟨4, caseDefault_behavior art accepted admissible found regular isCode alts fit tag
     params which type repr resolved empty services tgt legal start⟩
 
-/-- Modules can mix literal chains and scalar branches. Both case bodies
-are direct returns. The first parameter is the UInt8 discriminator. -/
+/-- Modules can mix literal chains (of any arity, including nullary constants)
+and scalar branches. Both case bodies are direct returns. The first parameter
+of a branch is the UInt8 discriminator. -/
 inductive ScalarCaseDecl (d : Spec.Decl) : Prop where
-  | chain {body n} (nonempty : d.params.isEmpty = false) (code : d.value = .code body) (chain : ScalarBody body n)
+  | chain {body n} (code : d.value = .code body) (chain : ScalarBody body n)
   | branch {cs : LCNF.Cases .impure} {info : LCNF.CtorInfo} {x y : FVarId}
       {p : LCNF.Param .impure} {ps : List (LCNF.Param .impure)}
       (code : d.value = .code (.cases cs))
@@ -171,10 +173,12 @@ def ScalarCaseProgram (program : ImpureProgram) : Prop :=
   ∀ d ∈ program.decls, ScalarCaseDecl d
 
 theorem ScalarCaseProgram.importFree {program : ImpureProgram}
-    (fragment : ScalarCaseProgram program) : ImportFreeProgram program := by
+    (fragment : ScalarCaseProgram program)
+    (nonempty : ∀ d ∈ program.decls, d.params.isEmpty = false) :
+    ImportFreeProgram program := by
   intro d mem
   cases fragment d mem with
-  | chain nonempty code chain => exact chain.importFree nonempty code
+  | chain code chain => exact chain.importFree (nonempty d mem) code
   | @branch cs info x y p ps code alts fit tag params which type =>
     refine ⟨by cases h : d.params with | mk xs => simp [h] at params; simp [params], _, code, ?_, ?_⟩
     · have eq : cs.alts = #[.ctorAlt info (.return x), .default (.return y)] :=
@@ -192,32 +196,33 @@ theorem ScalarCaseProgram.importFree {program : ImpureProgram}
         simp [collectRuntimeOpsFrom.collectInstruction]
       · simp [Instruction.applyCountCode, Instruction.applyCount]
 
-/-- The whole-module grammar supplies the empty initializers and host
-resolution, including for modules that mix both kinds of declaration. -/
+/-- Every `ScalarCaseProgram` has zero external declarations, so `OracleRel`
+holds trivially for every source and target oracle. -/
+theorem ScalarCaseProgram.oracleRel (fragment : ScalarCaseProgram mod.program)
+    (H : HeapRelation) (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) :
+    OracleRel mod H src tgt := by
+  intro _ _ _ _ _ _ wf _ _ _ _
+  obtain ⟨_, d, found, ext, _⟩ := wf
+  have mem : d ∈ mod.program.decls := by
+    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
+  cases fragment d mem with
+  | chain code _ => rw [code] at ext; cases ext
+  | branch code _ _ _ _ _ _ => rw [code] at ext; cases ext
+
+/-- Every accepted regular entry returning a scalar in any `ScalarCaseProgram`
+(including mixed modules that also define cached nullary constants) satisfies
+the hosted contract. -/
 theorem ScalarCaseProgram.meetsContract (fragment : ScalarCaseProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (repr : ImpureType.ofExpr? decl.type = some (.scalar t))
-    (services : HostServices) (tgt : TargetOracle) :
-    MeetsContract (hostedModel services) art oracle tgt := by
-  obtain ⟨_,empty,resolved⟩ := fragment.importFree.compiled art accepted
-  have mem : decl ∈ mod.program.decls := by
-    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  cases fragment decl mem with
-  | branch code alts fit tag params which type =>
-    exact caseDefault_meetsContract art accepted admissible found regular code alts fit tag
-      params which type repr resolved empty services tgt
-  | @chain body n _ code chain =>
-    apply contract_of_scalar_termination art accepted admissible services tgt
-    intro input init legal start
-    obtain ⟨v,c,am,final,immediate,val,related,runs⟩ :=
-      direct_behavior art accepted admissible found regular code chain repr resolved
-        (services.externals tgt) (services.trap tgt) (services.observe tgt) legal start
-    refine ⟨_,v,c,am,final,immediate,val,related,?_⟩
-    intro out
-    exact (hostedModel.behaves_empty services tgt art resolved empty init out).trans (runs out)
+    (tgt : TargetOracle) :
+    MeetsContract (hostedModel hostedServices) art oracle tgt :=
+  compiled_meetsContract_of_protocol art oracle tgt accepted
+    (closuresReady_of_compile art) admissible
+    (fragment.oracleRel _ oracle tgt).paid (.inl regular)
 
 end FirTalos.HostedSteps
 

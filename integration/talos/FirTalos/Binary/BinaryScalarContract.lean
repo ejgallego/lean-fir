@@ -1,5 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.BinaryPureBridge
+import FirTalos.Binary.LowerStorage
+import FirTalos.Binary.MainTheorem
 import FirTalos.HostedScalarPrefix
 import FirTalos.HostedNullaryContract
 import FirTalos.HostedCaseContract
@@ -47,6 +49,8 @@ open FirTalos.HostedSteps
 open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.CompiledDecode
   FirTalos.Binary.CompiledTransport FirTalos.Binary.BinaryModel
   FirTalos.Binary.BinaryPureBridge FirTalos.Binary.CompilerImports
+  FirTalos.Binary.LowerStorage FirTalos.Binary.MainTheorem
+  FirTalos.Binary.HelperStays FirTalos.Binary.NonAllocatingCoreContract FirTalos.Linker
 
 open private return_compiled return_source return_adapted from FirTalos.HostedReturn
 open private literal_compiled from Fir.Compiler.HeapLiterals
@@ -94,7 +98,7 @@ theorem ScalarCaseDecl.callFree_and_unchanged {mod : Spec.Module} {d : Spec.Decl
     (lowered : lowerDecl mod.program (cachedDeclarationNames mod.program) d = .ok (some fn)) :
     CallFree fn.body ∧ (TailCall.rewriteFunction fn).1 = fn := by
   cases hDecl with
-  | @chain body n _ code chain =>
+  | @chain body n code chain =>
     obtain ⟨_, compiled⟩ := regular_lower (mod := mod) unique code lowered
     have hCF := ScalarBody.callFree chain compiled
     exact ⟨hCF, tailCall_rewriteFunction_of_callFree fn hCF⟩
@@ -121,56 +125,18 @@ theorem ScalarCaseDecl.callFree_and_unchanged {mod : Spec.Module} {d : Spec.Decl
 theorem ScalarProgram.scalarCase {program : ImpureProgram}
     (fragment : ScalarProgram program) : ScalarCaseProgram program := by
   intro d mem
-  obtain ⟨nonempty, body, n, code, chain⟩ := fragment d mem
-  exact .chain nonempty code chain
-
-private theorem lower_empty_storage {program : ImpureProgram} {m : Fir.Wasm.Module}
-    (ok : Fir.Wasm.lower program = .ok m) :
-    m.dataSegments = #[] ∧ m.globals = #[] ∧ m.memory = none := by
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp ok
-  exact ⟨rfl, rfl, rfl⟩
-
-private theorem lowerWithTailCalls_empty_storage {program : ImpureProgram} {m : Fir.Wasm.Module}
-    (ok : lowerWithTailCalls program = .ok m) :
-    m.dataSegments = #[] ∧ m.globals = #[] ∧ m.memory = none ∧
-      m.closureDescriptors = collectClosureDescriptors m.runtimeOperations := by
-  unfold lowerWithTailCalls at ok
-  simp only [Bind.bind, Except.bind] at ok
-  cases hLower : Fir.Wasm.lower program with
-  | error e =>
-    rw [hLower] at ok
-    simp only [Except.mapError] at ok
-    cases ok
-  | ok raw =>
-    rw [hLower] at ok
-    simp only [Except.mapError] at ok
-    have hRaw := lower_empty_storage hLower
-    have hRawEq := Coverage.lower_success_field_equations hLower
-    cases hTC : TailCall.eliminateDirectSelfCalls raw true with
-    | error e => rw [hTC] at ok; cases ok
-    | ok res =>
-      rw [hTC] at ok
-      simp only [pure, Except.pure, Except.ok.injEq] at ok
-      subst ok
-      unfold TailCall.eliminateDirectSelfCalls at hTC
-      simp only [↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure] at hTC
-      cases hV1 : Fir.Wasm.validateModule raw with
-      | error e => simp [hV1, throw, throwThe, MonadExceptOf.throw] at hTC
-      | ok _ =>
-        simp only [hV1] at hTC
-        split at hTC
-        · cases hTC
-          exact ⟨hRaw.1, hRaw.2.1, hRaw.2.2, hRawEq.2.2.2.2⟩
-        · simp [throw, throwThe, MonadExceptOf.throw] at hTC
+  obtain ⟨body, n, code, chain⟩ := fragment d mem
+  exact .chain code chain
 
 theorem ScalarCaseProgram.pureLowered {mod : Spec.Module} {lowered : Fir.Wasm.Module}
     (fragment : ScalarCaseProgram mod.program)
+    (nonempty : ∀ d ∈ mod.program.decls, d.params.isEmpty = false)
     (checked : Spec.checkModule .bits32 mod = true)
     (hLower : lowerWithTailCalls mod.program = .ok lowered) :
     PureLowered lowered := by
   obtain ⟨raw, rawOk, hImp, _, hInit, hOps, hFns⟩ :=
     Coverage.lowerWithTailCalls_preserves_module_tables hLower
-  have hIF := fragment.importFree
+  have hIF := fragment.importFree nonempty
   have hRawImp := hIF.no_imports checked rawOk
   have hRawOps := hIF.no_runtime checked rawOk
   have hRawInit : raw.initializers = #[] :=
@@ -206,6 +172,7 @@ theorem ScalarCaseProgram.pureLowered {mod : Spec.Module} {lowered : Fir.Wasm.Mo
 private theorem binary_entry_lowered {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {decl : Spec.Decl} {t : ScalarType}
     (fragment : ScalarCaseProgram mod.program)
+    (nonempty : ∀ d ∈ mod.program.decls, d.params.isEmpty = false)
     (art : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (checked : Spec.checkModule .bits32 mod = true)
     (found : mod.program.findDecl? entry = some decl)
@@ -235,7 +202,7 @@ private theorem binary_entry_lowered {mod : Spec.Module} {entries : Array Name} 
     rw [hLower] at hArt
     simp [Bind.bind, Except.bind] at hArt
   | ok lowered =>
-    have hPure := ScalarCaseProgram.pureLowered fragment checked hLower
+    have hPure := ScalarCaseProgram.pureLowered fragment nonempty checked hLower
     obtain ⟨raw, rawOk, _, _, _, _, hFns⟩ :=
       Coverage.lowerWithTailCalls_preserves_module_tables hLower
     have hMem : decl ∈ mod.program.decls := by
@@ -244,7 +211,7 @@ private theorem binary_entry_lowered {mod : Spec.Module} {entries : Array Name} 
       simpa [Program.findDecl?] using Array.find?_some found
     have hIsCode : ∃ code, decl.value = .code code := by
       cases fragment decl hMem with
-      | chain _ code _ => exact ⟨_, code⟩
+      | chain code _ => exact ⟨_, code⟩
       | branch code _ _ _ _ _ _ => exact ⟨_, code⟩
     obtain ⟨code, isCode⟩ := hIsCode
     obtain ⟨fn, hRow⟩ := lower_success_has_code_row rawOk hMem isCode
@@ -595,6 +562,189 @@ private theorem binary_meetsContract_of_pure_termination {mod : Spec.Module}
 every regular scalar entry in an arbitrary finite module mixing scalar literal
 chains and `UInt8` `cases` with a default arm, compiled through production
 `typedBinaryBackend` to real `.wasm` bytes, satisfies full `MeetsContract binaryModel`. -/
+private theorem callFree_no_runtime_and_apply :
+    ∀ code : List Fir.Wasm.Instruction, CallFree code →
+      (∀ acc, code.foldl collectRuntimeOpsFrom.collectInstruction acc = acc) ∧
+        Instruction.applyCountCode code = 0
+  | [], _ => ⟨fun _ => rfl, rfl⟩
+  | i :: rest, hCF => by
+    have hI : CallFreeInst i := hCF i (List.mem_cons_self ..)
+    have hR := callFree_no_runtime_and_apply rest (fun j hj => hCF j (List.mem_cons_of_mem _ hj))
+    constructor
+    · intro acc
+      rw [List.foldl_cons]
+      have hStep : collectRuntimeOpsFrom.collectInstruction acc i = acc := by
+        cases i with
+        | call t => rw [CallFreeInst.eq_def] at hI; exact False.elim hI
+        | block l body =>
+          rw [CallFreeInst.eq_def] at hI
+          simp only [collectRuntimeOpsFrom.collectInstruction]
+          exact (callFree_no_runtime_and_apply body hI).1 acc
+        | loop l body =>
+          rw [CallFreeInst.eq_def] at hI
+          simp only [collectRuntimeOpsFrom.collectInstruction]
+          exact (callFree_no_runtime_and_apply body hI).1 acc
+        | ifElse a b =>
+          rw [CallFreeInst.eq_def] at hI
+          simp only [collectRuntimeOpsFrom.collectInstruction]
+          rw [(callFree_no_runtime_and_apply a hI.1).1 acc]
+          exact (callFree_no_runtime_and_apply b hI.2).1 acc
+        | _ => simp [collectRuntimeOpsFrom.collectInstruction]
+      rw [hStep]
+      exact hR.1 acc
+    · rw [Instruction.applyCountCode]
+      have hInst : Instruction.applyCount i = 0 := by
+        cases i with
+        | call t => rw [CallFreeInst.eq_def] at hI; exact False.elim hI
+        | block l body =>
+          rw [CallFreeInst.eq_def] at hI
+          simp only [Instruction.applyCount]
+          exact (callFree_no_runtime_and_apply body hI).2
+        | loop l body =>
+          rw [CallFreeInst.eq_def] at hI
+          simp only [Instruction.applyCount]
+          exact (callFree_no_runtime_and_apply body hI).2
+        | ifElse a b =>
+          rw [CallFreeInst.eq_def] at hI
+          simp only [Instruction.applyCount, (callFree_no_runtime_and_apply a hI.1).2,
+            (callFree_no_runtime_and_apply b hI.2).2, Nat.max_self]
+        | _ => simp [Instruction.applyCount]
+      simp [hInst, hR.2]
+termination_by code => sizeOf code
+
+private theorem callFree_renCode_noCheckedDec (ρ : Name → Name) :
+    ∀ code : List Fir.Wasm.Instruction, CallFree code →
+      NoCheckedDec (FirTalos.Renaming.renCode ρ code)
+  | [], _ => by rw [FirTalos.Renaming.renCode_nil, NoCheckedDec]; trivial
+  | i :: rest, hCF => by
+    have hI : CallFreeInst i := hCF i (List.mem_cons_self ..)
+    have hRest := callFree_renCode_noCheckedDec ρ rest (fun j hj => hCF j (List.mem_cons_of_mem _ hj))
+    rw [FirTalos.Renaming.renCode_cons, NoCheckedDec]
+    refine ⟨?_, hRest⟩
+    cases i with
+    | call t => rw [CallFreeInst.eq_def] at hI; exact False.elim hI
+    | block l body =>
+      rw [CallFreeInst.eq_def] at hI
+      simp only [FirTalos.Renaming.renInstr, NoCheckedDecInst]
+      exact callFree_renCode_noCheckedDec ρ body hI
+    | loop l body =>
+      rw [CallFreeInst.eq_def] at hI
+      simp only [FirTalos.Renaming.renInstr, NoCheckedDecInst]
+      exact callFree_renCode_noCheckedDec ρ body hI
+    | ifElse a b =>
+      rw [CallFreeInst.eq_def] at hI
+      simp only [FirTalos.Renaming.renInstr, NoCheckedDecInst]
+      exact ⟨callFree_renCode_noCheckedDec ρ a hI.1, callFree_renCode_noCheckedDec ρ b hI.2⟩
+    | _ => simp [FirTalos.Renaming.renInstr, NoCheckedDecInst]
+termination_by code => sizeOf code
+
+private theorem no_external_of_scalarCase {p : ImpureProgram} (fragment : ScalarCaseProgram p) :
+    p.decls.filterMapM externalDeclarationRow = .ok #[] := by
+  have go : ∀ ds : List Spec.Decl, (∀ d ∈ ds, d ∈ p.decls) →
+      ds.filterMapM externalDeclarationRow = .ok [] := by
+    intro ds
+    induction ds with
+    | nil => intro; rfl
+    | cons d rest ih =>
+      intro all
+      have mem := all d (by simp)
+      have hCode : ∃ c, d.value = .code c := by
+        cases fragment d mem with
+        | chain code _ => exact ⟨_, code⟩
+        | branch code _ _ _ _ _ _ => exact ⟨_, code⟩
+      obtain ⟨_, decl⟩ := hCode
+      have head : externalDeclarationRow d = .ok none := by simp [externalDeclarationRow, decl, pure, Except.pure]
+      have tail := ih fun x h => all x (List.mem_cons_of_mem _ h)
+      simp [List.filterMapM_cons, head, tail, bind, Except.bind]
+  have proof := go p.decls.toList (fun _ h => Array.mem_toList_iff.mp h)
+  rw [← Array.toList_filterMapM] at proof
+  cases result : p.decls.filterMapM externalDeclarationRow with
+  | error => simp [result, Functor.map, Except.map] at proof
+  | ok imports =>
+    simp [result, Functor.map, Except.map] at proof
+    subst imports
+    rfl
+
+private theorem ScalarCaseProgram.cacheOnly_and_unchanged
+    {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    (fragment : ScalarCaseProgram mod.program)
+    (art : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (checked : Spec.checkModule .bits32 mod = true) :
+    (∀ i ∈ art.artifact.source.imports, ∃ op, i.key = .runtime op ∧
+      ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)) ∧
+    (∀ f ∈ (BinaryNames.prepare art.artifact.source).functions,
+      ResidentRelease.specializeCheckedDecrementFunction f = f) := by
+  have hCompiled := (binaryBackend_compile_ok_decomp CompiledDecode.typedExportLookup art.compiled).1
+  have hLow : lowerWithTailCalls mod.program = .ok art.artifact.source :=
+    compileBinaryArtifact_source hCompiled
+  obtain ⟨raw, rawOk, hImpEq, _, _, _, hFnsEq⟩ :=
+    Coverage.lowerWithTailCalls_preserves_module_tables hLow
+  obtain ⟨declared, externals, hRows, hExtRows, _, _, hRawEq⟩ :=
+    lowerWithClosureTargetFilter_ok_iff.mp rawOk
+  rw [no_external_of_scalarCase fragment] at hExtRows
+  cases hExtRows
+  have hRowsList : List.filterMapM (lowerDecl mod.program (cachedDeclarationNames mod.program))
+      mod.program.decls.toList = .ok declared.toList := by
+    change mod.program.decls.filterMapM (lowerDecl mod.program (cachedDeclarationNames mod.program)) =
+      .ok declared at hRows
+    rw [← Array.toList_filterMapM, hRows]; rfl
+  have hDeclCF : ∀ fn ∈ declared, CallFree fn.body ∧ (TailCall.rewriteFunction fn).1 = fn := by
+    intro fn hMem
+    obtain ⟨d, hdInList, hdRow⟩ := filterMapM_source_of_mem hRowsList (Array.mem_toList_iff.mpr hMem)
+    have hdIn : d ∈ mod.program.decls := Array.mem_toList_iff.mp hdInList
+    have hFound := findDecl_of_nameUnique_mem (Spec.checkModule_sound checked).typed.names hdIn rfl
+    exact ScalarCaseDecl.callFree_and_unchanged (fragment d hdIn)
+      (checkedModule_declarationParams_nodup checked hFound) hdRow
+  have hNoApply : applyFunctions mod.program mod.program.decls declared = #[] :=
+    applyFunctions_eq_empty fun fn hMem => (callFree_no_runtime_and_apply fn.body (hDeclCF fn hMem).1).2
+  have hNoRt : collectRuntimeOps declared = #[] := by
+    unfold collectRuntimeOps collectRuntimeOpsFrom
+    dsimp only
+    rw [← Array.foldl_toList]
+    have go : ∀ (fs : List Fir.Wasm.Function) (seen : Std.HashSet RuntimeOp),
+        (∀ f ∈ fs, f ∈ declared) →
+        fs.foldl (fun acc fn => fn.body.foldl collectRuntimeOpsFrom.collectInstruction acc)
+          (#[], seen) = (#[], seen) := by
+      intro fs seen
+      induction fs with
+      | nil => intro; rfl
+      | cons f rest ih =>
+        intro hAll
+        rw [List.foldl_cons, (callFree_no_runtime_and_apply f.body (hDeclCF f (hAll f (by simp))).1).1]
+        exact ih fun x hx => hAll x (List.mem_cons_of_mem _ hx)
+    simpa using congrArg Prod.fst (go declared.toList _ (fun _ h => Array.mem_toList_iff.mp h))
+  constructor
+  · intro i hi
+    rw [hImpEq, hRawEq] at hi
+    change i ∈ (addDeclaredCacheOps (cachedDeclarationNames mod.program) declared
+      (collectRuntimeOps (declared ++ applyFunctions mod.program mod.program.decls declared))).mapIdx
+      runtimeImport ++ #[] at hi
+    rw [Array.append_empty, hNoApply, Array.append_empty, hNoRt] at hi
+    let ops := addDeclaredCacheOps (cachedDeclarationNames mod.program) declared #[]
+    change i ∈ ops.mapIdx runtimeImport at hi
+    obtain ⟨idx, hLt, hEq⟩ := Array.mem_iff_getElem.mp hi
+    have hOpMem : ops[idx]'(by simpa [Array.size_mapIdx] using hLt) ∈ ops := Array.getElem_mem _
+    obtain ⟨name, kind, hOpEq⟩ := addDeclaredCacheOps_cacheSet _ _ _ hOpMem
+    rw [Array.getElem_mapIdx] at hEq
+    subst hEq
+    exact ⟨.cacheSet name kind, by simp [runtimeImport, hOpEq], .inr ⟨name, kind, rfl⟩⟩
+  · intro f hf
+    rw [FirTalos.Renaming.prepare_eq, FirTalos.Renaming.renMod_eq] at hf
+    simp only [Array.mem_map] at hf
+    obtain ⟨g, hg, rfl⟩ := hf
+    apply specializeCheckedDecrementFunction_of_noCheckedDec
+    rw [hFnsEq] at hg
+    obtain ⟨h, hh, rfl⟩ := Array.mem_map.mp hg
+    rw [hRawEq] at hh
+    change h ∈ declared ++ applyFunctions mod.program mod.program.decls declared at hh
+    rw [hNoApply, Array.append_empty] at hh
+    obtain ⟨hCF, hUnch⟩ := hDeclCF h hh
+    rw [hUnch]
+    exact callFree_renCode_noCheckedDec _ h.body hCF
+
+/-- Universally quantified Tier 3 `MeetsContract binaryModel` for regular scalar
+entries in any `ScalarCaseProgram` (including modules that also define cached
+nullary constants). -/
 theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Array Name}
     {entry : Name} {decl : Spec.Decl} {t : ScalarType} {oracle : Spec.ExternalOracle .bits32}
     (fragment : ScalarCaseProgram mod.program)
@@ -605,77 +755,8 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
     (repr : ImpureType.ofExpr? decl.type = some (.scalar t))
     (tgt : TargetOracle) :
     MeetsContract binaryModel art oracle tgt := by
-  have checked := (accepted_start accepted).1
-  obtain ⟨lowered, fn, hLower, hPure, hRow, hFnMem, hFnName, hResSize, hCF, hReq⟩ :=
-    binary_entry_lowered fragment art checked found repr
-  obtain ⟨rows, decoded, pc⟩ :=
-    binaryCompiled_pure_facts art hLower hPure hFnMem hFnName hCF hReq
-  obtain ⟨wf, hWf, hWfRow⟩ := pc.entry_row
-  have hMem : decl ∈ mod.program.decls := by
-    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  have unique := checkedModule_declarationParams_nodup checked found
-  apply binary_meetsContract_of_pure_termination art tgt
-  intro input init legal start
-  obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.1 legal.args legal.owned admissible
-  obtain ⟨world, am, related, args⟩ := start
-  obtain ⟨d, lookup, inputs⟩ := legal.args.params
-  rw [found] at lookup
-  cases lookup
-  let fnBin : Fir.Wasm.Function := { fn with name := Fir.Wasm.Symbol.binaryName fn.name }
-  obtain ⟨code, prog, hWfBody⟩ := firTalos_function_inv (fn := fnBin) hWf
-  cases fragment decl hMem with
-  | @chain body count _ isCode chain =>
-    obtain ⟨ty, result, entered⟩ :=
-      regular_start (oracle := oracle) accepted found regular isCode inputs
-    rw [repr] at result; cases result
-    obtain ⟨order, compiled⟩ := regular_lower unique isCode hRow
-    obtain ⟨image⟩ := entry_locals (fn := fnBin) (ty := .scalar t)
-      (by simpa [fnBin] using order) unique inputs args hWf
-    obtain ⟨v, c, final, immediate, val, hExec⟩ :=
-      wasm_exec_scalarBody_frame (tm := translated art.artifact.linked rows)
-        (st := binaryInitialStore (translated art.artifact.linked rows) [] init)
-        (outer := functionTerminal art.artifact.linked fnBin)
-        chain evidence entered rfl compiled prog image rfl
-    rw [← hWfBody] at hExec
-    have hRun := wasm_run_of_exec_entry pc hWf hResSize hWfRow order inputs args hExec
-    obtain ⟨outMem, hOutState, hBeh⟩ :=
-      binaryModel_behaves_of_pure_run pc related world hRun (returnedLane_physical c)
-    have owned := owned_scalar_return evidence final rfl immediate
-    have hSrc : SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input
-        (.terminates #[] input.rt.world ⟨input.rt, v, .owned, input.base⟩) := by
-      simpa [publicObservedTrace, legal.trace, Spec.publicTrace] using
-        source_of_owned_return legal.trace final owned
-    refine ⟨v, c, input.rt, outMem, hSrc, ?_, hBeh tgt⟩
-    exact resultRel_uncached (ResultRel.of_owned_return (init := init) (out := ⟨outMem, init.state.caches⟩)
-      hOutState.host (fun _ _ _ a => a) hOutState.heap hOutState.caches legal.caches owned val)
-  | @branch cs info x y p ps isCode alts fit tag params which type =>
-    obtain ⟨ty, result, entered⟩ :=
-      regular_start (oracle := oracle) accepted found regular isCode inputs
-    rw [repr] at result; cases result
-    obtain ⟨⟨value, discr⟩, mode⟩ :=
-      caseDefault_discriminator (t := t) (mod := mod) (input := input)
-        params which type unique inputs hRow
-    obtain ⟨order, compiled⟩ := regular_lower unique isCode hRow
-    obtain ⟨image⟩ := entry_locals (fn := fnBin) (ty := .scalar t)
-      (by simpa [fnBin] using order) unique inputs args hWf
-    obtain ⟨v, c, final, immediate, val, hExec⟩ :=
-      wasm_exec_caseDefault (tm := translated art.artifact.linked rows)
-        (st := binaryInitialStore (translated art.artifact.linked rows) [] init)
-        (outer := functionTerminal art.artifact.linked fnBin)
-        alts fit tag mode discr evidence entered rfl compiled prog image rfl
-    rw [← hWfBody] at hExec
-    have hRun := wasm_run_of_exec_entry pc hWf hResSize hWfRow order inputs args hExec
-    obtain ⟨outMem, hOutState, hBeh⟩ :=
-      binaryModel_behaves_of_pure_run pc related world hRun (returnedLane_physical c)
-    have owned := owned_scalar_return evidence final rfl immediate
-    have hSrc : SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input
-        (.terminates #[] input.rt.world ⟨input.rt, v, .owned, input.base⟩) := by
-      simpa [publicObservedTrace, legal.trace, Spec.publicTrace] using
-        source_of_owned_return legal.trace final owned
-    refine ⟨v, c, input.rt, outMem, hSrc, ?_, hBeh tgt⟩
-    exact resultRel_uncached (ResultRel.of_owned_return (init := init) (out := ⟨outMem, init.state.caches⟩)
-      hOutState.host (fun _ _ _ a => a) hOutState.heap hOutState.caches legal.caches owned val)
+  obtain ⟨ops, unch⟩ := ScalarCaseProgram.cacheOnly_and_unchanged fragment art (accepted_start accepted).1
+  exact binary_constants_meetsContract art accepted ops unch
 
 /-- Universally quantified Tier 3 `MeetsContract binaryModel` for regular scalar
 literal-chain entries. -/
@@ -692,49 +773,10 @@ theorem ScalarProgram.binary_meetsContract {mod : Spec.Module} {entries : Array 
   ScalarCaseProgram.binary_meetsContract (ScalarProgram.scalarCase fragment)
     art accepted admissible found regular repr tgt
 
-private theorem persist_immediate {v : Spec.Value .bits32} (immediate : v.loc? = none)
-    (h : Spec.Heap .bits32) :
-    Spec.persistAt h.size h v = .ok h ∧ Spec.deepLive h.size h v = true ∧
-      ∃ obs, Spec.observe h v = .ok obs := by
-  cases v with
-  | object o =>
-    cases o with
-    | heap => contradiction
-    | tagged => exact ⟨by simp [Spec.persistAt], by simp [Spec.deepLive], by simp [Spec.observe, Spec.observeAt]⟩
-  | _ => exact ⟨by simp [Spec.persistAt], by simp [Spec.deepLive], by simp [Spec.observe, Spec.observeAt]⟩
-
-private theorem finish_nullary_source {mod : Spec.Module} {entry : Name} {input : SourceInput}
-    {oracle : Spec.ExternalOracle .bits32} {v : Spec.Value .bits32} {n : Nat}
-    {frames : List (Spec.Frame .bits32)}
-    (fresh : input.rt.trace = #[])
-    (frame : frames = [.cache entry])
-    (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, frames, input.rt⟩)
-    (immediate : v.loc? = none) :
-    ∃ rt, rt.heap = input.rt.heap ∧ rt.world = input.rt.world ∧
-      SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input
-        (.terminates #[] input.rt.world ⟨rt, v, .owned, input.base⟩) := by
-  obtain ⟨persist, whole, obs, seen⟩ := persist_immediate immediate input.rt.heap
-  have pop : ∃ rt : Spec.Runtime .bits32, rt.heap = input.rt.heap ∧
-      rt.world = input.rt.world ∧ rt.trace = #[] ∧
-      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry input.args input.rt) (n + 1) = .inr ⟨.ret v, [], rt⟩ := by
-    rw [Spec.atTime, reached]
-    subst frame
-    refine ⟨{ input.rt with globals := (entry, v) :: input.rt.globals }, rfl, rfl, fresh, ?_⟩
-    simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, whole, persist, bind, Except.bind, pure, Except.pure]
-  obtain ⟨rt, heap, world, trace, after⟩ := pop
-  have done : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle ⟨.ret v, [], rt⟩ =
-      .inl (.terminates #[] input.rt.world obs) := by
-    simp [Spec.step, Spec.advance, Spec.ensure, trace, world, heap, whole, seen, bind, Except.bind, pure, Except.pure]
-  refine ⟨rt, heap, world, fresh, .terminates #[] input.rt.world obs,
-    .finite (n := n + 1 + 1) (by rw [Spec.atTime, after]; exact done),
-    n + 1, v, .owned, rt, after, done, ?_⟩
-  simp [Spec.publicTrace]
-
-/-- Universally quantified Tier 3 `MeetsContract binaryModel` for nullary scalar
-exports in any `ScalarCaseProgram` (ground constants and lazy constants on source
-cache miss). -/
+/-- Universally quantified Tier 3 `MeetsContract binaryModel` for cached nullary
+scalar exports in any `ScalarCaseProgram` (ground and lazy constants, on both
+warm cache hits and cold cache misses, proved non-vacuously via
+`MainTheorem.binary_constants_meetsContract`). -/
 theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entries : Array Name}
     {entry : Name} {decl : Spec.Decl} {t : ScalarType} {oracle : Spec.ExternalOracle .bits32}
     (fragment : ScalarCaseProgram mod.program)
@@ -745,19 +787,8 @@ theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entr
     (repr : ImpureType.ofExpr? decl.type = some (.scalar t))
     (tgt : TargetOracle) :
     MeetsContract binaryModel art oracle tgt := by
-  have checked := (accepted_start accepted).1
-  obtain ⟨lowered, fn, hLower, hPure, hRow, hFnMem, hFnName, hResSize, hCF, hReq⟩ :=
-    binary_entry_lowered fragment art checked found repr
-  obtain ⟨rows, decoded, pc⟩ :=
-    binaryCompiled_pure_facts art hLower hPure hFnMem hFnName hCF hReq
-  obtain ⟨wf, hWf, hWfRow⟩ := pc.entry_row
-  have hMem : decl ∈ mod.program.decls := by
-    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  cases fragment decl hMem with
-  | chain nonempty _ _ => rw [nullary] at nonempty; cases nonempty
-  | branch _ _ _ _ params _ _ =>
-    have zero : decl.params = #[] := by simpa using nullary
-    rw [zero] at params; simp at params
+  obtain ⟨ops, unch⟩ := ScalarCaseProgram.cacheOnly_and_unchanged fragment art (accepted_start accepted).1
+  exact binary_constants_meetsContract art accepted ops unch
 
 /-- Universally quantified Tier 3 `MeetsContract binaryModel` for arbitrary-arity
 entries in any `ScalarCaseProgram` (regular, ground, or lazy). -/
@@ -936,8 +967,32 @@ theorem witnessProgram_scalarCase : ScalarCaseProgram witnessProgram := by
   simp only [witnessProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl
   · exact .branch rfl rfl rfl rfl rfl rfl rfl
-  · exact .chain rfl rfl (.done z)
-  · exact .chain rfl rfl (.bind rfl (by rintro ⟨_, h⟩; cases h) (.done x))
+  · exact .chain rfl (.done z)
+  · exact .chain rfl (.bind rfl (by rintro ⟨_, h⟩; cases h) (.done x))
+
+/-- Standalone cached nullary scalar constant witness program (`binarySlots art = [`answer]`). -/
+def answerProgram : ImpureProgram :=
+  { decls := #[answerDecl] }
+
+def answerModule : Spec.Module :=
+  Spec.Module.ofProgram answerProgram fun _ => { initClass := .closedLazy }
+
+theorem answerProgram_scalarCase : ScalarCaseProgram answerProgram := by
+  intro d mem
+  simp only [answerProgram, List.mem_toArray, List.mem_singleton] at mem
+  subst mem
+  exact .chain rfl (.bind rfl (by rintro ⟨_, h⟩; cases h) (.done x))
+
+theorem witness_answer_accepted : Accepted answerModule `answer := by
+  refine .of_tier1 ?_ (Fir.Compiler.Unrefined.unrefined_of_program (by decide_cbv))
+  unfold Spec.checkTier1Ownership Spec.checkWith
+  have hMod : Spec.checkModule .bits32 answerModule = true := by cbv
+  rw [hMod]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have hCert : (Spec.RC.certify true .bits32 answerModule `answer).isOk = true := by decide +kernel
+  cases hC : Spec.RC.certify true .bits32 answerModule `answer with
+  | ok _ => rfl
+  | error e => simp [hC, Except.isOk, Except.toBool] at hCert
 
 private theorem witnessModule_check : Spec.checkModule .bits32 witnessModule = true := by
   cbv
@@ -996,6 +1051,18 @@ theorem witness_identity_meetsContract
     MeetsContract binaryModel art src tgt :=
   ScalarCaseProgram.binary_meetsContract witnessProgram_scalarCase art witness_identity_accepted
     admissible (decl := witnessProgram.decls[1]) (t := .uint64) rfl rfl rfl tgt
+
+/-- Concrete non-vacuous Tier 3 `MeetsContract binaryModel` theorem for the
+cached nullary constant `answer` (`{ decls := #[answerDecl] }`, `binarySlots art = [`answer]`). -/
+theorem witness_answer_meetsContract
+    (art : CompiledArtifact typedBinaryBackend answerModule.program #[`answer] `answer)
+    (src : Spec.ExternalOracle .bits32)
+    (admissible : Spec.ExternalOracle.Admissible answerModule src)
+    (tgt : TargetOracle) :
+    MeetsContract binaryModel art src tgt :=
+  ScalarCaseProgram.binary_meetsContract_nullary answerProgram_scalarCase art
+    witness_answer_accepted admissible (decl := answerProgram.decls[0]) (t := .uint64)
+    rfl rfl rfl tgt
 
 -- Executable end-to-end check: production `typedBinaryBackend.compile`
 -- succeeds on `witnessProgram`, produces `.wasm` bytes within `maxBinaryBytes`,
@@ -1091,5 +1158,8 @@ end Witness
 #print axioms FirTalos.Binary.BinaryScalarContract.witness_choose_meetsContract
 #print axioms FirTalos.Binary.BinaryScalarContract.witness_constChain_meetsContract
 #print axioms FirTalos.Binary.BinaryScalarContract.witness_identity_meetsContract
+#print axioms FirTalos.Binary.BinaryScalarContract.answerProgram_scalarCase
+#print axioms FirTalos.Binary.BinaryScalarContract.witness_answer_accepted
+#print axioms FirTalos.Binary.BinaryScalarContract.witness_answer_meetsContract
 
 end FirTalos.Binary.BinaryScalarContract

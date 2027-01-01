@@ -1,4 +1,4 @@
-import FirTalos.HostedNullaryContract
+import FirTalos.HostedScalarNullary
 
 /-!
 # A cached evaluator is an ordinary returning Wasm call

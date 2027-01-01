@@ -93,7 +93,7 @@ variable {hosted : HostedArtifact} {art : BinaryArtifact}
   {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
   {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
 
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private hostedLookupExport_source_fields adapted_export_lookup_source from FirTalos.HostedBackend
 
 open private hostedCompile_lower_and_route from FirTalos.HostedBackend

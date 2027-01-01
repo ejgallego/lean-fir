@@ -1,7 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.CacheArity
 import FirTalos.HostedProtocolRoutedAdapt
-import FirTalos.HostedNullaryContract
+import FirTalos.HostedScalarNullary
 
 /-!
 # Regular public entries through export routing and tail elimination

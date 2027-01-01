@@ -36,7 +36,7 @@ open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 
 open private boundOk from FirTalos.HostedAdapterCoverage
 open private list_mapM_getElem? from FirTalos.HostedBackend
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private binaryInitialStore_eq_of_blocks from FirTalos.Binary.HostedStoreStart
 open private step_preserves_data_and_init applySteps_preserves_data_and_init
   applyStepsPlanned_append_nonMat boundsFunctions_names_list

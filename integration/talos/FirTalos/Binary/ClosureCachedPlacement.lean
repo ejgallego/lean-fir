@@ -8,7 +8,7 @@ set_option autoImplicit false
 namespace FirTalos.Binary.HelperStays
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (Front)
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private projection_known_at from FirTalos.Binary.ClosurePlacement
 open private HasAllocator HasAllocator.keep Installed Installed.probe Installed.named
   allocator_installed allocator_planned from FirTalos.Binary.AllocOpsPlaced

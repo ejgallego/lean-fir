@@ -31,7 +31,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (Code Front Free Placed HeapStart)
 open FirTalos.Binary.NonAllocatingCoreContract
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint from FirTalos.Binary.AllocOpsPlaced
 
 /-! ## One code for the core and the cache operations -/

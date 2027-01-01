@@ -96,7 +96,7 @@ open private sameFVar parameterAssignments functionLocalNames containsFVar inser
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 open private execOne_hostedAtomic_preserves_host from FirTalos.HostedTrace
 open private list_mapM_length list_mapM_getElem? from FirTalos.TailCallRefinementStatic
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private hostedLookupExport_source_fields adapted_export_lookup_source from FirTalos.HostedBackend
 open private linkedReportFinish_fits_of_empty_data from FirTalos.Binary.HostedStoreStart
 open private service_unused replay_closed from FirTalos.Binary.HostedInstanceRuns

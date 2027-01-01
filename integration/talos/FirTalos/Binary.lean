@@ -74,6 +74,7 @@ import FirTalos.Binary.BinaryModel
 import FirTalos.Binary.BinaryLiveMap
 import FirTalos.Binary.BinaryModelProbes
 import FirTalos.Binary.BinaryPureBridge
+import FirTalos.Binary.LowerStorage
 import FirTalos.Binary.LinkerStart
 import FirTalos.Binary.BinaryScalarContract
 import FirTalos.Binary.PanicReportProof

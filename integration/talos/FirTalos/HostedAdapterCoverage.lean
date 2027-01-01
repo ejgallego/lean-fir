@@ -335,6 +335,7 @@ export, without a separate hypothesis about translation or lookup. -/
 theorem ScalarProgram.artifacts_or_targetError {mod : Spec.Module}
     {entries : Array Name} {lowered : Fir.Wasm.Module}
     (fragment : ScalarProgram mod.program)
+    (nonempty : ∀ d ∈ mod.program.decls, d.params.isEmpty = false)
     (supported : SupportedEntries mod.program entries)
     (compiled : lowerWithTailCalls mod.program = .ok lowered) (fits : ClosuresResolve lowered) :
     (∀ entry ∈ entries,
@@ -346,6 +347,6 @@ theorem ScalarProgram.artifacts_or_targetError {mod : Spec.Module}
   · refine .inl ?_
     intro entry member
     exact (uncached_artifact_or_targetError supported member compiled
-      (fragment.no_cache (mod := mod)) fits).resolve_right bad
+      (fragment.no_cache nonempty (mod := mod)) fits).resolve_right bad
 
 end FirTalos.HostedSteps

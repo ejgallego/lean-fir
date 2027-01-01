@@ -76,7 +76,7 @@ open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
   from Fir.Wasm.Emit.TailCall
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open private compiled_code_entry from FirTalos.HostedVoidEntry
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint
   from FirTalos.Binary.AllocOpsPlaced
 open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical

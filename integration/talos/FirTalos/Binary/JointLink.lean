@@ -28,7 +28,7 @@ open private cacheSetFunction installCacheAwareRewind u32 from Fir.Wasm.Emit.Res
 open private heapStartGlobal from Fir.Wasm.Emit.ResidentPanicReport
 open private link_joint_post from FirTalos.Binary.ExternalFinish
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint from FirTalos.Binary.AllocOpsPlaced
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 
 variable {Own : CallTarget → Prop} {make : Make} {source : FwModule}
 

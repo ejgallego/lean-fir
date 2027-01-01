@@ -50,7 +50,7 @@ open FirTalos.TailCallRefinement FirTalos.ExportRoutingRefinement
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint from FirTalos.Binary.AllocOpsPlaced
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open Fir.LeanIR.Spec.RC (bindList bind_eq)
 open private compiled_code_entry from FirTalos.HostedVoidEntry
 open private NoFail noFail_need noFail_ensure noFail_checkedValue noFail_arrayMapM

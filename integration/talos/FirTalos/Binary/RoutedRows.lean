@@ -2,7 +2,7 @@ import FirTalos.Binary.BinaryNamesPass
 import FirTalos.Binary.LinkerTable
 import FirTalos.ExportRoutingRefinementCommute
 import Fir.Wasm.InstructionLaws
-import FirTalos.Binary.BinaryScalarContract
+import FirTalos.Binary.LowerStorage
 
 /-!
 # Export routing and the renaming of definitions commute
@@ -32,7 +32,7 @@ open Fir.Wasm.Emit.CachedExport (routeOne)
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 open private routeOne_success from FirTalos.ExportRoutingRefinementCommute
 open private BinaryNames.operation from Fir.Wasm.Emit.BinaryNames
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private hostedCompile_lower_and_route hostedLookupExport_source_fields adapted_export_lookup_source
   route_preserves_exports
   from FirTalos.HostedBackend

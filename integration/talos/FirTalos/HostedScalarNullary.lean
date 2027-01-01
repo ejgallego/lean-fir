@@ -373,4 +373,72 @@ theorem ScalarBody.run_frame
         show time + 2 * (count+1) = time + 2 + 2 * count by omega]
       exact ih reached result compiledRest emittedRest complete (stack.trans empty) later
 
+private theorem persist_immediate {v : Spec.Value .bits32} (immediate : v.loc? = none)
+    (h : Spec.Heap .bits32) :
+    Spec.persistAt h.size h v = .ok h ∧ Spec.deepLive h.size h v = true ∧
+      ∃ obs, Spec.observe h v = .ok obs := by
+  cases v with
+  | object o =>
+    cases o with
+    | heap => contradiction
+    | tagged => exact ⟨by simp [Spec.persistAt], by simp [Spec.deepLive], by simp [Spec.observe, Spec.observeAt]⟩
+  | _ => exact ⟨by simp [Spec.persistAt], by simp [Spec.deepLive], by simp [Spec.observe, Spec.observeAt]⟩
+
+private theorem finish_nullary {mod : Spec.Module} {entry : Name} {input : SourceInput}
+    {oracle : Spec.ExternalOracle .bits32} {v : Spec.Value .bits32} {n : Nat}
+    {frames : List (Spec.Frame .bits32)}
+    (fresh : input.rt.trace = #[])
+    (frame : frames = [.cache entry])
+    (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+      (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v,frames,input.rt⟩)
+    (immediate : v.loc? = none) :
+    ∃ rt, rt.heap = input.rt.heap ∧ rt.world = input.rt.world ∧
+      SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input
+        (.terminates #[] input.rt.world ⟨rt,v,.owned,input.base⟩) := by
+  obtain ⟨persist, whole, obs, seen⟩ := persist_immediate immediate input.rt.heap
+  have pop : ∃ rt : Spec.Runtime .bits32, rt.heap = input.rt.heap ∧
+      rt.world = input.rt.world ∧ rt.trace = #[] ∧
+      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+        (Spec.start mod entry input.args input.rt) (n+1) = .inr ⟨.ret v,[],rt⟩ := by
+    rw [Spec.atTime, reached]
+    subst frame
+    refine ⟨{ input.rt with globals := (entry,v) :: input.rt.globals },rfl,rfl,fresh,?_⟩
+    simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, whole, persist, bind, Except.bind, pure, Except.pure]
+  obtain ⟨rt, heap, world, trace, after⟩ := pop
+  have done : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle ⟨.ret v,[],rt⟩ =
+      .inl (.terminates #[] input.rt.world obs) := by
+    simp [Spec.step, Spec.advance, Spec.ensure, trace, world, heap, whole, seen, bind, Except.bind, pure, Except.pure]
+  refine ⟨rt, heap, world, fresh, .terminates #[] input.rt.world obs,
+    .finite (n := n+1+1) (by rw [Spec.atTime, after]; exact done),
+    n+1, v, .owned, rt, after, done, ?_⟩
+  simp [Spec.publicTrace]
+
+/-- Without a scheduled initializer, a non-nullary declaration has the
+regular entry convention. -/
+theorem regular_of_nonempty_params {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
+    (accepted : Accepted mod entry)
+    (found : mod.program.findDecl? entry = some decl)
+    (nonempty : decl.params.isEmpty = false) :
+    (mod.metaOf entry).initClass = .regular := by
+  obtain ⟨checked, noInit⟩ := accepted.start
+  have mem : decl ∈ mod.program.decls := by
+    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
+  have name : decl.name = entry := by
+    simpa [Program.findDecl?] using Array.find?_some found
+  have valid := (Spec.checkModule_sound checked).metadata decl mem
+  unfold Spec.Module.validDecl at valid
+  rw [name] at valid
+  cases cls : (mod.metaOf entry).initClass with
+  | regular => rfl
+  | ioInit =>
+      simp only [Id.run, cls, noInit] at valid
+      split_ifs at valid
+      cases init : (mod.metaOf entry).initializer? with
+      | none => simp [init] at valid
+      | some f => cases initDecl : mod.program.findDecl? f <;> simp [init, initDecl] at valid
+  | initEffect | moduleInit => simp_all [Id.run]
+  | simpleGround | closedLazy =>
+    simp only [Id.run, cls, noInit, nonempty, Bool.false_and] at valid
+    split_ifs at valid
+
 end FirTalos.HostedSteps

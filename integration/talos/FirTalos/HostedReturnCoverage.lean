@@ -30,8 +30,8 @@ def ReturnProgram (program : ImpureProgram) : Prop :=
 
 theorem ReturnProgram.scalar (fragment : ReturnProgram p) : ScalarProgram p := by
   intro d member
-  obtain ⟨nonempty, x, eq⟩ := fragment d member
-  exact ⟨nonempty, _, _, eq, .done x⟩
+  obtain ⟨_, x, eq⟩ := fragment d member
+  exact ⟨_, _, eq, .done x⟩
 
 open FirTalos.Correctness
 open private return_adapted from FirTalos.HostedReturn
@@ -106,7 +106,7 @@ private def CheckedRow (shape : Wasm.Function → Prop) (fn : Fir.Wasm.Function)
     (∀ acc, fn.body.foldl collectRuntimeOpsFrom.collectInstruction acc = acc) ∧
     Instruction.applyCountCode fn.body = 0 ∧ ∀ m f, function m fn = .ok f → shape f
 
-private theorem ScalarProgram.rows (fragment : ScalarProgram p)
+private theorem ScalarProgram.checkedRows (fragment : ScalarProgram p)
     (lowerRow : ∀ d ∈ p.decls, CompilesRow p shape d)
     (ds : List Spec.Decl) (included : ∀ d ∈ ds, d ∈ p.decls) :
     ∃ fs : List Fir.Wasm.Function,
@@ -116,7 +116,7 @@ private theorem ScalarProgram.rows (fragment : ScalarProgram p)
   | nil => exact ⟨[], rfl, rfl, by simp⟩
   | cons d ds ih =>
     have member := included d (by simp)
-    obtain ⟨_, code, _, eq, chain⟩ := fragment d member
+    obtain ⟨code, _, eq, chain⟩ := fragment d member
     obtain ⟨fn, result, validates, translated⟩ := lowerRow d member
     obtain ⟨_, _, _, _, _, _, _, _, compiled, _, name, _, _, _, body⟩ :=
       Coverage.lowerDecl_code_success_fields eq result
@@ -136,7 +136,7 @@ private theorem ScalarProgram.functionTable (fragment : ScalarProgram p)
     ∃ fs : Array Fir.Wasm.Function,
       p.decls.filterMapM (lowerDeclWithClosureCandidates p #[] none) = .ok fs ∧
       fs.toList.map (·.name) = p.decls.toList.map (·.name) ∧ ∀ f ∈ fs, CheckedRow shape f := by
-  obtain ⟨fs, rows, names, valid⟩ := fragment.rows lowerRow p.decls.toList
+  obtain ⟨fs, rows, names, valid⟩ := fragment.checkedRows lowerRow p.decls.toList
     fun _ h => Array.mem_toList_iff.mp h
   rw [← Array.toList_filterMapM] at rows
   cases r : p.decls.filterMapM (lowerDeclWithClosureCandidates p #[] none) with
@@ -150,6 +150,7 @@ open Fir.Compiler.Coverage
 open private returnTableModule from FirTalos.ReturnShape
 
 private theorem ScalarProgram.raw (fragment : ScalarProgram mod.program)
+    (nonempty : ∀ d ∈ mod.program.decls, d.params.isEmpty = false)
     (noApply : ∀ d ∈ mod.program.decls, applyArity? d.name = none)
     (lowerRow : ∀ d ∈ mod.program.decls, CompilesRow mod.program shape d)
     (unique : mod.program.NamesUnique) :
@@ -163,7 +164,7 @@ private theorem ScalarProgram.raw (fragment : ScalarProgram mod.program)
     rw [stable_fold (step := fun acc fn => fn.body.foldl
       collectRuntimeOpsFrom.collectInstruction acc) _ (fun fn mem => (facts fn mem).2.2.1 _)]
   refine ⟨fs, ?_, ?_, closed, facts⟩
-  · have empty := fragment.no_cache (mod := mod)
+  · have empty := fragment.no_cache nonempty (mod := mod)
     have none_ : applyFunctions mod.program mod.program.decls fs = #[] :=
       applyFunctions_eq_empty fun fn mem => (facts fn mem).2.2.2.1
     refine lowerWithClosureTargetFilter_ok_iff.mpr
@@ -252,6 +253,7 @@ private theorem compiledTable {fs : Array Fir.Wasm.Function}
 complete pipeline. A scalar body makes both tail-call rewriting and cache
 routing inert. The two concrete validators still run on the emitted module. -/
 theorem ScalarProgram.lowered_of_rows (fragment : ScalarProgram mod.program)
+    (nonempty : ∀ d ∈ mod.program.decls, d.params.isEmpty = false)
     (noApply : ∀ d ∈ mod.program.decls, applyArity? d.name = none)
     (unique : mod.program.NamesUnique)
     (lowerRow : ∀ d ∈ mod.program.decls, CompilesRow mod.program shape d)
@@ -262,7 +264,7 @@ theorem ScalarProgram.lowered_of_rows (fragment : ScalarProgram mod.program)
     ∃ source, lower mod.program = .ok source ∧ lowerWithTailCalls mod.program = .ok source ∧
       source.initializers = #[] ∧ source.runtimeOperations = #[] ∧
       ∃ a, adapt source Fir.Wasm.Symbol.spelling = .ok a := by
-  obtain ⟨fs, raw, names, noCalls, rows⟩ := fragment.raw noApply lowerRow unique
+  obtain ⟨fs, raw, names, noCalls, rows⟩ := fragment.raw nonempty noApply lowerRow unique
   have checked : validateModule (returnTableModule fs) = .ok () :=
     Coverage.validateReturnTable fs names noCalls (fun f h => (rows f h).1)
   refine ⟨_, raw, compiledTable raw checked rows, rfl, rfl, ?_⟩
@@ -323,6 +325,7 @@ theorem ReturnProgram.lowered (fragment : ReturnProgram mod.program)
       source.initializers = #[] ∧ source.runtimeOperations = #[] ∧
       ∃ a, adapt source Fir.Wasm.Symbol.spelling = .ok a := by
   refine fragment.scalar.lowered_of_rows (shape := PhysicalReturn)
+    (fun d h => (fragment d h).1)
     (GeneralCoverage.noApplyNameCollision_of_wasmSupported supported) unique ?_ ?_
   · intro d member
     obtain ⟨_, x, ret⟩ := fragment d member
@@ -376,6 +379,7 @@ theorem ReturnProgram.compile_meetsContract {t : ScalarType}
     rw [ret] at eq
     contradiction
   · intro src admissible oracle
-    exact fragment.scalar.meetsContract art accepted admissible found reg scalar services oracle
+    exact ImportFreeProgram.scalar_meetsContract fragment.scalar (fun d h => (fragment d h).1)
+      art accepted admissible found reg scalar services oracle
 
 end FirTalos.HostedSteps

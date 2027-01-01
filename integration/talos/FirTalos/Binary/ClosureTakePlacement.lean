@@ -136,7 +136,7 @@ private theorem rewritten_take {before middle after : Fir.Wasm.Module}
 
 open FirTalos.Linker FirTalos.Binary.CompiledAbi
 open private applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private applyStepsPlanned_preserves_data_and_init from FirTalos.Binary.BinaryPureBridge
 open private availableClosedApp_split closure_plans prepare_preserves_hasClosureMatch
   match_is_application installFunctions_init_globals from FirTalos.Binary.HostedClosureStart

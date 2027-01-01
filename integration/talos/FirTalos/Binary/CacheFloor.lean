@@ -237,7 +237,7 @@ open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
 open private boundOk from FirTalos.HostedAdapterCoverage
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private BinaryNames.rewrite from Fir.Wasm.Emit.BinaryNames
 
 /-! ## The start of the linker in a compiled binary -/

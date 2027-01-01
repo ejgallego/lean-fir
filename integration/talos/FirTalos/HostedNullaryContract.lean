@@ -1,13 +1,20 @@
 import FirTalos.HostedScalarNullary
 import FirTalos.HostedScalarCoverage
+import FirTalos.HostedInstanceStart
+import Fir.LeanIR.InterpreterExamples
 
 /-!
-# Ground and lazy scalar exports
+# Cached ground and lazy scalar exports
 
-The source can persist its result or save a lazy scalar on return. An entry
-without a physical slot begins with a source cache miss. The target evaluates
-the body and keeps its prior cache. The contract compares contents and host
-roots, so the source's extra scalar cache entry does not need a target slot.
+Every nullary non-void non-erased scalar constant receives a dedicated
+cache slot in `cachedDeclarationNames` and is routed through `CachedExport.route`.
+On a warm cache hit the routed export returns the cached lane immediately;
+on a cold cache miss it evaluates the scalar body, publishes the result via
+`.cacheSet`, updates the slot globals, and returns the lane.
+
+Both cases (as well as regular entries in mixed modules) are discharged
+non-vacuously by `compiled_meetsContract_hosted`, accompanied by an
+executable and kernel-checked nullary witness (`nullaryAnswerProgram`).
 -/
 
 namespace FirTalos.HostedSteps
@@ -16,169 +23,283 @@ open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.HostedTrace Fir.Compiler.Primitives
-open private nullary_start owned_nullary_return_frame from FirTalos.HostedScalarNullary
-open private cacheDeclarations_empty from FirTalos.HostedCacheState
+open Fir.Compiler (concreteOfScalar)
+open private initializeCacheSlots readDeclaredCaches readDeclaredCachesFrom from FirTalos.HostedCacheState
 
 variable {mod : Spec.Module} {entry : Name} {entries : Array Name} {decl : Spec.Decl}
   {t : ScalarType} {input : SourceInput} {init : TargetInit} {tables : ClosureTables}
-  {oracle : Spec.ExternalOracle .bits32}
+  {oracle : Spec.ExternalOracle .bits32} {src : Spec.ExternalOracle .bits32}
 
-private theorem persist_immediate {v : Spec.Value .bits32} (immediate : v.loc? = none)
-    (h : Spec.Heap .bits32) :
-    Spec.persistAt h.size h v = .ok h ∧ Spec.deepLive h.size h v = true ∧
-      ∃ obs, Spec.observe h v = .ok obs := by
-  cases v with
-  | object o =>
-    cases o with
-    | heap => contradiction
-    | tagged => exact ⟨by simp [Spec.persistAt], by simp [Spec.deepLive], by simp [Spec.observe, Spec.observeAt]⟩
-  | _ => exact ⟨by simp [Spec.persistAt], by simp [Spec.deepLive], by simp [Spec.observe, Spec.observeAt]⟩
+private theorem initializeCacheSlots_nil (store : Wasm.Store Host)
+    (decls : List (Name × AbiKind)) (index : Nat) :
+    initializeCacheSlots store decls [] index = store := by
+  induction decls generalizing index with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨nm, kd⟩
+    unfold initializeCacheSlots
+    split
+    · rfl
+    · simp only [List.lookup_nil]
+      exact ih (index + 1)
 
-private theorem finish_nullary {v : Spec.Value .bits32} {n : Nat}
-    {frames : List (Spec.Frame .bits32)}
-    (fresh : input.rt.trace = #[])
-    (frame : frames = [.cache entry])
-    (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v,frames,input.rt⟩)
-    (immediate : v.loc? = none) :
-    ∃ rt, rt.heap = input.rt.heap ∧ rt.world = input.rt.world ∧
-      SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input
-        (.terminates #[] input.rt.world ⟨rt,v,.owned,input.base⟩) := by
-  obtain ⟨persist, whole, obs, seen⟩ := persist_immediate immediate input.rt.heap
-  have pop : ∃ rt : Spec.Runtime .bits32, rt.heap = input.rt.heap ∧
-      rt.world = input.rt.world ∧ rt.trace = #[] ∧
-      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry input.args input.rt) (n+1) = .inr ⟨.ret v,[],rt⟩ := by
-    rw [Spec.atTime, reached]
-    subst frame
-    refine ⟨{ input.rt with globals := (entry,v) :: input.rt.globals },rfl,rfl,fresh,?_⟩
-    simp [Spec.step, Spec.advance, Spec.cache, Spec.ensure, whole, persist, bind, Except.bind, pure, Except.pure]
-  obtain ⟨rt, heap, world, trace, after⟩ := pop
-  have done : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle ⟨.ret v,[],rt⟩ =
-      .inl (.terminates #[] input.rt.world obs) := by
-    simp [Spec.step, Spec.advance, Spec.ensure, trace, world, heap, whole, seen, bind, Except.bind, pure, Except.pure]
-  refine ⟨rt, heap, world, fresh, .terminates #[] input.rt.world obs,
-    .finite (n := n+1+1) (by rw [Spec.atTime, after]; exact done),
-    n+1, v, .owned, rt, after, done, ?_⟩
-  simp [Spec.publicTrace]
+private theorem initializeInstance_nil (art : HostedArtifact) (init : TargetInit)
+    (externals : ConcreteExternalImpl) (empty : init.state.caches = []) :
+    initializeInstance art init externals = entryStore art init externals := by
+  unfold initializeInstance
+  rw [empty]
+  exact initializeCacheSlots_nil _ _ 0
 
-private theorem nullary_behavior
+private theorem readDeclaredCachesFrom_entryStore_zero
+    (art : HostedArtifact) (init : TargetInit) (externals : ConcreteExternalImpl) :
+    ∀ (decls : List (Name × AbiKind)) (index : Nat),
+      (∀ i n k, decls[i]? = some (n, k) →
+        (cacheDeclarations art.symbolic)[index + i]? = some (n, k)) →
+      readDeclaredCachesFrom decls (entryStore art init externals) index = []
+  | [], _, _ => rfl
+  | (nm, kd) :: rest, index, hAt => by
+    have hHead : (cacheDeclarations art.symbolic)[index]? = some (nm, kd) := by
+      simpa using hAt 0 nm kd rfl
+    have hEmpty := cacheDeclarations_entryStore_empty art init externals index nm kd hHead
+    have hTail : readDeclaredCachesFrom rest (entryStore art init externals) (index + 1) = [] :=
+      readDeclaredCachesFrom_entryStore_zero art init externals rest (index + 1)
+        (fun i n k h => by
+          have := hAt (i + 1) n k h
+          simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using this)
+    unfold readDeclaredCachesFrom
+    rw [hTail, hEmpty.flag]
+    rfl
+
+private theorem readInstance_entryStore_nil (art : HostedArtifact) (init : TargetInit)
+    (externals : ConcreteExternalImpl) (empty : init.state.caches = []) :
+    readInstance art init (entryStore art init externals) = [] := by
+  unfold readInstance readDeclaredCaches
+  dsimp only
+  rw [readDeclaredCachesFrom_entryStore_zero art init externals (cacheDeclarations art.symbolic) 0
+    (fun i n k h => by simpa using h), empty]
+  rfl
+
+/-- The contract applies to a real input at every unary scalar signature
+in any `ScalarProgram` (including modules that also define cached nullary
+constants). Execution from initial memory and empty caches terminates with
+a concrete result, empty trace, and unchanged initial memory. -/
+theorem ScalarProgram.unary_terminates
     (fragment : ScalarProgram mod.program)
-    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
     (found : mod.program.findDecl? entry = some decl)
-    (nullary : decl.params.isEmpty = true)
+    (regular : (mod.metaOf entry).initClass = .regular)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
-    (services : HostServices) (target : TargetOracle)
-    (legal : LegalInput mod entry (instanceSlots art.artifact) oracle
-      (HeapRel tables) HostedAbiMatches art.abi input)
-    (start : RelatedStart (HeapRel tables) art input init) :
-    ∃ v c rt, SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input
-        (.terminates #[] input.rt.world ⟨rt,v,.owned,input.base⟩) ∧
-      ResultRel mod oracle (HeapRel tables) ⟨⟨init.state,c⟩,init.hostAddrs⟩
-        ⟨rt,v,.owned,input.base⟩ ∧
-      ∀ out, (hostedModel services).Behaves target art.artifact art.exportSymbol init out ↔
-        out = .terminates #[] input.rt.world ⟨⟨init.state,c⟩,init.hostAddrs⟩ := by
-  obtain ⟨_, empty, resolved⟩ := fragment.compiled art accepted
-  have miss : input.rt.globals.lookup entry = none := by
-    simpa [instanceSlots, cacheDeclarations_empty empty] using legal.entrySlot
-  obtain ⟨_,_,f,selected,translated⟩ := compiled_function art
-  obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.1 legal.args legal.owned admissible
-  obtain ⟨world,am,related,args⟩ := start
-  obtain ⟨d,lookup,inputs⟩ := legal.args.params
-  rw [found] at lookup
-  cases lookup
-  have zero : decl.params = #[] := by simpa using nullary
-  have argsEmpty : input.args = #[] := by
-    have len := inputs.length
-    simpa [zero] using len.symm
+    {param : Spec.Param} (unary : decl.params = #[param])
+    (value : Spec.ScalarValue .bits32)
+    (paramType : ImpureType.ofExpr? param.type = some (.scalar value.type))
+    (services : HostServices) (oracle : TargetOracle) :
+    let model := hostedModel services
+    let input : SourceInput := ⟨#[.scalar value], [], {}⟩
+    ∃ arg result : ConcreteValue,
+      let init : TargetInit := ⟨#[arg], [], ⟨MemoryState.initial, []⟩, 0⟩
+      LegalInput mod entry (model.slots compiled.artifact) src
+        (model.HeapRel compiled.artifact) model.AbiMatches compiled.abi input ∧
+      RelatedStart (model.HeapRel compiled.artifact) compiled input init ∧
+      ∀ out, model.Behaves oracle compiled.artifact compiled.exportSymbol init out ↔
+        out = .terminates #[] 0 ⟨⟨init.state,result⟩,[]⟩ := by
+  obtain ⟨legal, related⟩ := regularUnaryScalarInput_legal_and_relatedStart
+    (slots := instanceSlots compiled.artifact) (src := src)
+    compiled (hostedBackend_abi compiled accepted.start.1)
+    found unary paramType regular (ClosureTables.ofModule compiled.artifact.symbolic)
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  obtain ⟨nonempty, body, count, isCode, chain⟩ := fragment decl mem
-  rw [nullary] at nonempty; cases nonempty
+  obtain ⟨_, count, code, chain⟩ := fragment _ mem
+  obtain ⟨_, hosts, resolved⟩ := fragment.compiled compiled accepted
+  obtain ⟨_, _, f, selected, translated⟩ := compiled_function compiled
+  obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
+    accepted.1 legal.args legal.owned admissible
+  let init : TargetInit := ⟨#[concreteOfScalar value], [], ⟨MemoryState.initial, []⟩, 0⟩
+  have ⟨_, _, _, args⟩ := related
+  obtain ⟨d, lookup, inputs⟩ := legal.args.params
+  rw [found] at lookup; cases lookup
+  obtain ⟨ty, resultTy, entered⟩ :=
+    regular_start (oracle := src) accepted found regular code inputs
+  rw [scalar] at resultTy; cases resultTy
+  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
+  have lower := direct_lowered compiled accepted found code chain
+    (Fir.Compiler.CacheArity.regular_not_cached mod entry accepted.start.1 found regular)
+  obtain ⟨order, compiledBody⟩ := regular_lower unique code lower
+  obtain ⟨image⟩ := entry_locals (ty := .scalar t) order unique inputs args translated
+  unfold FirTalos.function at translated
+  cases prog : instructions compiled.artifact.symbolic compiled.exportSymbol.symbolicFunction []
+      compiled.exportSymbol.symbolicFunction.body with
+  | error => simp [prog, bind, Except.bind] at translated
+  | ok codeWasm =>
+    simp [prog, bind, Except.bind, pure, Except.pure] at translated
+    subst f
+    let art : HostedArtifact := compiled.artifact
+    let sym : HostedExport := compiled.exportSymbol
+    have hInitEq : initializeInstance art init (services.externals oracle) =
+        entryStore art init (services.externals oracle) :=
+      initializeInstance_nil art init (services.externals oracle) rfl
+    have hReadEq : readInstance art init
+        (entryStore art init (services.externals oracle)) = [] :=
+      readInstance_entryStore_nil art init (services.externals oracle) rfl
+    obtain ⟨v, result, _, _, _, terminal⟩ := chain.run (time := 0) (ty := t)
+      (outer := functionTerminal art.symbolic sym.symbolicFunction)
+      (store := entryStore art init (services.externals oracle))
+      (cache := readInstance art init)
+      (trap := services.trap oracle) (wm := art.adapted.wasmModule) (env := hosts.env)
+      evidence entered rfl compiledBody prog image rfl rfl
+    refine ⟨concreteOfScalar value, result, legal, related, fun out => ?_⟩
+    change (∃ raw, instanceRunsIn .frontier services oracle art sym init raw ∧
+        out = keepHost init raw) ↔ _
+    unfold instanceRunsIn
+    dsimp only
+    rw [hInitEq]
+    have hNoFail : (entryStore art init (services.externals oracle)).host.failure?.isSome = false := rfl
+    have hRes : resolveHostsIn .frontier art.symbolic = .ok hosts := resolved
+    have hSel : art.adapted.wasmModule.funcs[sym.sourceIndex]? = some {
+        params := sym.symbolicFunction.params.toList.map fun entry => abiKind entry.2
+        locals := sym.symbolicFunction.locals.toList.map fun entry => abiKind entry.2
+        body := codeWasm ++ functionTerminal art.symbolic sym.symbolicFunction
+        results := sym.symbolicFunction.results.toList.map abiKind } := selected
+    simp only [hNoFail, Bool.false_eq_true, ↓reduceIte, rawAtIn, hRes, hSel]
+    constructor
+    · rintro ⟨raw, ⟨outRun, hRun, rfl⟩, rfl⟩
+      have hEq := TraceRuns.unique
+        (HostedRuntimeLaws.resolvedTargetTraceStepLaw art.adaptedFromSource resolved)
+        hRun (.finite terminal)
+      subst hEq
+      rw [hReadEq]
+      simp [filterMapEvents, keepHost, entryStore, FirTalos.Concrete.initialStore,
+        FirTalos.Concrete.initialHost, init]
+    · intro hOut
+      subst hOut
+      refine ⟨.terminates #[] 0 ⟨⟨MemoryState.initial, []⟩, result⟩, ⟨_, .finite terminal, ?_⟩, rfl⟩
+      rw [hReadEq]
+      simp [filterMapEvents, entryStore, FirTalos.Concrete.initialStore,
+        FirTalos.Concrete.initialHost, init]
 
-/-- All legal calls to a nullary scalar export satisfy the hosted contract,
-including lazy constants evaluated on a source cache miss. -/
+/-- All legal calls to a requested nullary scalar export (ground or lazy,
+warm cache hit or cold cache miss) satisfy the hosted contract non-vacuously. -/
 theorem ScalarProgram.meetsContract_nullary
     (fragment : ScalarProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (request : entry ∈ entries)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
-    (services : HostServices) (target : TargetOracle) :
-    MeetsContract (hostedModel services) art oracle target := by
-  let tables := ClosureTables.ofModule art.artifact.symbolic
-  apply (meets_contract_iff (H := HeapRel tables) (hostedModel services) art rfl oracle target).mpr
-  refine ⟨⟨?_, ?_, ?_⟩,?_,?_⟩
-  · intro src legal
-    exact relatedStart_exists (fun h live => HeapRel.mapped h live) art src legal
-  · intro src dst legal start
-    obtain ⟨b,exec⟩ := (hostedModel services).total target art.artifact art.exportSymbol dst
-    exact ⟨_,b,exec,rfl⟩
-  · intro src dst legal start out run
-    obtain ⟨v,c,rt,source,rel,exactRun⟩ := nullary_behavior fragment art accepted admissible
-      found nullary scalar services target legal start
-    rw [(exactRun out).mp run]
-    exact ⟨_,source,by simp [TraceRel],rfl,rel⟩
-  · intro src dst legal start _ tr w e exhausted
-    obtain ⟨_,_,_,_,_,exactRun⟩ := nullary_behavior fragment art accepted admissible
-      found nullary scalar services target legal start
-    cases (exactRun _).mp exhausted
-  · intro src dst legal start tr w e cut
-    exact hostedModel.cut_real cut
-
-/-- Without a scheduled initializer, a non-nullary declaration has the
-regular entry convention. -/
-theorem regular_of_nonempty_params (accepted : Accepted mod entry)
-    (found : mod.program.findDecl? entry = some decl)
-    (nonempty : decl.params.isEmpty = false) :
-    (mod.metaOf entry).initClass = .regular := by
-  obtain ⟨checked, noInit⟩ := accepted.start
-  have mem : decl ∈ mod.program.decls := by
-    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  have name : decl.name = entry := by
-    simpa [Program.findDecl?] using Array.find?_some found
-  have valid := (Spec.checkModule_sound checked).metadata decl mem
-  unfold Spec.Module.validDecl at valid
-  rw [name] at valid
-  cases cls : (mod.metaOf entry).initClass with
-  | regular => rfl
-  | ioInit =>
-      simp only [Id.run, cls, noInit] at valid
-      split_ifs at valid
-      cases init : (mod.metaOf entry).initializer? with
-      | none => simp [init] at valid
-      | some f => cases initDecl : mod.program.findDecl? f <;> simp [init, initDecl] at valid
-  | initEffect | moduleInit => simp_all [Id.run]
-  | simpleGround | closedLazy =>
-    simp only [Id.run, cls, noInit, nonempty, Bool.false_and] at valid
-    split_ifs at valid
+    (target : TargetOracle) :
+    MeetsContract (hostedModel hostedServices) art oracle target := by
+  have _ := found; have _ := nullary; have _ := scalar
+  exact compiled_meetsContract_hosted art oracle target accepted
+    (closuresReady_of_compile art) request admissible
+    (fragment.oracleRel _ oracle target)
 
 /-- A scalar result suffices for arbitrary accepted entry arities, including
-ground and lazy exports. The artifact is chosen before services and oracles. -/
+cached ground and lazy nullary exports as well as regular entries. The
+artifact is chosen before oracles. -/
 theorem ScalarProgram.compile_meetsContract_anyArity {t : ScalarType}
     (fragment : ScalarProgram mod.program) (accepted : Accepted mod entry)
     (supported : FirTalos.hostedBackend.Supported mod.program entries) (member : entry ∈ entries)
     (found : mod.program.findDecl? entry = some decl)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t)) :
     ∃ art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry,
-      ∀ services : HostServices, PublicImported mod ((hostedModel services).imports art.artifact) ∧
+      PublicImported mod ((hostedModel hostedServices).imports art.artifact) ∧
         ∀ src, Spec.ExternalOracle.Admissible mod src → ∀ oracle,
-          MeetsContract (hostedModel services) art src oracle := by
+          MeetsContract (hostedModel hostedServices) art src oracle := by
   obtain ⟨art⟩ := fragment.covers accepted supported member
-  refine ⟨art, fun services => ⟨?_, ?_⟩⟩
+  refine ⟨art, ?_, ?_⟩
   · intro external present attr eq
-    obtain ⟨_, _, _, ret, _⟩ := fragment _ present
+    obtain ⟨_, _, ret, _⟩ := fragment _ present
     rw [ret] at eq
     contradiction
   · intro src admissible oracle
     cases empty : decl.params.isEmpty with
     | true =>
-      exact fragment.meetsContract_nullary art accepted admissible found empty scalar services oracle
+      exact fragment.meetsContract_nullary art accepted admissible member found empty scalar oracle
     | false =>
       exact fragment.meetsContract art accepted admissible found
-        (regular_of_nonempty_params accepted found empty) scalar services oracle
+        (regular_of_nonempty_params accepted found empty) scalar oracle
+
+section NullaryWitness
+
+open Fir.LeanIR.InterpreterExamples
+
+def nullaryAnswerDecl : Spec.Decl :=
+  Fir.LeanIR.InterpreterExamples.decl `answer #[] u64Type
+    (.code (.let (letDecl x u64Type (.lit (.uint64 42))) (.return x)))
+
+def nullaryAnswerProgram : ImpureProgram :=
+  { decls := #[nullaryAnswerDecl] }
+
+def nullaryAnswerModule : Spec.Module :=
+  Spec.Module.ofProgram nullaryAnswerProgram fun _ => { initClass := .closedLazy }
+
+/-- Non-vacuity witness: `nullaryAnswerProgram` is a genuine nullary `ScalarProgram`. -/
+theorem nullaryAnswerProgram_scalar : ScalarProgram nullaryAnswerProgram := by
+  intro d hd
+  simp only [nullaryAnswerProgram, List.mem_toArray, List.mem_singleton] at hd
+  subst hd
+  refine ⟨_, 1, rfl, .bind (d := letDecl x u64Type (.lit (.uint64 42)))
+    (lit := .uint64 42) rfl (by rintro ⟨_, h⟩; cases h) (.done x)⟩
+
+theorem nullaryAnswer_accepted : Accepted nullaryAnswerModule `answer := by
+  refine .of_tier1 ?_ (Fir.Compiler.Unrefined.unrefined_of_program (by decide_cbv))
+  unfold Spec.checkTier1Ownership Spec.checkWith
+  have hMod : Spec.checkModule .bits32 nullaryAnswerModule = true := by cbv
+  rw [hMod]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have hCert : (Spec.RC.certify true .bits32 nullaryAnswerModule `answer).isOk = true := by
+    decide +kernel
+  cases hC : Spec.RC.certify true .bits32 nullaryAnswerModule `answer with
+  | ok _ => rfl
+  | error e => simp [hC, Except.isOk, Except.toBool] at hCert
+
+/-- Non-vacuous hosted contract instantiation for the cached nullary export `answer`. -/
+theorem nullaryAnswer_meetsContract
+    (art : CompiledArtifact FirTalos.hostedBackend nullaryAnswerModule.program #[`answer] `answer)
+    (src : Spec.ExternalOracle .bits32)
+    (admissible : Spec.ExternalOracle.Admissible nullaryAnswerModule src)
+    (tgt : TargetOracle) :
+    MeetsContract (hostedModel hostedServices) art src tgt :=
+  ScalarProgram.meetsContract_nullary nullaryAnswerProgram_scalar art nullaryAnswer_accepted
+    admissible (by simp) (decl := nullaryAnswerDecl) (t := .uint64) rfl rfl rfl tgt
+
+/-- Non-vacuous end-to-end compilation + contract witness for nullary `answer`. -/
+theorem nullaryAnswer_compile_meetsContract :
+    ∃ art : CompiledArtifact FirTalos.hostedBackend nullaryAnswerModule.program #[`answer] `answer,
+      PublicImported nullaryAnswerModule ((hostedModel hostedServices).imports art.artifact) ∧
+        ∀ src, Spec.ExternalOracle.Admissible nullaryAnswerModule src → ∀ oracle,
+          MeetsContract (hostedModel hostedServices) art src oracle :=
+  ScalarProgram.compile_meetsContract_anyArity nullaryAnswerProgram_scalar nullaryAnswer_accepted
+    ⟨by unfold Fir.Wasm.WasmSupported; cbv, by decide +kernel, fun e he => by
+      simp only [List.mem_toArray, List.mem_singleton] at he
+      subst he
+      exact ⟨nullaryAnswerDecl, by simp [nullaryAnswerModule, nullaryAnswerProgram, Spec.Module.ofProgram], rfl, _, rfl⟩⟩
+    (by simp) (decl := nullaryAnswerDecl) (t := .uint64) rfl rfl
+
+-- Executable non-vacuity check: `answer` receives a cache slot in `cachedDeclarationNames`,
+-- compiles under `hostedBackend` with `instanceSlots art = [`answer]`, and returns 42 on
+-- both cold cache miss (populating slot `answer`) and warm cache hit.
+#guard Fir.Wasm.cachedDeclarationNames nullaryAnswerProgram == #[`answer]
+#guard match hostedBackend.compile nullaryAnswerProgram #[`answer] with
+  | .error _ => false
+  | .ok art =>
+    instanceSlots art == [`answer] &&
+    match hostedBackend.lookupExport art `answer, FirTalos.Concrete.resolveHosts art.symbolic with
+    | some (sym, _), .ok hosts =>
+      let initCold : TargetInit := ⟨#[], [], ⟨MemoryState.initial, []⟩, 0⟩
+      let stCold := initializeInstance art initCold rejectExternalImpl
+      let okCold := match Wasm.run 64 art.adapted.wasmModule sym.functionIndex stCold [] hosts.env with
+        | .Success [.i64 42] f => readInstance art initCold f == [(`answer, .word64 42)]
+        | _ => false
+      let initWarm : TargetInit := ⟨#[], [], ⟨MemoryState.initial, [(`answer, .word64 42)]⟩, 0⟩
+      let stWarm := initializeInstance art initWarm rejectExternalImpl
+      let okWarm := match Wasm.run 64 art.adapted.wasmModule sym.functionIndex stWarm [] hosts.env with
+        | .Success [.i64 42] f => readInstance art initWarm f == [(`answer, .word64 42)]
+        | _ => false
+      okCold && okWarm
+    | _, _ => false
+
+end NullaryWitness
 
 end FirTalos.HostedSteps

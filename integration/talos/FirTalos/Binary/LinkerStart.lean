@@ -1,4 +1,5 @@
-import FirTalos.Binary.BinaryScalarContract
+import FirTalos.Binary.BinaryPureBridge
+import FirTalos.Binary.LowerStorage
 import FirTalos.ExportRoutingRefinementExports
 
 /-!
@@ -22,7 +23,7 @@ open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
 
 private theorem routeOne_data {m out : Fir.Wasm.Module} {n : Name} (ok : routeOne m n = .ok out) :

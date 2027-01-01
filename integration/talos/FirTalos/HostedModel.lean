@@ -180,11 +180,12 @@ private theorem change_cut_of_not_exhausted
   case exhausted tr w ev => exact False.elim (nonexhausted tr w ev rfl)
   all_goals cases s <;> exact ref
 
-/-- Every accepted regular entry returning a scalar in an arbitrary
-compiled scalar module meets the contract of the hosted model. This is
-independent of the host's answers, the cache snapshot, and the cursor. -/
-theorem ScalarProgram.meetsContract
+/-- Every accepted regular entry returning a scalar in an import-free
+compiled scalar module meets the contract of the hosted model for every
+hosted service policy. -/
+theorem ImportFreeProgram.scalar_meetsContract
     (fragment : ScalarProgram mod.program)
+    (nonempty : ∀ d ∈ mod.program.decls, d.params.isEmpty = false)
     (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
     (found : mod.program.findDecl? entry = some decl)
@@ -194,7 +195,7 @@ theorem ScalarProgram.meetsContract
     MeetsContract (hostedModel services) compiled src oracle := by
   apply (meets_contract_iff (H := HeapRel (ClosureTables.ofModule compiled.artifact.symbolic))
     (hostedModel services) compiled rfl src oracle).mpr
-  obtain ⟨_, empty, resolved⟩ := fragment.compiled compiled accepted
+  obtain ⟨_, empty, resolved⟩ := fragment.compiled_importFree nonempty compiled accepted
   have runs := hostedModel.behaves_empty services oracle compiled resolved empty
   obtain ⟨refines, noExhaustion, _⟩ := fragment.refines compiled accepted admissible found
     regular scalar (services.externals oracle) (services.trap oracle) (services.observe oracle)
@@ -213,46 +214,5 @@ theorem ScalarProgram.meetsContract
     exact noExhaustion input init legal related trivial tr w ev ((runs init _).mp run)
   · intro input init legal related tr w ev cut
     exact hostedModel.cut_real cut
-
-open Fir.Compiler (concreteOfScalar)
-
-/-- The contract applies to a real input at every unary scalar signature.
-Every scalar value has a physical lane, and execution from the initial
-memory and empty cache terminates with a concrete result and no events. -/
-theorem ScalarProgram.unary_terminates
-    (fragment : ScalarProgram mod.program)
-    (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
-    (found : mod.program.findDecl? entry = some decl)
-    (regular : (mod.metaOf entry).initClass = .regular)
-    (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
-    {param : Spec.Param} (unary : decl.params = #[param])
-    (value : Spec.ScalarValue .bits32)
-    (paramType : ImpureType.ofExpr? param.type = some (.scalar value.type))
-    (services : HostServices) (oracle : TargetOracle) :
-    let model := hostedModel services
-    let input : SourceInput := ⟨#[.scalar value], [], {}⟩
-    ∃ arg result : ConcreteValue,
-      let init : TargetInit := ⟨#[arg], [], ⟨MemoryState.initial, []⟩, 0⟩
-      LegalInput mod entry (model.slots compiled.artifact) src
-        (model.HeapRel compiled.artifact) model.AbiMatches compiled.abi input ∧
-      RelatedStart (model.HeapRel compiled.artifact) compiled input init ∧
-      ∀ out, model.Behaves oracle compiled.artifact compiled.exportSymbol init out ↔
-        out = .terminates #[] 0 ⟨⟨init.state,result⟩,[]⟩ := by
-  obtain ⟨legal, related⟩ := regularUnaryScalarInput_legal_and_relatedStart
-    (slots := instanceSlots compiled.artifact) (src := src)
-    compiled (hostedBackend_abi compiled accepted.start.1)
-    found unary paramType regular (ClosureTables.ofModule compiled.artifact.symbolic)
-  have mem : decl ∈ mod.program.decls := by
-    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  obtain ⟨_,_,_,code,chain⟩ := fragment _ mem
-  obtain ⟨_,empty,resolved⟩ := fragment.compiled compiled accepted
-  obtain ⟨_,result,_,_,_,_,_,runs⟩ := direct_behavior compiled accepted admissible found
-    regular code chain scalar resolved (services.externals oracle) (services.trap oracle)
-    (services.observe oracle) legal related
-  refine ⟨concreteOfScalar value,result,legal,
-    related,?_⟩
-  intro out
-  exact (hostedModel.behaves_empty services oracle compiled resolved empty _ out).trans (runs out)
 
 end FirTalos.HostedSteps

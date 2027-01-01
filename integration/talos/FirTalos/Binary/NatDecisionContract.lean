@@ -2158,7 +2158,7 @@ open private natDecisionCallSiteBody natDecisionCallSiteRewriteFor internalCallS
 open private markPersistentName from Fir.Wasm.Emit.ResidentCache
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint
   from FirTalos.Binary.AllocOpsPlaced
-open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private instructionCalls from Fir.Wasm.Emit.ResidentCallSite
 open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
 open private internalizeOperationUnchecked internalizeOperationsUnchecked internalizeOperation

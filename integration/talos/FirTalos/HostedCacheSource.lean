@@ -1,5 +1,6 @@
+import Fir.Compiler.EmptyStart
 import FirTalos.HostedCacheProgress
-import FirTalos.HostedNullaryContract
+import FirTalos.HostedScalarNullary
 
 /-!
 # Source behavior and result relation for one cached scalar export
@@ -15,8 +16,8 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compil
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.HostedTrace Fir.Compiler.Primitives
-open private nullary_start owned_nullary_return_frame from FirTalos.HostedScalarNullary
-open private finish_nullary persist_immediate from FirTalos.HostedNullaryContract
+open private nullary_start owned_nullary_return_frame finish_nullary persist_immediate
+  from FirTalos.HostedScalarNullary
 open Fir.Compiler (concreteOfScalar)
 
 variable {mod : Spec.Module} {entry : Name} {entries : Array Name} {decl : Spec.Decl}
