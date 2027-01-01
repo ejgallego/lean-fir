@@ -70,9 +70,8 @@ Wasm emitter bug in `Fir/Wasm/Emit/ResidentString.lean` and
 `Fir/Wasm/Emit` were read, not tested. The Array helpers retain only for a
 shared input, or to return or store a reference that is really new.
 
-One related case is not repaired here: `powGeneric` in
-`Fir/Wasm/Emit/ResidentNatArithmetic.lean` takes a temporary reference to its
-borrowed base, so a heap Nat base exactly at the maximum would be frozen too.
+The related case of the borrowed `Nat.pow` base is repaired separately, see
+FIR-BUG-wasm-none-nat-pow-borrowed-base-retain.
 
 ## Workaround
 

@@ -26,7 +26,7 @@ open private log2CoreInstalled_of_mem callee_mem_of_valid from FirTalos.Binary.J
 
 open private powDispatch powTryWord powSingleBit powGeneric powPartBody powBitBody
   naturalPart naturalCount computePartCount validateInputs loadNaturalLimb limbAddress
-  returnImmediate returnNatural64 asNaturalObject incrementLocal
+  returnImmediate returnNatural64 asNaturalObject
   from Fir.Wasm.Emit.ResidentNatArithmetic
 
 private theorem callees_append (xs ys : List Fir.Wasm.Instruction) :
@@ -42,7 +42,7 @@ private theorem power_callees (name : Name)
     .declaration name ∈ Renaming.callees ResidentNatArithmetic.powFunction.body := by
   simp only [ResidentNatArithmetic.powFunction, powDispatch, powTryWord, powGeneric, powPartBody,
     naturalPart, naturalCount, computePartCount, validateInputs, loadNaturalLimb, limbAddress,
-    returnImmediate, returnNatural64, asNaturalObject, incrementLocal, callees_append,
+    returnImmediate, returnNatural64, asNaturalObject, callees_append,
     Renaming.callees, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
     false_or, Fir.Wasm.CallTarget.declaration.injEq]
   simp only [List.mem_cons, List.not_mem_nil, or_false] at needed

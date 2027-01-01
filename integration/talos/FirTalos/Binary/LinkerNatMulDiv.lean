@@ -1010,7 +1010,7 @@ open private callImmediateNaturalSum retypeKnownObjectResult immediateNaturalDif
   from Fir.Wasm.Emit.ResidentBigNumeric
 open private immediateMulBody checkedMulBody callGenericMul immediateMod checkedModFallback
   callGenericDiv callGenericMod rightIsCanonicalZero validateInputs naturalCount naturalPart
-  computePartCount compareValues releaseLocal incrementLocal
+  computePartCount compareValues releaseLocal
   returnImmediate makeNaturalResult
   genericDivBody divSingleLimbBody divMultiLimbBody divReturnFreshLeft returnNatural64
   loadNaturalLimb divLoadDigit32 asNaturalObject divLocal
@@ -1954,7 +1954,7 @@ open private leftParam rightParam resultParam leftCountLocal rightCountLocal
   powBase64Local powLimit64Local powValue64Local powWordLoop
   powDispatch powTryWord powSingleBit powGeneric
   validateInputs naturalCount naturalPart computePartCount compareValues
-  releaseLocal incrementLocal returnImmediate
+  releaseLocal returnImmediate
   callGenericDiv rightIsCanonicalZero genericDivBody divSingleLimbBody divMultiLimbBody
   divReturnFreshLeft returnNatural64 loadNaturalLimb divLoadDigit32 asNaturalObject divLocal
   allocateNaturalLimbs limbAddress

@@ -433,6 +433,32 @@ export async function checkResidentNatArithmetic({ bytes, manifest }) {
     }
   }
   for (const y of [127n, 255n, 1024n]) powerCase(2n, y);
+  // Regression (FIR-BUG-wasm-none-nat-pow-borrowed-base-retain): the base is
+  // borrowed. Retaining it would freeze a count that is exactly at the maximum.
+  for (const rc of [1, 0x7fffffff]) {
+    for (const y of [1n, 2n, 3n, 5n, 6n, 8n]) {
+      const base = naturalInput(host, powBase), exponent = naturalInput(host, y);
+      host.writeHeader(base, { ...host.readHeader(base), rc });
+      synchronize(host);
+      let settled;
+      for (let run = 0; run < 2; run++) {
+        const r = pow(base, exponent) >>> 0;
+        assert.notEqual(r, base >>> 0, "Nat.pow must not return its borrowed base");
+        canonicalResult(r, powBase ** y);
+        assert.equal(host.readHeader(base).rc, rc,
+          `Nat.pow exponent ${y} must leave a borrowed base count ${rc} unchanged`);
+        release(r);
+        if (run === 0) settled = frontier() >>> 0;
+      }
+      assert.equal(frontier() >>> 0, settled,
+        `Nat.pow exponent ${y} must free its intermediate products`);
+      host.writeHeader(base, { ...host.readHeader(base), rc: 1 });
+      synchronize(host);
+      release(base);
+      assert.equal(host.readHeader(base, false).live, false,
+        "the last owner of the Nat.pow base must free it");
+    }
+  }
   expectTrap(() => pow(0, 1), "Nat.pow malformed base with zero exponent");
   expectTrap(() => pow(3, 0), "Nat.pow malformed exponent with base one");
 

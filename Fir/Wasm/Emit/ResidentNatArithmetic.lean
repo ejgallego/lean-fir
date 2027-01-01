@@ -174,10 +174,6 @@ private def makeNaturalResult (low high : FVarId) : List Instruction := [
 private def releaseLocal (value : FVarId) : List Instruction :=
   ResidentRelease.checkedDecrementLocal value
 
-private def incrementLocal (value : FVarId) : List Instruction := [
-  .localGet value,
-  .call (.declaration ResidentReferenceCount.incrementOnceName)]
-
 private def naturalCount (value destination : FVarId) : List Instruction := [
   .localGet value,
   .call (.declaration ResidentBigNumeric.naturalCountName),
@@ -588,8 +584,15 @@ private def replaceWithProduct (target other : FVarId) : List Instruction := [
   .localGet temporaryLocal,
   .localSet target]
 
+/-- The factor starts as the caller's borrowed base. Later factors are fresh
+products, whose addresses differ from the live base. Release only those.
+Retaining the base instead would freeze a count that is at the maximum. -/
+private def powReleaseFactor : List Instruction := [
+  .localGet factorLocal, .localGet leftParam, .i32Ne,
+  .ifElse (releaseLocal factorLocal) []]
+
 private def powFinish : List Instruction :=
-  releaseLocal factorLocal ++ [.localGet resultLocal, .ret]
+  powReleaseFactor ++ [.localGet resultLocal, .ret]
 
 private def powBitBody : List Instruction := [
   .localGet partIndexLocal,
@@ -632,7 +635,7 @@ private def powBitBody : List Instruction := [
   .localGet factorLocal,
   .localGet factorLocal,
   .call (.declaration (externalName `Nat.mul)),
-  .localSet temporaryLocal] ++ releaseLocal factorLocal ++ [
+  .localSet temporaryLocal] ++ powReleaseFactor ++ [
   .localGet temporaryLocal,
   .localSet factorLocal,
   .localGet bitIndexLocal,
@@ -655,7 +658,7 @@ private def powGeneric : List Instruction :=
     .i32Const .tobject 3,
     .localSet resultLocal,
     .localGet leftParam,
-    .localSet factorLocal] ++ incrementLocal factorLocal ++
+    .localSet factorLocal] ++
     computePartCount rightParam rightCountLocal ++ [
     .i32Const .uint32 0,
     .localSet partIndexLocal,
@@ -1543,6 +1546,11 @@ private def callSiteContains (needle : Instruction) :
 #guard !modGenericFunction.body.any (callSiteContains (.localGet quotientLocal))
 #guard !modGenericFunction.body.any (callSiteContains (.localSet quotientLocal))
 #guard divGenericFunction.body.any (callSiteContains (.localGet quotientLocal))
+
+-- `Nat.pow` borrows its base and must not retain it
+-- (`FIR-BUG-wasm-none-nat-pow-borrowed-base-retain`).
+#guard !powFunction.body.any (callSiteContains
+  (.call (.declaration ResidentReferenceCount.incrementOnceName)))
 
 -- Regression check (`FIR-BUG-wasm-none-nat-shiftleft-zero-oom`): `Nat.shiftLeft`
 -- must validate both operands and short-circuit `left == 0` (tagged word 1)
