@@ -405,6 +405,54 @@ export async function checkResidentArrays(bytes) {
   equal(heapObjectState(exports.memory, sharedListChild).kind, KIND_FREED,
     "Array.mk shared element remained live after final List release");
 
+  // Regression (FIR-BUG-wasm-none-list-consume-retain-before-release): an
+  // exclusive node or Array moves its references. Retaining them first would
+  // freeze a count that is exactly at the maximum, and nothing would free it.
+  const MAX_EXACT_RC = 0x7fffffff;
+  const references = (address) =>
+    heapObjectState(exports.memory, address).refCount;
+  const setReferences = (address, count) =>
+    new DataView(exports.memory.buffer).setUint32(address + 8, count, true);
+  const movedChild = allocateOwnedOpaque(exports);
+  const borrowedChild = allocateOwnedOpaque(exports);
+  const fullLast = allocateListCons(borrowedChild, 1);
+  const fullTail = allocateListCons(immediateNatural(5), fullLast);
+  const fullHead = allocateListCons(movedChild, fullTail);
+  setReferences(movedChild, MAX_EXACT_RC);
+  setReferences(fullTail, MAX_EXACT_RC);
+  const fullArray = arrayMk(0, fullHead);
+  equal(arrayState(exports.memory, fullArray).words.join(","),
+    [movedChild, immediateNatural(5), borrowedChild].join(","),
+    "Array.mk elements with a shared tail");
+  equal(heapObjectState(exports.memory, fullHead).kind, KIND_FREED,
+    "Array.mk must free the unique node before a shared tail");
+  equal(references(movedChild), MAX_EXACT_RC,
+    "Array.mk must move the element of a unique node");
+  equal(references(fullTail), MAX_EXACT_RC - 1,
+    "Array.mk must not freeze a tail at the maximum exact count");
+  equal(references(fullLast), 1,
+    "Array.mk must only borrow the nodes behind a shared one");
+  equal(references(borrowedChild), 2,
+    "Array.mk must retain the element of a borrowed node");
+  const movedList = arrayToList(0, fullArray);
+  equal(listState(exports.memory, movedList).words.join(","),
+    [movedChild, immediateNatural(5), borrowedChild].join(","),
+    "Array.toList elements of a unique Array");
+  equal(heapObjectState(exports.memory, fullArray).kind, KIND_FREED,
+    "Array.toList must free a unique Array");
+  equal(references(movedChild), MAX_EXACT_RC,
+    "Array.toList must move the elements of a unique Array");
+  equal(references(borrowedChild), 2,
+    "Array.toList must not change the count of a moved element");
+  setReferences(movedChild, 1);
+  setReferences(fullTail, 1);
+  release(movedList);
+  release(fullTail);
+  for (const address of [movedChild, borrowedChild, fullTail, fullLast]) {
+    equal(heapObjectState(exports.memory, address).kind, KIND_FREED,
+      "a moved or borrowed object remained live after its last release");
+  }
+
   const persistentList = allocateListCons(immediateNatural(17), 1);
   const persistentListView = new DataView(exports.memory.buffer);
   persistentListView.setUint32(persistentList + 4, LIVE_PERSISTENT, true);

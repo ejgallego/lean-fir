@@ -653,10 +653,29 @@ private def countInputList : List Instruction := [
   .localGet countLocal,
   .localSet sizeLocal]
 
+private def checkedSelectExclusive (object : FVarId) : List Instruction := [
+  .i32Const .uint32 0,
+  .localSet exclusiveLocal,
+  .localGet object,
+  .i32Load .uint32 (u32 headerFlagsOffset)] ++
+  equalsConst .uint32 liveFlag ++ [
+  .ifElse (
+    [.localGet object,
+      .i32Load .uint32 (u32 headerRefCountOffset)] ++
+    equalsConst .uint32 1 ++ [
+      .ifElse [
+        .i32Const .uint32 1,
+        .localSet exclusiveLocal] []]) []]
+
+private def retainElement : List Instruction := [
+  .localGet elementLocal,
+  .call (.declaration ResidentReferenceCount.incrementOnceName)]
+
 /-- Fill a freshly allocated Array while consuming the input List one node at
-a time. Retaining both fields before decrementing the node makes the operation
-correct for unique, shared, and persistent List spines without recursive tail
-release. -/
+a time. `exclusiveLocal` says whether we still own the rest of the List. Both
+fields of an exclusive node are moved out before the node is freed, so their
+counts do not change. The first shared node loses one reference, and the rest
+is only borrowed from its other owners, so its elements are retained. -/
 private def consumeListIntoArray : List Instruction := [
   .localGet listParam,
   .localSet listLocal,
@@ -666,6 +685,8 @@ private def consumeListIntoArray : List Instruction := [
   .localSet targetCursorLocal,
   .i32Const .uint32 0,
   .localSet countLocal,
+  .i32Const .uint32 1,
+  .localSet exclusiveLocal,
   .loop listFillLoopLabel [
     .localGet countLocal,
     .localGet sizeLocal,
@@ -677,11 +698,23 @@ private def consumeListIntoArray : List Instruction := [
       .localGet listLocal,
       .i32Load .tobject (u32 (headerBytes + objectSlotBytes)),
       .localSet tailLocal,
-      .localGet elementLocal,
-      .call (.declaration ResidentReferenceCount.incrementOnceName),
-      .localGet tailLocal,
-      .call (.declaration ResidentReferenceCount.incrementOnceName)] ++
-      ResidentRelease.checkedDecrementLocal listLocal ++
+      .localGet exclusiveLocal,
+      .ifElse (checkedSelectExclusive listLocal ++ [
+        .localGet exclusiveLocal,
+        .ifElse [
+          .localGet listLocal,
+          .i32Const .uint32 0,
+          .i32Add,
+          .i32Const .tobject 1,
+          .i32Store .tobject (u32 headerBytes),
+          .localGet listLocal,
+          .i32Const .uint32 0,
+          .i32Add,
+          .i32Const .tobject 1,
+          .i32Store .tobject (u32 (headerBytes + objectSlotBytes))]
+          retainElement] ++
+        ResidentRelease.checkedDecrementLocal listLocal)
+        retainElement] ++
       storeObjectWord targetCursorLocal elementLocal ++ [
       .localGet targetCursorLocal,
       .i32Const .uint32 (u32 objectSlotBytes),
@@ -706,7 +739,7 @@ private def consumeListIntoArray : List Instruction := [
     (targetCursorLocal, .uint32), (allocationBytesLocal, .uint32),
     (elementLocal, .tobject), (listLocal, .tobject),
     (tailLocal, .tobject), (savedScratchLocal, .uint32),
-    (objectResultLocal, .object)]
+    (objectResultLocal, .object), (exclusiveLocal, .uint32)]
   body := countInputList ++ [
     .localGet sizeLocal,
     .localSet capacityLocal] ++ allocationBytesBody ++ [
@@ -738,6 +771,8 @@ private def advanceToArrayEnd : List Instruction := [
       .localSet countLocal,
       .br arrayListCursorLoopLabel] []]]
 
+/-- Build the List from the back. The elements of an exclusive Array move to
+the List, and the others are retained. -/
 private def buildListFromArray : List Instruction := [
   .i32Const .tobject 1,
   .localSet listLocal,
@@ -759,8 +794,8 @@ private def buildListFromArray : List Instruction := [
       .localGet sourceCursorLocal,
       .i32Load .tobject 0,
       .localSet elementLocal,
-      .localGet elementLocal,
-      .call (.declaration ResidentReferenceCount.incrementOnceName),
+      .localGet exclusiveLocal,
+      .ifElse [] retainElement,
       .localGet elementLocal,
       .localGet listLocal,
       .call (.declaration allocateListConsName),
@@ -774,9 +809,18 @@ private def toListFunctionFor (validation : InputValidation) : Function := {
   results := #[.tobject]
   locals := #[(sizeLocal, .uint32), (countLocal, .uint32),
     (sourceCursorLocal, .uint32), (elementLocal, .tobject),
-    (listLocal, .tobject)]
+    (listLocal, .tobject), (exclusiveLocal, .uint32)]
   body := validateArrayInput validation arrayParam ++ loadSize arrayParam ++
+    checkedSelectExclusive arrayParam ++
     advanceToArrayEnd ++ buildListFromArray ++ [
+    -- The elements have moved, so the decrement must free only the Array.
+    .localGet exclusiveLocal,
+    .ifElse [
+      .localGet arrayParam,
+      .i32Const .uint32 0,
+      .i32Add,
+      .i32Const .uint32 0,
+      .i32Store .uint32 (u32 headerAux1Offset)] [],
     .localGet arrayParam,
     .i32Const .uint32 1,
     .call (.declaration ResidentRelease.decrementOnceName),
@@ -1040,20 +1084,6 @@ private def copyElementsBody (retain : Bool)
       .localSet countLocal,
       .br loopLabel]) []]]
 
-private def checkedSelectExclusive : List Instruction := [
-  .i32Const .uint32 0,
-  .localSet exclusiveLocal,
-  .localGet arrayParam,
-  .i32Load .uint32 (u32 headerFlagsOffset)] ++
-  equalsConst .uint32 liveFlag ++ [
-  .ifElse (
-    [.localGet arrayParam,
-      .i32Load .uint32 (u32 headerRefCountOffset)] ++
-    equalsConst .uint32 1 ++ [
-      .ifElse [
-        .i32Const .uint32 1,
-        .localSet exclusiveLocal] []]) []]
-
 /- `lean_is_exclusive` classifies a valid runtime object by its reference
 count. The trusted resident Array invariant already excludes malformed flag /
 reference-count combinations, so its hot mutation path can do the same single
@@ -1066,7 +1096,7 @@ private def trustedSelectExclusive : List Instruction := [
 
 private def selectExclusive (validation : InputValidation) : List Instruction :=
   match validation with
-  | .checked => checkedSelectExclusive
+  | .checked => checkedSelectExclusive arrayParam
   | .trusted => trustedSelectExclusive
 
 /--
@@ -1775,11 +1805,11 @@ private def trustedMutationFunctions : Array Function := #[
 
 #guard captureInputAddress .checked == checkedInputAddress
 #guard captureInputAddress .trusted == trustedInputAddress
-#guard selectExclusive .checked == checkedSelectExclusive
+#guard selectExclusive .checked == checkedSelectExclusive arrayParam
 #guard selectExclusive .trusted == trustedSelectExclusive
 #guard trustedMutationFunctions.all fun function =>
   !containsSequence checkedInputAddress function.body &&
-    !containsSequence checkedSelectExclusive function.body
+    !containsSequence (checkedSelectExclusive arrayParam) function.body
 
 #guard trustedProofIndexedFunctions.all fun function =>
   !function.body.any callsProofIndexDecoder &&
@@ -2304,6 +2334,17 @@ shared array of `size` elements (resulting in `size + 1` elements). -/
   (callSiteContains (.call (.declaration ResidentAllocator.oomTrapName)))
 #guard !(decodeProofNaturalIndex .checked indexParam indexLocal).any
   (callSiteContains (.call (.declaration ResidentAllocator.oomTrapName)))
+-- Regression (`FIR-BUG-wasm-none-list-consume-retain-before-release`):
+-- `Array.mk` never retains a tail, and `Array.toList` retains only the elements
+-- of a shared Array.
+#guard !containsSequence [.localGet tailLocal,
+    .call (.declaration ResidentReferenceCount.incrementOnceName)]
+  (flattenInstructions mkFunction.body)
+#guard buildListFromArray.any fun
+  | .loop _ body => body.any fun
+    | .ifElse step _ => step.contains (.ifElse [] retainElement)
+    | _ => false
+  | _ => false
 -- Regression (`FIR-BUG-wasm-none-require-list-cons-exact-allocation-trap`):
 -- `requireListCons` must accept reused blocks with `allocationBytes ≥ 40`
 -- (trapping only when `allocationBytes < 40`, never requiring `== 40`).

@@ -35,7 +35,7 @@ covering the remaining **11 declarations**:
 4. `String.Slice.Pattern.Internal.memcmpStr` (pure UTF-8 slice comparison)
 5. `String.Internal.append` & `String.append` (exclusive in-place reuse, aliasing guard, shared/growth copy, owned `left` release)
 6. `String.Internal.pushn` & `String.push` (multi-limb OOM, zero fast path, owned `count` & `source` release, exclusive in-place fill, shared/growth copy)
-7. `String.ofList` (two-pass `List Char` traversal, `unboxUInt32`, `incrementOnce` + `checkedDecrementLocal` cons release)
+7. `String.ofList` (two-pass `List Char` traversal, `unboxUInt32`, tail move + `checkedDecrementLocal` cons release)
 8. `String.Pos.next` & `String.extract` (public wrappers over `String.Internal.{next, extract}`)
 
 Also provides mechanized reuse-padding counterexample theorems backing
@@ -62,7 +62,6 @@ open FirTalos.Linker (Free)
 open private internalizeSelected rewriteInstruction rewriteFunction implementationHelperNames
   extractAliasFunction
   from Fir.Wasm.Emit.ResidentString
-open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
 open private applyStepsPlanned isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 open private declCalls calls_of_declCalls hasRuntimeCall from FirTalos.Binary.LinkerNatArith
 open private free_of_name still_of_noGlobals isHelper_of_name extName_from_bytes
@@ -518,10 +517,6 @@ private theorem isHelper_decrementOnce :
     isHelper ResidentRelease.decrementOnceName = true :=
   isHelper_of_name _ "fir_dec_once" rfl (by decide) (by decide)
 
-private theorem isHelper_incrementOnce :
-    isHelper ResidentReferenceCount.incrementOnceName = true :=
-  isHelper_of_name _ "fir_inc_once" rfl (by decide) (by decide)
-
 private theorem isHelper_unboxUInt32 :
     isHelper ResidentScalarBox.unboxUInt32Name = true :=
   isHelper_of_name _ "fir_unbox_uint32" rfl (by decide) (by decide)
@@ -730,20 +725,18 @@ theorem stringWrite_settled {d : Name} (h : StringWriteDecl d) :
         ResidentScalarBox.unboxUInt32Name, ResidentString.encodeCodePointName,
         ResidentAllocator.oomTrapName, ResidentString.allocateName,
         ResidentScalarBox.unboxUInt32Name, ResidentString.encodeCodePointName,
-        ResidentReferenceCount.incrementOnceName, ResidentRelease.decrementOnceName,
-        ResidentString.retypeObjectName])
+        ResidentRelease.decrementOnceName, ResidentString.retypeObjectName])
       rfl (fun n hn => ?_)
       (by rw [stringWriteHelper_name (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl rfl))))))))),
         stringExtName_ofList]; decide)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-    rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact isHelper_unboxUInt32
     · exact isHelper_of_name _ "fir_string_encode_code_point" rfl (by decide) (by decide)
     · exact isHelper_oomTrapName
     · exact isHelper_of_name _ "fir_string_allocate" rfl (by decide) (by decide)
     · exact isHelper_unboxUInt32
     · exact isHelper_of_name _ "fir_string_encode_code_point" rfl (by decide) (by decide)
-    · exact isHelper_incrementOnce
     · exact isHelper_decrementOnce
     · exact isHelper_of_name _ "fir_string_retype_object" rfl (by decide) (by decide)
   · refine settled_of_declCalls hFree (by decide +kernel) (cs := [
@@ -6962,12 +6955,11 @@ private theorem wp_requireListCons {n : Wasm.Module} {rest : Wasm.Program}
 
 set_option maxRecDepth 4096 in
 private theorem ofList_adapted_body {sm : Fir.Wasm.Module}
-    {unboxIdx encIdx oomIdx allocIdx incIdx decIdx retypeIdx : Nat} {gf : Wasm.Function}
+    {unboxIdx encIdx oomIdx allocIdx decIdx retypeIdx : Nat} {gf : Wasm.Function}
     (hUnboxCall : FirTalos.callIndex? sm (.declaration ResidentScalarBox.unboxUInt32Name) = some unboxIdx)
     (hEncCall : FirTalos.callIndex? sm (.declaration ResidentString.encodeCodePointName) = some encIdx)
     (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
     (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentString.allocateName) = some allocIdx)
-    (hIncCall : FirTalos.callIndex? sm (.declaration ResidentReferenceCount.incrementOnceName) = some incIdx)
     (hDecCall : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx)
     (hRetypeCall : FirTalos.callIndex? sm (.declaration ResidentString.retypeObjectName) = some retypeIdx)
     (hAdapt : FirTalos.function sm ResidentString.ofListFunction = .ok gf) :
@@ -6990,6 +6982,7 @@ private theorem ofList_adapted_body {sm : Fir.Wasm.Module}
       .localGet 10, .call allocIdx, .localSet 12,
       .localGet 0, .localSet 1,
       .localGet 12, .const (UInt32.ofNat headerBytes), .add, .localSet 13,
+      .const 1, .localSet 14,
       .loop 0 0 [
         .localGet 1, .const 1, .and,
         .iff 0 0
@@ -7000,8 +6993,16 @@ private theorem ofList_adapted_body {sm : Fir.Wasm.Module}
             .localGet 4, .call encIdx,
             .localSet 9, .localSet 8, .localSet 7, .localSet 6, .localSet 5,
             .localGet 1, .load32 (UInt32.ofNat (headerBytes + objectSlotBytes)), .localSet 2,
-            .localGet 2, .call incIdx] ++
-            checkedDecProg 1 decIdx ++ [
+            .localGet 14, .iff 0 0
+              ([.const 0, .localSet 14,
+                .localGet 1, .load32 (UInt32.ofNat headerFlagsOffset), .const liveFlag, .eq,
+                .iff 0 0 [
+                  .localGet 1, .load32 (UInt32.ofNat headerRefCountOffset), .const 1, .eq,
+                  .iff 0 0 [.const 1, .localSet 14] []] [],
+                .localGet 14, .iff 0 0 [
+                  .localGet 1, .const 0, .add, .const 1,
+                  .store32 (UInt32.ofNat (headerBytes + objectSlotBytes))] []] ++
+                checkedDecProg 1 decIdx) [],
             .localGet 2, .localSet 1,
             .localGet 13, .localGet 6, .store8 0,
             .const 1, .localGet 5, .ltU, .iff 0 0 [.localGet 13, .localGet 7, .store8 1] [],
@@ -7016,26 +7017,24 @@ private theorem ofList_adapted_body {sm : Fir.Wasm.Module}
     (ResidentString.encodeCodePointName, encIdx),
     (ResidentAllocator.oomTrapName, oomIdx),
     (ResidentString.allocateName, allocIdx),
-    (ResidentReferenceCount.incrementOnceName, incIdx),
     (ResidentRelease.decrementOnceName, decIdx),
     (ResidentString.retypeObjectName, retypeIdx)] hAdapt
-    (by simp [hUnboxCall, hEncCall, hOomCall, hAllocCall, hIncCall, hDecCall, hRetypeCall]) rfl
+    (by simp [hUnboxCall, hEncCall, hOomCall, hAllocCall, hDecCall, hRetypeCall]) rfl
 
 /-- `ResidentString.ofListFunction` (`String.ofList`) two-pass execution for any resident
 `List Char` (empty or non-empty): pass 1 computes the exact UTF-8 byte length
 `(cs.flatMap String.utf8EncodeChar).length`, allocates one exact-size string via `allocateName`,
-pass 2 unboxes each `Char`, retains tails via `incrementOnceName`, releases consumed cons cells via
+pass 2 unboxes each `Char`, moves the tails of exclusive cons cells, releases consumed cells via
 `decrementOnceName`, writes the exact UTF-8 bytes of `String.ofList cs`, and retypes & returns the
 fresh string address. -/
 theorem ofList_nil_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx unboxIdx encIdx oomIdx allocIdx incIdx decIdx retypeIdx : Nat}
+    {idx unboxIdx encIdx oomIdx allocIdx decIdx retypeIdx : Nat}
     {gf gRetype : Wasm.Function} {b b1 : Wasm.Store Unit} {addr : UInt32} {tail : List Wasm.Value}
     (hClosed : n.imports = [])
     (hUnboxCall : FirTalos.callIndex? sm (.declaration ResidentScalarBox.unboxUInt32Name) = some unboxIdx)
     (hEncCall : FirTalos.callIndex? sm (.declaration ResidentString.encodeCodePointName) = some encIdx)
     (hOomCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.oomTrapName) = some oomIdx)
     (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentString.allocateName) = some allocIdx)
-    (hIncCall : FirTalos.callIndex? sm (.declaration ResidentReferenceCount.incrementOnceName) = some incIdx)
     (hDecCall : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx)
     (hRetypeCall : FirTalos.callIndex? sm (.declaration ResidentString.retypeObjectName) = some retypeIdx)
     (hAdapt : FirTalos.function sm ResidentString.ofListFunction = .ok gf)
@@ -7047,15 +7046,15 @@ theorem ofList_nil_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hB1Pages : 0 < b1.mem.pages) :
     Wasm.TerminatesWith {} n idx b (.i32 1 :: tail)
       (fun b' out => b' = b1 ∧ out = .i32 addr :: tail) := by
-  have hBody := ofList_adapted_body hUnboxCall hEncCall hOomCall hAllocCall hIncCall hDecCall hRetypeCall hAdapt
+  have hBody := ofList_adapted_body hUnboxCall hEncCall hOomCall hAllocCall hDecCall hRetypeCall hAdapt
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 1 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.ofListFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.ofListFunction]
-  have hLoc : gf.locals = List.replicate 13 .i32 := by rw [hSig.2.1]; rfl
+  have hLoc : gf.locals = List.replicate 14 .i32 := by rw [hSig.2.1]; rfl
   refine terminatesWith_of_wp_closed hClosed hFound ?_
   rw [hBody]
   have hInitEq : gf.toLocals ((.i32 1 :: tail).take gf.numParams).reverse =
-      { params := [.i32 1], locals := List.replicate 13 (.i32 0), values := [] } := by
+      { params := [.i32 1], locals := List.replicate 14 (.i32 0), values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
   simp only [List.cons_append, List.replicate, Wasm.wp_localGet_cons, Wasm.wp_localSet_cons,
@@ -7066,7 +7065,7 @@ theorem ofList_nil_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   refine Wasm.wp_loop_cons (fun st sl => b = st ∧ sl =
       { params := [.i32 1],
         locals := [.i32 1, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0,
-          .i32 0, .i32 0, .i32 0, .i32 0], values := [] })
+          .i32 0, .i32 0, .i32 0, .i32 0, .i32 0], values := [] })
     (fun _ _ => 0) ⟨rfl, rfl⟩ ?_
   rintro st sl ⟨rfl, rfl⟩
   simp only [Wasm.wp_localGet_cons, Wasm.wp_const_cons, Wasm.wp_and_cons, Wasm.Locals.get,
@@ -7089,7 +7088,7 @@ theorem ofList_nil_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   refine Wasm.wp_loop_cons (fun st sl => b1 = st ∧ sl =
       { params := [.i32 1],
         locals := [.i32 1, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0,
-          .i32 0, .i32 0, .i32 addr, .i32 (UInt32.ofNat headerBytes + addr)], values := [] })
+          .i32 0, .i32 0, .i32 addr, .i32 (UInt32.ofNat headerBytes + addr), .i32 1], values := [] })
     (fun _ _ => 0) ⟨rfl, rfl⟩ ?_
   rintro st sl ⟨rfl, rfl⟩
   simp only [Wasm.wp_localGet_cons, Wasm.wp_const_cons, Wasm.wp_and_cons, Wasm.Locals.get,
@@ -7118,7 +7117,7 @@ theorem ofList_measure_loop_wp {n : Wasm.Module} {rest : Wasm.Program}
     {Q : Wasm.Assertion Unit} {b : Wasm.Store Unit}
     {unboxIdx encIdx oomIdx : Nat} {gEnc : Wasm.Function} {sm : Fir.Wasm.Module}
     {w0 w : UInt32} {cs : List Char} {acc : Nat}
-    {l2 l3 l4 l5 l6 l7 l8 l9 l11 l12 l13 : Wasm.Value}
+    {l2 l3 l4 l5 l6 l7 l8 l9 l11 l12 l13 l14 : Wasm.Value}
     (hClosed : n.imports = [])
     (hEncAdapt : FirTalos.function sm ResidentString.encodeCodePointFunction = .ok gEnc)
     (hEncFound : n.funcs[encIdx]? = some gEnc)
@@ -7132,7 +7131,7 @@ theorem ofList_measure_loop_wp {n : Wasm.Module} {rest : Wasm.Program}
       Wasm.wp n rest Q b
         { params := [.i32 w0],
           locals := [.i32 1, l2, l3', l4', l5', l6', l7', l8', l9',
-            .i32 (UInt32.ofNat (acc + (cs.flatMap String.utf8EncodeChar).length)), l11', l12, l13],
+            .i32 (UInt32.ofNat (acc + (cs.flatMap String.utf8EncodeChar).length)), l11', l12, l13, l14],
           values := [] } {}) :
     Wasm.wp n
       (.loop 0 0 [
@@ -7151,7 +7150,7 @@ theorem ofList_measure_loop_wp {n : Wasm.Module} {rest : Wasm.Program}
             .br 1])] :: rest)
       Q b
       { params := [.i32 w0],
-        locals := [.i32 w, l2, l3, l4, l5, l6, l7, l8, l9, .i32 (UInt32.ofNat acc), l11, l12, l13],
+        locals := [.i32 w, l2, l3, l4, l5, l6, l7, l8, l9, .i32 (UInt32.ofNat acc), l11, l12, l13, l14],
         values := [] } {} := by
   let tot := acc + (cs.flatMap String.utf8EncodeChar).length
   let Inv : Wasm.AssertionF Unit := fun st sl =>
@@ -7160,7 +7159,7 @@ theorem ofList_measure_loop_wp {n : Wasm.Module} {rest : Wasm.Program}
       acc' + (cs'.flatMap String.utf8EncodeChar).length = tot ∧
       sl = { params := [.i32 w0],
              locals := [.i32 w', l2, l3', l4', l5', l6', l7', l8', l9',
-               .i32 (UInt32.ofNat acc'), l11', l12, l13],
+               .i32 (UInt32.ofNat acc'), l11', l12, l13, l14],
              values := [] }
   let μ : Wasm.Store Unit → Wasm.Locals → Nat := fun _ sl =>
     match sl.locals[9]? with

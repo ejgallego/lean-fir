@@ -530,6 +530,32 @@ export async function checkResidentString({
     assert.equal(host.readHeader(sharedHead).rc, 1,
       "String.ofList must consume exactly one shared List reference");
 
+    // Regression (FIR-BUG-wasm-none-list-consume-retain-before-release): a
+    // unique node moves its tail. Retaining the tail first would freeze a count
+    // that is exactly at the maximum, and the tail would never be freed.
+    const MAX_EXACT_RC = 0x7fffffff;
+    const fullTailList = charListInput(host, "xyz");
+    const [fullLast, fullTail, fullHead] = fullTailList.nodes;
+    host.writeHeader(fullTail,
+      { ...host.readHeader(fullTail), rc: MAX_EXACT_RC });
+    synchronize(host);
+    assert.equal(stringValue(host, ofList(fullTailList.list)), "xyz",
+      "String.ofList payload with a shared tail");
+    assert.equal(host.readHeader(fullHead, false).live, false,
+      "String.ofList must free the unique node before a shared tail");
+    assert.equal(host.readHeader(fullTail).rc, MAX_EXACT_RC - 1,
+      "String.ofList must not freeze a tail at the maximum exact count");
+    assert.equal(host.readHeader(fullLast).rc, 1,
+      "String.ofList must only borrow the nodes behind a shared one");
+    host.writeHeader(fullTail, { ...host.readHeader(fullTail), rc: 1 });
+    synchronize(host);
+    assert.equal(stringValue(host, ofList(fullTail | 0)), "yz",
+      "String.ofList must leave a shared tail usable");
+    for (const node of [fullTail, fullLast]) {
+      assert.equal(host.readHeader(node, false).live, false,
+        "the last owner of a shared tail must free it");
+    }
+
     const persistentList = charListInput(host, "p");
     host.markPersistentWord(persistentList.list);
     assert.equal(stringValue(host, ofList(persistentList.list)), "p",

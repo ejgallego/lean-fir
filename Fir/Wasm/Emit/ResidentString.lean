@@ -2091,13 +2091,25 @@ private def receiveListCodePoint : List Instruction := [
   .localSet byte0Local,
   .localSet widthLocal]
 
+/-- Move to the tail, giving up our reference to the current node.
+`exclusiveLocal` says whether we still own the rest of the List. The tail of an
+exclusive node is moved out before the node is freed, so its count does not
+change. The first shared node loses one reference, and the rest is only
+borrowed from its other owners. -/
 private def advanceList : List Instruction := [
   .localGet listLocal,
   .i32Load .tobject (u32 (headerBytes + objectSlotBytes)),
   .localSet tailLocal,
-  .localGet tailLocal,
-  .call (.declaration ResidentReferenceCount.incrementOnceName)] ++
-  ResidentRelease.checkedDecrementLocal listLocal ++ [
+  .localGet exclusiveLocal,
+  .ifElse (selectExclusive listLocal ++ [
+    .localGet exclusiveLocal,
+    .ifElse [
+      .localGet listLocal,
+      .i32Const .uint32 0,
+      .i32Add,
+      .i32Const .tobject 1,
+      .i32Store .tobject (u32 (headerBytes + objectSlotBytes))] []] ++
+    ResidentRelease.checkedDecrementLocal listLocal) [],
   .localGet tailLocal,
   .localSet listLocal]
 
@@ -2160,6 +2172,8 @@ private def encodeAndConsumeListChars : List Instruction := [
   .i32Const .uint32 (u32 headerBytes),
   .i32Add,
   .localSet cursorLocal,
+  .i32Const .uint32 1,
+  .localSet exclusiveLocal,
   .loop listEncodeLoop [
     .localGet listLocal,
     .i32Const .uint32 1,
@@ -2182,7 +2196,7 @@ sized resident String allocation. -/
     (byte1Local, .uint32), (byte2Local, .uint32),
     (byte3Local, .uint32), (totalLengthLocal, .uint32),
     (extraLengthLocal, .uint32), (addressLocal, .uint32),
-    (cursorLocal, .uint32)]
+    (cursorLocal, .uint32), (exclusiveLocal, .uint32)]
   body := measureListChars ++ [
     .localGet totalLengthLocal,
     .call (.declaration allocateName),
@@ -2685,6 +2699,11 @@ private partial def instructionContains (target : Instruction) :
   body.any (instructionContains (.call (.declaration ResidentBigNumeric.validateNaturalName))) &&
   body.any (instructionContains (.call (.declaration ResidentBigNumeric.naturalCountName))) &&
   !body.any (instructionContains (.call (.declaration ResidentNumeric.validateNaturalName)))
+
+-- Regression (`FIR-BUG-wasm-none-list-consume-retain-before-release`):
+-- `String.ofList` moves the tails of the nodes it frees and retains nothing.
+#guard !ofListFunction.body.any (instructionContains
+  (.call (.declaration ResidentReferenceCount.incrementOnceName)))
 
 -- Regression (`FIR-BUG-wasm-none-string-contains-owned-leak`):
 -- `String.Internal.contains` owns its String parameter and must release it.
