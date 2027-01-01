@@ -16,7 +16,6 @@ open Lean Meta Elab Fir.LeanIR Fir.Compiler.InventoryProbes FirTalos.Linking.Joi
 
 /-- The strategy count of each open premise. The build fails if Lean has other premises. -/
 def premiseCounts : List (Name × String) := [
-  (`closed.outside, "count-3-hypotheses"),
   (`closed.externals, "count-3-hypotheses"),
   (`covers, "count-covers")]
 

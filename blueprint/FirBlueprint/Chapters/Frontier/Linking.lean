@@ -295,21 +295,22 @@ diagnostic probe `Joint.Check.tableContract?` (premises checked by execution,
 not a general proof). `Joint.correct_of_gaps` bridges `Joint.tableContract` to
 `Correct binaryModel callPrimitives` across arbitrary related hosts,
 discharging `PrivatePrimitives` via `private_of_publicImported` and
-`WarmUnchanged` via `FirTalos.Linking.warmUnchanged`. The import proof
-({bpref "open-part3-imports-covered"}[]) leaves only external helper
-coverage and the name condition in `FirTalos.Linking.Joint.Gaps`
-({bpref "open-part3-public-io-and-privacy"}[]).
+`WarmUnchanged` via `FirTalos.Linking.warmUnchanged`. The outside-call and
+import proofs ({bpref "open-part3-imports-covered"}[]) leave only reachable
+external helper coverage (`SourceFailure.Reaches (All.entry.scope m) m entry`)
+in `FirTalos.Linking.Joint.Gaps` ({bpref "open-part3-public-io-and-privacy"}[]).
 :::
 
 :::theorem "v2-table-correct" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.tableCorrect, FirTalos.Linking.Joint.correct_of_tableCorrect, FirTalos.Linking.Joint.goal_of_gaps") (uses := "v2-joint-table-contract, open-part2-warm-unchanged, open-part3-bridge-to-correct")
 *First goal, proved (`Joint.tableCorrect`):* the bytes behave like the source
 for every accepted program that uses only proved helpers, for every entry and
 every pair of related hosts. The only premise beyond those of `Correct` is
-`Joint.Gaps`. The table must cover external declarations reachable from the
-entry or a constant, plus any others called in a routed function. Every
-external import must have a hierarchical name. The program sweep measures
-how many programs satisfy `Accepted` and `Gaps`. `Joint.goal_of_gaps` derives `CompilerV2Goal` from `Gaps` for all
-accepted programs and `Covers typedBinaryBackend`.
+`Joint.Gaps`, which requires only that the table cover external declarations
+reachable from the entry or a constant (`SourceFailure.Reaches`). Unreachable
+external calls and unselected dead imports need no helper and carry no global
+naming restriction. The program sweep measures how many programs satisfy
+`Accepted` and `Gaps`. `Joint.goal_of_gaps` derives `CompilerV2Goal` from
+`Gaps` for all accepted programs and `Covers typedBinaryBackend`.
 :::
 
 :::theorem "v2-signature-gaps" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.SignatureGaps.utf8ByteSize, FirTalos.Linking.Joint.SignatureGaps.length, FirTalos.Linking.Joint.SignatureGaps.byteArraySize, FirTalos.Linking.Joint.SignatureGaps.getUTF8Byte, FirTalos.Linking.Joint.SignatureGaps.intNegSucc, FirTalos.Linking.Joint.SignatureGaps.uint8OfBitVec, FirTalos.Linking.Joint.SignatureGaps.uint32OfBitVec, FirTalos.Linking.Joint.SignatureGaps.uint64OfBitVec, FirTalos.Linking.Joint.SignatureGaps.byteArrayEmpty, FirTalos.Linking.Joint.SignatureGaps.byteArrayPush, FirTalos.Linking.Joint.SignatureGaps.byteArrayCopySlice")

@@ -94,26 +94,26 @@ memory certificate no longer depends on the target host and `Gaps.certificate`
 is eliminated.
 :::
 
-:::theorem "open-part3-imports-covered" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.CheckedRuntime.allowed_of_lower, FirTalos.Linking.Joint.runtimeImport_covered, FirTalos.Linking.Joint.importsCovered_iff, FirTalos.Linking.Joint.Gaps.imports") (uses := "v2-joint-table-contract")
-*Part 3 import coverage is proved from external coverage.*
+:::theorem "open-part3-imports-covered" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.CheckedRuntime.allowed_of_lower, FirTalos.Linking.Joint.runtimeImport_covered, FirTalos.Linking.Joint.importsCovered_iff, FirTalos.Linking.Joint.meetsContract_of_gaps") (uses := "v2-joint-table-contract")
+*Part 3 import coverage and unreachable calls are discharged (`count-3-hypotheses`, closed).*
 For every accepted program that compiles, `Joint.runtimeImport_covered`
 classifies every runtime row as a core operation, a cache write or a closure
-operation. The proof follows checked code and generated apply functions
-through lowering. It needs no `Supported` premise. Given reachable external
-coverage, `Joint.importsCovered_iff` reduces `ImportsCovered` exactly to
-`Gaps.outside`. The theorem `Gaps.imports` supplies this result to
-`Joint.meetsContract_of_gaps`.
+operation without any `Supported` premise. Unreachable external calls outside
+`SourceFailure.Reaches` and unselected dead imports (including flat-named dead
+imports) are screened in `FirTalos.Binary.Outside`, so `Gaps.outside` and
+`InScope.names` are eliminated and `Joint.meetsContract_of_gaps` needs only
+reachable external coverage (`Gaps.externals`).
 :::
 
 :::theorem "open-part3-public-io-and-privacy" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (uses := "v2-joint-table-contract")
 *Part 3 external coverage & public I/O (`count-3-hypotheses`,
-`Gaps.externals` and `Gaps.outside`):* `Joint.private_of_publicImported` derives
+`Gaps.externals`):* `Joint.private_of_publicImported` derives
 `PrivatePrimitives` from `PublicImported` and `SelfContained` for every
-compiled binary artifact. `Gaps.externals` requires hierarchical names for
-all external imports and table entries for the declarations in `CanEnter`.
-`Gaps.outside` requires a helper for any other external import called by a
-routed function, even in code unreachable from the chosen entry. An import
-outside `CanEnter` with no such call needs no helper. For reached `panicCore` calls,
+compiled binary artifact. `Gaps.externals` requires only table entries for the
+external declarations reachable from the entry or a constant
+(`SourceFailure.Reaches (All.entry.scope m) m entry`), with no coverage or
+naming condition on unreachable calls or unselected imports. For reached
+`panicCore` calls (including name-independent panic aliases),
 `Joint.application_refines` now derives hosted trap replay from source
 `.unreach` or earlier exhaustion via `HostedFailure.hosted_unreach` (other
 wrong-shape faults remain excluded per
