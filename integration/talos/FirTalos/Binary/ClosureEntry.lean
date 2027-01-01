@@ -96,7 +96,7 @@ theorem closurePair_take_operation
 
 /-- Both application operations with the same globals, pending region and
 recycling semantics, for any external host used by the joint contract. -/
-def ClosureEntry.pair (host : Spec.Module → TargetOracle) : ClosureEntry host where
+def ClosureEntry.pair (host : TableHost) : ClosureEntry host where
   covers := ClosureCall
   runtime := ClosureCall.runtime
   make := closurePairMake

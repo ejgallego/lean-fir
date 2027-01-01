@@ -29,7 +29,7 @@ open FirTalos.Resident.Reuse Headroom
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open private binaryInitialStore_eq_of_blocks from FirTalos.Binary.HostedStoreStart
 
-variable {host : Spec.Module → TargetOracle}
+variable {host : TableHost}
 
 /-! ## 1. Ordinary calls during an application -/
 

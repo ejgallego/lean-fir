@@ -32,6 +32,9 @@ The final table is over `tableHostIn`, which allocates from the released blocks.
 `JointReleased.lean` moves an entry over `tableHost` there, and has the guide for
 primitives that allocate.
 
+The host of an entry is a `TableHost`: it takes the closure descriptors of the compiled program, which a release
+reads. A host that ignores them is used as it is, through the coercion.
+
 No field may assume anything about a run or about the arguments of a call. The
 theorem supplies `TypedCall`: the arguments are related, live and typed.
 
@@ -86,10 +89,17 @@ structure ProgramFacts (m : Spec.Module) (entry : Name) : Prop where
   accepted : Accepted m entry
   priv : PrivatePrimitives m
 
+/-- The host of a table of helpers. It takes the closure descriptors of the program: a helper that releases an
+object reads them, and so does its host. The theorem supplies the descriptors of the compiled program. -/
+abbrev TableHost := ClosureDescriptorTable → Spec.Module → TargetOracle
+
+/-- A host that does not read the descriptors. -/
+instance : Coe (Spec.Module → TargetOracle) TableHost := ⟨fun host _ => host⟩
+
 /-- What the host answers for the primitives that `covers` selects. The heap
 relation includes the released blocks, so the host has to allocate exactly as
 the helper does. -/
-structure Served (prims : Primitives) (host : Spec.Module → TargetOracle)
+structure Served (prims : Primitives) (host : TableHost)
     (covers : Spec.Module → Name → Prop) : Prop where
   /-- The primitive answers, and it reports nothing. Only for a heap that some
   memory represents and that pays for the call's consumed shares (`SharesPaid`). -/
@@ -105,9 +115,9 @@ structure Served (prims : Primitives) (host : Spec.Module → TargetOracle)
     covers m q.name → q.wellFormed m → q.typed h = true → LiveArgs h q.args → SharesPaid h q →
     MemRel true tables h s am → TraceRel (SpecValueRel am) args q.args →
     prims.meaning q h w = .ok v h' w none →
-    (∃ e, host m q.name args s w = .exhausted e ∧
+    (∃ e, host tables.descriptors m q.name args s w = .exhausted e ∧
       wordModulus + heapBytes h < s.heapCursor + heapBytes h' + requestBytes h q) ∨
-    ∃ x t am', host m q.name args s w = .ok x t w none ∧
+    ∃ x t am', host tables.descriptors m q.name args s w = .ok x t w none ∧
       h.size ≤ h'.size ∧ am.Extends am' ∧ MemRel true tables h' t am' ∧ SpecValueRel am' x v ∧
       s.heapCursor ≤ t.heapCursor ∧
       t.heapCursor + heapBytes h ≤ s.heapCursor + heapBytes h' + requestBytes h q
@@ -133,7 +143,7 @@ theorem external_of_wellFormed {m : Spec.Module} {q : Spec.Request .bits32}
   ⟨d, found, _, ext⟩
 
 section Hosts
-variable {prims : Primitives} {host : Spec.Module → TargetOracle}
+variable {prims : Primitives} {host : TableHost}
   {covers : Spec.Module → Name → Prop} {m : Spec.Module} {src : Spec.ExternalOracle .bits32}
   {tables : ClosureTables} {entry : Name}
 
@@ -151,8 +161,8 @@ theorem Served.source (served : Served prims host covers) (quiet : NoPanicCore c
 
 /-- The premise of the hosted contract follows for the whole program. -/
 theorem Served.oracleRel (served : Served prims host covers) (quiet : NoPanicCore covers)
-    (shut : Declines (covers m) (host m)) (prog : ProgramFacts m entry) (from_ : ScopedHost (covers m) m prims src) :
-    PaidOracleRel m (MemRel true tables) src (typedTarget m tables (host m)) := by
+    (shut : Declines (covers m) (host tables.descriptors m)) (prog : ProgramFacts m entry) (from_ : ScopedHost (covers m) m prims src) :
+    PaidOracleRel m (MemRel true tables) src (typedTarget m tables (host tables.descriptors m)) := by
   intro q h s am args w wf typed live paid mem vals
   have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩
   by_cases sel : covers m q.name
@@ -169,7 +179,7 @@ theorem Served.oracleRel (served : Served prims host covers) (quiet : NoPanicCor
 
 theorem Served.frugal (served : Served prims host covers) (quiet : NoPanicCore covers)
     (prog : ProgramFacts m entry) (from_ : ScopedHost (covers m) m prims src) :
-    PaidFrugal m (MemRel true tables) src (typedTarget m tables (host m)) := by
+    PaidFrugal m (MemRel true tables) src (typedTarget m tables (host tables.descriptors m)) := by
   intro q h s am args w wf typed live paid mem vals
   have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩
   by_cases sel : covers m q.name
@@ -189,12 +199,13 @@ theorem Served.frugal (served : Served prims host covers) (quiet : NoPanicCore c
 /-- **The host of the table has the laws of a target host.** They hold for the host itself, because `typedTarget`
 differs from it only on calls that the laws do not ask about. -/
 theorem Served.laws (served : Served prims host covers) (quiet : NoPanicCore covers)
-    (shut : Declines (covers m) (host m)) (prog : ProgramFacts m entry) (from_ : ScopedHost (covers m) m prims src) :
-    PaidOracleRel m (MemRel true tables) src (host m) ∧ PaidFrugal m (MemRel true tables) src (host m) := by
+    (shut : Declines (covers m) (host tables.descriptors m)) (prog : ProgramFacts m entry) (from_ : ScopedHost (covers m) m prims src) :
+    PaidOracleRel m (MemRel true tables) src (host tables.descriptors m) ∧
+      PaidFrugal m (MemRel true tables) src (host tables.descriptors m) := by
   have same {q : Spec.Request .bits32} {h s am args} (w : Nat) (wf : q.wellFormed m) (typed : q.typed h = true)
       (live : LiveArgs h q.args) (paid : SharesPaid h q) (mem : MemRel true tables h s am)
       (vals : TraceRel (SpecValueRel am) args q.args) :
-      typedTarget m tables (host m) q.name args s w = host m q.name args s w := by
+      typedTarget m tables (host tables.descriptors m) q.name args s w = host tables.descriptors m q.name args s w := by
     have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩
     simp only [typedTarget, here, ↓reduceIte]
   refine ⟨?_, ?_⟩
@@ -206,9 +217,9 @@ theorem Served.laws (served : Served prims host covers) (quiet : NoPanicCore cov
     rwa [same w wf typed live paid mem vals] at this
 
 /-- The third premise of the headroom theorem. -/
-theorem Served.cursorGrow (served : Served prims host covers) (shut : Declines (covers m) (host m))
+theorem Served.cursorGrow (served : Served prims host covers) (shut : Declines (covers m) (host tables.descriptors m))
     (prog : ProgramFacts m entry) :
-    ∀ {n args s w x t w' e}, typedTarget m tables (host m) n args s w = .ok x t w' e →
+    ∀ {n args s w x t w' e}, typedTarget m tables (host tables.descriptors m) n args s w = .ok x t w' e →
       s.heapCursor ≤ t.heapCursor := by
   intro n args s w x t w' e ok
   by_cases here : TypedCall m tables n args s
@@ -382,7 +393,7 @@ structure Site (mod : Spec.Module) (entries : Array Name) (entry : Name) (art : 
   frontier : Linker.HeapStart art.linked g
 
 /-- The law for one call in the linked module. -/
-def Operates (host : Spec.Module → TargetOracle)
+def Operates (host : TableHost)
     (covers : Spec.Module → CallTarget → Prop) (make : Make) (scratch : CallTarget → List FVarId) : Prop :=
   ∀ {mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts},
     Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts →
@@ -401,7 +412,7 @@ def Operates (host : Spec.Module → TargetOracle)
       ∀ {j q}, T.code j l q →
       ∀ {V : Type} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
         {full cut : Store Unit → Prop} {ends : Store Host → Prop} {env' : HostEnv Host},
-        HelperStore (typedTarget mod tables (host mod)) n start g
+        HelperStore (typedTarget mod tables (host tables.descriptors mod)) n start g
           (closureDispatch hosted.symbolic) (closureDescriptors hosted.symbolic) R view full ends →
         Mode n hosts.env env' g R cut ends →
         Operation hosted.adapted.wasmModule n env' R view cut ends (T.shape j) l q
@@ -410,7 +421,7 @@ def Operates (host : Spec.Module → TargetOracle)
 
 /-- One family of helpers. Everything is about all programs: no field mentions
 a run, and none has a premise that only holds for some arguments. -/
-structure HelperEntry (prims : Primitives) (host : Spec.Module → TargetOracle) where
+structure HelperEntry (prims : Primitives) (host : TableHost) where
   /-- The calls of this family. For a declaration this checks the signature. A
   condition on the arguments does not belong here. -/
   covers : Spec.Module → CallTarget → Prop
@@ -444,10 +455,10 @@ structure HelperEntry (prims : Primitives) (host : Spec.Module → TargetOracle)
   operates : Operates host covers make scratch
 
 /-- The names of the declarations that the table covers. -/
-abbrev HelperEntry.scope {prims : Primitives} {host : Spec.Module → TargetOracle} (E : HelperEntry prims host)
+abbrev HelperEntry.scope {prims : Primitives} {host : TableHost} (E : HelperEntry prims host)
     (m : Spec.Module) (n : Name) : Prop := E.covers m (.declaration n)
 
-theorem HelperEntry.quiet {prims : Primitives} {host : Spec.Module → TargetOracle} (E : HelperEntry prims host) :
+theorem HelperEntry.quiet {prims : Primitives} {host : TableHost} (E : HelperEntry prims host) :
     NoPanicCore fun m n => E.covers m (.declaration n) := E.ordinary
 
 /-! ## 8. Two entries make one
@@ -492,7 +503,7 @@ def HelperInstalled.union {A B : CallTarget → Prop} {make make' : Make}
     · exact y.finish source t p fs z own made ready.2 there
 
 open Classical in
-noncomputable def HelperEntry.union {prims : Primitives} {host : Spec.Module → TargetOracle}
+noncomputable def HelperEntry.union {prims : Primitives} {host : TableHost}
     (x y : HelperEntry prims host) (apart : ∀ t, x.owns t → ¬ y.owns t) : HelperEntry prims host where
   covers m t := x.covers m t ∨ y.covers m t
   owns t := x.owns t ∨ y.owns t
@@ -530,7 +541,7 @@ noncomputable def HelperEntry.union {prims : Primitives} {host : Spec.Module →
         exact this
 
 /-- The table without helpers. -/
-def HelperEntry.empty (prims : Primitives) (host : Spec.Module → TargetOracle) : HelperEntry prims host where
+def HelperEntry.empty (prims : Primitives) (host : TableHost) : HelperEntry prims host where
   covers _ _ := False
   owns _ := False
   owned h := h

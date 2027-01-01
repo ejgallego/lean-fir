@@ -25,12 +25,12 @@ open FirTalos.HostedValidate
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open Headroom SourceFailure
 
-variable {prims : Primitives} {host : Spec.Module → TargetOracle}
+variable {prims : Primitives} {host : TableHost}
 
 /-- **The clause on refinement** follows from one run of the linker, for programs without closures. -/
 theorem jointRefines_of {E : HelperEntry prims host}
     (placed : JointPlaced prims host E (.none host)) : JointRefines prims host E (.none host) := by
-  intro mod entries entry src artifact accepted priv from_ shut calls imports unchanged
+  intro mod entries entry src D artifact accepted priv from_ shut calls imports unchanged
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
@@ -39,12 +39,12 @@ theorem jointRefines_of {E : HelperEntry prims host}
     placed.plain artifact h accepted priv calls imports unchanged fun _ _ => id
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   let tables := ClosureTables.ofModule h.artifact.symbolic
-  have related : PaidOracleRel mod (MemRel true tables) src (typedTarget mod tables (host mod)) :=
-    E.served.oracleRel E.quiet shut prog from_
+  have related : PaidOracleRel mod (MemRel true tables) src (typedTarget mod tables (host tables.descriptors mod)) :=
+    E.served.oracleRel E.quiet (shut _) prog from_
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
-      h src (typedTarget mod tables (host mod)) :=
+      h src (typedTarget mod tables (host tables.descriptors mod)) :=
     compiled_meetsContract_hosted_paid h src _ accepted (closuresReady_of_compile h) request from_.admissible related
-  refine binaryArtifactRefines_constants_transferable (tgt := typedTarget mod tables (host mod)) artifact h
+  refine binaryArtifactRefines_constants_transferable (tgt := typedTarget mod tables (host tables.descriptors mod)) artifact h
     accepted parts layout linked
     (fun hosts resolved rows decoded dec _ init _ _ => (operations hosts resolved rows decoded dec init).1)
     ?_ hosted.1

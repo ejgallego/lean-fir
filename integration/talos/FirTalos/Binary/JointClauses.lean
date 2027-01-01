@@ -96,35 +96,37 @@ end Guard
 
 /-! ## 2. The clauses -/
 
-variable (prims : Primitives) (host : Spec.Module → TargetOracle)
+variable (prims : Primitives) (host : TableHost)
 
 /-- The first clause of `JointScoped`: the binary refines the source run. `jointRefines_of` derives it from
 `JointPlaced`, for a table without closure operations. -/
 def JointRefines (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
+    {D : ClosureDescriptorTable}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
     PrivatePrimitives mod →
     ScopedHost (E.scope mod) mod prims src →
-    Declines (E.scope mod) (host mod) →
+    (∀ D, Declines (E.scope mod) (host D mod)) →
     InScope (E.scope mod) mod entry artifact.artifact.source →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
     ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel artifact.artifact))
-      (binaryModel.ValidCut (host mod) artifact.artifact artifact.exportSymbol)
+      (binaryModel.ValidCut (host D mod) artifact.artifact artifact.exportSymbol)
       (fun abi input => LegalInput mod entry (binarySlots artifact.artifact) src
         (binaryHeapRel artifact.artifact) HostedAbiMatches abi input)
       (RelatedStart (binaryHeapRel artifact.artifact))
-      (SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry) (binaryModel.Behaves (host mod))
+      (SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry) (binaryModel.Behaves (host D mod))
 
 /-- The second clause: a small run of the source does not exhaust the binary. -/
 def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
+    {D : ClosureDescriptorTable}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
     PrivatePrimitives mod →
     ScopedHost (E.scope mod) mod prims src →
-    Declines (E.scope mod) (host mod) →
+    (∀ D, Declines (E.scope mod) (host D mod)) →
     InScope (E.scope mod) mod entry artifact.artifact.source →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
@@ -135,7 +137,7 @@ def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
     (∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
     SmallRun mod src entry input →
-    ∀ trace world why, ¬ binaryModel.Behaves (host mod) artifact.artifact artifact.exportSymbol init
+    ∀ trace world why, ¬ binaryModel.Behaves (host D mod) artifact.artifact artifact.exportSymbol init
       (.exhausted trace world why)
 
 /-- One run of the linker for all entries of the table. `jointPlaced` in `JointPlacement` proves it. It is the counterpart of
@@ -163,7 +165,7 @@ def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
         AppCells K art.linked (FirTalos.Binary.CompiledTransport.translated art.linked rows) ρ
           art.source.cacheGlobalCount g cells ∧
         ∀ init, JointOperations K R art h.artifact c ρ rows hosts
-          (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) init (binarySlots art) g cells
+          (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod)) init (binarySlots art) g cells
 
 /-- A small source run ends in no defined failure. `jointNoFailure` proves it: the primitives
 of the table answer (`Served.total`), and the laws of the host carry this over to `src`. -/
@@ -173,7 +175,7 @@ def JointNoFailure (E : HelperEntry prims host) : Prop :=
     Accepted mod entry →
     PrivatePrimitives mod →
     ScopedHost (E.scope mod) mod prims src →
-    Declines (E.scope mod) (host mod) →
+    (∀ D, Declines (E.scope mod) (host D mod)) →
     InScope (E.scope mod) mod entry artifact.artifact.source →
     ∀ {input : SourceInput} {init : TargetInit},
     LegalInput mod entry (binarySlots artifact.artifact) src (binaryHeapRel artifact.artifact)
@@ -214,7 +216,7 @@ theorem JointPlaced.plain {E : HelperEntry prims host} {K : ClosureEntry host} (
       FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked d c ρ ∧
       ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
       ∀ rows decoded, Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded → ∀ init,
-      let tgt := typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)
+      let tgt := typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod)
       let slots := binarySlots artifact.artifact
       PinnedInstanceOperationsAt R artifact.artifact h.artifact c ρ rows hosts tgt init slots ∧
         PinnedRoomOperationsWarmAt R artifact.artifact h.artifact c ρ rows hosts tgt init slots := by
@@ -231,7 +233,7 @@ theorem JointPlaced.plain {E : HelperEntry prims host} {K : ClosureEntry host} (
 theorem jointHeadroom_of {E : HelperEntry prims host}
     (placed : JointPlaced prims host E (.none host)) (noFailure : JointNoFailure prims host E) :
     JointHeadroom prims host E (.none host) := by
-  intro mod entries entry src artifact accepted priv from_ shut calls imports unchanged input init
+  intro mod entries entry src D artifact accepted priv from_ shut calls imports unchanged input init
     legal start base small trace world why
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
@@ -241,22 +243,22 @@ theorem jointHeadroom_of {E : HelperEntry prims host}
     placed.plain artifact h accepted priv calls imports unchanged fun _ _ => id
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   have noFail := noFailure artifact accepted priv from_ shut calls legal start base small
-  obtain ⟨related, frugal⟩ := E.served.laws (tables := ClosureTables.ofModule h.artifact.symbolic) E.quiet shut prog from_
-  exact routed_start_excludes (host mod) artifact h accepted request parts
+  obtain ⟨related, frugal⟩ := E.served.laws (tables := ClosureTables.ofModule h.artifact.symbolic) E.quiet (shut _) prog from_
+  exact routed_start_excludes (host D mod) artifact h accepted request parts
     (supported_external compiled accepted)
     from_.admissible (typedTarget_related related) (typedTarget_frugal frugal)
     (externals_cursorGrow (Ext := FirTalos.Binary.ExternalSlots.ExternalDecl mod)
-      (tgt := typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod))
-      fun ok => E.served.cursorGrow shut prog ok) layout linked legal start base small noFail
+      (tgt := typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod))
+      fun ok => E.served.cursorGrow (shut _) prog ok) layout linked legal start base small noFail
     (fun hosts resolved rows decoded dec => (operations hosts resolved rows decoded dec init).2)
 
 /-- The third clause holds for every binary, so the first two are all that is left. -/
 theorem jointScoped_of_clauses {E : HelperEntry prims host} {K : ClosureEntry host}
     (first : JointRefines prims host E K) (headroom : JointHeadroom prims host E K) :
     JointScoped prims host E K := by
-  intro mod entries entry src artifact accepted priv from_ shut calls imports unchanged
+  intro mod entries entry src D artifact accepted priv from_ shut calls imports unchanged
   refine ⟨first artifact accepted priv from_ shut calls imports unchanged, ?_,
-    binaryModel_validCutIsReal artifact src (host mod)⟩
+    binaryModel_validCutIsReal artifact src (host D mod)⟩
   rintro input init legal start ⟨base, small⟩
   exact headroom artifact accepted priv from_ shut calls imports unchanged legal start base small
 

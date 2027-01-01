@@ -215,7 +215,7 @@ theorem operation_of_hit {mod entries entry art hosted before p s d c ρ g₀ g 
     (slot : hosted.symbolic.imports[l]? = some row)
     (key : row.key = .external panicFunction.name)
     (hit : (Linker.table before art.linked c ρ).code j l code)
-    {host : Spec.Module → TargetOracle} (K : ClosureEntry host) (cells : Option (Nat × Nat))
+    {host : TableHost} (K : ClosureEntry host) (cells : Option (Nat × Nat))
     {V : Type} {tgt : TargetOracle} {world0 count count' : Nat}
     {view : Wasm.Store Unit → V} {full : Wasm.Store Unit → Prop} :
     let n := translated art.linked rows
@@ -270,7 +270,7 @@ theorem room_operation_of_hit {mod entries entry art hosted before p s d c ρ g�
     (slot : hosted.symbolic.imports[l]? = some row)
     (key : row.key = .external panicFunction.name)
     (hit : (Linker.table before art.linked c ρ).code j l code)
-    {host : Spec.Module → TargetOracle} (K : ClosureEntry host) (cells : Option (Nat × Nat))
+    {host : TableHost} (K : ClosureEntry host) (cells : Option (Nat × Nat))
     {V : Type} {tgt : TargetOracle} {world0 count count' : Nat}
     {view : Wasm.Store Unit → V} {full : Wasm.Store Unit → Prop} :
     let n := translated art.linked rows
@@ -339,7 +339,7 @@ proofs still use the original host. All reporting rows, including repeated
 uses at different call sites, are supplied by `operation_of_hit`. -/
 theorem observing_operations {mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts}
     (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
-    {host : Spec.Module → TargetOracle} (K : ClosureEntry host) (cells : Option (Nat × Nat))
+    {host : TableHost} (K : ClosureEntry host) (cells : Option (Nat × Nat))
     {V : Type} {tgt : TargetOracle} {world0 count count' : Nat}
     {view : Wasm.Store Unit → V} {full : Wasm.Store Unit → Prop} :
     let n := translated art.linked rows
@@ -365,7 +365,7 @@ theorem observing_operations {mod entries entry art hosted before p s d c ρ g�
 /-- Assemble the bounded operations from the non-reporting rows. -/
 theorem room_operations {mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts}
     (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
-    {host : Spec.Module → TargetOracle} (K : ClosureEntry host) (cells : Option (Nat × Nat))
+    {host : TableHost} (K : ClosureEntry host) (cells : Option (Nat × Nat))
     {V : Type} {tgt : TargetOracle} {world0 count count' : Nat}
     {view : Wasm.Store Unit → V} {full : Wasm.Store Unit → Prop} :
     let n := translated art.linked rows

@@ -25,7 +25,7 @@ open FirTalos.Binary.ExternalOracleBridge
 open FirTalos.Routed (RoutedLink)
 open private hostedCompile_lower_and_route from FirTalos.HostedBackend
 
-variable {prims : Primitives} {host : Spec.Module → TargetOracle}
+variable {prims : Primitives} {host : TableHost}
 
 /-- **One run of the linker places every operation of the table**, with the closure operations. -/
 theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : JointPlaced prims host E K := by
@@ -65,7 +65,7 @@ theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Joint
       (fit : AppCells K art.linked (CompiledTransport.translated art.linked rows) ρ art.source.cacheGlobalCount g cells)
       (init : TargetInit) :
       JointOperations K R art h.artifact c ρ rows hosts
-        (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) init (binarySlots art) g cells :=
+        (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod)) init (binarySlots art) g cells :=
     ⟨table_operations site clean starts table absent apart (imports R link.routed) used fit
         (runs_observing compiled dec heap (Linker.table R art.linked c ρ) rfl init (binarySlots art) hosts.env),
       table_operations site clean starts table absent apart (imports R link.routed) used fit
@@ -81,14 +81,14 @@ theorem jointScoped (E : HelperEntry prims host) : JointScoped prims host E (.no
 
 /-- **The joint contract for every table and every program that imports no closure operation.** -/
 theorem jointScoped_bare (E : HelperEntry prims host) (K : ClosureEntry host) {mod : Spec.Module}
-    {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
+    {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32} {D : ClosureDescriptorTable}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry) (accepted : Accepted mod entry)
     (priv : PrivatePrimitives mod) (from_ : ScopedHost (E.scope mod) mod prims src)
-    (shut : Declines (E.scope mod) (host mod)) (calls : InScope (E.scope mod) mod entry artifact.artifact.source)
+    (shut : ∀ D, Declines (E.scope mod) (host D mod)) (calls : InScope (E.scope mod) mod entry artifact.artifact.source)
     (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source)
     (unchanged : WarmUnchanged artifact.artifact entries)
     (bare : ∀ row ∈ artifact.artifact.source.imports, ¬ K.covers (targetOf artifact.artifact.source row)) :
-    MeetsContract binaryModel artifact src (host mod) :=
+    MeetsContract binaryModel artifact src (host D mod) :=
   jointScoped E artifact accepted priv from_ shut calls
     (fun R routed row mem called => (imports R routed row mem called).imp_right fun own => .inl (own.resolve_right (bare row mem))) unchanged
 

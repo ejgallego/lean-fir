@@ -115,6 +115,7 @@ theorem alloc_served : Served callPrimitives arrayAllocHostIn ArrayAllocTyped wh
     intro m entry tables q h h' s am args w v prog sig wf typed live paid mem vals ok
     have same := alloc_same w prog ⟨q.name, rfl, sig⟩
       (show TypedCall m tables q.name args s from ⟨q, h, am, rfl, wf, typed, live, paid, mem, vals⟩)
+    dsimp only at same
     rw [← same]
     exact callHost_related m wf live mem vals ok
 

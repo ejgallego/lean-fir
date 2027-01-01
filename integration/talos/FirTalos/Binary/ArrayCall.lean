@@ -18,12 +18,12 @@ open Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap FirTalos.Concrete
 
 /-- Every typed request to a served declaration either succeeds or runs
 out of memory. In particular its host cannot refuse to decode the call. -/
-theorem Served.no_refusal {prims : Primitives} {host : Spec.Module → TargetOracle}
+theorem Served.no_refusal {prims : Primitives} {host : TableHost}
     {covers : Spec.Module → Name → Prop} {m : Spec.Module} {entry n : Name}
     {tables : ClosureTables} {s : MemoryState} {args : Array ConcreteValue}
     (service : Served prims host covers) (prog : ProgramFacts m entry)
     (sig : covers m n) (call : TypedCall m tables n args s) (w : Nat) :
-    ∀ reason, host m n args s w ≠ .refuse reason := by
+    ∀ reason, host tables.descriptors m n args s w ≠ .refuse reason := by
   obtain ⟨q, h, am, name, wf, typed, live, paid, mem, vals⟩ := call
   subst n
   obtain ⟨_, _, answer⟩ := service.total w prog sig wf typed live paid mem

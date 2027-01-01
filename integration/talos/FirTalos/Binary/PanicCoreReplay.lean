@@ -71,7 +71,7 @@ theorem binary_unreachable_of_reports
     (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
     (layout : FirTalos.Linker.Layout before art.linked c ρ)
     (source : FirTalos.Linker.Rows before hosted.adapted.wasmModule)
-    {host : Spec.Module → TargetOracle} (K : ClosureEntry host) (cells : Option (Nat × Nat))
+    {host : TableHost} (K : ClosureEntry host) (cells : Option (Nat × Nat))
     {tight : CallGuard} {hosts' : FirTalos.Concrete.ResolvedHosts}
     (tighter : Tighter tight .strict)
     (guarded : resolveHostsIn (.lists tight) hosted.symbolic = .ok hosts')
@@ -145,7 +145,7 @@ theorem binary_no_exhaust_of_reports
     (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
     (layout : FirTalos.Linker.Layout before art.linked c ρ)
     (source : FirTalos.Linker.Rows before hosted.adapted.wasmModule)
-    {host : Spec.Module → TargetOracle} (K : ClosureEntry host) (cells : Option (Nat × Nat))
+    {host : TableHost} (K : ClosureEntry host) (cells : Option (Nat × Nat))
     {init : TargetInit} {tgt : TargetOracle} {exp : Nat} {raw : RawTargetBehavior}
     {cache : CacheProjection} {start : StructuredWasmState Host}
     (idle : IdleRun hosted.adapted.wasmModule hosts.env (Ordinary K art hosted) cache

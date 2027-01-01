@@ -24,7 +24,7 @@ open Headroom SourceFailure
 
 open private linkedReportFinish_fits_of_empty_data from FirTalos.Binary.HostedStoreStart
 
-variable {prims : Primitives} {host : Spec.Module → TargetOracle}
+variable {prims : Primitives} {host : TableHost}
 
 /-- **A small source run ends in no defined failure.** -/
 theorem jointNoFailure (E : HelperEntry prims host) : JointNoFailure prims host E := by
@@ -64,14 +64,16 @@ theorem jointNoFailure (E : HelperEntry prims host) : JointNoFailure prims host 
         congrArg (·.initializers) data]
     exact declared
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
-  obtain ⟨related, frugal⟩ := E.served.laws (tables := ClosureTables.ofModule h.artifact.symbolic) E.quiet shut prog from_
+  obtain ⟨related, frugal⟩ := E.served.laws (tables := ClosureTables.ofModule h.artifact.symbolic) E.quiet (shut _) prog from_
   have empty := (accepted_start accepted).2
   let other := restrict (E.scope mod) (renamed src)
   have times := restrict_atTime (π := Spec.stickyRcPolicy .bits32)
     (calls.calls.listed.selected (π := Spec.stickyRcPolicy .bits32) empty (renamed src) input)
-  have run : Followed mod (ClosureTables.ofModule h.artifact.symbolic) src (host mod) True :=
+  have run : Followed mod (ClosureTables.ofModule h.artifact.symbolic) src
+      (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod) True :=
     ⟨from_.admissible, related, fun _ => frugal⟩
-  have run' : Followed mod (ClosureTables.ofModule h.artifact.symbolic) other (host mod) True := by
+  have run' : Followed mod (ClosureTables.ofModule h.artifact.symbolic) other
+      (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod) True := by
     refine ⟨restrict_admissible (renamed_admissible from_.admissible), ?_, fun _ => ?_⟩
     · intro q heap s am args w wf typed live paid mem vals
       rw [show other q heap w = src q heap w from

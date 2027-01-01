@@ -65,7 +65,7 @@ theorem decoded_wrapper {mod entries entry art hosted before p s d c ρ g₀ g r
 
 /-- Install precisely the owned names. Serving the typed rows and executing
 the installed code are the two operation-specific obligations. -/
-noncomputable def outOfLineEntry {host : Spec.Module → TargetOracle}
+noncomputable def outOfLineEntry {host : TableHost}
     {typed : Spec.Module → Name → Prop} {owns : Name → Prop}
     (clean : ∀ {n}, owns n → ArrayWriteOutOfLineDecl n)
     (signature : ∀ {m n}, typed m n → owns n ∧ ∃ r : Row, r.name = n ∧ Declared m r)

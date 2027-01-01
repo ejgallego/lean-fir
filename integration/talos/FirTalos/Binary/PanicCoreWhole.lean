@@ -111,7 +111,7 @@ theorem binary_unreachable_of_run {art before p s d c ρ g₀ g rows decoded hos
     (site : Site mod entries entry art h.artifact before p s d c ρ g₀ g rows decoded hosts)
     (layout : FirTalos.Linker.Layout before art.linked c ρ)
     (source : FirTalos.Linker.Rows before h.artifact.adapted.wasmModule)
-    {host : Spec.Module → TargetOracle} (K : ClosureEntry host) (cells : Option (Nat × Nat))
+    {host : TableHost} (K : ClosureEntry host) (cells : Option (Nat × Nat))
     (tighter : Tighter tight .strict)
     (guarded : resolveHostsIn (.lists tight) h.artifact.symbolic = .ok chosen)
     {exp : Nat} {raw : RawTargetBehavior} {blocks : ReleasedBlockIndex}
@@ -168,7 +168,7 @@ theorem binary_no_exhaust_of_run {art before p s d c ρ g₀ g rows decoded host
     (site : Site mod entries entry art h.artifact before p s d c ρ g₀ g rows decoded hosts)
     (layout : FirTalos.Linker.Layout before art.linked c ρ)
     (source : FirTalos.Linker.Rows before h.artifact.adapted.wasmModule)
-    {host : Spec.Module → TargetOracle} (K : ClosureEntry host) (cells : Option (Nat × Nat))
+    {host : TableHost} (K : ClosureEntry host) (cells : Option (Nat × Nat))
     (tighter : Tighter tight .strict)
     (guarded : resolveHostsIn (.lists tight) h.artifact.symbolic = .ok chosen)
     {exp : Nat} {raw : RawTargetBehavior} {blocks : ReleasedBlockIndex}

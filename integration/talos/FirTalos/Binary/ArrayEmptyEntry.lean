@@ -82,6 +82,7 @@ theorem arrayAllocOperates :
   rw [name, mapped] at here ⊢
   have accepted := alloc_served.no_refusal site.program typed here a.host.runtime.world
   obtain ⟨cap, read, ran⟩ := arrayAllocHost_reply_cap here rfl accepted
+  dsimp only at accepted ⊢
   rw [← ran] at accepted ⊢
   exact FirTalos.Binary.ArrayEmptyRun.step (tail := tail) (erased := erased)
     code store.allocating rel read accepted

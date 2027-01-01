@@ -140,7 +140,7 @@ makes the state that the projections use. A projection can also release.
 `make` lists the helper only. The function that starts an application retains
 captures by runtime operations, which a later step of the linker rewrites. So
 `operates` has to find it in `art.linked`, from `Site.compiled`. -/
-structure ClosureEntry (host : Spec.Module → TargetOracle) where
+structure ClosureEntry (host : TableHost) where
   covers : CallTarget → Prop
   runtime : ∀ {t}, covers t → ∃ op, t = .runtime op ∧ ¬ (NonAllocatingOps op ∨ AllocatingOps op) ∧ ¬ IsCacheSet op
   make : Make
@@ -181,7 +181,7 @@ structure ClosureEntry (host : Spec.Module → TargetOracle) where
       ∀ {j q}, T.code j l q → ∀ {obj rem : Nat}, Cells art.linked obj rem →
       ∀ {V : Type} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
         {full cut : Store Unit → Prop} {ends : Store Host → Prop} {env' : HostEnv Host},
-        HelperStore (typedTarget mod tables (host mod)) n (linkedReportFinish art.linked) g
+        HelperStore (typedTarget mod tables (host tables.descriptors mod)) n (linkedReportFinish art.linked) g
           (closureDispatch hosted.symbolic) (closureDescriptors hosted.symbolic) R view full ends →
         (∀ {a b} app left globals, R a b → CellsApart T g obj rem a b →
           globals.length = b.globals.globals.length →
@@ -193,7 +193,7 @@ structure ClosureEntry (host : Spec.Module → TargetOracle) where
         Mode n hosts.env env' g State cut ends →
         Operation hosted.adapted.wasmModule n env' State view cut ends (T.shape j) l q
 
-def ClosureEntry.none (host : Spec.Module → TargetOracle) : ClosureEntry host where
+def ClosureEntry.none (host : TableHost) : ClosureEntry host where
   covers _ := False
   Cells _ _ _ := False
   runtime h := h.elim

@@ -109,6 +109,7 @@ theorem byteArrayEmptyOperates :
   rw [hNameOp, mapped] at here ⊢
   have accepted := byteArrayEmpty_served.no_refusal site.program ⟨rfl, declared⟩ here a.host.runtime.world
   obtain ⟨cap, obs, ran⟩ := observe_cap_of_typed here rfl accepted
+  dsimp only at accepted ⊢
   rw [← ran] at accepted ⊢
   exact FirTalos.Binary.ByteArrayEmptyRun.step (tail := tail) code store.allocating rel obs accepted
 

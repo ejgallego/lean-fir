@@ -2672,6 +2672,7 @@ theorem byteArrayCopySliceOperates :
     simp [ConcreteValue.ofLaneValue]
   rw [hNameOp, mapped] at here hNoRef ⊢
   obtain ⟨src, srcOff, dst, dstOff, len, exact, obs, ran⟩ := observe_copySlice_of_typed here rfl hNoRef
+  dsimp only at hNoRef ⊢
   rw [← ran] at hNoRef ⊢
   exact step (tail := tail) code hReleases store.allocating store.writing (store.clean rel) store.viewLow rel obs hNoRef
 

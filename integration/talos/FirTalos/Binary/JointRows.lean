@@ -35,7 +35,7 @@ open private target_of_external_slot from FirTalos.Binary.ExternalImport
 open private reportDescriptor_translated_eq from FirTalos.Binary.HostedStoreStart
 open private Reading.pinned Writing.pinned Allocating.pinned from FirTalos.Binary.ExternalWarmRuns
 
-variable {prims : Primitives} {host : Spec.Module → TargetOracle}
+variable {prims : Primitives} {host : TableHost}
 
 /-! ## 1. One family out of the two entries -/
 
@@ -233,11 +233,11 @@ theorem FloorStarts.marked (starts : FloorStarts art.linked c) {h : FwFunction} 
   simp [List.getElem?_map, at_, globalValue]
 
 /-- The ordinary operations need this of the relation `Q`. -/
-structure Kit {V : Type} (mod : Spec.Module) (host : Spec.Module → TargetOracle) (art : BinaryArtifact)
+structure Kit {V : Type} (mod : Spec.Module) (host : TableHost) (art : BinaryArtifact)
     (hosted : HostedArtifact) (ρ : Nat → Nat) (rows : List Wasm.Function) (g : Nat) (env env' : HostEnv Host)
     (Q : Store Host → Store Unit → Prop) (view : Store Unit → V) (full cut : Store Unit → Prop)
     (ends : Store Host → Prop) : Prop where
-  store : HelperStore (typedTarget mod (ClosureTables.ofModule hosted.symbolic) (host mod)) (translated art.linked rows)
+  store : HelperStore (typedTarget mod (ClosureTables.ofModule hosted.symbolic) (host (ClosureTables.ofModule hosted.symbolic).descriptors mod)) (translated art.linked rows)
     (linkedReportFinish art.linked) g (closureDispatch hosted.symbolic) (closureDescriptors hosted.symbolic) Q view full ends
   mode : Mode (translated art.linked rows) env env' g Q cut ends
   callbacks : AllocOpCallbacks { art with source := hosted.symbolic } hosted.adapted.wasmModule (translated art.linked rows)
@@ -255,7 +255,7 @@ structure Kit {V : Type} (mod : Spec.Module) (host : Spec.Module → TargetOracl
   low : ∀ {a b}, Q a b → heapBase ≤ a.host.runtime.heap.heapCursor
 
 /-- One of the two runs. The laws of the run hold for every relation that is stronger than `P`. -/
-structure Runs {V : Type} (mod : Spec.Module) (host : Spec.Module → TargetOracle) (art : BinaryArtifact)
+structure Runs {V : Type} (mod : Spec.Module) (host : TableHost) (art : BinaryArtifact)
     (hosted : HostedArtifact) (ρ : Nat → Nat) (rows : List Wasm.Function) (g : Nat) (T : Table) (env env' : HostEnv Host)
     (P : Store Host → Store Unit → Prop) (view : Store Unit → V) (full cut : Store Unit → Prop)
     (ends : Store Host → Prop) : Prop extends Kit mod host art hosted ρ rows g env env' P view full cut ends where
@@ -409,10 +409,10 @@ theorem table_operations (site : Site mod entries entry art hosted before p s d 
     (fit : AppCells K art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g cells)
     {R : Store Host → Store Unit → Prop}
     (runs : Runs mod host art hosted ρ rows g (Linker.table before art.linked c ρ) hosts.env env'
-      (Pinned (hostedServices.externals (typedTarget mod (ClosureTables.ofModule hosted.symbolic) (host mod))) R)
+      (Pinned (hostedServices.externals (typedTarget mod (ClosureTables.ofModule hosted.symbolic) (host (ClosureTables.ofModule hosted.symbolic).descriptors mod))) R)
       view full cut ends) :
     OperationsAt K before art hosted c ρ rows g cells env'
-      (typedTarget mod (ClosureTables.ofModule hosted.symbolic) (host mod)) R view cut ends := by
+      (typedTarget mod (ClosureTables.ofModule hosted.symbolic) (host (ClosureTables.ofModule hosted.symbolic).descriptors mod)) R view cut ends := by
   unfold OperationsAt
   intro T j l imp q hit imported
   obtain ⟨row, at_, _⟩ := import_of_adapted_at imported
@@ -524,7 +524,7 @@ private theorem laid {program : ImpureProgram} (compiled : compileBinaryArtifact
 theorem runs_observing {program : ImpureProgram} (compiled : compileBinaryArtifact program entries = .ok art)
     (dec : Decoded art.linked art.bytes rows decoded) (heap : Linker.HeapStart art.linked g) (T : Table)
     (same : T.global = ρ) (init : TargetInit) (slots : List Name) (env : HostEnv Host) :
-    let tgt := typedTarget mod (ClosureTables.ofModule hosted.symbolic) (host mod)
+    let tgt := typedTarget mod (ClosureTables.ofModule hosted.symbolic) (host (ClosureTables.ofModule hosted.symbolic).descriptors mod)
     let n := translated art.linked rows
     Runs mod host art hosted ρ rows g T env env
       (Pinned (hostedServices.externals tgt) (Sized (HostedStoreRel n T (linkedReportFinish art.linked) g init.world
@@ -565,7 +565,7 @@ theorem runs_observing {program : ImpureProgram} (compiled : compileBinaryArtifa
 theorem runs_bounded {program : ImpureProgram} (compiled : compileBinaryArtifact program entries = .ok art)
     (dec : Decoded art.linked art.bytes rows decoded) (heap : Linker.HeapStart art.linked g) (T : Table)
     (same : T.global = ρ) (init : TargetInit) (slots : List Name) (env : HostEnv Host) :
-    let tgt := typedTarget mod (ClosureTables.ofModule hosted.symbolic) (host mod)
+    let tgt := typedTarget mod (ClosureTables.ofModule hosted.symbolic) (host (ClosureTables.ofModule hosted.symbolic).descriptors mod)
     let n := translated art.linked rows
     Runs mod host art hosted ρ rows g T env (boundedEnv env)
       (Pinned (hostedServices.externals tgt) (Sized (RoomStore n T (linkedReportFinish art.linked) g init.world

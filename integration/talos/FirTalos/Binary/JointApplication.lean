@@ -37,7 +37,7 @@ open private initializeCacheSlots initializeCacheSlot from FirTalos.HostedCacheS
 open private rows_of_decoded from FirTalos.Binary.HostedStoreRuns
 open private reportDescriptor_translated_eq from FirTalos.Binary.HostedStoreStart
 
-variable {prims : Primitives} {host : Spec.Module → TargetOracle}
+variable {prims : Primitives} {host : TableHost}
 
 /-! ## 1. The hosted run is idle -/
 
@@ -324,8 +324,8 @@ end
 /-! ## 3. The contract -/
 
 /-- The host of the table, which declines every other name. -/
-noncomputable def HelperEntry.closedHost (E : HelperEntry prims host) : Spec.Module → TargetOracle := fun m =>
-  SourceFailure.restrictTarget (E.scope m) (host m)
+noncomputable def HelperEntry.closedHost (E : HelperEntry prims host) : TableHost := fun D m =>
+  SourceFailure.restrictTarget (E.scope m) (host D m)
 
 /-- The table over that host. The binary is the same, and so is each covered call. -/
 noncomputable def HelperEntry.closed (E : HelperEntry prims host) (declared : ∀ {m t}, E.covers m t → ∃ n, t = .declaration n) :
@@ -341,11 +341,11 @@ premise is the usual operation proof for each decoded import. For calls
 outside the private table the selection premise requires a panic report. -/
 theorem application_refines (E : HelperEntry prims host) (K : ClosureEntry host)
     (every : AllClosures K) {mod : Spec.Module} {entries : Array Name} {entry : Name}
-    {src : Spec.ExternalOracle .bits32}
+    {src : Spec.ExternalOracle .bits32} {D : ClosureDescriptorTable}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (priv : PrivatePrimitives mod)
-    (from_ : ScopedHost (E.scope mod) mod prims src) (shut : Declines (E.scope mod) (host mod))
+    (from_ : ScopedHost (E.scope mod) mod prims src) (shut : ∀ D, Declines (E.scope mod) (host D mod))
     {R : FwModule} {c : Linker.Code} {ρ : Nat → Nat} {dsc : ResidentPanicReport.Descriptor}
     (parts : MixedParts artifact h R) (layout : Linker.Layout R artifact.artifact.linked c ρ)
     (linked : FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked dsc c ρ)
@@ -354,7 +354,7 @@ theorem application_refines (E : HelperEntry prims host) (K : ClosureEntry host)
     (guarded : resolveHostsIn (.lists (fitGuard mod)) h.artifact.symbolic = .ok hosts') :
     let art := artifact.artifact
     let tables := ClosureTables.ofModule h.artifact.symbolic
-    let tgt := typedTarget mod tables (host mod)
+    let tgt := typedTarget mod tables (host tables.descriptors mod)
     let legal := LegalInput mod entry (instanceSlots h.artifact) src (MemRel true tables) HostedAbiMatches h.abi
     let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
     (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ init g, Linker.HeapStart art.linked g →
@@ -365,15 +365,15 @@ theorem application_refines (E : HelperEntry prims host) (K : ClosureEntry host)
       PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u →
       StopsAtUnreach mod src (Spec.start mod entry input.args input.rt)) →
     ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
-      (binaryModel.ValidCut (host mod) art artifact.exportSymbol)
+      (binaryModel.ValidCut (host D mod) art artifact.exportSymbol)
       (LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches)
-      (RelatedStart (binaryHeapRel art)) source (binaryModel.Behaves (host mod)) := by
+      (RelatedStart (binaryHeapRel art)) source (binaryModel.Behaves (host D mod)) := by
   intro art tables tgt legal source operations selected unreach
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
-  have oracle : PaidOracleRel mod (MemRel true tables) src tgt := E.served.oracleRel E.quiet shut prog from_
+  have oracle : PaidOracleRel mod (MemRel true tables) src tgt := E.served.oracleRel E.quiet (shut _) prog from_
   have hosted := compiled_meetsContract_hosted_paid (reuse := .lists (fitGuard mod))
     h src tgt accepted (closuresReady_of_compile h) request from_.admissible oracle
   refine binaryArtifactRefines_mixed_of_transfer (calls := fitGuard mod) (tgt := tgt)
@@ -397,7 +397,7 @@ theorem application_refines (E : HelperEntry prims host) (K : ClosureEntry host)
 /-- **The joint contract for every table.** -/
 theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
     (every : AllClosures K) : JointScoped prims host E K := by
-  intro mod entries entry src artifact accepted priv from_ shut calls imports unchanged
+  intro mod entries entry src D artifact accepted priv from_ shut calls imports unchanged
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
@@ -405,7 +405,7 @@ theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
   obtain ⟨R, c, ρ, dsc, parts, layout, linked, placed⟩ := jointPlaced E K artifact h accepted priv calls imports unchanged
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   let tables := ClosureTables.ofModule h.artifact.symbolic
-  let tgt := typedTarget mod tables (host mod)
+  let tgt := typedTarget mod tables (host tables.descriptors mod)
   have operations {hosts rows decoded} (resolved : resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts)
       (d : Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded) (init : TargetInit) (g : Nat)
       (heap : Linker.HeapStart artifact.artifact.linked g) :
@@ -419,7 +419,7 @@ theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
   obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
   obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
   obtain ⟨hosts', guarded⟩ := resolveHosts_reuse (reuse := .lists (fitGuard mod)) resolve
-  refine ⟨?_, ?_, binaryModel_validCutIsReal artifact src (host mod)⟩
+  refine ⟨?_, ?_, binaryModel_validCutIsReal artifact src (host D mod)⟩
   · have selected (input : SourceInput) :
         Selected (E.scope mod) mod (Spec.stickyRcPolicy .bits32) src entry input :=
       calls.calls.listed.selected (accepted_start accepted).2 src input
@@ -430,12 +430,12 @@ theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
     exact (fault.not_private (privateRun_of_selected E.quiet priv (selected input))).elim
   · rintro input init legal start ⟨base, small⟩ trace world why
     have noFail := jointNoFailure E artifact accepted priv from_ shut calls legal start base small
-    obtain ⟨related, frugal⟩ := E.served.laws (tables := tables) E.quiet shut prog from_
-    refine start_excludes_of_bounded (calls := fitGuard mod) (host mod) artifact h accepted request parts
+    obtain ⟨related, frugal⟩ := E.served.laws (tables := tables) E.quiet (shut _) prog from_
+    refine start_excludes_of_bounded (calls := fitGuard mod) (host D mod) artifact h accepted request parts
       (supported_external compiled accepted)
       from_.admissible (typedTarget_related related) (typedTarget_frugal frugal)
       (externals_cursorGrow (Ext := FirTalos.Binary.ExternalSlots.ExternalDecl mod) (tgt := tgt)
-        fun ok => E.served.cursorGrow shut prog ok) legal start base small noFail ?_
+        fun ok => E.served.cursorGrow (shut _) prog ok) legal start base small noFail ?_
     intro _ rows decoded blocks f out guarded d start _ _ ready localFn row realRow args bound run
     have state := start
     obtain ⟨_, _, state, _⟩ := state
@@ -453,8 +453,9 @@ theorem jointContract_closures (E : HelperEntry prims host) (declared : ∀ {m t
     JointContract prims E.scope fun m t => E.covers m t ∨ K.covers t := by
   intro mod entries entry src tgt artifact accepted priv admissible agrees calls imports unchanged
   rw [← SourceFailure.contract_agree calls.calls (accepted_start accepted).2 (SourceFailure.restrict_agrees src) artifact tgt]
-  refine jointScoped_all (E.closed declared) K (fun op own => all ▸ ⟨op, rfl, own⟩) artifact accepted priv
-    ⟨SourceFailure.restrict_admissible admissible, fun q h w wf io sel => ?_, fun q h w no => ?_⟩ (fun n args s w no => ?_) calls imports unchanged
+  -- The bytes run without a host, so any descriptor table does for the statement.
+  refine jointScoped_all (D := #[]) (E.closed declared) K (fun op own => all ▸ ⟨op, rfl, own⟩) artifact accepted priv
+    ⟨SourceFailure.restrict_admissible admissible, fun q h w wf io sel => ?_, fun q h w no => ?_⟩ (fun D n args s w no => ?_) calls imports unchanged
   · have sel : E.scope mod q.name := sel
     simp only [SourceFailure.restrict, sel, ↓reduceIte]
     exact agrees q h w wf io

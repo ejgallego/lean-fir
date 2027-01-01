@@ -32,8 +32,8 @@ open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
 /-- From successful helper execution to every linked call site. The
 exhausted branch uses the same decoded allocator and trap function. -/
 theorem arrayPushOperates (service : Served callPrimitives
-    (fun m => arrayWriteHostIn #[] m) ArrayPushTyped) :
-    Operates (fun m => arrayWriteHostIn #[] m)
+    (arrayWriteHostIn #[]) ArrayPushTyped) :
+    Operates (arrayWriteHostIn #[])
       (fun m t => ∃ n, t = .declaration n ∧ ArrayPushTyped m n)
       (arrayWriteOutOfLineMake (· = ``Array.push)) (fun _ => []) := by
   intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site

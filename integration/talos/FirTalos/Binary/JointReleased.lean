@@ -263,13 +263,14 @@ end Move
 /-! ## An entry for another host -/
 
 /-- The two hosts give the same answer to every call of the family that a run can make. -/
-def SameOn (host host' : Spec.Module → TargetOracle) (covers : Spec.Module → CallTarget → Prop) : Prop :=
+def SameOn (host host' : TableHost) (covers : Spec.Module → CallTarget → Prop) : Prop :=
   ∀ {m entry tables n args s} (w : Nat), ProgramFacts m entry → covers m (.declaration n) →
-    TypedCall m tables n args s → host' m n args s w = host m n args s w
+    TypedCall m tables n args s →
+      host' tables.descriptors m n args s w = host tables.descriptors m n args s w
 
 /-- **An entry moves to any host that agrees with its own.** The code, the linker part and the names stay as
 they are. The family covers declarations only: the two hosts are oracles for declarations. -/
-def HelperEntry.move {prims : Primitives} {host host' : Spec.Module → TargetOracle} (E : HelperEntry prims host)
+def HelperEntry.move {prims : Primitives} {host host' : TableHost} (E : HelperEntry prims host)
     (declared : ∀ {m t}, E.covers m t → ∃ n, t = .declaration n) (same : SameOn host host' E.covers) :
     HelperEntry prims host' where
   covers := E.covers
@@ -309,7 +310,7 @@ def HelperEntry.move {prims : Primitives} {host host' : Spec.Module → TargetOr
       | none => exact ⟨_, rfl, .inl fn⟩
       | some k => exact ⟨_, rfl, .inr ⟨k, fn⟩⟩
     obtain ⟨o, named, shape⟩ := shape
-    refine Operation.move (one := typedTarget mod tables (host mod)) store mode ?_ at_ hostAt shape
+    refine Operation.move (one := typedTarget mod tables (host tables.descriptors mod)) store mode ?_ at_ hostAt shape
       fun store' mode' => E.operates site orig at_ covered made moved clean hit store' mode'
     intro a b _ args w
     left

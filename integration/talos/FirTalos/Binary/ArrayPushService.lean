@@ -142,7 +142,7 @@ theorem push_owned
 /-- Dispatch to the private push helper is identical on every typed call.
 The witness includes the request on which the ownership test is made. -/
 theorem push_same :
-    SameOn (fun m => arrayWriteHostIn #[] m) callHost
+    SameOn (arrayWriteHostIn #[]) callHost
       (fun m t => ∃ n, t = .declaration n ∧ ArrayPushTyped m n) := by
   rintro m entry tables n args s w prog ⟨_, eq, sig⟩ ⟨q, h, am, name, wf, typed, live, _, mem, vals⟩
   cases eq
@@ -153,7 +153,7 @@ theorem push_same :
 /-- The host-side obligations for the private helper, including both
 the success bound and the exhaustion bound from the owned host. -/
 theorem push_served :
-    Served callPrimitives (fun m => arrayWriteHostIn #[] m) ArrayPushTyped where
+    Served callPrimitives (arrayWriteHostIn #[]) ArrayPushTyped where
   total w prog sig wf typed live _ mem :=
     (push_owned w prog sig wf typed live mem).2
   related := by

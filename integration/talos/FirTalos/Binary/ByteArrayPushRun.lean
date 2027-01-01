@@ -1567,6 +1567,7 @@ theorem byteArrayPushOperates
   rw [hNameOp, mapped] at here ⊢
   have accepted := served.no_refusal site.program ⟨rfl, declared⟩ here a.host.runtime.world
   obtain ⟨ba, val, obs, ran⟩ := observe_push_of_typed here rfl accepted
+  dsimp only at accepted ⊢
   rw [← ran] at accepted ⊢
   exact step (tail := tail) code store.allocating rel obs accepted
 

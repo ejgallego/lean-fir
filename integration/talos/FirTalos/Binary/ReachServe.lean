@@ -47,7 +47,7 @@ theorem strictPair_total {mod : Spec.Module} {src : Spec.ExternalOracle .bits32}
     rw [reply] at one two
     exact False.elim (conflict one two)
 
-variable {prims : Primitives} {host : Spec.Module → TargetOracle}
+variable {prims : Primitives} {host : TableHost}
     {covers : Spec.Module → Name → Prop} {mod : Spec.Module} {entry : Name}
     {src : Spec.ExternalOracle .bits32}
 
@@ -94,7 +94,7 @@ theorem privateRun_of_selected (quiet : NoPanicCore covers) (priv : PrivatePrimi
 /-- Ordinary requests use the served table. A public fault after panicCore is
 kept separate from the outcomes with a complete binary transfer. -/
 theorem transferable_of_table_with_reports
-    (served : Served prims host covers) (quiet : NoPanicCore covers) (shut : Declines (covers mod) (host mod))
+    (served : Served prims host covers) (quiet : NoPanicCore covers) (shut : ∀ D, Declines (covers mod) (host D mod))
     {entries : Array Name} {calls : CallGuard}
     [FirTalos.ClosureShapes.Serves mod.program (.lists calls)]
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -105,7 +105,7 @@ theorem transferable_of_table_with_reports
       (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial)
     {b : RawTargetBehavior} (runs : instanceRunsIn (.lists calls) hostedServices
-      (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) h.artifact h.exportSymbol initial b)
+      (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod)) h.artifact h.exportSymbol initial b)
     {u : SourceBehavior} (behavior : SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input u) :
     Transferable input.rt.world b u ∨
       PublicFault mod (Spec.stickyRcPolicy .bits32) src entry input u ∧ HostFault b := by
@@ -113,11 +113,11 @@ theorem transferable_of_table_with_reports
     selected (private_or_report prog.priv) (fun reason => ?_) runs behavior
   intro q heap s am args w wf typed live paid mem vals
   rw [served.wrapped quiet prog from_ (fun ok => strict_ok.mpr ⟨ok, rfl⟩) w wf typed live paid mem]
-  exact served.oracleRel quiet shut prog from_ q heap s am args w wf typed live paid mem vals
+  exact served.oracleRel quiet (shut _) prog from_ q heap s am args w wf typed live paid mem vals
 
 /-- The private table has no exceptional public prefix. -/
 theorem transferable_of_table
-    (served : Served prims host covers) (quiet : NoPanicCore covers) (shut : Declines (covers mod) (host mod))
+    (served : Served prims host covers) (quiet : NoPanicCore covers) (shut : ∀ D, Declines (covers mod) (host D mod))
     {entries : Array Name} {calls : CallGuard}
     [FirTalos.ClosureShapes.Serves mod.program (.lists calls)]
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -127,7 +127,7 @@ theorem transferable_of_table
       (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial)
     {b : RawTargetBehavior} (runs : instanceRunsIn (.lists calls) hostedServices
-      (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) h.artifact h.exportSymbol initial b)
+      (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod)) h.artifact h.exportSymbol initial b)
     {u : SourceBehavior} (behavior : SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input u) :
     Transferable input.rt.world b u := by
   have selected : Selected (covers mod) mod (Spec.stickyRcPolicy .bits32) src entry input :=

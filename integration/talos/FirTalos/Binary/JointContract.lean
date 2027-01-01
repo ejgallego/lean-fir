@@ -51,18 +51,19 @@ structure InScope (scope : Name → Prop) (mod : Spec.Module) (entry : Name) (so
 /-- The contract for two hosts that decline every name outside the table. `jointScoped` in `JointPlacement` proves it
 for `K = .none`, and `jointScoped_all` in `JointApplication` with closure operations. None of the premises is
 about a run. `OracleRel`, `Frugal` and the monotone frontier follow from `E.served`. -/
-def JointScoped (prims : Primitives) (host : Spec.Module → TargetOracle)
+def JointScoped (prims : Primitives) (host : TableHost)
     (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
+    {D : ClosureDescriptorTable}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
     Accepted mod entry →
     PrivatePrimitives mod →
     ScopedHost (E.scope mod) mod prims src →
-    Declines (E.scope mod) (host mod) →
+    (∀ D, Declines (E.scope mod) (host D mod)) →
     InScope (E.scope mod) mod entry artifact.artifact.source →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod entries artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
-    MeetsContract binaryModel artifact src (host mod)
+    MeetsContract binaryModel artifact src (host D mod)
 
 /-- The goal, for every source host that gives the primitives their meaning. The bytes run without a host, so the
 target host is arbitrary. `covers` has the calls with a helper, and `scope` the names among them. -/
