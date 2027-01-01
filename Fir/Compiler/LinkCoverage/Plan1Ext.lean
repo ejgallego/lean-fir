@@ -1,4 +1,4 @@
-import Fir.Compiler.LinkCoverage.ExtRuntimeProbe
+import Fir.Compiler.LinkCoverage.PrefixChecks
 
 /-!
 # Stage 4 External-Fir.Wasm.Import Lifting for Plan 1 and Phase B
@@ -414,7 +414,7 @@ theorem helper_no_external
     (noMemory : m.exports.any (·.toString == "memory") = false)
     (mem : m.memory = none ∨ m.memory = some ResidentRuntime.residentMemory)
     (tag : ∀ fn ∈ m.functions.toList, noTagLocals fn)
-    (core : CoreLinkableModule m)
+    (eligible : Eligible m)
     (sub : ∀ s ∈ (firstBatch m).toList, s ∈ #[ResidentLinker.Step.getTag, .isShared, .getObjTagNatAvailable,
       .readProjections, .allocator, .closureProjections, .closureMatches, .constructors,
       .immediateNaturals, .partialApplications, .setters, .increments, .releases, .tagSetters].toList)
@@ -435,14 +435,8 @@ theorem helper_no_external
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hg
     exact ⟨zero a ha, reserved a ha, tag a ha, fun eq => absent
       (by rw [Array.toList_map]; exact List.mem_map.mpr ⟨a, ha, eq⟩)⟩
-  obtain ⟨out, ok, vo, _, _, io, _, _, _, _, _, pref, pos, _⟩ :=
-    plan1_ok_of_core_linkable v hv hc (runtimeImports_filter_none _)
-      (fun a h => (inherited a h).1) (fun a h => (inherited a h).2.1)
-      noMemory mem (fun a h => (inherited a h).2.2.1) core
-  obtain ⟨pm, r, tail⟩ := suffix_of_closed (firstBatch m) v out ne rfl ok
   have headers : (v.functions.map fun a => { a with body := [] }) = skel := by
     simp [v, closedView, sk, Array.map_map, Function.comp_def]
-  rw [headers] at r tail
   have ctx' : ExtPlan1Context #[] skel stubs [] :=
     ⟨⟨(fun _ h => by cases h),by simp,by simp⟩, (fun _ h => by cases h), ctx.skelSrcEmpty,
      ctx.skelStubsEmpty, ctx.skelStubsZero, fun _ h => by cases h⟩
@@ -460,6 +454,22 @@ theorem helper_no_external
       rfl, by simp [v,closedView], rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   obtain ⟨pa, ra, ⟨endRel⟩, _⟩ := extPlan1Rel_steps_commutes ctx' _ sub
     (fun _ _ h => by cases h) rel run
+  have checks : FirstPlanChecks v := by
+    apply FirstFailure.checks_of_run (out := pa)
+    have steps : coreSteps v = (firstBatch m).toList := by
+      unfold coreSteps firstBatch
+      rw [show v.runtimeOperations = m.runtimeOperations from rfl]
+      cases m.runtimeOperations.contains .getTag <;> cases m.runtimeOperations.contains .isShared <;> rfl
+    rw [steps]
+    unfold runtimeSkeleton
+    rw [headers]
+    exact ra
+  obtain ⟨out, ok, vo, _, _, io, _, _, _, _, _, pref, pos, _⟩ :=
+    (plan1_ok_of_checks v hv hc (runtimeImports_filter_none _)
+      (fun a h => (inherited a h).1) (fun a h => (inherited a h).2.1)
+      noMemory mem (fun a h => (inherited a h).2.2.1) eligible checks).2
+  obtain ⟨pm, r, tail⟩ := suffix_of_closed (firstBatch m) v out ne rfl ok
+  rw [headers] at r tail
   have same : pa = pm := Except.ok.inj (ra.symm.trans r)
   subst pa
   have both : (planned.functions.extract ((skel ++ stubs).size + 1) planned.functions.size) =
@@ -756,28 +766,7 @@ theorem batch_eq (m : Fir.Wasm.Module) : (Plan1Witness.firstBatch m).toList = ba
 
 end TagCoverage
 
-set_option maxHeartbeats 3200000 in
-/-- Complete Plan 1 (`batch1`, all 14 core steps) lifted to any validated core-linkable module
-carrying safe external imports `extImps`. Reuses `Batch1.plan1_ok_of_core_linkable` via
-unreachable stub commutation. When initializer names come from the source functions
-and the source headers leave Plan 2 temporaries free, every caller of an external
-declaration still has that space after Plan 1. -/
-theorem plan1_with_providers
-    (m : Fir.Wasm.Module)
-    (hVal : validateModule m = .ok ())
-    (hCache : CacheGlobalsBacked m)
-    (hModName : ∀ imp ∈ (m.imports.filter (·.operation?.isNone)).toList, imp.moduleName ≠ "fir")
-    (hExtSafe : ∀ imp ∈ (m.imports.filter (·.operation?.isNone)).toList, ∀ d, imp.declaration? = some d → TagCoverage.Admissible m d imp.signature)
-    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hNoProbe : ∀ fn ∈ m.functions.toList, fn.name ≠ rlRewriteProbeName)
-    (hExpNoMem : m.exports.any (·.toString == "memory") = false)
-    (hMem : m.memory = none ∨ m.memory = some ResidentRuntime.residentMemory)
-    (hNoGTLoc : ∀ fn ∈ m.functions.toList,
-      (fn.params.any (·.1 == rrInlineGetTagObjectLocal) = false ∧
-       fn.locals.any (·.1 == rrInlineGetTagObjectLocal) = false) ∧
-      (fn.params.any (·.1 == rrInlineGetTagResultLocal) = false ∧
-       fn.locals.any (·.1 == rrInlineGetTagResultLocal) = false))
-    (hCore : CoreLinkableModule m) :
+def ProviderPlanResult (m : Fir.Wasm.Module) : Prop :=
     let extImps := m.imports.filter (·.operation?.isNone)
     let batch1 : Array ResidentLinker.Step :=
       (if m.runtimeOperations.contains .getTag then #[.getTag] else #[]) ++
@@ -834,8 +823,41 @@ theorem plan1_with_providers
         (∀ f ∈ (ResidentAllocator.functions (m2.cacheGlobalKinds.size + frontPos)).toList, f ∈ m2.functions.toList) ∧
         rrcIncOnceFn ∈ m2.functions.toList ∧
         (∃ df ∈ m2.functions.toList, df.name = ResidentRelease.decrementOnceName ∧
-          df.signature = { params := #[.tobject, .uint32], results := #[] })) := by
-  intro extImps batch1
+          df.signature = { params := #[.tobject, .uint32], results := #[] }))
+
+/-- The old width bounds suffice, or each first size failure on the actual
+probe can be discharged by its source witness. -/
+def ProviderChecks (m : Fir.Wasm.Module) : Prop :=
+  CoreLinkableModule m ∨ ∃ p, FirstFailure.Sources p m ∧
+    ∀ k n, FirstFailure.FirstInProbe (Plan1Witness.firstBatch m) m k n →
+      Exceeds p k n → False
+
+set_option maxHeartbeats 3200000 in
+/-- Complete Plan 1 (`batch1`, all 14 core steps) lifted to any validated eligible module
+carrying safe external imports `extImps`. Reuses `plan1_ok_of_checks` via
+unreachable stub commutation. When initializer names come from the source functions
+and the source headers leave Plan 2 temporaries free, every caller of an external
+declaration still has that space after Plan 1. -/
+theorem plan1_with_provider_checks
+    (m : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hCache : CacheGlobalsBacked m)
+    (hModName : ∀ imp ∈ (m.imports.filter (·.operation?.isNone)).toList, imp.moduleName ≠ "fir")
+    (hExtSafe : ∀ imp ∈ (m.imports.filter (·.operation?.isNone)).toList, ∀ d, imp.declaration? = some d → TagCoverage.Admissible m d imp.signature)
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hNoProbe : ∀ fn ∈ m.functions.toList, fn.name ≠ rlRewriteProbeName)
+    (hExpNoMem : m.exports.any (·.toString == "memory") = false)
+    (hMem : m.memory = none ∨ m.memory = some ResidentRuntime.residentMemory)
+    (hNoGTLoc : ∀ fn ∈ m.functions.toList,
+      (fn.params.any (·.1 == rrInlineGetTagObjectLocal) = false ∧
+       fn.locals.any (·.1 == rrInlineGetTagObjectLocal) = false) ∧
+      (fn.params.any (·.1 == rrInlineGetTagResultLocal) = false ∧
+       fn.locals.any (·.1 == rrInlineGetTagResultLocal) = false))
+    (eligible : Eligible m)
+    (checks : ProviderChecks m) :
+    DescriptorBounds m ∧ ProviderPlanResult m := by
+  let extImps := m.imports.filter (·.operation?.isNone)
+  let batch1 := Plan1Witness.firstBatch m
   obtain ⟨hSplit, hExtValid, hExtDisj⟩ := imports_and_validExtImps_of_validate m hVal hModName
   let mStub := stubModuleOf m
   have hValStub : validateModule mStub = .ok () :=
@@ -869,12 +891,6 @@ theorem plan1_with_providers
       refine ⟨⟨?_, by simp [stubFnOfExt]⟩, ⟨?_, by simp [stubFnOfExt]⟩⟩ <;>
         (rw [Array.any_eq_false]; intro i hi; simp only [stubFnOfExt, Array.getElem_mapIdx]
          rw [beq_false_of_ne (by first | exact (stubParamId_not_getTag_locals i).1 | exact (stubParamId_not_getTag_locals i).2)]; decide)
-  -- Apply `Batch1.plan1_ok_of_core_linkable` to `mStub`!
-  obtain ⟨m2Stub, hPlan1Stub, hM2SVal, hM2SCache, hM2SMem, hM2SImps, hM2SInits, hM2SCD, hM2SCDesc, hM2SDS,
-      hM2SSz, hM2SPref, hM2SNewFam, hM2SExpSub, hM2SAllocExp, hM2SFamFns, hM2SFamExps, hM2SRtSpec, hM2SRtNd,
-      frontPos, hFrontLtS, hFrontGlobS, hAllocInS, hOnceInS, hDecInS⟩ :=
-    plan1_ok_of_core_linkable mStub hValStub hCacheStub hNoExtStub hStubZero hStubNoProbe hExpNoMem hMem hStubNoGTLoc hCore
-  -- Unfold `rlApplyPersistentPlan batch1 mStub = .ok m2Stub` to extract `pm14Stub` and lift to `m`!
   let skelSrc := m.functions.map fun f => { f with body := [] }
   let skelStubs := (stubFnsOf extImps).map fun f => { f with body := [] }
   let extNames := extImps.filterMap (·.declaration?)
@@ -941,7 +957,7 @@ theorem plan1_with_providers
       by simp only [pm0A, TagCoverage.Frame.empty, TagCoverage.Frame.actual, Array.push_eq_append, Array.append_empty],
       rfl, hSplit, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hBatchNonEmpty : batch1.isEmpty = false := by
-    dsimp only [batch1]
+    dsimp only [batch1,Plan1Witness.firstBatch]
     cases m.runtimeOperations.contains .getTag <;> cases m.runtimeOperations.contains .isShared <;> decide
   have hNoProbeA : m.functions.any (·.name == rlRewriteProbeName) = false := by
     rw [Array.any_eq_false]; intro i hi; rw [beq_false_of_ne (hNoProbe _ (Array.getElem_mem_toList hi))]; decide
@@ -951,17 +967,59 @@ theorem plan1_with_providers
       .readProjections, .allocator, .closureProjections, .closureMatches, .constructors,
       .immediateNaturals, .partialApplications, .setters, .increments, .releases, .tagSetters].toList := by
     intro s hs
-    simp only [batch1, Array.toList_append, List.mem_append] at hs
+    simp only [batch1, Plan1Witness.firstBatch, Array.toList_append, List.mem_append] at hs
     rcases hs with (h1 | h2) | h3
     · split at h1 <;> simp at h1; subst h1; decide
     · split at h2 <;> simp at h2; subst h2; decide
     · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h3)
+  have hSkelB : (mStub.functions.map fun f => { f with body := [] }) = skelSrc ++ skelStubs := by
+    simp only [mStub, stubModuleOf, skelSrc, skelStubs, extImps, Array.map_append]
+  have ready : TagCoverage.Ready extImps skelSrc pm0B := by
+    intro i hi decl
+    obtain ⟨sig,mem⟩ := (hExtSafe i hi _ decl).2.2 rfl
+    refine ⟨sig,mem,?_⟩
+    intro f hf eq
+    simp only [skelSrc,Array.toList_map] at hf
+    obtain ⟨g,hg,rfl⟩ := List.mem_map.mp hf
+    refine (hExtDisj TagCoverage.name ?_).1 ?_
+    · rw [Array.toList_filterMap]; exact List.mem_filterMap.mpr ⟨i,hi,decl⟩
+    · rw [Array.toList_map]; exact List.mem_map.mpr ⟨g,hg,eq⟩
+  have batchEq : batch1.toList = TagCoverage.batch m := TagCoverage.batch_eq m
+  have stubChecks : FirstPlanChecks mStub := by
+    rcases checks with core | ⟨p,src,no⟩
+    · exact fun _ _ _ _ _ _ _ _ => .inl core
+    refine FirstFailure.stubChecks (p := p) (m := mStub) hCtx hRel0 rfl ready ?_ ?_ ?_ ?_
+    · change ∀ s ∈ TagCoverage.batch m, s ∈ TagCoverage.allSteps
+      rw [← batchEq]
+      exact hBatchSub
+    · unfold runtimeSkeleton
+      rw [hSkelB]
+      rfl
+    · exact ⟨src.ops,src.dispatch,src.descriptors,src.captures⟩
+    · change FirstFailure.NoEarlyFailure p (TagCoverage.batch m) pm0A
+      intro k n fail exc
+      refine no k n ?_ exc
+      refine ⟨hBatchNonEmpty,hNoProbeA,?_⟩
+      change FirstFailure.FirstInBatch batch1.toList (FirstFailure.probeInput m) k n
+      rw [batchEq]
+      have probeEq : FirstFailure.probeInput m = pm0A := by
+        unfold FirstFailure.probeInput
+        rw [hExtNamesFilter]
+        dsimp only
+        rw [hProbeABody]
+      rw [probeEq]
+      exact fail
+  obtain ⟨bounds,m2Stub, hPlan1Stub, hM2SVal, hM2SCache, hM2SMem, hM2SImps, hM2SInits, hM2SCD, hM2SCDesc, hM2SDS,
+      hM2SSz, hM2SPref, hM2SNewFam, hM2SExpSub, hM2SAllocExp, hM2SFamFns, hM2SFamExps, hM2SRtSpec, hM2SRtNd,
+      frontPos, hFrontLtS, hFrontGlobS, hAllocInS, hOnceInS, hDecInS⟩ :=
+    plan1_ok_of_checks mStub hValStub hCacheStub hNoExtStub hStubZero hStubNoProbe hExpNoMem hMem hStubNoGTLoc eligible stubChecks
+  refine ⟨bounds,?_⟩
+  unfold ProviderPlanResult
+  dsimp only
   -- Unfold `hPlan1Stub` to extract `pm14B` and `planB`
   have hPlan1StubOrig : rlApplyPersistentPlan batch1 mStub = .ok m2Stub := hPlan1Stub
   have hPlan1Stub' : rlApplyPersistentPlan batch1 mStub = .ok m2Stub := hPlan1Stub
   unfold rlApplyPersistentPlan at hPlan1Stub'
-  have hSkelB : (mStub.functions.map fun f => { f with body := [] }) = skelSrc ++ skelStubs := by
-    simp only [mStub, stubModuleOf, skelSrc, skelStubs, extImps, Array.map_append]
   have hTargetsBStub : mStub.runtimeOperations.map CallTarget.runtime = targetsB := rfl
   simp only [hBatchNonEmpty, Bool.false_eq_true, ↓reduceIte, hNoProbeB, hStubExtEmpty,
     Array.map_empty, Array.append_empty, hSkelB, hTargetsBStub, Bind.bind, Except.bind, pure, Except.pure] at hPlan1Stub'
@@ -970,17 +1028,6 @@ theorem plan1_with_providers
   | ok pm14B =>
       rw [hStepsB] at hPlan1Stub'; dsimp only at hPlan1Stub'
       have hPlan1Stub := hPlan1Stub'
-      have ready : TagCoverage.Ready extImps skelSrc pm0B := by
-        intro i hi decl
-        obtain ⟨sig,mem⟩ := (hExtSafe i hi _ decl).2.2 rfl
-        refine ⟨sig,mem,?_⟩
-        intro f hf eq
-        simp only [skelSrc,Array.toList_map] at hf
-        obtain ⟨g,hg,rfl⟩ := List.mem_map.mp hf
-        refine (hExtDisj TagCoverage.name ?_).1 ?_
-        · rw [Array.toList_filterMap]; exact List.mem_filterMap.mpr ⟨i,hi,decl⟩
-        · rw [Array.toList_map]; exact List.mem_map.mpr ⟨g,hg,eq⟩
-      have batchEq : batch1.toList = TagCoverage.batch m := TagCoverage.batch_eq m
       obtain ⟨pm14A, hStepsA, ⟨hRel14⟩, hExpOrig14⟩ :=
         TagCoverage.batch_runs (c := pm14B) m hCtx hRel0 rfl ready (by rw [← batchEq]; exact hBatchSub)
           (by rw [← batchEq]; exact hStepsB)
@@ -1438,7 +1485,7 @@ theorem plan1_with_providers
                           exact (hExtSafe imp hi d he).1
                         have no := Plan1Witness.helper_no_external m extImps skelSrc skelStubs
                           extBlocks hCtx rfl hVal hValStub hInits hSrcZero hNoProbe hExpNoMem
-                          hMem hNoGTLoc hCore hBatchSub hBatchNonEmpty pm14B hStepsB f
+                          hMem hNoGTLoc eligible hBatchSub hBatchNonEmpty pm14B hStepsB f
                           (by rw [hExtB]; exact hNew) d zero (hExtDisj d hd).1
                         rw [no] at used; cases used
                     refine ⟨m2, m2Stub, ⟨rewSrc,_,_,hRewSrcSz,hM2FnsA,hRel14.change,hPlan1A⟩,
@@ -1543,6 +1590,26 @@ theorem plan1_with_providers
                           rw [hEq, stubFnOfExt_name] at h12; omega
                         · exact ⟨df, by rw [hM2FnsA, Array.toList_append, List.mem_append]; exact Or.inr hT, hDfNm, hDfSig⟩
       · simp [hProbeShapeB] at hPlan1Stub
+
+theorem plan1_with_providers
+    (m : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hCache : CacheGlobalsBacked m)
+    (hModName : ∀ imp ∈ (m.imports.filter (·.operation?.isNone)).toList, imp.moduleName ≠ "fir")
+    (hExtSafe : ∀ imp ∈ (m.imports.filter (·.operation?.isNone)).toList, ∀ d, imp.declaration? = some d → TagCoverage.Admissible m d imp.signature)
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hNoProbe : ∀ fn ∈ m.functions.toList, fn.name ≠ rlRewriteProbeName)
+    (hExpNoMem : m.exports.any (·.toString == "memory") = false)
+    (hMem : m.memory = none ∨ m.memory = some ResidentRuntime.residentMemory)
+    (hNoGTLoc : ∀ fn ∈ m.functions.toList,
+      (fn.params.any (·.1 == rrInlineGetTagObjectLocal) = false ∧
+       fn.locals.any (·.1 == rrInlineGetTagObjectLocal) = false) ∧
+      (fn.params.any (·.1 == rrInlineGetTagResultLocal) = false ∧
+       fn.locals.any (·.1 == rrInlineGetTagResultLocal) = false))
+    (hCore : CoreLinkableModule m) :
+    ProviderPlanResult m :=
+  (plan1_with_provider_checks m hVal hCache hModName hExtSafe hSrcZero hNoProbe hExpNoMem hMem
+    hNoGTLoc hCore.eligible (.inl hCore)).2
 
 /-- Specialization when no declaration provider runs in the first batch. -/
 theorem plan1_ok_of_core_with_exts

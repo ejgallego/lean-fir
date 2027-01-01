@@ -32,6 +32,10 @@ private theorem array_extract_append_right {α : Type} (a b : Array α) :
     rw [Array.getElem_append_right (Nat.le_add_right a.size i)]
     simp
 
+def StringChecks (m : Fir.Wasm.Module) : Prop :=
+  ∃ p, (∀ v kind, RuntimeOp.literal v kind ∈ m.runtimeOperations → BinarySource.HasLiteral p v) ∧
+    ∀ k n, FirstFailure.FirstInProbe plan2Batch m k n → Exceeds p k n → False
+
 open ArrayCoverage in
 /-- Phase C for modules with suite-owned external imports: `rlApplyPersistentPlan plan2Batch m3 = .ok m4`
 with `validateModule m4 = .ok ()`, `CacheGlobalsBacked m4`, zero imports, zero runtime ops, and full
@@ -58,7 +62,8 @@ theorem plan2_ok_of_ext_suite
     (hAllOps : ∀ op ∈ m3.runtimeOperations.toList,
       (rsbRuntimeName? op).isSome = true ∨
       ((rfRuntimeName? op).isSome = true ∧ ∀ w o k, op ≠ .scalarProj w o k) ∨
-      (ResidentLiteral.isStringLiteral op = true ∧ (ResidentLiteral.literalFunction 0 op).isOk = true))
+      (ResidentLiteral.isStringLiteral op = true ∧
+        ((ResidentLiteral.literalFunction 0 op).isOk = true ∨ StringChecks m3)))
     (hAllocIn : ∃ af ∈ m3.functions.toList, af.name = ResidentAllocator.allocateName ∧
       af.signature = (ResidentAllocator.allocateFunction 0).signature)
     (hRecIn : ∃ rf ∈ m3.functions.toList, rf.name = ResidentAllocator.recycleName ∧
@@ -129,12 +134,37 @@ theorem plan2_ok_of_ext_suite
   let targets3 : Array CallTarget := m3.runtimeOperations.map CallTarget.runtime ++ extDecls.map CallTarget.declaration
   let probe0 : Function := plan2ExtProbe m3.runtimeOperations extDecls (fun _ => none) (fun _ => none)
   let pm0 : Fir.Wasm.Module := { m3 with functions := skeletons3.push probe0 }
+  have hNonEmpty : plan2Batch.isEmpty = false := rfl
+  have hNoProbeAny : m3.functions.any (·.name == rlRewriteProbeName) = false := by
+    rw [Array.any_eq_false]; intro i hi hEq
+    exact hNoProbe m3.functions[i] (Array.getElem_mem_toList hi) (beq_iff_eq.mp hEq)
+  have hProbe0Eq : ({
+      name := rlRewriteProbeName, params := #[], results := #[], locals := #[],
+      body := (m3.runtimeOperations.map CallTarget.runtime ++ extDecls.map CallTarget.declaration).toList.zipIdx.map
+        fun p => .block (rlRewriteProbeLabel p.2) [.call p.1] } : Function) = probe0 := by
+    simp only [probe0, plan2ExtProbe_initial, Array.toList_append, Array.toList_map]
+    congr 1; apply List.map_congr_left; intro ⟨t, idx⟩ _; cases t <;> rfl
+  have checked (h : StringChecks m3) : StringPrefixChecks m3 extImps := by
+    obtain ⟨p,src,no⟩ := h
+    refine ⟨p,src,?_⟩
+    change FirstFailure.NoEarlyFailure p plan2Batch.toList pm0
+    intro k n bad exc
+    refine no k n ⟨hNonEmpty,hNoProbeAny,?_⟩ exc
+    have eq : FirstFailure.probeInput m3 = pm0 := by
+      unfold FirstFailure.probeInput
+      rw [hExternalsEq]
+      dsimp only
+      rw [hProbe0Eq]
+    rw [eq]
+    exact bad
   obtain ⟨pmEnd, newFns, hStepsOk, hPmEndFns, hPmEndRt, hPmEndImp, hPmEndMem,
       hPmEndG, hPmEndIn, hPmEndCD, hPmEndCDe, hPmEndDS,
       hPmEndExpNd, hPmEndExpSub, hPmEndExpOr, hNewFnsNd, hNewDisjM3,
       hNewSpec, hBigInNew, hRtCov, hExtCov, hNewVal⟩ :=
     plan2_steps_ok_of_ext_suite suite m3 extImps hMem hImps hExtValid hExtOwned hRtNd
-      hFamFns hNoSuiteHelpFn hFamExps hNoSuiteHelpExp hM3ExpsNd hAllOps
+      hFamFns hNoSuiteHelpFn hFamExps hNoSuiteHelpExp hM3ExpsNd (fun op hop =>
+        (hAllOps op hop).imp_right fun rest => rest.imp_right fun str =>
+          ⟨str.1,str.2.imp_right checked⟩)
       (let ⟨f, h1, h2, _⟩ := hAllocIn; ⟨f, h1, h2⟩)
       (let ⟨f, h1, h2, _⟩ := hRecIn; ⟨f, h1, h2⟩)
       (let ⟨f, h1, h2, _⟩ := hOomIn; ⟨f, h1, h2⟩)
@@ -477,10 +507,6 @@ theorem plan2_ok_of_ext_suite
   -- Prove `rlApplyPersistentPlan plan2Batch m3 = .ok m4`!
   have hPlan2Ok : rlApplyPersistentPlan plan2Batch m3 = .ok m4 := by
     unfold rlApplyPersistentPlan
-    have hNonEmpty : plan2Batch.isEmpty = false := rfl
-    have hNoProbeAny : m3.functions.any (·.name == rlRewriteProbeName) = false := by
-      rw [Array.any_eq_false]; intro i hi hEq
-      exact hNoProbe m3.functions[i] (Array.getElem_mem_toList hi) (beq_iff_eq.mp hEq)
     have hPrefixLe : (m3.functions.map fun f => { f with body := [] }).size + 1 ≤ pmEnd.functions.size := by
       rw [hPmEndFns]; simp
     have hForInRange : ∀ {ε : Type} (n : Nat) (step : Nat → PUnit → Except ε (ForInStep PUnit)),
@@ -519,12 +545,6 @@ theorem plan2_ok_of_ext_suite
       have hSzP : (skeletons3 ++ #[probeEnd]).size = (m3.functions.map fun f => { f with body := [] }).size + 1 := by
         simp [skeletons3]
       rw [hPmFns', ← hSzP]; exact array_extract_append_right (skeletons3 ++ #[probeEnd]) newFns
-    have hProbe0Eq : ({
-        name := rlRewriteProbeName, params := #[], results := #[], locals := #[],
-        body := (m3.runtimeOperations.map CallTarget.runtime ++ extDecls.map CallTarget.declaration).toList.zipIdx.map
-          fun p => .block (rlRewriteProbeLabel p.2) [.call p.1] } : Function) = probe0 := by
-      simp only [probe0, plan2ExtProbe_initial, Array.toList_append, Array.toList_map]
-      congr 1; apply List.map_congr_left; intro ⟨t, idx⟩ _; cases t <;> rfl
     simp only [hNonEmpty, Bool.false_eq_true, ↓reduceIte, hNoProbeAny, hExternalsEq,
       Bind.bind, Except.bind, pure, Except.pure]
     rw [hProbe0Eq]

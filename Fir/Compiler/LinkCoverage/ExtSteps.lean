@@ -58,6 +58,37 @@ theorem pending (r : ∀ imp ∈ xs.toList, ∀ n, imp.declaration? = some n →
 
 end Early
 
+/-- Only string literals remain when step 16 runs. Each selected literal
+still occurs in the source. -/
+def StringPrefixChecks (m : Fir.Wasm.Module) (ext : Array Fir.Wasm.Import) : Prop :=
+  let decls := ext.filterMap (·.declaration?)
+  let probe := plan2ExtProbe m.runtimeOperations decls (fun _ => none) (fun _ => none)
+  let initial := { m with functions := (m.functions.map fun f => { f with body := [] }).push probe }
+  ∃ p, (∀ v kind, RuntimeOp.literal v kind ∈ m.runtimeOperations → BinarySource.HasLiteral p v) ∧
+    FirstFailure.NoEarlyFailure p plan2Batch.toList initial
+
+private theorem stringReady {m : Fir.Wasm.Module}
+    (imps : m.imports = m.runtimeOperations.mapIdx runtimeImport)
+    (mem : m.memory = some ResidentRuntime.residentMemory)
+    (fns : ∀ f ∈ m.functions.toList, coreFamilyOfName f.name ≤ 18)
+    (exps : ∀ e ∈ m.exports.toList, coreFamilyOfName e ≤ 18)
+    (alloc : m.functions.any (·.name == ResidentAllocator.allocateName) = true) :
+    FirstFailure.LiteralReady m ResidentLiteral.stringName := by
+  refine ⟨alloc,mem,fun i => ⟨?_,?_,?_⟩⟩
+  · rw [imps,Array.any_eq_false]
+    intro j hj
+    simp [runtimeImport,Import.declaration?]
+  · rw [Array.any_eq_false]
+    intro j hj eq
+    have le := fns _ (Array.getElem_mem_toList hj)
+    rw [beq_iff_eq.mp eq,coreFamilyOfName_strLit] at le
+    omega
+  · apply Bool.eq_false_iff.mpr
+    intro hit
+    have le := exps _ (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp hit))
+    rw [coreFamilyOfName_strLit] at le
+    omega
+
 /-- Run all 17 steps of `plan2Batch` on the probe module `pm0` for a post-Phase-B module `m3`
 carrying routed external imports `extImps`. -/
 theorem plan2_steps_ok_of_ext_suite
@@ -76,7 +107,8 @@ theorem plan2_steps_ok_of_ext_suite
     (hAllOps : ∀ op ∈ m3.runtimeOperations.toList,
       (rsbRuntimeName? op).isSome = true ∨
       ((rfRuntimeName? op).isSome = true ∧ ∀ w o k, op ≠ .scalarProj w o k) ∨
-      (ResidentLiteral.isStringLiteral op = true ∧ (ResidentLiteral.literalFunction 0 op).isOk = true))
+      (ResidentLiteral.isStringLiteral op = true ∧
+        ((ResidentLiteral.literalFunction 0 op).isOk = true ∨ StringPrefixChecks m3 extImps)))
     (hAllocIn : ∃ af ∈ m3.functions.toList, af.name = ResidentAllocator.allocateName)
     (hRecIn : ∃ rf ∈ m3.functions.toList, rf.name = ResidentAllocator.recycleName)
     (hOomIn : ∃ of_ ∈ m3.functions.toList, of_.name = ResidentAllocator.oomTrapName)
@@ -745,6 +777,40 @@ theorem plan2_steps_ok_of_ext_suite
               | _ => simp [ResidentLiteral.isStringLiteral] at h3
           rw [hP, ih fun x hx => hSub x (List.mem_cons_of_mem _ hx)]
     exact go m3.runtimeOperations.toList (fun _ h => h)
+  have hSplit : plan2Batch.toList =
+      [.scalarBoxesAvailable, .numericAvailable, .bigNumeric] ++
+      plan2PreFloatExtSteps ++
+      plan2PostFloatExtSteps ++ [.stringLiterals, .fallbacksAvailable] := rfl
+  have hApp : ∀ (l1 l2 : List ResidentLinker.Step) (a b c : Fir.Wasm.Module),
+      rlApplySteps false l1 a = .ok b → rlApplySteps false l2 b = .ok c →
+      rlApplySteps false (l1 ++ l2) a = .ok c := by
+    intro l1; induction l1 with
+    | nil => intro l2 a b c h1 h2; simp [rlApplySteps, pure, Except.pure] at h1; subst h1; exact h2
+    | cons hd tl ih =>
+        intro l2 a b c h1 h2; rw [List.cons_append]
+        simp only [rlApplySteps] at h1 ⊢
+        obtain ⟨m', hHd, hTl⟩ := except_bind_eq_ok h1
+        rw [hHd]; simp only [Bind.bind, Except.bind]; exact ih l2 m' b c hTl h2
+  have h123 : rlApplySteps false [.scalarBoxesAvailable, .numericAvailable, .bigNumeric] pm0 = .ok pm3 := by
+    unfold rlApplySteps; rw [hS1]; dsimp only [Bind.bind, Except.bind]
+    unfold rlApplySteps; rw [hS2]; dsimp only [Bind.bind, Except.bind]
+    unfold rlApplySteps; rw [hS3]; dsimp only [Bind.bind, Except.bind]
+    unfold rlApplySteps; rfl
+  have h6post : rlApplySteps false plan2PostFloatExtSteps pm5pre = .ok pm15 := by
+    unfold plan2PostFloatExtSteps at hSPost ⊢
+    rw [rlApplySteps, hS6, ← rlApplySteps]
+    exact hSPost
+  have ready := stringReady hImpPostClean hMemPost hFamFns15 hFamExps15
+    (by rw [hFnsPost', Array.append_assoc]; exact hAnyFromSkel _ _ hAllocIn)
+  have noRefusal (checks : StringPrefixChecks m3 extImps) :
+      FirstFailure.NoRefusal .stringLiterals pm15 := by
+    obtain ⟨p,src,no⟩ := checks
+    intro k n bad
+    have hit := FirstFailure.literalExceeds (p := p) (.inr rfl) (by
+      intro v kind mem
+      rw [hRt15Str] at mem
+      exact src v kind (Array.mem_filter.mp mem).1) bad
+    exact no k n ⟨_,_,_,pm15,hSplit,hApp _ _ _ _ _ (hApp _ _ _ _ _ h123 hSPre) h6post,bad⟩ hit
   -- Step 16: `.stringLiterals`
   obtain ⟨pm16, strFns, hS16, hFns16, hRt16, hImp16, hMem16, hG16, hIn16, hCD16, hCDe16, hDS16,
       hExpEq16, hExpSub16, hExp19_16, hStrNd, hStrSpec, hStrHas⟩ :=
@@ -763,7 +829,12 @@ theorem plan2_steps_ok_of_ext_suite
         rcases hAllOps op hop with h1 | h2 | h3
         · exact Or.inl h1
         · exact Or.inr (Or.inl h2.1)
-        · exact Or.inr (Or.inr h3))
+        · refine .inr (.inr ⟨h3.1,?_⟩)
+          rcases h3.2 with good | checks
+          · exact good
+          apply FirstFailure.stringBound ready (noRefusal checks) _ h3.1
+          rw [hRt15Str]
+          exact Array.mem_filter.mpr ⟨Array.mem_toList_iff.mp hop,h3.1⟩)
       hImpPostClean hMemPost hFamFns15 hFamExps15
       (by rw [hFnsPost', Array.append_assoc]; exact hAnyFromSkel _ _ hAllocIn)
   have hStrFam : ∀ f ∈ strFns.toList, coreFamilyOfName f.name = 19 := fun f hf => by
@@ -782,30 +853,7 @@ theorem plan2_steps_ok_of_ext_suite
     simp [hF, pure, Except.pure, Except.mapError]
   -- Combine all 17 steps!
   have hStepsAll : rlApplySteps false plan2Batch.toList pm0 = .ok pm16 := by
-    have hSplit : plan2Batch.toList =
-        [.scalarBoxesAvailable, .numericAvailable, .bigNumeric] ++
-        plan2PreFloatExtSteps ++
-        plan2PostFloatExtSteps ++ [.stringLiterals, .fallbacksAvailable] := rfl
-    have hApp : ∀ (l1 l2 : List ResidentLinker.Step) (a b c : Fir.Wasm.Module),
-        rlApplySteps false l1 a = .ok b → rlApplySteps false l2 b = .ok c →
-        rlApplySteps false (l1 ++ l2) a = .ok c := by
-      intro l1; induction l1 with
-      | nil => intro l2 a b c h1 h2; simp [rlApplySteps, pure, Except.pure] at h1; subst h1; exact h2
-      | cons hd tl ih =>
-          intro l2 a b c h1 h2; rw [List.cons_append]
-          simp only [rlApplySteps] at h1 ⊢
-          obtain ⟨m', hHd, hTl⟩ := except_bind_eq_ok h1
-          rw [hHd]; simp only [Bind.bind, Except.bind]; exact ih l2 m' b c hTl h2
     rw [hSplit]
-    have h123 : rlApplySteps false [.scalarBoxesAvailable, .numericAvailable, .bigNumeric] pm0 = .ok pm3 := by
-      unfold rlApplySteps; rw [hS1]; dsimp only [Bind.bind, Except.bind]
-      unfold rlApplySteps; rw [hS2]; dsimp only [Bind.bind, Except.bind]
-      unfold rlApplySteps; rw [hS3]; dsimp only [Bind.bind, Except.bind]
-      unfold rlApplySteps; rfl
-    have h6post : rlApplySteps false plan2PostFloatExtSteps pm5pre = .ok pm15 := by
-      unfold plan2PostFloatExtSteps at hSPost ⊢
-      rw [rlApplySteps, hS6, ← rlApplySteps]
-      exact hSPost
     have h1617 : rlApplySteps false [.stringLiterals, .fallbacksAvailable] pm15 = .ok pm16 := by
       unfold rlApplySteps; rw [hS16]; dsimp only [Bind.bind, Except.bind]
       unfold rlApplySteps; rw [hS17]; dsimp only [Bind.bind, Except.bind]

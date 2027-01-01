@@ -93,7 +93,8 @@ theorem plan
        fn.locals.any (·.1 == rrInlineGetTagObjectLocal) = false) ∧
       (fn.params.any (·.1 == rrInlineGetTagResultLocal) = false ∧
        fn.locals.any (·.1 == rrInlineGetTagResultLocal) = false))
-    (hCore : CoreLinkableModule m) :
+    (eligible : Eligible m) (checks : ProviderChecks m) :
+    DescriptorBounds m ∧
     let extImps := remaining (externals m)
     let batch1 : Array ResidentLinker.Step :=
       (if m.runtimeOperations.contains .getTag then #[.getTag] else #[]) ++
@@ -134,12 +135,13 @@ theorem plan
         rrcIncOnceFn ∈ m2.functions.toList ∧
         (∃ df ∈ m2.functions.toList, df.name = ResidentRelease.decrementOnceName ∧
           df.signature = { params := #[.tobject, .uint32], results := #[] })) := by
-  intro extImps batch1
-  obtain ⟨a,_,⟨pre,tail,actual,sz,fns,change,ok⟩,_,needed,v,cache,mem,imps,valid,
+  obtain ⟨bounds,a,_,⟨pre,tail,actual,sz,fns,change,ok⟩,_,needed,v,cache,mem,imps,valid,
     init,cd,cde,ds,size,_,_,_,_,_,_,_,_,_,_,_,_,pref,pos,exp,alloc,bound,eb,ops,nd,
     front,lt,glob,fam,inc,dec⟩ :=
-    plan1_with_providers m hVal hCache hModName hExtSafe hSrcZero hNoProbe hExpNoMem
-      hMem hNoGTLoc hCore
+    plan1_with_provider_checks m hVal hCache hModName hExtSafe hSrcZero hNoProbe hExpNoMem
+      hMem hNoGTLoc eligible checks
+  refine ⟨bounds, ?_⟩
+  intro extImps batch1
   let out := deliver a (externals m) pre actual
   have p := module_form v imps valid
   have vo : validateModule out = .ok () := change.valid fns p v mem
