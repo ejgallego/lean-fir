@@ -96,7 +96,7 @@ open private natPair_external_host bounded_contradicts_oom natRep_imm_of_odd
   findFVar_inj_of_ne findFVar_bounds setWith_values
   closedFamily_split bigCoreHelpers
   from FirTalos.Binary.JointNatBitwise
-open private link_tail_batch_ships from FirTalos.Binary.JointNatAddSub
+open FirTalos.Linking.Joint.NatAddSub (link_tail_batch_ships)
 open FirTalos.Linking.Joint.StringPosRaw (HasNonPanicExtImport)
 open private applyPersistentPlan_extImport_iff hasExtImport_of_installFunctions
   hasExtImport_of_front hasExtImport_of_runtime_filter_back
