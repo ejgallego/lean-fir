@@ -123,24 +123,10 @@ structure Ownership (m : Module) (rt : Runtime a) (roots : Roots) (o : OpenSlots
 def HeapWF (m : Module) (rt : Runtime a) (roots : Roots) : Prop :=
   ∃ o, Ownership m rt roots o
 
-/-- Obligations for a particular witness. A self-store optimized away closes
-the slot by returning the share, without a write to the machine. -/
-def CanWrite (rt : Runtime a) (roots : Roots) (l : Location) : Prop :=
-  l ∉ roots.borrowed ∧ ∃ c, rt.heap[l]? = some c ∧ c.exclusive
-
-def CanDelete (o : OpenSlots) (rt : Runtime a) (roots : Roots) (l : Location) : Prop :=
-  CanWrite rt roots l ∧ ∀ c, rt.heap[l]? = some c → ∀ j < c.object.fields.size, o l j
-
 def Closed (o : OpenSlots) (l : Location) : Prop := ∀ j, o l j = false
 
 def OpenSlots.close (o : OpenSlots) (l : Location) (j : Nat) : OpenSlots :=
   fun i k => if i == l && k == j then false else o i k
-
-/-- The live bindings of a cut, including suspended lexical environments
-and free variables of live joins. Argument vectors are counted separately. -/
-structure LiveContext (a : WordSize) where
-  roots : Roots
-  pairs : List (ResetPair a)
 
 def Roots.arguments (r : Roots) (m : Module) (f : Name) (xs : Array (Value a)) : Roots :=
   match m.program.findDecl? f with
@@ -162,9 +148,6 @@ def State.roots (s : State a) (m : Module) (lexical : Roots) : Roots :=
   | .apply fn xs => xs.foldl (fun r v => r.add v) (saved.add fn)
   | .ret v mode => saved.add v (mode == .borrowed)
   | .code .. => saved
-
-def StateWF (m : Module) (s : State a) (ctx : LiveContext a) : Prop :=
-  HeapWF m s.rt (s.roots m ctx.roots) ∧ ∀ pair ∈ ctx.pairs, pair.valid s.rt.heap
 
 def requestRoots (r : Roots) (q : Request a) : Roots :=
   (q.params.zip q.args).foldl (fun acc (p,v) => acc.add v p.borrow) r
