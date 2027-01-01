@@ -21,7 +21,7 @@ inductive PruneError where
   | invalidOutput (error : SymbolicError)
   deriving Inhabited, Repr
 
-private def instructionCalls (pending : List Name) :
+def instructionCalls (pending : List Name) :
     Instruction → List Name
   | .call (.declaration name) => name :: pending
   | .block _ body | .loop _ body => body.foldl instructionCalls pending
@@ -30,10 +30,10 @@ private def instructionCalls (pending : List Name) :
   | _ => pending
 termination_by instruction => sizeOf instruction
 
-private def functionCalls (function : Function) (pending : List Name) : List Name :=
+def functionCalls (function : Function) (pending : List Name) : List Name :=
   function.body.foldl instructionCalls pending
 
-private def reachableNames (functions : Std.HashMap Name Function)
+def reachableNames (functions : Std.HashMap Name Function)
     (imports : Std.HashSet Name) (pending : List Name)
     (seen : Std.HashSet Name) : Except PruneError (Std.HashSet Name) := do
   match pending with

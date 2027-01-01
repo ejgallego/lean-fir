@@ -393,12 +393,12 @@ theorem validateOutput_of_eliminateDirectSelfCalls
           cases value
           simpa [outputModule, folded] using output
 
-private def argument : FVarId := ⟨`argument⟩
-private def resultLocal : FVarId := ⟨`result⟩
-private def scratchLocal : FVarId := ⟨`scratch⟩
-private def exampleName : Name := `tail_recursive_example
+def argument : FVarId := ⟨`argument⟩
+def resultLocal : FVarId := ⟨`result⟩
+def scratchLocal : FVarId := ⟨`scratch⟩
+def exampleName : Name := `tail_recursive_example
 
-private def exampleFunction : Function := {
+def exampleFunction : Function := {
   name := exampleName
   params := #[(argument, .uint32)]
   results := #[.uint32]
@@ -419,7 +419,7 @@ private def exampleFunction : Function := {
         .localGet resultLocal,
         .ret]] }
 
-private def exampleModule : Module := {
+def exampleModule : Module := {
   imports := #[]
   functions := #[exampleFunction]
   exports := #[exampleName]
