@@ -1,4 +1,9 @@
-import FirTalos.TailCallRefinementExec
+module
+
+public import FirTalos.TailCallRefinementExec
+import all Fir.Wasm.Emit.TailCall
+import all Fir.Wasm.Validate
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Wasm-to-Wasm Tail-Call Simulation Relation and Lock-Step Diagram
@@ -15,6 +20,8 @@ and `post` (after `eliminateDirectSelfCalls`), and proves the 3-way step diagram
    `SimState`-related pair.
 -/
 
+@[expose] public section
+
 open Fir.Wasm.Emit.TailCall (sameFVar)
 
 private abbrev tcSameFVar := sameFVar
@@ -29,13 +36,15 @@ open Fir.Compiler
 open FirTalos.Correctness
 open FirTalos.GenericTargetMachine
 
-open private FVarNames functionLocalNames containsFVar insertFVar intersectFVars isFunctionLocal
+open private labels_bound freshLoopLabel_not_contains functionBodyFallsThrough_of_checked
+  tailArguments retHeight roundTripHeight freshBlock_body freshLoop_body freshIfElse_bodies
+  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsLabel)
+open Fir.Wasm.Emit.TailCall (isFunctionLocal)
+open Fir.Wasm.Emit.TailCall (FVarNames functionLocalNames containsFVar insertFVar intersectFVars
   AssignmentFlow AssignmentFlow.mk AssignmentFlow.fallthrough AssignmentFlow.branches
   AssignmentFlow.needsInitialization mergeAssigned analyzeInstructions analyzeInstruction
-  localsNeedingInitialization containsLabel labels_bound freshLoopLabel_not_contains
-  functionBodyFallsThrough_of_checked tailArguments retHeight roundTripHeight freshBlock_body
-  freshLoop_body freshIfElse_bodies
-  from Fir.Wasm.Emit.TailCall
+  localsNeedingInitialization)
 open Fir.Wasm.Emit.TailCall (functionBodyFallsThrough freshLoopLabel rewriteInstructions
   rewriteInstruction containsDirectSelfTailCall)
 
@@ -49,29 +58,11 @@ private local instance instLawfulBEqAbiKind : LawfulBEq AbiKind where
   eq_of_beq {a b} h := by cases a <;> cases b <;> first | rfl | contradiction
   rfl {a} := by cases a <;> rfl
 
-private local instance instLawfulBEqLitValue : LawfulBEq Compiler.LCNF.LitValue where
-  eq_of_beq {a b} h := by
-    cases a <;> cases b <;>
-      first | contradiction | (
-        change Compiler.LCNF.instBEqLitValue.beq _ _ = true at h
-        simp [Compiler.LCNF.instBEqLitValue.beq] at h
-        rw [h])
-  rfl {a} := by
-    cases a <;> (
-      change Compiler.LCNF.instBEqLitValue.beq _ _ = true
-      simp [Compiler.LCNF.instBEqLitValue.beq])
+private local instance instLawfulBEqLitValue : LawfulBEq Compiler.LCNF.LitValue :=
+  Fir.LeanIR.CoreBodies.litValue_lawfulBEq
 
-private local instance instLawfulBEqCtorInfo : LawfulBEq Compiler.LCNF.CtorInfo where
-  eq_of_beq {a b} h := by
-    cases a; cases b
-    change Compiler.LCNF.instBEqCtorInfo.beq _ _ = true at h
-    simp [Compiler.LCNF.instBEqCtorInfo.beq] at h
-    rcases h with ⟨h1, h2, h3, h4, h5⟩
-    subst h1 h2 h3 h4 h5; rfl
-  rfl {a} := by
-    cases a
-    change Compiler.LCNF.instBEqCtorInfo.beq _ _ = true
-    simp [Compiler.LCNF.instBEqCtorInfo.beq]
+private local instance instLawfulBEqCtorInfo : LawfulBEq Compiler.LCNF.CtorInfo :=
+  Fir.LeanIR.CoreBodies.ctorInfo_lawfulBEq
 
 private local instance instLawfulBEqRuntimeOp : LawfulBEq RuntimeOp where
   eq_of_beq {a b} h := by

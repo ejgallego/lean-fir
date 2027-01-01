@@ -1,4 +1,6 @@
-import FirTalos.Correctness.ResumableWasm
+module
+
+public import FirTalos.Correctness.ResumableWasm
 
 /-!
 # Collapse laws for emitted structured Wasm frames
@@ -13,6 +15,8 @@ These are semantic laws, not caller-supplied execution certificates: their
 finite body/callee paths are produced by the target transition relation and
 the conclusion reconstructs Talos's own outer instruction result.
 -/
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

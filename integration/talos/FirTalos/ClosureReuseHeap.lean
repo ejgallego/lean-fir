@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ConcreteResolver
-import Fir.Compiler.HeapReuse
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ConcreteResolver
+public import Fir.Compiler.HeapReuse
+import all Fir.Compiler.HeapClosureCall
 
 /-!
 # A closure application on the reusing host
@@ -13,6 +16,8 @@ application with the source and with `takeClosureApplication`, which does everyt
   `takeClosureApplication`. The block of an exclusive closure is then among the released ones if it is large enough.
 - `justified_match_returns`, `justified_projection_returns`: a justified call of the two operations does not trap.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

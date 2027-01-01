@@ -21,7 +21,7 @@ open Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
 open FirTalos.Linker (targets targetsOne)
 open FirTalos.ExportRoutingRefinement
 open FirTalos.MarkerLoop (rw_nil rw_cons rw1_plain rw1_ifElse rw1_loop isCall isNest rewritten_body rewritten_same)
-open private parameterAssignments localInitializations from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (parameterAssignments localInitializations)
 open Fir.Wasm.Emit.TailCall (rewriteInstructions rewriteInstruction freshLoopLabel
   containsDirectSelfTailCall)
 open Fir.Wasm.Emit.TailCall (restartInstructions)

@@ -1,4 +1,7 @@
-import FirTalos.Binary.BinaryNamesCode
+module
+
+public import FirTalos.Binary.BinaryNamesCode
+import all Fir.Wasm.Validate
 
 /-!
 # The translation of renamed code
@@ -6,6 +9,8 @@ import FirTalos.Binary.BinaryNamesCode
 Renamed code has the same types and the same translation as the original code.
 The second part splits the check of the shape of a module in small checks.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

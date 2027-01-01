@@ -1,4 +1,7 @@
-import FirTalos.Resident.FreeLists
+module
+
+public import FirTalos.Resident.FreeLists
+import all Fir.Wasm.Emit.ResidentAllocator
 
 /-!
 # The search in the free lists
@@ -7,6 +10,8 @@ The allocator checks each block of a list before it reads the size and the
 link. The checks pass on every block of the model. The search stops at the
 first block of the right size and takes it out of the list.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Resident.Reuse
@@ -52,25 +57,14 @@ theorem instructions_validate {sourceModule : Fir.Wasm.Module} {source : Fir.Was
 set_option maxRecDepth 2048 in
 theorem reuseCandidateProgram_eq (sourceModule : Fir.Wasm.Module) (frontierIndex : Nat) :
     reuseCandidateProgram sourceModule frontierIndex = candidateProgram := by
+  obtain ⟨zero, one, two, six, seven, eight, nine, ten⟩ := allocateFunction_locals_found frontierIndex
   have checks : FirTalos.instructions sourceModule (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex)
       [none, some freeListSearchLoopId] validateCandidateSource = .ok (validateProgram 8 2 6 1) :=
-    instructions_validate rfl rfl rfl rfl
-  have zero : FirTalos.findFVar? ((Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).params.toList ++
-    (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).locals.toList) requestedBytesId = some 0 := rfl
-  have six : FirTalos.findFVar? ((Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).params.toList ++
-    (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).locals.toList) allocationBytesId = some 6 := rfl
-  have seven : FirTalos.findFVar? ((Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).params.toList ++
-    (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).locals.toList) bucketAddressId = some 7 := rfl
-  have eight : FirTalos.findFVar? ((Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).params.toList ++
-    (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).locals.toList) candidateId = some 8 := rfl
-  have nine : FirTalos.findFVar? ((Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).params.toList ++
-    (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).locals.toList) previousId = some 9 := rfl
-  have ten : FirTalos.findFVar? ((Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).params.toList ++
-    (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).locals.toList) nextId = some 10 := rfl
+    instructions_validate eight two six one
   unfold reuseCandidateProgram reuseCandidateSource
   rw [FirTalos.Correctness.instructions_append, checks]
-  simp [FirTalos.instructions, FirTalos.instruction, zero, six, seven, eight, nine, ten, Bind.bind, Except.bind, pure,
-    Except.pure]
+  simp [FirTalos.instructions, FirTalos.instruction, zero, six, seven, eight, nine, ten, FirTalos.findLabel?,
+    freeListSearchLoopId, Bind.bind, Except.bind, pure, Except.pure]
   rfl
 
 section Rules

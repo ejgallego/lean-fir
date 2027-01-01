@@ -1,5 +1,7 @@
-import FirTalos.ConcreteRuntime
-import Fir.Wasm.Concrete.SpecHeapRC
+module
+
+public import FirTalos.ConcreteRuntime
+public import Fir.Wasm.Concrete.SpecHeapRC
 
 /-!
 # Cursor preservation during mutation
@@ -7,6 +9,8 @@ import Fir.Wasm.Concrete.SpecHeapRC
 The supported write operations and reference-count updates can change
 the bytes and released lists. They do not move the heap frontier.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

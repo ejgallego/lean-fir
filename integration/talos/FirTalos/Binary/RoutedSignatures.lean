@@ -1,9 +1,13 @@
-import FirTalos.Binary.BinaryNamesValid
-import FirTalos.ExportRoutingRefinementRoute
+module
+
+public import FirTalos.Binary.BinaryNamesValid
+public import FirTalos.ExportRoutingRefinementRoute
 
 /-!
 # Call signatures for a cache wrapper and its evaluator
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.RoutedOps

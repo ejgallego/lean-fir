@@ -1,4 +1,6 @@
-import FirTalos.Binary.Linking
+module
+
+public import FirTalos.Binary.Linking
 
 /-!
 # A call of a helper as an operation
@@ -7,6 +9,8 @@ A proof about a helper is about `Wasm.run`: called with these arguments, it
 returns these results. `operation_call` turns this into the premise of the
 linking theorem, for an operation whose code is a call of the helper.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

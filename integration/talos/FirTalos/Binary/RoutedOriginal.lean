@@ -1,5 +1,10 @@
-import FirTalos.Binary.BinaryNamesValid
-import FirTalos.ExportRoutingRefinementLookups
+module
+
+public import FirTalos.Binary.BinaryNamesValid
+public import FirTalos.ExportRoutingRefinementLookups
+import all Fir.Wasm.Validate
+
+@[expose] public section
 
 set_option autoImplicit false
 

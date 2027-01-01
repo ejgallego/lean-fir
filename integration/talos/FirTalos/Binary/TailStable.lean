@@ -12,7 +12,7 @@ Neither change can expose a call just before the optional extra return.
 -/
 
 set_option autoImplicit false
-open private zeroValue from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (zeroValue)
 private theorem restart_zero (k : Fir.Wasm.AbiKind) (i : Fir.Wasm.Instruction)
     (h : i ∈ zeroValue k) :
     (∃ t v, i = .i32Const t v) ∨ (∃ t v, i = .i64Const t v) ∨
@@ -23,7 +23,7 @@ namespace FirTalos.Linker
 
 open Lean (Name FVarId)
 open Lean.Compiler Fir.LeanIR Fir.Wasm.Emit
-open private localInitializations parameterAssignments from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (localInitializations parameterAssignments)
 open Fir.Wasm.Emit.TailCall (sameFVar)
 open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall
   rewriteInstructions rewriteInstruction functionBodyFallsThrough freshLoopLabel)

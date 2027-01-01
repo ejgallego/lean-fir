@@ -1,5 +1,7 @@
-import Fir.Wasm.Concrete.SpecHeapReuse
-import FirTalos.ConcreteResidentAllocator
+module
+
+public import Fir.Wasm.Concrete.SpecHeapReuse
+public import FirTalos.ConcreteResidentAllocator
 
 /-!
 # The free lists of the emitted allocator
@@ -13,6 +15,8 @@ blocks of the model that belong to this entry, in the same order.
 This file has the facts about memory. `FreeListsSearch` and `FreeListsCode` have
 the emitted code.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Resident.Reuse

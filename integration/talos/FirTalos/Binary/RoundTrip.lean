@@ -1,12 +1,19 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.Binary
-import FirTalos.Correctness.Adapter
-import FirTalos.Correctness.Function
-import FirTalos.Binary.Decoder
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.Binary
+public import FirTalos.Correctness.Adapter
+public import FirTalos.Correctness.Function
+public import FirTalos.Binary.Decoder
+import all Fir.Wasm.Emit.Binary
+import all FirTalos.Binary.Decoder
+import Fir.LeanIR.CoreBodies
 
 /-!
 Byte-level round trips for the FIR WebAssembly binary encoder.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -236,12 +243,12 @@ section Instructions
 
 set_option maxRecDepth 8192
 
-private def pushLabel (context : Context) (label : Option Lean.FVarId) : Context :=
+def pushLabel (context : Context) (label : Option Lean.FVarId) : Context :=
   Context.mk (Context.module context) (Context.index context) (Context.function context)
     (Context.localIndices context) (label :: Context.labels context)
 
 /-- The fast encoder indices agree with the symbolic adapter's lookup order. -/
-private structure IndexAgreement (context : Context) : Prop where
+structure IndexAgreement (context : Context) : Prop where
   locals : ∀ id, (Context.localIndices context).get? id.name =
     FirTalos.findFVar? ((Context.function context).params.toList ++ (Context.function context).locals.toList) id
   calls : ∀ target, (EncodeIndex.callTargets (Context.index context)).get? target = FirTalos.callIndex? (Context.module context) target
@@ -252,13 +259,13 @@ private theorem findLabelIndex_eq (labels : FirTalos.LabelContext) (id : Lean.FV
   | nil => rfl
   | cons label labels ih => cases label <;> simp [findLabelIndex?, FirTalos.findLabel?, ih]
 
-private def FitsIndex (result : Option Nat) : Prop :=
+def FitsIndex (result : Option Nat) : Prop :=
   ∀ index, result = some index → index < 2 ^ 32
 
 mutual
 
 /-- The binary grammar uses u32 indices. Memory offsets already have type UInt32. -/
-private def InstructionFits (context : Context) : Fir.Wasm.Instruction → Prop
+def InstructionFits (context : Context) : Fir.Wasm.Instruction → Prop
   | .localGet id | .localGetObject id | .localSet id => FitsIndex ((Context.localIndices context).get? id.name)
   | .call target => FitsIndex ((EncodeIndex.callTargets (Context.index context)).get? target)
   | .globalGet index _ | .globalSet index _ => index < 2 ^ 32
@@ -840,12 +847,16 @@ end Instructions
 
 section FunctionBodies
 
-open private concat encodeVector encodeValueType from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (encodeValueType)
+open Fir.Wasm.Emit (concat)
+open Fir.Wasm.Emit (encodeVector)
 open Fir.Wasm.Emit (buildLocalIndex encodeFunctionBody EncodeIndex)
-open private readExact readValueType readVectorItems from FirTalos.Binary.Decoder
+open private readVectorItems from FirTalos.Binary.Decoder
+open FirTalos.Binary.WasmBinaryDecoder (readValueType)
+open FirTalos.Binary.WasmBinaryDecoder (readExact)
 open FirTalos.Binary.WasmBinaryDecoder (readCode)
 
-private def Reads {α : Type} (parser : WasmBinaryDecoder.Parser α)
+def Reads {α : Type} (parser : WasmBinaryDecoder.Parser α)
     (bytes : Fir.Wasm.Emit.Bytes) (value : α) : Prop :=
   ∀ rest, parser (bytes.toList ++ rest) = .ok (value, rest)
 
@@ -977,7 +988,7 @@ def functionEncodeContext (source : Fir.Wasm.Module) (index : EncodeIndex)
     (function : Fir.Wasm.Function) : Context :=
   Context.mk source index function (buildLocalIndex function) []
 
-private def encoderFunctionFlow (source : Fir.Wasm.Module) (checkIndex : Fir.Wasm.CheckIndex)
+def encoderFunctionFlow (source : Fir.Wasm.Module) (checkIndex : Fir.Wasm.CheckIndex)
     (function : Fir.Wasm.Function) : Except Fir.Wasm.SymbolicError Fir.Wasm.Flow :=
   Fir.Wasm.checkInstructions (Fir.Wasm.validationContext checkIndex source function)
     (some []) function.body
@@ -1120,17 +1131,21 @@ end FunctionBodies
 
 section Modules
 
-open private encodeSection encodeSignature encodeVector encodeImport encodeExport
-  encodeMemoryExport encodeMemory encodeGlobal encodeDataSegment zeroGlobal
-  from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (encodeSection)
+open Fir.Wasm.Emit (encodeSignature encodeImport encodeMemory encodeGlobal encodeDataSegment)
+open Fir.Wasm.Emit (encodeVector encodeExport encodeMemoryExport zeroGlobal)
 open Fir.Wasm.Emit (buildEncodeIndex encodeFunctionBody)
-open private parseSection readSections from FirTalos.Binary.Decoder
+open private readSections from FirTalos.Binary.Decoder
+open FirTalos.Binary.WasmBinaryDecoder (parseSection)
 open FirTalos.Binary.WasmBinaryDecoder (Sections Sections.mk assemble)
 
-open private encodeName encodeValueType from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (encodeValueType)
+open Fir.Wasm.Emit (encodeName)
 open Fir.Wasm.Emit (EncodeIndex EncodeIndex.functionTargets)
-open private readType readLimits readMemory readGlobalType readGlobal readValueType readExact
-  readImport typeAt readExport readOffset readData from FirTalos.Binary.Decoder
+open FirTalos.Binary.WasmBinaryDecoder (readLimits readGlobalType readValueType typeAt readOffset)
+open FirTalos.Binary.WasmBinaryDecoder (readType readMemory readGlobal readImport readExport
+  readData)
+open FirTalos.Binary.WasmBinaryDecoder (readExact)
 open FirTalos.Binary.WasmBinaryDecoder (readCode Import Import.func)
 
 private theorem readVector_map {α β : Type} (p : WasmBinaryDecoder.Parser β) (xs : List α)
@@ -1297,13 +1312,13 @@ private theorem frameSections_size (fields : List (UInt8 × Fir.Wasm.Emit.Bytes)
     omega
 
 -- The condition records whether the encoder omits this section.
-private abbrev SectionChoice := Bool × UInt8 × Fir.Wasm.Emit.Bytes
+abbrev SectionChoice := Bool × UInt8 × Fir.Wasm.Emit.Bytes
 
-private def selectSections :
+def selectSections :
     List SectionChoice → List (UInt8 × Fir.Wasm.Emit.Bytes) :=
   List.filterMap fun (skip, id, payload) => if skip then none else some (id, payload)
 
-private def serializeChoices (before : Fir.Wasm.Emit.Bytes) :
+def serializeChoices (before : Fir.Wasm.Emit.Bytes) :
     List SectionChoice → Fir.Wasm.Emit.Bytes
   | [] => before
   | (skip, id, payload) :: rest =>
@@ -1319,7 +1334,7 @@ private theorem serializeChoices_eq (before : Fir.Wasm.Emit.Bytes)
     obtain ⟨skip, id, payload⟩ := choice
     cases skip <;> simp [serializeChoices, selectSections, frameSections, ih, Array.append_assoc]
 
-private def emittedChoices (source : Fir.Wasm.Module) : Except Fir.Wasm.Emit.EncodeError
+def emittedChoices (source : Fir.Wasm.Module) : Except Fir.Wasm.Emit.EncodeError
     (List SectionChoice) := do
   let index := buildEncodeIndex source
   let signatures := source.imports.toList.map (·.signature) ++
@@ -1348,7 +1363,7 @@ private def emittedChoices (source : Fir.Wasm.Module) : Except Fir.Wasm.Emit.Enc
     (source.functions.isEmpty, 0x0a, encodeVector code),
     (source.dataSegments.isEmpty, 0x0b, encodeVector (source.dataSegments.toList.map encodeDataSegment))]
 
-private def emittedSections (source : Fir.Wasm.Module) :
+def emittedSections (source : Fir.Wasm.Module) :
     Except Fir.Wasm.Emit.EncodeError (List (UInt8 × Fir.Wasm.Emit.Bytes)) :=
   (emittedChoices source).map selectSections
 
@@ -1359,7 +1374,7 @@ private theorem wrapSectionChoice (skipped : Prop) [Decidable skipped] (yes no :
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 6000000 in
-private theorem encodeValidated_choices (source : Fir.Wasm.Module) :
+theorem encodeValidated_choices (source : Fir.Wasm.Module) :
     Fir.Wasm.Emit.encodeValidated source =
       (emittedChoices source).map (fun choices =>
         ByteArray.mk (serializeChoices Fir.Wasm.Emit.header choices)) := by
@@ -1392,7 +1407,7 @@ theorem encodeValidated_header (source : Fir.Wasm.Module) (bytes : ByteArray)
   subst bytes
   apply extractHeader
 
-private inductive SectionChain : UInt8 → Sections → List (UInt8 × Fir.Wasm.Emit.Bytes) → Sections → Prop
+inductive SectionChain : UInt8 → Sections → List (UInt8 × Fir.Wasm.Emit.Bytes) → Sections → Prop
   | nil (previous : UInt8) (sections : Sections) : SectionChain previous sections [] sections
   | cons {previous id : UInt8} {before next final : Sections}
       {payload : Fir.Wasm.Emit.Bytes} {rest : List (UInt8 × Fir.Wasm.Emit.Bytes)}
@@ -1450,20 +1465,20 @@ theorem decodeModule_production (source : Fir.Wasm.Module) (bytes : ByteArray)
     Array.length_toList, parsed, assembled]
 
 
-private def signatures (m : Fir.Wasm.Module) : List Fir.Wasm.Signature :=
+def signatures (m : Fir.Wasm.Module) : List Fir.Wasm.Signature :=
   m.imports.toList.map (·.signature) ++ m.functions.toList.map Fir.Wasm.Function.signature
 
-private def globalRows (m : Fir.Wasm.Module) :=
+def globalRows (m : Fir.Wasm.Module) :=
   (m.cacheGlobalKinds.map zeroGlobal ++ m.globals).toList
 
-private def memoryExportName (m : Fir.Wasm.Module) := m.memory.bind (·.exportName)
+def memoryExportName (m : Fir.Wasm.Module) := m.memory.bind (·.exportName)
 
 def exportRows (m : Fir.Wasm.Module) : List Wasm.Export :=
   m.exports.toList.filterMap fun name =>
     (m.functions.findIdx? (·.name == name)).map fun n =>
       { name := name.toString, funcIdx := m.imports.size + n }
 
-private abbrev small (n : Nat) := n < 2 ^ 32
+abbrev small (n : Nat) := n < 2 ^ 32
 
 /-- All sizes are computed on source syntax, before byte serialization. -/
 structure ModuleByteBounds (m : Fir.Wasm.Module) : Prop where
@@ -2210,25 +2225,17 @@ end Modules
 
 section ActiveDataSegmentRead
 
-open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
-  from Init.Data.ToString.Name
-
 @[local cbv_eval] private theorem activeDataSegmentRead_exportName :
-    (`readByte : Lean.Name).toString = "readByte" := by
-  have nonempty : 0 < "readByte".utf8ByteSize := by decide
-  have first : Lean.isIdFirst ("readByte".front?.getD 'A') = true := by cbv
-  have rest : ("readByte".toRawSubstring.drop 1).all Lean.isIdRest = true := by cbv
-  have escaped : Lean.Name.escapePart "readByte" false = some "readByte" := by
-    simp [Lean.Name.escapePart, Lean.Name.needsNoEscape, nonempty, first, rest]
-  simp [Lean.Name.toString, Lean.Name.toStringWithToken, Lean.Name.toStringWithSep,
-    Lean.Name.toStringWithSep.maybeEscape, escaped]
+    (`readByte : Lean.Name).toString = "readByte" :=
+  Fir.LeanIR.CoreBodies.toString_readByte
 
 @[local cbv_eval] private theorem decodeInstr_load8U (input : List UInt8) :
     decodeInstr 0x2d input = (Wasm.Instruction.load8U <$> readMemArg : Parser _) input := rfl
 
 attribute [local cbv_opaque] decodeName
 
-open private encodeName encodeExport from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (encodeName)
+open Fir.Wasm.Emit (encodeExport)
 open Fir.Wasm.Emit (encodeFunctionBody buildEncodeIndex)
 
 @[local cbv_eval] private theorem encodeName_readByte :

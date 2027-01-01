@@ -1,4 +1,9 @@
-import FirTalos.ConcreteResidentNat
+module
+
+public import FirTalos.ConcreteResidentNat
+import all Fir.Wasm.Emit.ResidentBigNumeric
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 
@@ -75,6 +80,32 @@ theorem natSubFunction_locals_size :
     Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.locals.size = 17 := by
   rfl
 
+/-- Finds a local of an emitted function by computing with its concrete names. -/
+local macro "find_emitted_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?,
+    Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.leftParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.rightParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.naturalArithmeticLocals,
+    Fir.Wasm.Emit.ResidentBigNumeric.objectResultLocals,
+    Fir.Wasm.Emit.ResidentBigNumeric.rawLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.savedScratchLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.objectResultLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.leftFlavorParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.rightFlavorParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.leftCountLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.rightCountLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.countLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.resultCountLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.leftLowLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.leftHighLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.rightLowLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.rightHighLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.carryLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.carryExtraLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.scaledLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.compareLocal])
+
 /-- The adapter maps the actual symbolic immediate arm to the exact Talos
 program used by the execution proof. -/
 theorem instructions_immediateSubSource
@@ -92,27 +123,27 @@ theorem instructions_immediateSubSource
       (Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.params[0]!.1 =
-        some 0 := by decide
+        some 0 := by find_emitted_local
   have rightFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.params[1]!.1 =
-        some 1 := by decide
+        some 1 := by find_emitted_local
   have rawFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.locals[0]!.1 =
-        some 2 := by decide
+        some 2 := by find_emitted_local
   have savedFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.locals[1]!.1 =
-        some 3 := by decide
+        some 3 := by find_emitted_local
   have resultFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.natSubFunction.locals[2]!.1 =
-        some 4 := by decide
+        some 4 := by find_emitted_local
   simp [immediateSubSource, immediateSubProgram,
     ResidentNat.retypeRawObjectResultSource,
     ResidentNat.retypeRawObjectResultProgram,
@@ -150,8 +181,8 @@ theorem instructions_natSubFunctionBody_of_shape
   rw [shape]
   apply ResidentPrimitives.instructions_withImmediateNaturalPair
       (leftIndex := 0) (rightIndex := 1)
-  · decide
-  · decide
+  · find_emitted_local
+  · find_emitted_local
   · exact instructions_immediateSubSource
   · exact fallbackAdapted
 

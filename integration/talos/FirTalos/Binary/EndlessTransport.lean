@@ -1,5 +1,7 @@
-import FirTalos.Binary.Endless
-import FirTalos.Binary.Transport
+module
+
+public import FirTalos.Binary.Endless
+public import FirTalos.Binary.Transport
 
 /-!
 # The decoded module behaves as the module that was encoded
@@ -8,6 +10,8 @@ The decoder can add an `unreachable` after the last jump of a function body. The
 two modules still run in step, so `Observer.runs_same` gives them the same
 behaviors, also for runs without an end.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

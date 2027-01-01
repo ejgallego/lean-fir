@@ -25,10 +25,10 @@ open private firstDuplicateIndexed?_none_nodup declarationNames_nodup validator_
 open Fir.Wasm (validateModuleShapeWithIndex firstDuplicateIndexed? checkUnaryPhysical
   checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 open private checkInstructions_unindexed_eq_indexed from FirTalos.TailCallRefinementSim
-open private AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.needsInitialization
-  parameterAssignments zeroValue localInitializations localsNeedingInitialization
-  analyzeInstructions analyzeInstruction
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (zeroValue)
+open Fir.Wasm.Emit.TailCall (AssignmentFlow AssignmentFlow.fallthrough
+  AssignmentFlow.needsInitialization parameterAssignments localInitializations
+  localsNeedingInitialization analyzeInstructions analyzeInstruction)
 open Fir.Wasm.Emit.TailCall (freshLoopLabel rewriteInstructions rewriteInstruction
   containsDirectSelfTailCall functionBodyFallsThrough)
 open Fir.Wasm.Emit.TailCall (restartInstructions)

@@ -1,5 +1,9 @@
-import FirTalos.Correctness.Composition
-import FirTalos.Correctness.Locals
+module
+
+public import FirTalos.Correctness.Composition
+public import FirTalos.Correctness.Locals
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

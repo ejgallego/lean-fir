@@ -1,5 +1,7 @@
-import Fir.Compiler.PrimitiveHost
-import FirTalos.HostedEntry
+module
+
+public import Fir.Compiler.PrimitiveHost
+public import FirTalos.HostedEntry
 
 /-!
 # Arity of successfully handled private calls
@@ -8,6 +10,8 @@ Each branch of the scalar table consumes at least one argument. Once a
 private call reaches dispatch, success and the checked module metadata
 therefore force the regular calling convention for that declaration.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

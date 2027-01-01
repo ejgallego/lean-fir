@@ -1,11 +1,15 @@
-import FirTalos.Binary.ExternalEmbeddingLet
-import FirTalos.Binary.ExternalEmbeddingRead
+module
+
+public import FirTalos.Binary.ExternalEmbeddingLet
+public import FirTalos.Binary.ExternalEmbeddingRead
 
 /-! # Boxing and unboxing along a heap injection
 
 Small scalars use a common tagged value. A heap box adds a fresh pair
 to the injection, even if the two heaps already differ in size.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding
@@ -15,7 +19,7 @@ open Fir.LeanIR Fir.LeanIR.Spec Fir.Compiler Fir.Compiler.Contract
 
 variable {ρ : Renaming} {h k : H} {a b : Sc}
 
-private def boxLet (s : St) (a : Sc) (x : FVarId) (ty : ImpureType) (body : Code)
+def boxLet (s : St) (a : Sc) (x : FVarId) (ty : ImpureType) (body : Code)
     (v : ScalarValue .bits32) : Exec St := do
   if v.type.boxIsTagged .bits32 then
     continueLet s a x ty body (← tag v.bits)
@@ -31,7 +35,7 @@ theorem box_both {s t : St} {x : FVarId} {ty : ImpureType} {body : Code}
   · exact tagLet_both states scopes v.bits
   · exact allocatedLet_both states scopes (.boxed v)
 
-private def unboxRhs (h : H) (a : Sc) (t : ImpureType) (x : FVarId) : Exec (H × Val) := do
+def unboxRhs (h : H) (a : Sc) (t : ImpureType) (x : FVarId) : Exec (H × Val) := do
   let .scalar ty := t | throw .invalid
   pure (h, .scalar (← unbox h (← a.get x) ty))
 

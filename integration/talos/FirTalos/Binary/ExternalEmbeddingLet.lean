@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalEmbeddingLetBasics
-import FirTalos.Binary.ExternalEmbeddingEnv
+module
+
+public import FirTalos.Binary.ExternalEmbeddingLetBasics
+public import FirTalos.Binary.ExternalEmbeddingEnv
 
 /-!
 # Compatibility of source let evaluation
@@ -8,6 +10,8 @@ Each source let operation either agrees on its result and preserves the
 related heap prefix, or allocates one corresponding object. The binder
 continuation carries the relation to the next code state.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

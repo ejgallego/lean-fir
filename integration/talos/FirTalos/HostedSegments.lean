@@ -1,4 +1,6 @@
-import FirTalos.Simulation
+module
+
+public import FirTalos.Simulation
 
 /-!
 # From a local machine execution to an indexed simulation segment
@@ -7,6 +9,8 @@ A successful instruction cannot observe the clock. Only trap classification
 uses the index. A finite prefix from a local execution can therefore serve
 as the next segment at any absolute position in a simulation.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -40,7 +44,7 @@ variable (law : TraceStepLaw
 
 /-- The trajectory before a successful endpoint consists entirely of
 running states, with the given machine executing each edge. -/
-private def atOffset
+def atOffset
     (step : Nat → StructuredWasmState σ →
       Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ))
     (s : StructuredWasmState σ) (k : Nat) : StructuredWasmState σ :=
@@ -48,7 +52,7 @@ private def atOffset
   | .inl _ => s
   | .inr t => t
 
-private theorem running_prefix {step : Nat → StructuredWasmState σ →
+theorem running_prefix {step : Nat → StructuredWasmState σ →
       Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
     {k len : Nat} (done : atTime step before len = .inr after) (le : k ≤ len) :
     atTime step before k = .inr (atOffset step before k) := by

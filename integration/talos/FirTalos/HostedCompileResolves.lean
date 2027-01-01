@@ -1,7 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedBackend
-import Fir.Wasm.LoweredCalls
-import FirTalos.HostedReadResolver
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedBackend
+public import Fir.Wasm.LoweredCalls
+public import FirTalos.HostedReadResolver
+import all FirTalos.ConcreteResolver
+import all FirTalos.HostedBackend
+import all FirTalos.HostedReadResolver
+import all Fir.LeanIR.Spec.HeapWF
+import all Fir.Wasm.ABI
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Unconditional concrete host resolution for compiled hosted modules
@@ -30,23 +38,21 @@ module compiled by the hosted backend (`Fir.Wasm.lower`, `lowerWithTailCalls`,
    Count 2 of `docs/proof-strategy.md`.
 -/
 
+@[expose] public section
+
 namespace FirTalos.HostedCompileResolves
 
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit.CachedExport
 open FirTalos.Concrete FirTalos.Correctness
-open private representedKind from FirTalos.ConcreteResolver
+open FirTalos.Concrete (representedKind)
 open Fir.Wasm.Emit.CachedExport (routeOne)
 open private hostedCompile_lower_and_route filterMapM_source_of_mem
   from FirTalos.HostedBackend
 open private validateOperations_ok_of_validateModule validateOperations_abiWellFormed
   from FirTalos.HostedReadResolver
 
-local instance : ReflBEq FVarId where
-  rfl := by intro ⟨n⟩; exact beq_self_eq_true n
-
-local instance : LawfulBEq FVarId where
-  eq_of_beq := by rintro ⟨a⟩ ⟨b⟩ h; exact congrArg FVarId.mk (beq_iff_eq.mp h)
+local instance : LawfulBEq FVarId := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
 
 private theorem lookup_fvar_cons_self {α : Type} (x : FVarId) (v : α)
     (rest : List (FVarId × α)) :
@@ -615,27 +621,29 @@ private theorem mem_insertLocal_imp {locals : LocalKinds} {fvarId id : FVarId}
 private theorem code_cases_alts_sizeOf_lt (cs : LCNF.Cases .impure) :
     sizeOf cs.alts.toList < sizeOf (LCNF.Code.cases cs) := by
   rcases cs with ⟨_, _, _, ⟨alts⟩⟩
-  simp [LCNF.Cases.alts]
+  rw [Fir.LeanIR.CoreBodies.cases_alts_mk]
+  simp
   omega
 
 private theorem code_jp_value_sizeOf_lt (d : LCNF.FunDecl .impure) (k : LCNF.Code .impure) :
     sizeOf d.value < sizeOf (LCNF.Code.jp d k) := by
-  cases d; simp_wf; simp only [LCNF.FunDecl.value]; omega
+  cases d; simp_wf; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; omega
 
 private theorem alt_getCode_sizeOf_lt_cons (a : LCNF.Alt .impure) (rest : List (LCNF.Alt .impure)) :
     sizeOf a.getCode < sizeOf (a :: rest) := by
-  cases a with
-  | ctorAlt _ _ => simp [LCNF.Alt.getCode]; omega
-  | default _ => simp [LCNF.Alt.getCode]; omega
-  | alt _ _ _ h => nomatch h
+  have inner := Fir.LeanIR.CoreBodies.alt_getCode_size a
+  simp only [List.cons.sizeOf_spec]
+  omega
 
 private theorem altsBinders_cons (alt : LCNF.Alt .impure) (rest : List (LCNF.Alt .impure)) :
     Fir.LeanIR.ImpureHygiene.altsBinders (alt :: rest) =
       Fir.LeanIR.ImpureHygiene.codeBinders alt.getCode ++
         Fir.LeanIR.ImpureHygiene.altsBinders rest := by
   cases alt with
-  | ctorAlt _ _ => simp [Fir.LeanIR.ImpureHygiene.altsBinders, LCNF.Alt.getCode]
-  | default _ => simp [Fir.LeanIR.ImpureHygiene.altsBinders, LCNF.Alt.getCode]
+  | ctorAlt _ _ => simp [Fir.LeanIR.ImpureHygiene.altsBinders,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
+  | default _ => simp [Fir.LeanIR.ImpureHygiene.altsBinders,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt, Fir.LeanIR.CoreBodies.alt_getCode_default]
   | alt _ _ _ h => nomatch h
 
 mutual
@@ -2505,7 +2513,8 @@ private theorem compileCodeCore_onlyHostedRuntime
                 obtain ⟨_, hb, hTail⟩ := except_bind_ok hAlts
                 rcases List.mem_cons.mp hMem with rfl | hRest
                 · exact ⟨g.branch cs.discr info.cidx info.isRef,
-                    uSizeLocalSound_branch hSound cs.discr info.cidx info.isRef, hb⟩
+                    uSizeLocalSound_branch hSound cs.discr info.cidx info.isRef,
+                      by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact hb⟩
                 · exact ih _ hTail alt hRest
             | default body =>
                 unfold Spec.Check.alternatives at hAlts
@@ -2513,9 +2522,10 @@ private theorem compileCodeCore_onlyHostedRuntime
                 cases u
                 rcases List.mem_cons.mp hMem with rfl | hRest
                 · cases fb with
-                  | none => exact ⟨g, hSound, hb⟩
+                  | none => exact ⟨g, hSound, by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact hb⟩
                   | some n => exact ⟨g.branch cs.discr n false,
-                      uSizeLocalSound_branch hSound cs.discr n false, hb⟩
+                      uSizeLocalSound_branch hSound cs.discr n false,
+                        by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact hb⟩
                 · exact ih _ hTail alt hRest
             | alt _ _ _ hImp => nomatch hImp
       have hAltGood : ∀ alt ∈ cs.alts.toList, ∀ out,
@@ -2525,10 +2535,7 @@ private theorem compileCodeCore_onlyHostedRuntime
         have hAltLt : sizeOf alt.getCode < sizeOf (LCNF.Code.cases cs) := by
           have h1 : sizeOf alt.getCode < sizeOf cs.alts.toList := by
             have hlt := List.sizeOf_lt_of_mem hAltMem
-            cases alt with
-            | ctorAlt _ _ => simp [LCNF.Alt.getCode] at hlt ⊢; omega
-            | default _ => simp [LCNF.Alt.getCode] at hlt ⊢; omega
-            | alt _ _ _ hImp => nomatch hImp
+            exact Nat.lt_trans (Fir.LeanIR.CoreBodies.alt_getCode_size alt) hlt
           exact Nat.lt_trans h1 (code_cases_alts_sizeOf_lt cs)
         obtain ⟨g', hSound', hCheck'⟩ :=
           hAltChecked cs.alts.toList none hCheck alt hAltMem
@@ -2547,7 +2554,8 @@ private theorem compileCodeCore_onlyHostedRuntime
             cases found with
             | default c =>
                 simp only [hfind] at hfb
-                exact hAltGood (.default c) hFoundMem fallback hfb
+                exact hAltGood (.default c) hFoundMem fallback
+                  (by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact hfb)
             | ctorAlt _ _ =>
                 simp only [hfind] at hfb
                 have hEq := compileM_pure_ok hfb
@@ -2588,7 +2596,8 @@ private theorem compileCodeCore_onlyHostedRuntime
                     obtain ⟨elseBody, heBody, hCh⟩ := compileM_bind_ok hCh
                     have hEq := compileM_pure_ok hCh
                     subst out
-                    have hThen := hSub (.ctorAlt info body) (by simp) thenBody htBody
+                    have hThen := hSub (.ctorAlt info body) (by simp) thenBody
+                      (by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact htBody)
                     have hElse := ih elseBody (fun x hx => hSub x (by simp [hx])) heBody
                     exact onlyHostedRuntime_append (caseTagTest_onlyHostedRuntime ..)
                       (by cases Fir.Wasm.caseDiscriminatorMode ctx cs.discr <;>

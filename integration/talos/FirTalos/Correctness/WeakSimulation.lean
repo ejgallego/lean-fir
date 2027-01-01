@@ -1,4 +1,6 @@
-import FirTalos.Correctness.Execution
+module
+
+public import FirTalos.Correctness.Execution
 
 /-!
 # Heterogeneous observable weak simulation
@@ -15,6 +17,8 @@ compiler theorem will instantiate this framework only after defining a
 resumable target configuration and relating its terminating executions back to
 `Wasm.run`.
 -/
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

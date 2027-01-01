@@ -1,7 +1,9 @@
-import FirTalos.ConcreteResolver
-import FirTalos.ConcreteRuntimeAlignment
-import FirTalos.GenericTargetMachine
-import FirTalos.Simulation
+module
+
+public import FirTalos.ConcreteResolver
+public import FirTalos.ConcreteRuntimeAlignment
+public import FirTalos.GenericTargetMachine
+public import FirTalos.Simulation
 
 /-! # Trace laws for the concrete hosted machine
 
@@ -9,6 +11,8 @@ The structured machine changes only control data outside atomic Wasm
 instructions and imports. This module records the exact one-step facts needed
 at those two boundaries, then derives the generic append-only trace law.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedTrace
 

@@ -1,4 +1,8 @@
-import FirTalos.ConcreteRuntime
+module
+
+public import FirTalos.ConcreteRuntime
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

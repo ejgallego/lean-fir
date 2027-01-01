@@ -1,7 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.HeapClosureSteps
-import Fir.Compiler.HeapPartialApply
-import FirTalos.HostedContinuation
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.HeapClosureSteps
+public import Fir.Compiler.HeapPartialApply
+public import FirTalos.HostedContinuation
+import all Fir.Compiler.HeapPartialApply
+import all FirTalos.HostedContinuation
 
 /-!
 # Allocation by a hosted partial-application import
@@ -11,6 +15,8 @@ their agreement with the symbolic module explicit while composing a successful
 allocation with the following local write.
 -/
 
+@[expose] public section
+
 namespace FirTalos.HostedSteps
 
 variable {spell : Lean.Name → String}
@@ -19,7 +25,7 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compil
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedOperands
-open private representedKind from FirTalos.ConcreteResolver
+open FirTalos.Concrete (representedKind)
 open private compiled_pap source_pap from Fir.Compiler.HeapPartialApply
 open private split_program from FirTalos.HostedContinuation
 

@@ -1,8 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentScalarBox
-import Fir.Wasm.Emit.ResidentFloat
-import FirTalos.ResidentArrayReads
-import FirTalos.Binary.HeapMask
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentScalarBox
+public import Fir.Wasm.Emit.ResidentFloat
+public import FirTalos.ResidentArrayReads
+public import FirTalos.Binary.HeapMask
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all FirTalos.ConcreteResidentMemory
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -447,9 +454,9 @@ theorem unboxUInt8_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     tf.body = unboxUInt8Program ++ FirTalos.functionTerminal sm ResidentScalarBox.unboxUInt8Function := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (rawLocal, AbiKind.uint32)]
-      objectParam = some 0 := by decide
+      objectParam = some 0 := by simp [FirTalos.findFVar?]
   have hRaw : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (rawLocal, AbiKind.uint32)]
-      rawLocal = some 1 := by decide
+      rawLocal = some 1 := by simp [FirTalos.findFVar?, objectParam, rawLocal]
   simp [ResidentScalarBox.unboxUInt8Function, unboxUInt8Program, trapUnless, equalsConst,
     returnRetypedUInt8Raw, FirTalos.instructions, FirTalos.instruction, hObj, hRaw,
     Bind.bind, Except.bind, pure, Except.pure]
@@ -523,19 +530,19 @@ theorem unboxUInt16_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
   have hObj : FirTalos.findFVar?
       [(objectParam, AbiKind.tobject), (rawLocal, AbiKind.uint32),
         (savedScratchLocal, AbiKind.uint32), (uint16ResultLocal, AbiKind.uint16)]
-      objectParam = some 0 := by decide
+      objectParam = some 0 := by simp [FirTalos.findFVar?]
   have hRaw : FirTalos.findFVar?
       [(objectParam, AbiKind.tobject), (rawLocal, AbiKind.uint32),
         (savedScratchLocal, AbiKind.uint32), (uint16ResultLocal, AbiKind.uint16)]
-      rawLocal = some 1 := by decide
+      rawLocal = some 1 := by simp [FirTalos.findFVar?, objectParam, rawLocal]
   have hSav : FirTalos.findFVar?
       [(objectParam, AbiKind.tobject), (rawLocal, AbiKind.uint32),
         (savedScratchLocal, AbiKind.uint32), (uint16ResultLocal, AbiKind.uint16)]
-      savedScratchLocal = some 2 := by decide
+      savedScratchLocal = some 2 := by simp [FirTalos.findFVar?, objectParam, rawLocal, savedScratchLocal]
   have hRes : FirTalos.findFVar?
       [(objectParam, AbiKind.tobject), (rawLocal, AbiKind.uint32),
         (savedScratchLocal, AbiKind.uint32), (uint16ResultLocal, AbiKind.uint16)]
-      uint16ResultLocal = some 3 := by decide
+      uint16ResultLocal = some 3 := by simp [FirTalos.findFVar?, objectParam, rawLocal, savedScratchLocal, uint16ResultLocal]
   simp [ResidentScalarBox.unboxUInt16Function, unboxUInt16Program, trapUnless, equalsConst,
     retypeRaw, FirTalos.instructions, FirTalos.instruction, hObj, hRaw, hSav, hRes,
     Bind.bind, Except.bind, pure, Except.pure]
@@ -621,7 +628,7 @@ theorem unboxUInt32_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     (adapted : FirTalos.function sm ResidentScalarBox.unboxUInt32Function = .ok tf) :
     tf.body = unboxUInt32Program ++ FirTalos.functionTerminal sm ResidentScalarBox.unboxUInt32Function := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
-  have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject)] objectParam = some 0 := by decide
+  have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject)] objectParam = some 0 := by simp [FirTalos.findFVar?]
   simp [ResidentScalarBox.unboxUInt32Function, unboxUInt32Program, requireHeapAddress,
     requireHeaderWord, heapUInt32Body, trapUnless, equalsConst, u32,
     FirTalos.instructions, FirTalos.instruction, hObj, Bind.bind, Except.bind, pure, Except.pure,
@@ -732,7 +739,7 @@ theorem unboxUInt64_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     (adapted : FirTalos.function sm ResidentScalarBox.unboxUInt64Function = .ok tf) :
     tf.body = unboxUInt64Program ++ FirTalos.functionTerminal sm ResidentScalarBox.unboxUInt64Function := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
-  have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject)] objectParam = some 0 := by decide
+  have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject)] objectParam = some 0 := by simp [FirTalos.findFVar?]
   simp [ResidentScalarBox.unboxUInt64Function, unboxUInt64Program, requireHeapAddress,
     requireHeaderWord, heapUInt64Body, trapUnless, equalsConst, u32,
     FirTalos.instructions, FirTalos.instruction, hObj, Bind.bind, Except.bind, pure, Except.pure,
@@ -821,9 +828,9 @@ theorem unboxUSize_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     tf.body = unboxUSizeProgram ++ FirTalos.functionTerminal sm ResidentScalarBox.unboxUSizeFunction := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (raw64Local, AbiKind.uint64)]
-      objectParam = some 0 := by decide
+      objectParam = some 0 := by simp [FirTalos.findFVar?]
   have hRaw : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (raw64Local, AbiKind.uint64)]
-      raw64Local = some 1 := by decide
+      raw64Local = some 1 := by simp [FirTalos.findFVar?, objectParam, raw64Local]
   simp [ResidentScalarBox.unboxUSizeFunction, unboxUSizeProgram, requireHeapAddress,
     requireHeaderWord, heapUSizeBody, trapUnless, equalsConst, u32,
     FirTalos.instructions, FirTalos.instruction, hObj, hRaw, Bind.bind, Except.bind, pure, Except.pure,
@@ -931,7 +938,7 @@ theorem unboxFloat32_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     (adapted : FirTalos.function sm ResidentFloat.float32UnboxFunction = .ok tf) :
     tf.body = unboxFloat32Program ++ FirTalos.functionTerminal sm ResidentFloat.float32UnboxFunction := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
-  have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject)] objectParam = some 0 := by decide
+  have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject)] objectParam = some 0 := by simp [FirTalos.findFVar?]
   simp [ResidentFloat.float32UnboxFunction, unboxFloat32Program,
     requireFloatingBoxHeader, requireHeader, requireHeapAddress, requireHeaderWord,
     equalsConst, u32, ResidentFloat.float32BoxMarker,
@@ -1044,7 +1051,7 @@ theorem unboxFloat_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     (adapted : FirTalos.function sm ResidentFloat.unboxFunction = .ok tf) :
     tf.body = unboxFloatProgram ++ FirTalos.functionTerminal sm ResidentFloat.unboxFunction := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
-  have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject)] objectParam = some 0 := by decide
+  have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject)] objectParam = some 0 := by simp [FirTalos.findFVar?]
   simp [ResidentFloat.unboxFunction, unboxFloatProgram,
     requireFloatingBoxHeader, requireHeader, requireHeapAddress, requireHeaderWord,
     equalsConst, u32, ResidentFloat.floatBoxMarker,

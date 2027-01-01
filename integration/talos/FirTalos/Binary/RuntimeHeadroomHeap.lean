@@ -1,5 +1,7 @@
-import FirTalos.ConcreteReuse
-import Fir.Wasm.Concrete.ResetReuseCorrectness
+module
+
+public import FirTalos.ConcreteReuse
+public import Fir.Wasm.Concrete.ResetReuseCorrectness
 
 /-!
 # Frontier growth for successful allocations
@@ -8,6 +10,8 @@ The hosted implementation can allocate at the frontier or take an existing
 block from a released list. A successful call never reduces the cursor.
 These results apply to arbitrary stores without a well-formedness premise.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

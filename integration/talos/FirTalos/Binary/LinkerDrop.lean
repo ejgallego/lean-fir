@@ -1,7 +1,10 @@
-import Fir.Wasm.Emit.ResidentRelease
-import FirTalos.Correctness.Adapter
-import FirTalos.Correctness.Execution
-import FirTalos.Correctness.Function
+module
+
+public import Fir.Wasm.Emit.ResidentRelease
+public import FirTalos.Correctness.Adapter
+public import FirTalos.Correctness.Execution
+public import FirTalos.Correctness.Function
+import all Fir.Wasm.Emit.ResidentRelease
 
 /-!
 # The release that a helper emits inline
@@ -9,6 +12,8 @@ import FirTalos.Correctness.Function
 A helper that consumes an argument ends with `ResidentRelease.checkedDecrementLocal`. `Drops` says what this code does
 to the store, and `wp_dropCode` that it does this.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

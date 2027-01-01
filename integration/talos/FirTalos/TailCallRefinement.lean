@@ -30,16 +30,16 @@ with zero reference to Lean source semantics:
      where `res.rewrittenCalls = 1 ≥ 1`).
 -/
 
-open private exampleModule exampleName exampleFunction argument resultLocal scratchLocal zeroValue
-  parameterAssignments localInitializations localsNeedingInitialization functionLocalNames
-  containsFVar insertFVar isFunctionLocal analyzeInstructions analyzeInstruction
+open private exampleModule exampleName exampleFunction argument resultLocal scratchLocal
   functionBodyFallsThrough_of_checked
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (zeroValue isFunctionLocal)
+open Fir.Wasm.Emit.TailCall (parameterAssignments localInitializations localsNeedingInitialization
+  functionLocalNames containsFVar insertFVar analyzeInstructions analyzeInstruction)
 open Fir.Wasm.Emit.TailCall (sameFVar)
 open Fir.Wasm.Emit.TailCall (rewriteInstructions rewriteInstruction containsDirectSelfTailCall
   instructionContainsDirectSelfTailCall freshLoopLabel functionBodyFallsThrough)
 
-private abbrev tcZeroValue := zeroValue
 private theorem tcZeroValue_uint32 : tcZeroValue .uint32 = [.i32Const .uint32 0] := rfl
 
 private abbrev tcSameFVar := sameFVar

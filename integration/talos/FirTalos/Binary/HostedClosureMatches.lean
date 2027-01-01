@@ -100,10 +100,10 @@ open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplication
 open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 open private closureHeader_facts closureMetadata_facts wp_weaken wp_closureHeapBody
-  closureMatchCompareProgram closureHeapProgram closureMatchLinkedProgram
-  closureMatchFunction_fields closureMatchLinked_adapted
-  closureMatch_eq_bool wp_closureMatchCompare
+  closureMatchCompareProgram closureMatchLinkedProgram closureMatchFunction_fields
+  closureMatchLinked_adapted closureMatch_eq_bool wp_closureMatchCompare
   from FirTalos.Binary.LinkerClosureRead
+open FirTalos.Linking (closureHeapProgram)
 
 /-! ## 1. Missing `Hosting.Fine` / `HostedStoreRel` invariants and live-closure transport -/
 

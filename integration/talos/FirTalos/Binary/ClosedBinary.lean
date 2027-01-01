@@ -1,9 +1,15 @@
-import Fir.Wasm.ValidateLaws
-import FirTalos.ConcreteRuntimeAlignment
-import FirTalos.Binary.RoundTrip
+module
+
+public import Fir.Wasm.ValidateLaws
+public import FirTalos.ConcreteRuntimeAlignment
+public import FirTalos.Binary.RoundTrip
+import all Fir.Wasm.Emit.Binary
+import all FirTalos.Binary.RoundTrip
 
 /-! Lookup and instruction bounds for import-free binaries, with rules
 for assembling and checking the encoded rows. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -25,9 +31,10 @@ open Fir.Wasm.Emit (findLabelIndex?)
 open Fir.Wasm.Emit (EncodeIndex EncodeIndex.callTargets EncodeIndex.functionTargets Context
   Context.module Context.function Context.labels Context.index Context.localIndices
   buildLocalIndex buildEncodeIndex)
-open private IndexAgreement IndexAgreement.mk InstructionFits FitsIndex pushLabel
-  findLabelIndex_eq signatures globalRows memoryExportName encoderFunctionFlow
-  from FirTalos.Binary.RoundTrip
+open private findLabelIndex_eq from FirTalos.Binary.RoundTrip
+open FirTalos.Binary.BinaryRoundTrip (IndexAgreement IndexAgreement.mk InstructionFits FitsIndex
+  pushLabel encoderFunctionFlow)
+open FirTalos.Binary.BinaryRoundTrip (signatures globalRows memoryExportName)
 open FirTalos.Binary.BinaryRoundTrip (functionEncodeContext InstructionsFit)
 
 private def keepIndex {κ : Type} [BEq κ] [Hashable κ] (m : Std.HashMap κ Nat) (k : κ) (n : Nat) :=

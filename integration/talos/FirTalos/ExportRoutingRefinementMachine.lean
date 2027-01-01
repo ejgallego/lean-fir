@@ -1,5 +1,7 @@
-import FirTalos.ExportRoutingRefinementPlan
-import FirTalos.HostedTrace
+module
+
+public import FirTalos.ExportRoutingRefinementPlan
+public import FirTalos.HostedTrace
 
 /-!
 # The cache protocol as an interpreter on the input module
@@ -8,6 +10,8 @@ On an internal call, dispatch through the plan. All other steps, including
 host invocations, execute on the original module. Neither a routed module
 nor any assumption about the result of an evaluator occurs in this machine.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

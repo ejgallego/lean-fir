@@ -1,6 +1,9 @@
-import FirTalos.HostedClosureFields
-import FirTalos.HostedOperands
-import Fir.Compiler.HeapClosureCall
+module
+
+public import FirTalos.HostedClosureFields
+public import FirTalos.HostedOperands
+public import Fir.Compiler.HeapClosureCall
+import all FirTalos.HostedContinuation
 
 /-!
 # From an indirect let to its generated closure dispatch
@@ -10,6 +13,8 @@ caller still holds its old locals and operand stack at this point. Invert
 the actual compiler and adapter to identify the candidate chain, the two
 instructions which bind its result, and the arbitrary continuation.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

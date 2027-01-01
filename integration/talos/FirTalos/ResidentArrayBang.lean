@@ -1,5 +1,10 @@
-import FirTalos.ResidentArrayOwned
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.ResidentArrayOwned
+public import Batteries.Tactic.OpenPrivate
+import all Fir.Wasm.Emit.ResidentArray
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -33,6 +38,20 @@ variable {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host} {st : Wa
 /-- The emitted function. -/
 def bang (checked owned : Bool) (declaration : Name) (report? : Option Name) : Function :=
   getBangFunction (if checked then InputValidation.checked else InputValidation.trusted) declaration owned report?
+
+/-- Finds a local of the emitted function by computing with its concrete names. -/
+local macro "find_bang_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?, bang,
+    Fir.Wasm.Emit.ResidentArray.getBangFunction,
+    Fir.Wasm.Emit.ResidentArray.erasedParam,
+    Fir.Wasm.Emit.ResidentArray.defaultParam,
+    Fir.Wasm.Emit.ResidentArray.arrayParam,
+    Fir.Wasm.Emit.ResidentArray.indexParam,
+    Fir.Wasm.Emit.ResidentArray.sizeLocal,
+    Fir.Wasm.Emit.ResidentArray.indexLocal,
+    Fir.Wasm.Emit.ResidentArray.countLocal,
+    Fir.Wasm.Emit.ResidentArray.sourceCursorLocal,
+    Fir.Wasm.Emit.ResidentArray.elementLocal])
 
 /-! ## The two calls -/
 
@@ -248,13 +267,13 @@ theorem bang_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function} {checked owned 
       FirTalos.findFVar? ((bang true true `x none).params.toList ++ (bang true true `x none).locals.toList) v :=
     rfl
   generalize bang checked owned declaration report? = f at find
-  have p1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`default⟩ = some 1 := by rw [find]; decide
-  have p2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`array⟩ = some 2 := by rw [find]; decide
-  have p3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`index⟩ = some 3 := by rw [find]; decide
-  have l4 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`size⟩ = some 4 := by rw [find]; decide
-  have l5 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`indexValue⟩ = some 5 := by rw [find]; decide
-  have l7 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`sourceCursor⟩ = some 7 := by rw [find]; decide
-  have l8 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`element⟩ = some 8 := by rw [find]; decide
+  have p1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`default⟩ = some 1 := by rw [find]; find_bang_local
+  have p2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`array⟩ = some 2 := by rw [find]; find_bang_local
+  have p3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`index⟩ = some 3 := by rw [find]; find_bang_local
+  have l4 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`size⟩ = some 4 := by rw [find]; find_bang_local
+  have l5 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`indexValue⟩ = some 5 := by rw [find]; find_bang_local
+  have l7 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`sourceCursor⟩ = some 7 := by rw [find]; find_bang_local
+  have l8 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨`element⟩ = some 8 := by rw [find]; find_bang_local
   have shares (labels : FirTalos.LabelContext) {v : FVarId} {x : Nat}
       (at_ : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v = some x) :
       FirTalos.instructions sm f labels (shareSource owned v) = .ok (shareProgram owned x inc) := by

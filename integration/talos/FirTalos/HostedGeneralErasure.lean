@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedBackend
-import Fir.Compiler.WideCheck
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedBackend
+public import Fir.Compiler.WideCheck
+import all FirTalos.HostedBackend
 
 /-!
 # Erased values on a checked source path
@@ -9,6 +12,8 @@ For a reached state, the checker supplies the representation facts erased
 by the operational binding guards. In particular, a successful jump to an
 erased parameter cannot turn a tagged word into the erased sentinel.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

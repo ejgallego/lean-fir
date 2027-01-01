@@ -1,4 +1,6 @@
-import FirTalos.Correctness.StructuredWasmFrames
+module
+
+public import FirTalos.Correctness.StructuredWasmFrames
 
 /-!
 # Emitted-subset structured Wasm machine
@@ -10,6 +12,8 @@ general Wasm interpreter: ordinary instructions and imported calls still use
 Talos `execOne`, while direct in-module calls and structured control are
 reified.
 -/
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

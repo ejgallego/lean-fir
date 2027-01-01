@@ -20,7 +20,7 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compil
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open private split_program from FirTalos.HostedContinuation
-open private atOffset from FirTalos.HostedSegments
+open FirTalos.HostedSteps (atOffset)
 
 /-! ## Heap-charge preservation under in-place header updates -/
 

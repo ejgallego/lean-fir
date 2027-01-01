@@ -1,8 +1,16 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.Contract
-import FirTalos.Binary.ClosedBinary
-import FirTalos.Binary.RoundTrip
-import FirTalos.ConcreteDeclarationValidation
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.Contract
+public import FirTalos.Binary.ClosedBinary
+public import FirTalos.Binary.RoundTrip
+public import FirTalos.ConcreteDeclarationValidation
+import all Fir.Wasm.Emit.Binary
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.Decoder
+import all FirTalos.Binary.RoundTrip
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -11,20 +19,24 @@ namespace FirTalos.Binary.CompilerImports
 open Fir.Wasm Fir.Wasm.Emit FirTalos.Binary.BinaryRoundTrip
 open WasmBinaryDecoder
 open FirTalos.Binary.BinaryRoundTrip.ClosedBinary
-open private IndexAgreement from FirTalos.Binary.RoundTrip
+open FirTalos.Binary.BinaryRoundTrip (IndexAgreement)
 open FirTalos.Binary.BinaryRoundTrip (functionEncodeContext)
 open Fir.Wasm.Emit (Context)
 open Fir.Wasm.Emit.ResidentLinker (checkPostconditions)
-open private encodeCore encodeSection from Fir.Wasm.Emit.Binary
+open private encodeCore from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (encodeSection)
 open Fir.Wasm.Emit (encodeU32)
-open private encodeExport from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (encodeExport)
 open Fir.Wasm.Emit (EncodeIndex EncodeIndex.functionTargets buildEncodeIndex encodeFunctionBody)
 open Fir.Wasm.Emit.ResidentPanicReport (validateOutput)
 open private throw_eq_error from Fir.Wasm.Emit.ResidentPanicReport
-open private encodeValidated_sections emittedSections emittedChoices selectSections frameSections
-  decodeSection_production
+open private encodeValidated_sections frameSections decodeSection_production
   from FirTalos.Binary.RoundTrip
-open private parseSection readSections from FirTalos.Binary.Decoder
+open FirTalos.Binary.BinaryRoundTrip (selectSections)
+open FirTalos.Binary.BinaryRoundTrip (emittedSections)
+open FirTalos.Binary.BinaryRoundTrip (emittedChoices)
+open private readSections from FirTalos.Binary.Decoder
+open FirTalos.Binary.WasmBinaryDecoder (parseSection)
 open FirTalos.Binary.WasmBinaryDecoder (Sections Sections.imports assemble)
 open FirTalos.Binary.WasmBinaryDecoder (Sections.mk)
 open FirTalos.Binary.WasmBinaryDecoder.Sections (imports)

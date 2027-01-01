@@ -1,5 +1,8 @@
-import FirTalos.Resident.FreeListsSearch
-import FirTalos.ConcreteResidentReleasedBlockReuse
+module
+
+public import FirTalos.Resident.FreeListsSearch
+public import FirTalos.ConcreteResidentReleasedBlockReuse
+import all Fir.Wasm.Emit.ResidentAllocator
 
 /-!
 # The emitted allocator and recycler
@@ -12,6 +15,8 @@ import FirTalos.ConcreteResidentReleasedBlockReuse
 
 Each theorem also gives `FreeLists` for the new memory.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Resident.Reuse
@@ -343,23 +348,33 @@ open Fir.Wasm.Emit.ResidentAllocator (recycleFunction)
 open FirTalos.Concrete.ResidentReleasedBlockReuse (addressId)
 variable {sourceModule : Fir.Wasm.Module} {target : Wasm.Function} {functionIndex : Nat}
 
+/-- Finds a local of the emitted recycler by computing with its concrete names. -/
+local macro "find_recycler_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?, recycleFunction, addressId, currentId, allocationEndId, allocationBytesId,
+    bucketAddressId, candidateId, nextId, Fir.Wasm.Emit.ResidentAllocator.address, Fir.Wasm.Emit.ResidentAllocator.current,
+    Fir.Wasm.Emit.ResidentAllocator.allocationEnd, Fir.Wasm.Emit.ResidentAllocator.allocationBytesLocal,
+    Fir.Wasm.Emit.ResidentAllocator.bucketAddress, Fir.Wasm.Emit.ResidentAllocator.candidate,
+    Fir.Wasm.Emit.ResidentAllocator.next])
+
 set_option maxRecDepth 2048 in
 theorem instructions_recycle : FirTalos.instructions sourceModule (recycleFunction frontierIndex) []
     (recycleFunction frontierIndex).body = .ok (recycleProgram frontierIndex) := by
-  have checks : FirTalos.instructions sourceModule (recycleFunction frontierIndex) [] validateCandidateSource =
-      .ok (validateProgram 5 2 3 1) := instructions_validate rfl rfl rfl rfl
   have zero : FirTalos.findFVar? ((recycleFunction frontierIndex).params.toList ++ (recycleFunction frontierIndex).locals.toList)
-    addressId = some 0 := rfl
+    addressId = some 0 := by find_recycler_local
   have one : FirTalos.findFVar? ((recycleFunction frontierIndex).params.toList ++ (recycleFunction frontierIndex).locals.toList)
-    currentId = some 1 := rfl
+    currentId = some 1 := by find_recycler_local
+  have two : FirTalos.findFVar? ((recycleFunction frontierIndex).params.toList ++ (recycleFunction frontierIndex).locals.toList)
+    allocationEndId = some 2 := by find_recycler_local
   have three : FirTalos.findFVar? ((recycleFunction frontierIndex).params.toList ++ (recycleFunction frontierIndex).locals.toList)
-    allocationBytesId = some 3 := rfl
+    allocationBytesId = some 3 := by find_recycler_local
   have four : FirTalos.findFVar? ((recycleFunction frontierIndex).params.toList ++ (recycleFunction frontierIndex).locals.toList)
-    bucketAddressId = some 4 := rfl
+    bucketAddressId = some 4 := by find_recycler_local
   have five : FirTalos.findFVar? ((recycleFunction frontierIndex).params.toList ++ (recycleFunction frontierIndex).locals.toList)
-    candidateId = some 5 := rfl
+    candidateId = some 5 := by find_recycler_local
   have six : FirTalos.findFVar? ((recycleFunction frontierIndex).params.toList ++ (recycleFunction frontierIndex).locals.toList)
-    nextId = some 6 := rfl
+    nextId = some 6 := by find_recycler_local
+  have checks : FirTalos.instructions sourceModule (recycleFunction frontierIndex) [] validateCandidateSource =
+      .ok (validateProgram 5 2 3 1) := instructions_validate five two three one
   rw [FirTalos.Concrete.ResidentReleasedBlockReuse.recycleFunction_shape,
     FirTalos.Concrete.ResidentReleasedBlockReuse.recyclerSource]
   simp only [List.append_assoc]

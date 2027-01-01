@@ -310,7 +310,7 @@ theorem hostCursorGrow_closureProjFn (function : Lean.Name) (arity fixed index :
 
 /-! ## Resolving a runtime import -/
 
-open private boxedScalarKind? from FirTalos.ConcreteResolver
+open FirTalos.Concrete (boxedScalarKind?)
 
 private theorem reusingRuntimeHostCursorGrow
     {operation : RuntimeOp} {function : Wasm.HostFn Host}

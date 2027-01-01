@@ -1,7 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentRuntime
-import Fir.Wasm.Emit.ResidentFloat
-import FirTalos.ResidentUnbox
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentRuntime
+public import Fir.Wasm.Emit.ResidentFloat
+public import FirTalos.ResidentUnbox
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -845,7 +851,7 @@ theorem floatScalarProj_adapted
     subst f
     refine ⟨hLt, ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_⟩
     have hObj : FirTalos.findFVar?
-        ([(objectParam, AbiKind.tobject)]) objectParam = some 0 := by decide
+        ([(objectParam, AbiKind.tobject)]) objectParam = some 0 := by simp [FirTalos.findFVar?]
     simp [floatScalarProjProgram, requireHeader, requireHeapAddress, equalsConst, u32,
       FirTalos.instructions, FirTalos.instruction, hObj,
       Bind.bind, Except.bind, pure, Except.pure,

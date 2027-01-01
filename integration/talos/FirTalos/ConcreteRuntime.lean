@@ -1,7 +1,11 @@
-import FirTalos.Correctness.Semantics
-import Fir.Wasm.Concrete.ImpureProofs
-import Fir.Wasm.Concrete.StringHeapCorrectness
-import Interpreter.Wasm.Spec.Termination
+module
+
+public import FirTalos.Correctness.Semantics
+public import Fir.Wasm.Concrete.ImpureProofs
+public import Fir.Wasm.Concrete.StringHeapCorrectness
+public import Interpreter.Wasm.Spec.Termination
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

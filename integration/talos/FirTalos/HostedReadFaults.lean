@@ -1,4 +1,6 @@
-import FirTalos.HostedAllocation
+module
+
+public import FirTalos.HostedAllocation
 
 /-!
 # Concrete reads cannot exhaust linear memory
@@ -6,6 +8,8 @@ import FirTalos.HostedAllocation
 All read paths are covered here, including the ones that reject malformed
 data. A checked word read decodes a UInt32, which always fits a Word32.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps.ReadSafety
 

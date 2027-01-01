@@ -1,5 +1,8 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedEntry
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedEntry
+import all FirTalos.HostedBackend
 
 /-!
 # Source and compiler evidence for a UInt8 case parameter
@@ -9,6 +12,8 @@ discriminator.  This file connects that selected mode to the declaration's
 first source parameter and, when inputs are supplied, connects the same
 parameter to its source value.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

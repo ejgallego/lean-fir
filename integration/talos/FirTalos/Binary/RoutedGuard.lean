@@ -1,4 +1,8 @@
-import FirTalos.Binary.RoutedOperationSet
+module
+
+public import FirTalos.Binary.RoutedOperationSet
+import all Fir.Wasm.Emit.CachedExport
+import all FirTalos.ExportRoutingRefinementRoute
 
 /-!
 # A successful route exposes its cache guard
@@ -8,6 +12,8 @@ successful cache route must have found the row's singleton result and its
 registered cache-set operation. Earlier route steps preserve initializer
 names, operation metadata, and the signatures of existing rows.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

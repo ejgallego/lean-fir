@@ -1,5 +1,8 @@
-import FirTalos.ExportRoutingRefinementImage
-import FirTalos.HostedBackend
+module
+
+public import FirTalos.ExportRoutingRefinementImage
+public import FirTalos.HostedBackend
+import all FirTalos.HostedBackend
 
 /-!
 # The adapter's executable tables
@@ -8,6 +11,8 @@ Separate the successful translations from target validation. This allows
 the behavioral theorem to be used directly with checked symbolic rows,
 even when only the final module has gone through Talos validation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

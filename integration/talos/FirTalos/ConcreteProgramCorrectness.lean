@@ -1,4 +1,8 @@
-import FirTalos.ConcreteDeclarationCorrectness
+module
+
+public import FirTalos.ConcreteDeclarationCorrectness
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

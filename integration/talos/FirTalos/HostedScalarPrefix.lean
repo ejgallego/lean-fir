@@ -1,4 +1,11 @@
-import FirTalos.HostedEntry
+module
+
+public import FirTalos.HostedEntry
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all FirTalos.HostedConstants
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Scalar literal chains
@@ -7,6 +14,8 @@ A scalar literal emits a numeric constant and a local store. Neither
 operation uses the heap, the cache, or a host call. Each binding takes
 one source step and exactly two target steps at arbitrary absolute times.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

@@ -1,5 +1,7 @@
-import FirTalos.GenericTargetMachine
-import FirTalos.Binary.ExecSteps
+module
+
+public import FirTalos.GenericTargetMachine
+public import FirTalos.Binary.ExecSteps
 
 /-!
 # The reports of a run without an end
@@ -10,6 +12,8 @@ the call depth never falls below its current value. The proof of a helper
 describes the memory after the call and not during it. A call that returns has
 no settled state, so nothing is read during it.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

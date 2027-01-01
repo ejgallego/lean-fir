@@ -1,6 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentReferenceCount
-import FirTalos.ResidentArrayReads
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentReferenceCount
+public import FirTalos.ResidentArrayReads
+import all Fir.Wasm.Emit.ResidentReferenceCount
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -350,7 +355,7 @@ theorem body_runs_of_header {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Fun
   have body : tf.body = program amount check ++ FirTalos.functionTerminal sm f := by
     refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
     rw [shape]
-    exact body_adapted (by rw [p, l]; rfl) (by rw [p, l]; rfl)
+    exact body_adapted (by rw [p, l]; simp [FirTalos.findFVar?]) (by rw [p, l]; simp [FirTalos.findFVar?, objectParam, oldCountLocal])
   apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
   have params : tf.params.length = 1 := by rw [paramsEq, p]; rfl
   have locals_ : tf.locals.map Wasm.ValueType.zero = [.i32 0] := by

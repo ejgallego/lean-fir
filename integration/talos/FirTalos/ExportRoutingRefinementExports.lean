@@ -1,5 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ExportRoutingRefinementValid
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ExportRoutingRefinementValid
+import all Fir.Wasm.Validate
+
+@[expose] public section
 
 set_option autoImplicit false
 

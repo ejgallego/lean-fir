@@ -83,20 +83,20 @@ def decodeSection : Parser (UInt8 × List UInt8) := do
   let id ← readByte
   return (id, ← readBytes (← decodeU32))
 
-private def readExact {α : Type} (parser : Parser α) (input : List UInt8) :
+def readExact {α : Type} (parser : Parser α) (input : List UInt8) :
     Except String α := do
   let (value, rest) ← parser input
   if rest.isEmpty then return value
   else throw "bytes left over in a sized payload"
 
-private def decodeValueType : UInt8 → Except String ValueType
+def decodeValueType : UInt8 → Except String ValueType
   | 0x7f => .ok .i32
   | 0x7e => .ok .i64
   | 0x7d => .ok .f32
   | 0x7c => .ok .f64
   | _ => .error "invalid numeric value type"
 
-private def readValueType : Parser ValueType := do
+def readValueType : Parser ValueType := do
   liftM (decodeValueType (← readByte))
 
 private def readBlockResults : Parser (List ValueType) := do
@@ -348,33 +348,33 @@ private def readInstructions :
 @[no_expose] def decodeExpr : Parser Program := fun input =>
   (readInstructions input.length false input).map fun ((body, _), rest) => (body, rest)
 
-private def readType : Parser FuncType := do
+def readType : Parser FuncType := do
   expectByte 0x60
   return { params := ← readVector readValueType, results := ← readVector readValueType }
 
-private def readLimits : Parser (Nat × Option Nat) := do
+def readLimits : Parser (Nat × Option Nat) := do
   match ← readByte with
   | 0 => return (← decodeU32, none)
   | 1 => return (← decodeU32, some (← decodeU32))
   | _ => throw "invalid limits tag"
 
-private def readTable : Parser TableDecl := do
+def readTable : Parser TableDecl := do
   expectByte 0x70
   let (min, max) ← readLimits
   return { min, max }
 
-private def readMemory : Parser MemDecl := do
+def readMemory : Parser MemDecl := do
   let (min, max) ← readLimits
   return { pagesMin := UInt32.ofNat min, pagesMax := max.map UInt32.ofNat }
 
-private def readGlobalType : Parser (ValueType × Bool) := do
+def readGlobalType : Parser (ValueType × Bool) := do
   let valueType ← readValueType
   match ← readByte with
   | 0 => return (valueType, false)
   | 1 => return (valueType, true)
   | _ => throw "invalid global mutability"
 
-private def typeAt (types : List FuncType) (index : Nat) : Parser FuncType :=
+def typeAt (types : List FuncType) (index : Nat) : Parser FuncType :=
   match types[index]? with
   | some signature => pure signature
   | none => throw "unknown function type index"
@@ -385,7 +385,7 @@ inductive Import where
   | memory (name : String × String) (decl : MemDecl)
   | global (name : String × String) (decl : GlobalDecl)
 
-private def readImport (types : List FuncType) : Parser Import := do
+def readImport (types : List FuncType) : Parser Import := do
   let origin ← decodeName
   let name ← decodeName
   match ← readByte with
@@ -399,7 +399,7 @@ private def readImport (types : List FuncType) : Parser Import := do
     return .global (origin, name) { init := type.zero, declaredType := some type, isMut }
   | _ => throw "invalid import kind"
 
-private def readGlobal : Parser GlobalDecl := do
+def readGlobal : Parser GlobalDecl := do
   let (type, isMut) ← readGlobalType
   let sourceInit ← decodeExpr
   let (init, initExpr) ← match sourceInit with
@@ -411,20 +411,20 @@ private def readGlobal : Parser GlobalDecl := do
     | _ => throw "invalid core global initializer"
   return { init, declaredType := some type, isMut, sourceInit := some sourceInit, initExpr }
 
-private def readExport : Parser (UInt8 × String × Nat) := do
+def readExport : Parser (UInt8 × String × Nat) := do
   let name ← decodeName
   let kind ← readByte
   if kind > 3 then throw "invalid export kind"
   return (kind, name, ← decodeU32)
 
-private def readOffset : Parser (UInt32 × Program) := do
+def readOffset : Parser (UInt32 × Program) := do
   let expr ← decodeExpr
   match expr with
   | [.const offset] => return (offset, [])
   | [.globalGet _] => return (0, expr)
   | _ => throw "invalid core segment offset"
 
-private def readElement : Parser ElementSegment := do
+def readElement : Parser ElementSegment := do
   let index ← decodeU32
   let (offset, expr) ← readOffset
   let functions ← readVector decodeU32
@@ -434,7 +434,7 @@ private def readElement : Parser ElementSegment := do
     offsetExprPresent := !expr.isEmpty, offsetExpr := expr
     funcs := functions.map some }
 
-private def readData : Parser DataSegment := do
+def readData : Parser DataSegment := do
   let index ← decodeU32
   let (offset, expr) ← readOffset
   let bytes ← readBytes (← decodeU32)
@@ -467,7 +467,7 @@ structure Sections where
   code : List (List ValueType × Program) := []
   data : List DataSegment := []
 
-private def parseSection (sections : Sections) (id : UInt8) (bytes : List UInt8) :
+def parseSection (sections : Sections) (id : UInt8) (bytes : List UInt8) :
     Except String Sections := do
   match id with
   | 0 =>

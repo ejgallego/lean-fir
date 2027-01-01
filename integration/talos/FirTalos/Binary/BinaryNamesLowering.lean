@@ -1,7 +1,10 @@
-import FirTalos.Binary.EmittedCode
-import FirTalos.Binary.BinaryNamesValid
-import Fir.Compiler.Coverage
-import Fir.Wasm.LoweredCalls
+module
+
+public import FirTalos.Binary.EmittedCode
+public import FirTalos.Binary.BinaryNamesValid
+public import Fir.Compiler.Coverage
+public import Fir.Wasm.LoweredCalls
+import Fir.LeanIR.CoreBodies
 
 /-!
 # The names in lowered code
@@ -9,6 +12,8 @@ import Fir.Wasm.LoweredCalls
 Every operation that lowering emits names a declaration of the program. A cache
 write names a constant with a slot and has the kind of its result (`core_clean`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -461,11 +466,11 @@ theorem alt_sizeOf {cs : LCNF.Cases .impure} {a : LCNF.Alt .impure} (h : a ∈ c
     sizeOf a < sizeOf (LCNF.Code.cases cs) := by
   have := Array.sizeOf_lt_of_mem (Array.mem_toList_iff.mp h)
   rcases cs with ⟨n, t, x, as⟩
-  simp only [LCNF.Cases.alts] at this
+  rw [Fir.LeanIR.CoreBodies.cases_alts_mk] at this
   simp_wf; omega
 
 theorem fun_sizeOf (d : LCNF.FunDecl .impure) (k : LCNF.Code .impure) : sizeOf d.value < sizeOf (LCNF.Code.jp d k) := by
-  cases d; simp only [LCNF.FunDecl.value]; simp_wf; omega
+  cases d; simp only [Fir.LeanIR.CoreBodies.funDecl_value_mk]; simp_wf; omega
 
 theorem tagTest_clean (mode : CaseDiscriminatorMode) (x : FVarId) (i : LCNF.CtorInfo) : Clean p cached (caseTagTest mode x i) := by
   unfold caseTagTest

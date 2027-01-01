@@ -1,4 +1,7 @@
-import FirTalos.ExportRoutingRefinementReplace
+module
+
+public import FirTalos.ExportRoutingRefinementReplace
+import all Fir.Wasm.Emit.CachedExport
 
 /-!
 # Relating dispatch to the symbolic function table
@@ -8,6 +11,8 @@ evaluators and indices beyond the table. A row's original index or
 its two call targets remain meaningful when later requests add new
 evaluators. No intermediate module has to pass the adapter again.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

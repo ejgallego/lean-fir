@@ -1,5 +1,7 @@
-import FirTalos.Binary.LinkerCall
-import FirTalos.ResidentIncrement
+module
+
+public import FirTalos.Binary.LinkerCall
+public import FirTalos.ResidentIncrement
 
 /-!
 # The increment as an operation of the linking theorem
@@ -8,6 +10,8 @@ The helper that the linker emits for an increment does what the hosted model
 does, in the form that the linking theorem asks for. The relation `R` between the two stores
 is a parameter: `Increments` says what the increment needs of it.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

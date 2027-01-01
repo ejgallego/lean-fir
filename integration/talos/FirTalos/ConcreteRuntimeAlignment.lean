@@ -1,5 +1,9 @@
-import Fir.Wasm.RuntimeOpLaws
-import FirTalos.ConcreteSupportedExportCorrectness
+module
+
+public import Fir.Wasm.RuntimeOpLaws
+public import FirTalos.ConcreteSupportedExportCorrectness
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

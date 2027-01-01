@@ -29,7 +29,7 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTal
 open FirTalos.HostedTrace
 open FirTalos.ClosureShapes (KindsFit projects)
 open private split_program from FirTalos.HostedContinuation
-open private representedKind from FirTalos.ConcreteResolver
+open FirTalos.Concrete (representedKind)
 
 variable {hosting : Hosting} {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap} {a : Word32}
   {store : Wasm.Store Host} {f g : Name} {arity n k cursor : Nat} {xs : Array (Spec.Value .bits32)}

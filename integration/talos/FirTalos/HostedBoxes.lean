@@ -1,6 +1,8 @@
-import Fir.Compiler.HeapBoxes
-import FirTalos.HostedBindings
-import FirTalos.HostedSteps
+module
+
+public import Fir.Compiler.HeapBoxes
+public import FirTalos.HostedBindings
+public import FirTalos.HostedSteps
 
 /-!
 # Checked scalar boxes on the hosted machine
@@ -9,6 +11,8 @@ The source box step fixes the payload and destination binding. Its compiled
 local read, concrete boxing import and local write form a three-step target
 segment for any scalar lane.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

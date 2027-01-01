@@ -1,9 +1,27 @@
-import Fir.Wasm.Emit.ResidentFloat
-import Fir.Wasm.Concrete.BoxingCorrectness
-import FirTalos.ConcreteResidentAllocator
-import FirTalos.ConcreteResidentScalarBox
+module
+
+public import Fir.Wasm.Emit.ResidentFloat
+public import Fir.Wasm.Concrete.BoxingCorrectness
+public import FirTalos.ConcreteResidentAllocator
+public import FirTalos.ConcreteResidentScalarBox
+import all Fir.Wasm.Emit.ResidentFloat
+
+@[expose] public section
 
 namespace FirTalos.Concrete
+
+/-- Finds a local of an emitted function by computing with its concrete names. -/
+local macro "find_emitted_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?,
+    Fir.Wasm.Emit.ResidentFloat.float32BoxFunction,
+    Fir.Wasm.Emit.ResidentFloat.valueParam,
+    Fir.Wasm.Emit.ResidentFloat.addressLocal,
+    Fir.Wasm.Emit.ResidentFloat.savedScratchLocal,
+    Fir.Wasm.Emit.ResidentFloat.objectResultLocal,
+    Fir.Wasm.Emit.ResidentFloat.boxFunction,
+    Fir.Wasm.Emit.ResidentFloat.float32UnboxFunction,
+    Fir.Wasm.Emit.ResidentFloat.objectParam,
+    Fir.Wasm.Emit.ResidentFloat.unboxFunction])
 
 open Fir.Wasm.Concrete
 
@@ -19,7 +37,7 @@ width-specific proofs differ only at the payload reinterpret/store/load.
 
 namespace ResidentFloat
 
-private def u32 (value : Nat) : UInt32 := UInt32.ofNat value
+def u32 (value : Nat) : UInt32 := UInt32.ofNat value
 
 def equalsConstSource (kind : Fir.Wasm.AbiKind) (value : UInt32) :
     List Fir.Wasm.Instruction :=
@@ -359,7 +377,7 @@ theorem instructions_float32BoxFunction
         .ok (float32BoxProgram allocatorIndex) := by
   apply instructions_float32BoxSourceProgram float32BoxFunction_shape
     allocatorFound
-  all_goals rfl
+  all_goals find_emitted_local
 
 theorem instructions_floatBoxFunction
     {sourceModule : Fir.Wasm.Module} {allocatorIndex : Nat}
@@ -371,7 +389,7 @@ theorem instructions_floatBoxFunction
       Fir.Wasm.Emit.ResidentFloat.boxFunction.body =
         .ok (floatBoxProgram allocatorIndex) := by
   apply instructions_floatBoxSourceProgram floatBoxFunction_shape allocatorFound
-  all_goals rfl
+  all_goals find_emitted_local
 
 theorem instructions_float32UnboxFunction
     {sourceModule : Fir.Wasm.Module} :
@@ -383,7 +401,7 @@ theorem instructions_float32UnboxFunction
       (Fir.Wasm.Emit.ResidentFloat.float32UnboxFunction.params.toList ++
         Fir.Wasm.Emit.ResidentFloat.float32UnboxFunction.locals.toList)
       Fir.Wasm.Emit.ResidentFloat.float32UnboxFunction.params[0]!.1 =
-        some 0 := by rfl
+        some 0 := by find_emitted_local
   rw [float32UnboxFunction_shape]
   set_option maxRecDepth 100000 in
     simp [float32UnboxSourceProgram, unboxPrefixSource,
@@ -404,7 +422,7 @@ theorem instructions_floatUnboxFunction
       (Fir.Wasm.Emit.ResidentFloat.unboxFunction.params.toList ++
         Fir.Wasm.Emit.ResidentFloat.unboxFunction.locals.toList)
       Fir.Wasm.Emit.ResidentFloat.unboxFunction.params[0]!.1 = some 0 := by
-    rfl
+    find_emitted_local
   rw [floatUnboxFunction_shape]
   set_option maxRecDepth 100000 in
     simp [floatUnboxSourceProgram, unboxPrefixSource,

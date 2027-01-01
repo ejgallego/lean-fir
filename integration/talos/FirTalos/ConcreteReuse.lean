@@ -1,5 +1,7 @@
-import FirTalos.ConcreteRuntime
-import Fir.Wasm.Concrete.ClosureReuse
+module
+
+public import FirTalos.ConcreteRuntime
+public import Fir.Wasm.Concrete.ClosureReuse
 
 /-!
 # Host functions that reuse released blocks
@@ -12,6 +14,8 @@ the same addresses.
 The two operations of a closure application follow the emitted helpers call by
 call. A match on an exclusive closure keeps the block until the last projection.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Concrete

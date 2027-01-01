@@ -1,7 +1,9 @@
-import Fir.Compiler.HeapConstructors
-import FirTalos.HostedAllocation
-import FirTalos.HostedBindings
-import FirTalos.HostedOperands
+module
+
+public import Fir.Compiler.HeapConstructors
+public import FirTalos.HostedAllocation
+public import FirTalos.HostedBindings
+public import FirTalos.HostedOperands
 
 /-!
 # A hosted reference constructor from the first load to the continuation
@@ -12,6 +14,8 @@ takes exactly one instruction per argument. On success the call and write
 finish the segment. On a shortage the same prefix identifies the failing
 machine instruction.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

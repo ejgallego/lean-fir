@@ -1,7 +1,9 @@
-import Fir.Compiler.HeapArguments
-import Batteries.Data.List.Basic
-import FirTalos.Adapter
-import FirTalos.GenericTargetMachine
+module
+
+public import Fir.Compiler.HeapArguments
+public import Batteries.Data.List.Basic
+public import FirTalos.Adapter
+public import FirTalos.GenericTargetMachine
 
 /-!
 # Hosted operand-load segments
@@ -9,6 +11,8 @@ import FirTalos.GenericTargetMachine
 Compile and execute a flat sequence of erased constants and resolved local
 reads as one exact structured-machine segment.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedOperands
 

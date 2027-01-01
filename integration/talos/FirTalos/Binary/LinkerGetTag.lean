@@ -1,8 +1,11 @@
-import FirTalos.Binary.LinkerCall
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentRuntime
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.ResidentArrayReads
+module
+
+public import FirTalos.Binary.LinkerCall
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentRuntime
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.ResidentArrayReads
+import all Fir.Wasm.Emit.ResidentRuntime
 
 /-!
 # `getTag` as an operation of the linking theorem (both helper call and inline rewrite)
@@ -19,6 +22,8 @@ Neither theorem requires `Header.ExactWords` (`SameMemory.canonical`) — only
 `memory : ∀ {a b}, R a b → ResidentMemoryRel a.host.runtime.heap b.mem`,
 `clear : ∀ {a b}, R a b → R (clearFailure a) b`, and `ReadFault R ends getTagFn`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -75,9 +80,9 @@ set_option maxRecDepth 8000 in
 private theorem getTagFunction_body_adapted {sm : Fir.Wasm.Module} :
     FirTalos.instructions sm getTagFunction [] getTagFunction.body = .ok getTagProgram := by
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, AbiKind.uint64)]
-      objectParam = some 0 := by decide
+      objectParam = some 0 := by simp [FirTalos.findFVar?]
   have hRes : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, AbiKind.uint64)]
-      resultLocal = some 1 := by decide
+      resultLocal = some 1 := by simp [FirTalos.findFVar?, objectParam, resultLocal]
   simp [getTagFunction, getTagProgram, immediateBody, checkedHeapBody, alignedHeapBody,
     heapKindBody, promotedTagBody, requireFlag, loadFlags, equalsConst, offset,
     FirTalos.instructions, FirTalos.instruction, hObj, hRes, List.cons_append, List.nil_append,

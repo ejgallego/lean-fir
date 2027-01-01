@@ -15,7 +15,8 @@ namespace FirTalos.Binary.HelperStays
 open Lean (Name FVarId)
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (regl reglOne bind_ok PlanResult planCode batch_subst planTargets_defined)
-open private parameterAssignments localInitializations zeroValue from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (zeroValue)
+open Fir.Wasm.Emit.TailCall (parameterAssignments localInitializations)
 open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall rewriteInstructions rewriteInstruction
   freshLoopLabel functionBodyFallsThrough)
 open Fir.Wasm.Emit.TailCall (restartInstructions)

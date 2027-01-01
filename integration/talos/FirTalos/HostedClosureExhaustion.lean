@@ -19,7 +19,7 @@ open FirTalos.HostedTrace
 
 open private classified from FirTalos.HostedAllocation
 open FirTalos.HostedSteps (failedStore)
-open private representedKind from FirTalos.ConcreteResolver
+open FirTalos.Concrete (representedKind)
 
 variable {m : AddrMap} {h : Spec.Heap .bits32} {f : Name} {arity fixed : Nat}
   {ks : Array AbiKind} {xs : Array (Spec.Value .bits32)} {lanes : Array LaneValue}

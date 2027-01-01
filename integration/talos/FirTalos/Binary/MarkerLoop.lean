@@ -1,4 +1,7 @@
-import FirTalos.ResidentMark
+module
+
+public import FirTalos.ResidentMark
+import all Interpreter.Wasm.Wp.Loop
 
 /-!
 # The marker as a loop
@@ -7,6 +10,8 @@ The linker turns the call of the marker to itself at the end of a closure into a
 function then runs as a loop: the last capture of a closure is marked by the next round, on the same frame.
 `loop_runs` shows that this code does what `Marks` records, as `mark_runs` does for the generated code.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.MarkerLoop

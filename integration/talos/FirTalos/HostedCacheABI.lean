@@ -1,6 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedBackend
-import Fir.Compiler.CacheArity
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedBackend
+public import Fir.Compiler.CacheArity
+import all Fir.Wasm.Emit.CachedExport
+import all Fir.Wasm.Lower
+import all FirTalos.HostedBackend
 
 /-!
 # Result kinds of initializer rows
@@ -8,6 +13,8 @@ import Fir.Compiler.CacheArity
 Follow signatures backwards through cached-export routing, tail-call
 elimination and lowering, including both defined and imported functions.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

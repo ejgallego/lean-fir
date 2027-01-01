@@ -1,4 +1,9 @@
-import FirTalos.ConcreteResidentNat
+module
+
+public import FirTalos.ConcreteResidentNat
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 
@@ -85,6 +90,34 @@ theorem mulFunction_locals_size :
     Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals.size = 21 := by
   rfl
 
+/-- Finds a local of an emitted function by computing with its concrete names. -/
+local macro "find_emitted_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?,
+    Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction,
+    Fir.Wasm.Emit.ResidentNatArithmetic.leftParam,
+    Fir.Wasm.Emit.ResidentNatArithmetic.rightParam,
+    Fir.Wasm.Emit.ResidentNatArithmetic.leftCountLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.rightCountLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.countLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.partCountLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.partIndexLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.bitIndexLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.wordLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.leftLowLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.leftHighLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.rightLowLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.lowLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.highLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.carryLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.resultLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.temporaryLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.addendLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.multiplierLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.rawLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.raw64Local,
+    Fir.Wasm.Emit.ResidentNatArithmetic.savedScratchLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.objectResultLocal])
+
 /-- The adapter maps the actual symbolic immediate arm to the exact Talos
 program used by the execution proof. -/
 theorem instructions_immediateMulSource
@@ -109,42 +142,42 @@ theorem instructions_immediateMulSource
       (Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.params[0]!.1 =
-        some 0 := by decide
+        some 0 := by find_emitted_local
   have rightFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.params[1]!.1 =
-        some 1 := by decide
+        some 1 := by find_emitted_local
   have raw64Found : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals[18]!.1 =
-        some 20 := by decide
+        some 20 := by find_emitted_local
   have lowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals[10]!.1 =
-        some 12 := by decide
+        some 12 := by find_emitted_local
   have highFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals[11]!.1 =
-        some 13 := by decide
+        some 13 := by find_emitted_local
   have rawFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals[17]!.1 =
-        some 19 := by decide
+        some 19 := by find_emitted_local
   have savedFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals[19]!.1 =
-        some 21 := by decide
+        some 21 := by find_emitted_local
   have resultFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNatArithmetic.mulFunction.locals[20]!.1 =
-        some 22 := by decide
+        some 22 := by find_emitted_local
   simp [immediateMulSource, immediateMulProgram,
     Fir.Wasm.Emit.ResidentBigNumeric.immediateNaturalPayload,
     ResidentPrimitives.immediateNaturalPayload,
@@ -191,8 +224,8 @@ theorem instructions_mulFunctionBody_of_shape
   rw [shape]
   apply ResidentPrimitives.instructions_withImmediateNaturalPair
       (leftIndex := 0) (rightIndex := 1)
-  · decide
-  · decide
+  · find_emitted_local
+  · find_emitted_local
   · exact instructions_immediateMulSource (labels := [none]) makeNaturalFound
   · exact fallbackAdapted
 

@@ -43,9 +43,7 @@ front-end stages to `s₁` and composes with `hostedEntry_binaryRuns` and
 
 set_option autoImplicit false
 
-open private zeroValue from Fir.Wasm.Emit.TailCall
-
-private abbrev tcZeroValue := zeroValue
+open Fir.Wasm.Emit.TailCall (zeroValue)
 
 private theorem tcZeroValue_def (kind : Fir.Wasm.AbiKind) :
     tcZeroValue kind = match kind with
@@ -85,12 +83,14 @@ open Fir.Wasm.Emit.ResidentRuntime (getTagCallSiteRewrite)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState.function RefinementState.facts)
 open Fir.Wasm.Emit.ResidentCallSite (RefinementState refineFunctionLocalsOnce)
 open Fir.Wasm.Emit.ResidentRelease (specializeCheckedDecrementInstructions)
-open private parameterAssignments functionLocalNames containsFVar insertFVar intersectFVars
-  isFunctionLocal mergeAssigned AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.branches
+open private maxLabelOrdinal freshLoopLabel_not_contains from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (boundLabels)
+open Fir.Wasm.Emit.TailCall (containsLabel)
+open Fir.Wasm.Emit.TailCall (isFunctionLocal)
+open Fir.Wasm.Emit.TailCall (parameterAssignments functionLocalNames containsFVar insertFVar
+  intersectFVars mergeAssigned AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.branches
   AssignmentFlow.needsInitialization analyzeInstructions analyzeInstruction
-  localsNeedingInitialization localInitializations boundLabels containsLabel maxLabelOrdinal
-  freshLoopLabel_not_contains
-  from Fir.Wasm.Emit.TailCall
+  localsNeedingInitialization localInitializations)
 open Fir.Wasm.Emit.TailCall (sameFVar)
 open Fir.Wasm.Emit.TailCall (functionBodyFallsThrough freshLoopLabel rewriteInstructions
   rewriteInstruction containsDirectSelfTailCall instructionContainsDirectSelfTailCall)

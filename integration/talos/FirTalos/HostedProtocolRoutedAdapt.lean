@@ -41,8 +41,7 @@ by inverting Talos's `Wasm.Module.validate` backwards across `TailCall.eliminate
 
 set_option autoImplicit false
 
-open private zeroValue from Fir.Wasm.Emit.TailCall
-private abbrev tcZeroValue := zeroValue
+open Fir.Wasm.Emit.TailCall (zeroValue)
 
 private theorem tcZeroValue_eq (k : Fir.Wasm.AbiKind) :
     tcZeroValue k = match k with
@@ -67,9 +66,12 @@ open private lower_functions_of_success filterMapM_source_of_mem findDecl_of_nam
   from FirTalos.HostedBackend
 open private declarationNames_nodup from Fir.Wasm.Validate
 open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
-open private parameterAssignments localInitializations localsNeedingInitialization containsFVar
-  boundLabels containsLabel freshLoopLabel_not_contains functionBodyFallsThrough_of_checked
+open private freshLoopLabel_not_contains functionBodyFallsThrough_of_checked
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (boundLabels)
+open Fir.Wasm.Emit.TailCall (containsLabel)
+open Fir.Wasm.Emit.TailCall (parameterAssignments localInitializations localsNeedingInitialization
+  containsFVar)
 open Fir.Wasm.Emit.TailCall (sameFVar)
 open Fir.Wasm.Emit.TailCall (functionBodyFallsThrough freshLoopLabel rewriteInstructions
   rewriteInstruction containsDirectSelfTailCall instructionContainsDirectSelfTailCall)

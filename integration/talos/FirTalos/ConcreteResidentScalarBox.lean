@@ -1,7 +1,12 @@
-import Fir.Wasm.Emit.ResidentScalarBox
-import Fir.Wasm.Concrete.BoxingCorrectness
-import FirTalos.ConcreteResidentAllocator
-import FirTalos.ConcreteResidentNat
+module
+
+public import Fir.Wasm.Emit.ResidentScalarBox
+public import Fir.Wasm.Concrete.BoxingCorrectness
+public import FirTalos.ConcreteResidentAllocator
+public import FirTalos.ConcreteResidentNat
+import all Fir.Wasm.Emit.ResidentScalarBox
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 
@@ -19,7 +24,7 @@ the concrete boxed-scalar refinement.
 
 namespace ResidentScalarBox
 
-private def u32 (value : Nat) : UInt32 := UInt32.ofNat value
+def u32 (value : Nat) : UInt32 := UInt32.ofNat value
 
 /-- W6 spelling of W7's checked equality guard. -/
 def equalsConstSource (kind : Fir.Wasm.AbiKind) (value : UInt32) :
@@ -575,6 +580,19 @@ theorem instructions_boxUInt16SourceProgram
       savedSet, savedGet, resultSet, resultGet,
       Bind.bind, Except.bind, pure, Except.pure]
 
+/-- Finds a local of an emitted function by computing with its concrete names. -/
+local macro "find_emitted_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?,
+    Fir.Wasm.Emit.ResidentScalarBox.boxUInt16Function,
+    Fir.Wasm.Emit.ResidentScalarBox.valueParam,
+    Fir.Wasm.Emit.ResidentScalarBox.rawLocal,
+    Fir.Wasm.Emit.ResidentScalarBox.savedScratchLocal,
+    Fir.Wasm.Emit.ResidentScalarBox.objectResultLocal,
+    Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function,
+    Fir.Wasm.Emit.ResidentScalarBox.addressLocal,
+    Fir.Wasm.Emit.ResidentScalarBox.unboxUInt64Function,
+    Fir.Wasm.Emit.ResidentScalarBox.objectParam])
+
 /-- The installed production tagged alias adapts to exactly the same physical
 program as generic `fir_box_uint16`; symbolic `.tagged` metadata does not
 change any wasm i32 instruction. -/
@@ -588,7 +606,7 @@ theorem instructions_boxUInt16TaggedFunction
     Fir.Wasm.Emit.ResidentScalarBox.boxUInt16TaggedFunction_exactSourceShape
   apply instructions_boxUInt16SourceProgram boxUInt16TaggedFunction_shape
   all_goals rw [paramsEq, localsEq]
-  all_goals decide
+  all_goals find_emitted_local
 
 /-- Any source helper with the exact-object `UInt64` alias shape adapts to the
 same heap-only physical program as the generic helper.  The `.object` result
@@ -674,7 +692,7 @@ theorem instructions_boxUInt64ObjectFunction
   apply instructions_boxUInt64ObjectSourceProgram
     boxUInt64ObjectFunction_shape allocatorFound
   all_goals rw [paramsEq, localsEq]
-  all_goals decide
+  all_goals find_emitted_local
 
 /-- The adapter preserves the complete production box body exactly. -/
 theorem instructions_boxUInt64Function
@@ -690,27 +708,27 @@ theorem instructions_boxUInt64Function
       (Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.params.toList ++
         Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.locals.toList)
       Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.params[0]!.1 =
-        some 0 := by decide
+        some 0 := by find_emitted_local
   have rawFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.params.toList ++
         Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.locals.toList)
       Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.locals[0]!.1 =
-        some 1 := by decide
+        some 1 := by find_emitted_local
   have addressFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.params.toList ++
         Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.locals.toList)
       Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.locals[1]!.1 =
-        some 2 := by decide
+        some 2 := by find_emitted_local
   have savedFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.params.toList ++
         Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.locals.toList)
       Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.locals[2]!.1 =
-        some 3 := by decide
+        some 3 := by find_emitted_local
   have resultFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.params.toList ++
         Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.locals.toList)
       Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.locals[3]!.1 =
-        some 4 := by decide
+        some 4 := by find_emitted_local
   rw [boxUInt64Function_shape]
   set_option maxRecDepth 100000 in
     simp [boxUInt64SourceProgram, boxUInt64Program, storeAddress32Source,
@@ -731,7 +749,7 @@ theorem instructions_unboxUInt64Function
       (Fir.Wasm.Emit.ResidentScalarBox.unboxUInt64Function.params.toList ++
         Fir.Wasm.Emit.ResidentScalarBox.unboxUInt64Function.locals.toList)
       Fir.Wasm.Emit.ResidentScalarBox.unboxUInt64Function.params[0]!.1 =
-        some 0 := by decide
+        some 0 := by find_emitted_local
   rw [unboxUInt64Function_shape]
   set_option maxRecDepth 100000 in
     simp [unboxUInt64SourceProgram, unboxUInt64Program,

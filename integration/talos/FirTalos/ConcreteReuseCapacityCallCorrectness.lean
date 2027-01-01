@@ -1,6 +1,10 @@
-import FirTalos.ConcreteReuseCapacityProgramCorrectness
-import FirTalos.ConcreteClosureDispatch
-import FirTalos.ConcreteCompilerCorrectness
+module
+
+public import FirTalos.ConcreteReuseCapacityProgramCorrectness
+public import FirTalos.ConcreteClosureDispatch
+public import FirTalos.ConcreteCompilerCorrectness
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

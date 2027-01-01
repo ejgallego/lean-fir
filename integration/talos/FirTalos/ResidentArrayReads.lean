@@ -1,7 +1,13 @@
-import Fir.Compiler.ArrayHost
-import Fir.Wasm.Concrete.SpecHeapCanonical
-import FirTalos.ConcreteResidentArray
-import FirTalos.ConcreteResidentNat
+module
+
+public import Fir.Compiler.ArrayHost
+public import Fir.Wasm.Concrete.SpecHeapCanonical
+public import FirTalos.ConcreteResidentArray
+public import FirTalos.ConcreteResidentNat
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentNumeric
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -14,6 +20,31 @@ memory is unchanged.
 -/
 
 namespace FirTalos.ResidentArrayReads
+
+/-- Finds a local of an emitted function by computing with its concrete names. -/
+local macro "find_emitted_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?,
+    Fir.Wasm.Emit.ResidentArray.usizeFunction,
+    Fir.Wasm.Emit.ResidentArray.usizeFunctionFor,
+    Fir.Wasm.Emit.ResidentArray.erasedParam,
+    Fir.Wasm.Emit.ResidentArray.arrayParam,
+    Fir.Wasm.Emit.ResidentArray.sizeLocal,
+    Fir.Wasm.Emit.ResidentArray.sizeFunction,
+    Fir.Wasm.Emit.ResidentArray.sizeFunctionFor,
+    Fir.Wasm.Emit.ResidentArray.rawLocal,
+    Fir.Wasm.Emit.ResidentArray.savedScratchLocal,
+    Fir.Wasm.Emit.ResidentArray.taggedResultLocal,
+    Fir.Wasm.Emit.ResidentArray.ugetBorrowedFunction,
+    Fir.Wasm.Emit.ResidentArray.ugetBorrowedFunctionFor,
+    Fir.Wasm.Emit.ResidentArray.indexParam,
+    Fir.Wasm.Emit.ResidentArray.proofParam,
+    Fir.Wasm.Emit.ResidentArray.indexLocal,
+    Fir.Wasm.Emit.ResidentArray.countLocal,
+    Fir.Wasm.Emit.ResidentArray.sourceCursorLocal,
+    Fir.Wasm.Emit.ResidentNumeric.validateNaturalFunction,
+    Fir.Wasm.Emit.ResidentNumeric.valueParam,
+    Fir.Wasm.Emit.ResidentNumeric.naturalHighFunction,
+    Fir.Wasm.Emit.ResidentNumeric.naturalLowFunction])
 
 open Lean (FVarId)
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete
@@ -275,9 +306,9 @@ theorem usize_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     tf.body = usizeProgram ++ FirTalos.functionTerminal sm ResidentArray.usizeFunction := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have array : FirTalos.findFVar? (ResidentArray.usizeFunction.params.toList ++
-      ResidentArray.usizeFunction.locals.toList) ResidentArray.usizeFunction.params[1]!.1 = some 1 := by decide
+      ResidentArray.usizeFunction.locals.toList) ResidentArray.usizeFunction.params[1]!.1 = some 1 := by find_emitted_local
   have size : FirTalos.findFVar? (ResidentArray.usizeFunction.params.toList ++
-      ResidentArray.usizeFunction.locals.toList) ResidentArray.usizeFunction.locals[0]!.1 = some 2 := by decide
+      ResidentArray.usizeFunction.locals.toList) ResidentArray.usizeFunction.locals[0]!.1 = some 2 := by find_emitted_local
   rw [usize_shape]
   simp [requireArraySource, requireArrayProgram, ResidentArray.loadArraySizeSourceProgram,
     ResidentArray.loadArraySizeProgram, usizeProgram, ResidentPrimitives.unsignedI32RoundTrip,
@@ -426,15 +457,15 @@ theorem size_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     tf.body = sizeProgram ++ FirTalos.functionTerminal sm sizer := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have array : FirTalos.findFVar? (sizer.params.toList ++ sizer.locals.toList) sizer.params[1]!.1 = some 1 := by
-    decide
+    simp only [sizer]; find_emitted_local
   have size : FirTalos.findFVar? (sizer.params.toList ++ sizer.locals.toList) sizer.locals[0]!.1 = some 2 := by
-    decide
+    simp only [sizer]; find_emitted_local
   have raw : FirTalos.findFVar? (sizer.params.toList ++ sizer.locals.toList) sizer.locals[1]!.1 = some 3 := by
-    decide
+    simp only [sizer]; find_emitted_local
   have saved : FirTalos.findFVar? (sizer.params.toList ++ sizer.locals.toList) sizer.locals[2]!.1 = some 4 := by
-    decide
+    simp only [sizer]; find_emitted_local
   have result : FirTalos.findFVar? (sizer.params.toList ++ sizer.locals.toList) sizer.locals[3]!.1 = some 5 := by
-    decide
+    simp only [sizer]; find_emitted_local
   rw [size_shape]
   simp [requireArraySource, requireArrayProgram, ResidentArray.loadArraySizeSourceProgram,
     ResidentArray.loadArraySizeProgram, sizeProgram, ResidentNat.retypeRawObjectResultProgram,
@@ -501,11 +532,11 @@ theorem uget_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     (adapted : FirTalos.function sm borrowed = .ok tf) :
     tf.body = ugetProgram ++ FirTalos.functionTerminal sm borrowed := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
-  have p1 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.params[1]!.1 = some 1 := by decide
-  have p2 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.params[2]!.1 = some 2 := by decide
-  have l0 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.locals[0]!.1 = some 4 := by decide
-  have l1 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.locals[1]!.1 = some 5 := by decide
-  have l3 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.locals[3]!.1 = some 7 := by decide
+  have p1 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.params[1]!.1 = some 1 := by (simp only [borrowed]; find_emitted_local)
+  have p2 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.params[2]!.1 = some 2 := by (simp only [borrowed]; find_emitted_local)
+  have l0 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.locals[0]!.1 = some 4 := by (simp only [borrowed]; find_emitted_local)
+  have l1 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.locals[1]!.1 = some 5 := by (simp only [borrowed]; find_emitted_local)
+  have l3 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.locals[3]!.1 = some 7 := by (simp only [borrowed]; find_emitted_local)
   rw [uget_shape, List.append_assoc, List.append_assoc, List.append_assoc]
   refine instructions_append (array_adapted p1) (instructions_append (b := _ ++ (_ ++ _)) ?_
     (instructions_append (a := [.localGet 2] ++ (ResidentPrimitives.unsignedI32RoundTrip ++
@@ -670,21 +701,21 @@ theorem naturalCalls {sm : Fir.Wasm.Module} {check high low : Nat} {tc th tl : W
     NaturalCalls env module check high low st word (word >>> 1) where
   check tail := by
     refine fast_runs (out := []) (fast' := [.ret]) (p := ResidentNumeric.validateNaturalFunction.params[0]!.1)
-      rfl (by decide) rfl rfl ?_ odd ?_ checkOk noCheck atCheck
+      rfl (by find_emitted_local) rfl rfl ?_ odd ?_ checkOk noCheck atCheck
     · simp [FirTalos.instructions, FirTalos.instruction, Bind.bind, Except.bind, pure, Except.pure]
     · intro Q locals _ done
       simpa using done
   high tail := by
     refine fast_runs (out := [.i32 0]) (fast' := [.const 0, .ret])
       (p := ResidentNumeric.naturalHighFunction.params[0]!.1)
-      rfl (by decide) rfl rfl ?_ odd ?_ highOk noHigh atHigh
+      rfl (by find_emitted_local) rfl rfl ?_ odd ?_ highOk noHigh atHigh
     · simp [FirTalos.instructions, FirTalos.instruction, Bind.bind, Except.bind, pure, Except.pure]
     · intro Q locals _ done
       simpa using done
   low tail := by
     have first : FirTalos.findFVar? (ResidentNumeric.naturalLowFunction.params.toList ++
       ResidentNumeric.naturalLowFunction.locals.toList) ResidentNumeric.naturalLowFunction.params[0]!.1 = some 0 := by
-        decide
+        find_emitted_local
     refine fast_runs (out := [.i32 (word >>> 1)]) (fast' := [.localGet 0, .const 1, .shrU, .ret])
       (p := ResidentNumeric.naturalLowFunction.params[0]!.1)
       (fast := [.localGet ResidentNumeric.naturalLowFunction.params[0]!.1, .i32Const .uint32 1, .i32ShrU, .ret])

@@ -1,12 +1,17 @@
-import Fir.Wasm.Emit.ResidentRelease
-import Fir.Wasm.Concrete.OwnershipFrameCorrectness
-import Fir.Wasm.Concrete.PayloadMutationFrameCorrectness
-import FirTalos.ConcreteResidentAllocator
-import FirTalos.ConcreteResidentMemory
-import FirTalos.Correctness.Adapter
-import FirTalos.Correctness.Function
-import Interpreter.Wasm.Wp.Loop
-import Interpreter.Wasm.Wp.Tactic
+module
+
+public import Fir.Wasm.Emit.ResidentRelease
+public import Fir.Wasm.Concrete.OwnershipFrameCorrectness
+public import Fir.Wasm.Concrete.PayloadMutationFrameCorrectness
+public import FirTalos.ConcreteResidentAllocator
+public import FirTalos.ConcreteResidentMemory
+public import FirTalos.Correctness.Adapter
+public import FirTalos.Correctness.Function
+public import Interpreter.Wasm.Wp.Loop
+public import Interpreter.Wasm.Wp.Tactic
+import all Fir.Wasm.Emit.ResidentRelease
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 
@@ -471,7 +476,16 @@ theorem generatedDecrementOnceFunction_parameterFound
     · contradiction
     · simp only [pure, Except.pure, Except.ok.injEq] at generated
       subst sourceFunction
-      fin_cases index <;> rfl
+      fin_cases index <;> simp [FirTalos.findFVar?,
+        Fir.Wasm.Emit.ResidentRelease.objectParam, Fir.Wasm.Emit.ResidentRelease.checkParam,
+        Fir.Wasm.Emit.ResidentRelease.addressLocal, Fir.Wasm.Emit.ResidentRelease.kindLocal,
+        Fir.Wasm.Emit.ResidentRelease.countLocal,
+        Fir.Wasm.Emit.ResidentRelease.captureCountLocal,
+        Fir.Wasm.Emit.ResidentRelease.descriptorLocal,
+        Fir.Wasm.Emit.ResidentRelease.refCountLocal, Fir.Wasm.Emit.ResidentRelease.flagsLocal,
+        Fir.Wasm.Emit.ResidentRelease.markerLocal,
+        Fir.Wasm.Emit.ResidentRelease.arrayCursorLocal,
+        Fir.Wasm.Emit.ResidentRelease.arrayIndexLocal]
 
 /-- Every generated decrement local resolves immediately after the two
 parameters.  This is the complete production-local map used by exact adapter
@@ -494,7 +508,16 @@ theorem generatedDecrementOnceFunction_localFound
     · contradiction
     · simp only [pure, Except.pure, Except.ok.injEq] at generated
       subst sourceFunction
-      fin_cases index <;> rfl
+      fin_cases index <;> simp [FirTalos.findFVar?,
+        Fir.Wasm.Emit.ResidentRelease.objectParam, Fir.Wasm.Emit.ResidentRelease.checkParam,
+        Fir.Wasm.Emit.ResidentRelease.addressLocal, Fir.Wasm.Emit.ResidentRelease.kindLocal,
+        Fir.Wasm.Emit.ResidentRelease.countLocal,
+        Fir.Wasm.Emit.ResidentRelease.captureCountLocal,
+        Fir.Wasm.Emit.ResidentRelease.descriptorLocal,
+        Fir.Wasm.Emit.ResidentRelease.refCountLocal, Fir.Wasm.Emit.ResidentRelease.flagsLocal,
+        Fir.Wasm.Emit.ResidentRelease.markerLocal,
+        Fir.Wasm.Emit.ResidentRelease.arrayCursorLocal,
+        Fir.Wasm.Emit.ResidentRelease.arrayIndexLocal]
 
 /-- W7's terminal-word header probe adapts exactly to the Talos hot-path
 prefix used by the resident-memory proof. -/

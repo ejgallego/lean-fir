@@ -1,6 +1,10 @@
-import FirTalos.Binary.RoutedImports
-import FirTalos.Binary.RoutedFunctions
-import FirTalos.Binary.RoutedShape
+module
+
+public import FirTalos.Binary.RoutedImports
+public import FirTalos.Binary.RoutedFunctions
+public import FirTalos.Binary.RoutedShape
+import all Fir.Wasm.Validate
+import all FirTalos.ExportRoutingRefinementRoute
 
 /-!
 # Export routing preserves symbolic validation
@@ -9,6 +13,8 @@ For every successful route, a validated module stays valid. The proof
 checks the loader and the evaluator separately, retains the indexed import
 prefix and permits the order of first use in function bodies to change.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.RoutedOps

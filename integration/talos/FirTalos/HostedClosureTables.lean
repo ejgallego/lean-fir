@@ -1,10 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.HeapClosures
-import FirTalos.Binary.BinaryNamesTyping
-import FirTalos.ConcreteRuntimeAlignment
-import FirTalos.ExportRoutingRefinementExports
-import FirTalos.HostedBackend
-import FirTalos.HostedReadResolver
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.HeapClosures
+public import FirTalos.Binary.BinaryNamesTyping
+public import FirTalos.ConcreteRuntimeAlignment
+public import FirTalos.ExportRoutingRefinementExports
+public import FirTalos.HostedBackend
+public import FirTalos.HostedReadResolver
+import all Fir.Compiler.HeapClosures
+import all FirTalos.HostedReadResolver
+import all FirTalos.ExportRoutingRefinementExports
 
 /-!
 # The tables of a validated module serve its partial applications
@@ -15,6 +20,8 @@ lookups of the allocator succeed as soon as the positions in the tables fit
 the 32-bit fields of the header. Nothing is assumed about the pass that built
 the module, so the lemma also covers a module with routed exports.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

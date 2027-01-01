@@ -1,5 +1,8 @@
-import FirTalos.HostedReturn
-import FirTalos.HostedBackend
+module
+
+public import FirTalos.HostedReturn
+public import FirTalos.HostedBackend
+import all FirTalos.HostedBackend
 
 /-!
 # Entry to a compiled regular declaration
@@ -8,6 +11,8 @@ The source binder records the parameter pairs in reverse order. The
 lowering pass restores declaration order before emitting numeric local
 slots. Match both traversals against the same related input arrays.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

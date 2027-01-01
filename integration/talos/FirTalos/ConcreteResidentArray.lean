@@ -1,9 +1,13 @@
-import Fir.Wasm.Emit.ResidentArray
-import Fir.Wasm.Concrete.ArrayAdmissionCorrectness
-import Fir.Wasm.Concrete.ArrayMutationCorrectness
-import FirTalos.ConcreteResidentBigNumeric
-import FirTalos.ConcreteResidentPrimitives
-import FirTalos.ConcreteResidentRelease
+module
+
+public import Fir.Wasm.Emit.ResidentArray
+public import Fir.Wasm.Concrete.ArrayAdmissionCorrectness
+public import Fir.Wasm.Concrete.ArrayMutationCorrectness
+public import FirTalos.ConcreteResidentBigNumeric
+public import FirTalos.ConcreteResidentPrimitives
+public import FirTalos.ConcreteResidentRelease
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

@@ -1,6 +1,8 @@
-import FirTalos.Binary.LinkerCall
-import FirTalos.ConcreteResidentMemory
-import FirTalos.ConcreteRuntime
+module
+
+public import FirTalos.Binary.LinkerCall
+public import FirTalos.ConcreteResidentMemory
+public import FirTalos.ConcreteRuntime
 
 /-!
 # Shared same-memory relation and read-transport helpers for resident operations
@@ -16,6 +18,8 @@ Notice that `liveHeaderMem_of_readLiveHeader` does **not** require
 write headers (`isShared`, `objectProj`, `getTag`) depend only on
 `memory : ∀ {a b}, R a b → ResidentMemoryRel a.host.runtime.heap b.mem`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

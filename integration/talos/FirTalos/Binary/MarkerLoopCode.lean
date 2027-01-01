@@ -1,5 +1,9 @@
-import FirTalos.Binary.MarkerLoop
-import FirTalos.TailCallRefinementStatic
+module
+
+public import FirTalos.Binary.MarkerLoop
+public import FirTalos.TailCallRefinementStatic
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # The code of the marker after the linker
@@ -7,6 +11,8 @@ import FirTalos.TailCallRefinementStatic
 `TailCall.rewriteFunction` puts the body of the marker in a loop and replaces the call for the last capture of each closure
 shape. The adapted function has the body that `loop_runs` is about, so the marker of a binary marks in both forms.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.MarkerLoop
@@ -24,7 +30,7 @@ open Fir.Wasm.Emit.ResidentCache (markPersistentName markPersistentFunction desc
   markSlots equalsConst trapWhenTrue requireTrue u32 objectParam addressLocal flagsLocal kindLocal
   countLocal captureCountLocal descriptorLocal allocationBytesLocal allocationEndLocal cursorLocal
   indexLocal)
-open private localsNeedingInitialization containsFVar from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (localsNeedingInitialization containsFVar)
 open Fir.Wasm.Emit.TailCall (rewriteInstructions rewriteInstruction freshLoopLabel
   containsDirectSelfTailCall functionBodyFallsThrough)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
@@ -246,7 +252,9 @@ theorem update_vars {sm : Fir.Wasm.Module} {g : Function} (vars : Vars g) (label
     Except.bind, pure, Except.pure]
   rfl
 
-theorem names_nodup : (names.map (·.1.name)).Nodup := by decide
+theorem names_nodup : (names.map (·.1.name)).Nodup := by
+  simp [names, objectParam, addressLocal, flagsLocal, kindLocal, countLocal, captureCountLocal,
+    descriptorLocal, allocationBytesLocal, allocationEndLocal, cursorLocal, indexLocal]
 
 section
 variable {sm : Fir.Wasm.Module} {f g : Function} {self : Nat} {shapes : Array (Array AbiKind)}

@@ -38,7 +38,7 @@ open private u32 valueParam leftParam rightParam flavorParam leftFlavorParam rig
   from Fir.Wasm.Emit.ResidentBigNumeric
 open Fir.Wasm.Emit.ResidentBigNumeric (load32)
 
-open private equalsConstProgram loadHeaderProgram from FirTalos.ConcreteResidentBigNumeric
+open FirTalos.Concrete.ResidentBigNumeric (equalsConstProgram loadHeaderProgram)
 open FirTalos.Concrete.ResidentBigNumeric (requireOrdinaryOrPersistentProgram)
 abbrev DecisionKind := ResidentBigNumeric.DecisionKind
 

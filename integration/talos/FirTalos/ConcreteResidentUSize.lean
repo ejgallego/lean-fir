@@ -1,8 +1,22 @@
-import Fir.Wasm.Emit.ResidentUSize
-import FirTalos.ConcreteResidentNat
-import FirTalos.ConcreteResidentPrimitives
+module
+
+public import Fir.Wasm.Emit.ResidentUSize
+public import FirTalos.ConcreteResidentNat
+public import FirTalos.ConcreteResidentPrimitives
+import all Fir.Wasm.Emit.ResidentUSize
+
+@[expose] public section
 
 namespace FirTalos.Concrete
+
+/-- Finds a local of an emitted function by computing with its concrete names. -/
+local macro "find_emitted_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?,
+    Fir.Wasm.Emit.ResidentUSize.ofNatFunction,
+    Fir.Wasm.Emit.ResidentUSize.valueParam,
+    Fir.Wasm.Emit.ResidentUSize.ofNatLTFunction,
+    Fir.Wasm.Emit.ResidentUSize.erasedParam,
+    Fir.Wasm.Emit.ResidentUSize.toNatFunction])
 
 open Fir.Wasm.Concrete
 
@@ -147,7 +161,7 @@ theorem instructions_conversionFunctionBody_of_shape
       ((conversionFunction kind).params.toList ++
         (conversionFunction kind).locals.toList)
       (conversionFunction kind).params[0]!.1 = some 0 := by
-    cases kind <;> decide
+    cases kind <;> (simp only [conversionFunction]; find_emitted_local)
   have immediateAdapted := instructions_immediateSource
     (sourceModule := sourceModule) (labels := [none]) valueFound
   cases kind <;>
@@ -433,7 +447,7 @@ theorem terminatesWith_conversionFunctionChecked_of_adapted
       ((conversionFunction kind).params.toList ++
         (conversionFunction kind).locals.toList)
       (conversionFunction kind).params[0]!.1 = some 0 := by
-    cases kind <;> decide
+    cases kind <;> (simp only [conversionFunction]; find_emitted_local)
   have fallbackAdapted : FirTalos.instructions sourceModule
       (conversionFunction kind) [none]
       (checkedSource (conversionFunction kind).params[0]!.1) =
@@ -556,7 +570,7 @@ theorem instructions_immediateSource
       (Fir.Wasm.Emit.ResidentUSize.toNatFunction.params.toList ++
         Fir.Wasm.Emit.ResidentUSize.toNatFunction.locals.toList)
       Fir.Wasm.Emit.ResidentUSize.toNatFunction.params[0]!.1 = some 0 := by
-    decide
+    find_emitted_local
   simp [immediateSource, immediateProgram,
     ResidentPrimitives.unsignedI32RoundTrip, FirTalos.instructions,
     FirTalos.instruction, valueFound, Bind.bind, Except.bind, pure,
@@ -578,7 +592,7 @@ theorem instructions_checkedSource
       (Fir.Wasm.Emit.ResidentUSize.toNatFunction.params.toList ++
         Fir.Wasm.Emit.ResidentUSize.toNatFunction.locals.toList)
       Fir.Wasm.Emit.ResidentUSize.toNatFunction.params[0]!.1 = some 0 := by
-    decide
+    find_emitted_local
   simp [checkedSource, checkedProgram,
     ResidentPrimitives.unsignedI32RoundTrip, FirTalos.instructions,
     FirTalos.instruction, valueFound, makeNaturalFound, Bind.bind,
@@ -598,7 +612,7 @@ theorem instructions_toNatFunctionBody
       (Fir.Wasm.Emit.ResidentUSize.toNatFunction.params.toList ++
         Fir.Wasm.Emit.ResidentUSize.toNatFunction.locals.toList)
       Fir.Wasm.Emit.ResidentUSize.toNatFunction.params[0]!.1 = some 0 := by
-    decide
+    find_emitted_local
   have immediateAdapted : FirTalos.instructions sourceModule
       Fir.Wasm.Emit.ResidentUSize.toNatFunction [none]
       (immediateSource

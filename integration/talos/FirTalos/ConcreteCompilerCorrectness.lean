@@ -1,5 +1,9 @@
-import FirTalos.ConcreteSupportedExportCorrectness
-import FirTalos.ConcreteReuseCapacityCorrectness
+module
+
+public import FirTalos.ConcreteSupportedExportCorrectness
+public import FirTalos.ConcreteReuseCapacityCorrectness
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

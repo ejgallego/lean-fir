@@ -1,8 +1,10 @@
-import FirTalos.HostedReads
-import FirTalos.HostedConstructors
-import FirTalos.HostedTrace
-import Fir.Compiler.Simulation.Ranked
-import Fir.Wasm.LowerInversion
+module
+
+public import FirTalos.HostedReads
+public import FirTalos.HostedConstructors
+public import FirTalos.HostedTrace
+public import Fir.Compiler.Simulation.Ranked
+public import Fir.Wasm.LowerInversion
 
 /-!
 # Re-entering the compiled continuation
@@ -12,6 +14,8 @@ successfully. The relation retains the public trace, world, original host
 addresses, expression stack, outer program and frames. A successful local
 binding must recover the same relation on the actual compiled suffix.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

@@ -1,4 +1,8 @@
-import FirTalos.Correctness.Lowering
+module
+
+public import FirTalos.Correctness.Lowering
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

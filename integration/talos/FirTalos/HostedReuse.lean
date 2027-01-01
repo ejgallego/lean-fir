@@ -1,6 +1,8 @@
-import FirTalos.HostedSteps
-import Fir.Compiler.HeapReuse
-import Fir.Wasm.Concrete.SpecHeapReleased
+module
+
+public import FirTalos.HostedSteps
+public import Fir.Compiler.HeapReuse
+public import Fir.Wasm.Concrete.SpecHeapReleased
 
 /-!
 # Steps of the hosts that reuse released blocks
@@ -9,6 +11,8 @@ Every reusing host function returns with the new heap and the new list of
 blocks, or it traps. It traps only if the operation also fails at the
 frontier, so the exhaustion proofs for the frontier apply.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedReuse

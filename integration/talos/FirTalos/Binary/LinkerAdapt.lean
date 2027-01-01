@@ -1,10 +1,14 @@
-import FirTalos.Binary.EmittedCode
-import FirTalos.Binary.LinkerKeep
-import FirTalos.Binary.Linking
-import FirTalos.Adapter
-import FirTalos.Binary.LinkerGlobals
+module
+
+public import FirTalos.Binary.EmittedCode
+public import FirTalos.Binary.LinkerKeep
+public import FirTalos.Binary.Linking
+public import FirTalos.Adapter
+public import FirTalos.Binary.LinkerGlobals
 
 /-! # From symbolic code to the relation of the linking theorem -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

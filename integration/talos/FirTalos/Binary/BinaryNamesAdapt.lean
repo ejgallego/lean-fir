@@ -1,5 +1,8 @@
-import FirTalos.Binary.BinaryNamesTyping
-import FirTalos.Correctness.Exports
+module
+
+public import FirTalos.Binary.BinaryNamesTyping
+public import FirTalos.Correctness.Exports
+import all Fir.Wasm.Validate
 
 /-!
 # The translation of a renamed module
@@ -8,6 +11,8 @@ If the original and the renamed module both translate, then the two results
 differ at most in the names of the exports (`adapt_ren`). The second part is about
 the table of operations and the imports of the renamed module.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

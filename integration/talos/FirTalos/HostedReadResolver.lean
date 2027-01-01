@@ -1,7 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ConcreteResolver
-import Fir.Wasm.Examples
-import Fir.Wasm.RuntimeOpLaws
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ConcreteResolver
+public import Fir.Wasm.Examples
+public import Fir.Wasm.RuntimeOpLaws
+import all Fir.Wasm.Validate
+meta import Fir.Wasm.WellFormed
+meta import Fir.Wasm.ABI
+meta import Fir.Wasm.Examples
+meta import Fir.Wasm.Validate
+meta import FirTalos.ConcreteResolver
 
 /-!
 # Host resolution for validated read modules
@@ -11,6 +19,8 @@ external import metadata. Concrete host availability remains an explicit
 per-operation premise because the resolver intentionally supports a strict
 runtime subset.
 -/
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

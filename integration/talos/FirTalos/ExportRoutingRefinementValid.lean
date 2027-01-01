@@ -1,6 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ExportRoutingRefinementPlan
-import FirTalos.HostedReadResolver
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ExportRoutingRefinementPlan
+public import FirTalos.HostedReadResolver
+import all Fir.Wasm.Validate
+import all FirTalos.HostedReadResolver
+
+@[expose] public section
 
 set_option autoImplicit false
 

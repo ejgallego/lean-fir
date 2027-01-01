@@ -1,7 +1,11 @@
-import FirTalos.Correctness.ABI
-import FirTalos.Correctness.Execution
-import Interpreter.Wasm.Wp.Call
-import Interpreter.Wasm.Wp.Tactic
+module
+
+public import FirTalos.Correctness.ABI
+public import FirTalos.Correctness.Execution
+public import Interpreter.Wasm.Wp.Call
+public import Interpreter.Wasm.Wp.Tactic
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

@@ -1,5 +1,9 @@
-import FirTalos.Correctness.Function
-import Fir.Wasm.WellFormed
+module
+
+public import FirTalos.Correctness.Function
+public import Fir.Wasm.WellFormed
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

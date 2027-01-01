@@ -1,5 +1,8 @@
-import FirTalos.TailCallRefinementStatic
-import FirTalos.GenericTargetMachine
+module
+
+public import FirTalos.TailCallRefinementStatic
+public import FirTalos.GenericTargetMachine
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Execution Primitives for Wasm-to-Wasm Tail-Call Refinement
@@ -16,6 +19,8 @@ This module proves the low-level operational lemmas on
    preservation under `Fir.Wasm.checkInstruction`.
 -/
 
+@[expose] public section
+
 namespace FirTalos.TailCallRefinement
 
 open Lean
@@ -25,7 +30,7 @@ open Fir.Compiler
 open FirTalos.Correctness
 open FirTalos.GenericTargetMachine
 
-open private containsFVar localsNeedingInitialization from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (containsFVar localsNeedingInitialization)
 open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 
 open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)

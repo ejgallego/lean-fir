@@ -1,10 +1,16 @@
-import FirTalos.Binary.MarkerLoopCode
+module
+
+public import FirTalos.Binary.MarkerLoopCode
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # The marker of a binary marks
 
 The function that the linker makes of the generated marker, with or without the loop, does what `Marks` records.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.MarkerLoop
@@ -22,7 +28,7 @@ open Fir.Wasm.Emit.ResidentCache (markPersistentName markPersistentFunction desc
   markSlots equalsConst trapWhenTrue requireTrue u32 objectParam addressLocal flagsLocal kindLocal
   countLocal captureCountLocal descriptorLocal allocationBytesLocal allocationEndLocal cursorLocal
   indexLocal)
-open private localsNeedingInitialization containsFVar from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (localsNeedingInitialization containsFVar)
 open Fir.Wasm.Emit.TailCall (rewriteInstructions rewriteInstruction freshLoopLabel
   containsDirectSelfTailCall functionBodyFallsThrough)
 open Fir.Wasm.Emit.TailCall (restartInstructions)

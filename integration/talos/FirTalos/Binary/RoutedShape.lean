@@ -1,5 +1,10 @@
-import FirTalos.Binary.BinaryNamesValid
-import FirTalos.Binary.RoutedOperationSet
+module
+
+public import FirTalos.Binary.BinaryNamesValid
+public import FirTalos.Binary.RoutedOperationSet
+import all Fir.Wasm.Emit.CachedExport
+
+@[expose] public section
 
 set_option autoImplicit false
 

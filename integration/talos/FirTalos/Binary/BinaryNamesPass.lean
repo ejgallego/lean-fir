@@ -1,4 +1,9 @@
-import FirTalos.Binary.BinaryNamesHosts
+module
+
+public import FirTalos.Binary.BinaryNamesHosts
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Symbol
+import all Fir.LeanIR.FloatPrimitives
 
 /-!
 # `BinaryNames.prepare` does not change the program
@@ -32,6 +37,8 @@ proof about the code that the linker writes for `renOp ρ op`, with the tables o
 `prepare m`, is then a proof about the numbers that the host of `m` writes for
 `op`. `compiled_same` gives all of this for a compiled program.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -153,6 +160,7 @@ def isEscaped : Name → Bool
 
 /-- No function of the linker has a name of that form. -/
 theorem family_names : (ResidentLinker.residentFamilies.all fun f => f.1.all fun n => !isEscaped n) = true := by
+  simp only [← Array.all_toList]
   decide +kernel
 
 theorem escaped_of_odd {n : Name} (odd : binaryPlain n = false) : isEscaped (binaryName n) = true := by

@@ -1,4 +1,6 @@
-import FirTalos.HostedSteps
+module
+
+public import FirTalos.HostedSteps
 
 /-!
 # Literal bindings on the hosted Wasm32 path
@@ -7,6 +9,8 @@ Scalar literals push an immediate and write the destination local.
 Natural and string literals use the resolved runtime call. Both paths
 take two machine steps, including for a 64-bit result.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

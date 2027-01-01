@@ -1,6 +1,8 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.ResidentScalarProj
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.ResidentScalarProj
 
 /-!
 # `scalarProj` as an operation of the linking theorem
@@ -14,6 +16,8 @@ Proves `Linking.Operation` for BOTH emitted resident scalar-projection helpers:
    only `heapBase ≤ bits.toNat` on the operand of a succeeding call (no global
    `Header.ExactWords` assumption).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

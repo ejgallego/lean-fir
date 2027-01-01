@@ -1,7 +1,11 @@
-import Fir.Compiler.Simulation
-import Fir.Wasm.Concrete.SpecBridge
-import FirTalos.GenericTargetMachine
-import FirTalos.Correctness.StructuredWasmMachine
+module
+
+public import Fir.Compiler.Simulation
+public import Fir.Wasm.Concrete.SpecBridge
+public import FirTalos.GenericTargetMachine
+public import FirTalos.Correctness.StructuredWasmMachine
+
+@[expose] public section
 
 open Fir.LeanIR Fir.Compiler Fir.Compiler.Simulation Fir.Wasm Fir.Wasm.Concrete
 open FirTalos FirTalos.Correctness

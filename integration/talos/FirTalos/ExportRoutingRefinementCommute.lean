@@ -1,6 +1,11 @@
-import FirTalos.ExportRoutingRefinementRoute
-import Fir.Wasm.Emit.TailCall
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.ExportRoutingRefinementRoute
+public import Fir.Wasm.Emit.TailCall
+public import Batteries.Tactic.OpenPrivate
+import all Fir.Wasm.Emit.CachedExport
+import all FirTalos.ExportRoutingRefinementRoute
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Interchanging export routing and tail-call elimination
@@ -11,6 +16,8 @@ can be replayed on its input, even with repeated requests, imported constants
 or unknown names. It suffices that each initializer and any fresh copy of it
 are unchanged by the self-call rewrite.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

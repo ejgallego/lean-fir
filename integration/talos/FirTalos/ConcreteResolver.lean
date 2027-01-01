@@ -1,4 +1,8 @@
-import FirTalos.Hosting
+module
+
+public import FirTalos.Hosting
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 
@@ -9,7 +13,7 @@ deriving instance ReflBEq, LawfulBEq for Signature
 /-- Heap boxing uses the concrete boxed-scalar layout below. Floating lanes,
 captures, caches, projections, and packed fields remain bit-exact; only an
 explicit source `box` or `unbox` passes their bits through this enum. -/
-private def boxedScalarKind? :
+def boxedScalarKind? :
     AbiKind → Option Fir.Wasm.Concrete.BoxedScalarKind
   | .uint8 => some Fir.Wasm.Concrete.BoxedScalarKind.uint8
   | .uint16 => some Fir.Wasm.Concrete.BoxedScalarKind.uint16
@@ -20,11 +24,11 @@ private def boxedScalarKind? :
   | .float => some Fir.Wasm.Concrete.BoxedScalarKind.float
   | _ => none
 
-private def packedScalarKind : AbiKind → Bool
+def packedScalarKind : AbiKind → Bool
   | .uint8 | .uint16 | .uint32 | .uint64 | .float32 | .float => true
   | _ => false
 
-private def representedKind : AbiKind → Bool
+def representedKind : AbiKind → Bool
   | _ => true
 
 /-- Resolve one supported semantic runtime identity to the executable W6 host

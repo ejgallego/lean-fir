@@ -1,4 +1,8 @@
-import FirTalos.ConcreteReuseCapacityCacheCorrectness
+module
+
+public import FirTalos.ConcreteReuseCapacityCacheCorrectness
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

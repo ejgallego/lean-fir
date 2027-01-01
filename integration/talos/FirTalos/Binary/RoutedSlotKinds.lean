@@ -1,4 +1,6 @@
-import FirTalos.ConcreteReuseCapacityCacheCorrectness
+module
+
+public import FirTalos.ConcreteReuseCapacityCacheCorrectness
 
 /-!
 # Physical kinds of a validated routed slot
@@ -7,6 +9,8 @@ Validation makes every initializer a nullary declaration with one result.
 The cache layout theorem derives the two physical kinds at each initializer
 index, and the global table places those cache kinds before resident globals.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

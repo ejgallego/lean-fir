@@ -1,6 +1,9 @@
-import Fir.Compiler.RuntimeOps
-import FirTalos.Binary.LinkerAdapt
-import FirTalos.ExportRoutingRefinementRoute
+module
+
+public import Fir.Compiler.RuntimeOps
+public import FirTalos.Binary.LinkerAdapt
+public import FirTalos.ExportRoutingRefinementRoute
+import all FirTalos.ExportRoutingRefinementRoute
 
 /-!
 # The runtime operations of a routed module
@@ -11,6 +14,8 @@ of first use changes, but the operations stay the same: the moved body is kept u
 the evaluator, and the cache read calls only the cache operation that routing asks the table to
 have. Nothing here uses the validator.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

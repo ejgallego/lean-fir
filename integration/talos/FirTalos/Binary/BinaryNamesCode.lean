@@ -1,6 +1,10 @@
-import FirTalos.TailCallRefinementStatic
-import Fir.Wasm.Emit.BinaryNames
-import Fir.Wasm.RuntimeOpLaws
+module
+
+public import FirTalos.TailCallRefinementStatic
+public import Fir.Wasm.Emit.BinaryNames
+public import Fir.Wasm.RuntimeOpLaws
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Validate
 
 /-!
 # The renaming of functions, on one module
@@ -9,6 +13,8 @@ import Fir.Wasm.RuntimeOpLaws
 file says when the map keeps names apart (`Apart`). Then a call has the same
 index and the same signature, and simple instructions have the same types.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

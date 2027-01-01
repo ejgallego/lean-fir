@@ -25,8 +25,9 @@ open Fir.Wasm.Emit.ResidentRuntime (offset)
 open private instructions_append_eq rewriter_noncall_fixed from FirTalos.Binary.HostedClosureMatches
 open private closureHeader_facts closureMetadata_facts wp_closureHeapBody
   closureMatchFunction_fields closureMatchLinked_adapted closureMatch_eq_bool
-  closureMatchLinkedProgram closureHeapProgram wp_closureMatchCompare
+  closureMatchLinkedProgram wp_closureMatchCompare
   from FirTalos.Binary.LinkerClosureRead
+open FirTalos.Linking (closureHeapProgram)
 
 /-- Rewritten take helper execution for any nonpersistent closure with a
 nonzero reference count, including shared capture retains. -/

@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.HeapClosureCall
-import FirTalos.HostedReturn
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.HeapClosureCall
+public import FirTalos.HostedReturn
+import all FirTalos.HostedContinuation
 
 /-!
 # Capture loads in a hosted closure branch
@@ -9,6 +12,8 @@ The matcher has already consumed the closure. The projection instructions
 use the saved application even if the header is no longer live. The stack
 contains the capture words in reverse order below the new arguments.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

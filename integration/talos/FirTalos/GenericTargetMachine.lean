@@ -1,6 +1,10 @@
-import Fir.Compiler.Target
-import Fir.Wasm.Concrete.SpecBridge
-import FirTalos.Correctness.StructuredWasmMachine
+module
+
+public import Fir.Compiler.Target
+public import Fir.Wasm.Concrete.SpecBridge
+public import FirTalos.Correctness.StructuredWasmMachine
+
+@[expose] public section
 
 open Lean Fir.LeanIR Fir.Compiler Fir.Wasm Fir.Wasm.Concrete
 open FirTalos.Correctness
@@ -673,8 +677,8 @@ theorem complete {σ E R : Type}
   have generic : CompleteWithTerminal isAtomic trace listTerminal classifyTrap mod env :=
     completeWithTerminal isAtomic trace listTerminal classifyTrap
   rcases generic n h with reached | ⟨tr, wrong⟩
-  · exact .inl (by simpa [targetStep, listTerminal] using reached)
-  · exact .inr ⟨tr, by simpa [targetStep, listTerminal] using wrong⟩
+  · exact .inl reached
+  · exact .inr ⟨tr, wrong⟩
 
 private theorem snoc {α} {step : α → α → Prop} {n a c}
     (p : FinitePath step (n + 1) a c) :
@@ -834,16 +838,16 @@ theorem cut_is_real {σ E R : Type}
   have generic : CompleteWithTerminal isAtomic trace listTerminal classifyTrap mod env := by
     intro n s t h
     rcases complete n h with reached | ⟨tr, wrong⟩
-    · exact .inl (by simpa [targetStep, listTerminal] using reached)
-    · exact .inr ⟨tr, by simpa [targetStep, listTerminal] using wrong⟩
+    · exact .inl reached
+    · exact .inr ⟨tr, wrong⟩
   have genericNoWrong : ∀ tr, atTime
       (fun n st => targetStepWithTerminal isAtomic trace listTerminal classifyTrap mod env n st)
       start stepIdx ≠ .inl (.goesWrong tr) := by
     intro tr wrong
-    exact noWrong tr (by simpa [targetStep, listTerminal] using wrong)
+    exact noWrong tr wrong
   have result := cut_is_real_with_terminal isAtomic trace listTerminal classifyTrap
     silent generic cut genericNoWrong
-  simpa [targetStep, listTerminal] using result
+  exact result
 
 /-- Every non-terminal transition of `targetStepWithTerminal` is a genuine
 Talos `StructuredWasmStep`, proved by splitting the matcher directly (avoiding

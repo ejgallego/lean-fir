@@ -1,5 +1,7 @@
-import FirTalos.Binary.RuntimeHeadroomMutation
-import FirTalos.ConcreteReuse
+module
+
+public import FirTalos.Binary.RuntimeHeadroomMutation
+public import FirTalos.ConcreteReuse
 
 /-!
 # The heap cursor during release and closure matching
@@ -8,6 +10,8 @@ Releasing a block changes the header and possibly the free list. It never
 moves the frontier, including when the parent recursively releases children.
 Matching a closure can also consume the parent and retain owned captures.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

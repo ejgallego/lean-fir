@@ -1,5 +1,8 @@
-import Fir.Wasm.Emit.CachedExport
-import FirTalos.Binary.BinaryNamesAdapt
+module
+
+public import Fir.Wasm.Emit.CachedExport
+public import FirTalos.Binary.BinaryNamesAdapt
+import all Fir.Wasm.Validate
 
 /-!
 # Validation of routed lazy-load functions
@@ -8,6 +11,8 @@ The generated load body checks one flag, evaluates the initializer on a miss,
 stores the typed value, and returns it. Validation follows from the original
 function and cache-set signatures plus the two physical slot kinds.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

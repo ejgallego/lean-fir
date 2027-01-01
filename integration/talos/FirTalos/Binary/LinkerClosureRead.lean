@@ -1,7 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentRuntime
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.ResidentUnbox
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentRuntime
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.ResidentUnbox
+import all Fir.Wasm.Emit.ResidentRuntime
 
 /-!
 # Closure metadata matching and capture projection for the linking theorem
@@ -53,6 +56,8 @@ the final `closureProj` (where both memories re-synchronize). Linking exclusive
 closure applications therefore requires a two-phase closure-application
 invariant generalizing `SameMemory`, not a single-op pure-read proof.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -234,7 +239,7 @@ private def closureMatchCompareProgram (targetId arity fixed : UInt32) : Wasm.Pr
   .localGet 0, .load32 (UInt32.ofNat (4 * 6)), .const fixed, .eq, .and,
   .localSet 1]
 
-private def closureHeapProgram (body : Wasm.Program) : Wasm.Program := [
+def closureHeapProgram (body : Wasm.Program) : Wasm.Program := [
   .localGet 0, .const 0, .eq,
   .iff 0 0 [.unreachable]
     [.localGet 0, .const (UInt32.ofNat (target.heapAlignment - 1)), .and, .const 0, .eq,
@@ -309,9 +314,9 @@ private theorem closureMatchStandalone_adapted
   obtain ⟨tid, hIdx, hT, hA, hF, hP, hR, hL, hB⟩ := closureMatchFunction_fields emitted
   refine ⟨tid, hIdx, hT, hA, hF, ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_⟩
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, AbiKind.uint32)]
-      objectParam = some 0 := by decide
+      objectParam = some 0 := by simp [FirTalos.findFVar?]
   have hRes : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, AbiKind.uint32)]
-      resultLocal = some 1 := by decide
+      resultLocal = some 1 := by simp [FirTalos.findFVar?, objectParam, resultLocal]
   rw [hB]
   simp [closureMatchStandaloneProgram, closureHeapProgram, closureMatchCompareProgram,
     closureHeapBody, liveClosureBody, requireFlag, loadFlags, equalsConst, offset, hP, hL,
@@ -343,9 +348,9 @@ private theorem closureMatchLinked_adapted
         exact ⟨body, rfl, ResidentPrimitives.adaptedFunction_body_of_exact adapted hI⟩
   obtain ⟨body, hInst, hTfBody⟩ := hBodyAdapted
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, AbiKind.uint32)]
-      objectParam = some 0 := by decide
+      objectParam = some 0 := by simp [FirTalos.findFVar?]
   have hRes : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, AbiKind.uint32)]
-      resultLocal = some 1 := by decide
+      resultLocal = some 1 := by simp [FirTalos.findFVar?, objectParam, resultLocal]
   cases hTake : FirTalos.callIndex? sm (.declaration takeClosureApplicationName) with
   | none =>
       rw [hB] at hInst
@@ -642,7 +647,7 @@ theorem operation_closureMatches_mismatch {V : Type} {m n : Wasm.Module} {env : 
 
 /-! ## 2. `closureProjectionFunction` (standalone & linked non-releasing) -/
 
-private def closureCaptureLoadProgram (fieldOffset : UInt32) (result : AbiKind) : Wasm.Program :=
+def closureCaptureLoadProgram (fieldOffset : UInt32) (result : AbiKind) : Wasm.Program :=
   match result.valueType with
   | .i32 => [.localGet 0, .load32 fieldOffset, .localSet 1]
   | .i64 => [.localGet 0, .load64 fieldOffset, .localSet 1]
@@ -723,10 +728,10 @@ private theorem closureProjStandalone_adapted
   refine ⟨hLt, ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_⟩
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, result)]
       objectParam = some 0 := by
-    cases result <;> simp [closureProjectionSuffix?] at hSuf <;> decide
+    cases result <;> simp [closureProjectionSuffix?] at hSuf <;> simp [FirTalos.findFVar?]
   have hRes : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, result)]
       resultLocal = some 1 := by
-    cases result <;> simp [closureProjectionSuffix?] at hSuf <;> decide
+    cases result <;> simp [closureProjectionSuffix?] at hSuf <;> simp [FirTalos.findFVar?, objectParam, resultLocal]
   rw [hB]
   cases result <;> simp [closureProjectionSuffix?] at hSuf
   all_goals
@@ -761,10 +766,10 @@ theorem closureProjLinked_adapted
   obtain ⟨body, hInst, hTfBody⟩ := hBodyAdapted
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, result)]
       objectParam = some 0 := by
-    cases result <;> simp [closureProjectionSuffix?] at hSuf <;> decide
+    cases result <;> simp [closureProjectionSuffix?] at hSuf <;> simp [FirTalos.findFVar?]
   have hRes : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, result)]
       resultLocal = some 1 := by
-    cases result <;> simp [closureProjectionSuffix?] at hSuf <;> decide
+    cases result <;> simp [closureProjectionSuffix?] at hSuf <;> simp [FirTalos.findFVar?, objectParam, resultLocal]
   cases hRel : FirTalos.instructions sm f [none, none, none] (canonicalClosureApplicationRelease recycle) with
   | error e =>
       rw [hB] at hInst

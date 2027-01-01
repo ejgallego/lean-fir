@@ -1,9 +1,14 @@
-import Fir.Wasm.Concrete.NaturalAllocationCorrectness
-import FirTalos.ConcreteResidentBigNumericAllocator
-import FirTalos.ConcreteResidentPrimitives
-import FirTalos.Correctness.Function
-import FirTalos.Correctness.Locals
-import Interpreter.Wasm.Wp.Tactic
+module
+
+public import Fir.Wasm.Concrete.NaturalAllocationCorrectness
+public import FirTalos.ConcreteResidentBigNumericAllocator
+public import FirTalos.ConcreteResidentPrimitives
+public import FirTalos.Correctness.Function
+public import FirTalos.Correctness.Locals
+public import Interpreter.Wasm.Wp.Tactic
+import all Fir.Wasm.Emit.ResidentBigNumeric
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 
@@ -71,6 +76,25 @@ def validateCommonSource : List Fir.Wasm.Instruction :=
         .i32Eq]) ++
   [.localGet countLocal, .ret]
 
+/-- Finds a local of an emitted function by computing with its concrete names. -/
+local macro "find_numeric_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?, sourceFunction, valueParam, flavorParam, indexParam, countLocal, scaledLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.validateCommonFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.validateNaturalFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.naturalCountFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.naturalLowFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.naturalHighFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.naturalLimbFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.magnitudeCountFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.magnitudeLowFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.magnitudeHighFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.magnitudeLimbFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.valueParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.flavorParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.indexParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.countLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.scaledLocal])
+
 /-- The emitter's public common validator has exactly the proof-side shape. -/
 theorem validateCommonFunction_shape :
     Fir.Wasm.Emit.ResidentBigNumeric.validateCommonFunction.body =
@@ -114,15 +138,15 @@ theorem instructions_validateCommonFunction
   have valueFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.validateCommonFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.validateCommonFunction.locals.toList)
-      valueParam = some 0 := by decide
+      valueParam = some 0 := by find_numeric_local
   have countFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.validateCommonFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.validateCommonFunction.locals.toList)
-      countLocal = some 1 := by decide
+      countLocal = some 1 := by find_numeric_local
   have scaledFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.validateCommonFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.validateCommonFunction.locals.toList)
-      scaledLocal = some 2 := by decide
+      scaledLocal = some 2 := by find_numeric_local
   rw [validateCommonFunction_shape]
   set_option maxRecDepth 100000 in
     simp [validateCommonSource, validateCommonProgram,
@@ -556,14 +580,14 @@ theorem NaturalValidatorAdmission.topWords
             rw [lowEq, limbEq]
             exact lowNotLt highZero
 
-private def equalsConstSource (value : UInt32) :
+def equalsConstSource (value : UInt32) :
     List Fir.Wasm.Instruction :=
   [.i32Const .uint32 value, .i32Eq]
 
-private def loadHeaderSource (offset : Nat) : List Fir.Wasm.Instruction :=
+def loadHeaderSource (offset : Nat) : List Fir.Wasm.Instruction :=
   [.localGet valueParam, .i32Load .uint32 (UInt32.ofNat offset)]
 
-private def requireOrdinaryOrPersistentSource : List Fir.Wasm.Instruction :=
+def requireOrdinaryOrPersistentSource : List Fir.Wasm.Instruction :=
   loadHeaderSource headerFlagsOffset ++
     equalsConstSource (liveFlag + persistentFlag) ++
     [.ifElse
@@ -575,33 +599,33 @@ private def requireOrdinaryOrPersistentSource : List Fir.Wasm.Instruction :=
         ResidentBigNumericAllocator.trapUnlessTrueSource
           (loadHeaderSource headerRefCountOffset))]
 
-private def requireReservedZeroSource : List Fir.Wasm.Instruction :=
+def requireReservedZeroSource : List Fir.Wasm.Instruction :=
   ResidentAllocator.trapWhenTrueSource
       (loadHeaderSource headerAux2Offset) ++
     ResidentAllocator.trapWhenTrueSource
       (loadHeaderSource headerAux3Offset)
 
-private def loadTopLowSource : List Fir.Wasm.Instruction := [
+def loadTopLowSource : List Fir.Wasm.Instruction := [
   .localGet valueParam,
   .localGet countLocal,
   .i32Const .uint32 1,
   .i32Sub,
   .call (.declaration Fir.Wasm.Emit.ResidentBigNumeric.naturalLowName)]
 
-private def loadTopHighSource : List Fir.Wasm.Instruction := [
+def loadTopHighSource : List Fir.Wasm.Instruction := [
   .localGet valueParam,
   .localGet countLocal,
   .i32Const .uint32 1,
   .i32Sub,
   .call (.declaration Fir.Wasm.Emit.ResidentBigNumeric.naturalHighName)]
 
-private def requireTopNonzeroSource : List Fir.Wasm.Instruction :=
+def requireTopNonzeroSource : List Fir.Wasm.Instruction :=
   ResidentBigNumericAllocator.trapUnlessTrueSource
     ((loadTopLowSource ++ equalsConstSource 0) ++
       (loadTopHighSource ++ equalsConstSource 0) ++
       [.i32And] ++ equalsConstSource 0)
 
-private def naturalBigValidationSource : List Fir.Wasm.Instruction :=
+def naturalBigValidationSource : List Fir.Wasm.Instruction :=
   requireOrdinaryOrPersistentSource ++ requireReservedZeroSource ++
     requireTopNonzeroSource ++ [
       .localGet countLocal,
@@ -635,10 +659,10 @@ def validateNaturalSource : List Fir.Wasm.Instruction := [
           equalsConstSource bigNaturalMarker) ++
       naturalBigValidationSource ++ [.ret])]
 
-private def equalsConstProgram (value : UInt32) : Wasm.Program :=
+def equalsConstProgram (value : UInt32) : Wasm.Program :=
   [.const value, .eq]
 
-private def loadHeaderProgram (offset : Nat) : Wasm.Program :=
+def loadHeaderProgram (offset : Nat) : Wasm.Program :=
   [.localGet 0, .load32 (UInt32.ofNat offset)]
 
 def requireOrdinaryOrPersistentProgram : Wasm.Program :=
@@ -652,26 +676,26 @@ def requireOrdinaryOrPersistentProgram : Wasm.Program :=
         ResidentBigNumericAllocator.trapUnlessTrueProgram
           (loadHeaderProgram headerRefCountOffset))]
 
-private def requireReservedZeroProgram : Wasm.Program :=
+def requireReservedZeroProgram : Wasm.Program :=
   ResidentAllocator.trapWhenTrueProgram
       (loadHeaderProgram headerAux2Offset) ++
     ResidentAllocator.trapWhenTrueProgram
       (loadHeaderProgram headerAux3Offset)
 
-private def loadTopLowProgram (naturalLowIndex : Nat) : Wasm.Program := [
+def loadTopLowProgram (naturalLowIndex : Nat) : Wasm.Program := [
   .localGet 0, .localGet 1, .const 1, .sub, .call naturalLowIndex]
 
-private def loadTopHighProgram (naturalHighIndex : Nat) : Wasm.Program := [
+def loadTopHighProgram (naturalHighIndex : Nat) : Wasm.Program := [
   .localGet 0, .localGet 1, .const 1, .sub, .call naturalHighIndex]
 
-private def requireTopNonzeroProgram
+def requireTopNonzeroProgram
     (naturalLowIndex naturalHighIndex : Nat) : Wasm.Program :=
   ResidentBigNumericAllocator.trapUnlessTrueProgram
     ((loadTopLowProgram naturalLowIndex ++ equalsConstProgram 0) ++
       (loadTopHighProgram naturalHighIndex ++ equalsConstProgram 0) ++
       [.and] ++ equalsConstProgram 0)
 
-private def naturalBigValidationProgram
+def naturalBigValidationProgram
     (naturalLowIndex naturalHighIndex : Nat) : Wasm.Program :=
   requireOrdinaryOrPersistentProgram ++ requireReservedZeroProgram ++
     requireTopNonzeroProgram naturalLowIndex naturalHighIndex ++ [
@@ -763,11 +787,11 @@ theorem instructions_validateNaturalFunction
   have valueFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.validateNaturalFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.validateNaturalFunction.locals.toList)
-      valueParam = some 0 := by decide
+      valueParam = some 0 := by find_numeric_local
   have countFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.validateNaturalFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.validateNaturalFunction.locals.toList)
-      countLocal = some 1 := by decide
+      countLocal = some 1 := by find_numeric_local
   rw [validateNaturalFunction_shape]
   set_option maxRecDepth 100000 in
     simp [validateNaturalSource, validateNaturalProgram,
@@ -1203,7 +1227,7 @@ theorem instructions_naturalCountSourceFunction
   have valueFound : FirTalos.findFVar?
       (naturalCountSourceFunction.params.toList ++
         naturalCountSourceFunction.locals.toList) valueParam = some 0 := by
-    decide
+    simp only [naturalCountSourceFunction]; find_numeric_local
   simp [naturalCountSource, naturalCountProgram, FirTalos.instructions,
     FirTalos.instruction, valueFound, Bind.bind, Except.bind, pure,
     Except.pure]
@@ -1480,11 +1504,11 @@ theorem instructions_magnitudeCountSourceFunction
   have valueFound : FirTalos.findFVar?
       (magnitudeCountSourceFunction.params.toList ++
         magnitudeCountSourceFunction.locals.toList) valueParam = some 0 := by
-    decide
+    simp only [magnitudeCountSourceFunction]; find_numeric_local
   have flavorFound : FirTalos.findFVar?
       (magnitudeCountSourceFunction.params.toList ++
         magnitudeCountSourceFunction.locals.toList) flavorParam = some 1 := by
-    decide
+    simp only [magnitudeCountSourceFunction]; find_numeric_local
   simp [magnitudeCountSource, magnitudeCountProgram, FirTalos.instructions,
     FirTalos.instruction, valueFound, flavorFound, integerCountFound,
     naturalCountFound, Bind.bind, Except.bind, pure, Except.pure]
@@ -1582,22 +1606,22 @@ theorem instructions_magnitudeLimbSourceFunction
       ((magnitudeLimbSourceFunction part).params.toList ++
         (magnitudeLimbSourceFunction part).locals.toList) valueParam =
           some 0 := by
-    cases part <;> decide
+    cases part <;> (simp only [magnitudeLimbSourceFunction]; find_numeric_local)
   have flavorFound : FirTalos.findFVar?
       ((magnitudeLimbSourceFunction part).params.toList ++
         (magnitudeLimbSourceFunction part).locals.toList) flavorParam =
           some 1 := by
-    cases part <;> decide
+    cases part <;> (simp only [magnitudeLimbSourceFunction]; find_numeric_local)
   have indexFound : FirTalos.findFVar?
       ((magnitudeLimbSourceFunction part).params.toList ++
         (magnitudeLimbSourceFunction part).locals.toList) indexParam =
           some 2 := by
-    cases part <;> decide
+    cases part <;> (simp only [magnitudeLimbSourceFunction]; find_numeric_local)
   have countFound : FirTalos.findFVar?
       ((magnitudeLimbSourceFunction part).params.toList ++
         (magnitudeLimbSourceFunction part).locals.toList) countLocal =
           some 3 := by
-    cases part <;> decide
+    cases part <;> (simp only [magnitudeLimbSourceFunction]; find_numeric_local)
   simp [magnitudeLimbSource, magnitudeLimbProgram,
     FirTalos.instructions, FirTalos.instruction, valueFound, flavorFound,
     indexFound, countFound, magnitudeCountFound, integerLimbFound,
@@ -1706,15 +1730,15 @@ theorem instructions_sourceFunction
   have valueFound : FirTalos.findFVar?
       ((sourceFunction part).params.toList ++
         (sourceFunction part).locals.toList) valueParam = some 0 := by
-    cases part <;> decide
+    cases part <;> (find_numeric_local)
   have indexFound : FirTalos.findFVar?
       ((sourceFunction part).params.toList ++
         (sourceFunction part).locals.toList) indexParam = some 1 := by
-    cases part <;> decide
+    cases part <;> (find_numeric_local)
   have scaledFound : FirTalos.findFVar?
       ((sourceFunction part).params.toList ++
         (sourceFunction part).locals.toList) scaledLocal = some 2 := by
-    cases part <;> decide
+    cases part <;> (find_numeric_local)
   cases part <;>
     simp [naturalLimbSource, scale8Source, naturalLimbProgram,
       immediateLimbProgram, heapLimbProgram,

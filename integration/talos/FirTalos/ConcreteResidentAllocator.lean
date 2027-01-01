@@ -1,9 +1,14 @@
-import Fir.Wasm.Emit.ResidentAllocator
-import Fir.Wasm.Concrete.FreshAllocationCorrectness
-import FirTalos.ConcreteResidentMemory
-import FirTalos.Correctness.Adapter
-import FirTalos.Correctness.Function
-import Interpreter.Wasm.Wp.Loop
+module
+
+public import Fir.Wasm.Emit.ResidentAllocator
+public import Fir.Wasm.Concrete.FreshAllocationCorrectness
+public import FirTalos.ConcreteResidentMemory
+public import FirTalos.Correctness.Adapter
+public import FirTalos.Correctness.Function
+public import Interpreter.Wasm.Wp.Loop
+import all Fir.Wasm.Emit.ResidentAllocator
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 
@@ -1160,6 +1165,27 @@ def allocateTargetFunction (sourceModule : Fir.Wasm.Module) (frontierIndex : Nat
   results := [.i32]
   body := allocateProgram sourceModule frontierIndex ++ suffix }
 
+/-- Finds a local of the emitted allocator by computing with its concrete names. -/
+local macro "find_allocator_local" : tactic => `(tactic|
+  simp +zetaDelta [Fir.Wasm.Emit.ResidentAllocator.allocateFunction, FirTalos.findFVar?,
+    requestedBytesId, currentId, allocationEndId, allocationBytesId, bucketAddressId,
+    candidateId, previousId, nextId,
+    Fir.Wasm.Emit.ResidentAllocator.requestedBytes, Fir.Wasm.Emit.ResidentAllocator.current,
+    Fir.Wasm.Emit.ResidentAllocator.allocationEnd, Fir.Wasm.Emit.ResidentAllocator.requiredPages,
+    Fir.Wasm.Emit.ResidentAllocator.currentPages, Fir.Wasm.Emit.ResidentAllocator.growResult,
+    Fir.Wasm.Emit.ResidentAllocator.allocationBytesLocal,
+    Fir.Wasm.Emit.ResidentAllocator.bucketAddress, Fir.Wasm.Emit.ResidentAllocator.candidate,
+    Fir.Wasm.Emit.ResidentAllocator.previous, Fir.Wasm.Emit.ResidentAllocator.next])
+
+/-- Where the allocator finds its parameter and the locals that the search uses. -/
+theorem allocateFunction_locals_found (frontierIndex : Nat) :
+    let source := Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex
+    let find := FirTalos.findFVar? (source.params.toList ++ source.locals.toList)
+    find requestedBytesId = some 0 ∧ find currentId = some 1 ∧ find allocationEndId = some 2 ∧
+      find allocationBytesId = some 6 ∧ find bucketAddressId = some 7 ∧
+      find candidateId = some 8 ∧ find previousId = some 9 ∧ find nextId = some 10 := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> find_allocator_local
+
 set_option maxRecDepth 2048 in
 /-- The representation-sensitive candidate branch adapts without consulting
 module calls.  Factoring this equation prevents the outer loop proof from
@@ -1173,28 +1199,28 @@ theorem instructions_reuseCandidateSource
   let source := Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex
   have requestedFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) requestedBytesId =
-        some 0 := by rfl
+        some 0 := by find_allocator_local
   have currentFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) currentId =
-        some 1 := by rfl
+        some 1 := by find_allocator_local
   have allocationEndFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) allocationEndId =
-        some 2 := by rfl
+        some 2 := by find_allocator_local
   have allocationBytesFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) allocationBytesId =
-        some 6 := by rfl
+        some 6 := by find_allocator_local
   have bucketFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) bucketAddressId =
-        some 7 := by rfl
+        some 7 := by find_allocator_local
   have candidateFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) candidateId =
-        some 8 := by rfl
+        some 8 := by find_allocator_local
   have previousFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) previousId =
-        some 9 := by rfl
+        some 9 := by find_allocator_local
   have nextFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) nextId =
-        some 10 := by rfl
+        some 10 := by find_allocator_local
   dsimp only [source] at requestedFound currentFound allocationEndFound
   dsimp only [source] at allocationBytesFound bucketFound candidateFound
   dsimp only [source] at previousFound nextFound
@@ -1209,8 +1235,8 @@ theorem instructions_reuseCandidateSource
         FirTalos.instruction, requestedFound, currentFound,
         allocationEndFound, allocationBytesFound, bucketFound,
         candidateFound, previousFound, nextFound,
+        FirTalos.findLabel?, freeListSearchLoopId,
         Bind.bind, Except.bind, pure, Except.pure] at adaptedEq
-      cases adaptedEq
   | ok program => simp
 
 set_option maxRecDepth 2048 in
@@ -1224,19 +1250,19 @@ theorem instructions_reuseSearchBody
   have requestedFound : FirTalos.findFVar?
       ((Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).params.toList ++
         (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).locals.toList)
-      requestedBytesId = some 0 := by rfl
+      requestedBytesId = some 0 := by find_allocator_local
   have bucketFound : FirTalos.findFVar?
       ((Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).params.toList ++
         (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).locals.toList)
-      bucketAddressId = some 7 := by rfl
+      bucketAddressId = some 7 := by find_allocator_local
   have candidateFound : FirTalos.findFVar?
       ((Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).params.toList ++
         (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).locals.toList)
-      candidateId = some 8 := by rfl
+      candidateId = some 8 := by find_allocator_local
   have previousFound : FirTalos.findFVar?
       ((Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).params.toList ++
         (Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex).locals.toList)
-      previousId = some 9 := by rfl
+      previousId = some 9 := by find_allocator_local
   rw [reuseSearchBody_shape, FirTalos.Correctness.instructions_append]
   simp [reuseSearchProgram, FirTalos.instructions, FirTalos.instruction,
     Fir.Wasm.Emit.ResidentAllocator.bucketAddressBody,
@@ -1258,22 +1284,22 @@ theorem instructions_allocateFunction
   let source := Fir.Wasm.Emit.ResidentAllocator.allocateFunction frontierIndex
   have requestedFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) source.params[0]!.1 =
-        some 0 := by rfl
+        some 0 := by find_allocator_local
   have currentFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) source.locals[0]!.1 =
-        some 1 := by rfl
+        some 1 := by find_allocator_local
   have endFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) source.locals[1]!.1 =
-        some 2 := by rfl
+        some 2 := by find_allocator_local
   have requiredPagesFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) source.locals[2]!.1 =
-        some 3 := by rfl
+        some 3 := by find_allocator_local
   have currentPagesFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) source.locals[3]!.1 =
-        some 4 := by rfl
+        some 4 := by find_allocator_local
   have growResultFound : FirTalos.findFVar?
       (source.params.toList ++ source.locals.toList) source.locals[4]!.1 =
-        some 5 := by rfl
+        some 5 := by find_allocator_local
   have prefixAdapted : FirTalos.instructions sourceModule source []
       (allocateSourcePrefix frontierIndex source.params[0]!.1
         source.locals[0]!.1) = .ok (allocatePrefixProgram frontierIndex) := by

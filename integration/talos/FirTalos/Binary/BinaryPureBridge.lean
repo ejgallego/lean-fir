@@ -3013,7 +3013,7 @@ private theorem installFunctions_pure_spec {prep inst : Fir.Wasm.Module}
   exact hPostInst (inst, desc') hInst
 
 section SourceTailCalls
-open private parameterAssignments localInitializations from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (parameterAssignments localInitializations)
 open Fir.Wasm.Emit.TailCall (rewriteInstructions rewriteInstruction freshLoopLabel)
 open Fir.Wasm.Emit.TailCall (restartInstructions)
 

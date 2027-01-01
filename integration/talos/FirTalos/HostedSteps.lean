@@ -1,6 +1,8 @@
-import Fir.Compiler.HeapLiterals
-import FirTalos.ConcreteRuntimeAlignment
-import FirTalos.GenericTargetMachine
+module
+
+public import Fir.Compiler.HeapLiterals
+public import FirTalos.ConcreteRuntimeAlignment
+public import FirTalos.GenericTargetMachine
 
 /-!
 # Compiled lets on the concrete hosted machine
@@ -9,6 +11,8 @@ Resolve the exact numeric call site of an adapted instruction. The host
 function is selected by the source runtime operation. One Talos instruction
 then consumes the arguments in stack order and continues with the result.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

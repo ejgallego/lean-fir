@@ -1,7 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkerCall
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.ResidentMark
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkerCall
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.ResidentMark
 
 /-!
 # Resident lazy-cache publication (`cacheSet`) for the linking theorem
@@ -39,6 +41,8 @@ well-formed `AbiKind`:
 No global `Header.ExactWords` assumption is ever made; object persistence consumes
 only the finite `SpecHeap.Marks` derivation for the actual call operand.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -174,7 +178,7 @@ private theorem cacheSetFunction_fields {ordinal : Nat} {decl : Lean.Name}
 
 private theorem cacheSet_findObjectParam (kind : AbiKind) :
     FirTalos.findFVar? [(objectParam, kind)] objectParam = some 0 := by
-  cases kind <;> decide
+  cases kind <;> simp [FirTalos.findFVar?]
 
 private theorem cacheSetFunction_body_scalar_adapted {sm : Fir.Wasm.Module}
     {ordinal : Nat} {decl : Lean.Name} {kind : AbiKind} {f : Fir.Wasm.Function}

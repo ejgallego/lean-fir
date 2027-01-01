@@ -1,7 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentRuntime
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.ResidentArrayReads
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentRuntime
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.ResidentArrayReads
+import all Fir.Wasm.Emit.ResidentRuntime
 
 /-!
 # `isShared` as an operation of the linking theorem
@@ -12,6 +15,8 @@ Proves `Linking.Operation` for the emitted resident helper
 `clear : ∀ {a b}, R a b → R (clearFailure a) b`, and `ReadFault R ends isSharedFn`
 (does NOT require `Header.ExactWords` / `SameMemory.canonical`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -57,9 +62,9 @@ set_option maxRecDepth 4000 in
 private theorem isSharedFunction_body_adapted {sm : Fir.Wasm.Module} :
     FirTalos.instructions sm isSharedFunction [] isSharedFunction.body = .ok isSharedProgram := by
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (sharedLocal, AbiKind.uint8)]
-      objectParam = some 0 := by decide
+      objectParam = some 0 := by simp [FirTalos.findFVar?]
   have hSh : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (sharedLocal, AbiKind.uint8)]
-      sharedLocal = some 1 := by decide
+      sharedLocal = some 1 := by simp [FirTalos.findFVar?, objectParam, sharedLocal]
   simp [isSharedFunction, isSharedProgram, setShared, isSharedHeapBody, isSharedAlignedHeapBody,
     sharingHeaderBody, refCountSharingBody, requireFlag, loadFlags, equalsConst, offset,
     FirTalos.instructions, FirTalos.instruction, hObj, hSh, List.cons_append, List.nil_append,

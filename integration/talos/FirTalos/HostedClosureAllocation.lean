@@ -17,7 +17,7 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTal
 open FirTalos.HostedTrace
 
 
-open private representedKind from FirTalos.ConcreteResolver
+open FirTalos.Concrete (representedKind)
 open private count_cases from Fir.Compiler.HeapClosureCall
 
 variable {m : AddrMap} {h : Spec.Heap .bits32} {f : Name} {arity fixed : Nat}

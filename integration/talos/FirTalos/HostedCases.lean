@@ -1,7 +1,10 @@
-import FirTalos.HostedContinuation
-import FirTalos.HostedSegments
-import FirTalos.HostedReturn
-import FirTalos.ConcreteCompilerCorrectness
+module
+
+public import FirTalos.HostedContinuation
+public import FirTalos.HostedSegments
+public import FirTalos.HostedReturn
+public import FirTalos.ConcreteCompilerCorrectness
+import Fir.LeanIR.CoreBodies
 
 /-!
 # Executing the compiler's scalar constructor case chain
@@ -11,6 +14,8 @@ compiler emits a nested comparison chain for scalar `UInt8` constructor tags;
 the proof below extracts that exact chain from successful compilation and
 adaptation, then executes the selected test in the structured target machine.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -311,7 +316,8 @@ theorem source_scalarUInt8_twoCase_first
   have runCodeEq : Spec.runCode mod policy st scope (.cases cases) =
       .ok {st with control := .code scope body0} := by
     simp [Spec.runCode, discriminator, Spec.discriminator, altsArray,
-      selected, notRef, Spec.need, Spec.ensure, Spec.Value.loc?, LCNF.Alt.getCode,
+      selected, notRef, Spec.need, Spec.ensure, Spec.Value.loc?,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
   simp [Spec.step, Spec.advance, ctrl, runCodeEq]
 
@@ -343,7 +349,8 @@ theorem source_scalarUInt8_twoCase_second
   have runCodeEq : Spec.runCode mod policy st scope (.cases cases) =
       .ok {st with control := .code scope body1} := by
     simp [Spec.runCode, discriminator, Spec.discriminator, altsArray,
-      selected, tagMismatch, notRef, Spec.need, Spec.ensure, Spec.Value.loc?, LCNF.Alt.getCode,
+      selected, tagMismatch, notRef, Spec.need, Spec.ensure, Spec.Value.loc?,
+      Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
   simp [Spec.step, Spec.advance, ctrl, runCodeEq]
 
@@ -385,7 +392,7 @@ private theorem CodeImage.reenter_case_body
   · simpa [sameStore] using charge
   · exact image
 
-private def caseLocals (state : StructuredWasmState Host) : Wasm.Locals :=
+def caseLocals (state : StructuredWasmState Host) : Wasm.Locals :=
   match state.control with
   | .running locals _ => locals
   | _ => default

@@ -1,7 +1,11 @@
-import FirTalos.Binary.ExternalEmbeddingLet
-import FirTalos.Binary.ExternalEmbeddingRead
+module
+
+public import FirTalos.Binary.ExternalEmbeddingLet
+public import FirTalos.Binary.ExternalEmbeddingRead
 
 /-! # Relational source reads for object and scalar projections -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

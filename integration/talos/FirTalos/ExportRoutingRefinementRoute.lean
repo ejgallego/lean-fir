@@ -1,5 +1,8 @@
-import FirTalos.ExportRoutingRefinementImage
-import FirTalos.ExportRoutingRefinementValid
+module
+
+public import FirTalos.ExportRoutingRefinementImage
+public import FirTalos.ExportRoutingRefinementValid
+import all Fir.Wasm.Emit.CachedExport
 
 /-!
 # A dispatch plan for every successful routing fold
@@ -9,6 +12,8 @@ a recognized previous guard, or an installation. We carry the actual
 Boolean comparison made by the pass, so there is no equality-law premise
 on the derived instruction comparator.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

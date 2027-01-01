@@ -1,5 +1,7 @@
-import FirTalos.Correctness.WeakSimulation
-import Interpreter.Wasm.Semantics.Lemmas
+module
+
+public import FirTalos.Correctness.WeakSimulation
+public import Interpreter.Wasm.Semantics.Lemmas
 
 /-!
 # Resumable instruction-boundary Wasm execution
@@ -16,6 +18,8 @@ boundary; inventing a resumable state inside them would not be justified by
 the current evaluator.  Fuel monotonicity lets a finite path choose one common
 bound, yielding an exact adequacy theorem for `exec` and successful `run`.
 -/
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

@@ -1,6 +1,10 @@
-import FirTalos.Correctness.Execution
-import FirTalos.Correctness.Semantics
-import Interpreter.Wasm.Spec.Termination
+module
+
+public import FirTalos.Correctness.Execution
+public import FirTalos.Correctness.Semantics
+public import Interpreter.Wasm.Spec.Termination
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

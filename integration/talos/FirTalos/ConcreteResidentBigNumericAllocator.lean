@@ -1,8 +1,13 @@
-import Fir.Wasm.Emit.ResidentBigNumeric
-import FirTalos.ConcreteResidentAllocator
-import FirTalos.Correctness.Adapter
-import FirTalos.Correctness.Function
-import Interpreter.Wasm.Wp.Tactic
+module
+
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import FirTalos.ConcreteResidentAllocator
+public import FirTalos.Correctness.Adapter
+public import FirTalos.Correctness.Function
+public import Interpreter.Wasm.Wp.Tactic
+import all Fir.Wasm.Emit.ResidentBigNumeric
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 
@@ -384,6 +389,13 @@ theorem wp_allocateObjectProgram
                     · simp [allocatedObjectLocals, Wasm.Locals.get]
                     · simpa [writeHeaderStore] using returned
 
+/-- Finds a local of the emitted allocator by computing with its concrete names. -/
+local macro "find_big_local" : tactic => `(tactic|
+  simp [Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction, FirTalos.findFVar?, Fir.Wasm.Emit.ResidentBigNumeric.kindParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.markerParam, Fir.Wasm.Emit.ResidentBigNumeric.signParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.countParam, Fir.Wasm.Emit.ResidentBigNumeric.scaledLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.addressLocal])
+
 /-- The full symbolic object allocator adapts exactly to the target program. -/
 theorem instructions_allocateFunction
     {sourceModule : Fir.Wasm.Module} {allocatorIndex : Nat}
@@ -401,32 +413,32 @@ theorem instructions_allocateFunction
       (Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params[0]!.1 =
-        some 0 := by decide
+        some 0 := by find_big_local
   have markerFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params[1]!.1 =
-        some 1 := by decide
+        some 1 := by find_big_local
   have signFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params[2]!.1 =
-        some 2 := by decide
+        some 2 := by find_big_local
   have countFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params[3]!.1 =
-        some 3 := by decide
+        some 3 := by find_big_local
   have scaledFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.locals[0]!.1 =
-        some 4 := by decide
+        some 4 := by find_big_local
   have addressFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.locals[1]!.1 =
-        some 5 := by decide
+        some 5 := by find_big_local
   rw [allocateFunction_shape]
   set_option maxRecDepth 100000 in
     cases oomFound : FirTalos.callIndex? sourceModule

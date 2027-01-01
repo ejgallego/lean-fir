@@ -1,5 +1,8 @@
-import FirTalos.Binary.BinaryNamesLowering
-import FirTalos.ConcreteResolver
+module
+
+public import FirTalos.Binary.BinaryNamesLowering
+public import FirTalos.ConcreteResolver
+import all Fir.Wasm.Lower
 
 /-!
 # The names of a lowered module
@@ -10,6 +13,8 @@ external declaration has the name that the pass gives to a function of the modul
 (`lowered_prepare_iff`). These functions are the declarations with code and the
 apply functions.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

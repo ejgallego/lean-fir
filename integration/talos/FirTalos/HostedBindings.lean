@@ -1,6 +1,8 @@
-import FirTalos.HostedConstants
-import FirTalos.HostedSegments
-import Fir.Compiler.HeapArguments
+module
+
+public import FirTalos.HostedConstants
+public import FirTalos.HostedSegments
+public import Fir.Compiler.HeapArguments
 
 /-!
 # Local bindings across indexed hosted segments
@@ -9,6 +11,8 @@ Keep local correspondence for the identifiers used by the continuation.
 A fresh write may shadow an earlier binding. Distinct identifiers keep
 their old numeric slots and their representation under an extended map.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

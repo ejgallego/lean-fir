@@ -1,10 +1,14 @@
-import Fir.Wasm.Concrete.NaturalDispatchCorrectness
-import Fir.Wasm.Emit.ResidentBigNumeric
-import FirTalos.ConcreteResidentMemory
-import FirTalos.Correctness.Adapter
-import FirTalos.Correctness.Composition
-import FirTalos.Correctness.Locals
-import Interpreter.Wasm.Wp.Tactic
+module
+
+public import Fir.Wasm.Concrete.NaturalDispatchCorrectness
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import FirTalos.ConcreteResidentMemory
+public import FirTalos.Correctness.Adapter
+public import FirTalos.Correctness.Composition
+public import FirTalos.Correctness.Locals
+public import Interpreter.Wasm.Wp.Tactic
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

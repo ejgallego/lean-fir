@@ -1,12 +1,17 @@
-import FirTalos.Binary.EmittedCode
-import FirTalos.Binary.LinkerKeep
-import FirTalos.Binary.Linking
-import FirTalos.Adapter
-import Fir.Wasm.Validate
+module
+
+public import FirTalos.Binary.EmittedCode
+public import FirTalos.Binary.LinkerKeep
+public import FirTalos.Binary.Linking
+public import FirTalos.Adapter
+public import Fir.Wasm.Validate
+import all Fir.Wasm.Validate
 
 /-! # The globals that code uses
 
 A checked module has every global that its code uses. The linker relies on it: a slot that pruning removed is used nowhere. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

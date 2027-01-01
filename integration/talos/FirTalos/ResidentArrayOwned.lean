@@ -1,4 +1,9 @@
-import FirTalos.ResidentIncrement
+module
+
+public import FirTalos.ResidentIncrement
+import all Fir.Wasm.Emit.ResidentArray
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -11,6 +16,21 @@ the same word and the memory after `incrementReference`.
 -/
 
 namespace FirTalos.ResidentArrayOwned
+
+/-- Finds a local of an emitted function by computing with its concrete names. -/
+local macro "find_emitted_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?,
+    Fir.Wasm.Emit.ResidentArray.ugetFunction,
+    Fir.Wasm.Emit.ResidentArray.ugetFunctionFor,
+    Fir.Wasm.Emit.ResidentArray.erasedParam,
+    Fir.Wasm.Emit.ResidentArray.arrayParam,
+    Fir.Wasm.Emit.ResidentArray.indexParam,
+    Fir.Wasm.Emit.ResidentArray.proofParam,
+    Fir.Wasm.Emit.ResidentArray.sizeLocal,
+    Fir.Wasm.Emit.ResidentArray.indexLocal,
+    Fir.Wasm.Emit.ResidentArray.countLocal,
+    Fir.Wasm.Emit.ResidentArray.sourceCursorLocal,
+    Fir.Wasm.Emit.ResidentArray.elementLocal])
 
 open Lean (FVarId)
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.ResidentArrayReads FirTalos.ResidentIncrement
@@ -80,12 +100,12 @@ theorem uget_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function} {inc : Nat}
     (i : FirTalos.callIndex? sm (.declaration incrementOnceName) = some inc) :
     tf.body = ugetProgram inc ++ FirTalos.functionTerminal sm ugetOwned := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
-  have p1 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.params[1]!.1 = some 1 := by decide
-  have p2 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.params[2]!.1 = some 2 := by decide
-  have l0 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.locals[0]!.1 = some 4 := by decide
-  have l1 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.locals[1]!.1 = some 5 := by decide
-  have l3 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.locals[3]!.1 = some 7 := by decide
-  have l4 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.locals[4]!.1 = some 8 := by decide
+  have p1 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.params[1]!.1 = some 1 := by (simp only [ugetOwned]; find_emitted_local)
+  have p2 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.params[2]!.1 = some 2 := by (simp only [ugetOwned]; find_emitted_local)
+  have l0 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.locals[0]!.1 = some 4 := by (simp only [ugetOwned]; find_emitted_local)
+  have l1 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.locals[1]!.1 = some 5 := by (simp only [ugetOwned]; find_emitted_local)
+  have l3 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.locals[3]!.1 = some 7 := by (simp only [ugetOwned]; find_emitted_local)
+  have l4 : FirTalos.findFVar? (ugetOwned.params.toList ++ ugetOwned.locals.toList) ugetOwned.locals[4]!.1 = some 8 := by (simp only [ugetOwned]; find_emitted_local)
   rw [uget_shape]
   refine instructions_append (array_adapted p1) (instructions_append ?_ (instructions_append ?_
     (instructions_append ?_ ?_)))

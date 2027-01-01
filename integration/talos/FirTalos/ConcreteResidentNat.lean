@@ -1,13 +1,20 @@
-import Fir.Wasm.Emit.ResidentNatArithmetic
-import FirTalos.ConcreteResidentBigNumeric
-import FirTalos.ConcreteResidentBigNumericAllocator
-import FirTalos.ConcreteRuntime
-import FirTalos.ConcreteResidentPrimitives
-import FirTalos.Correctness.Adapter
-import FirTalos.Correctness.Function
-import FirTalos.Correctness.Locals
-import Interpreter.Wasm.Wp.Loop
-import Interpreter.Wasm.Wp.Tactic
+module
+
+public import Fir.Wasm.Emit.ResidentNatArithmetic
+public import FirTalos.ConcreteResidentBigNumeric
+public import FirTalos.ConcreteResidentBigNumericAllocator
+public import FirTalos.ConcreteRuntime
+public import FirTalos.ConcreteResidentPrimitives
+public import FirTalos.Correctness.Adapter
+public import FirTalos.Correctness.Function
+public import FirTalos.Correctness.Locals
+public import Interpreter.Wasm.Wp.Loop
+public import Interpreter.Wasm.Wp.Tactic
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNumeric
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 
@@ -23,6 +30,59 @@ numeric helpers can reuse the same proof boundaries.
 -/
 
 namespace ResidentNat
+
+/-- Finds a local of an emitted natural-number helper by computing with its concrete names. -/
+local macro "find_natural_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?,
+    Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction,
+    Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction,
+    Fir.Wasm.Emit.ResidentNumeric.sumLocals,
+    Fir.Wasm.Emit.ResidentNumeric.lowParam,
+    Fir.Wasm.Emit.ResidentNumeric.highParam,
+    Fir.Wasm.Emit.ResidentNumeric.leftLowParam,
+    Fir.Wasm.Emit.ResidentNumeric.leftHighParam,
+    Fir.Wasm.Emit.ResidentNumeric.rightLowParam,
+    Fir.Wasm.Emit.ResidentNumeric.rightHighParam,
+    Fir.Wasm.Emit.ResidentNumeric.lowLocal,
+    Fir.Wasm.Emit.ResidentNumeric.highLocal,
+    Fir.Wasm.Emit.ResidentNumeric.carryLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.natAddFunction,
+    Fir.Wasm.Emit.ResidentBigNumeric.arithmeticLocals,
+    Fir.Wasm.Emit.ResidentBigNumeric.naturalArithmeticLocals,
+    Fir.Wasm.Emit.ResidentBigNumeric.objectResultLocals,
+    Fir.Wasm.Emit.ResidentBigNumeric.leftParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.leftFlavorParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.rightParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.rightFlavorParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.indexParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.countParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.carryParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.leftLowLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.leftHighLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.rightLowLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.rightHighLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.lowLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.highLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.carryLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.carryExtraLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.scaledLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.resultParam,
+    Fir.Wasm.Emit.ResidentBigNumeric.leftCountLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.rightCountLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.countLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.resultCountLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.compareLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.rawLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.savedScratchLocal,
+    Fir.Wasm.Emit.ResidentBigNumeric.objectResultLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.modFunction,
+    Fir.Wasm.Emit.ResidentNatArithmetic.leftParam,
+    Fir.Wasm.Emit.ResidentNatArithmetic.rightParam,
+    Fir.Wasm.Emit.ResidentNatArithmetic.rawLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.savedScratchLocal,
+    Fir.Wasm.Emit.ResidentNatArithmetic.objectResultLocal])
 
 /-- Generic bridge from exact body adaptation to the body installed in the
 target function.  Resident operation proofs can expose their own scalar
@@ -154,12 +214,12 @@ theorem instructions_makeNaturalSourceProgram
       (Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params[0]!.1 =
-        some 0 := by decide
+        some 0 := by find_natural_local
   have highFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params[1]!.1 =
-        some 1 := by decide
+        some 1 := by find_natural_local
   simp [makeNaturalSourceProgram, makeNaturalProgram, FirTalos.instructions,
     FirTalos.instruction, lowFound, highFound, lowAdapted, highAdapted,
     Bind.bind, Except.bind, pure, Except.pure]
@@ -236,12 +296,12 @@ theorem makeNaturalTargetFunction_of_adapted
       (Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params[0]!.1 =
-        some 0 := by decide
+        some 0 := by find_natural_local
   have highFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params[1]!.1 =
-        some 1 := by decide
+        some 1 := by find_natural_local
   unfold FirTalos.function at adapted
   cases lowAdapted : FirTalos.instructions sourceModule
       Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none, none]
@@ -425,37 +485,37 @@ theorem instructions_naturalSumSourceProgram
       (Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params[0]!.1 =
-        some 0 := by decide
+        some 0 := by find_natural_local
   have leftHighFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params[1]!.1 =
-        some 1 := by decide
+        some 1 := by find_natural_local
   have rightLowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params[2]!.1 =
-        some 2 := by decide
+        some 2 := by find_natural_local
   have rightHighFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params[3]!.1 =
-        some 3 := by decide
+        some 3 := by find_natural_local
   have lowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.locals[0]!.1 =
-        some 4 := by decide
+        some 4 := by find_natural_local
   have highFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.locals[1]!.1 =
-        some 5 := by decide
+        some 5 := by find_natural_local
   have carryFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.locals.toList)
       Fir.Wasm.Emit.ResidentNumeric.naturalSumFunction.locals[2]!.1 =
-        some 6 := by decide
+        some 6 := by find_natural_local
   rw [naturalSumFunction_shape]
   simp [unsignedSumSourceProgram, unsignedSumProgram, FirTalos.instructions,
     FirTalos.instruction, leftLowFound, leftHighFound, rightLowFound,
@@ -897,25 +957,25 @@ def sumCarryContinueSource
     (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
     Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params[4]!.1 =
-      some 4 := by decide
+      some 4 := by find_natural_local
 
 @[simp] theorem sumCarryFrom_count_found : FirTalos.findFVar?
     (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
     Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params[5]!.1 =
-      some 5 := by decide
+      some 5 := by find_natural_local
 
 @[simp] theorem sumCarryFrom_carry_found : FirTalos.findFVar?
     (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
     Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params[6]!.1 =
-      some 6 := by decide
+      some 6 := by find_natural_local
 
 @[simp] theorem sumCarryFrom_carryLocal_found : FirTalos.findFVar?
     (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
     Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals[6]!.1 =
-      some 13 := by decide
+      some 13 := by find_natural_local
 
 /-- The private step embedded in W7's public scan helper is exactly the
 proof-side source spelling.  The loop label remains existential because it
@@ -983,72 +1043,72 @@ theorem instructions_sumCarryStepSource
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params[0]!.1 =
-        some 0 := by decide
+        some 0 := by find_natural_local
   have leftFlavorFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params[1]!.1 =
-        some 1 := by decide
+        some 1 := by find_natural_local
   have rightFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params[2]!.1 =
-        some 2 := by decide
+        some 2 := by find_natural_local
   have rightFlavorFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params[3]!.1 =
-        some 3 := by decide
+        some 3 := by find_natural_local
   have indexFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params[4]!.1 =
-        some 4 := by decide
+        some 4 := by find_natural_local
   have carryParamFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params[6]!.1 =
-        some 6 := by decide
+        some 6 := by find_natural_local
   have leftLowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals[0]!.1 =
-        some 7 := by decide
+        some 7 := by find_natural_local
   have leftHighFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals[1]!.1 =
-        some 8 := by decide
+        some 8 := by find_natural_local
   have rightLowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals[2]!.1 =
-        some 9 := by decide
+        some 9 := by find_natural_local
   have rightHighFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals[3]!.1 =
-        some 10 := by decide
+        some 10 := by find_natural_local
   have lowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals[4]!.1 =
-        some 11 := by decide
+        some 11 := by find_natural_local
   have highFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals[5]!.1 =
-        some 12 := by decide
+        some 12 := by find_natural_local
   have carryLocalFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals[6]!.1 =
-        some 13 := by decide
+        some 13 := by find_natural_local
   have carryExtraFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.sumCarryFromFunction.locals[7]!.1 =
-        some 14 := by decide
+        some 14 := by find_natural_local
   set_option maxRecDepth 100000 in
     simp [sumCarryStepSource, sumCarryStepProgram, sumCarryArithmeticProgram,
       FirTalos.instructions, FirTalos.instruction, leftFound, leftFlavorFound,
@@ -3065,72 +3125,72 @@ theorem instructions_writeSumStepSource
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[0]!.1 =
-        some 0 := by decide
+        some 0 := by find_natural_local
   have leftFlavorFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[1]!.1 =
-        some 1 := by decide
+        some 1 := by find_natural_local
   have rightFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[2]!.1 =
-        some 2 := by decide
+        some 2 := by find_natural_local
   have rightFlavorFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[3]!.1 =
-        some 3 := by decide
+        some 3 := by find_natural_local
   have indexFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[5]!.1 =
-        some 5 := by decide
+        some 5 := by find_natural_local
   have carryFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[7]!.1 =
-        some 7 := by decide
+        some 7 := by find_natural_local
   have leftLowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals[0]!.1 =
-        some 8 := by decide
+        some 8 := by find_natural_local
   have leftHighFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals[1]!.1 =
-        some 9 := by decide
+        some 9 := by find_natural_local
   have rightLowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals[2]!.1 =
-        some 10 := by decide
+        some 10 := by find_natural_local
   have rightHighFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals[3]!.1 =
-        some 11 := by decide
+        some 11 := by find_natural_local
   have lowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals[4]!.1 =
-        some 12 := by decide
+        some 12 := by find_natural_local
   have highFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals[5]!.1 =
-        some 13 := by decide
+        some 13 := by find_natural_local
   have carryLocalFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals[6]!.1 =
-        some 14 := by decide
+        some 14 := by find_natural_local
   have carryExtraFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals[7]!.1 =
-        some 15 := by decide
+        some 15 := by find_natural_local
   set_option maxRecDepth 100000 in
     simp [sumCarryStepSource, writeSumStepProgram,
       writeSumArithmeticProgram, FirTalos.instructions, FirTalos.instruction,
@@ -3309,13 +3369,13 @@ theorem instructions_writeSumLimbStoresSource
   rw [instructions_checkedLocalLimbPartSource
     (objectIndex := 4) (indexIndex := 5) (scaledIndex := 16)
     (valueIndex := 12) (offset := 0)
-    (objectFound := by decide) (indexFound := by decide)
-    (scaledFound := by decide) (valueFound := by decide)]
+    (objectFound := by find_natural_local) (indexFound := by find_natural_local)
+    (scaledFound := by find_natural_local) (valueFound := by find_natural_local)]
   rw [instructions_checkedLocalLimbPartSource
     (objectIndex := 4) (indexIndex := 5) (scaledIndex := 16)
     (valueIndex := 13) (offset := 4)
-    (objectFound := by decide) (indexFound := by decide)
-    (scaledFound := by decide) (valueFound := by decide)]
+    (objectFound := by find_natural_local) (indexFound := by find_natural_local)
+    (scaledFound := by find_natural_local) (valueFound := by find_natural_local)]
   rfl
 
 /-- Exact successor store after writing one generated low word. -/
@@ -3762,17 +3822,17 @@ theorem instructions_writeSumGuardSource
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[5]!.1 =
-        some 5 := by decide
+        some 5 := by find_natural_local
   have countFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[6]!.1 =
-        some 6 := by decide
+        some 6 := by find_natural_local
   have carryFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[7]!.1 =
-        some 7 := by decide
+        some 7 := by find_natural_local
   simp [sumCarryGuardSource, FirTalos.instructions, FirTalos.instruction,
     indexFound, countFound, carryFound, Bind.bind, Except.bind, pure,
     Except.pure]
@@ -3793,17 +3853,17 @@ theorem instructions_writeSumContinueSource
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals[6]!.1 =
-        some 14 := by decide
+        some 14 := by find_natural_local
   have carryFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[7]!.1 =
-        some 7 := by decide
+        some 7 := by find_natural_local
   have indexFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.locals.toList)
       Fir.Wasm.Emit.ResidentBigNumeric.writeSumFromFunction.params[5]!.1 =
-        some 5 := by decide
+        some 5 := by find_natural_local
   simp [sumCarryContinueSource, writeSumContinueProgram,
     FirTalos.instructions, FirTalos.instruction, FirTalos.findLabel?,
     carryLocalFound, carryFound, indexFound, Bind.bind, Except.bind, pure,
@@ -5062,8 +5122,8 @@ theorem instructions_natAddFunctionBody_of_shape
   rw [shape]
   apply ResidentPrimitives.instructions_withImmediateNaturalPair
       (leftIndex := 0) (rightIndex := 1)
-  · decide
-  · decide
+  · find_natural_local
+  · find_natural_local
   · simpa [immediateAddProgram] using
       (instructions_immediateAddSource
         (sourceModule := sourceModule)
@@ -5071,7 +5131,7 @@ theorem instructions_natAddFunctionBody_of_shape
           Fir.Wasm.Emit.ResidentBigNumeric.natAddFunction)
         (labels := [none]) (leftIndex := 0) (rightIndex := 1)
         (naturalSumIndex := naturalSumIndex)
-        (by decide) (by decide) naturalSumFound)
+        (by find_natural_local) (by find_natural_local) naturalSumFound)
   · exact fallbackAdapted
 
 /-- Successful adaptation installs precisely the proved `Nat.add` dispatcher
@@ -5446,14 +5506,14 @@ theorem instructions_modFunctionBody_of_shape
   rw [shape]
   apply ResidentPrimitives.instructions_withImmediateNaturalPair
       (leftIndex := 0) (rightIndex := 1)
-  · decide
-  · decide
+  · find_natural_local
+  · find_natural_local
   · apply instructions_immediateModSource
-    · decide
-    · decide
-    · decide
-    · decide
-    · decide
+    · find_natural_local
+    · find_natural_local
+    · find_natural_local
+    · find_natural_local
+    · find_natural_local
     · exact makeNaturalFound
   · exact fallbackAdapted
 

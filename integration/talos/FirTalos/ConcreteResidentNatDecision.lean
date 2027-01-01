@@ -1,4 +1,8 @@
-import FirTalos.ConcreteResidentNat
+module
+
+public import FirTalos.ConcreteResidentNat
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

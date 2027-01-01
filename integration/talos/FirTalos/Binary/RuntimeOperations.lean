@@ -72,7 +72,7 @@ open private deleteAlignedBody deleteLiveBody deleteReleasedBody decrementOnceCa
   checkedDecrementCalls
   from Fir.Wasm.Emit.ResidentRelease
 open Fir.Wasm.Emit.ResidentRelease (deleteWrapper decrementWrapper)
-open private boxedScalarKind? packedScalarKind representedKind from FirTalos.ConcreteResolver
+open FirTalos.Concrete (boxedScalarKind? packedScalarKind representedKind)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 
 /-! ## 1. Host-resolution bridge (`resolveHostsIn (.lists CallGuard.strict)`) -/

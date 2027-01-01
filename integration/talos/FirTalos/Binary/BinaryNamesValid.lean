@@ -1,4 +1,8 @@
-import FirTalos.Binary.BinaryNamesAdapt
+module
+
+public import FirTalos.Binary.BinaryNamesAdapt
+import all Fir.Wasm.Validate
+import all Fir.Wasm.Symbol
 
 /-!
 # The checker on a renamed module
@@ -8,6 +12,8 @@ apart (`Separate`, `valid_iff`). For `BinaryNames.prepare` of a module whose nam
 are all known, this means that no imported function has a name of the pass
 (`Fresh`, `separate_iff`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

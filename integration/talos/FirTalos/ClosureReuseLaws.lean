@@ -1,4 +1,6 @@
-import FirTalos.ConcreteReuse
+module
+
+public import FirTalos.ConcreteReuse
 
 /-!
 # Laws of the two operations of a closure application
@@ -6,6 +8,8 @@ import FirTalos.ConcreteReuse
 A return of `closureMatchesReuse` or `closureProjReuse` gives one value and changes only the heap and the application
 in progress. A trap leaves the runtime as it was. The proofs that go through all reusing operations use these facts.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Concrete

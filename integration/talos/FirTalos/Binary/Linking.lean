@@ -1,4 +1,6 @@
-import FirTalos.Binary.Endless
+module
+
+public import FirTalos.Binary.Endless
 
 /-!
 # Linking
@@ -13,6 +15,8 @@ module is a walk of the linked module, or the linked module runs out of memory
 
 Open: that the output of `ResidentLinker` satisfies `Linked`, and the operations.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

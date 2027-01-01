@@ -1,5 +1,7 @@
-import FirTalos.Correctness.StructuredWasmAdequacy
-import FirTalos.Correctness.StructuredWasmHalt
+module
+
+public import FirTalos.Correctness.StructuredWasmAdequacy
+public import FirTalos.Correctness.StructuredWasmHalt
 
 /-!
 # From `Wasm.run` to the step machine
@@ -10,6 +12,8 @@ emits, a run with a result is a path of steps: `run_steps` for a return and
 `run_traps` for a trap. `adapt_emitted` says that every adapted
 module is such code. The other direction is `StructuredWasmStep.finitePath_run`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

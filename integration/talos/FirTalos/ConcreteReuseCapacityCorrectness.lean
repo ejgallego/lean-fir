@@ -1,5 +1,9 @@
-import FirTalos.ConcreteRuntime
-import Fir.Wasm.WellFormed
+module
+
+public import FirTalos.ConcreteRuntime
+public import Fir.Wasm.WellFormed
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

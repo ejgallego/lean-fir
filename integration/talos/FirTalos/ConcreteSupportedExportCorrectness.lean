@@ -1,6 +1,10 @@
-import FirTalos.ConcreteProgramCorrectness
-import FirTalos.ConcreteResolver
-import Fir.Wasm.WellFormed
+module
+
+public import FirTalos.ConcreteProgramCorrectness
+public import FirTalos.ConcreteResolver
+public import Fir.Wasm.WellFormed
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

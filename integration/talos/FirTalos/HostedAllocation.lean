@@ -1,4 +1,6 @@
-import FirTalos.HostedSteps
+module
+
+public import FirTalos.HostedSteps
 
 /-!
 # Constructor exhaustion at an actual hosted call
@@ -8,6 +10,8 @@ The concrete resolver decodes the operand stack, and the allocator itself
 generates a trap with the requested end address. The classifier reads that
 trap and the unchanged cursor to reconstruct a strict byte shortage.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

@@ -1,6 +1,11 @@
-import Fir.Compiler.Coverage
-import Fir.Wasm.LowerInversion
-import FirTalos.ConcreteReuseCapacityCallCorrectness
+module
+
+public import Fir.Compiler.Coverage
+public import Fir.Wasm.LowerInversion
+public import FirTalos.ConcreteReuseCapacityCallCorrectness
+import all Fir.Wasm.Lower
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

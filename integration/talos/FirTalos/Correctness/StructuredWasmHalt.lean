@@ -1,9 +1,13 @@
-import FirTalos.Correctness.StructuredWasmMachine
-import FirTalos.Correctness.WeakSimulation
+module
+
+public import FirTalos.Correctness.StructuredWasmMachine
+public import FirTalos.Correctness.WeakSimulation
 
 /-!
 # Invert the last transition of an exact path to a top-level halt
 -/
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

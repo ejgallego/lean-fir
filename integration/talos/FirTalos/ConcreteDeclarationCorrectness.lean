@@ -1,5 +1,9 @@
-import FirTalos.ConcreteCacheCorrectness
-import FirTalos.Correctness.Program
+module
+
+public import FirTalos.ConcreteCacheCorrectness
+public import FirTalos.Correctness.Program
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 

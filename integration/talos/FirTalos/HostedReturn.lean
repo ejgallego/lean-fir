@@ -1,5 +1,7 @@
-import FirTalos.HostedContinuation
-import Fir.Compiler.HeapResult
+module
+
+public import FirTalos.HostedContinuation
+public import Fir.Compiler.HeapResult
 
 /-!
 # A direct return from a compiled code boundary
@@ -9,6 +11,8 @@ control marker and read out one physical result. The instance projection
 of cache slots is a parameter. The heap and world are always read from
 the reached store.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -158,7 +162,7 @@ def HiddenTail (observe : ConcreteExternalEvent → Option Observed)
     (f : Nat → ConcreteExternalEvent) (cut : Nat) : Prop :=
   ∀ i, cut ≤ i → observe (f i) = none
 
-private theorem hiddenTail_exists (finite : ¬ InfinitelyObserved observe f) :
+theorem hiddenTail_exists (finite : ¬ InfinitelyObserved observe f) :
     ∃ cut, HiddenTail observe f cut := by
   unfold InfinitelyObserved at finite
   obtain ⟨n, last⟩ := not_forall.mp finite

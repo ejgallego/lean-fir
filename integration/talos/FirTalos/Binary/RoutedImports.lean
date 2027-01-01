@@ -1,5 +1,8 @@
-import FirTalos.Binary.RoutedOperationSet
-import FirTalos.Binary.BinaryNamesValid
+module
+
+public import FirTalos.Binary.RoutedOperationSet
+public import FirTalos.Binary.BinaryNamesValid
+import all Fir.Wasm.Emit.CachedExport
 
 /-!
 # Imports after routing an exported initializer
@@ -8,6 +11,8 @@ An exact import prefix with distinct keys makes the operation table
 duplicate-free. Export routing keeps that prefix even if an evaluator
 moves the first call to an operation later in the code.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.RoutedOps

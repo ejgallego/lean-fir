@@ -11,7 +11,7 @@ open Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
 open Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Concrete.ResidentRelease
 open private closureHeader_facts from FirTalos.Binary.LinkerClosureRead
-open private closureHeapProgram from FirTalos.Binary.LinkerClosureRead
+open FirTalos.Linking (closureHeapProgram)
 open private equalsConst loadFlags requireFlag liveClosureBody clearClosureApplication
   checkedProjectionOffset checkedClosureWord
   from Fir.Wasm.Emit.ResidentRuntime

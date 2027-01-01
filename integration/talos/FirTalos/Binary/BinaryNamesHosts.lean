@@ -1,4 +1,6 @@
-import FirTalos.Binary.BinaryNamesProgram
+module
+
+public import FirTalos.Binary.BinaryNamesProgram
 
 /-!
 # The host environment of a renamed module
@@ -8,6 +10,8 @@ constants, and the last application. Memory holds only numbers. Each import of
 the renamed module does on the renamed state what the import at the same place
 does on the original state (`resolveHosts_ren`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

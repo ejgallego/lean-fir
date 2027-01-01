@@ -1,4 +1,6 @@
-import FirTalos.Binary.Linking
+module
+
+public import FirTalos.Binary.Linking
 
 /-!
 # Whole runs of a linked module
@@ -10,6 +12,8 @@ operation), `Ideal.Laws` (the hosted machine) and `Agrees` (what is observed of
 related memories), and `Supplied` along the ideal run: a call finds its arguments
 on the stack. None of them mentions a source program.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

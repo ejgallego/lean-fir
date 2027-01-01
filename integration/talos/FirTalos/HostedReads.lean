@@ -1,7 +1,9 @@
-import FirTalos.HostedBindings
-import FirTalos.HostedOperands
-import Fir.Wasm.Concrete.SpecHeapRead
-import Fir.Wasm.Concrete.SpecHeapOwned
+module
+
+public import FirTalos.HostedBindings
+public import FirTalos.HostedOperands
+public import Fir.Wasm.Concrete.SpecHeapRead
+public import Fir.Wasm.Concrete.SpecHeapOwned
 
 /-!
 # Read-only operations on a single Wasm32 object
@@ -11,6 +13,8 @@ and a local write consumes the result. The continuation keeps the same
 heap, address map, trace and stack, including when the input and output
 share a variable name.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 
@@ -330,8 +334,15 @@ variable {off : Nat} {ty : ScalarType}
 private theorem scalar_abi {e : Expr}
     (shape : ImpureType.ofExpr? e = some (.scalar ty)) :
     checkedAbiKind e = .ok (scalarKind ty).abiKind := by
+  have known {e : Expr} {kind : AbiKind} (h : abiKind? e = .ok (some kind)) :
+      checkedAbiKind e = .ok kind := by
+    unfold checkedAbiKind Fir.Wasm.abiKind
+    rw [h]; rfl
   unfold ImpureType.ofExpr? at shape
-  split at shape <;> cases shape <;> rfl
+  split at shape <;> cases shape <;> first
+    | exact known abiKind?_uint8 | exact known abiKind?_uint16 | exact known abiKind?_uint32
+    | exact known abiKind?_uint64 | exact known abiKind?_usize | exact known abiKind?_float32
+    | exact known abiKind?_float
 
 private theorem scalar_compiled
     (rhs : decl.value = .sproj i off x)

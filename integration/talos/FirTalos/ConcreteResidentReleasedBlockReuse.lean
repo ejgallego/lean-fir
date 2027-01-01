@@ -1,7 +1,12 @@
-import Fir.Wasm.Emit.ResidentArray
-import Fir.Wasm.Emit.ResidentByteArray
-import Fir.Wasm.Concrete.ReleasedBlockReuseCorrectness
-import FirTalos.ConcreteResidentAllocator
+module
+
+public import Fir.Wasm.Emit.ResidentArray
+public import Fir.Wasm.Emit.ResidentByteArray
+public import Fir.Wasm.Concrete.ReleasedBlockReuseCorrectness
+public import FirTalos.ConcreteResidentAllocator
+import all Fir.Wasm.Emit.ResidentAllocator
+
+@[expose] public section
 
 namespace FirTalos.Concrete.ResidentReleasedBlockReuse
 
@@ -50,6 +55,6 @@ def recyclerSource (frontierIndex : Nat) : List Fir.Wasm.Instruction :=
 
 theorem recycleFunction_shape (frontierIndex : Nat) :
     (Fir.Wasm.Emit.ResidentAllocator.recycleFunction frontierIndex).body =
-      recyclerSource frontierIndex := rfl
+      recyclerSource frontierIndex := by rfl
 
 end FirTalos.Concrete.ResidentReleasedBlockReuse

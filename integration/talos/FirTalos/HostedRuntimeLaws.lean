@@ -1,11 +1,15 @@
-import FirTalos.HostedTrace
-import FirTalos.ClosureReuseLaws
+module
+
+public import FirTalos.HostedTrace
+public import FirTalos.ClosureReuseLaws
 
 /-! # Observation laws for the concrete runtime host table
 
 Each resolved runtime host may mutate heap or cache state, but a successful
 return must preserve the external trace and keep the observation world fixed
 when it emits no event. -/
+
+@[expose] public section
 
 namespace FirTalos.HostedRuntimeLaws
 

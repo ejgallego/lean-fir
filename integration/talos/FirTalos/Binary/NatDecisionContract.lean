@@ -1052,9 +1052,10 @@ theorem exists_residentMem_of_onePage (s : MemoryState) (hSz : s.memory.size = w
     simp only [Array.getD, hi, ↓reduceDIte]
     rfl
 
-open private naturalBigValidationProgram loadHeaderProgram equalsConstProgram
-  requireTopNonzeroProgram loadTopLowProgram loadTopHighProgram
-  from FirTalos.ConcreteResidentBigNumeric
+open FirTalos.Concrete.ResidentBigNumeric (requireTopNonzeroProgram loadTopLowProgram
+  loadTopHighProgram)
+open FirTalos.Concrete.ResidentBigNumeric (naturalBigValidationProgram loadHeaderProgram
+  equalsConstProgram)
 
 set_option maxHeartbeats 600000 in
 /-- **Emitted Wasm trap witness for Counterexample 1:**

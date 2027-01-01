@@ -1,5 +1,10 @@
-import Fir.Wasm.Emit.ResidentFixedWidth
-import FirTalos.ConcreteResidentNat
+module
+
+public import Fir.Wasm.Emit.ResidentFixedWidth
+public import FirTalos.ConcreteResidentNat
+import all Fir.Wasm.Emit.ResidentFixedWidth
+
+@[expose] public section
 
 namespace FirTalos.Concrete
 
@@ -137,13 +142,19 @@ inductive BoundedConversionKind where
   | uint16ToNat
   deriving DecidableEq
 
+/-- Finds a local of an emitted function by computing with its concrete names. -/
+local macro "find_emitted_local" : tactic => `(tactic|
+  simp [FirTalos.findFVar?,
+    Fir.Wasm.Emit.ResidentFixedWidth.uint32ToNatFunction,
+    Fir.Wasm.Emit.ResidentFixedWidth.valueParam])
+
 theorem uint32ToNatFunction_valueFound :
     FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentFixedWidth.uint32ToNatFunction.params.toList ++
         Fir.Wasm.Emit.ResidentFixedWidth.uint32ToNatFunction.locals.toList)
       Fir.Wasm.Emit.ResidentFixedWidth.uint32ToNatFunction.params[0]!.1 =
         some 0 := by
-  decide
+  find_emitted_local
 
 /-- W7's closed UInt32 equation is the exact declaration-independent split
 used by the target proof. -/

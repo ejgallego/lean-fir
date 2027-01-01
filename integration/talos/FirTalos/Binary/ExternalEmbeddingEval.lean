@@ -1,14 +1,19 @@
-import FirTalos.Binary.ExternalEmbeddingLet
-import FirTalos.Binary.ExternalEmbeddingProj
-import FirTalos.Binary.ExternalEmbeddingBox
+module
+
+public import FirTalos.Binary.ExternalEmbeddingLet
+public import FirTalos.Binary.ExternalEmbeddingProj
+public import FirTalos.Binary.ExternalEmbeddingBox
+import all FirTalos.Binary.ExternalEmbeddingBox
 
 /-! # Compatibility of source let evaluation -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding
 
 open Lean (Name FVarId)
-open private unboxRhs from FirTalos.Binary.ExternalEmbeddingBox
+open FirTalos.Binary.ExternalEmbedding (unboxRhs)
 open Fir.LeanIR Fir.LeanIR.Spec Fir.Compiler Fir.Compiler.Contract
 
 /-- One source let step preserves the relation on machine states. Invalid

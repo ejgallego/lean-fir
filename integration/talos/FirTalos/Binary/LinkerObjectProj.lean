@@ -1,7 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentRuntime
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.ResidentArrayReads
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentRuntime
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.ResidentArrayReads
+import all Fir.Wasm.Emit.ResidentRuntime
 
 /-!
 # `objectProj` as an operation of the linking theorem
@@ -12,6 +15,8 @@ relation `R` with `memory : ∀ {a b}, R a b → ResidentMemoryRel a.host.runtim
 `clear : ∀ {a b}, R a b → R (clearFailure a) b`, and `ReadFault R ends (objectProjFn index)`
 (does NOT require `Header.ExactWords` / `SameMemory.canonical`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -80,9 +85,9 @@ private theorem objectProjFunction_body_adapted {sm : Fir.Wasm.Module}
       .ok (objectProjProgram (UInt32.ofNat (headerBytes + objectSlotBytes * index))) := by
   obtain ⟨_, hResKind, hP, hR, hL, hB⟩ := objectProjFunction_fields emitted
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, result)]
-      objectParam = some 0 := by rcases hResKind with rfl | rfl | rfl | rfl <;> decide
+      objectParam = some 0 := by rcases hResKind with rfl | rfl | rfl | rfl <;> simp [FirTalos.findFVar?]
   have hRes : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, result)]
-      resultLocal = some 1 := by rcases hResKind with rfl | rfl | rfl | rfl <;> decide
+      resultLocal = some 1 := by rcases hResKind with rfl | rfl | rfl | rfl <;> simp [FirTalos.findFVar?, objectParam, resultLocal]
   rw [hB]
   simp [objectProjProgram, projectionHeapBody, liveConstructorProjectionBody,
     requireFlag, loadFlags, equalsConst, offset, hP, hL,
@@ -282,9 +287,9 @@ private theorem usizeProjFunction_body_adapted {sm : Fir.Wasm.Module}
       .ok (objectProjProgram (UInt32.ofNat (headerBytes + objectSlotBytes * index))) := by
   obtain ⟨_, hP, _, hL, hB⟩ := usizeProjFunction_fields emitted
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, AbiKind.usize)]
-      objectParam = some 0 := by decide
+      objectParam = some 0 := by simp [FirTalos.findFVar?]
   have hRes : FirTalos.findFVar? [(objectParam, AbiKind.tobject), (resultLocal, AbiKind.usize)]
-      resultLocal = some 1 := by decide
+      resultLocal = some 1 := by simp [FirTalos.findFVar?, objectParam, resultLocal]
   rw [hB]
   simp [objectProjProgram, projectionHeapBody, liveConstructorProjectionBody,
     requireFlag, loadFlags, equalsConst, offset, hP, hL,

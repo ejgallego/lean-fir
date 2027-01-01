@@ -1,5 +1,8 @@
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.ResidentUnbox
+module
+
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.ResidentUnbox
+import all Fir.Wasm.Emit.ResidentScalarBox
 
 /-!
 # `unbox` as an operation of the linking theorem (+ emitted trap witnesses)
@@ -20,6 +23,8 @@ host success witnesses in `FirTalos.ResidentUnbox`:
   on any live `.uint64` heap box at `a` (`heapBase ≤ a.value`) while `unboxStep .uint32`
   returns `[.i64 v]`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

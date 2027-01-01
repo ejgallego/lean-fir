@@ -1,5 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.CompilerImports
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.CompilerImports
+import all Fir.Wasm.Emit.Binary
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.CompilerImports
+import all FirTalos.Binary.Decoder
+import all FirTalos.Binary.RoundTrip
+import all Fir.Wasm.Emit.ResidentLinker
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -8,22 +18,28 @@ namespace FirTalos.Binary.CompilerExports
 open FirTalos.Binary.BinaryRoundTrip
 open Fir.Wasm Fir.Wasm.Emit
 open WasmBinaryDecoder
-open private encodeValidated_sections emittedSections emittedChoices selectSections frameSections
-  decodeSection_production exportPayload exportList ExportItem exportItemBytes functionExportItem
-  memoryExportItem functionExports emitted_moduleChoices moduleChoices vectorChoice memoryChoice
-  readExact_production concat_cons
+open private encodeValidated_sections frameSections decodeSection_production exportPayload
+  exportList ExportItem exportItemBytes functionExportItem memoryExportItem functionExports
+  emitted_moduleChoices moduleChoices vectorChoice memoryChoice readExact_production concat_cons
   from FirTalos.Binary.RoundTrip
+open FirTalos.Binary.BinaryRoundTrip (selectSections)
+open FirTalos.Binary.BinaryRoundTrip (emittedSections)
+open FirTalos.Binary.BinaryRoundTrip (emittedChoices)
 open FirTalos.Binary.BinaryRoundTrip (exportRows BodyRow BodyRow.mk BodyRow.fn BodyRow.bytes)
 open private readName_production from FirTalos.Binary.RoundTrip
 open private readExport_name from FirTalos.Binary.RoundTrip
-open private parseSection readSections readExact readExport from FirTalos.Binary.Decoder
+open private readSections from FirTalos.Binary.Decoder
+open FirTalos.Binary.WasmBinaryDecoder (readExport)
+open FirTalos.Binary.WasmBinaryDecoder (readExact)
+open FirTalos.Binary.WasmBinaryDecoder (parseSection)
 open FirTalos.Binary.WasmBinaryDecoder (Sections Sections.mk Sections.exports assemble)
 open private emptySections decodeSection_noOk_of_large readSections_cons_eq encodeSection_toList
   from FirTalos.Binary.CompilerImports
 open private decodeLEB_noOk_of_large from FirTalos.Binary.CompilerImports
 open private encodeU32_toList from FirTalos.Binary.RoundTrip
-open private encodeSection encodeVector encodeName encodeExport encodeMemoryExport concat
-  from Fir.Wasm.Emit.Binary
+open Fir.Wasm.Emit (encodeSection)
+open Fir.Wasm.Emit (encodeName concat)
+open Fir.Wasm.Emit (encodeVector encodeExport encodeMemoryExport)
 open Fir.Wasm.Emit (encodeU32 encodeFunctionBody buildEncodeIndex)
 open private readVectorItems from FirTalos.Binary.Decoder
 open Fir.Wasm.Emit.ResidentLinker (checkPostconditions)

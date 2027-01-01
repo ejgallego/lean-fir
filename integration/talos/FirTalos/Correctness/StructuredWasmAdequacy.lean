@@ -1,5 +1,7 @@
-import FirTalos.Correctness.Adapter
-import FirTalos.Correctness.StructuredWasmMachine
+module
+
+public import FirTalos.Correctness.Adapter
+public import FirTalos.Correctness.StructuredWasmMachine
 
 /-!
 # Terminal adequacy for the emitted structured Wasm machine
@@ -15,6 +17,8 @@ The final theorems construct this invariant from a finite path beginning at
 the canonical generated-function entry.  It is internal proof evidence, not
 an execution certificate accepted by the public compiler theorem.
 -/
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

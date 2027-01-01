@@ -27,7 +27,7 @@ open private Allocated.ends from FirTalos.HostedMemSteps
 open private persistentPreserved_alloc from FirTalos.HostedBalancedRC
 open FirTalos.HostedSteps (PersistentPreserved)
 open private source_pap from Fir.Compiler.HeapPartialApply
-open private representedKind from FirTalos.ConcreteResolver
+open FirTalos.Concrete (representedKind)
 
 variable {tables : ClosureTables} {h : Spec.Heap .bits32} {m : AddrMap} {store : Wasm.Store Host} {guard : CallGuard}
   {f : Name} {arity fixed : Nat} {ks : Array AbiKind} {xs : Array (Spec.Value .bits32)} {lanes : Array LaneValue}

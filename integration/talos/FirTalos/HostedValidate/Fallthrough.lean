@@ -10,10 +10,10 @@ open Fir.Wasm Fir.Wasm.Emit.TailCall Fir.Wasm.Emit.CachedExport
 open FirTalos FirTalos.HostedSteps
 
 open private bind_success from FirTalos.HostedEntry
-open private AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.needsInitialization
-  parameterAssignments zeroValue localInitializations localsNeedingInitialization
-  analyzeInstructions analyzeInstruction
-  from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (zeroValue)
+open Fir.Wasm.Emit.TailCall (AssignmentFlow AssignmentFlow.fallthrough
+  AssignmentFlow.needsInitialization parameterAssignments localInitializations
+  localsNeedingInitialization analyzeInstructions analyzeInstruction)
 open Fir.Wasm.Emit.TailCall (sameFVar)
 open Fir.Wasm.Emit.TailCall (freshLoopLabel rewriteInstructions rewriteInstruction
   containsDirectSelfTailCall functionBodyFallsThrough)

@@ -1,9 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentMutation
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.ConcreteResidentRelease
-import FirTalos.ResidentArrayReads
-import FirTalos.ResidentIncrement
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentMutation
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.ConcreteResidentRelease
+public import FirTalos.ResidentArrayReads
+public import FirTalos.ResidentIncrement
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Concrete.Memory
 
 /-!
 # In-place constructor mutations (`setTag`, `objectSet`, `scalarSet`) for the linking theorem
@@ -27,6 +31,8 @@ by `Fir.Wasm.Emit.ResidentMutation`:
    - Updates one constructor USize slot after checking its absolute fixed-slot
      index against the object and USize prefixes; requires no `Header.ExactWords`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -510,11 +516,11 @@ private theorem tagSetterFunction_body_adapted {sm : Fir.Wasm.Module}
     FirTalos.instructions sm f [] f.body = .ok (setTagProgram tag) := by
   obtain ⟨_, hP, _, hL, hB⟩ := tagSetterFunction_fields emitted
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.object), (addressLocal, .uint32),
-      (savedScratchLocal, .uint32)] objectParam = some 0 := by decide
+      (savedScratchLocal, .uint32)] objectParam = some 0 := by simp [FirTalos.findFVar?]
   have hAddr : FirTalos.findFVar? [(objectParam, AbiKind.object), (addressLocal, .uint32),
-      (savedScratchLocal, .uint32)] addressLocal = some 1 := by decide
+      (savedScratchLocal, .uint32)] addressLocal = some 1 := by simp [FirTalos.findFVar?, objectParam, addressLocal]
   have hScr : FirTalos.findFVar? [(objectParam, AbiKind.object), (addressLocal, .uint32),
-      (savedScratchLocal, .uint32)] savedScratchLocal = some 2 := by decide
+      (savedScratchLocal, .uint32)] savedScratchLocal = some 2 := by simp [FirTalos.findFVar?, objectParam, addressLocal, savedScratchLocal]
   rw [hB]
   simp [setTagProgram, rawAddressProgram, requireLiveCtorProgram,
     rawAddressPrefix, requireLiveConstructor, equalsConst, u32, hP, hL,
@@ -701,16 +707,16 @@ private theorem objectSetFunction_body_adapted {sm : Fir.Wasm.Module}
   obtain ⟨_, _, hField, hP, _, hL, hB⟩ := objectSetFunction_fields emitted
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, field),
       (addressLocal, .uint32), (savedScratchLocal, .uint32)] objectParam = some 0 := by
-    rcases hField with rfl | rfl | rfl | rfl <;> decide
+    rcases hField with rfl | rfl | rfl | rfl <;> simp [FirTalos.findFVar?]
   have hVal : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, field),
       (addressLocal, .uint32), (savedScratchLocal, .uint32)] valueParam = some 1 := by
-    rcases hField with rfl | rfl | rfl | rfl <;> decide
+    rcases hField with rfl | rfl | rfl | rfl <;> simp [FirTalos.findFVar?, objectParam, valueParam]
   have hAddr : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, field),
       (addressLocal, .uint32), (savedScratchLocal, .uint32)] addressLocal = some 2 := by
-    rcases hField with rfl | rfl | rfl | rfl <;> decide
+    rcases hField with rfl | rfl | rfl | rfl <;> simp [FirTalos.findFVar?, objectParam, valueParam, addressLocal]
   have hScr : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, field),
       (addressLocal, .uint32), (savedScratchLocal, .uint32)] savedScratchLocal = some 3 := by
-    rcases hField with rfl | rfl | rfl | rfl <;> decide
+    rcases hField with rfl | rfl | rfl | rfl <;> simp [FirTalos.findFVar?, objectParam, valueParam, addressLocal, savedScratchLocal]
   rw [hB]
   simp [objectSetProgram, rawAddressProgram, requireLiveCtorProgram,
     rawAddressPrefix, requireLiveConstructor, equalsConst, u32, hP, hL,
@@ -1014,16 +1020,16 @@ private theorem scalarSetFunction_body_adapted {sm : Fir.Wasm.Module}
   refine ⟨bytes, hBytes, ?_⟩
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, field),
       (addressLocal, .uint32), (savedScratchLocal, .uint32)] objectParam = some 0 := by
-    rcases hField with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    rcases hField with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [FirTalos.findFVar?]
   have hVal : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, field),
       (addressLocal, .uint32), (savedScratchLocal, .uint32)] valueParam = some 1 := by
-    rcases hField with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    rcases hField with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [FirTalos.findFVar?, objectParam, valueParam]
   have hAddr : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, field),
       (addressLocal, .uint32), (savedScratchLocal, .uint32)] addressLocal = some 2 := by
-    rcases hField with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    rcases hField with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [FirTalos.findFVar?, objectParam, valueParam, addressLocal]
   have hScr : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, field),
       (addressLocal, .uint32), (savedScratchLocal, .uint32)] savedScratchLocal = some 3 := by
-    rcases hField with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    rcases hField with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [FirTalos.findFVar?, objectParam, valueParam, addressLocal, savedScratchLocal]
   rw [hB]
   rcases hField with rfl | rfl | rfl | rfl | rfl | rfl
   all_goals
@@ -1578,16 +1584,16 @@ private theorem usizeSetFunction_body_adapted {sm : Fir.Wasm.Module}
   obtain ⟨_, _, hP, _, hL, hB⟩ := usizeSetFunction_fields emitted
   have hObj : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, AbiKind.usize),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32)]
-      objectParam = some 0 := by decide
+      objectParam = some 0 := by simp [FirTalos.findFVar?]
   have hVal : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, AbiKind.usize),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32)]
-      valueParam = some 1 := by decide
+      valueParam = some 1 := by simp [FirTalos.findFVar?, objectParam, valueParam]
   have hAddr : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, AbiKind.usize),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32)]
-      addressLocal = some 2 := by decide
+      addressLocal = some 2 := by simp [FirTalos.findFVar?, objectParam, valueParam, addressLocal]
   have hScr : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, AbiKind.usize),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32)]
-      savedScratchLocal = some 3 := by decide
+      savedScratchLocal = some 3 := by simp [FirTalos.findFVar?, objectParam, valueParam, addressLocal, savedScratchLocal]
   rw [hB]
   simp [usizeSetProgram, rawAddressProgram, requireLiveCtorProgram,
     rawAddressPrefix, requireLiveConstructor, equalsConst, u32, hP, hL,

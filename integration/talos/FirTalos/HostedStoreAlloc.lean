@@ -19,7 +19,7 @@ open FirTalos.Concrete FirTalos.HostedSteps
 open FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation FirTalos.HostedTrace
 open private classified from FirTalos.HostedAllocation
 open FirTalos.HostedSteps (failedStore)
-open private boxedScalarKind? from FirTalos.ConcreteResolver
+open FirTalos.Concrete (boxedScalarKind?)
 
 variable {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap} {store : Wasm.Store Host} {guard : CallGuard}
 

@@ -1,7 +1,12 @@
-import FirTalos.ResidentIncrement
-import FirTalos.ConcreteResidentRelease
-import Fir.Wasm.Concrete.SpecHeapMarks
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.ResidentIncrement
+public import FirTalos.ConcreteResidentRelease
+public import Fir.Wasm.Concrete.SpecHeapMarks
+public import Batteries.Tactic.OpenPrivate
+import all Fir.Wasm.Emit.ResidentCache
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -203,15 +208,27 @@ def names : List (FVarId × AbiKind) := [(objectParam, .tobject), (addressLocal,
   (kindLocal, .uint32), (countLocal, .uint32), (captureCountLocal, .uint32), (descriptorLocal, .uint32),
   (allocationBytesLocal, .uint32), (allocationEndLocal, .uint32), (cursorLocal, .uint32), (indexLocal, .uint32)]
 
-theorem object_at : FirTalos.findFVar? names objectParam = some 0 := by decide
-theorem address_at : FirTalos.findFVar? names addressLocal = some 1 := by decide
-theorem flags_at : FirTalos.findFVar? names flagsLocal = some 2 := by decide
-theorem kind_at : FirTalos.findFVar? names kindLocal = some 3 := by decide
-theorem count_at : FirTalos.findFVar? names countLocal = some 4 := by decide
-theorem captures_at : FirTalos.findFVar? names captureCountLocal = some 5 := by decide
-theorem shape_at : FirTalos.findFVar? names descriptorLocal = some 6 := by decide
-theorem cursor_at : FirTalos.findFVar? names cursorLocal = some 9 := by decide
-theorem index_at : FirTalos.findFVar? names indexLocal = some 10 := by decide
+theorem object_at : FirTalos.findFVar? names objectParam = some 0 := by simp [FirTalos.findFVar?, names]
+theorem address_at : FirTalos.findFVar? names addressLocal = some 1 := by
+  simp [FirTalos.findFVar?, names, objectParam, addressLocal]
+theorem flags_at : FirTalos.findFVar? names flagsLocal = some 2 := by
+  simp [FirTalos.findFVar?, names, objectParam, addressLocal, flagsLocal]
+theorem kind_at : FirTalos.findFVar? names kindLocal = some 3 := by
+  simp [FirTalos.findFVar?, names, objectParam, addressLocal, flagsLocal, kindLocal]
+theorem count_at : FirTalos.findFVar? names countLocal = some 4 := by
+  simp [FirTalos.findFVar?, names, objectParam, addressLocal, flagsLocal, kindLocal, countLocal]
+theorem captures_at : FirTalos.findFVar? names captureCountLocal = some 5 := by
+  simp [FirTalos.findFVar?, names, objectParam, addressLocal, flagsLocal, kindLocal, countLocal,
+    captureCountLocal]
+theorem shape_at : FirTalos.findFVar? names descriptorLocal = some 6 := by
+  simp [FirTalos.findFVar?, names, objectParam, addressLocal, flagsLocal, kindLocal, countLocal,
+    captureCountLocal, descriptorLocal]
+theorem cursor_at : FirTalos.findFVar? names cursorLocal = some 9 := by
+  simp [FirTalos.findFVar?, names, objectParam, addressLocal, flagsLocal, kindLocal, countLocal,
+    captureCountLocal, descriptorLocal, allocationBytesLocal, allocationEndLocal, cursorLocal]
+theorem index_at : FirTalos.findFVar? names indexLocal = some 10 := by
+  simp [FirTalos.findFVar?, names, objectParam, addressLocal, flagsLocal, kindLocal, countLocal,
+    captureCountLocal, descriptorLocal, allocationBytesLocal, allocationEndLocal, cursorLocal, indexLocal]
 
 /-- What the emitter wraps around the aligned body. -/
 def outer (aligned : List Instruction) : List Instruction :=

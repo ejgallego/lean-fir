@@ -1,4 +1,6 @@
-import FirTalos.Binary.BinaryNamesPass
+module
+
+public import FirTalos.Binary.BinaryNamesPass
 
 /-!
 # Source names of full-width word externals
@@ -6,6 +8,8 @@ import FirTalos.Binary.BinaryNamesPass
 Successful binary compilation validates the renamed source module. Its name
 separation keeps every source external apart from every renamed definition.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords

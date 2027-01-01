@@ -1,4 +1,6 @@
-import FirTalos.ExportRoutingRefinementImage
+module
+
+public import FirTalos.ExportRoutingRefinementImage
 
 /-!
 # Which calls can change?
@@ -9,6 +11,8 @@ the same public name, initializer slot, result kind and persistence call.
 This includes requests with repetitions: we never rely on reflexivity of
 the compiler's opaque instruction comparator.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

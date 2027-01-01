@@ -1,7 +1,9 @@
-import FirTalos.Binary.RoutedOriginal
-import FirTalos.Binary.RoutedSignatures
-import FirTalos.Binary.RoutedLoad
-import FirTalos.Binary.RoutedSlotKinds
+module
+
+public import FirTalos.Binary.RoutedOriginal
+public import FirTalos.Binary.RoutedSignatures
+public import FirTalos.Binary.RoutedLoad
+public import FirTalos.Binary.RoutedSlotKinds
 
 /-!
 # Function checking for one cached export
@@ -11,6 +13,8 @@ an evaluator under a fresh name. Its implementation and all other old
 bodies still resolve their original calls. The new body reads and writes
 the two globals assigned to the initializer.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.RoutedOps

@@ -1,4 +1,8 @@
-import FirTalos.Correctness.SupportedExport
+module
+
+public import FirTalos.Correctness.SupportedExport
+
+@[expose] public section
 
 namespace FirTalos.Correctness
 

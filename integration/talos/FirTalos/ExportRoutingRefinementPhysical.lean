@@ -1,6 +1,8 @@
-import FirTalos.ExportRoutingRefinementTables
-import FirTalos.ExportRoutingRefinementPath
-import FirTalos.ExportRoutingRefinementTransport
+module
+
+public import FirTalos.ExportRoutingRefinementTables
+public import FirTalos.ExportRoutingRefinementPath
+public import FirTalos.ExportRoutingRefinementTransport
 
 /-!
 # Dispatch is the actual adapted definition table
@@ -9,6 +11,8 @@ A translated body is reused verbatim for a normal row or an evaluator.
 For a guard, both numeric calls are resolved and the complete physical
 instruction sequence is derived from symbolic translation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

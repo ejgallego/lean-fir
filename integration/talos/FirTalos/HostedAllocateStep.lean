@@ -1,5 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedReturn
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedReturn
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
 
 /-!
 # A heap constructor inside an admitted hosted function
@@ -8,6 +12,8 @@ This is the constructor case of the CodeImage simulation, stated with its
 exact dynamic target interval. The constructor segment's end relation carries
 the actual allocated heap, extended address map and successful continuation.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

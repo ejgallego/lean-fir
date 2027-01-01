@@ -1,6 +1,8 @@
-import FirTalos.ConcreteReuse
-import Fir.Compiler.ReuseBoundary
-import Fir.Compiler.HeapClosureCall
+module
+
+public import FirTalos.ConcreteReuse
+public import Fir.Compiler.ReuseBoundary
+public import Fir.Compiler.HeapClosureCall
 
 /-!
 # The choice of the host functions
@@ -24,6 +26,8 @@ and the source closure may be dead, so the projection is justified by the
 application in progress, not by a live cell: the captures are those that the
 source holds, and the block of the closure still has them.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Concrete

@@ -1,7 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.TailCall
-import FirTalos.Correctness.Adapter
-import FirTalos.ConcreteResolver
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.TailCall
+public import FirTalos.Correctness.Adapter
+public import FirTalos.ConcreteResolver
+import all Fir.Wasm.Emit.TailCall
+import all Fir.Wasm.Validate
 
 /-!
 # Static Alignment and Analysis Soundness for Tail-Call Elimination
@@ -19,9 +23,11 @@ host resolution (`FirTalos.Concrete.resolveHosts`):
    `needsInitialization`).
 -/
 
-open private zeroValue from Fir.Wasm.Emit.TailCall
+@[expose] public section
 
-private abbrev tcZeroValue := zeroValue
+open Fir.Wasm.Emit.TailCall (zeroValue)
+
+abbrev tcZeroValue := zeroValue
 
 private theorem tcZeroValue_def (kind : Fir.Wasm.AbiKind) :
     tcZeroValue kind = match kind with
@@ -46,12 +52,15 @@ open Fir.Wasm
 open Fir.Wasm.Emit.TailCall
 open FirTalos.Correctness
 
-open private parameterAssignments FVarNames functionLocalNames containsFVar insertFVar
-  intersectFVars isFunctionLocal AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.branches
-  AssignmentFlow.needsInitialization mergeAssigned analyzeInstructions analyzeInstruction
-  localsNeedingInitialization localInitializations boundLabels containsLabel
-  freshLoopLabel_not_contains functionBodyFallsThrough_of_checked labels_bound
+open private freshLoopLabel_not_contains functionBodyFallsThrough_of_checked labels_bound
   from Fir.Wasm.Emit.TailCall
+open Fir.Wasm.Emit.TailCall (boundLabels)
+open Fir.Wasm.Emit.TailCall (containsLabel)
+open Fir.Wasm.Emit.TailCall (isFunctionLocal)
+open Fir.Wasm.Emit.TailCall (parameterAssignments FVarNames functionLocalNames containsFVar
+  insertFVar intersectFVars AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.branches
+  AssignmentFlow.needsInitialization mergeAssigned analyzeInstructions analyzeInstruction
+  localsNeedingInitialization localInitializations)
 open Fir.Wasm.Emit.TailCall (sameFVar)
 open Fir.Wasm.Emit.TailCall (functionBodyFallsThrough freshLoopLabel rewriteInstructions
   rewriteInstruction containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
