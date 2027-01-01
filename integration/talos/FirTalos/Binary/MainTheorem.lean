@@ -1,5 +1,6 @@
 import Fir.Compiler.EncodeCoverage
-import Fir.Compiler.LinkCoverage.FirstFailure
+import Fir.Compiler.LinkCoverage.HonestCoverage
+import FirTalos.Binary.BinaryScalarContract
 import FirTalos.HostedSimpleGround
 import FirTalos.HostedValidate.Artifact
 import FirTalos.Binary.RuntimeDecrementContract
@@ -14,11 +15,13 @@ import FirTalos.Binary.NatLog2Contract
 /-!
 # Proved parts for single families of operations
 
-The final goal is `CompilerV2Goal binaryModel callPrimitives`. `goal_of_gaps` in `JointCorrect` proves it from what is
-open: the fields of `Gaps` and `Covers`. That is the place to look for the state of the proof.
+The final goal is `CompilerV2Goal binaryModel callPrimitives`. The theorem
+`covers_typedBinaryBackend` supplies the coverage premise of
+`FirTalos.Linking.Joint.goal_of_gaps`. The remaining premise concerns
+`Gaps`. Binary size refusals satisfy the separate `BinaryHonesty` contract.
 
-This file collects older results: the hosted contract, the first stages of `Covers`, and contracts of the binary for one
-family of operations each. The joint table replaces the contracts for single families.
+This file also collects the hosted contract, intermediate coverage results
+and contracts of the binary for single families of operations.
 -/
 
 set_option autoImplicit false
@@ -77,6 +80,16 @@ theorem hosted_correct_unconditional {reuse : FirTalos.Concrete.Hosting}
     [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_hosted art src tgt accepted (closuresReady_of_compile art) request admissible relatedHost
+
+/-- A requested entry has a decoded artifact or an honest target-size refusal.
+The decoder consumes the closed, validated module produced by the resident linker. -/
+theorem covers_typedBinaryBackend : Covers typedBinaryBackend :=
+  LinkCoverageGeneral.covers_binaryBackend typedExportLookup
+    BinaryScalarContract.binary_covers_of_linked_encode
+
+/-- All early size errors have source witnesses. The late check uses the exact byte count. -/
+theorem honesty_typedBinaryBackend : Fir.Compiler.Contract.BinaryHonesty typedExportLookup :=
+  LinkCoverageGeneral.binaryHonesty typedExportLookup
 
 /-- The decoded backend reports the exact size of the encoded module before lookup. -/
 theorem binaryBytes_iff {p : ImpureProgram} {es : Array Name} {n : Nat} :
