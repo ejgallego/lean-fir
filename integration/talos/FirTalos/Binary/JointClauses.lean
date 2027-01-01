@@ -176,7 +176,7 @@ def JointNoFailure (E : HelperEntry prims host) : Prop :=
     PrivatePrimitives mod →
     ScopedHost (E.scope mod) mod prims src →
     (∀ D, Declines (E.scope mod) (host D mod)) →
-    InScope (E.scope mod) mod entry artifact.artifact.source →
+    SourceFailure.Reaches (E.scope mod) mod entry →
     ∀ {input : SourceInput} {init : TargetInit},
     LegalInput mod entry (binarySlots artifact.artifact) src (binaryHeapRel artifact.artifact)
       HostedAbiMatches artifact.abi input →
@@ -242,7 +242,7 @@ theorem jointHeadroom_of {E : HelperEntry prims host}
   obtain ⟨R, c, ρ, d, parts, layout, linked, operations⟩ :=
     placed.plain artifact h accepted priv calls imports unchanged fun _ _ => id
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
-  have noFail := noFailure artifact accepted priv from_ shut calls legal start base small
+  have noFail := noFailure artifact accepted priv from_ shut calls.calls legal start base small
   obtain ⟨related, frugal⟩ := E.served.laws (tables := ClosureTables.ofModule h.artifact.symbolic) E.quiet (shut _) prog from_
   exact routed_start_excludes (host D mod) artifact h accepted request parts
     (supported_external compiled accepted)

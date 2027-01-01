@@ -5,8 +5,7 @@ import FirTalos.Binary.Outside.Scoped
 # From the joint contract to `Correct`
 
 The helper table only needs to cover external declarations reachable from
-the source entry or a constant. The linker may retain other calls. The
-name condition still applies to every external import.
+the source entry or a constant. The linker may retain other calls.
 -/
 
 set_option autoImplicit false
@@ -19,8 +18,8 @@ open FirTalos.Binary FirTalos.Binary.BinaryModel FirTalos.Binary.ExternalOracleB
 /-- The outstanding program premise for the joint table. -/
 structure Gaps {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry) : Prop where
-  /-- The table covers each external declaration that a run can enter, and no import has a name of one part. -/
-  externals : InScope (All.entry.scope m) m entry art.artifact.source
+  /-- The table covers each external declaration that a run can enter. -/
+  externals : SourceFailure.Reaches (All.entry.scope m) m entry
 
 /-- The binary imports nothing, so `PublicImported` makes every external declaration except `panicCore` private. -/
 theorem private_of_publicImported {m : Spec.Module} {entries : Array Name} {entry : Name}
@@ -42,7 +41,7 @@ theorem meetsContract_of_gaps {m : Spec.Module} {entries : Array Name} {entry : 
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     (hosts : Hosts m callPrimitives (binaryHostRel art.artifact) src tgt) : MeetsContract binaryModel art src tgt := by
   have calls := gaps.externals
-  rw [← SourceFailure.contract_agree calls.calls (accepted_start accepted).2
+  rw [← SourceFailure.contract_agree calls (accepted_start accepted).2
     (SourceFailure.restrict_agrees src) art tgt]
   refine scoped_of_reaches (D := #[]) (All.entry.closed All.entry_declared) art accepted
     (private_of_publicImported art visible)

@@ -33,7 +33,6 @@ open private list_mapM_getElem? from FirTalos.HostedBackend
 open private compiled_plan from FirTalos.Binary.GetTagPlacement
 
 variable {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact} {R : FwModule}
-  {Ext : Name → Prop}
 
 /-! ## 1. The calls that the last batch rewrites -/
 
@@ -117,13 +116,18 @@ private theorem apart_kept {c : Linker.Code} {f g : FwFunction} {v : FVarId} (ke
   rw [← (Prod.mk.inj same).1]
   exact clean.2 _ (Array.mem_toList_iff.mp at_)
 
+/-- The routed functions survive the front end, including when panic installation changes imports. -/
+def KeepsRouted (art : BinaryArtifact) (entries : Array Name) (R : FwModule) : Prop :=
+  ∀ {p s : FwModule} {d : ResidentPanicReport.Descriptor},
+    ResidentPanicReport.installFunctions { capacity := floorReportBytes }
+      (BinaryNames.prepare art.source) = .ok (p, d) →
+    Front (artifactFrontPolicy art entries) p s →
+    ∀ f ∈ R.functions, ∃ g ∈ s.functions, Kept keep f g
+
 /-- **A caller does not have the names of the scratch locals**, for every rewrite of the policy. -/
 theorem callers_apart (ok : compileBinaryArtifact program entries = .ok art)
-    (external : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → Ext n)
-    (hier : ∀ n ∈ Renaming.externals art.source, ¬ ExternalNames.Flat n)
-    (fresh : ∀ n, Ext n → ∀ f ∈ art.source.functions, n ≠ BinaryNames.reference art.source f.name)
     (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R)
-    (unchanged : WarmUnchanged art entries) {n : Name} (row : ∃ i ∈ art.source.imports, i.key = .external n)
+    (kept : KeepsRouted art entries R) {n : Name} (row : ∃ i ∈ art.source.imports, i.key = .external n)
     {t : ResidentLinker.Step} (step : t ∈ (artifactFrontPolicy art entries).steps) {r : ResidentCallSite.Rewrite}
     (mem : r ∈ callSiteRewritesForStep t) (target : r.target = .declaration n) {v : FVarId}
     (local_ : v ∈ r.locals.map (·.1)) {f : FwFunction} (inside : f ∈ R.functions)
@@ -135,7 +139,7 @@ theorem callers_apart (ok : compileBinaryArtifact program entries = .ok art)
   obtain ⟨p, d, s, x, install, front, plan⟩ := compiled_plan ok
   obtain ⟨a1, a2, a3, first, second, third, _⟩ := artifactFrontPolicy_phases plan
   obtain ⟨c, through, stays⟩ := late_calls_stay first second
-  obtain ⟨g, atG, one⟩ := routed_kept ok external hier fresh routed unchanged install front f inside
+  obtain ⟨g, atG, one⟩ := kept install front f inside
   have rows := FirTalos.Routed.prepared_rows routed
   obtain ⟨h, atH, two⟩ := through g atG (by rw [one.name]; exact rows.free f inside)
   have callsH : .declaration n ∈ targets h.body := by
@@ -174,13 +178,11 @@ theorem callers_apart (ok : compileBinaryArtifact program entries = .ok art)
 /-- `WarmImports.layout` for a table: the callers, and that the code of every import falls through. -/
 theorem table_layout {p s : FwModule} {d : ResidentPanicReport.Descriptor} {c : Linker.Code} {ρ : Nat → Nat} {g₀ : Nat}
     (ok : compileBinaryArtifact program entries = .ok art)
-    (external : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → Ext n)
-    (hier : ∀ n ∈ Renaming.externals art.source, ¬ ExternalNames.Flat n)
-    (fresh : ∀ n, Ext n → ∀ f ∈ art.source.functions, n ≠ BinaryNames.reference art.source f.name)
     (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R)
-    (unchanged : WarmUnchanged art entries) (placed : CoreCachePlaced entries art p s d c ρ g₀)
+    (kept : KeepsRouted art entries R) (placed : CoreCachePlaced entries art p s d c ρ g₀)
     (falls : ∀ f ∈ R.functions, ∀ t ∈ targets f.body, ∀ k, FirTalos.callIndex? R t = some k → k < R.imports.size → Linker.Falls (c t) ∧ c t ≠ []) :
     Linker.Layout R art.linked c ρ ∧ Linker.GetTagCallersClean R :=
-  routed_table_layout ok external hier fresh routed unchanged placed falls
+  ⟨Linker.routed_layout_of_kept ok routed (kept placed.install placed.front) placed.shape falls,
+    Linker.getTagCallersClean_routed_of_kept ok routed kept⟩
 
 end FirTalos.Linking.Joint

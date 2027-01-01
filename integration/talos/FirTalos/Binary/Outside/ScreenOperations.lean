@@ -46,7 +46,6 @@ private theorem screened_row
     (shut : Declines (E.scope mod) (host (ClosureTables.ofModule hosted.symbolic).descriptors mod))
     (clean : Linker.GetTagCallersClean before) (starts : FloorStarts art.linked c)
     (table : TablePlaced (tableMake E Clo) (prepare art.source) (TableOwn E Clo) art.linked c ρ)
-    (absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → ∀ f ∈ art.linked.functions, f.name ≠ n)
     (kit : Kit mod host art hosted ρ rows g hosts.env env' Q view full cut ends) {j l : Nat} {imp : Wasm.ImportDecl}
     {q : Wasm.Program} (hit : (Linker.table before art.linked c ρ).code j l q)
     (imported : hosted.adapted.wasmModule.imports[l]? = some imp) {row : Fir.Wasm.Import}
@@ -59,7 +58,7 @@ private theorem screened_row
     resolved_refuses (hosted := hosted) (fun _ _ _ a => a) site.resolved site.resolved l imp imported
   obtain ⟨_, there', _⟩ := kit.mode.row there
   have regular := fun kind => screen_operation kit.store.reading.refusal imported there'
-    (ordinary_row site clean starts table absent apart kit hit imported at_ other kind)
+    (ordinary_row site clean starts table apart kit hit imported at_ other kind)
   cases key : row.key with
   | external n =>
     by_cases covered : E.scope mod n
@@ -81,7 +80,6 @@ theorem screened_operations
     (shut : Declines (E.scope mod) (host (ClosureTables.ofModule hosted.symbolic).descriptors mod))
     (clean : Linker.GetTagCallersClean before) (starts : FloorStarts art.linked c)
     (table : TablePlaced (tableMake E Clo) (prepare art.source) (TableOwn E Clo) art.linked c ρ)
-    (absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → ∀ f ∈ art.linked.functions, f.name ≠ n)
     {cells : Option (Nat × Nat)}
     (used : cells.isSome = true ↔ ∃ row ∈ art.source.imports, (ClosureEntry.pair host).covers (targetOf art.source row))
     (fit : AppCells Clo art.linked (translated art.linked rows) ρ art.source.cacheGlobalCount g cells)
@@ -101,13 +99,16 @@ theorem screened_operations
   obtain _ | ⟨obj, rem⟩ := cells
   · have other : ¬ (ClosureEntry.pair host).covers (targetOf art.source row) := fun own => by cases used.mpr ⟨row, mem, own⟩
     have op := screened_row site apart shut
-      clean starts table absent runs.toKit hit imported at_ other
+      clean starts table runs.toKit hit imported at_ other
     exact ⟨fun rel more run => (op.returns rel.1 more run).imp_left
       fun ⟨b, t, after, rest⟩ => ⟨b, t, ⟨after, trivial⟩, rest⟩, fun rel => op.traps rel.1⟩
   obtain ⟨places, _, _, _, _, cell, _⟩ := fit
   by_cases own : (ClosureEntry.pair host).covers (targetOf art.source row)
   · rcases table _ (.inl own) with same | ⟨fs, ⟨_, made⟩ | ⟨rest, _⟩, moved⟩
-    · exact absurd same (not_kept site.compiled site.bytes site.imports.base absent orig hit)
+    · refine absurd same (not_kept site.compiled site.bytes site.imports.base orig ?_ hit)
+      intro n key
+      obtain ⟨op, eq, _⟩ := own
+      simp [targetOf, key] at eq
     · exact (ClosureEntry.pair host).operates site at_ imported own made moved
         hit places runs.store
         (fun app left globals r cells len same => runs.application app left globals r cells len same)
@@ -115,7 +116,7 @@ theorem screened_operations
     · exact absurd own rest.2.1
   · have other := own
     have op := screened_row site apart shut
-      clean starts table absent (runs.idle (rem := rem) cell) hit imported at_ other
+      clean starts table (runs.idle (rem := rem) cell) hit imported at_ other
     obtain ⟨_, _, _, there, _⟩ :=
       resolved_refuses (hosted := hosted) (fun _ _ _ a => a) site.resolved site.resolved l imp imported
     obtain ⟨_, there', _⟩ := runs.mode.row there

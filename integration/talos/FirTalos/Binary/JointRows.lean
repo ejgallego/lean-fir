@@ -165,8 +165,8 @@ theorem table_falls {program : ImpureProgram} (compiled : compileBinaryArtifact 
 /-- The linked module has no import, so a call that the linked code still makes is not the call of an import. -/
 theorem not_kept {program : ImpureProgram} (compiled : compileBinaryArtifact program entries = .ok art)
     (dec : Decoded art.linked art.bytes rows decoded) (base : before.imports = (prepare art.source).imports)
-    (absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → ∀ f ∈ art.linked.functions, f.name ≠ n)
     {j l : Nat} {q : Wasm.Program} {row : Fir.Wasm.Import} (at_ : art.source.imports[l]? = some row)
+    (absent : ∀ n, row.key = .external n → ∀ f ∈ art.linked.functions, f.name ≠ n)
     (hit : (Linker.table before art.linked c ρ).code j l q) :
     c (targetOf art.source row) ≠ [.call (targetOf art.source row)] := by
   intro same
@@ -175,7 +175,7 @@ theorem not_kept {program : ImpureProgram} (compiled : compileBinaryArtifact pro
     simp only [targetOf, key] at same
     obtain ⟨i, _, index⟩ := compiled_prepared_external_call_hit_at compiled base at_ key hit same
     obtain ⟨_, _, _, mem, name, _⟩ := decoded_func_of_callIndex dec index
-    exact absent row (Array.mem_of_getElem? at_) n key _ mem name
+    exact absent n key _ mem name
   | runtime op =>
     simp only [targetOf, key] at same
     have index : FirTalos.callIndex? before (.runtime (Renaming.renOp (reference art.source) op)) = some l := by
@@ -188,11 +188,8 @@ theorem not_kept {program : ImpureProgram} (compiled : compileBinaryArtifact pro
 
 /-- The callers of a call of `E` do not have its scratch locals. -/
 theorem table_callers {R : FwModule} (compiled : compileBinaryArtifact mod.program entries = .ok art)
-    (external : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → ExternalDecl mod n)
-    (hier : ∀ n ∈ Renaming.externals art.source, ¬ ExternalNames.Flat n)
-    (fresh : ∀ n, ExternalDecl mod n → ∀ f ∈ art.source.functions, n ≠ reference art.source f.name)
     (routed : CachedExport.route (prepare art.source) (entries.map binaryName) = .ok R)
-    (unchanged : WarmUnchanged art entries) {row : Fir.Wasm.Import} (mem : row ∈ art.source.imports)
+    (kept : KeepsRouted art entries R) {row : Fir.Wasm.Import} (mem : row ∈ art.source.imports)
     (core : ¬ CoreRow row) :
     ∀ f ∈ R.functions, targetOf art.source row ∈ Linker.targets f.body →
       LocalsApart (E.scratch (targetOf art.source row)) f := by
@@ -203,7 +200,7 @@ theorem table_callers {R : FwModule} (compiled : compileBinaryArtifact mod.progr
     cases key : row.key with
     | external n =>
       simp only [targetOf, key] at target calls
-      exact callers_apart compiled external hier fresh routed unchanged ⟨row, mem, key⟩ step rw_ target local_ inside calls
+      exact callers_apart compiled routed kept ⟨row, mem, key⟩ step rw_ target local_ inside calls
     | runtime op =>
       simp only [targetOf, key] at target
       rcases rewrite_late step rw_ with tag | ⟨_, _, late, _⟩
@@ -374,7 +371,6 @@ theorem core_row (site : Site mod entries entry art hosted before p s d c ρ g�
 theorem ordinary_row (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
     (clean : Linker.GetTagCallersClean before) (starts : FloorStarts art.linked c)
     (table : TablePlaced (tableMake E K) (prepare art.source) (TableOwn E K) art.linked c ρ)
-    (absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → ∀ f ∈ art.linked.functions, f.name ≠ n)
     (apart : ∀ row ∈ art.source.imports, ¬ CoreRow row → ∀ f ∈ before.functions,
       targetOf art.source row ∈ Linker.targets f.body → LocalsApart (E.scratch (targetOf art.source row)) f)
     (kit : Kit mod host art hosted ρ rows g hosts.env env' Q view full cut ends) {j l : Nat} {imp : Wasm.ImportDecl}
@@ -388,7 +384,13 @@ theorem ordinary_row (site : Site mod entries entry art hosted before p s d c ρ
   · exact core_row site clean starts kit hit imported at_ key one
   have orig : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact at_
   rcases table _ (.inr (rest_of_row covered core other)) with same | ⟨fs, ⟨own, _⟩ | ⟨_, made⟩, moved⟩
-  · exact absurd same (not_kept site.compiled site.bytes site.imports.base absent orig hit)
+  · refine absurd same (not_kept site.compiled site.bytes site.imports.base orig ?_ hit)
+    intro n key
+    obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key site.program.accepted site.compiled
+      (Array.mem_of_getElem? orig) key
+    simp only [targetOf, key] at covered
+    exact ExternalNames.hierarchical_absent (m := mod) site.compiled (ExternalNames.closed_steps _ _)
+      found ext (E.names covered)
   · exact absurd own other
   · exact E.operates site at_ imported covered made moved
       (apart row (Array.mem_of_getElem? orig) core) hit kit.store kit.mode
@@ -425,19 +427,19 @@ theorem table_operations (site : Site mod entries entry art hosted before p s d 
   have kinds := import_kinds imports mem called
   obtain _ | ⟨obj, rem⟩ := cells
   · have other : ¬ K.covers (targetOf art.source row) := fun own => by cases used.mpr ⟨row, mem, own⟩
-    have op := ordinary_row site clean starts table absent apart runs.toKit hit imported at_ other
+    have op := ordinary_row site clean starts table apart runs.toKit hit imported at_ other
       (kinds.resolve_left other).2
     exact ⟨fun rel more run => (op.returns rel.1 more run).imp_left
       fun ⟨b, t, after, rest⟩ => ⟨b, t, ⟨after, trivial⟩, rest⟩, fun rel => op.traps rel.1⟩
   obtain ⟨places, _, _, _, _, cell, _⟩ := fit
   rcases kinds with own | ⟨other, kind⟩
   · rcases table _ (.inl own) with same | ⟨fs, ⟨_, made⟩ | ⟨rest, _⟩, moved⟩
-    · exact absurd same (not_kept site.compiled site.bytes site.imports.base absent orig hit)
+    · exact absurd same (not_kept site.compiled site.bytes site.imports.base orig (absent row mem) hit)
     · exact K.operates site at_ imported own made moved hit places runs.store
         (fun app left globals r cells len same => runs.application app left globals r cells len same)
         ((runs.mode.mono (·.1)).idle (Ordinary K art hosted) runs.store.reading.refusal)
     · exact absurd own rest.2.1
-  · have op := ordinary_row site clean starts table absent apart (runs.idle (rem := rem) cell) hit imported at_ other kind
+  · have op := ordinary_row site clean starts table apart (runs.idle (rem := rem) cell) hit imported at_ other kind
     obtain ⟨f, there⟩ : ∃ f, hosts.env.funcs[l]? = some f := by
       cases key : row.key with
       | external n =>

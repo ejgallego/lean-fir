@@ -68,7 +68,7 @@ theorem jointNoFailure (E : HelperEntry prims host) : JointNoFailure prims host 
   have empty := (accepted_start accepted).2
   let other := restrict (E.scope mod) (renamed src)
   have times := restrict_atTime (π := Spec.stickyRcPolicy .bits32)
-    (calls.calls.listed.selected (π := Spec.stickyRcPolicy .bits32) empty (renamed src) input)
+    (calls.listed.selected (π := Spec.stickyRcPolicy .bits32) empty (renamed src) input)
   have run : Followed mod (ClosureTables.ofModule h.artifact.symbolic) src
       (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod) True :=
     ⟨from_.admissible, related, fun _ => frugal⟩

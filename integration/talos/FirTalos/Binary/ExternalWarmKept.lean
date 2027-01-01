@@ -25,10 +25,10 @@ open FirTalos.Binary.HelperStays (valid_declarations)
 variable {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
 
 /-- Every kept slot of a compiled binary is a function of its source when no
-external import name is present in the linked function table. -/
-theorem external_slots_defined
+external initializer name is present in the linked function table. -/
+theorem slots_defined_of_initializer_absent
     (success : compileBinaryArtifact program entries = .ok art)
-    (absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n →
+    (absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → n ∈ art.source.initializers →
       ∀ f ∈ art.linked.functions, f.name ≠ n) :
     ∀ n ∈ binarySlots art, ∃ f ∈ art.source.functions, f.name = n := by
   intro n slot
@@ -80,10 +80,17 @@ theorem external_slots_defined
       | some f =>
         have fMem : f ∈ art.linked.functions := Array.mem_of_find?_eq_some linkedFunction
         have fName : f.name = n := by simpa using Array.find?_some linkedFunction
-        exact False.elim (absent imp impMem n impKey f fMem fName)
+        exact False.elim (absent imp impMem n impKey (Array.mem_toList_iff.mp declared) f fMem fName)
     | none =>
       rw [imported] at sourceSignature
       rw [sourceFunctionFound] at sourceSignature
       simp at sourceSignature
+
+theorem external_slots_defined
+    (success : compileBinaryArtifact program entries = .ok art)
+    (absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n →
+      ∀ f ∈ art.linked.functions, f.name ≠ n) :
+    ∀ n ∈ binarySlots art, ∃ f ∈ art.source.functions, f.name = n :=
+  slots_defined_of_initializer_absent success fun i mem n key _ => absent i mem n key
 
 end FirTalos.Linking

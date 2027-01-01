@@ -429,7 +429,7 @@ theorem jointScoped_all (E : HelperEntry prims host) (K : ClosureEntry host)
     intro input _ _ _ fault
     exact (fault.not_private (privateRun_of_selected E.quiet priv (selected input))).elim
   · rintro input init legal start ⟨base, small⟩ trace world why
-    have noFail := jointNoFailure E artifact accepted priv from_ shut calls legal start base small
+    have noFail := jointNoFailure E artifact accepted priv from_ shut calls.calls legal start base small
     obtain ⟨related, frugal⟩ := E.served.laws (tables := tables) E.quiet (shut _) prog from_
     refine start_excludes_of_bounded (calls := fitGuard mod) (host D mod) artifact h accepted request parts
       (supported_external compiled accepted)

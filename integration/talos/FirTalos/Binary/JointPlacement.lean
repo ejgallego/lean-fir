@@ -52,13 +52,15 @@ theorem jointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Joint
     cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans lower)
     exact .of_route routed (external_slots_defined compiled absent)
   obtain ⟨p, s, d, c, ρ, g₀, placed, table, starts⟩ := table_placed (entries := entries) E K compiled
-  obtain ⟨layout, clean⟩ := table_layout compiled external hier fresh link.routed unchanged placed
+  have kept : KeepsRouted art entries R := fun install front =>
+    routed_kept compiled external hier fresh link.routed unchanged install front
+  obtain ⟨layout, clean⟩ := table_layout compiled link.routed kept placed
     (table_falls compiled warm.base (imports R link.routed) placed table)
   refine ⟨R, c, ρ, d, MixedParts.of_link artifact h link constants, layout, placed.floor, ?_⟩
   intro hosts resolved rows decoded dec g heap
   have site : Site mod entries entry art h.artifact R p s d c ρ g₀ g rows decoded hosts :=
     ⟨⟨accepted, priv⟩, compiled, warm, placed, dec, resolved, heap⟩
-  have apart := fun row mem core => table_callers (E := E) (R := R) compiled external hier fresh link.routed unchanged
+  have apart := fun row mem core => table_callers (E := E) (R := R) compiled link.routed kept
     (row := row) mem core
   have all (cells : Option (Nat × Nat))
       (used : cells.isSome = true ↔ ∃ row ∈ art.source.imports, K.covers (targetOf art.source row))

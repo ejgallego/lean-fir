@@ -37,7 +37,7 @@ theorem scoped_of_reaches (E : HelperEntry prims host)
     (accepted : Accepted mod entry) (priv : PrivatePrimitives mod)
     (from_ : ScopedHost (E.scope mod) mod prims src)
     (shut : ∀ D, Declines (E.scope mod) (host D mod))
-    (calls : InScope (E.scope mod) mod entry artifact.artifact.source) :
+    (calls : Reaches (E.scope mod) mod entry) :
     MeetsContract binaryModel artifact src (host D mod) := by
   let K := ClosureEntry.pair host
   have every : AllClosures K := fun op one => ⟨op, rfl, one⟩
@@ -83,11 +83,11 @@ theorem scoped_of_reaches (E : HelperEntry prims host)
   · have hosted := compiled_meetsContract_hosted_paid (reuse := .lists (fitGuard mod))
       h src tgt accepted (closuresReady_of_compile h) request from_.admissible oracle
     refine binaryArtifactRefines_screened (calls := fitGuard mod) (tgt := tgt) artifact h accepted
-      calls.calls.listed privateCalls parts ?_ ?_
+      calls.listed privateCalls parts ?_ ?_
     · intro rows decoded d input init ok safe blocks start args raw out run can exec
       have hostedStart := parts.start d start
       have hostedLegal := parts.legal accepted ok hostedStart
-      have quiet := (strict_quiet (src := src) calls.calls.listed (accepted_start accepted).2
+      have quiet := (strict_quiet (src := src) calls.listed (accepted_start accepted).2
         (fun oracle => privateCalls oracle input) ok.trace).1
       obtain ⟨_, _, state, _⟩ := start
       exact screened_binaryRuns compiled d parts.link artifact.exported layout linked parts.same parts.bare
@@ -99,7 +99,7 @@ theorem scoped_of_reaches (E : HelperEntry prims host)
       obtain ⟨u, behavior, result⟩ := hosted.1.allRelatedRefine input initial ok start
         (keepHost initial b) ⟨b, run, rfl⟩
       exact ⟨u, behavior, transferable_of_table E.served E.quiet shut h prog request from_
-        calls.calls.listed ok start run behavior, result⟩
+        calls.listed ok start run behavior, result⟩
   · rintro input init legal start ⟨base, small⟩ trace world why
     have noFail := jointNoFailure E artifact accepted priv from_ shut calls legal start base small
     obtain ⟨related, frugal⟩ := E.served.laws (tables := tables) E.quiet (shut _) prog from_
@@ -111,7 +111,7 @@ theorem scoped_of_reaches (E : HelperEntry prims host)
     intro _ rows decoded blocks f out guarded d start _ _ ready localFn row realRow args bound run
     have hostedStart := parts.start d start
     have hostedLegal := parts.legal accepted legal hostedStart
-    obtain ⟨quiet, faults⟩ := strict_quiet (src := src) calls.calls.listed (accepted_start accepted).2
+    obtain ⟨quiet, faults⟩ := strict_quiet (src := src) calls.listed (accepted_start accepted).2
       (fun oracle => privateCalls oracle input) legal.trace
     have clean := entry_noReports h accepted request hostedLegal hostedStart
       (strict_admissible from_.admissible) strictRel guarded row quiet

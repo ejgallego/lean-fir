@@ -1,3 +1,5 @@
+import FirTalos.Binary.RoutedOperationSet
+import FirTalos.HostedCacheABI
 import FirTalos.ExportRoutingRefinementCommute
 import FirTalos.Binary.RuntimeLayout
 import FirTalos.Binary.GetTagPlacement
@@ -113,11 +115,17 @@ theorem find_toList {α : Type} (xs : Array α) (p : α → Bool) : xs.findIdx? 
   obtain ⟨l⟩ := xs
   simp
 
+/-- Import replacement leaves the choice of evaluator unchanged for every function prefix. -/
+def SamePick (m m' : M) : Prop :=
+  ∀ (stemNames : List Name) (x : Name),
+    pick (evaluateName x) (stemNames ++ m'.imports.toList.filterMap (·.declaration?)) =
+    pick (evaluateName x) (stemNames ++ m.imports.toList.filterMap (·.declaration?))
+
 /-- `n₂` is `n` with the functions `extra` after the first `pre` of its table. -/
 structure Wider (extra pre suf : List Function) (n n₂ : M) : Prop where
-  imports : n₂.imports = n.imports
+  imports : SamePick n n₂
   initializers : n₂.initializers = n.initializers
-  operations : n₂.runtimeOperations = n.runtimeOperations
+  operations : ∀ op ∈ n.runtimeOperations, op ∈ n₂.runtimeOperations
   left : n.functions.toList = pre ++ suf
   right : n₂.functions.toList = pre ++ extra ++ suf
 
@@ -136,7 +144,7 @@ theorem Wider.sub (W : Wider extra pre suf n n₂) : ∀ f ∈ n.functions, f �
 
 theorem Wider.fresh (W : Wider extra pre suf n n₂) (plain : Plain extra) (x : Name) :
     freshEvaluator n₂ x = freshEvaluator n x := by
-  rw [fresh_pick, fresh_pick, W.imports, W.left, W.right]
+  rw [fresh_pick, fresh_pick, W.imports _ x, W.left, W.right]
   simp only [List.map_append]
   exact pick_ins _ _ _ _ _ fun y h => by
     obtain ⟨g, hg, rfl⟩ := List.mem_map.mp h
@@ -205,7 +213,7 @@ theorem routeOne_wide (W : Wider extra pre suf n n₂) (plain : Plain extra)
       have init₂ : n₂.initializers.findIdx? (· == name) = some slot := by rw [W.initializers]; exact init
       obtain ⟨kind, results, operation, outEq⟩ := one_internal init found ok
       obtain ⟨out₂, ok₂⟩ := routeOne_success init₂ find₂ (by rw [W.get]; exact results)
-        (by rw [W.operations]; exact operation)
+        (W.operations _ operation)
       obtain ⟨kind', results', _, outEq'⟩ := one_internal init₂ find₂ ok₂
       have sameKind : kind' = kind := by
         rw [W.get, results] at results'
@@ -261,6 +269,26 @@ theorem routeList_skip (names : List Name) (absent : ∀ x ∈ names, x ∉ n.in
 are no constants and have no evaluator names. The requests `more` name no constant. Then routing
 `n₂` succeeds when routing `n` does, and every function of the routed `n` is a function of the
 routed `n₂`, with the same name and the same code. -/
+theorem route_extension {extra : List Function} {n n₂ out : M} {entries more : Array Name}
+    (imports : SamePick n n₂) (initializers : n₂.initializers = n.initializers)
+    (operations : ∀ op ∈ n.runtimeOperations, op ∈ n₂.runtimeOperations)
+    (functions : n₂.functions.toList = n.functions.toList ++ extra)
+    (plain : Plain extra) (quiet : ∀ g ∈ extra, g.name ∉ n.initializers)
+    (absent : ∀ x ∈ more, x ∉ n.initializers) (ok : route n entries = .ok out) :
+    ∃ out₂, route n₂ (entries ++ more) = .ok out₂ ∧ (∀ f ∈ out.functions, f ∈ out₂.functions) ∧
+      out₂.initializers = out.initializers := by
+  have W : Wider extra n.functions.toList [] n n₂ :=
+    ⟨imports, initializers, operations, by simp, by simpa using functions⟩
+  rw [route, ← Array.foldlM_toList] at ok
+  obtain ⟨out₂, pre', suf', ok₂, W', inits⟩ := routeList_wide entries.toList W plain quiet ok
+  refine ⟨out₂, ?_, W'.sub, W'.initializers⟩
+  rw [route, ← Array.foldlM_toList, Array.toList_append, List.foldlM_append, ok₂]
+  exact routeList_skip more.toList fun x h => by
+    rw [W'.initializers, inits]; exact absent x (by simpa using h)
+
+open private route_preserves_imports from FirTalos.HostedCacheABI
+
+/-- With unchanged imports and operations we also recover equality of the routed tables. -/
 theorem route_wide {extra : List Function} {n n₂ out : M} {entries more : Array Name}
     (imports : n₂.imports = n.imports) (initializers : n₂.initializers = n.initializers)
     (operations : n₂.runtimeOperations = n.runtimeOperations)
@@ -270,14 +298,13 @@ theorem route_wide {extra : List Function} {n n₂ out : M} {entries more : Arra
     ∃ out₂, route n₂ (entries ++ more) = .ok out₂ ∧ (∀ f ∈ out.functions, f ∈ out₂.functions) ∧
       out₂.imports = out.imports ∧ out₂.initializers = out.initializers ∧
       out₂.runtimeOperations = out.runtimeOperations := by
-  have W : Wider extra n.functions.toList [] n n₂ :=
-    ⟨imports, initializers, operations, by simp, by simpa using functions⟩
-  rw [route, ← Array.foldlM_toList] at ok
-  obtain ⟨out₂, pre', suf', ok₂, W', inits⟩ := routeList_wide entries.toList W plain quiet ok
-  refine ⟨out₂, ?_, W'.sub, W'.imports, W'.initializers, W'.operations⟩
-  rw [route, ← Array.foldlM_toList, Array.toList_append, List.foldlM_append, ok₂]
-  exact routeList_skip more.toList fun x h => by
-    rw [W'.initializers, inits]; exact absent x (by simpa using h)
+  obtain ⟨out₂, ok₂, sub, init⟩ := route_extension (n₂ := n₂)
+    (fun _ _ => by rw [imports]) initializers (fun op mem => by rw [operations]; exact mem)
+    functions plain quiet absent ok
+  exact ⟨out₂, ok₂, sub, (route_preserves_imports _ _ _ ok₂).trans
+    (imports.trans (route_preserves_imports _ _ _ ok).symm), init,
+    (RoutedOps.route_runtimeOperations ok₂).trans
+      (operations.trans (RoutedOps.route_runtimeOperations ok).symm)⟩
 
 end FirTalos.Routed
 

@@ -1,3 +1,4 @@
+import FirTalos.Binary.Outside.Route
 import FirTalos.Binary.Outside.ProbePlacement
 import FirTalos.Binary.Outside.ScreenOperations
 
@@ -54,7 +55,7 @@ theorem ProbeFlow.screened (E : HelperEntry prims host)
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (priv : PrivatePrimitives mod)
-    (calls : InScope (E.scope mod) mod entry artifact.artifact.source)
+    (calls : SourceFailure.Reaches (E.scope mod) mod entry)
     (shut : Declines (E.scope mod) (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod)) :
     let art := artifact.artifact
     ∃ R c ρ d, MixedParts artifact h R ∧ Linker.Layout R art.linked c ρ ∧
@@ -71,32 +72,25 @@ theorem ProbeFlow.screened (E : HelperEntry prims host)
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   obtain ⟨R, link⟩ := RoutedLink.compiled (entry := entry) compiled h
   have warm := WarmImports.compiled compiled h.compiled link
-  have external : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → ExternalDecl mod n := by
-    intro i mem n key
-    obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key accepted compiled mem key
-    exact ⟨d, found, attr, ext⟩
-  have hier := calls.names
-  have fresh : ∀ n, ExternalDecl mod n → ∀ f ∈ art.source.functions,
-      n ≠ Fir.Wasm.Emit.BinaryNames.reference art.source f.name := by
-    rintro n ⟨d, found, attr, ext⟩
-    exact external_fresh (mod := mod) compiled n d attr found ext
-  have absent : ∀ i ∈ art.source.imports, ∀ n, i.key = .external n → ∀ f ∈ art.linked.functions, f.name ≠ n := by
-    intro i mem n key
-    obtain ⟨d, found, attr, ext⟩ := external i mem n key
-    exact ExternalNames.hierarchical_absent (m := mod) compiled (ExternalNames.closed_steps _ _) found ext
-      (hier n (Renaming.mem_externals.mpr ⟨i, mem, by simp [Fir.Wasm.Import.declaration?, key]⟩))
+  have kept : KeepsRouted art entries R := fun install front =>
+    kept_of_reaches (E := E) accepted compiled calls link.routed install front
   have constants : ConstantsKept art h.artifact := by
     obtain ⟨source, lower, routed⟩ := hostedCompile_lower_and_route h.compiled
     cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans lower)
-    exact .of_route routed (external_slots_defined compiled absent)
+    refine .of_route routed (slots_defined_of_initializer_absent compiled ?_)
+    intro i mem n key init
+    obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key accepted compiled mem key
+    exact ExternalNames.hierarchical_absent (m := mod) compiled (ExternalNames.closed_steps _ _) found ext
+      (initializer_hierarchical accepted compiled calls init
+        (Renaming.mem_externals.mpr ⟨i, mem, by simp [Fir.Wasm.Import.declaration?, key]⟩))
   obtain ⟨p, s, d, c, ρ, g₀, placed, table, starts, flow⟩ := ProbeFlow.placement (entries := entries) E Pair compiled
-  obtain ⟨layout, clean⟩ := table_layout compiled external hier fresh link.routed (warmUnchanged _ _) placed
+  obtain ⟨layout, clean⟩ := table_layout compiled link.routed kept placed
     (ProbeFlow.falls accepted compiled warm.base flow placed table)
   refine ⟨R, c, ρ, d, MixedParts.of_link artifact h link constants, layout, placed.floor, ?_⟩
   intro hosts resolved rows decoded dec g heap
   have site : Site mod entries entry art h.artifact R p s d c ρ g₀ g rows decoded hosts :=
     ⟨⟨accepted, priv⟩, compiled, warm, placed, dec, resolved, heap⟩
-  have apart := fun row mem core => table_callers (E := E) (R := R) compiled external hier fresh link.routed (warmUnchanged _ _)
+  have apart := fun row mem core => table_callers (E := E) (R := R) compiled link.routed kept
     (row := row) mem core
   have all (cells : Option (Nat × Nat))
       (used : cells.isSome = true ↔ ∃ row ∈ art.source.imports, ClosureCall (targetOf art.source row))
@@ -104,9 +98,9 @@ theorem ProbeFlow.screened (E : HelperEntry prims host)
       (init : TargetInit) :
       ScreenOperations Pair R art h.artifact c ρ rows hosts
         (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host (ClosureTables.ofModule h.artifact.symbolic).descriptors mod)) init (binarySlots art) g cells :=
-    ⟨Retained.screened_operations site apart shut clean starts table absent used fit
+    ⟨Retained.screened_operations site apart shut clean starts table used fit
         (runs_observing compiled dec heap (Linker.table R art.linked c ρ) rfl init (binarySlots art) hosts.env),
-      Retained.screened_operations site apart shut clean starts table absent used fit
+      Retained.screened_operations site apart shut clean starts table used fit
         (runs_bounded compiled dec heap (Linker.table R art.linked c ρ) rfl init (binarySlots art) hosts.env)⟩
   by_cases used : ∃ row ∈ art.source.imports, ClosureCall (targetOf art.source row)
   · obtain ⟨obj, rem, fit⟩ := (ClosureEntry.pair host).cells site used
