@@ -49,8 +49,8 @@ python3 scripts/proof_swarm.py brief bits32-vertical-slice \
   --evidence 'kernel-checked proof + lcnf-c-wasm differential match'
 ```
 
-Query the live five proof-strategy counts (+ `Covers`) and active
-`program-instance` review controls directly from the built Blueprint:
+Print what is open, computed from Lean when the site was built, and the active
+`program-instance` review controls:
 
 ```sh
 python3 scripts/proof_swarm.py counts --with-totals
@@ -58,11 +58,15 @@ python3 scripts/proof_swarm.py queue --all
 lake -d blueprint exe vbp query frontier compiler-v2-refinement
 ```
 
-Every non-zero open obligation carries one of the five strategy-count tags
-(`count-1-steps`, `count-1-hypotheses`, `count-2-passes`, `count-3-helpers`,
-`count-3-hypotheses`) or `count-covers`. Closing an obligation attaches its
-proved Lean declaration via `(lean := "...")`, which automatically flips the
-node to complete in VBP and drops the live count by 1.
+[`FirBlueprint/Status/`](FirBlueprint/Status/Current.lean) reads the premises of
+`goal_of_gaps` and checks each helper of the linker against `All.entry`. Nobody
+edits the numbers. Two things remain by hand, and the build checks both:
+
+- `premiseCounts` gives each open premise its strategy count. A missing or stale
+  line is a build error.
+- Nodes with a `count-*` tag describe the work in words. `proof_swarm.py counts`
+  fails if Lean has nothing open for the count of an open node, or if something is
+  open and no open node has that tag.
 
 Every fixed-program control node carries `program-instance` plus one review
 stage (`retire-after-return`, `retire-after-linking`, or `retain-control`).

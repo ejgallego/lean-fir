@@ -2,6 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.Metadata
+import FirBlueprint.Status.Blocks
 
 open Verso.Genre Verso.Genre.Manual Informal
 
@@ -22,9 +23,8 @@ same specification and upstream composition theorem.
 
 This chapter gives a self-contained overview of the compiler pipeline, top-level
 specification, three-tier proof architecture, four-stage coverage architecture,
-trusted computing base (TCB), and the single-source *Five-Count Proof Strategy
-Scorecard* (synced at commit `ddbbbb2d9`, queryable via
-`python3 scripts/proof_swarm.py counts` and `lake -d blueprint exe vbp query`).
+trusted computing base (TCB), and the open conditions of the final theorem,
+computed from Lean (also printed by `python3 scripts/proof_swarm.py counts`).
 
 # Compiler pipeline (`Final Impure LCNF → .wasm ≤ 256 MiB`)
 
@@ -169,7 +169,7 @@ composable stages matching the production pipeline:
 *
   * Stage
   * Module & Blueprint node
-  * Status at `68976fe37`
+  * Status
   * Proved theorem surface
 *
   * Stage 1
@@ -229,103 +229,31 @@ Lean kernel and what remains in the TCB ({ref "proof-scope"}[]):
    emitted `.wasm` bytes on a real host engine and any non-private public I/O
    host imports lie outside the closed-module proof.
 
-# Five-Count Proof Strategy Scorecard
+# What is open
 
-This Blueprint tracks FIR's five proof-strategy counts defined in
-`docs/proof-strategy.md` (plus `Covers` apart). Until Verso Blueprint computes
-open conditions directly from Lean (`docs/blueprint-requirements.md`),
-`FirTalos.Linking.Joint.Gaps` (`integration/talos/FirTalos/Binary/JointCorrect.lean`)
-is the authoritative reference for open linking conditions rather than
-`scripts/proof_swarm.py counts`, and every commit changing `Gaps` or
-`All.entry` updates its Blueprint entry in the same landing.
+This section is computed from Lean when the Blueprint is built. Nobody edits it.
+The counts are those of `docs/proof-strategy.md`. An open condition is a premise
+of `FirTalos.Linking.Joint.goal_of_gaps`. A premise that Lean gains or loses
+changes this page, and the build fails until it has a strategy count.
 
-:::table +header
-*
-  * Strategy count (`docs/proof-strategy.md`)
-  * `vbp` tag
-  * Current proved baseline
-  * Tagged Blueprint node(s)
-*
-  * Part 1: Open fields of `OpenStepObligations`
-  * `count-1-steps`
-  * 100% of `Code`/`LetValue`/frame return cases proved (`HostedProtocolCold`, `HostedClosureShapes`, {bpref "v2-hosted-unified-contract"}[])
-  * Completed witness: {bpref "tier1-core-refinement"}[]
-*
-  * Part 1: Simulation domain & boundary obligations
-  * `count-1-hypotheses`
-  * Zero `noGround` premise; wide ownership (`checkTier1Wide`) with closures proved (`Unrefined` is inside `Accepted`)
-  * {bpref "open-part1-unrefined-lowering"}[], {bpref "open-part1-public-report-boundary"}[]
-*
-  * Part 2: Passes without a general refinement theorem
-  * `count-2-passes`
-  * Direct self-tail calls, `BinaryNames.prepare`, `CachedExport.route`, and `warmUnchanged` (`ResidentRelease.droppableKinds = []`) proved
-  * Completed witness: {bpref "open-part2-warm-unchanged"}[]
-*
-  * Part 3: Runtime / primitive helper families open
-  * `count-3-helpers`
-  * Core runtime ops, closures (`ClosureEntry.pair`), `All.entry` (covering 100% of pure fixed-width ops including `UInt8.toNat`, `UInt8.toBitVec`, `UInt16.toNat`, plus `UInt32.decEq` (100% of `word32Table`), all 16 IEEE-754 `Float` ops, 15 `Nat ↔ FixedWidth` including owned `UInt{8,32,64}.ofBitVec`, 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor, shiftLeft, shiftRight}`, 7 `Int` ops including `Int.ofNat` and direct Comba `Int.mul`, 6 `Array` reads plus `Array.{mkEmpty, emptyWithCapacity, push}`, 6 `String` ops, 6 `ByteArray` ops including `ByteArray.{emptyWithCapacity, push, copySlice}` closing 14/14 externs of `lean-zip:deflateStored`, all 5 `String.Pos.Raw.*`, `USize.repr`), and registered Lean `v4.37.1` signatures ({bpref "v2-joint-table-contract"}[], {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[], {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[] closed)
-  * {bpref "open-part3-helper-wide-nat-div-mod-pow"}[], {bpref "open-part3-helper-container-writes"}[]
-*
-  * Part 3: Linking theorem bridge & hypotheses beyond helpers
-  * `count-3-hypotheses`
-  * `Joint.tableContract`, `Joint.tableCorrect`, `Joint.correct_of_gaps`, `Joint.private_of_publicImported`, `SelfContained`, `BytesOnlyRuns` proved ({bpref "v2-table-correct"}[], {bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[]). `Gaps.imports` follows from external coverage ({bpref "open-part3-imports-covered"}[]).
-  * External helpers and names in `Joint.Gaps` ({bpref "open-part3-public-io-and-privacy"}[])
-*
-  * Coverage (`Covers`, counted apart)
-  * `count-covers`
-  * Stages 1–3 unconditional ({bpref "v2-main-theorem-facade"}[]); general core + closures Stage 4 proved ({bpref "v2-link-coverage-general"}[], {bpref "v2-link-coverage-partial"}[])
-  * {bpref "open-covers-stage4-link"}[]
-:::
+{fir_scorecard}
 
-# Component status by `CompilerV2Goal` subsystem
+A count is zero when that theorem has no premise of this kind. The work on each
+open part is described in {ref "unified-frontier"}[the proof frontier]:
+{bpref "open-part3-public-io-and-privacy"}[] for the conditions of `Gaps`, and
+{bpref "open-covers-stage4-link"}[] for `Covers`.
 
-Every entry below points directly to kernel-checked Lean declarations via
-`strictResolve := true` Blueprint nodes:
+## Conditions of the final theorem
 
-:::table +header
-*
-  * `CompilerV2Goal` component / subsystem
-  * Status
-  * Lean declarations
-  * Blueprint node
-*
-  * `SelfContained binaryModel` & `BytesOnlyRuns binaryModel`
-  * *Proved (100%)*
-  * `MainTheorem.selfContained_binaryModel`, `MainTheorem.bytesOnlyRuns_binaryModel`
-  * {bpref "v2-binary-target-model"}[], {bpref "v2-main-theorem-facade"}[]
-*
-  * Tier 1 hosted `Correct` (closures + all 3 entry classes)
-  * *Proved (zero `noGround`)*
-  * `HostedSteps.hosted_wide_correct`, `HostedSteps.compiled_meetsContract_hosted`, `MainTheorem.hosted_correct_unconditional`
-  * {bpref "tier1-core-refinement"}[], {bpref "v2-hosted-unified-contract"}[]
-*
-  * Unified joint-table binary contract & bridge to `Correct`
-  * *Proved (`Joint.tableCorrect` for programs that use only proved helpers, `Joint.correct_of_gaps`, `private_of_publicImported`, `warmUnchanged`; remaining open fields in `Joint.Gaps`)*
-  * `Joint.All.entry`, `Joint.tableContract`, `Joint.tableCorrect`, `Joint.correct_of_gaps`, `Joint.private_of_publicImported`, `Joint.ClosureEntry.pair`
-  * {bpref "v2-table-correct"}[], {bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[], {bpref "v2-joint-closure-operations"}[]
-*
-  * Lean `v4.37.1` signature coverage
-  * *Registered signatures + `Int.ofNat` + `UInt{8,32,64}.ofBitVec` + `ByteArray.{emptyWithCapacity, push, copySlice}` proved*
-  * `Joint.SignatureGaps.{utf8ByteSize, length, byteArraySize, getUTF8Byte, intNegSucc, uint8OfBitVec, uint32OfBitVec, uint64OfBitVec, byteArrayEmpty, byteArrayPush, byteArrayCopySlice}`, `Joint.IntOfNat.entry`
-  * {bpref "v2-signature-gaps"}[], {bpref "open-part3-helper-int-of-nat"}[]
-*
-  * Binary constants & checked-decrement adaptation
-  * *Proved (`warmUnchanged` holds unconditionally with `droppableKinds = []`)*
-  * `ExternalWarmLayout.warmUnchanged`, `MainTheorem.binary_constants_meetsContract`, `MainTheorem.binary_decrement_allResults_meetsContract`
-  * {bpref "open-part2-warm-unchanged"}[], {bpref "v2-main-theorem-facade"}[]
-*
-  * Core runtime families, warm/cold constants & unemitted `.reset`/`.reuse`
-  * *Proved (zero `noGround`)*
-  * `CoreHelperStays.compiled_core_ships`, `MainTheorem.binary_core_and_unemitted_meetsContract`
-  * {bpref "v2-core-helpers-ship"}[], {bpref "v2-reset-reuse-placed"}[]
-*
-  * Per-family checked-binary contracts & certified `compileWidth`
-  * *Proved*
-  * `MainTheorem.binary_fixedWidth_meetsContract`, `binary_fixedWidthNat_meetsContract`, `binary_stringRead_meetsContract`, `binary_natDecision_meetsContract`
-  * {bpref "v2-binary-fixed-width"}[], {bpref "v2-binary-fixed-width-nat"}[], {bpref "v2-binary-string-reads"}[], {bpref "v2-binary-nat-decisions"}[]
-*
-  * `Covers` Stages 1–3 + general core Stage 4
-  * *Stages 1–3 unconditional; general core + closures Stage 4 proved; external-family Stage 4 open*
-  * `MainTheorem.covers_stage1_lowering`, `covers_stage2_routing`, `covers_stage3_prepare_encode`, `covers_stage3_post_link_encode`, `LinkCoverageGeneral.compileBinaryArtifact_ok_of_general_core_accepted`
-  * {bpref "v2-main-theorem-facade"}[], {bpref "v2-link-coverage-general"}[], {bpref "open-covers-stage4-link"}[]
-:::
+{fir_open_conditions}
+
+## Helpers of the joint table
+
+The list has every declaration that `Supported` admits for the binary backend.
+`FirTalos.Linking.Joint.Check.covers?` looks for a proof that `Joint.All.entry`
+covers it, at the signature that Lean's own pipeline gives. Lean checks the type
+of each proof that it returns, but the check itself runs as a program. So
+"covered" is tested here, while the theorems about the table are proved. When it
+finds no proof, there may still be one.
+
+{fir_helpers}

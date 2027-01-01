@@ -26,22 +26,8 @@ semantics, typing, and CompCert/CakeML behavioral refinement infrastructure
 parametric in {bpref "word-size-arch"}[`WordSize`] for future *`arm64`* and
 *`x86_64`* 64-bit targets.
 
-At commit `68976fe37`, the hosted Tier 1 contract
-({bpref "v2-hosted-unified-contract"}[]) covers 100% of `Accepted` compiled
-exports under the provably irreducible `noGround` side-condition,
-{bpref "v2-hosted-validate"}[`HostedValidate.artifacts_of_checked_binary`]
-recovers hosted artifacts unconditionally from checked binaries (eliminating
-`.targetValidation`), {bpref "v2-runtime-decrement-adapt"}[] derives checked-decrement
-adaptations for all result shapes, and the Tier 3 binary contract covers all 15
-core runtime families with warm/cold constants ({bpref "v2-binary-routed-constants"}[]),
-unemitted `.reset`/`.reuse`/`.usizeProj`/`.usizeSet` ops ({bpref "v2-reset-reuse-placed"}[]),
-fixed-width & `USize` externals with certified `compileWidth` ({bpref "v2-binary-fixed-width"}[]),
-`Array.size` ({bpref "v2-binary-array-size"}[]), all 7 zero-position
-`String`/`ByteArray` reads ({bpref "v2-binary-string-reads"}[]), `Nat`/`Int`
-decision primitives ({bpref "v2-binary-nat-decisions"}[]), all 16 `Nat` ↔
-fixed-width conversions ({bpref "v2-binary-fixed-width-nat"}[]), and Stages 1–3
-of total compilation coverage ({bpref "v2-general-coverage"}[],
-{bpref "v2-routed-coverage"}[], {bpref "v2-encode-coverage"}[]).
+What is proved and what is open is computed from the Lean sources in the
+{ref "high-level-overview"}[overview].
 
 Start with the {ref "high-level-overview"}[High-Level Overview of FIR], then
 read the {ref "compiler-argument"}[detailed architecture and roadmap] and

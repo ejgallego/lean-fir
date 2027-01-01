@@ -1210,20 +1210,9 @@ external helper, and closure obligations.
 
 :::theorem "v2-joint-table-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.All.entry, FirTalos.Linking.Joint.tableContract, FirTalos.Linking.Joint.Check.covers?, FirTalos.Linking.Joint.Check.Covered, FirTalos.Linking.Joint.Check.tableContract?, FirTalos.Linking.Joint.private_of_publicImported")
 *Unified joint-table binary contract with closures (`JointAll`, `JointTheorem`,
-`JointCheck`, `JointCorrect`):* `All.entry` unites unconditional `HelperEntry`
-families—100% of pure fixed-width ops (including `UInt8.toNat`,
-`UInt8.toBitVec`, and `UInt16.toNat`) plus `UInt32.decEq` (100% of
-`word32Table`), all 16 IEEE-754 `Float` ops, 12 borrowing `Nat ↔ FixedWidth`
-conversions plus all 3 owned-argument `UInt{8,32,64}.ofBitVec` conversions
-(`JointOfBitVec`), 6 `Nat`/`Int` decisions, `Nat.{add, sub, mul, log2, land, lor,
-shiftRight}`, 6 `Int` ops (`natAbs, neg, add, sub, negSucc, ofNat`), 6 `Array`
-read ops plus `Array.{mkEmpty, emptyWithCapacity, push}` (growth, reuse,
-reference updates, and marked OOM), `String.{compare, decEq, decidableLT,
-utf8ByteSize, length, getUTF8Byte}`, `ByteArray.{size, uget, get,
-emptyWithCapacity, push, copySlice}` (closing all 14/14 externs of real-world
-`lean-zip:deflateStored` under `Joint.Check.tableContract? = .ok`, with
-`SharesPaid` discharged unconditionally from `CallState`), all 5
-`String.Pos.Raw.{get, isValid, next, prev, extract}`, and `USize.repr`—together with
+`JointCheck`, `JointCorrect`):* `All.entry` unites the proved helper families.
+The {ref "high-level-overview"}[overview] lists the operations that it covers,
+computed from Lean. `SharesPaid` follows from `CallState`. The table joins
 `ClosureEntry.pair` and warm/cold caches in one extensible theorem
 (`Joint.tableContract`) over `callPrimitives` and `callHost`, paired with
 diagnostic probe `Joint.Check.tableContract?` (premises checked by execution,
@@ -1276,15 +1265,15 @@ directly from the built Blueprint via
 `python3 scripts/proof_swarm.py counts --with-totals` or
 `lake -d blueprint exe vbp query frontier compiler-v2-refinement`.
 
-:::theorem "open-part1-unrefined-lowering" (parent := "frontier") (owner := "semantics") (tags := "count-1-hypotheses") (uses := "tier1-core-refinement")
-*Part 1 domain widening (`count-1-hypotheses`):* `Unrefined` is currently inside
-`Accepted` (`Fir/Compiler/Contract.lean:673`). Removing it broadens `Accepted`
+:::theorem "open-part1-unrefined-lowering" (parent := "frontier") (owner := "semantics") (uses := "tier1-core-refinement")
+*Scope of the statement, domain widening:* `Unrefined` is currently inside
+`Accepted`. Removing it broadens `Accepted`
 by repairing erased-parameter lowering, replaying the same domain, and adding a
 positive regression for erased references.
 :::
 
-:::theorem "open-part1-public-report-boundary" (parent := "frontier") (owner := "semantics") (tags := "count-1-hypotheses") (uses := "tier1-core-refinement")
-*Part 1 statement boundary (`count-1-hypotheses`):* Resolve or scope the
+:::theorem "open-part1-public-report-boundary" (parent := "frontier") (owner := "semantics") (uses := "tier1-core-refinement")
+*Scope of the statement, public reports:* Resolve or scope the
 public-report observer collision (`FIR-BUG-wasm-none-public-report-collision`)
 for any public-I/O consumer path by carrying the observation from the reply.
 :::
@@ -1338,15 +1327,10 @@ and `USize.repr`).
 :::
 
 :::theorem "open-part3-helper-container-writes" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
-*Part 3 helper families (`count-3-helpers`):* `Array.{mkEmpty,
-emptyWithCapacity, push}` and `ByteArray.{emptyWithCapacity, push, copySlice}`
-(source/host semantics, `< 2^31` cap + tail-zeroing/overlap proofs, and linked
-`HelperEntry` coverage in `All.entry` including growth, reuse, ref updates, and
-marked OOM, covering 14/14 externs of `lean-zip:deflateStored`) are landed.
-Remaining work wires the remaining `Array` (`set`, `uset`, `pop`, `swap`, `mk`,
-`replicate`, `toList`), `String`, and `ByteArray` constructor/write helpers
-into `All.entry`, plus any additional resident externals prioritized by the
-real-program sweep.
+*Part 3 helper families (`count-3-helpers`):* Wire the remaining `Array`,
+`String` and `ByteArray` helpers into `All.entry`, then any other open helper in
+the order that the sweep of real programs gives. The
+{ref "high-level-overview"}[overview] lists the open ones, computed from Lean.
 :::
 
 :::theorem "open-part3-bridge-to-correct" (parent := "frontier") (owner := "wasm32") (tags := "count-3-hypotheses") (lean := "FirTalos.Linking.Joint.meetsContract_of_gaps, FirTalos.Linking.Joint.correct_of_gaps") (uses := "v2-joint-table-contract, v2-binary-target-model")
@@ -1428,9 +1412,9 @@ five registered Lean `v4.37.1` signatures ({bpref "v2-signature-gaps"}[]),
 `Int.ofNat`, `Int.mul`, and `Nat.shiftLeft` ({bpref "open-part3-helper-int-of-nat"}[],
 {bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[]),
 and Stages 1–3 + closed-scalar Stage 4 `Covers` ({bpref "v2-main-theorem-facade"}[],
-{bpref "v2-link-coverage-partial"}[]) are kernel-proved. Until Verso Blueprint
-computes open conditions directly from Lean, `FirTalos.Linking.Joint.Gaps` is
-the authoritative reference for open linking conditions. Closing the remaining
+{bpref "v2-link-coverage-partial"}[]) are kernel-proved. The
+{ref "high-level-overview"}[overview] lists the conditions that are still open,
+computed from `Joint.goal_of_gaps`. Closing the remaining
 open obligations ({bpref "open-part1-unrefined-lowering"}[],
 {bpref "open-part1-public-report-boundary"}[],
 {bpref "open-part3-helper-wide-nat-div-mod-pow"}[],

@@ -16,10 +16,10 @@ executable target code. Upstream compilation from Lean source to Final Impure
 LCNF is owned by FRO colleagues; FIR owns the shared word-size-parametric
 impure semantics, behavioral refinement contract, and concrete backend proofs.
 
-# Current verification status (synced at `68976fe37`)
+# Current verification status
 
 For a concise executive map of the compiler pipeline, three-tier proof
-architecture, four-stage `Covers` architecture, TCB, and live scorecard, start
+architecture, four-stage `Covers` architecture, TCB, and what is open, start
 with the {ref "high-level-overview"}[High-Level Overview of FIR]. This chapter
 provides the detailed multi-target architectural rationale and reading order,
 reporting compiled Lean theorems directly and separating what is kernel-proved
@@ -153,7 +153,7 @@ This Blueprint is wired as a strict bottom-up import DAG with
 `verso.blueprint.autoDeps := true` enabled per chapter so VBP checks real Lean
 dependencies across chapters:
 
-* {ref "high-level-overview"}[High-Level Overview of FIR] gives a fast visual and tabular guide to the pipeline, 3-tier proof architecture, 4-stage `Covers` architecture, TCB, and live `68976fe37` scorecard.
+* {ref "high-level-overview"}[High-Level Overview of FIR] gives a fast visual and tabular guide to the pipeline, 3-tier proof architecture, 4-stage `Covers` architecture, TCB, and what is open, computed from Lean.
 * {ref "arch-and-semantics"}[Word-size foundations and source machine] fixes `WordSize`, `ObjectLayoutLimits`, the 12-way `ImpureType` classifier, and the Final Impure LCNF operational model.
 * {ref "source-execution"}[Execution, metering and behavioral refinement] develops exact fuel/meter accounting and proves the CompCert/CakeML refinement algebra (`Behavior.Refines.trans` and `artifactRefines_of_forward_oracle`).
 * {ref "target-refinement"}[Wasm32 lowering, structured Talos and binary round-trip] presents the total `Lower.lean` surface, symbolic validator laws, structured Wasm frame lifting, byte-level binary round-trip, module transport, and resident link facts.
