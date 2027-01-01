@@ -1,3 +1,4 @@
+import Fir.Compiler.LinkCoverage.Batch1.Eligible
 import Fir.Compiler.LinkCoverage.Batch1.RuntimeMap
 import Fir.Compiler.LinkCoverage.Batch1.AfterMap
 
@@ -164,12 +165,12 @@ theorem noCacheGlobal_and_noRt_rmut_tagSetter (c ord tag : Nat) (fn : Function)
   · cases hFn
 
 /-- Stage 9 → 10: `.setters`. -/
-theorem plan1_step_setters
+theorem plan1_step_setters_checked
     (m pm9 : Fir.Wasm.Module)
     (hVal : validateModule m = .ok ())
     (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
     (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hCore : CoreLinkableModule m)
+    (eligible : Eligible m)
     (hSt9 : Plan1State m pm9 9) :
     ∃ pm10,
       rlApplyStep false .setters pm9 = .ok pm10 ∧
@@ -198,7 +199,7 @@ theorem plan1_step_setters
       simp only [ops, Array.toList_filter, List.mem_filter] at hOpIn
       have hInM := plan1State_rtOpsSub_of_ne_inc hSt9 op hOpIn.1
         (by intro hEq; subst hEq; simp [ResidentMutation.isSetter, RuntimeOp.constructorAccess] at hOpIn)
-      have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
+      have hC := eligible op (Array.mem_toList_iff.mp hInM)
       have h0Ok : (ResidentMutation.setterFunction 0 op).isOk = true := by
         cases op <;> simp [ResidentMutation.isSetter, RuntimeOp.constructorAccess] at hOpIn <;> exact hC
       obtain ⟨fn, hFn, hFNm, hFSig⟩ := setterFunction_ordinal_inv ord op h0Ok
@@ -395,12 +396,12 @@ theorem plan1_step_setters
       (fun h => by omega) (fun h => by omega)
 
 /-- Stage 12 → 13: `.tagSetters`. -/
-theorem plan1_step_tagSetters
+theorem plan1_step_tagSetters_checked
     (m pm12 : Fir.Wasm.Module)
     (hVal : validateModule m = .ok ())
     (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
     (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hCore : CoreLinkableModule m)
+    (eligible : Eligible m)
     (hSt12 : Plan1State m pm12 12) :
     ∃ pm13,
       rlApplyStep false .tagSetters pm12 = .ok pm13 ∧
@@ -428,7 +429,7 @@ theorem plan1_step_tagSetters
       have hOpIn : op ∈ ops.toList := mem_fst_of_mem_zipIdx hp
       simp only [ops, Array.toList_filter, List.mem_filter] at hOpIn
       have hInM := plan1State_rtOpsSub_of_noExtra hSt12 (plan1ExtraInc_false_of_ge11 m (by omega)) op hOpIn.1
-      have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
+      have hC := eligible op (Array.mem_toList_iff.mp hInM)
       cases op with
       | setTag tag =>
           have hTagLt : tag < UInt32.size := hC
@@ -631,5 +632,29 @@ theorem plan1_step_tagSetters
         obtain ⟨tag, _, hFn⟩ := hP.2.2.1
         exact validateFunction_tagSetter res i tag f (hMemR (by simp [pm13, hMem12])) hFn)
       (fun h => by omega) (fun h => by omega)
+
+theorem plan1_step_setters
+    (m pm9 : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hCore : CoreLinkableModule m)
+    (hSt9 : Plan1State m pm9 9) :
+    ∃ pm10,
+      rlApplyStep false .setters pm9 = .ok pm10 ∧
+      Plan1State m pm10 10 :=
+  plan1_step_setters_checked m pm9 hVal hNoExt hSrcZero hCore.eligible hSt9
+
+theorem plan1_step_tagSetters
+    (m pm12 : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hCore : CoreLinkableModule m)
+    (hSt12 : Plan1State m pm12 12) :
+    ∃ pm13,
+      rlApplyStep false .tagSetters pm12 = .ok pm13 ∧
+      Plan1State m pm13 13 :=
+  plan1_step_tagSetters_checked m pm12 hVal hNoExt hSrcZero hCore.eligible hSt12
 
 end Fir.Compiler.LinkCoverageGeneral

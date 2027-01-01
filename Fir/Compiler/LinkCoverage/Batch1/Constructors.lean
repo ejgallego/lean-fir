@@ -1,3 +1,4 @@
+import Fir.Compiler.LinkCoverage.Batch1.Eligible
 import Fir.Compiler.LinkCoverage.Batch1.RuntimeMap
 import Fir.Compiler.LinkCoverage.Batch1.Checks
 
@@ -21,12 +22,12 @@ open Internal
 /-! ### Part 5.3a: Core Linkable Operation Surface & Family Partition -/
 
 /-- Stage 6 → 7: `.constructors`. -/
-theorem plan1_step_constructors
+theorem plan1_step_constructors_checked
     (m pm6 : Fir.Wasm.Module)
     (hVal : validateModule m = .ok ())
     (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
     (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hCore : CoreLinkableModule m)
+    (eligible : Eligible m)
     (hSt6 : Plan1State m pm6 6) :
     ∃ pm7,
       rlApplyStep false .constructors pm6 = .ok pm7 ∧
@@ -62,7 +63,7 @@ theorem plan1_step_constructors
       simp only [ops, Array.toList_filter, List.mem_filter] at hOpIn
       have hInM := plan1State_rtOpsSub_of_ne_inc hSt6 op hOpIn.1
         (by intro hEq; subst hEq; simp [ResidentConstructor.isConstructor] at hOpIn)
-      have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
+      have hC := eligible op (Array.mem_toList_iff.mp hInM)
       have h0Ok : (ResidentConstructor.constructorFunction 0 op).isOk = true := by
         cases op <;> simp [ResidentConstructor.isConstructor] at hOpIn; exact hC
       obtain ⟨fn, hFn, hFNm, hFSig⟩ := constructorFunction_ordinal_inv ord op h0Ok
@@ -278,5 +279,17 @@ theorem plan1_step_constructors
             exact hCS.trans (congrArg some hAllocSig))
           hP.2.2.1)
       (fun h => by omega) (fun h => by omega)
+
+theorem plan1_step_constructors
+    (m pm6 : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hCore : CoreLinkableModule m)
+    (hSt6 : Plan1State m pm6 6) :
+    ∃ pm7,
+      rlApplyStep false .constructors pm6 = .ok pm7 ∧
+      Plan1State m pm7 7 :=
+  plan1_step_constructors_checked m pm6 hVal hNoExt hSrcZero hCore.eligible hSt6
 
 end Fir.Compiler.LinkCoverageGeneral

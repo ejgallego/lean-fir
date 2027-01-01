@@ -1,3 +1,4 @@
+import Fir.Compiler.LinkCoverage.Batch1.Eligible
 import Fir.Compiler.LinkCoverage.Batch1.Internalize
 import Fir.Compiler.LinkCoverage.Batch1.RuntimeMap
 import Fir.Compiler.LinkCoverage.Batch1.Checks
@@ -21,9 +22,16 @@ open Internal
 
 /-! ### Part 5.3a: Core Linkable Operation Surface & Family Partition -/
 
+open Lean Elab Command in
+run_cmd do
+  let priv := mkPrivateNameCore `Fir.Compiler.LinkCoverage.BuilderChecks
+    `Fir.Compiler.LinkCoverageGeneral.FirstFailure.matchBounds
+  let ns ← getCurrNamespace
+  modifyEnv fun e => addAlias e (ns ++ `matchBounds) priv
+
 theorem takeClosureApp_ok_and_meta
     (descriptors : Array (Array AbiKind)) (gObj gRem c : Nat) (recycle : Bool)
-    (hDescSz : descriptors.size < UInt32.size)
+    (hDescSz : descriptors.size ≤ UInt32.size)
     (hDSz : ∀ d ∈ descriptors, d.size < UInt32.size)
     (hG0 : c ≤ gObj) (hG1 : c ≤ gRem) :
     ∃ fn : Function,
@@ -301,12 +309,12 @@ theorem takeClosureApp_ok_and_meta
     · simp only [List.mem_singleton] at hRet; subst hRet; simp [HasRuntimeOpInstr] at hI
 
 /-- Stage 5 → 6: `.closureMatches`. -/
-theorem plan1_step_closureMatches
+theorem plan1_step_closureMatches_checked
     (m pm5 : Fir.Wasm.Module)
     (hVal : validateModule m = .ok ())
     (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
     (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hCore : CoreLinkableModule m)
+    (checked : CheckedAt m pm5 .closureMatches)
     (hSt5 : Plan1State m pm5 5) :
     ∃ pm6,
       rlApplyStep false .closureMatches pm5 = .ok pm6 ∧
@@ -397,10 +405,46 @@ theorem plan1_step_closureMatches
     have hPm5CKSz : pm5.cacheGlobalKinds.size = pm5.cacheGlobalCount := by
       rw [hPm5CK, hPm5CC]; exact Module.cacheGlobalKinds_size_of_validateModule hVal
     have hPhysGe : m.cacheGlobalCount ≤ physBase := by dsimp only [physBase]; rw [hPm5CC]; omega
+    have hFacts : ModuleShapeFacts m := (moduleShapeFacts_iff m).mp (ecValidateModuleParts hVal).1
+    have bounds : pm5.closureDescriptors.size ≤ UInt32.size ∧
+        (∀ d ∈ pm5.closureDescriptors, d.size < UInt32.size) ∧
+        ∀ op ∈ pm5.runtimeOperations, ∀ i a b,
+          ResidentRuntime.closureMatchCoordinate? pm5.closureDispatch op = some (i,a,b) →
+          i < UInt32.size ∧ a < UInt32.size ∧ b < UInt32.size := by
+      rcases checked with core | no
+      · rw [hSt5.closureDescriptorsSame, hSt5.closureDispatchSame]
+        refine ⟨Nat.le_of_lt core.2.2.1,core.2.2.2,?_⟩
+        intro op mem i a b coord
+        have src := plan1State_rtOpsSub_of_noExtra hSt5 (plan1ExtraInc_false_of_lt6 m (by omega))
+          op (Array.mem_toList_iff.mpr mem)
+        have hC := core.1 op (Array.mem_toList_iff.mp src)
+        cases op with
+        | closureMatches t ar f =>
+          cases eq : m.closureDispatch.findIdx? (· == t) with
+          | none => simp [ResidentRuntime.closureMatchCoordinate?,eq] at coord
+          | some j =>
+            simp only [ResidentRuntime.closureMatchCoordinate?,eq,Option.map_some,Option.some.injEq,
+              Prod.mk.injEq] at coord
+            obtain ⟨rfl,rfl,rfl⟩ := coord
+            exact ⟨Nat.lt_trans (Array.findIdx?_eq_some_iff_getElem.mp eq).1 core.2.1,hC⟩
+        | _ => cases coord
+      refine matchBounds no hEmpF' hExGlobs hFreshTake ?_
+      intro op mem sel
+      have src := plan1State_rtOpsSub_of_noExtra hSt5 (plan1ExtraInc_false_of_lt6 m (by omega))
+        op (Array.mem_toList_iff.mpr mem)
+      cases op with
+      | closureMatches target ar f =>
+        have hit := (hFacts.rtOpsClosures _ src).1 target rfl
+        rw [hSt5.closureDispatchSame]
+        cases eq : m.closureDispatch.findIdx? (· == target) with
+        | some i => exact ⟨i,ar,f,by simp [ResidentRuntime.closureMatchCoordinate?,eq]⟩
+        | none =>
+          rw [Array.findIdx?_eq_none_iff] at eq
+          exact absurd (beq_self_eq_true target) (by simpa using eq target (Array.mem_toList_iff.mp hit))
+      | _ => cases sel
     obtain ⟨appFn, hAppOk, hAppNm, hAppSig, hAppNoC, hAppOps⟩ :=
       takeClosureApp_ok_and_meta pm5.closureDescriptors physBase (physBase + 1) m.cacheGlobalCount true
-        (by rw [hSt5.closureDescriptorsSame]; exact hCore.2.2.1)
-        (by rw [hSt5.closureDescriptorsSame]; exact hCore.2.2.2)
+        bounds.1 bounds.2.1
         hPhysGe (by omega)
     have hAppHasInc : pm5.closureDescriptors.any (fun d => d.any AbiKind.isObjectField) = true →
         ∃ i ∈ appFn.body, HasRuntimeOpInstr (.inc 1 true) i := by
@@ -498,7 +542,6 @@ theorem plan1_step_closureMatches
             unfold rrClosureHeapBody rrLiveClosureBody rrRequireFlag
             exact hInIfR _ [.unreachable] _ (hInIfL _ _ [.unreachable] (hInIfL _ _ [.unreachable] (hInIfL _ db [.unreachable] ⟨x, hx, hX⟩)))
           exact ⟨i, List.mem_append_left _ hi, hI⟩
-    have hFacts : ModuleShapeFacts m := (moduleShapeFacts_iff m).mp (ecValidateModuleParts hVal).1
     let mod5' : Fir.Wasm.Module := {
       pm5 with
       functions := pm5.functions.push appFn
@@ -684,10 +727,8 @@ theorem plan1_step_closureMatches
       intro op hOp
       simp only [ops, Array.toList_filter, List.mem_filter] at hOp
       have hInM := plan1State_rtOpsSub_of_noExtra hSt5 (plan1ExtraInc_false_of_lt6 m (by omega)) op hOp.1
-      have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
       cases op with
       | closureMatches target arity fixed =>
-          obtain ⟨hAr, hFix⟩ := hC
           have hTgtIn : target ∈ m.closureDispatch.toList := (hFacts.rtOpsClosures _ hInM).1 target rfl
           have hFindSome : (m.closureDispatch.findIdx? (· == target)).isSome = true := by
             cases hF : m.closureDispatch.findIdx? (· == target) with
@@ -698,11 +739,9 @@ theorem plan1_step_closureMatches
           cases hF : pm5.closureDispatch.findIdx? (· == target) with
           | none => rw [hSt5.closureDispatchSame] at hF; rw [hF] at hFindSome; cases hFindSome
           | some tid =>
-              have hTidLt : tid < UInt32.size := by
-                have ⟨hLt, _, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp hF
-                have hSz := hCore.2.1; rw [← hSt5.closureDispatchSame] at hSz; omega
               have hCoord : ResidentRuntime.closureMatchCoordinate? pm5.closureDispatch (.closureMatches target arity fixed) =
                   some (tid, arity, fixed) := by simp [ResidentRuntime.closureMatchCoordinate?, hF]
+              obtain ⟨hTidLt,hAr,hFix⟩ := bounds.2.2 _ (Array.mem_toList_iff.mp hOp.1) _ _ _ hCoord
               have hNm : ResidentRuntime.closureMatchName? pm5.closureDispatch (.closureMatches target arity fixed) =
                   some (Name.mkSimple s!"fir_cmatch_{tid}_{arity}_{fixed}") := by
                 simp [ResidentRuntime.closureMatchName?, hCoord]
@@ -1138,5 +1177,17 @@ theorem plan1_step_closureMatches
                 rw [hAppNm, hAppSig] at hCS; exact hCS)
               (hBProps _ hb).2.2.1)
         (fun h => by omega) (fun h => by omega)
+
+theorem plan1_step_closureMatches
+    (m pm5 : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hCore : CoreLinkableModule m)
+    (hSt5 : Plan1State m pm5 5) :
+    ∃ pm6,
+      rlApplyStep false .closureMatches pm5 = .ok pm6 ∧
+      Plan1State m pm6 6 :=
+  plan1_step_closureMatches_checked m pm5 hVal hNoExt hSrcZero (.inl hCore) hSt5
 
 end Fir.Compiler.LinkCoverageGeneral

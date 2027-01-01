@@ -1,3 +1,4 @@
+import Fir.Compiler.LinkCoverage.Batch1.Eligible
 import Fir.Compiler.LinkCoverage.Batch1.State
 import Fir.Compiler.LinkCoverage.Batch1.Checks
 
@@ -20,13 +21,21 @@ open Internal
 
 /-! ### Part 5.3a: Core Linkable Operation Surface & Family Partition -/
 
-/-- Stage 8 → 9: `.partialApplications`. -/
-theorem plan1_step_partialApplications
+open Lean Elab Command in
+run_cmd do
+  let priv := mkPrivateNameCore `Fir.Compiler.LinkCoverage.BuilderChecks
+    `Fir.Compiler.LinkCoverageGeneral.FirstFailure.targetBounds
+  let ns ← getCurrNamespace
+  modifyEnv fun e => addAlias e (ns ++ `targetBounds) priv
+
+open FirstFailure in
+/-- Stage 8 → 9 checks each helper and each rewrite in order. -/
+theorem plan1_step_partialApplications_checked
     (m pm8 : Fir.Wasm.Module)
     (hVal : validateModule m = .ok ())
     (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
     (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hCore : CoreLinkableModule m)
+    (checked : CheckedAt m pm8 .partialApplications)
     (hSt8 : Plan1State m pm8 8) :
     ∃ pm9,
       rlApplyStep false .partialApplications pm8 = .ok pm9 ∧
@@ -188,28 +197,56 @@ theorem plan1_step_partialApplications
           have hIn : nm ∈ pm8.exports.toList := beq_iff_eq.mp hEqX ▸ hx
           have hT : pm8.exports.contains nm = true := (array_contains_iff_mem pm8.exports nm).mpr hIn
           rw [hT] at hFr; cases hFr.2.2
+  -- Evaluate `keys.mapIdxM`
+  let keyStep : Nat → rcaHelperKey → Except ResidentClosureAllocation.LinkError rcaBinding := fun ordinal key => do
+    let name := ResidentClosureAllocation.partialApplicationName ordinal
+    if impDecls.contains name || fnNames.contains name || expNames.contains name then
+      throw (.reservedDeclaration name)
+    let function ← ResidentClosureAllocation.partialApplicationFunction descriptorIndices ordinal (rcaHKFields key) (rcaHKResult key)
+    return rcaBindingMk key name function
+  have noKeys : CoreLinkableModule m ∨ AllocationSafe (keys.mapIdxM keyStep) := by
+    rcases checked with core | no
+    · exact .inl core
+    right
+    have avoid : AllocationSafe (ResidentClosureAllocation.internalizePartialApplications pm8 false) := by
+      rintro e fail ⟨k,n,hk⟩
+      exact no k n ⟨_,fail,hk⟩
+    unfold ResidentClosureAllocation.internalizePartialApplications at avoid
+    simp only [Bool.false_eq_true,hHasAlloc,hMemEq,↓reduceIte] at avoid
+    exact checkedBind avoid
   -- Build bindings via `keys.mapIdxM`
   have hBuildKey : ∀ (ord : Nat) (key : rcaHelperKey), key ∈ keys.toList →
+      (CoreLinkableModule m ∨ AllocationSafe (keyStep ord key)) →
       ∃ fn : Function,
         ResidentClosureAllocation.partialApplicationFunction descriptorIndices ord (rcaHKFields key) (rcaHKResult key) = .ok fn ∧
         fn.name = ResidentClosureAllocation.partialApplicationName ord ∧
         fn.signature = { params := rcaHKFields key ++ #[.uint32, .uint32], results := #[rcaHKResult key] } ∧
         NoCacheGlobalAccessInInstrs m.cacheGlobalCount fn.body ∧
         (∀ i ∈ fn.body, NoRuntimeOpInstr i) := by
-    intro ord key hKIn
+    intro ord key hKIn noKey
     obtain ⟨op, hOpIn, hKeyEq⟩ := hKeysProps.2.1 key hKIn
     simp only [ops, Array.toList_filter, List.mem_filter] at hOpIn
     have hInM := plan1State_rtOpsSub_of_ne_inc hSt8 op hOpIn.1
       (by intro hEq; subst hEq; simp [ResidentClosureAllocation.isPartialApplication] at hOpIn)
-    have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
+    have wf := abiWellFormed_of_validateOperations m.runtimeOperations.toList 0 hFacts.rtOpsValid op hInM
     cases op with
     | partialApply tgt arity fixed fields res =>
         simp only [rcaHelperKey?, Option.some.injEq] at hKeyEq; subst hKeyEq
-        obtain ⟨hResObj, _, hFixLt, hAllocLt⟩ := hC
+        have hResObj : res.isObjectLike = true := (Bool.and_eq_true _ _ |>.mp wf).2
         have hDIn : fields ∈ pm8.closureDescriptors.toList := by
           rw [hSt8.closureDescriptorsSame]; exact (hFacts.rtOpsClosures _ hInM).2 fields rfl
         obtain ⟨dIdx, hDLt, hDGet⟩ := hDescIdx fields hDIn
-        have hDLt32 : dIdx < UInt32.size := by have := hCore.2.2.1; rw [← hSt8.closureDescriptorsSame] at this; omega
+        have bounds : dIdx < UInt32.size ∧ fields.size < UInt32.size ∧
+            (Concrete.ClosureLayout.ofCaptures fields).allocationBytes < UInt32.size := by
+          rcases noKey with core | no
+          · have sz := core.2.2.1
+            rw [← hSt8.closureDescriptorsSame] at sz
+            exact ⟨by omega,(core.1 _ (Array.mem_toList_iff.mp hInM)).2.2⟩
+          obtain ⟨hi,hf,he⟩ := hSetsFresh ord
+          dsimp only [keyStep] at no
+          simp only [hi,hf,he,Bool.or_self,Bool.false_eq_true,↓reduceIte] at no
+          exact allocationBounds (ord := ord) (checkedBind no) hResObj hDGet
+        obtain ⟨hDLt32,hFixLt,hAllocLt⟩ := bounds
         have hCapOk : ∃ stores, ResidentClosureAllocation.captureStores fields = .ok stores ∧
             NoCacheGlobalAccessInInstrs m.cacheGlobalCount stores ∧ ∀ i ∈ stores, NoRuntimeOpInstr i := by
           rw [ResidentClosureAllocation.captureStores_eq]
@@ -278,13 +315,6 @@ theorem plan1_step_partialApplications
             intro i hi; simp only [List.mem_cons, List.not_mem_nil, or_false] at hi; rcases hi with rfl | rfl | rfl | rfl <;> (unfold NoRuntimeOpInstr; trivial)
           exact noRuntimeOp_append _ _ (noRuntimeOp_append _ _ (noRuntimeOp_append _ _ (noRuntimeOp_append _ _ hPre hZero) hHdr) hStNoRt) hResT
     | _ => simp [ResidentClosureAllocation.isPartialApplication] at hOpIn
-  -- Evaluate `keys.mapIdxM`
-  let keyStep : Nat → rcaHelperKey → Except ResidentClosureAllocation.LinkError rcaBinding := fun ordinal key => do
-    let name := ResidentClosureAllocation.partialApplicationName ordinal
-    if impDecls.contains name || fnNames.contains name || expNames.contains name then
-      throw (.reservedDeclaration name)
-    let function ← ResidentClosureAllocation.partialApplicationFunction descriptorIndices ordinal (rcaHKFields key) (rcaHKResult key)
-    return rcaBindingMk key name function
   have hMapIdxM : ∃ bindings : Array rcaBinding,
       keys.mapIdxM keyStep = .ok bindings ∧
       bindings.size = keys.size ∧
@@ -296,6 +326,8 @@ theorem plan1_step_partialApplications
             fn.name = nm ∧ fn.signature = { params := rcaHKFields keys[i] ++ #[.uint32, .uint32], results := #[rcaHKResult keys[i]] } ∧
             NoCacheGlobalAccessInInstrs m.cacheGlobalCount fn.body ∧ ∀ x ∈ fn.body, NoRuntimeOpInstr x := by
     have hRec : ∀ (rem n : Nat) (hn : rem + n = keys.size) (acc : Array rcaBinding),
+        (CoreLinkableModule m ∨ AllocationSafe
+          (Array.mapFinIdxM.map keys (fun i a _ => keyStep i a) rem n hn acc)) →
         acc.size = n →
         (∀ (i : Nat) (h1 : i < n) (h2 : i < acc.size),
           match acc[i] with
@@ -316,19 +348,22 @@ theorem plan1_step_partialApplications
                 NoCacheGlobalAccessInInstrs m.cacheGlobalCount fn.body ∧ ∀ x ∈ fn.body, NoRuntimeOpInstr x := by
       intro rem; induction rem with
       | zero =>
-          intro n hn acc hSz hAcc
+          intro n hn acc safe hSz hAcc
           have hNEq : n = keys.size := by omega
           subst hNEq; exact ⟨acc, rfl, hSz, hAcc⟩
       | succ r ih =>
-          intro n hn acc hSz hAcc
+          intro n hn acc safe hSz hAcc
           have hnLt : n < keys.size := by omega
-          obtain ⟨fn, hFn, hFNm, hFSig, hNoC, hNoRt⟩ := hBuildKey n keys[n] (Array.getElem_mem_toList hnLt)
+          rw [Array.mapFinIdxM.map.eq_def] at safe
+          dsimp only at safe
+          obtain ⟨fn, hFn, hFNm, hFSig, hNoC, hNoRt⟩ := hBuildKey n keys[n] (Array.getElem_mem_toList hnLt) (safe.imp_right fun h => checkedBind h)
           have ⟨hF1, hF2, hF3⟩ := hSetsFresh n
           have hStepN : keyStep n keys[n] = .ok (rcaBindingMk keys[n] (ResidentClosureAllocation.partialApplicationName n) fn) := by
             dsimp only [keyStep]; rw [hF1, hF2, hF3]; simp [hFn, Bind.bind, Except.bind, pure, Except.pure]
           rw [Array.mapFinIdxM.map.eq_def]; dsimp only
           rw [hStepN]; simp only [Bind.bind, Except.bind]
           exact ih (n + 1) (by omega) (acc.push (rcaBindingMk keys[n] (ResidentClosureAllocation.partialApplicationName n) fn))
+            (by rw [hStepN] at safe; exact safe)
             (by simp [hSz]) (fun i h1 h2 => by
               by_cases hLt : i < n
               · rw [Array.getElem_push_lt (by omega)]; exact hAcc i hLt (by omega)
@@ -337,7 +372,7 @@ theorem plan1_step_partialApplications
                 rw [Array.getElem_push_eq]
                 exact ⟨rfl, rfl, hFn, hFNm, hFSig, hNoC, hNoRt⟩)
     unfold Array.mapIdxM Array.mapFinIdxM
-    exact hRec keys.size 0 (Nat.add_zero _) (Array.emptyWithCapacity keys.size) (by simp) (fun i h1 _ => by omega)
+    exact hRec keys.size 0 (Nat.add_zero _) (Array.emptyWithCapacity keys.size) noKeys (by simp) (fun i h1 _ => by omega)
   obtain ⟨bindings, hMapIdxOk, hBsSz, hBIdx⟩ := hMapIdxM
   let helperNames := bindings.foldl (init := Std.HashMap.emptyWithCapacity bindings.size)
     fun m b => m.insert (match b with | rcaBindingMk k _ _ => k) (match b with | rcaBindingMk _ nm _ => nm)
@@ -377,6 +412,18 @@ theorem plan1_step_partialApplications
       let targetId ← rcaCheckedWord .targetIndex targetIndex
       let arity ← rcaCheckedWord .closureArity arity
       return rewrites.insert operation (rcaRewriteBindingMk name targetId arity)
+  have noRew : CoreLinkableModule m ∨ AllocationSafe
+      (ops.toList.foldlM rewStep (Std.HashMap.emptyWithCapacity ops.size)) := by
+    rcases checked with core | no
+    · exact .inl core
+    right
+    rw [Array.foldlM_toList]
+    have avoid : AllocationSafe (ResidentClosureAllocation.internalizePartialApplications pm8 false) := by
+      rintro e fail ⟨k,n,hk⟩
+      exact no k n ⟨_,fail,hk⟩
+    unfold ResidentClosureAllocation.internalizePartialApplications at avoid
+    simp only [Bool.false_eq_true,hHasAlloc,hMemEq,↓reduceIte] at avoid
+    exact checkedBind (checkedNext avoid hMapIdxOk)
   have hRewOk : ∃ rewrites : Std.HashMap RuntimeOp rcaRewriteBinding,
       ops.foldlM rewStep (Std.HashMap.emptyWithCapacity ops.size) = .ok rewrites ∧
       (∀ op ∈ ops.toList, ∃ (ord : Nat) (hOrd : ord < keys.size) (tid ar : UInt32),
@@ -385,6 +432,7 @@ theorem plan1_step_partialApplications
       (∀ op, op ∉ ops.toList → rewrites.get? op = none) := by
     rw [← Array.foldlM_toList]
     have hGo : ∀ (os : List RuntimeOp) (acc : Std.HashMap RuntimeOp rcaRewriteBinding),
+        (CoreLinkableModule m ∨ AllocationSafe (os.foldlM rewStep acc)) →
         (∀ op ∈ os, op ∈ ops.toList) →
         (∀ op, op ∉ ops.toList → acc.get? op = none) →
         (∀ op b, acc.get? op = some b → op ∈ ops.toList ∧ ∃ (ord : Nat) (hOrd : ord < keys.size) (tid ar : UInt32),
@@ -399,26 +447,35 @@ theorem plan1_step_partialApplications
           (∀ op b, res.get? op = some b → op ∈ ops.toList ∧ ∃ (ord : Nat) (hOrd : ord < keys.size) (tid ar : UInt32),
             rcaHelperKey? op = some keys[ord] ∧ b = rcaRewriteBindingMk (ResidentClosureAllocation.partialApplicationName ord) tid ar) := by
       intro os; induction os with
-      | nil => intro acc _ hN hAcc; exact ⟨acc, rfl, hN, (fun _ _ h => ⟨_, h⟩), (fun _ h => by cases h), hAcc⟩
+      | nil => intro acc _ _ hN hAcc; exact ⟨acc, rfl, hN, (fun _ _ h => ⟨_, h⟩), (fun _ h => by cases h), hAcc⟩
       | cons op tl ih =>
-          intro acc hIn hN hAcc
+          intro acc safe hIn hN hAcc
+          rw [List.foldlM_cons] at safe
           have hOpIn : op ∈ ops.toList := hIn op List.mem_cons_self
           have hOpInF := hOpIn; simp only [ops, Array.toList_filter, List.mem_filter] at hOpInF
           have hInM := plan1State_rtOpsSub_of_ne_inc hSt8 op hOpInF.1
             (by intro hEq; subst hEq; simp [ResidentClosureAllocation.isPartialApplication] at hOpInF)
           have hWf := abiWellFormed_of_validateOperations m.runtimeOperations.toList 0 hFacts.rtOpsValid op hInM
-          have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
           cases op with
           | partialApply tgt arity fixed fields res =>
-              obtain ⟨_, hArLt, _, _⟩ := hC
               have hTgtIn : tgt ∈ pm8.closureDispatch.toList := by
                 rw [hSt8.closureDispatchSame]; exact (hFacts.rtOpsClosures _ hInM).1 tgt rfl
               obtain ⟨tIdx, hTLt, hTGet⟩ := hTargetIdx tgt hTgtIn
-              have hTLt32 : tIdx < UInt32.size := by have := hCore.2.1; rw [← hSt8.closureDispatchSame] at this; omega
               have hKIn := hKeysProps.2.2 _ hOpIn (rcaHelperKeyMk fields res) rfl
               obtain ⟨ord, hOrd, hKEq⟩ := List.mem_iff_getElem.mp hKIn
               have hHGet : helperNames.get? (rcaHelperKeyMk fields res) = some (ResidentClosureAllocation.partialApplicationName ord) := by
                 rw [← hKEq]; exact hHelperNames ord hOrd (by rw [hBsSz]; exact hOrd)
+              have bounds : tIdx < UInt32.size ∧ arity < UInt32.size := by
+                rcases safe with core | no
+                · have sz := core.2.1
+                  rw [← hSt8.closureDispatchSame] at sz
+                  exact ⟨by omega,(core.1 _ (Array.mem_toList_iff.mp hInM)).2.1⟩
+                have current := checkedBind no
+                dsimp only [rewStep] at current
+                rw [hWf,hTGet] at current
+                simp only [rcaHelperKey?,hHGet,↓reduceIte] at current
+                exact targetBounds current
+              obtain ⟨hTLt32,hArLt⟩ := bounds
               have hWT : rcaCheckedWord .targetIndex tIdx = .ok (UInt32.ofNat tIdx) := by unfold rcaCheckedWord; simp only [hTLt32, ↓reduceIte]; rfl
               have hWA : rcaCheckedWord .closureArity arity = .ok (UInt32.ofNat arity) := by unfold rcaCheckedWord; simp only [hArLt, ↓reduceIte]; rfl
               let rb := rcaRewriteBindingMk (ResidentClosureAllocation.partialApplicationName ord) (UInt32.ofNat tIdx) (UInt32.ofNat arity)
@@ -440,7 +497,7 @@ theorem plan1_step_partialApplications
                   have hXEq := beq_iff_eq.mp hE; subst hXEq; subst hG
                   exact ⟨hOpIn, ord, hOrd, UInt32.ofNat tIdx, UInt32.ofNat arity, by unfold rcaHelperKey?; exact congrArg some hKEq.symm, rfl⟩
                 · simp only [hE, Bool.false_eq_true, ↓reduceIte] at hG; exact hAcc x b hG
-              obtain ⟨resMap, hRes, hRN, hRAcc, hROs, hRSpec⟩ := ih (acc.insert _ rb) (fun x hx => hIn x (List.mem_cons_of_mem _ hx)) hN' hAcc'
+              obtain ⟨resMap, hRes, hRN, hRAcc, hROs, hRSpec⟩ := ih (acc.insert _ rb) (by rw [hStepOp] at safe; exact safe) (fun x hx => hIn x (List.mem_cons_of_mem _ hx)) hN' hAcc'
               refine ⟨resMap, hRes, hRN, fun x b hG => ?_, fun x hx => ?_, hRSpec⟩
               · by_cases hE : (RuntimeOp.partialApply tgt arity fixed fields res == x) = true
                 · have hXEq := beq_iff_eq.mp hE; subst hXEq
@@ -454,7 +511,7 @@ theorem plan1_step_partialApplications
                   exact ⟨ord0, hOrd0, tid, ar, hK0, hb'⟩
                 · exact hROs x hTl
           | _ => simp [ResidentClosureAllocation.isPartialApplication] at hOpInF
-    obtain ⟨resMap, hRes, hRN, _, hROs, _⟩ := hGo ops.toList (Std.HashMap.emptyWithCapacity ops.size) (fun _ h => h)
+    obtain ⟨resMap, hRes, hRN, _, hROs, _⟩ := hGo ops.toList (Std.HashMap.emptyWithCapacity ops.size) noRew (fun _ h => h)
       (fun _ _ => by simp) (fun _ _ h => by simp at h)
     exact ⟨resMap, hRes, hROs, hRN⟩
   obtain ⟨rewrites, hRewFold, hRewSome, hRewNone⟩ := hRewOk
@@ -879,5 +936,17 @@ theorem plan1_step_partialApplications
           by simpa [Module.globalKinds, hCK9, pm9] using hFG, hFGe⟩
       closureGlobalsPresent := fun h => by omega
     }
+
+theorem plan1_step_partialApplications
+    (m pm8 : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hCore : CoreLinkableModule m)
+    (hSt8 : Plan1State m pm8 8) :
+    ∃ pm9,
+      rlApplyStep false .partialApplications pm8 = .ok pm9 ∧
+      Plan1State m pm9 9 :=
+  plan1_step_partialApplications_checked m pm8 hVal hNoExt hSrcZero (.inl hCore) hSt8
 
 end Fir.Compiler.LinkCoverageGeneral

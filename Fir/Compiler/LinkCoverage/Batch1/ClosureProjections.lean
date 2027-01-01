@@ -1,3 +1,4 @@
+import Fir.Compiler.LinkCoverage.Batch1.Eligible
 import Fir.Compiler.LinkCoverage.Batch1.Internalize
 import Fir.Compiler.LinkCoverage.Batch1.RuntimeMap
 import Fir.Compiler.LinkCoverage.Batch1.Checks
@@ -22,12 +23,12 @@ open Internal
 /-! ### Part 5.3a: Core Linkable Operation Surface & Family Partition -/
 
 /-- Stage 4 → 5: `.closureProjections`. -/
-theorem plan1_step_closureProjections
+theorem plan1_step_closureProjections_checked
     (m pm4 : Fir.Wasm.Module)
     (hVal : validateModule m = .ok ())
     (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
     (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hCore : CoreLinkableModule m)
+    (checked : CheckedAt m pm4 .closureProjections)
     (hSt4 : Plan1State m pm4 4) :
     ∃ pm5,
       rlApplyStep false .closureProjections pm4 = .ok pm5 ∧
@@ -108,10 +109,14 @@ theorem plan1_step_closureProjections
     intro op hOp
     simp only [ops, Array.toList_filter, List.mem_filter] at hOp
     have hInM := plan1State_rtOpsSub_of_noExtra hSt4 (plan1ExtraInc_false_of_lt6 m (by omega)) op hOp.1
-    have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
     cases op with
     | closureProj fNm arity fixed idx res =>
-        obtain ⟨hNmSome, hOff⟩ := hC
+        have hNmSome := hOp.2
+        unfold ResidentRuntime.supportsClosureProjection at hNmSome
+        have hOff : Concrete.headerBytes + Concrete.captureSlotBytes * idx < UInt32.size := by
+          rcases checked with core | no
+          · exact (core.1 _ (Array.mem_toList_iff.mp hInM)).2
+          exact FirstFailure.projectionBound no (Array.mem_toList_iff.mp hOp.1) hOp.2
         have hHasAppT : hasApp = true := by
           dsimp only [hasApp]; rw [← Array.any_toList, List.any_eq_true]
           exact ⟨.closureProj fNm arity fixed idx res, hOp.1, rfl⟩
@@ -438,5 +443,17 @@ theorem plan1_step_closureProjections
         intro i h1 h2; simp only [Array.getElem_extract]
         rw [Array.getElem_append_right (by omega)]
         congr 1; omega)
+
+theorem plan1_step_closureProjections
+    (m pm4 : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hCore : CoreLinkableModule m)
+    (hSt4 : Plan1State m pm4 4) :
+    ∃ pm5,
+      rlApplyStep false .closureProjections pm4 = .ok pm5 ∧
+      Plan1State m pm5 5 :=
+  plan1_step_closureProjections_checked m pm4 hVal hNoExt hSrcZero (.inl hCore) hSt4
 
 end Fir.Compiler.LinkCoverageGeneral

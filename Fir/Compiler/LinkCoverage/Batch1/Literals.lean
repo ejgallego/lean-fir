@@ -1,3 +1,4 @@
+import Fir.Compiler.LinkCoverage.Batch1.Eligible
 import Fir.Compiler.LinkCoverage.Batch1.RuntimeMap
 import Fir.Compiler.LinkCoverage.Batch1.Checks
 
@@ -135,12 +136,12 @@ theorem noCacheGlobal_and_noRt_rlit (c ord : Nat) (op : RuntimeOp) (fn : Functio
   · cases hFn
 
 /-- Stage 7 → 8: `.immediateNaturals`. -/
-theorem plan1_step_immediateNaturals
+theorem plan1_step_immediateNaturals_checked
     (m pm7 : Fir.Wasm.Module)
     (hVal : validateModule m = .ok ())
     (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
     (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hCore : CoreLinkableModule m)
+    (checked : CheckedAt m pm7 .immediateNaturals)
     (hSt7 : Plan1State m pm7 7) :
     ∃ pm8,
       rlApplyStep false .immediateNaturals pm7 = .ok pm8 ∧
@@ -176,11 +177,17 @@ theorem plan1_step_immediateNaturals
       simp only [ops, Array.toList_filter, List.mem_filter] at hOpIn
       have hInM := plan1State_rtOpsSub_of_ne_inc hSt7 op hOpIn.1
         (by intro hEq; subst hEq; simp [ResidentLiteral.isNaturalLiteral, ResidentLiteral.isImmediateNatural, ResidentLiteral.isBigNatural] at hOpIn)
-      have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
       have hNmEq : rlitOpName ord op = ResidentLiteral.naturalName ord := by
         cases op with | literal lit _ => cases lit <;> simp [ResidentLiteral.isNaturalLiteral, ResidentLiteral.isImmediateNatural, ResidentLiteral.isBigNatural] at hOpIn; rfl | _ => simp [ResidentLiteral.isNaturalLiteral, ResidentLiteral.isImmediateNatural, ResidentLiteral.isBigNatural] at hOpIn
       have h0Ok : (ResidentLiteral.literalFunction 0 op).isOk = true := by
-        cases op with | literal lit _ => cases lit <;> simp [ResidentLiteral.isNaturalLiteral, ResidentLiteral.isImmediateNatural, ResidentLiteral.isBigNatural] at hOpIn; exact hC.2 | _ => simp [ResidentLiteral.isNaturalLiteral, ResidentLiteral.isImmediateNatural, ResidentLiteral.isBigNatural] at hOpIn
+        rcases checked with hCore | no
+        · have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
+          cases op with
+          | literal lit => cases lit <;> first | exact hC.2 | exact absurd hOpIn.2 (by intro eq; cases eq)
+          | _ => exact absurd hOpIn.2 (by intro eq; cases eq)
+        exact FirstFailure.naturalBound ⟨hHasAlloc,hMem7,fun i =>
+          plan1State_name_fresh hSt7 hVal hSrcZero _ (by rw [coreFamilyOfName_natLit i]; omega)⟩
+          no (Array.mem_toList_iff.mp hOpIn.1) hOpIn.2
       obtain ⟨fn, hFn, hFNm, hFSig⟩ := literalFunction_ordinal_inv ord op h0Ok
       have hFr := plan1State_name_fresh hSt7 hVal hSrcZero (ResidentLiteral.naturalName ord)
         (by rw [coreFamilyOfName_natLit ord]; omega)
@@ -401,5 +408,17 @@ theorem plan1_step_immediateNaturals
             exact hCS.trans (congrArg some hAllocSig))
           hP.2.2.1)
       (fun h => by omega) (fun h => by omega)
+
+theorem plan1_step_immediateNaturals
+    (m pm7 : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hCore : CoreLinkableModule m)
+    (hSt7 : Plan1State m pm7 7) :
+    ∃ pm8,
+      rlApplyStep false .immediateNaturals pm7 = .ok pm8 ∧
+      Plan1State m pm8 8 :=
+  plan1_step_immediateNaturals_checked m pm7 hVal hNoExt hSrcZero (.inl hCore) hSt7
 
 end Fir.Compiler.LinkCoverageGeneral

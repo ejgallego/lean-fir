@@ -1,3 +1,4 @@
+import Fir.Compiler.LinkCoverage.Batch1.Eligible
 import Fir.Compiler.LinkCoverage.Batch1.RuntimeMap
 import Fir.Compiler.LinkCoverage.Batch1.AfterMap
 
@@ -285,12 +286,13 @@ theorem releaseOp_ok_and_meta (c ord : Nat) (op : RuntimeOp) (recycle : Bool)
   | _ => simp [ResidentRelease.isRelease] at hRel
 
 /-- Stage 11 → 12: `.releases`. -/
-theorem plan1_step_releases
+theorem plan1_step_releases_checked
     (m pm11 : Fir.Wasm.Module)
     (hVal : validateModule m = .ok ())
     (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
     (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hCore : CoreLinkableModule m)
+    (eligible : Eligible m)
+    (checked : CheckedAt m pm11 .releases)
     (hSt11 : Plan1State m pm11 11) :
     ∃ pm12,
       rlApplyStep false .releases pm11 = .ok pm12 ∧
@@ -369,10 +371,24 @@ theorem plan1_step_releases
     obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hRecIn
     have hkLt : m.functions.size + 1 + k < pm11.functions.size := by simp at hk; omega
     exact ⟨pm11.functions[m.functions.size + 1 + k], Array.getElem_mem_toList hkLt, by have hEq := hRecNm; rw [Array.getElem_toList, Array.getElem_extract] at hEq; rw [hEq]; exact beq_self_eq_true _⟩
+  have bounds : pm11.closureDescriptors.size < UInt32.size ∧
+      ∀ d ∈ pm11.closureDescriptors, d.size < UInt32.size := by
+    rcases checked with hCore | no
+    · rw [hSt11.closureDescriptorsSame]; exact hCore.2.2
+    apply FirstFailure.releaseBounds (r := true)
+    rintro e fail ⟨k,n,hk⟩
+    apply no k n
+    refine ⟨e,?_,hk⟩
+    unfold ResidentRelease.internalizeReleases
+    simp only [Bool.false_eq_true, ↓reduceIte,hMemEq,hSpecEq]
+    have hOpsEq' : (pm11.runtimeOperations.filter ResidentRelease.isRelease).foldl
+        (init := pm11.runtimeOperations.filter fun op => ResidentRelease.isRelease op && (pm11.runtimeOperations.filter ResidentRelease.isRelease).contains op)
+        Fir.Wasm.addUnique = ops := hOpsEq
+    rw [hOpsEq',hResNone,hRecycle,fail]
+    rfl
   obtain ⟨decOnceFn, hDecOnceOk, hDecOnceNm, hDecOnceSig, hDecOnceNoC, hDecOnceNoRt⟩ :=
     decrementOnce_ok_and_meta pm11.closureDescriptors m.cacheGlobalCount true
-      (by rw [hSt11.closureDescriptorsSame]; exact hCore.2.2.1)
-      (by rw [hSt11.closureDescriptorsSame]; exact hCore.2.2.2)
+      bounds.1 bounds.2
   obtain ⟨wrapList, hWrapMapM, hWrapLen, hWrapIdx⟩ := list_mapM_ok_of_forall
     (fun p : RuntimeOp × Nat => rrelOpFn p.2 p.1 true)
     (fun p fn => rrelOpFn p.2 p.1 true = .ok fn ∧ fn.name = ResidentRelease.releaseName p.2 ∧
@@ -382,7 +398,7 @@ theorem plan1_step_releases
       have hOpIn : op ∈ ops.toList := mem_fst_of_mem_zipIdx hp
       simp only [ops, Array.toList_filter, List.mem_filter] at hOpIn
       have hInM := plan1State_rtOpsSub_of_noExtra hSt11 (plan1ExtraInc_false_of_ge11 m (by omega)) op hOpIn.1
-      have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
+      have hC := eligible op (Array.mem_toList_iff.mp hInM)
       obtain ⟨fn, hFn, hFNm, hFSig, hNoC, hNoRt⟩ := releaseOp_ok_and_meta m.cacheGlobalCount ord op true hOpIn.2
         (by cases op <;> simp [ResidentRelease.isRelease] at hOpIn <;> first | exact hC | trivial)
       exact ⟨fn, hFn, hFn, hFNm, hFSig, hNoC, hNoRt⟩)
@@ -618,5 +634,17 @@ theorem plan1_step_releases
           exact validateFunction_releaseOp res _ _ true _ (hMemR (by simp [pm12, hMem11]))
             hDecCS hHdrCS (fun _ => hRecCS) hP.1)
       (fun h => by omega) (fun h => by omega)
+
+theorem plan1_step_releases
+    (m pm11 : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hCore : CoreLinkableModule m)
+    (hSt11 : Plan1State m pm11 11) :
+    ∃ pm12,
+      rlApplyStep false .releases pm11 = .ok pm12 ∧
+      Plan1State m pm12 12 :=
+  plan1_step_releases_checked m pm11 hVal hNoExt hSrcZero hCore.eligible (.inl hCore) hSt11
 
 end Fir.Compiler.LinkCoverageGeneral

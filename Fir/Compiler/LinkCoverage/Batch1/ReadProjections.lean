@@ -1,3 +1,4 @@
+import Fir.Compiler.LinkCoverage.Batch1.Eligible
 import Fir.Compiler.LinkCoverage.Batch1.Internalize
 import Fir.Compiler.LinkCoverage.Batch1.RuntimeMap
 import Fir.Compiler.LinkCoverage.Batch1.Checks
@@ -22,12 +23,12 @@ open Internal
 /-! ### Part 5.3a: Core Linkable Operation Surface & Family Partition -/
 
 /-- Stage 2 → 3: `.readProjections`. -/
-theorem plan1_step_readProjections
+theorem plan1_step_readProjections_checked
     (m pm2 : Fir.Wasm.Module)
     (hVal : validateModule m = .ok ())
     (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
     (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hCore : CoreLinkableModule m)
+    (eligible : Eligible m)
     (hSt2 : Plan1State m pm2 2) :
     ∃ pm3,
       rlApplyStep false .readProjections pm2 = .ok pm3 ∧
@@ -46,7 +47,7 @@ theorem plan1_step_readProjections
     intro op hOp
     simp only [ops, Array.toList_filter, List.mem_filter] at hOp
     have hInM := plan1State_rtOpsSub_of_noExtra hSt2 (plan1ExtraInc_false_of_lt6 m (by omega)) op hOp.1
-    have hC := hCore.1 op (Array.mem_toList_iff.mp hInM)
+    have hC := eligible op (Array.mem_toList_iff.mp hInM)
     cases op with
     | objectProj idx res =>
         obtain ⟨hNmSome, hOff⟩ := hC
@@ -356,5 +357,17 @@ theorem plan1_step_readProjections
             rw [hA] at hb; cases hb
         exact validateFunction_readProjection res o af (hMemR (by rw [hMemNonEmp hNonEmp]; rfl)) (hBProps _ hb).2.2.1)
       (fun _ h => by omega) (fun h => by omega)
+
+theorem plan1_step_readProjections
+    (m pm2 : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hCore : CoreLinkableModule m)
+    (hSt2 : Plan1State m pm2 2) :
+    ∃ pm3,
+      rlApplyStep false .readProjections pm2 = .ok pm3 ∧
+      Plan1State m pm3 3 :=
+  plan1_step_readProjections_checked m pm2 hVal hNoExt hSrcZero hCore.eligible hSt2
 
 end Fir.Compiler.LinkCoverageGeneral

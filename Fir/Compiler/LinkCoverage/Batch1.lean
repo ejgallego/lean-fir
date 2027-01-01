@@ -30,25 +30,32 @@ open Internal
 
 /-! ### Part 5.3a: Core Linkable Operation Surface & Family Partition -/
 
-/-- Complete Plan 1 (`batch1`, all 14 core steps before `.cacheSets`) succeeds on any closed validated
-`CoreLinkableModule`, producing a validated module `m2` with `CacheGlobalsBacked m2`, resident memory,
-allocator helpers, `coreFamilyOfName ≤ 13`, and every remaining runtime op restricted to `.cacheSet`,
-supported scalar/float `.box`/`.unbox`, or `.literal (.str _) _`. -/
-theorem plan1_ok_of_core_linkable
-    (m : Fir.Wasm.Module)
-    (hVal : validateModule m = .ok ())
-    (hCache : CacheGlobalsBacked m)
-    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
-    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
-    (hNoProbe : ∀ fn ∈ m.functions.toList, fn.name ≠ rlRewriteProbeName)
-    (hExpNoMem : m.exports.any (·.toString == "memory") = false)
-    (hMem : m.memory = none ∨ m.memory = some ResidentRuntime.residentMemory)
-    (hNoGTLoc : ∀ fn ∈ m.functions.toList,
-      (fn.params.any (·.1 == rrInlineGetTagObjectLocal) = false ∧
-       fn.locals.any (·.1 == rrInlineGetTagObjectLocal) = false) ∧
-      (fn.params.any (·.1 == rrInlineGetTagResultLocal) = false ∧
-       fn.locals.any (·.1 == rrInlineGetTagResultLocal) = false))
-    (hCore : CoreLinkableModule m) :
+def runtimeSkeleton (m : Fir.Wasm.Module) : Fir.Wasm.Module :=
+  let targets := m.runtimeOperations.map CallTarget.runtime
+  let probe : Function := {
+    name := rlRewriteProbeName, params := #[], results := #[], locals := #[],
+    body := targets.toList.zipIdx.map fun (t, i) => .block (rlRewriteProbeLabel i) [.call t] }
+  { m with functions := (m.functions.map fun f => { f with body := [] }).push probe }
+
+def coreSteps (m : Fir.Wasm.Module) : List ResidentLinker.Step :=
+  (if m.runtimeOperations.contains .getTag then [.getTag] else []) ++
+  (if m.runtimeOperations.contains .isShared then [.isShared] else []) ++
+  [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
+   .closureMatches, .constructors, .immediateNaturals, .partialApplications,
+   .setters, .increments, .releases, .tagSetters]
+
+/-- Every check is local to the module actually reached, with evidence of
+the prefix and a link back to the original operation and closure tables. -/
+def FirstPlanChecks (m : Fir.Wasm.Module) : Prop :=
+  ∀ before step after mid stage,
+    coreSteps m = before ++ step :: after →
+    rlApplySteps false before (runtimeSkeleton m) = .ok mid →
+    Plan1State m mid stage → CheckedAt m mid step
+
+def DescriptorBounds (m : Fir.Wasm.Module) : Prop :=
+  m.closureDescriptors.size < UInt32.size ∧ ∀ d ∈ m.closureDescriptors, d.size < UInt32.size
+
+def FirstPlanResult (m : Fir.Wasm.Module) : Prop :=
     let batch1 : Array ResidentLinker.Step :=
       (if m.runtimeOperations.contains .getTag then #[.getTag] else #[]) ++
       (if m.runtimeOperations.contains .isShared then #[.isShared] else #[]) ++
@@ -83,8 +90,24 @@ theorem plan1_ok_of_core_linkable
         (∀ f ∈ (ResidentAllocator.functions (m2.cacheGlobalKinds.size + frontPos)).toList, f ∈ m2.functions.toList) ∧
         rrcIncOnceFn ∈ m2.functions.toList ∧
         (∃ df ∈ m2.functions.toList, df.name = ResidentRelease.decrementOnceName ∧
-          df.signature = { params := #[.tobject, .uint32], results := #[] })) := by
-  intro batch1
+          df.signature = { params := #[.tobject, .uint32], results := #[] }))
+
+theorem plan1_ok_of_checks
+    (m : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hCache : CacheGlobalsBacked m)
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hNoProbe : ∀ fn ∈ m.functions.toList, fn.name ≠ rlRewriteProbeName)
+    (hExpNoMem : m.exports.any (·.toString == "memory") = false)
+    (hMem : m.memory = none ∨ m.memory = some ResidentRuntime.residentMemory)
+    (hNoGTLoc : ∀ fn ∈ m.functions.toList,
+      (fn.params.any (·.1 == rrInlineGetTagObjectLocal) = false ∧
+       fn.locals.any (·.1 == rrInlineGetTagObjectLocal) = false) ∧
+      (fn.params.any (·.1 == rrInlineGetTagResultLocal) = false ∧
+       fn.locals.any (·.1 == rrInlineGetTagResultLocal) = false))
+    (eligible : Eligible m)
+    (checks : FirstPlanChecks m) : DescriptorBounds m ∧ FirstPlanResult m := by
   have hFacts : ModuleShapeFacts m := (moduleShapeFacts_iff m).mp (ecValidateModuleParts hVal).1
   have hMImps : m.imports = m.runtimeOperations.mapIdx runtimeImport :=
     imports_eq_runtimeImports_of_noExt m hFacts.importPrefixValid hNoExt
@@ -112,17 +135,58 @@ theorem plan1_ok_of_core_linkable
   obtain ⟨pm1, hP1, hSt1⟩ := plan1_step_getTag m pm0 hVal hNoExt hSrcZero hSt0 rfl
   obtain ⟨pm2, hP2, hSt2⟩ := plan1_step_isShared m pm1 hVal hNoExt hSrcZero hSt1
   have hP3 : rlApplyStep false .getObjTagNatAvailable pm2 = .ok pm2 := plan1_step_getObjTagNat hSt2
-  obtain ⟨pm3, hP4, hSt3⟩ := plan1_step_readProjections m pm2 hVal hNoExt hSrcZero hCore hSt2
+  let optional : List ResidentLinker.Step :=
+    (if m.runtimeOperations.contains .getTag then [.getTag] else []) ++
+    (if m.runtimeOperations.contains .isShared then [.isShared] else [])
+  have front : rlApplySteps false optional pm0 = .ok pm2 :=
+    hStepsAppend _ _ pm0 pm1 pm2 hP1 hP2
+  have reached {pre post : List ResidentLinker.Step} {step : ResidentLinker.Step} {mid stage}
+      (eq : coreSteps m = optional ++ (pre ++ step :: post))
+      (run : rlApplySteps false pre pm2 = .ok mid)
+      (st : Plan1State m mid stage) : CheckedAt m mid step :=
+    checks (optional ++ pre) step post mid stage (by rw [List.append_assoc]; exact eq)
+      (hStepsAppend _ _ pm0 pm2 mid front run) st
+  obtain ⟨pm3, hP4, hSt3⟩ := plan1_step_readProjections_checked m pm2 hVal hNoExt hSrcZero eligible hSt2
   obtain ⟨pm4, hP5, hSt4⟩ := plan1_step_allocator m pm3 hVal hNoExt hSrcZero hSt3
-  obtain ⟨pm5, hP6, hSt5⟩ := plan1_step_closureProjections m pm4 hVal hNoExt hSrcZero hCore hSt4
-  obtain ⟨pm6, hP7, hSt6⟩ := plan1_step_closureMatches m pm5 hVal hNoExt hSrcZero hCore hSt5
-  obtain ⟨pm7, hP8, hSt7⟩ := plan1_step_constructors m pm6 hVal hNoExt hSrcZero hCore hSt6
-  obtain ⟨pm8, hP9, hSt8⟩ := plan1_step_immediateNaturals m pm7 hVal hNoExt hSrcZero hCore hSt7
-  obtain ⟨pm9, hP10, hSt9⟩ := plan1_step_partialApplications m pm8 hVal hNoExt hSrcZero hCore hSt8
-  obtain ⟨pm10, hP11, hSt10⟩ := plan1_step_setters m pm9 hVal hNoExt hSrcZero hCore hSt9
+  have check3 : CheckedAt m pm4 .closureProjections := by
+    refine reached (pre := [.getObjTagNatAvailable, .readProjections, .allocator])
+      (post := [.closureMatches, .constructors, .immediateNaturals, .partialApplications, .setters, .increments, .releases, .tagSetters]) rfl ?_ hSt4
+    simp only [rlApplySteps, hP3, hP4, hP5, Bind.bind, Except.bind, pure, Except.pure]
+  obtain ⟨pm5, hP6, hSt5⟩ := plan1_step_closureProjections_checked m pm4 hVal hNoExt hSrcZero check3 hSt4
+  have check4 : CheckedAt m pm5 .closureMatches := by
+    refine reached (pre := [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections])
+      (post := [.constructors, .immediateNaturals, .partialApplications, .setters, .increments, .releases, .tagSetters]) rfl ?_ hSt5
+    simp only [rlApplySteps, hP3, hP4, hP5, hP6, Bind.bind, Except.bind, pure, Except.pure]
+  obtain ⟨pm6, hP7, hSt6⟩ := plan1_step_closureMatches_checked m pm5 hVal hNoExt hSrcZero check4 hSt5
+  obtain ⟨pm7, hP8, hSt7⟩ := plan1_step_constructors_checked m pm6 hVal hNoExt hSrcZero eligible hSt6
+  have check6 : CheckedAt m pm7 .immediateNaturals := by
+    refine reached (pre := [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections, .closureMatches, .constructors])
+      (post := [.partialApplications, .setters, .increments, .releases, .tagSetters]) rfl ?_ hSt7
+    simp only [rlApplySteps, hP3, hP4, hP5, hP6, hP7, hP8, Bind.bind, Except.bind, pure, Except.pure]
+  obtain ⟨pm8, hP9, hSt8⟩ := plan1_step_immediateNaturals_checked m pm7 hVal hNoExt hSrcZero check6 hSt7
+  have check7 : CheckedAt m pm8 .partialApplications := by
+    refine reached (pre := [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections, .closureMatches, .constructors, .immediateNaturals])
+      (post := [.setters, .increments, .releases, .tagSetters]) rfl ?_ hSt8
+    simp only [rlApplySteps, hP3, hP4, hP5, hP6, hP7, hP8, hP9, Bind.bind, Except.bind, pure, Except.pure]
+  obtain ⟨pm9, hP10, hSt9⟩ := plan1_step_partialApplications_checked m pm8 hVal hNoExt hSrcZero check7 hSt8
+  obtain ⟨pm10, hP11, hSt10⟩ := plan1_step_setters_checked m pm9 hVal hNoExt hSrcZero eligible hSt9
   obtain ⟨pm11, hP12, hSt11⟩ := plan1_step_increments m pm10 hVal hNoExt hSrcZero hSt10
-  obtain ⟨pm12, hP13, hSt12⟩ := plan1_step_releases m pm11 hVal hNoExt hSrcZero hCore hSt11
-  obtain ⟨pm13, hP14, hSt13⟩ := plan1_step_tagSetters m pm12 hVal hNoExt hSrcZero hCore hSt12
+  have check10 : CheckedAt m pm11 .releases := by
+    refine reached (pre := [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections, .closureMatches, .constructors, .immediateNaturals, .partialApplications, .setters, .increments])
+      (post := [.tagSetters]) rfl ?_ hSt11
+    simp only [rlApplySteps, hP3, hP4, hP5, hP6, hP7, hP8, hP9, hP10, hP11, hP12, Bind.bind, Except.bind, pure, Except.pure]
+  obtain ⟨pm12, hP13, hSt12⟩ := plan1_step_releases_checked m pm11 hVal hNoExt hSrcZero eligible check10 hSt11
+  obtain ⟨pm13, hP14, hSt13⟩ := plan1_step_tagSetters_checked m pm12 hVal hNoExt hSrcZero eligible hSt12
+  have hStep13 := rlApplyStep_postAlloc_preserves .releases (m.functions.size + 1) pm11 pm12 hSt11.prefixSizeLe (by simp) hP13
+  have bounds : DescriptorBounds pm11 := by
+    obtain ⟨_,_,ok⟩ := hStep13.2.2.2 rfl
+    apply FirstFailure.releaseBounds (r := pm11.functions.any (·.name == ResidentAllocator.recycleName))
+    intro e fail
+    rw [ok] at fail
+    cases fail
+  refine ⟨by unfold DescriptorBounds at *; rw [hSt11.closureDescriptorsSame] at bounds; exact bounds,?_⟩
+  unfold FirstPlanResult
+  intro batch1
   have hListEq : batch1.toList =
       (if m.runtimeOperations.contains .getTag then [.getTag] else []) ++
       (if m.runtimeOperations.contains .isShared then [.isShared] else []) ++
@@ -309,7 +373,6 @@ theorem plan1_ok_of_core_linkable
     have hStep10 := rlApplyStep_postAlloc_preserves .partialApplications (m.functions.size + 1) pm8 pm9 hSt8.prefixSizeLe (by simp) hP10
     have hStep11 := rlApplyStep_postAlloc_preserves .setters (m.functions.size + 1) pm9 pm10 hSt9.prefixSizeLe (by simp) hP11
     have hStep12 := rlApplyStep_postAlloc_preserves .increments (m.functions.size + 1) pm10 pm11 hSt10.prefixSizeLe (by simp) hP12
-    have hStep13 := rlApplyStep_postAlloc_preserves .releases (m.functions.size + 1) pm11 pm12 hSt11.prefixSizeLe (by simp) hP13
     have hStep14 := rlApplyStep_postAlloc_preserves .tagSetters (m.functions.size + 1) pm12 pm13 hSt12.prefixSizeLe (by simp) hP14
     have hG13 : m2.globals[frontPos]? = some rprHeapStartGlobal := by
       rw [hM2Globs]
@@ -336,8 +399,7 @@ theorem plan1_ok_of_core_linkable
     obtain ⟨df, hDf12, hDfOk⟩ := hStep13.2.2.2 rfl
     obtain ⟨df', hDfOk', hDfNm', hDfSig', _, hDfNoRt'⟩ :=
       decrementOnce_ok_and_meta pm11.closureDescriptors 0 (pm11.functions.any (·.name == ResidentAllocator.recycleName))
-        (by rw [hSt11.closureDescriptorsSame]; exact hCore.2.2.1)
-        (by rw [hSt11.closureDescriptorsSame]; exact hCore.2.2.2)
+        bounds.1 bounds.2
     rw [hDfOk'] at hDfOk; injection hDfOk with hDfEq; subst hDfEq
     have hDf13 : df' ∈ (pm13.functions.extract (m.functions.size + 1) pm13.functions.size).toList :=
       hStep14.2.1 df' hDf12 hDfNoRt'
@@ -347,5 +409,28 @@ theorem plan1_ok_of_core_linkable
     have hNR := allocator_functions_noRuntimeOp frontierIdx f hf
     exact hExtInM2 f (hStep14.2.1 _ (hStep13.2.1 _ (hStep12.2.1 _ (hStep11.2.1 _ (hStep10.2.1 _
       (hStep9.2.1 _ (hStep8.2.1 _ (hStep7.2.1 _ (hStep6.2.1 _ (hAllocIn4 f hf) hNR) hNR) hNR) hNR) hNR) hNR) hNR) hNR) hNR)
+
+/-- Complete Plan 1 (`batch1`, all 14 core steps before `.cacheSets`) succeeds on any closed validated
+`CoreLinkableModule`, producing a validated module `m2` with `CacheGlobalsBacked m2`, resident memory,
+allocator helpers, `coreFamilyOfName ≤ 13`, and every remaining runtime op restricted to `.cacheSet`,
+supported scalar/float `.box`/`.unbox`, or `.literal (.str _) _`. -/
+theorem plan1_ok_of_core_linkable
+    (m : Fir.Wasm.Module)
+    (hVal : validateModule m = .ok ())
+    (hCache : CacheGlobalsBacked m)
+    (hNoExt : m.imports.filter (·.operation?.isNone) = #[])
+    (hSrcZero : ∀ fn ∈ m.functions.toList, coreFamilyOfName fn.name = 0)
+    (hNoProbe : ∀ fn ∈ m.functions.toList, fn.name ≠ rlRewriteProbeName)
+    (hExpNoMem : m.exports.any (·.toString == "memory") = false)
+    (hMem : m.memory = none ∨ m.memory = some ResidentRuntime.residentMemory)
+    (hNoGTLoc : ∀ fn ∈ m.functions.toList,
+      (fn.params.any (·.1 == rrInlineGetTagObjectLocal) = false ∧
+       fn.locals.any (·.1 == rrInlineGetTagObjectLocal) = false) ∧
+      (fn.params.any (·.1 == rrInlineGetTagResultLocal) = false ∧
+       fn.locals.any (·.1 == rrInlineGetTagResultLocal) = false))
+    (hCore : CoreLinkableModule m) :
+    FirstPlanResult m :=
+  (plan1_ok_of_checks m hVal hCache hNoExt hSrcZero hNoProbe hExpNoMem hMem hNoGTLoc
+    hCore.eligible (fun _ _ _ _ _ _ _ _ => .inl hCore)).2
 
 end Fir.Compiler.LinkCoverageGeneral
