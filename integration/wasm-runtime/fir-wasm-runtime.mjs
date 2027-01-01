@@ -14,7 +14,7 @@ import { performance } from "node:perf_hooks";
  *       +4  flags  (bit 0=persistent, bit 1=live)
  *       +8  rc     (0 when persistent, >=1 when live non-persistent)
  *       +12 bytes  (aligned total allocation bytes)
- *       +16 aux0   (ctor tag / string marker 1 / opaque marker BYTE|ARRY / nat marker 0)
+ *       +16 aux0   (ctor tag / string marker 1 / opaque marker BYTE|ARRY / nat marker 2)
  *       +20 aux1   (ctor objFields / utf8ByteSize / array/byteArray size / nat limbCount)
  *       +24 aux2   (ctor usizeFields / array/byteArray capacity)
  *       +28 aux3   (ctor scalarBytes)
@@ -40,6 +40,7 @@ export const KIND = Object.freeze({
 export const FLAGS_LIVE = 2;
 export const FLAGS_LIVE_PERSISTENT = 3;
 export const STRING_UTF8_MARKER = 1;
+export const BIG_NATURAL_MARKER = 2;
 export const BYTE_ARRAY_MARKER = 0x42595445; // "BYTE"
 export const ARRAY_MARKER = 0x41525259; // "ARRY"
 
@@ -118,7 +119,7 @@ export function encodeNat(exports, val, { persistent = false } = {}) {
   view.setUint32(addr + 4, persistent ? FLAGS_LIVE_PERSISTENT : FLAGS_LIVE, true);
   view.setUint32(addr + 8, persistent ? 0 : 1, true);
   view.setUint32(addr + 12, alloc, true);
-  view.setUint32(addr + 16, 0, true);
+  view.setUint32(addr + 16, BIG_NATURAL_MARKER, true);
   view.setUint32(addr + 20, limbs.length, true);
   view.setUint32(addr + 24, 0, true);
   view.setUint32(addr + 28, 0, true);
@@ -133,6 +134,11 @@ export function decodeNat(view, word) {
   if ((u & 1) === 1) return BigInt(u >>> 1);
   const hdr = readHeapHeader(view, u);
   assert.equal(hdr.kind, KIND.natural, `expected Nat at ${u}, got kind ${hdr.kind}`);
+  assert.equal(
+    hdr.aux0,
+    BIG_NATURAL_MARKER,
+    `unexpected Nat marker ${hdr.aux0} at ${u} (expected ${BIG_NATURAL_MARKER})`,
+  );
   let res = 0n;
   for (let i = hdr.aux1 - 1; i >= 0; i -= 1) {
     res = (res << 64n) + view.getBigUint64(u + HEADER_BYTES + 8 * i, true);

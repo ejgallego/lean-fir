@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   ARRAY_MARKER,
+  BIG_NATURAL_MARKER,
   BYTE_ARRAY_MARKER,
   FLAGS_LIVE,
   HEADER_BYTES,
@@ -133,7 +134,28 @@ test("Nat immediate and multi-limb BigInt roundtrip", () => {
       assert.equal(word & 1, 1);
     } else {
       assert.equal(word & 1, 0);
+      assert.equal(view.getUint32(word + 16, true), BIG_NATURAL_MARKER);
     }
+  }
+});
+
+test("Nat.xor large result carries BIG_NATURAL_MARKER for resident numeric helpers", () => {
+  const exports = makeMockFirExports();
+  const imports = makeDiagnosticFrontierImports(() => exports);
+  const pairs = [
+    [0x80000000n, 1n],
+    [(1n << 64n) + 0x5555n, 0xffffn],
+    [(1n << 130n) + 0xdeadbeefn, (1n << 64n) + 0x12345678n],
+  ];
+  for (const [a, b] of pairs) {
+    const aWord = encodeNat(exports, a);
+    const bWord = encodeNat(exports, b);
+    const resWord = imports["lean.extern"]["Nat.xor"](aWord, bWord) >>> 0;
+    const view = new DataView(exports.memory.buffer);
+    assert.equal(resWord & 1, 0, "expected heap natural");
+    assert.equal(view.getUint32(resWord + 0, true), KIND.natural);
+    assert.equal(view.getUint32(resWord + 16, true), BIG_NATURAL_MARKER);
+    assert.equal(decodeNat(view, resWord), a ^ b);
   }
 });
 
