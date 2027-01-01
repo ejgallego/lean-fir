@@ -57,8 +57,9 @@ def CoreLinkableRuntimeOp (op : RuntimeOp) : Prop :=
       (ResidentMutation.setterFunction 0 (.usizeSet idx)).isOk = true
   | .scalarSet width byteOff field =>
       (ResidentMutation.setterFunction 0 (.scalarSet width byteOff field)).isOk = true
-  | .inc amount _ =>
-      amount < UInt32.size
+  -- The increment builder uses the freeze path above stickyRefCountThreshold.
+  -- Only the small branch encodes the amount as a UInt32 (see plan1_step_increments).
+  | .inc .. => True
   | .dec amount _ _ =>
       amount < UInt32.size
   | .delete => True

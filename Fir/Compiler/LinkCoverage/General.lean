@@ -3404,7 +3404,7 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
       | .objectSet idx fld => (ResidentMutation.setterFunction 0 (.objectSet idx fld)).isOk
       | .usizeSet idx => (ResidentMutation.setterFunction 0 (.usizeSet idx)).isOk
       | .scalarSet w o fld => (ResidentMutation.setterFunction 0 (.scalarSet w o fld)).isOk
-      | .inc amt _ => decide (amt < UInt32.size)
+      | .inc .. => true
       | .dec amt _ _ => decide (amt < UInt32.size)
       | .setTag tag => decide (tag < UInt32.size)
       | _ => false
@@ -3438,7 +3438,7 @@ theorem generalCoreWitness_compiles {Export Abi : Type}
       | objectSet idx fld => exact hOpB
       | usizeSet idx => exact hOpB
       | scalarSet w o fld => exact hOpB
-      | inc amt _ => simp only [coreOpBool, decide_eq_true_eq] at hOpB; exact hOpB
+      | inc _ _ => trivial
       | dec amt _ _ => simp only [coreOpBool, decide_eq_true_eq] at hOpB; exact hOpB
       | setTag tag => simp only [coreOpBool, decide_eq_true_eq] at hOpB; exact hOpB
       | _ => cases hOpB
