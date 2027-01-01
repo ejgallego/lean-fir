@@ -1,4 +1,5 @@
 import FirTalos.Binary.LinkerStringRead
+import Fir.LeanIR.Spec.Proofs.ArgsLive
 import FirTalos.Binary.ExternalContract
 import FirTalos.Binary.ExternalCheckedPass
 import FirTalos.Binary.ExternalNameFinish

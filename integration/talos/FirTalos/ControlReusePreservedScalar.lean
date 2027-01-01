@@ -1,6 +1,6 @@
 import Fir.Compiler.ControlReusePreservedScalar
 import Fir.Compiler.Target
-import Fir.LeanIR.Spec.Execution
+import Fir.LeanIR.Spec.Proofs.Execution
 import Fir.Wasm.Concrete.SpecBridge
 import FirTalos.Adapter
 import FirTalos.ValidateLaws

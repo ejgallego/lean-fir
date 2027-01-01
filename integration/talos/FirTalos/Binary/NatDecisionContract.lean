@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import Fir.LeanIR.Spec.Proofs.ArgsLive
 import FirTalos.Binary.LinkerNatDecision
 import FirTalos.Binary.LinkerNumericWords
 import FirTalos.Binary.ExternalImportContract

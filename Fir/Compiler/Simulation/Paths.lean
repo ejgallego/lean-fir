@@ -2,7 +2,7 @@ module
 
 public import Fir.Compiler.Target
 public import Fir.Compiler.Contract
-public import Fir.LeanIR.Spec.Execution
+public import Fir.LeanIR.Spec.Proofs.Execution
 public import Fir.LeanIR.Spec.Ownership.Check
 
 /-! Generic trace facts for lifting state simulations to infinite behaviors.

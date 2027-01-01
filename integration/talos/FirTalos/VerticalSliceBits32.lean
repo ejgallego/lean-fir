@@ -1,6 +1,7 @@
 import Fir.Compiler.VerticalSliceBits32
+import Fir.LeanIR.Spec.Proofs.ArgsLive
 import Fir.Compiler.Target
-import Fir.LeanIR.Spec.Execution
+import Fir.LeanIR.Spec.Proofs.Execution
 import Fir.Wasm.Concrete.SpecBridge
 import FirTalos.Adapter
 import FirTalos.ValidateLaws

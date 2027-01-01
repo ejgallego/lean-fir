@@ -52,7 +52,7 @@ host's rules, such as a value of the wrong type, also counts as `goesWrong`.
 | [Model.lean](../Fir/LeanIR/Spec/Model.lean) | `Value`, `HeapObject`, `HeapCell`, `Frame`, `Control`, `State` |
 | [PrimitiveTypes.lean](../Fir/LeanIR/Spec/PrimitiveTypes.lean) | which arguments a primitive accepts |
 | [Step.lean](../Fir/LeanIR/Spec/Step.lean) | `runCode`, `applyClosure`, `invoke`, `step` |
-| [Execution.lean](../Fir/LeanIR/Spec/Execution.lean) | finite and infinite runs, and lemmas about them |
+| [Execution.lean](../Fir/LeanIR/Spec/Execution.lean) | finite and infinite runs |
 | [Behavior.lean](../Fir/LeanIR/Spec/Behavior.lean) | the public behavior of a run |
 | [Target.lean](../Fir/Compiler/Target.lean) | `Behavior`, the outcomes of a run, shared with the Wasm side |
 | [Check.lean](../Fir/LeanIR/Spec/Check.lean) | the structural check of a program |

@@ -1,4 +1,5 @@
 import FirTalos.Binary.ExternalEmbeddingHeap
+import Fir.LeanIR.Spec.Proofs.ArgsLive
 import FirTalos.Binary.ExternalWordEffect
 
 /-!

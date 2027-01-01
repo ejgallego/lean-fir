@@ -1,7 +1,7 @@
 module
 
 public import Fir.Compiler.Target
-public import Fir.LeanIR.Spec.Execution
+public import Fir.LeanIR.Spec.Proofs.Execution
 public import Fir.LeanIR.Spec.Ownership.Check
 public import Fir.Compiler.Unrefined
 public import Fir.Wasm.Lower

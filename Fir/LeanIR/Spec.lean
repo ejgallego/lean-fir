@@ -1,6 +1,7 @@
 module
 
 public import Fir.LeanIR.Spec.Ownership.Check
+public import Fir.LeanIR.Spec.Proofs.ArgsLive
 
 /-!
 # Semantics of Final Impure LCNF

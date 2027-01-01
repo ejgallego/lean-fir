@@ -1,4 +1,5 @@
 import FirTalos.Binary.StringReadContract
+import Fir.LeanIR.Spec.Proofs.ArgsLive
 
 /-!
 # End-to-End `MeetsContract binaryModel` for All 7 Zero-Position `String`/`ByteArray` Reads

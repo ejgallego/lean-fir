@@ -3,7 +3,7 @@ module
 public import Fir.LeanIR.Spec.Proofs.Ground
 public import Fir.LeanIR.Spec.Proofs.Host
 public import Fir.LeanIR.Spec.Proofs.OpenStep
-public import Fir.LeanIR.Spec.Execution
+public import Fir.LeanIR.Spec.Proofs.Execution
 
 /-! Source soundness for an annotated run. A guide chooses the roles at
 each cut and checks only the local instruction rules there. Ownership of
