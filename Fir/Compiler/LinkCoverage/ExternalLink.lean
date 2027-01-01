@@ -1390,16 +1390,16 @@ theorem linkModule_and_finalize_ok_of_ext_suite
   exact ⟨pruned, final, hLinkModOk, hResOk⟩
 
 set_option maxHeartbeats 1200000 in
-/-- **Stage 4 General External-Family Linking Coverage (`link_ok_of_providers_accepted`):**
-Every `Accepted ∧ SupportedEntries` module whose imports are handled by the
+/-- **Stage 4 General External-Family Linking Coverage (`link_ok_of_providers_validated`):**
+Every `Accepted ∧ ValidatedEntries` module whose imports are handled by the
 report installer, the runtime tag step or an `ExtFamilySuite` (and whose lowered runtime ops satisfy `CoreLinkableModule`) links
 cleanly through `ResidentPanicReport.link` into a validated, zero-import, zero-runtime-op
 resident Wasm module with every requested `binaryName e` exported! -/
-theorem link_ok_of_providers_accepted
+theorem link_ok_of_providers_validated
     (suite : ExtFamilySuite)
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hEntriesNd : entries.toList.Nodup)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
@@ -1421,9 +1421,9 @@ theorem link_ok_of_providers_accepted
       (∀ e ∈ entries, binaryName e ∈ linked.exports) := by
   have hNames := Coverage.accepted_program_names_unique hAcc
   obtain ⟨raw, lowered, hLow, hValRaw, hTail, hValLow⟩ :=
-    GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup.1 hNames
+    GeneralCoverage.lowerWithTailCalls_ok_of_validated hSup.1 hNames
   obtain ⟨_, l', routed0, _, hT', hValPrep, hGuardPrep, hRoute0, _, hExpReady, _⟩ :=
-    EncodeCoverage.prepared_then_routed_ok_of_accepted hAcc hSup hResExt
+    EncodeCoverage.prepared_then_routed_ok_of_validated hAcc hSup hResExt
   have hLEq : l' = lowered := Except.ok.inj (hT'.symm.trans hTail)
   subst l'
   have hLowEq : lowered = { raw with functions := raw.functions.map fun f => (TailCall.rewriteFunction f).1 } :=
@@ -1986,6 +1986,32 @@ theorem link_ok_of_providers_accepted
   refine ⟨raw, lowered, final, floorReportDescriptor, hLow, hTail, hLinkOk, hPost.1, hPost.2.1,
     by rw [hPost.2.2.1]; rfl,
     by rw [hPost.2.2.2.1]; simp, hPost.2.2.2.1, fun e he => (hPost.2.2.2.2.2 e he).1⟩
+
+theorem link_ok_of_providers_accepted
+    (suite : ExtFamilySuite)
+    {m : Spec.Module} {entry : Name} {entries : Array Name}
+    (hAcc : Accepted m entry)
+    (hSup : SupportedEntries m.program entries)
+    (hEntriesNd : entries.toList.Nodup)
+    (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
+      Fir.Compiler.Contract.residentExtern d = true)
+    (hSuiteExterns : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
+      suite.planned d.name ∨ d.name = TagCoverage.name ∨ d.name = `panicCore)
+    (hCore : ∀ raw, Fir.Wasm.lower m.program = .ok raw → CoreLinkableModule raw) :
+    ∃ raw lowered linked report,
+      Fir.Wasm.lower m.program = .ok raw ∧
+      Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
+      ResidentPanicReport.link { capacity := floorReportBytes }
+        (ResidentLinker.closedApplicationAvailablePolicy
+          (BinaryNames.prepare lowered) (entries.map binaryName))
+        (BinaryNames.prepare lowered) = .ok (linked, report) ∧
+      Fir.Wasm.validateModule linked = .ok () ∧
+      linked.memory.isSome = true ∧
+      linked.runtimeOperations.isEmpty = true ∧
+      linked.imports.all (·.operation?.isNone) = true ∧
+      linked.imports = #[] ∧
+      (∀ e ∈ entries, binaryName e ∈ linked.exports) :=
+  link_ok_of_providers_validated suite hAcc (validatedEntries_of_supported hSup) hEntriesNd hResExt hSuiteExterns hCore
 
 /-- **Stage 4 General External-Family `compileBinaryArtifact` Coverage (`compileBinaryArtifact_ok_of_providers_accepted`):**
 Composes `link_ok_of_providers_accepted` with `EncodeCoverage.compileBinaryArtifact_of_linked_valid`.

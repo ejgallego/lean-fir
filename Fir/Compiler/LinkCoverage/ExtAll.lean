@@ -20,8 +20,8 @@ variable {Export Abi : Type} {lookupExport : ByteArray → Name → Option (Expo
 
 /-- Produce the actual lowering, linked module and encoding required by
 the binary decoder theorem. The requested exports survive pruning. -/
-theorem linked_encode_of_all_resident_accepted (acc : Accepted m entry)
-    (sup : (binaryBackend lookupExport).Supported m.program entries)
+theorem linked_encode_of_all_resident_validated (acc : Accepted m entry)
+    (sup : ValidatedBinary m.program entries)
     (core : ∀ raw, Fir.Wasm.lower m.program = .ok raw → CoreLinkableModule raw) :
     ∃ lowered linked desc bytes,
       lowerWithTailCalls m.program = .ok lowered ∧
@@ -32,10 +32,23 @@ theorem linked_encode_of_all_resident_accepted (acc : Accepted m entry)
       Fir.Wasm.Emit.encode linked = .ok bytes ∧ validateModule linked = .ok () ∧
       ∀ e ∈ entries, binaryName e ∈ linked.exports := by
   obtain ⟨_,lowered,linked,desc,_,low,link,valid,mem,ops,_,closed,exp⟩ :=
-    link_ok_of_providers_accepted NatCoverage.withArithmetic.suite acc sup.1 sup.1.2.1 sup.2
+    link_ok_of_providers_validated NatCoverage.withArithmetic.suite acc sup.1 sup.1.2.1 sup.2
       (fun d hd attr he => NatCoverage.planned_cases (sup.2 d hd attr he)) core
   obtain ⟨bytes,enc,_⟩ := encode_ok_of_validated_closed valid closed mem
   exact ⟨lowered,linked,desc,bytes,low,link,closed,mem,ops,enc,valid,exp⟩
+
+theorem linked_encode_of_all_resident_accepted (acc : Accepted m entry)
+    (sup : (binaryBackend lookupExport).Supported m.program entries)
+    (core : ∀ raw, Fir.Wasm.lower m.program = .ok raw → CoreLinkableModule raw) :
+    ∃ lowered linked desc bytes,
+      lowerWithTailCalls m.program = .ok lowered ∧
+      ResidentPanicReport.link { capacity := floorReportBytes }
+        (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare lowered)
+          (entries.map binaryName)) (BinaryNames.prepare lowered) = .ok (linked, desc) ∧
+      linked.imports = #[] ∧ linked.memory.isSome = true ∧ linked.runtimeOperations.isEmpty = true ∧
+      Fir.Wasm.Emit.encode linked = .ok bytes ∧ validateModule linked = .ok () ∧
+      ∀ e ∈ entries, binaryName e ∈ linked.exports :=
+  linked_encode_of_all_resident_validated acc (validatedBinary_of_supported sup) core
 
 /-- Artifact coverage, including the format-size refusal, for arbitrary
 mixtures of supported resident imports and core-linkable operations. -/

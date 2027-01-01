@@ -66,6 +66,16 @@ def backend (lookup : ByteArray → Name → Option (Export × Abi)) : TargetBac
       (binaryBackend lookup).compile program entries
     tooLarge := fun e => e = binaryTooLargeError ∨ e = metadataTooLargeError }
 
+/-- The same guarded compiler, with the executable validation domain in place
+of the local closure-flow restriction. No change to compilation or lookup. -/
+def validatedBackend (lookup : ByteArray → Name → Option (Export × Abi)) : TargetBackend .bits32 :=
+  { backend lookup with Supported := ValidatedBinary }
+
+theorem supported_inclusion {p : ImpureProgram}
+    (h : (backend lookup).Supported p entries) :
+    (validatedBackend lookup).Supported p entries :=
+  validatedBinary_of_supported (lookup := lookup) h
+
 /-- Factoring out the guard commutes with the backend export checks. -/
 theorem compile (lookup : ByteArray → Name → Option (Export × Abi))
     (program : ImpureProgram) (entries : Array Name) :
@@ -94,36 +104,36 @@ theorem passes {p : ImpureProgram}
 
 /-- For admitted inputs the guard rejects exactly the residual cases of the
 core proof. -/
-theorem classified (acc : Accepted m entry)
-    (sup : (binaryBackend lookup).Supported m.program entries)
+theorem classified_validated (acc : Accepted m entry)
+    (sup : (validatedBackend lookup).Supported m.program entries)
     (low : Fir.Wasm.lower m.program = .ok raw) :
     (CoreCoverage.Widths raw ∧ preflight m.program = .ok ()) ∨
     (¬CoreCoverage.Widths raw ∧ preflight m.program = .error metadataTooLargeError) := by
-  obtain ⟨_, src, _, _, tail, _⟩ := GeneralCoverage.lowerWithTailCalls_ok_of_accepted acc sup.1
+  obtain ⟨_, src, _, _, tail, _⟩ := GeneralCoverage.lowerWithTailCalls_ok_of_validatedEntries acc sup.1
   have iff : Metadata.fits (BinaryNames.prepare src) = true ↔ CoreCoverage.Widths raw := by
-    rw [Metadata.linker_input acc sup.1.1 low tail, CoreCoverage.core_iff_widths acc sup.1.1 low]
+    rw [Metadata.linker_input_validated acc sup.1.1 low tail, CoreCoverage.core_iff_widths_validated acc sup.1.1 low]
   cases h : Metadata.fits (BinaryNames.prepare src) with
   | false => exact .inr ⟨fun fit => Bool.false_ne_true (h.symm.trans (iff.mpr fit)),rejected tail h⟩
   | true => exact .inl ⟨iff.mp h,passes tail h⟩
 
 /-- Every failure of the width premise is reported as a metadata refusal.
 No entry membership is needed. -/
-theorem refusal (acc : Accepted m entry)
-    (sup : (binaryBackend lookup).Supported m.program entries)
+theorem refusal_validated (acc : Accepted m entry)
+    (sup : (validatedBackend lookup).Supported m.program entries)
     (low : Fir.Wasm.lower m.program = .ok raw) (bad : ¬CoreCoverage.Widths raw) :
     (do preflight m.program; compileBinaryArtifact m.program entries) =
       .error metadataTooLargeError := by
-  rcases classified acc sup low with ⟨fit,_⟩ | ⟨_,fail⟩
+  rcases classified_validated acc sup low with ⟨fit,_⟩ | ⟨_,fail⟩
   · exact (bad fit).elim
   · rw [fail]; rfl
 
 /-- Export lookup does not run on the rejection path. -/
-theorem backend_refusal (acc : Accepted m entry)
-    (sup : (binaryBackend lookup).Supported m.program entries)
+theorem backend_refusal_validated (acc : Accepted m entry)
+    (sup : (validatedBackend lookup).Supported m.program entries)
     (low : Fir.Wasm.lower m.program = .ok raw) (bad : ¬CoreCoverage.Widths raw) :
     (backend lookup).compile m.program entries = .error metadataTooLargeError := by
   rw [compile]
-  erw [refusal acc sup low bad]
+  erw [refusal_validated acc sup low bad]
   rfl
 
 /-- Even on unsupported inputs the guard cannot create a new successful
@@ -148,24 +158,24 @@ def Encoded (p : ImpureProgram) (es : Array Name) (bytes : ByteArray) : Prop :=
     Fir.Wasm.Emit.encode linked = .ok bytes
 
 /-- All admitted inputs take one of these paths, independently of export lookup. -/
-theorem paths (acc : Accepted m entry)
-    (sup : (binaryBackend lookup).Supported m.program entries) :
+theorem paths_validated (acc : Accepted m entry)
+    (sup : (validatedBackend lookup).Supported m.program entries) :
     (∃ bytes, Encoded m.program entries bytes) ∨
     ((∃ lowered, lowerWithTailCalls m.program = .ok lowered ∧
       Metadata.fits (BinaryNames.prepare lowered) = false) ∧
       (backend lookup).compile m.program entries = .error metadataTooLargeError) := by
-  obtain ⟨raw,low⟩ := GeneralCoverage.lower_ok_of_supported sup.1.1
-  rcases classified acc sup low with ⟨fit,_⟩ | ⟨bad,fail⟩
+  obtain ⟨raw,low⟩ := GeneralCoverage.lower_ok_of_validated sup.1.1
+  rcases classified_validated acc sup low with ⟨fit,_⟩ | ⟨bad,fail⟩
   · have core : ∀ r, Fir.Wasm.lower m.program = .ok r → CoreLinkableModule r := by
       intro r h
       cases Except.ok.inj (low.symm.trans h)
-      exact CoreCoverage.core acc sup.1.1 low fit
+      exact CoreCoverage.core_validated acc sup.1.1 low fit
     obtain ⟨lowered,linked,desc,bytes,tail,link,closed,mem,ops,enc,_⟩ :=
-      linked_encode_of_all_resident_accepted acc sup core
-    have good := (Metadata.linker_input acc sup.1.1 low tail).mpr (core raw low)
+      linked_encode_of_all_resident_validated acc sup core
+    have good := (Metadata.linker_input_validated acc sup.1.1 low tail).mpr (core raw low)
     exact .inl ⟨bytes,lowered,linked,desc,tail,good,link,closed,mem,ops,enc⟩
-  · obtain ⟨_,lowered,_,_,tail,_⟩ := GeneralCoverage.lowerWithTailCalls_ok_of_accepted acc sup.1
-    refine .inr ⟨⟨lowered,tail,?_⟩,backend_refusal acc sup low bad⟩
+  · obtain ⟨_,lowered,_,_,tail,_⟩ := GeneralCoverage.lowerWithTailCalls_ok_of_validatedEntries acc sup.1
+    refine .inr ⟨⟨lowered,tail,?_⟩,backend_refusal_validated acc sup low bad⟩
     cases chk : Metadata.fits (BinaryNames.prepare lowered) with
     | false => rfl
     | true =>
@@ -199,8 +209,8 @@ private theorem encoded_error_iff {p : ImpureProgram} {bytes : ByteArray} {err :
 
 /-- Every artifact error on the admitted domain has an exact cause, and
 each cause suffices. No comparison involving the linker printer is needed. -/
-theorem artifact_error_iff {err : String} (acc : Accepted m entry)
-    (sup : (binaryBackend lookup).Supported m.program entries) :
+theorem artifact_error_iff_validated {err : String} (acc : Accepted m entry)
+    (sup : (validatedBackend lookup).Supported m.program entries) :
     (do preflight m.program; compileBinaryArtifact m.program entries) = .error err ↔
     (err = binaryTooLargeError ∧ ∃ bytes,
       Encoded m.program entries bytes ∧ maxBinaryBytes < bytes.size) ∨
@@ -208,7 +218,7 @@ theorem artifact_error_iff {err : String} (acc : Accepted m entry)
       Metadata.fits (BinaryNames.prepare lowered) = false) := by
   constructor
   · intro fail
-    rcases paths acc sup with ⟨bytes,run⟩ | ⟨⟨src,tail,bad⟩,_⟩
+    rcases paths_validated acc sup with ⟨bytes,run⟩ | ⟨⟨src,tail,bad⟩,_⟩
     · obtain ⟨msg,large⟩ := (encoded_error_iff run).mp fail
       exact .inl ⟨msg,bytes,run,large⟩
     · rw [rejected tail bad] at fail
@@ -240,25 +250,104 @@ private theorem before_lookup {p : ImpureProgram} {err : String}
 /-- On the domain of `Covers`, an encoded-size refusal occurs exactly when
 the actual linked module was encoded and exceeded 256 MiB. No decoder premise
 or assumption that the entry was requested is necessary. -/
-theorem binaryTooLarge_iff (acc : Accepted m entry)
-    (sup : (binaryBackend lookup).Supported m.program entries) :
-    (backend lookup).compile m.program entries = .error binaryTooLargeError ↔
+theorem binaryTooLarge_iff_validated (acc : Accepted m entry)
+    (sup : (validatedBackend lookup).Supported m.program entries) :
+    (validatedBackend lookup).compile m.program entries = .error binaryTooLargeError ↔
       ∃ bytes, Encoded m.program entries bytes ∧ 2 ^ 28 < bytes.size := by
-  rw [before_lookup (by decide +kernel), artifact_error_iff acc sup]
+  change (backend lookup).compile m.program entries = .error binaryTooLargeError ↔ _
+  rw [before_lookup (by decide +kernel), artifact_error_iff_validated acc sup]
   simp only [messages_ne, maxBinaryBytes, true_and, false_and, or_false]
 
 /-- A metadata refusal occurs exactly when the test on the prepared linker
 input fails. In particular it cannot report an encoded-size failure. -/
-theorem metadataTooLarge_iff (acc : Accepted m entry)
-    (sup : (binaryBackend lookup).Supported m.program entries) :
-    (backend lookup).compile m.program entries = .error metadataTooLargeError ↔
+theorem metadataTooLarge_iff_validated (acc : Accepted m entry)
+    (sup : (validatedBackend lookup).Supported m.program entries) :
+    (validatedBackend lookup).compile m.program entries = .error metadataTooLargeError ↔
       ∃ lowered, lowerWithTailCalls m.program = .ok lowered ∧
         Metadata.fits (BinaryNames.prepare lowered) = false := by
-  rw [before_lookup (by decide +kernel), artifact_error_iff acc sup]
+  change (backend lookup).compile m.program entries = .error metadataTooLargeError ↔ _
+  rw [before_lookup (by decide +kernel), artifact_error_iff_validated acc sup]
   simp only [Ne.symm messages_ne, true_and, false_and, false_or]
 
 /-- The guarded backend satisfies the original `Covers` statement using the
 existing binary decoder lemma. All linker premises are discharged here. -/
+theorem covers_validated (lookup : ByteArray → Name → Option (Export × Abi))
+    (decode : ∀ {program : ImpureProgram} {entries : Array Name} {entry : Name}
+      {lowered linked : Fir.Wasm.Module} {desc : ResidentPanicReport.Descriptor} {bytes : ByteArray},
+      lowerWithTailCalls program = .ok lowered →
+      ResidentPanicReport.link { capacity := floorReportBytes }
+        (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare lowered)
+          (entries.map binaryName)) (BinaryNames.prepare lowered) = .ok (linked, desc) →
+      linked.imports = #[] → linked.memory.isSome = true → linked.runtimeOperations.isEmpty = true →
+      Fir.Wasm.Emit.encode linked = .ok bytes → entry ∈ entries →
+      (∃ art : CompiledArtifact (binaryBackend lookup) program entries entry,
+        art.artifact.bytes.size ≤ maxBinaryBytes) ∨
+      ∃ e, (binaryBackend lookup).compile program entries = .error e ∧ (binaryBackend lookup).tooLarge e) :
+    Covers (validatedBackend lookup) := by
+  intro m entry entries acc sup req
+  rcases paths_validated acc sup with ⟨bytes,lowered,linked,desc,tail,good,link,closed,mem,ops,enc⟩ | ⟨_,fail⟩
+  · have pass := passes tail good
+    rcases decode tail link closed mem ops enc req with ⟨art,_⟩ | ⟨e,failed,large⟩
+    · exact .inl ⟨⟨art.artifact,art.exportSymbol,art.abi,
+        success_iff.mpr ⟨pass,art.compiled⟩,art.exported⟩,trivial⟩
+    · refine .inr ⟨e,?_,Or.inl large⟩
+      change (do preflight m.program; (binaryBackend lookup).compile m.program entries) = .error e
+      rw [pass]
+      exact failed
+  · exact .inr ⟨metadataTooLargeError,fail,Or.inr rfl⟩
+
+/-! The original guarded backend remains covered by inclusion. -/
+
+theorem classified (acc : Accepted m entry)
+    (sup : (binaryBackend lookup).Supported m.program entries)
+    (low : Fir.Wasm.lower m.program = .ok raw) :
+    (CoreCoverage.Widths raw ∧ preflight m.program = .ok ()) ∨
+    (¬CoreCoverage.Widths raw ∧ preflight m.program = .error metadataTooLargeError) :=
+  classified_validated (lookup := lookup) acc (validatedBinary_of_supported sup) low
+
+theorem refusal (acc : Accepted m entry)
+    (sup : (binaryBackend lookup).Supported m.program entries)
+    (low : Fir.Wasm.lower m.program = .ok raw) (bad : ¬CoreCoverage.Widths raw) :
+    (do preflight m.program; compileBinaryArtifact m.program entries) =
+      .error metadataTooLargeError :=
+  refusal_validated (lookup := lookup) acc (validatedBinary_of_supported sup) low bad
+
+theorem backend_refusal (acc : Accepted m entry)
+    (sup : (binaryBackend lookup).Supported m.program entries)
+    (low : Fir.Wasm.lower m.program = .ok raw) (bad : ¬CoreCoverage.Widths raw) :
+    (backend lookup).compile m.program entries = .error metadataTooLargeError :=
+  backend_refusal_validated (lookup := lookup) acc (validatedBinary_of_supported sup) low bad
+
+theorem paths (acc : Accepted m entry)
+    (sup : (binaryBackend lookup).Supported m.program entries) :
+    (∃ bytes, Encoded m.program entries bytes) ∨
+    ((∃ lowered, lowerWithTailCalls m.program = .ok lowered ∧
+      Metadata.fits (BinaryNames.prepare lowered) = false) ∧
+      (backend lookup).compile m.program entries = .error metadataTooLargeError) :=
+  paths_validated (lookup := lookup) acc (validatedBinary_of_supported sup)
+
+theorem artifact_error_iff {err : String} (acc : Accepted m entry)
+    (sup : (binaryBackend lookup).Supported m.program entries) :
+    (do preflight m.program; compileBinaryArtifact m.program entries) = .error err ↔
+    (err = binaryTooLargeError ∧ ∃ bytes,
+      Encoded m.program entries bytes ∧ maxBinaryBytes < bytes.size) ∨
+    (err = metadataTooLargeError ∧ ∃ lowered, lowerWithTailCalls m.program = .ok lowered ∧
+      Metadata.fits (BinaryNames.prepare lowered) = false) :=
+  artifact_error_iff_validated (lookup := lookup) acc (validatedBinary_of_supported sup)
+
+theorem binaryTooLarge_iff (acc : Accepted m entry)
+    (sup : (binaryBackend lookup).Supported m.program entries) :
+    (backend lookup).compile m.program entries = .error binaryTooLargeError ↔
+      ∃ bytes, Encoded m.program entries bytes ∧ 2 ^ 28 < bytes.size :=
+  binaryTooLarge_iff_validated (lookup := lookup) acc (validatedBinary_of_supported sup)
+
+theorem metadataTooLarge_iff (acc : Accepted m entry)
+    (sup : (binaryBackend lookup).Supported m.program entries) :
+    (backend lookup).compile m.program entries = .error metadataTooLargeError ↔
+      ∃ lowered, lowerWithTailCalls m.program = .ok lowered ∧
+        Metadata.fits (BinaryNames.prepare lowered) = false :=
+  metadataTooLarge_iff_validated (lookup := lookup) acc (validatedBinary_of_supported sup)
+
 theorem covers (lookup : ByteArray → Name → Option (Export × Abi))
     (decode : ∀ {program : ImpureProgram} {entries : Array Name} {entry : Name}
       {lowered linked : Fir.Wasm.Module} {desc : ResidentPanicReport.Descriptor} {bytes : ByteArray},
@@ -273,16 +362,9 @@ theorem covers (lookup : ByteArray → Name → Option (Export × Abi))
       ∃ e, (binaryBackend lookup).compile program entries = .error e ∧ (binaryBackend lookup).tooLarge e) :
     Covers (backend lookup) := by
   intro m entry entries acc sup req
-  change (binaryBackend lookup).Supported m.program entries at sup
-  rcases paths acc sup with ⟨bytes,lowered,linked,desc,tail,good,link,closed,mem,ops,enc⟩ | ⟨_,fail⟩
-  · have pass := passes tail good
-    rcases decode tail link closed mem ops enc req with ⟨art,_⟩ | ⟨e,failed,large⟩
-    · exact .inl ⟨⟨art.artifact,art.exportSymbol,art.abi,
-        success_iff.mpr ⟨pass,art.compiled⟩,art.exported⟩,trivial⟩
-    · refine .inr ⟨e,?_,Or.inl large⟩
-      change (do preflight m.program; (binaryBackend lookup).compile m.program entries) = .error e
-      rw [pass]
-      exact failed
-  · exact .inr ⟨metadataTooLargeError,fail,Or.inr rfl⟩
+  rcases covers_validated lookup decode m entry entries acc (supported_inclusion sup) req with
+    ⟨art,_⟩ | size
+  · exact .inl ⟨⟨art.artifact, art.exportSymbol, art.abi, art.compiled, art.exported⟩, trivial⟩
+  · exact .inr size
 
 end Fir.Compiler.LinkCoverageGeneral.MetadataGuard

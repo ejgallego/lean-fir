@@ -74,20 +74,31 @@ variable {m : Spec.Module} {entry : Name} {entries : Array Name}
   {raw lowered : Fir.Wasm.Module}
 
 /-- Tail-call elimination preserves all three tables inspected by the check. -/
-theorem tailCalls (acc : Accepted m entry) (sup : WasmSupported m.program)
+theorem tailCalls_validated (acc : Accepted m entry) (sup : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw)
     (tail : lowerWithTailCalls m.program = .ok lowered) : fits lowered = fits raw := by
-  have valid := validateModule_ok_of_lower sup (Coverage.accepted_program_names_unique acc) low
+  have valid := validateModule_ok_of_validated sup (Coverage.accepted_program_names_unique acc) low
   rw [Coverage.lowerWithTailCalls_eq_of_valid low valid] at tail
   cases tail
   rfl
 
+theorem tailCalls (acc : Accepted m entry) (sup : WasmSupported m.program)
+    (low : Fir.Wasm.lower m.program = .ok raw)
+    (tail : lowerWithTailCalls m.program = .ok lowered) : fits lowered = fits raw :=
+  tailCalls_validated acc (validated_of_supported sup) low tail
+
 /-- An exact criterion at the input to the resident linker. -/
-theorem linker_input (acc : Accepted m entry) (sup : WasmSupported m.program)
+theorem linker_input_validated (acc : Accepted m entry) (sup : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw)
     (tail : lowerWithTailCalls m.program = .ok lowered) :
     fits (BinaryNames.prepare lowered) = true ↔ CoreLinkableModule raw := by
-  rw [prepare, tailCalls acc sup low tail, fits_iff, core_iff_widths acc sup low]
+  rw [prepare, tailCalls_validated acc sup low tail, fits_iff, core_iff_widths_validated acc sup low]
+
+theorem linker_input (acc : Accepted m entry) (sup : WasmSupported m.program)
+    (low : Fir.Wasm.lower m.program = .ok raw)
+    (tail : lowerWithTailCalls m.program = .ok lowered) :
+    fits (BinaryNames.prepare lowered) = true ↔ CoreLinkableModule raw :=
+  linker_input_validated acc (validated_of_supported sup) low tail
 
 /-- Any unexpected failure can be diagnosed on the actual module given to
 the linker, using only table sizes and metadata. -/

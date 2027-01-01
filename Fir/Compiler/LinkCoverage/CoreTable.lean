@@ -27,7 +27,7 @@ table_priv Fir.Compiler.LinkCoverage.General
 
 variable {m : Spec.Module} {entry : Name} {raw : Fir.Wasm.Module}
 
-theorem functions (accepted : Accepted m entry) (supported : WasmSupported m.program)
+theorem functions_validated (accepted : Accepted m entry) (supported : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) :
     ∀ f ∈ raw.functions, InstrsOps (Traced m.program) f.body := by
   obtain ⟨_,_,rows,_,_,_,eq⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
@@ -37,8 +37,7 @@ theorem functions (accepted : Accepted m entry) (supported : WasmSupported m.pro
   rcases mem with old | added
   · obtain ⟨d,hd,compiled⟩ := filterMapMem rows fn old
     have sup : supportedDecl m.program d = true := by
-      simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at supported
-      exact Array.all_eq_true'.mp supported.1.1 d hd
+      exact Array.all_eq_true'.mp supported.1 d hd
     cases value : d.value with
     | extern _ =>
       unfold lowerDeclWithClosureCandidates at compiled
@@ -55,11 +54,16 @@ theorem functions (accepted : Accepted m entry) (supported : WasmSupported m.pro
   · obtain ⟨n,rfl⟩ := mem_applyFunctions added
     exact applyBody m.program _
 
-theorem traced (accepted : Accepted m entry) (supported : WasmSupported m.program)
+theorem functions (accepted : Accepted m entry) (supported : WasmSupported m.program)
+    (low : Fir.Wasm.lower m.program = .ok raw) :
+    ∀ f ∈ raw.functions, InstrsOps (Traced m.program) f.body :=
+  functions_validated accepted (validated_of_supported supported) low
+
+theorem traced_validated (accepted : Accepted m entry) (supported : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) :
     ∀ op ∈ raw.runtimeOperations, Traced m.program op := by
   obtain ⟨declared, _, _, _, _, _, eq⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
-  have hCol := (collected _ (functions accepted supported low)).1
+  have hCol := (collected _ (functions_validated accepted supported low)).1
   intro op hOp
   rw [eq] at hOp
   change op ∈ Fir.Wasm.addDeclaredCacheOps (cachedDeclarationNames m.program) declared
@@ -70,17 +74,27 @@ theorem traced (accepted : Accepted m entry) (supported : WasmSupported m.progra
     exact hCol op (hFns ▸ hOld)
   · exact ⟨trivial, fun _ _ => trivial⟩
 
+theorem traced (accepted : Accepted m entry) (supported : WasmSupported m.program)
+    (low : Fir.Wasm.lower m.program = .ok raw) :
+    ∀ op ∈ raw.runtimeOperations, Traced m.program op :=
+  traced_validated accepted (validated_of_supported supported) low
+
 /-- All source-specific builder checks and all declaration provenance facts,
 before any restriction on the lengths of literals or tables. -/
-theorem operations (accepted : Accepted m entry) (supported : WasmSupported m.program)
+theorem operations_validated (accepted : Accepted m entry) (supported : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) :
     ∀ op ∈ raw.runtimeOperations, Origin m.program op ∧ (Fits op → CoreLinkableRuntimeOp op) := by
-  have valid := validateModule_ok_of_lower supported (Coverage.accepted_program_names_unique accepted) low
+  have valid := validateModule_ok_of_validated supported (Coverage.accepted_program_names_unique accepted) low
   have parts := (moduleShapeFacts_iff _).mp (ecValidateModuleParts valid).1
   intro op mem
   have abi := (validateOperations_iff _ _).mp parts.rtOpsValid op (Array.mem_toList_iff.mpr mem)
-  have cond := (traced accepted supported low op mem).checked
+  have cond := (traced_validated accepted supported low op mem).checked
   exact ⟨cond.1,cond.2 abi.1⟩
+
+theorem operations (accepted : Accepted m entry) (supported : WasmSupported m.program)
+    (low : Fir.Wasm.lower m.program = .ok raw) :
+    ∀ op ∈ raw.runtimeOperations, Origin m.program op ∧ (Fits op → CoreLinkableRuntimeOp op) :=
+  operations_validated accepted (validated_of_supported supported) low
 
 private def table {α : Type} [BEq α] (pick : RuntimeOp → Option α) (ops : Array RuntimeOp) : Array α :=
   ops.foldl (init := #[]) fun acc op =>
@@ -205,10 +219,14 @@ structure Widths (raw : Fir.Wasm.Module) : Prop where
   dispatch : raw.closureDispatch.size < UInt32.size
   descriptors : raw.closureDescriptors.size < UInt32.size
 
+theorem core_validated (accepted : Accepted m entry) (supported : ValidatedProgram m.program)
+    (low : Fir.Wasm.lower m.program = .ok raw) (fit : Widths raw) : CoreLinkableModule raw :=
+  ⟨fun op mem => (operations_validated accepted supported low op mem).2 (fit.ops op mem),
+    fit.dispatch, fit.descriptors, descriptorSizes low fit.ops⟩
+
 theorem core (accepted : Accepted m entry) (supported : WasmSupported m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) (fit : Widths raw) : CoreLinkableModule raw :=
-  ⟨fun op mem => (operations accepted supported low op mem).2 (fit.ops op mem),
-    fit.dispatch, fit.descriptors, descriptorSizes low fit.ops⟩
+  core_validated accepted (validated_of_supported supported) low fit
 
 private theorem stringNecessary {s : String} {k : AbiKind}
     (h : CoreLinkableRuntimeOp (.literal (.str s) k)) : StringFits s := by
@@ -265,9 +283,13 @@ theorem fits_of_core {op : RuntimeOp} (h : CoreLinkableRuntimeOp op) : Fits op :
 theorem widths_of_core (h : CoreLinkableModule raw) : Widths raw :=
   ⟨fun _ mem => fits_of_core (h.1 _ mem),h.2.1,h.2.2.1⟩
 
+theorem core_iff_widths_validated (accepted : Accepted m entry) (supported : ValidatedProgram m.program)
+    (low : Fir.Wasm.lower m.program = .ok raw) : CoreLinkableModule raw ↔ Widths raw :=
+  ⟨widths_of_core, core_validated accepted supported low⟩
+
 theorem core_iff_widths (accepted : Accepted m entry) (supported : WasmSupported m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) : CoreLinkableModule raw ↔ Widths raw :=
-  ⟨widths_of_core, core accepted supported low⟩
+  core_iff_widths_validated accepted (validated_of_supported supported) low
 
 /-- For suitably small declaration signatures, every generated closure row is
 within range. This need only hold for targets that occur in the dispatch table. -/
