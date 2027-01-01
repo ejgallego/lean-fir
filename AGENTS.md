@@ -72,13 +72,13 @@ times. If your work breaks one, stop and tell Emilio.
 - **Verso Blueprint (`blueprint/`) is the single source of truth** for theorem
   status, open proof obligations, and the five proof-strategy counts defined in
   [docs/proof-strategy.md](docs/proof-strategy.md).
-- Until Verso Blueprint computes open conditions directly from Lean
-  ([docs/blueprint-requirements.md](docs/blueprint-requirements.md)),
-  `FirTalos.Linking.Joint.Gaps` (`integration/talos/FirTalos/Binary/JointCorrect.lean`)
-  is the reference for linking conditions rather than `scripts/proof_swarm.py counts`.
+- Verso Blueprint computes open premises directly from
+  `FirTalos.Linking.Joint.goal_of_gaps` and helper coverage from `Check.covers?`
+  (`blueprint/FirBlueprint/Status/Current.lean`,
+  [docs/blueprint-requirements.md](docs/blueprint-requirements.md)).
   **Every commit that changes `Gaps` or `All.entry` must update its Blueprint
-  entry in the same landing.** Do not maintain parallel manual scorecards in
-  markdown files.
+  entry in the same landing** (the Blueprint build fails closed on missing or
+  stale mappings). Do not maintain parallel manual scorecards in markdown files.
 - `docs/proof-strategy.md` is a concise method guide and `coordination/STATUS.md`
   is a live operational roster only (active owners, branches, worktrees, and
   write scopes). Neither duplicates theorem progress tables.

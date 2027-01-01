@@ -56,17 +56,17 @@ apart.
 ### Single source of truth
 
 The Verso Blueprint
-([Overview](../blueprint/FirBlueprint/Chapters/Overview.lean) and tagged open
-nodes in [UnifiedFrontier](../blueprint/FirBlueprint/Chapters/UnifiedFrontier.lean))
-is the single prose tracker for these five counts (plus `Covers`). Until Verso
-Blueprint computes open conditions directly from Lean
-([blueprint-requirements.md](blueprint-requirements.md)),
-**`FirTalos.Linking.Joint.Gaps` (`integration/talos/FirTalos/Binary/JointCorrect.lean`)
-is the reference for linking conditions** rather than
-`python3 scripts/proof_swarm.py counts`, and **every commit that changes `Gaps`
-or `All.entry` updates its Blueprint entry in the same landing**. Do not
-maintain duplicate manual scorecards in markdown; if the Blueprint lacks a view
-needed to track these counts, fix the Blueprint itself.
+([Overview](../blueprint/FirBlueprint/Chapters/Overview.lean),
+[Status](../blueprint/FirBlueprint/Status/Current.lean), and tagged open nodes
+in [UnifiedFrontier](../blueprint/FirBlueprint/Chapters/UnifiedFrontier.lean))
+computes the open premises of `FirTalos.Linking.Joint.goal_of_gaps` and helper
+coverage (`Check.covers?`) directly from Lean
+([blueprint-requirements.md](blueprint-requirements.md)).
+**Every commit that changes `Gaps` or `All.entry` updates its Blueprint entry
+in the same landing** (and the Blueprint build fails closed if any open premise
+is unmapped or stale). Do not maintain duplicate manual scorecards in markdown;
+if the Blueprint lacks a view needed to track these counts, fix the Blueprint
+itself.
 
 ## Rules
 

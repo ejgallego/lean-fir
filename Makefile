@@ -145,6 +145,7 @@ proof-trust:
 
 tooling-unit-check:
 	@$(MAKE) --no-print-directory -C tooling unit-check
+	@bash scripts/quiet-run.sh wasm-runtime-unit -- node --test integration/wasm-runtime/fir-wasm-runtime.test.mjs
 
 tooling-check:
 	@$(MAKE) --no-print-directory -C tooling check FIR_BINARYEN_DIR="$(FIR_BINARYEN_DIR)"
