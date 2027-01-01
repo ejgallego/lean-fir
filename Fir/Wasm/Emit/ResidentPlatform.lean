@@ -15,12 +15,9 @@ open Lean
 /-!
 # Wasm-resident target platform queries
 
-The generated modules target wasm32 while explicitly transporting the 64-bit
-scalar semantics of final-impure LCNF captured by FIR's x86_64 Lean toolchain.
-`System.Platform.getNumBits` therefore returns the immediate natural `64` for
-FIR's named `wasm32-lean64` contract. This deliberately differs from Lean's
-native wasm32 runtime, where target `size_t` and the platform query are 32-bit;
-see `FIR-BUG-wasm-none-usize-target-width-contract`.
+The wasm32 target has 32-bit pointers and USize values. The platform query
+returns the natural 32 encoded as the immediate word 65, independently of
+the word size of the machine that captured the program.
 -/
 
 inductive LinkError where

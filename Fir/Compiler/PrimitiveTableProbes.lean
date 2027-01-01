@@ -1,5 +1,5 @@
 import Fir.Compiler.InventoryProbes
-import Fir.Compiler.PrimitiveTable
+import Fir.Compiler.OwnedArguments
 
 /-!
 # The primitive table fits the compiled signatures
@@ -44,7 +44,7 @@ def outsideLeaf : Array Name := clientDeclarations ++ #[
   `Array.replicate, `Array.pop, `Array.getInternal,
   `Array.set, `Array.set!, `Array.swap,
   `Array.mk, `Array.toList, `ByteArray.emptyWithCapacity, `ByteArray.copySlice,
-  `ByteArray.mk, `ByteArray.push, `System.Platform.getNumBits,
+  `ByteArray.mk, `ByteArray.push,
   `String.Internal.pushn, `String.Internal.append, `String.Internal.length,
   `String.Internal.posOf, `String.Internal.offsetOfPos, `String.Internal.extract,
   `String.Internal.next, `String.append, `String.push,
@@ -70,5 +70,19 @@ run_cmd Elab.Command.liftCoreM do
     | some (.ok ..) => pure ()
     | some (.refuse s) => throwError "{name}: {s}"
     | _ => throwError "{name}: no sample call"
+
+example : platformNumBits .bits32 [.tagged 0 (by decide)] = some (.tagged 32 (by decide)) := rfl
+example : platformNumBits .bits64 [.tagged 0 (by decide)] = some (.tagged 64 (by decide)) := rfl
+
+/- Exercise the full private dispatch on Unit with the pipeline signature. -/
+run_cmd Elab.Command.liftCoreM do
+  let some sig ← LCNF.getImpureSignature? `System.Platform.getNumBits | throwError "no platform signature"
+  let some result := ImpureType.ofExpr? sig.type | throwError "no platform result"
+  let req : Request .bits32 :=
+    { name := sig.name, params := sig.params, result, args := #[.object (.tagged 0 (by decide))]
+      publicIO := false, attr := ⟨[]⟩ }
+  match callPrimitives.meaning req #[] 7 with
+  | .ok (.object (.tagged 32 _)) #[] 7 none => pure ()
+  | _ => throwError "getNumBits must return tagged 32 without effects"
 
 end Fir.Compiler.PrimitiveTableProbes

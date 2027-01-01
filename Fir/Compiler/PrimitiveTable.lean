@@ -297,7 +297,12 @@ def word64Table : Name → Option (List Content → Option Content)
   | ``UInt64.decLt => fn2 fun x y : UInt64 => decide (x < y)
   | _ => none
 
+/-- The runtime ignores Unit. Its tagged representation (normally zero)
+and an erased argument both convey no data. Use the target width. -/
+def platformNumBits (arch : WordSize) := fn1 fun _ : Gone => arch.bits
+
 def usizeTable : Name → Option (List Content → Option Content)
+  | `System.Platform.getNumBits => some (platformNumBits .bits32)
   | ``USize.ofNat => fn1 fun n : Nat => (BitVec.ofNat 32 n : Word)
   | ``USize.ofNatLT => fn2? (below (2 ^ 32) fun n => (BitVec.ofNat 32 n : Word))
   | ``USize.toNat => fn1 fun x : Word => x.toNat
