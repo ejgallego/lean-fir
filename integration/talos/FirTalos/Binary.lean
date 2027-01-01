@@ -77,6 +77,7 @@ import FirTalos.Binary.BinaryPureBridge
 import FirTalos.Binary.LowerStorage
 import FirTalos.Binary.LinkerStart
 import FirTalos.Binary.BinaryScalarContract
+import FirTalos.Binary.BinaryScalarWitness
 import FirTalos.Binary.PanicReportProof
 import FirTalos.Binary.HostedAgrees
 import FirTalos.Binary.HostedStoreRuns
