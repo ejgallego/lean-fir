@@ -15,8 +15,6 @@ There is an important naming and architectural distinction:
   a graph-induced `Step` relation. Its independent-reference and compiler
   adequacy questions are explicit in the Blueprint. It does not run compiler
   passes or emit C.
-- `Fir.LeanIR.Legacy` is the original small evaluator retained only as a
-  differential fixture.
 - The upstream Lean compiler runs the passes described below. FIR's `Inspect`
   entrypoint invokes that pipeline and observes its final impure LCNF output.
 
@@ -241,7 +239,7 @@ impure LCNF result.
 
 ## Where FIR attaches
 
-`Inspect.compileAndReportImpureDecl` calls the complete `LCNF.main` pipeline and
+`Inspect.compileAndReport` calls the complete `LCNF.main` pipeline and
 then retrieves the declaration saved by `saveImpure`. The LCNF printed by FIR
 is therefore essentially the same representation consumed by `emitC`.
 
@@ -259,8 +257,7 @@ return x
 The new FIR machine changes the abstract heap reference count for `inc`; the C
 emitter turns it into the corresponding Lean-runtime operation. Relating that
 abstract heap model to a concrete runtime implementation is a proof obligation
-for both C and Wasm. The isolated `Fir.LeanIR.Legacy` evaluator remains as a
-small differential baseline and does treat `inc` as observationally invisible.
+for both C and Wasm.
 
 ## Source locations
 
@@ -273,6 +270,5 @@ The most relevant sources in the pinned Lean toolchain are:
 - `Lean/Compiler/LCNF/EmitC.lean` for direct C emission; and
 - `Lean/Compiler/IR/ToIR.lean` for the parallel lower-IR branch.
 
-Within FIR, see `Inspect` for final-LCNF extraction,
-`Fir/LeanIR/Interpreter.lean` for the reference machine, and
-`Fir/LeanIR/Legacy.lean` for the differential baseline.
+Within FIR, see `Inspect` for final-LCNF extraction, `Fir/LeanIR/Spec.lean` for
+the semantics, and `Fir/LeanIR/Interpreter.lean` for the earlier machine.

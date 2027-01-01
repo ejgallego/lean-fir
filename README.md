@@ -142,9 +142,7 @@ re-exported.
 - `integration/lcnf-c-wasm/`: compiler-native LCNF-to-C-to-Wasm generation;
   Emscripten is primary, the freestanding profile is deliberately narrow, and
   the WASI profile is frozen.
-- `Fir/LeanIR/Legacy.lean` and `LegacyExamples.lean`: the original small
-  evaluator, isolated as a differential fixture.
-- `Inspect`: legacy coverage and real `simpCase` checkpoint diagnostics.
+- `Inspect`: prints Lean's final LCNF and `simpCase` checkpoint diagnostics.
 - `docs/validation.md`: corpus, artifacts, comparison contract, the active
   shared-provider V8 path, and the planned Talos backend handoff.
 - `docs/lcnf-to-c.md`: historical Lean 4.33 account from expressions through

@@ -7,8 +7,6 @@ import Fir.LeanIR.SourceFuel
 import Fir.LeanIR.SourceSafety
 import Fir.LeanIR.SourceMeter
 import Fir.LeanIR.ExternalReplay
-import Fir.LeanIR.NamedSafety
-import Fir.LeanIR.NamedProgress
 import Fir.LeanIR.Pipeline
 import Fir.LeanIR.Checkpoint
 import Fir.LeanIR.PassCorrectness

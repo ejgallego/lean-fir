@@ -40,8 +40,8 @@ build:
 	@bash scripts/quiet-run.sh build -- lake build
 
 examples:
-	@bash scripts/quiet-run.sh examples -- lake build Fir.LeanIR.LegacyExamples Fir.LeanIR.HygieneExamples \
-		Fir.LeanIR.InterpreterExamples Fir.LeanIR.SafetyTests \
+	@bash scripts/quiet-run.sh examples -- lake build Fir.LeanIR.HygieneExamples \
+		Fir.LeanIR.InterpreterExamples \
 		Fir.LeanIR.Spec.Tests.Machine Fir.LeanIR.Spec.Tests.Soundness Fir.LeanIR.Spec.Tests.OwnershipCall \
 		Fir.Validation.SpecCorpus \
 		Fir.Wasm.Examples \
@@ -166,10 +166,8 @@ beam:
 	lean-beam sync Fir/LeanIR.lean
 	lean-beam sync Fir/Wasm.lean
 	lean-beam sync Fir.lean
-	lean-beam sync Fir/LeanIR/LegacyExamples.lean
 	lean-beam sync Fir/LeanIR/HygieneExamples.lean
 	lean-beam sync Fir/LeanIR/InterpreterExamples.lean
-	lean-beam sync Fir/LeanIR/SafetyTests.lean
 	lean-beam sync Fir/Validation/Protocol.lean
 	lean-beam sync Fir/Validation/Corpus.lean
 	lean-beam sync Fir/Validation/LCNF.lean
