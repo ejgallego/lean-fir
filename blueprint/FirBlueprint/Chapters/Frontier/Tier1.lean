@@ -305,14 +305,15 @@ scalar at every related start, without a small-run bound.
 :::
 
 :::theorem "v2-scalar-module" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarProgram, FirTalos.HostedSteps.ScalarProgram.compiled, FirTalos.HostedSteps.cutAt, FirTalos.HostedSteps.localCut, FirTalos.HostedSteps.localCut.outcome, FirTalos.HostedSteps.direct_artifact_refines, FirTalos.HostedSteps.ScalarProgram.refines")
-In a compiled module of scalar chains the actual import and initializer
-tables are empty. For any accepted regular entry with a scalar result
-and any admissible oracle, the structured Talos execution satisfies all
-three fixed-artifact obligations. It returns at every initial cursor,
-leaving the heap and cache unchanged. An exhaustion cut would require
-a path to a trapped import or an earlier failed step. Both contradict
-the computed return. Compilation success and the semantics of cache
-updates remain separate obligations.
+In a compiled module of scalar chains the only emitted imports are declared
+`.cacheSet` runtime operations for any nullary constants (none when every
+declaration is parameterized), and the concrete host table always resolves.
+For any accepted regular entry with a scalar result and any admissible oracle,
+the structured Talos execution satisfies all three fixed-artifact obligations.
+It returns at every initial cursor, leaving the heap and cache unchanged. An
+exhaustion cut would require a path to a trapped import or an earlier failed
+step. Both contradict the computed return. Compilation success and the
+semantics of cache updates remain separate obligations.
 :::
 
 :::theorem "v2-adapt-checked" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.function_of_checked, FirTalos.HostedSteps.functions_of_checked, FirTalos.HostedSteps.adapt_of_checked, FirTalos.HostedSteps.adapt_or_targetError, FirTalos.HostedSteps.uncached_artifact_or_targetError, FirTalos.HostedSteps.ScalarProgram.artifacts_or_targetError")
@@ -504,11 +505,15 @@ oracle and hosted service policy.
 :::
 
 :::theorem "v2-scalar-any-arity" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarBody.run_frame, FirTalos.HostedSteps.ScalarProgram.meetsContract_nullary, FirTalos.HostedSteps.ScalarProgram.compile_meetsContract_anyArity")
-Extends scalar-chain execution across ground and lazy nullary exports as well
-as regular entries of arbitrary arity: `ScalarBody.run_frame` preserves
-surrounding source frames (`.cache`), and
-`ScalarProgram.compile_meetsContract_anyArity` discharges `MeetsContract`
-and `PublicImported` for every compiled scalar export regardless of arity.
+Extends scalar-chain execution across cached ground and lazy nullary exports
+as well as regular entries of arbitrary arity: every nullary non-void
+non-erased scalar constant receives a dedicated cache slot and is routed
+through `CachedExport.route`, `ScalarBody.run_frame` preserves surrounding
+source `.cache` frames, and `ScalarProgram.meetsContract_nullary` and
+`ScalarProgram.compile_meetsContract_anyArity` discharge `MeetsContract`
+(for both warm cache hits and cold cache misses, non-vacuously witnessed on
+`nullaryAnswerProgram`) and `PublicImported` for every compiled scalar export
+regardless of arity.
 :::
 
 :::theorem "v2-hosted-alloc-return" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.CodeImage.advance_referenceConstructor, FirTalos.HostedSteps.CodeImage.referenceConstructor_return")
