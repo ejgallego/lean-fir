@@ -42,7 +42,7 @@ theorem lowered (s : String) :
     validateModule (rawSource s) = .ok () := by
   obtain ⟨acc,sup⟩ := admission (fun _ _ => (none : Option (Unit × Unit))) s
   obtain ⟨raw, low, raw_ok, valid, _, _⟩ :=
-    lowerWithTailCalls_ok_of_supported sup.1.1 (Coverage.accepted_program_names_unique acc)
+    lowerWithTailCalls_ok_of_validated sup.1.1 (Coverage.accepted_program_names_unique acc)
   have heq := rawEq s raw_ok
   subst raw
   refine ⟨?_, valid⟩
@@ -95,10 +95,9 @@ def exports : Array Name := #[`main, `large]
 def policy (s : String) := closedReportPolicy (rawSource s) exports
 
 def failAt (length : Nat) : Source.CompileError :=
-  .manifest s!"failed to internalize resident String literals: {repr (ResidentLiteral.LinkError.metadataOverflow "string UTF-8 byte count" length)}"
+  .tooLarge .stringBytes length (by decide)
 
-def failure (length : Nat) :=
-  reprStr (ResidentPanicReport.Error.linker (failAt length))
+def failure (length : Nat) : BinaryCompileError := .tooLarge .stringBytes length
 
 private theorem planFailure (s : String) {m : Fir.Wasm.Module} {e : Source.CompileError}
     (one : rlApplyPersistentPlan first (installed s) = .ok m)
@@ -114,9 +113,6 @@ private theorem planFailure (s : String) {m : Fir.Wasm.Module} {e : Source.Compi
   unfold first at one
   rw [one]
   simp only [Bind.bind, Except.bind, cache, two]
-
--- Lean's standard formatter uses a partial renderer. Check the printed error by evaluation.
-#guard failure (Concrete.maxImmediatePayload + 1) != binaryTooLargeError
 
 private theorem rejectLiteral (pm4 : Fir.Wasm.Module) (s : String)
     (len : Concrete.maxImmediatePayload < s.toUTF8.data.toList.length)
@@ -143,7 +139,7 @@ private theorem rejectLiteral (pm4 : Fir.Wasm.Module) (s : String)
     have := exps _ (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp hit))
     omega
   have ovr : ResidentLiteral.literalFunction 0 (op s) =
-      .error (.metadataOverflow "string UTF-8 byte count" s.toUTF8.data.toList.length) := by
+      .error (.metadataOverflow .stringBytes s.toUTF8.data.toList.length) := by
     exact overflow s len 0
   have ops : pm4.runtimeOperations.filter ResidentLiteral.isStringLiteral = #[op s] := by
     rw [single]; rfl'

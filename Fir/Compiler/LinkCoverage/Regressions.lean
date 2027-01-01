@@ -52,7 +52,7 @@ theorem compileBinaryArtifact_ok_of_closed_scalar_accepted
       (∀ e ∈ entries,
         binaryName e ∈ art.linked.exports ∧
         ∃ fn ∈ art.linked.functions, fn.name = binaryName e)) ∨
-    compileBinaryArtifact m.program entries = .error binaryTooLargeError := by
+    ∃ n, compileBinaryArtifact m.program entries = .error (binaryTooLargeError n) := by
   obtain ⟨source, linked, hTail, hLink, hVal, hMem, hImp, hOps, _⟩ :=
     link_ok_of_closed_scalar_accepted hAcc hSup hNoExterns hNoErased hDirect hNoApply
       hClosedScalar hEntriesNd
@@ -84,7 +84,7 @@ theorem probeNameCounterexample_fixed {Export Abi : Type}
         compileBinaryArtifact m.program #[e] = .ok art ∧
         Fir.Wasm.validateModule art.linked = .ok () ∧
         binaryName e ∈ art.linked.exports) ∨
-      compileBinaryArtifact m.program #[e] = .error binaryTooLargeError) := by
+      ∃ n, compileBinaryArtifact m.program #[e] = .error (binaryTooLargeError n)) := by
   dsimp only
   have hAcc := probeNameCounterexample_accepted
   have hSupEntries : SupportedEntries probeNameCounterexampleProgram
@@ -103,7 +103,7 @@ theorem probeNameCounterexample_fixed {Export Abi : Type}
     subst hd; simp [probeNameCounterexampleDecl] at hExt
   have hSup : (binaryBackend lookupExport).Supported probeNameCounterexampleProgram
       #[`_fir_resident_link_rewrite_probe] :=
-    ⟨hSupEntries, fun d hd attr hExt => False.elim (hNoExterns d hd attr hExt)⟩
+    ⟨validatedEntries_of_supported hSupEntries, fun d hd attr hExt => False.elim (hNoExterns d hd attr hExt)⟩
   have hNoErased : NoErasedCachedCalls probeNameCounterexampleProgram := by
     intro d hd _ _
     have hCache : cachedDeclarationNames probeNameCounterexampleProgram = #[] := by decide +kernel
@@ -499,7 +499,7 @@ theorem uprojCounterexample_fixed {Export Abi : Type}
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     subst hd; cases hExt
   have hSup : (binaryBackend lookupExport).Supported uprojCounterexampleModule.program #[`main] :=
-    ⟨hSupEntries, hResExt⟩
+    ⟨validatedEntries_of_supported hSupEntries, hResExt⟩
   have hNoErased : NoErasedCachedCalls uprojCounterexampleModule.program := by
     intro d hd _ _
     have hCache : cachedDeclarationNames uprojCounterexampleProgram = #[] := by decide +kernel
@@ -519,7 +519,7 @@ theorem uprojCounterexample_fixed {Export Abi : Type}
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     subst hd; rfl
   obtain ⟨raw, lowered, _, _, hLow, hTail, _, _, _, _, _, _⟩ :=
-    installFunctions_and_route_ok_of_accepted hAcc hSupEntries hResExt hNoPanic hNoErased hDirect hNoApply
+    installFunctions_and_route_ok_of_accepted hAcc (Fir.Compiler.validatedEntries_of_supported hSupEntries) hResExt hNoPanic hNoErased hDirect hNoApply
   let op : RuntimeOp := .usizeProj 0
   let fn : Function := {
     name := `main
@@ -725,7 +725,7 @@ theorem usetCounterexample_fixed {Export Abi : Type}
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     subst hd; cases hExt
   have hSup : (binaryBackend lookupExport).Supported usetCounterexampleModule.program #[`main] :=
-    ⟨hSupEntries, hResExt⟩
+    ⟨validatedEntries_of_supported hSupEntries, hResExt⟩
   have hNoErased : NoErasedCachedCalls usetCounterexampleModule.program := by
     intro d hd _ _
     have hCache : cachedDeclarationNames usetCounterexampleProgram = #[] := by decide +kernel
@@ -745,7 +745,7 @@ theorem usetCounterexample_fixed {Export Abi : Type}
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     subst hd; rfl
   obtain ⟨raw, lowered, _, _, hLow, hTail, _, _, _, _, _, _⟩ :=
-    installFunctions_and_route_ok_of_accepted hAcc hSupEntries hResExt hNoPanic hNoErased hDirect hNoApply
+    installFunctions_and_route_ok_of_accepted hAcc (Fir.Compiler.validatedEntries_of_supported hSupEntries) hResExt hNoPanic hNoErased hDirect hNoApply
   let opC : RuntimeOp := usetBoxCtorOp
   let opS : RuntimeOp := .usizeSet 0
   let fn : Function := {

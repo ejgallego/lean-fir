@@ -29,7 +29,7 @@ theorem lowered (n : Nat) (big : Concrete.maxImmediatePayload < n) :
     validateModule (rawSource n) = .ok () := by
   obtain ⟨acc,sup⟩ := admission (fun _ _ => (none : Option (Unit × Unit))) n big
   obtain ⟨raw, _, raw_ok, valid, _, _⟩ :=
-    lowerWithTailCalls_ok_of_supported sup.1.1 (Coverage.accepted_program_names_unique acc)
+    lowerWithTailCalls_ok_of_validated sup.1.1 (Coverage.accepted_program_names_unique acc)
   have heq := rawEq n raw_ok
   subst raw
   refine ⟨?_, valid⟩
@@ -65,13 +65,11 @@ theorem specialized (n : Nat) (big : Concrete.maxImmediatePayload < n) :
   rfl'
 
 def failAt (limbs : Nat) : Source.CompileError :=
-  .manifest s!"failed to internalize resident immediate Naturals: {repr (builderError limbs)}"
+  if limbs < UInt32.size then
+    .tooLarge .naturalBytes (Concrete.align8 (Concrete.headerBytes + Concrete.naturalLimbBytes * limbs)) (by decide)
+  else .tooLarge .naturalLimbs limbs (by decide)
 
-def failure (limbs : Nat) := reprStr (ResidentPanicReport.Error.linker (failAt limbs))
-
--- Evaluation distinguishes the rendered messages. The standard pretty printer is partial.
-#guard failure firstOverflow != binaryTooLargeError
-#guard failure UInt32.size != binaryTooLargeError
+def failure (limbs : Nat) := binaryReportError (.linker (failAt limbs))
 
 private def allocator := ResidentAllocator.functions 0
 
@@ -145,7 +143,8 @@ private theorem rejectLiteral (n : Nat) (big : Concrete.maxImmediatePayload < n)
     (by rfl') (by rfl') (by rfl') (overflowAt n big count 0)
   unfold rlApplyStep rlTransform ResidentLiteral.internalizeImmediateNaturals
   simp only [rejected]
-  rfl
+  unfold failAt builderError
+  split <;> rfl
 
 private theorem planFailure (n : Nat) (big : Concrete.maxImmediatePayload < n)
     (count : firstOverflow ≤ (Concrete.naturalLimbs n).length) :

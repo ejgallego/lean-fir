@@ -92,7 +92,7 @@ theorem takeClosureApp_ok_and_meta
             · simp only [hE, ↓reduceIte]; have := ih acc; simp at this ⊢; omega
             · simp only [hE, Bool.false_eq_true, ↓reduceIte]; have := ih (acc + 1); simp at this ⊢; omega
       have := hGo d.toList 0; simpa using this
-    have hPWord : rrCheckedClosureWord (d.foldl (init := 0) fun count kind => if kind == .erased then count else count + 1) =
+    have hPWord : rrCheckedClosureWord .captureCount (d.foldl (init := 0) fun count kind => if kind == .erased then count else count + 1) =
         .ok (UInt32.ofNat (d.foldl (init := 0) fun count kind => if kind == .erased then count else count + 1)) := by
       have hLt : (d.foldl (init := 0) fun count kind => if kind == .erased then count else count + 1) < UInt32.size := by omega
       unfold rrCheckedClosureWord; simp only [hLt, ↓reduceIte]; rfl
@@ -220,10 +220,10 @@ theorem takeClosureApp_ok_and_meta
         have hLt : idx < descriptors.size := by omega
         unfold rrClosureDescAppBody
         simp only [hLt, ↓reduceDIte, Bind.bind, Except.bind, pure, Except.pure]
-        have hW1 : rrCheckedClosureWord idx = .ok (UInt32.ofNat idx) := by
+        have hW1 : rrCheckedClosureWord .descriptorIndex idx = .ok (UInt32.ofNat idx) := by
           have hIdxLt : idx < UInt32.size := by omega
           unfold rrCheckedClosureWord; simp only [hIdxLt, ↓reduceIte]; rfl
-        have hW2 : rrCheckedClosureWord descriptors[idx].size = .ok (UInt32.ofNat descriptors[idx].size) := by
+        have hW2 : rrCheckedClosureWord .captureCount descriptors[idx].size = .ok (UInt32.ofNat descriptors[idx].size) := by
           have hDLt := hDSz descriptors[idx] (Array.getElem_mem hLt)
           unfold rrCheckedClosureWord; simp only [hDLt, ↓reduceIte]; rfl
         obtain ⟨bb, hBB, hBNoC, hBOps⟩ := hBegin descriptors[idx] (Array.getElem_mem_toList hLt)
@@ -423,11 +423,11 @@ theorem plan1_step_closureMatches
             have hSLt : start < pm5.closureDescriptors.size := by omega
             unfold rrClosureDescAppBody at hdb
             simp only [hSLt, ↓reduceDIte, Bind.bind, Except.bind, pure, Except.pure] at hdb
-            cases hW1 : rrCheckedClosureWord start with
+            cases hW1 : rrCheckedClosureWord .descriptorIndex start with
             | error _ => rw [hW1] at hdb; cases hdb
             | ok _ =>
                 rw [hW1] at hdb; dsimp only at hdb
-                cases hW2 : rrCheckedClosureWord pm5.closureDescriptors[start].size with
+                cases hW2 : rrCheckedClosureWord .captureCount pm5.closureDescriptors[start].size with
                 | error _ => rw [hW2] at hdb; cases hdb
                 | ok _ =>
                     rw [hW2] at hdb; dsimp only at hdb
@@ -442,7 +442,7 @@ theorem plan1_step_closureMatches
                             by_cases hEqD : start = dIdx
                             · subst hEqD
                               unfold rrBeginClosureApp at hB; simp only [Bind.bind, Except.bind, pure, Except.pure] at hB
-                              cases hP : rrCheckedClosureWord _ with
+                              cases hP : rrCheckedClosureWord .captureCount _ with
                               | error _ => rw [hP] at hB; cases hB
                               | ok _ =>
                                   rw [hP] at hB; simp only [Except.ok.injEq] at hB; subst hB
@@ -706,9 +706,9 @@ theorem plan1_step_closureMatches
               have hNm : ResidentRuntime.closureMatchName? pm5.closureDispatch (.closureMatches target arity fixed) =
                   some (Name.mkSimple s!"fir_cmatch_{tid}_{arity}_{fixed}") := by
                 simp [ResidentRuntime.closureMatchName?, hCoord]
-              have hWT : rrCheckedClosureWord tid = .ok (UInt32.ofNat tid) := by unfold rrCheckedClosureWord; simp only [hTidLt, ↓reduceIte]; rfl
-              have hWA : rrCheckedClosureWord arity = .ok (UInt32.ofNat arity) := by unfold rrCheckedClosureWord; simp only [hAr, ↓reduceIte]; rfl
-              have hWF : rrCheckedClosureWord fixed = .ok (UInt32.ofNat fixed) := by unfold rrCheckedClosureWord; simp only [hFix, ↓reduceIte]; rfl
+              have hWT : rrCheckedClosureWord .targetIndex tid = .ok (UInt32.ofNat tid) := by unfold rrCheckedClosureWord; simp only [hTidLt, ↓reduceIte]; rfl
+              have hWA : rrCheckedClosureWord .closureArity arity = .ok (UInt32.ofNat arity) := by unfold rrCheckedClosureWord; simp only [hAr, ↓reduceIte]; rfl
+              have hWF : rrCheckedClosureWord .captureCount fixed = .ok (UInt32.ofNat fixed) := by unfold rrCheckedClosureWord; simp only [hFix, ↓reduceIte]; rfl
               cases hFn : rrClosureMatchFn pm5.closureDispatch true (.closureMatches target arity fixed) with
               | error _ =>
                   unfold rrClosureMatchFn at hFn
@@ -733,7 +733,7 @@ theorem plan1_step_closureMatches
                         unfold rrClosureMatchFn at h0 hFn
                         have hC0 : ResidentRuntime.closureMatchCoordinate? #[`t] (.closureMatches `t 0 0) = some (0, 0, 0) := by decide +kernel
                         have hN0 : ResidentRuntime.closureMatchName? #[`t] (.closureMatches `t 0 0) = some (Name.mkSimple "fir_cmatch_0_0_0") := by decide +kernel
-                        have hW0 : rrCheckedClosureWord 0 = .ok 0 := by unfold rrCheckedClosureWord; simp [UInt32.size, pure, Except.pure]
+                        have hW0 (field) : rrCheckedClosureWord field 0 = .ok 0 := by unfold rrCheckedClosureWord; simp [UInt32.size, pure, Except.pure]
                         simp only [hC0, hN0, hW0, Bind.bind, Except.bind, pure, Except.pure, Except.ok.injEq] at h0
                         simp only [hCoord, hNm, hWT, hWA, hWF, Bind.bind, Except.bind, pure, Except.pure, Except.ok.injEq] at hFn
                         rw [← hFn, ← h0]; rfl

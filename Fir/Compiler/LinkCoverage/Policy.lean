@@ -320,7 +320,7 @@ theorem compileBinaryArtifact_of_link_ok
       (∀ e ∈ entries,
         binaryName e ∈ art.linked.exports ∧
         ∃ fn ∈ art.linked.functions, fn.name = binaryName e)) ∨
-    compileBinaryArtifact program entries = .error binaryTooLargeError := by
+    ∃ n, compileBinaryArtifact program entries = .error (binaryTooLargeError n) := by
   obtain ⟨hVal, hMem, hOps, hImp, _, hAllE⟩ := link_postconditions_of_ok hLink
   have hOpsEmpty : linked.runtimeOperations.isEmpty = true := by simp [hOps]
   have hImpsAll : linked.imports.all (·.operation?.isNone) = true := by simp [hImp]

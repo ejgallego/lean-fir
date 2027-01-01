@@ -104,8 +104,8 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
         compileBinaryArtifact reservedLocalCounterexampleModule.program #[`main] = .ok art ∧
         Fir.Wasm.validateModule art.linked = .ok () ∧
         binaryName `main ∈ art.linked.exports) ∨
-      compileBinaryArtifact reservedLocalCounterexampleModule.program #[`main] =
-        .error binaryTooLargeError) := by
+      ∃ n, compileBinaryArtifact reservedLocalCounterexampleModule.program #[`main] =
+        .error (binaryTooLargeError n)) := by
   have ⟨hAcc, hWasmSup⟩ := reservedLocalCounterexample_accepted
   have hSupEntries : SupportedEntries reservedLocalCounterexampleModule.program #[`main] := by
     refine ⟨hWasmSup, by simp, ?_⟩
@@ -128,7 +128,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     subst hd; cases hExt
   have hSup : (binaryBackend lookupExport).Supported reservedLocalCounterexampleModule.program #[`main] :=
-    ⟨hSupEntries, hResExt⟩
+    ⟨validatedEntries_of_supported hSupEntries, hResExt⟩
   have hNoErased : NoErasedCachedCalls reservedLocalCounterexampleModule.program := by
     intro d hd _ _
     have hCache : cachedDeclarationNames reservedLocalCounterexampleProgram = #[] := by decide +kernel
@@ -150,7 +150,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     subst hd; rfl
   obtain ⟨raw, lowered, installed, _, hLow, hTail, hInst, hValI, _, _, _, _⟩ :=
-    installFunctions_and_route_ok_of_accepted hAcc hSupEntries hResExt hNoPanic hNoErased hDirect hNoApply
+    installFunctions_and_route_ok_of_accepted hAcc (Fir.Compiler.validatedEntries_of_supported hSupEntries) hResExt hNoPanic hNoErased hDirect hNoApply
   let xRaw : FVarId := ⟨`_fir_inline_getTag_object⟩
   let xEsc : FVarId := binaryLocalName xRaw
   let fn : Function := {

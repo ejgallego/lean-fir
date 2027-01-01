@@ -236,7 +236,7 @@ theorem link_ok_of_closed_scalar_accepted
   have hNoPanic : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr → Spec.isPanicCore d.name attr = false :=
     fun d hd attr hExt => False.elim (hNoExterns d hd attr hExt)
   obtain ⟨raw, lowered, installed, routed, hLow, hTail, hInst, hValInst, _, hRouteInst, _, hExpReady⟩ :=
-    installFunctions_and_route_ok_of_accepted hAcc hSup hResExt hNoPanic hNoErased hDirect hNoApply
+    installFunctions_and_route_ok_of_accepted hAcc (Fir.Compiler.validatedEntries_of_supported hSup) hResExt hNoPanic hNoErased hDirect hNoApply
   have ⟨hRawOps, hRawInit, hRawCDs⟩ := hClosedScalar raw hLow
   have hValRaw : Fir.Wasm.validateModule raw = .ok () := by
     obtain ⟨r', hL', hVR'⟩ := (Coverage.lowerWithTailCalls_success_iff m.program).mp ⟨lowered, hTail⟩

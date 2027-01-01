@@ -73,7 +73,7 @@ private theorem fromDirect {d : LCNF.Decl .impure} {l : LCNF.LetDecl .impure}
   exact (ne src).elim
 
 theorem descriptorSize {m : Spec.Module} {entry : Name} {raw : Fir.Wasm.Module}
-    (acc : Accepted m entry) (sup : WasmSupported m.program)
+    (acc : Accepted m entry) (sup : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) :
     raw.closureDescriptors.size ≤ descriptorBound m.program := by
   obtain ⟨uniq, src⟩ := descriptorSources acc sup low

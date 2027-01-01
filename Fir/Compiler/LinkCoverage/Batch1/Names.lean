@@ -840,16 +840,16 @@ theorem literalFunction_ordinal_inv (ord : Nat) (op : RuntimeOp)
                       simp only [hNat, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure] at h ⊢
                       by_cases hImm : val ≤ Concrete.maxImmediatePayload
                       · simp only [hImm] at h ⊢
-                        cases hW : rlitCheckedWord "immediate natural literal" (val * 2 + 1) with
+                        cases hW : rlitCheckedWord .immediate (val * 2 + 1) with
                         | error _ => rw [hW] at h; cases h
                         | ok enc =>
                             exact ⟨_, rfl, rfl, by simp [Function.signature, RuntimeOp.signature]⟩
                       · simp only [hImm] at h ⊢
-                        cases hW1 : rlitCheckedWord "natural literal limb count" (Concrete.naturalLimbs val).length with
+                        cases hW1 : rlitCheckedWord .naturalLimbs (Concrete.naturalLimbs val).length with
                         | error _ => rw [hW1] at h; cases h
                         | ok lc =>
                             rw [hW1] at h; dsimp only at h ⊢
-                            cases hW2 : rlitCheckedWord "natural allocation bytes"
+                            cases hW2 : rlitCheckedWord .naturalBytes
                                 (Concrete.align8 (Concrete.headerBytes + Concrete.naturalLimbBytes * (Concrete.naturalLimbs val).length)) with
                             | error _ => rw [hW2] at h; cases h
                             | ok ab =>
@@ -864,7 +864,7 @@ theorem literalFunction_ordinal_inv (ord : Nat) (op : RuntimeOp)
                       | error _ => rw [hW1] at h; cases h
                       | ok bc =>
                           rw [hW1] at h; dsimp only at h ⊢
-                          cases hW2 : rlitCheckedWord "string allocation bytes"
+                          cases hW2 : rlitCheckedWord .stringAllocation
                               (Concrete.align8 (Concrete.headerBytes + val.toUTF8.data.toList.length)) with
                           | error _ => rw [hW2] at h; cases h
                           | ok ab =>

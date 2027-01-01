@@ -45,7 +45,7 @@ theorem byte_lengths (n : Nat) : ∃ s : String, s.toUTF8.data.toList.length = n
 theorem overflow (s : String) (b : Concrete.maxImmediatePayload < s.toUTF8.data.toList.length)
     (ord : Nat) :
     ResidentLiteral.literalFunction ord (.literal (.str s) .object) =
-      .error (.metadataOverflow "string UTF-8 byte count" s.toUTF8.data.toList.length) := by
+      .error (.metadataOverflow .stringBytes s.toUTF8.data.toList.length) := by
   unfold ResidentLiteral.literalFunction rlitStringFn rlitCheckedByteCount
   simp only [Nat.not_le.mpr b, ↓reduceIte]
   rfl
@@ -131,7 +131,7 @@ theorem admission {Export Abi : Type} (lookup : ByteArray → Name → Option (E
       rw [pars]
       simp only [decl, body, supportedCode, supportedCodeWithJoins]
       exact ⟨⟨⟨by rfl', by rfl'⟩, by rfl'⟩, by rfl'⟩
-  refine ⟨hAcc, ⟨hWasmSup, by decide +kernel, ?_⟩, ?_⟩
+  refine ⟨hAcc, ⟨validated_of_supported hWasmSup, by decide +kernel, ?_⟩, ?_⟩
   · intro e he
     simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl
@@ -224,7 +224,7 @@ theorem obstruction {Export Abi : Type} (lookup : ByteArray → Name → Option 
       Fir.Wasm.lower m.program = .ok raw ∧ ¬CoreLinkableModule raw := by
   obtain ⟨s,h⟩ := byte_lengths (Concrete.maxImmediatePayload + 1)
   obtain ⟨acc,sup⟩ := admission lookup s
-  obtain ⟨raw,low⟩ := lower_ok_of_supported sup.1.1
+  obtain ⟨raw,low⟩ := lower_ok_of_validated sup.1.1
   refine ⟨_,_,_,_,acc,sup,by simp,low,?_⟩
   intro good
   rw [rawEq s low] at good

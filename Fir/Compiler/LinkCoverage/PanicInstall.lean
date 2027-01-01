@@ -1365,7 +1365,7 @@ symbolic validation and export readiness! -/
 theorem installFunctions_and_route_ok_of_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
+    (hSup : ValidatedEntries m.program entries)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
     (hNoPanicDecl : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
@@ -1389,11 +1389,11 @@ theorem installFunctions_and_route_ok_of_accepted
         binaryName e ∈ routed.exports ∧
         ∃ fn ∈ routed.functions, fn.name = binaryName e) := by
   obtain ⟨raw, lowered, preRouted, hLow, hTail, hValP, hGuardP, hPreRoute, _, hPreExp, _⟩ :=
-    EncodeCoverage.prepared_then_routed_ok_of_accepted hAcc hSup hResExt
+    EncodeCoverage.prepared_then_routed_ok_of_validated hAcc hSup hResExt
   have hValLow : Fir.Wasm.validateModule lowered = .ok () := by
     have hNames := Coverage.accepted_program_names_unique hAcc
     obtain ⟨_, l', _, _, hT', hVL'⟩ :=
-      GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup.1 hNames
+      GeneralCoverage.lowerWithTailCalls_ok_of_validated hSup.1 hNames
     have : l' = lowered := Except.ok.inj (hT'.symm.trans hTail)
     subst this; exact hVL'
   have ⟨hLowMem, hLowData, _⟩ := lowerWithTailCalls_memory_data_globals hTail

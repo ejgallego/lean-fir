@@ -2596,7 +2596,7 @@ theorem validateFunction_literal_nat (res : Fir.Wasm.Module)
           ResidentLiteral.isBigNatural] at hNat ⊢; all_goals rfl
       simp only [hNat, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure] at hFn
       split at hFn
-      · cases hW : rlitCheckedWord "immediate natural literal" (val * 2 + 1) with
+      · cases hW : rlitCheckedWord .immediate (val * 2 + 1) with
         | error _ => rw [hW] at hFn; cases hFn
         | ok enc =>
             rw [hW] at hFn; simp only [Except.ok.injEq] at hFn; subst hFn
@@ -2607,11 +2607,11 @@ theorem validateFunction_literal_nat (res : Fir.Wasm.Module)
             rw [checkInstructions_cons, ci_i32Const (xs := []) hResI32]; simp only [List.nil_append, Bind.bind, Except.bind]
             rw [checkInstructions_cons, ci_ret1_0 (k := result) rfl]; dsimp only [Bind.bind, Except.bind]
             rw [checkInstructions_nil]; rfl
-      · cases hW1 : rlitCheckedWord "natural literal limb count" (Concrete.naturalLimbs val).length with
+      · cases hW1 : rlitCheckedWord .naturalLimbs (Concrete.naturalLimbs val).length with
         | error _ => rw [hW1] at hFn; cases hFn
         | ok limbCount =>
             rw [hW1] at hFn; dsimp only at hFn
-            cases hW2 : rlitCheckedWord "natural allocation bytes"
+            cases hW2 : rlitCheckedWord .naturalBytes
                 (Concrete.align8 (Concrete.headerBytes + Concrete.naturalLimbBytes * (Concrete.naturalLimbs val).length)) with
             | error _ => rw [hW2] at hFn; cases hFn
             | ok allocB =>
@@ -2726,7 +2726,7 @@ theorem validateFunction_literal_str (res : Fir.Wasm.Module)
       | error _ => rw [hW1] at hFn; cases hFn
       | ok byteCount =>
           rw [hW1] at hFn; dsimp only at hFn
-          cases hW2 : rlitCheckedWord "string allocation bytes"
+          cases hW2 : rlitCheckedWord .stringAllocation
               (Concrete.align8 (Concrete.headerBytes + val.toUTF8.data.toList.length)) with
           | error _ => rw [hW2] at hFn; cases hFn
           | ok allocB =>
@@ -3339,7 +3339,7 @@ theorem validateFunction_decrementOnce (res : Fir.Wasm.Module)
               | cons d rest ih =>
                   intro idx db hdb
                   unfold ResidentRelease.descriptorReleaseBody at hdb
-                  simp only [Bind.bind, Except.bind, pure, Except.pure] at hdb
+                  simp only [Except.mapError, Bind.bind, Except.bind, pure, Except.pure] at hdb
                   cases hW1 : ResidentRelease.checkedWord idx with
                   | error _ => rw [hW1] at hdb; cases hdb
                   | ok di =>
@@ -3742,7 +3742,7 @@ theorem validateFunction_takeClosureApplication (res : Fir.Wasm.Module)
         intro d bb hdIn hbb
         unfold rrBeginClosureApp at hbb
         simp only [Bind.bind, Except.bind, pure, Except.pure] at hbb
-        cases hP : rrCheckedClosureWord _ with
+        cases hP : rrCheckedClosureWord .captureCount _ with
         | error _ => rw [hP] at hbb; cases hbb
         | ok pCnt =>
             rw [hP] at hbb; simp only [Except.ok.injEq] at hbb; subst hbb
@@ -3919,11 +3919,11 @@ theorem validateFunction_takeClosureApplication (res : Fir.Wasm.Module)
             have hLt : idx < descriptors.size := by omega
             unfold rrClosureDescAppBody at hdb
             simp only [hLt, ↓reduceDIte, Bind.bind, Except.bind, pure, Except.pure] at hdb
-            cases hW1 : rrCheckedClosureWord idx with
+            cases hW1 : rrCheckedClosureWord .descriptorIndex idx with
             | error _ => rw [hW1] at hdb; cases hdb
             | ok did =>
                 rw [hW1] at hdb; dsimp only at hdb
-                cases hW2 : rrCheckedClosureWord descriptors[idx].size with
+                cases hW2 : rrCheckedClosureWord .captureCount descriptors[idx].size with
                 | error _ => rw [hW2] at hdb; cases hdb
                 | ok fix =>
                     rw [hW2] at hdb; dsimp only at hdb

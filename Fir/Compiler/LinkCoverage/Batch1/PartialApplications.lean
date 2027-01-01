@@ -374,8 +374,8 @@ theorem plan1_step_partialApplications
       let some targetIndex := targetIndices.get? targetName | throw (.missingClosureTarget targetName)
       let some key := rcaHelperKey? operation | throw .unsupportedOperation
       let some name := helperNames.get? key | throw .unsupportedOperation
-      let targetId ← rcaCheckedWord "closure target id" targetIndex
-      let arity ← rcaCheckedWord "closure arity" arity
+      let targetId ← rcaCheckedWord .targetIndex targetIndex
+      let arity ← rcaCheckedWord .closureArity arity
       return rewrites.insert operation (rcaRewriteBindingMk name targetId arity)
   have hRewOk : ∃ rewrites : Std.HashMap RuntimeOp rcaRewriteBinding,
       ops.foldlM rewStep (Std.HashMap.emptyWithCapacity ops.size) = .ok rewrites ∧
@@ -419,8 +419,8 @@ theorem plan1_step_partialApplications
               obtain ⟨ord, hOrd, hKEq⟩ := List.mem_iff_getElem.mp hKIn
               have hHGet : helperNames.get? (rcaHelperKeyMk fields res) = some (ResidentClosureAllocation.partialApplicationName ord) := by
                 rw [← hKEq]; exact hHelperNames ord hOrd (by rw [hBsSz]; exact hOrd)
-              have hWT : rcaCheckedWord "closure target id" tIdx = .ok (UInt32.ofNat tIdx) := by unfold rcaCheckedWord; simp only [hTLt32, ↓reduceIte]; rfl
-              have hWA : rcaCheckedWord "closure arity" arity = .ok (UInt32.ofNat arity) := by unfold rcaCheckedWord; simp only [hArLt, ↓reduceIte]; rfl
+              have hWT : rcaCheckedWord .targetIndex tIdx = .ok (UInt32.ofNat tIdx) := by unfold rcaCheckedWord; simp only [hTLt32, ↓reduceIte]; rfl
+              have hWA : rcaCheckedWord .closureArity arity = .ok (UInt32.ofNat arity) := by unfold rcaCheckedWord; simp only [hArLt, ↓reduceIte]; rfl
               let rb := rcaRewriteBindingMk (ResidentClosureAllocation.partialApplicationName ord) (UInt32.ofNat tIdx) (UInt32.ofNat arity)
               have hStepOp : rewStep acc (.partialApply tgt arity fixed fields res) = .ok (acc.insert (.partialApply tgt arity fixed fields res) rb) := by
                 dsimp only [rewStep]; rw [hWf, hTGet]

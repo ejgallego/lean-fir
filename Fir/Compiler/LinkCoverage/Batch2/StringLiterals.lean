@@ -206,7 +206,7 @@ theorem plan2_step_stringLiterals
                     | error _ => simp only [hW1, Except.isOk] at hLit0; cases hLit0
                     | ok byteCount =>
                         simp only [hW1] at hLit0 ⊢
-                        cases hW2 : rlitCheckedWord "string allocation bytes"
+                        cases hW2 : rlitCheckedWord .stringAllocation
                             (Concrete.align8 (Concrete.headerBytes + s.toUTF8.data.toList.length)) with
                         | error _ => simp only [hW2, Except.isOk] at hLit0; cases hLit0
                         | ok allocB =>

@@ -34,10 +34,10 @@ def firstOverflow : Nat := (UInt32.size - Concrete.headerBytes) / Concrete.natur
 /-- The count field is checked before the byte allocation. -/
 def builderError (limbs : Nat) : ResidentLiteral.LinkError :=
   if limbs < UInt32.size then
-    .metadataOverflow "natural allocation bytes"
+    .metadataOverflow .naturalBytes
       (Concrete.align8 (Concrete.headerBytes + Concrete.naturalLimbBytes * limbs))
   else
-    .metadataOverflow "natural literal limb count" limbs
+    .metadataOverflow .naturalLimbs limbs
 
 theorem overflowAt (n : Nat) (big : Concrete.maxImmediatePayload < n)
     (over : firstOverflow ≤ (Concrete.naturalLimbs n).length) (ord : Nat) :
@@ -59,7 +59,7 @@ theorem overflowAt (n : Nat) (big : Concrete.maxImmediatePayload < n)
 theorem overflow (n : Nat) (big : Concrete.maxImmediatePayload < n)
     (count : (Concrete.naturalLimbs n).length = firstOverflow) (ord : Nat) :
     ResidentLiteral.literalFunction ord (.literal (.nat n) .tobject) =
-      .error (.metadataOverflow "natural allocation bytes" UInt32.size) := by
+      .error (.metadataOverflow .naturalBytes UInt32.size) := by
   rw [overflowAt n big (Nat.le_of_eq count.symm), count]
   rfl
 
@@ -219,7 +219,7 @@ theorem admission {Export Abi : Type} (lookup : ByteArray → Name → Option (E
       rfl'
     · simp only [reuseCapacitySafeProgram, Array.all_eq_true', List.mem_toArray, List.mem_singleton,
         forall_eq, mainDecl, code, reuseCapacitySafeCode, reuseCapacityLetFacts?]
-  refine ⟨acc, ⟨sup, by decide +kernel, ?_⟩, ?_⟩
+  refine ⟨acc, ⟨validated_of_supported sup, by decide +kernel, ?_⟩, ?_⟩
   · intro e he
     simp only [List.mem_toArray, List.mem_singleton] at he
     subst e
@@ -301,7 +301,7 @@ theorem obstruction {Export Abi : Type} (lookup : ByteArray → Name → Option 
   obtain ⟨n, big, count⟩ := limb_counts (firstOverflow - 1)
   have size : (Concrete.naturalLimbs n).length = firstOverflow := count
   obtain ⟨acc,sup⟩ := admission lookup n big
-  obtain ⟨raw,low⟩ := lower_ok_of_supported sup.1.1
+  obtain ⟨raw,low⟩ := lower_ok_of_validated sup.1.1
   refine ⟨n, raw, size, acc, sup, low, operations n low, ?_⟩
   intro good
   have ok := (good.1 (op n) (by rw [operations n low]; simp)).2

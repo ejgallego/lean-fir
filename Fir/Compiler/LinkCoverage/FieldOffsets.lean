@@ -243,18 +243,18 @@ theorem callSiteRewritesForStep_runtime_getTag (s : ResidentLinker.Step) :
   cases s <;> (unfold rlCallSiteRewritesForStep; decide +kernel)
 
 /-- **Positive Regression (Gap 2a FIXED — `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):**
-`WasmSupported` (and therefore `(binaryBackend lookupExport).Supported`) rejects
+The common declaration check rejects
 `.oproj (2^30)` whose byte offset `4294967328 ≥ UInt32.size`. -/
 theorem bigOprojCounterexample_rejected {Export Abi : Type}
     (lookupExport : ByteArray → Name → Option (Export × Abi)) :
     ¬ WasmSupported bigOprojCounterexampleProgram ∧
     ¬ (binaryBackend lookupExport).Supported bigOprojCounterexampleModule.program #[`main] := by
-  have hNotSup : ¬ WasmSupported bigOprojCounterexampleProgram := by
+  have hNotSup : ¬ ValidatedProgram bigOprojCounterexampleProgram := by
     intro hSup
     have hDecl : supportedDecl bigOprojCounterexampleProgram bigOprojCounterexampleDecl = true := by
-      unfold WasmSupported supportedProgram at hSup
+      unfold ValidatedProgram at hSup
       simp only [Bool.and_eq_true, Array.all_eq_true'] at hSup
-      exact hSup.1.1 bigOprojCounterexampleDecl (by simp [bigOprojCounterexampleProgram])
+      exact hSup.1 bigOprojCounterexampleDecl (by simp [bigOprojCounterexampleProgram])
     cases hHyg : ImpureHygiene.declHygienic bigOprojCounterexampleDecl with
     | false => simp [supportedDecl, hHyg] at hDecl
     | true =>
@@ -262,21 +262,21 @@ theorem bigOprojCounterexample_rejected {Export Abi : Type}
           simp only [supportedDecl, hHyg]
           decide +kernel
         rw [hF] at hDecl; cases hDecl
-  exact ⟨hNotSup, fun h => hNotSup h.1.1⟩
+  exact ⟨fun h => hNotSup (validated_of_supported h), fun h => hNotSup h.1.1⟩
 
 /-- **Positive Regression (Gap 2b FIXED — `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):**
-`WasmSupported` (and therefore `(binaryBackend lookupExport).Supported`) rejects
+The common declaration check rejects
 `.sproj (2^30) 0` whose byte offset `4294967328 ≥ UInt32.size`. -/
 theorem bigSprojCounterexample_rejected {Export Abi : Type}
     (lookupExport : ByteArray → Name → Option (Export × Abi)) :
     ¬ WasmSupported bigSprojCounterexampleProgram ∧
     ¬ (binaryBackend lookupExport).Supported bigSprojCounterexampleModule.program #[`main] := by
-  have hNotSup : ¬ WasmSupported bigSprojCounterexampleProgram := by
+  have hNotSup : ¬ ValidatedProgram bigSprojCounterexampleProgram := by
     intro hSup
     have hDecl : supportedDecl bigSprojCounterexampleProgram bigSprojCounterexampleDecl = true := by
-      unfold WasmSupported supportedProgram at hSup
+      unfold ValidatedProgram at hSup
       simp only [Bool.and_eq_true, Array.all_eq_true'] at hSup
-      exact hSup.1.1 bigSprojCounterexampleDecl (by simp [bigSprojCounterexampleProgram])
+      exact hSup.1 bigSprojCounterexampleDecl (by simp [bigSprojCounterexampleProgram])
     cases hHyg : ImpureHygiene.declHygienic bigSprojCounterexampleDecl with
     | false => simp [supportedDecl, hHyg] at hDecl
     | true =>
@@ -284,21 +284,21 @@ theorem bigSprojCounterexample_rejected {Export Abi : Type}
           simp only [supportedDecl, hHyg]
           decide +kernel
         rw [hF] at hDecl; cases hDecl
-  exact ⟨hNotSup, fun h => hNotSup h.1.1⟩
+  exact ⟨fun h => hNotSup (validated_of_supported h), fun h => hNotSup h.1.1⟩
 
 /-- **Positive Regression (Gap 2c FIXED — `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):**
-`WasmSupported` (and therefore `(binaryBackend lookupExport).Supported`) rejects
+The common declaration check rejects
 `.oset _ (2^30)` whose byte offset `4294967328 ≥ UInt32.size`. -/
 theorem bigOsetCounterexample_rejected {Export Abi : Type}
     (lookupExport : ByteArray → Name → Option (Export × Abi)) :
     ¬ WasmSupported bigOsetCounterexampleProgram ∧
     ¬ (binaryBackend lookupExport).Supported bigOsetCounterexampleModule.program #[`main] := by
-  have hNotSup : ¬ WasmSupported bigOsetCounterexampleProgram := by
+  have hNotSup : ¬ ValidatedProgram bigOsetCounterexampleProgram := by
     intro hSup
     have hDecl : supportedDecl bigOsetCounterexampleProgram bigOsetCounterexampleDecl = true := by
-      unfold WasmSupported supportedProgram at hSup
+      unfold ValidatedProgram at hSup
       simp only [Bool.and_eq_true, Array.all_eq_true'] at hSup
-      exact hSup.1.1 bigOsetCounterexampleDecl (by simp [bigOsetCounterexampleProgram])
+      exact hSup.1 bigOsetCounterexampleDecl (by simp [bigOsetCounterexampleProgram])
     cases hHyg : ImpureHygiene.declHygienic bigOsetCounterexampleDecl with
     | false => simp [supportedDecl, hHyg] at hDecl
     | true =>
@@ -306,21 +306,21 @@ theorem bigOsetCounterexample_rejected {Export Abi : Type}
           simp only [supportedDecl, hHyg]
           decide +kernel
         rw [hF] at hDecl; cases hDecl
-  exact ⟨hNotSup, fun h => hNotSup h.1.1⟩
+  exact ⟨fun h => hNotSup (validated_of_supported h), fun h => hNotSup h.1.1⟩
 
 /-- **Positive Regression (Gap 2d FIXED — `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):**
-`WasmSupported` (and therefore `(binaryBackend lookupExport).Supported`) rejects
+The common declaration check rejects
 `.sset _ (2^30) 0` whose byte offset `4294967328 ≥ UInt32.size`. -/
 theorem bigSsetCounterexample_rejected {Export Abi : Type}
     (lookupExport : ByteArray → Name → Option (Export × Abi)) :
     ¬ WasmSupported bigSsetCounterexampleProgram ∧
     ¬ (binaryBackend lookupExport).Supported bigSsetCounterexampleModule.program #[`main] := by
-  have hNotSup : ¬ WasmSupported bigSsetCounterexampleProgram := by
+  have hNotSup : ¬ ValidatedProgram bigSsetCounterexampleProgram := by
     intro hSup
     have hDecl : supportedDecl bigSsetCounterexampleProgram bigSsetCounterexampleDecl = true := by
-      unfold WasmSupported supportedProgram at hSup
+      unfold ValidatedProgram at hSup
       simp only [Bool.and_eq_true, Array.all_eq_true'] at hSup
-      exact hSup.1.1 bigSsetCounterexampleDecl (by simp [bigSsetCounterexampleProgram])
+      exact hSup.1 bigSsetCounterexampleDecl (by simp [bigSsetCounterexampleProgram])
     cases hHyg : ImpureHygiene.declHygienic bigSsetCounterexampleDecl with
     | false => simp [supportedDecl, hHyg] at hDecl
     | true =>
@@ -328,6 +328,6 @@ theorem bigSsetCounterexample_rejected {Export Abi : Type}
           simp only [supportedDecl, hHyg]
           decide +kernel
         rw [hF] at hDecl; cases hDecl
-  exact ⟨hNotSup, fun h => hNotSup h.1.1⟩
+  exact ⟨fun h => hNotSup (validated_of_supported h), fun h => hNotSup h.1.1⟩
 
 end Fir.Compiler.LinkCoverage

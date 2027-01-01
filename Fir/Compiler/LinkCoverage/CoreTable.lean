@@ -1,5 +1,4 @@
 import Fir.Compiler.LinkCoverage.CoreCode
-import Fir.Compiler.LinkCoverage.General
 
 /-!
 # The runtime operation table of an accepted, supported program
@@ -22,9 +21,6 @@ table_priv Fir.Compiler.GeneralCoverage Fir.Compiler.GeneralCoverage.collectRunt
 table_priv Fir.Compiler.GeneralCoverage Fir.Compiler.GeneralCoverage.collectClosureDispatch_spec as dispatchSpec
 table_priv Fir.Compiler.GeneralCoverage Fir.Compiler.GeneralCoverage.collectClosureDescriptors_spec as descriptorSpec
 
-table_priv Fir.Compiler.LinkCoverage.General
-  Fir.Compiler.LinkCoverageGeneral.array_filterMapM_mem as filterMapMem
-
 variable {m : Spec.Module} {entry : Name} {raw : Fir.Wasm.Module}
 
 theorem functions_validated (accepted : Accepted m entry) (supported : ValidatedProgram m.program)
@@ -35,7 +31,7 @@ theorem functions_validated (accepted : Accepted m entry) (supported : Validated
   rw [eq] at mem
   simp only [loweredModule, Array.mem_append] at mem
   rcases mem with old | added
-  · obtain ⟨d,hd,compiled⟩ := filterMapMem rows fn old
+  · obtain ⟨d,hd,compiled⟩ := Coverage.filterMapM_source_of_mem rows old
     have sup : supportedDecl m.program d = true := by
       exact Array.all_eq_true'.mp supported.1 d hd
     cases value : d.value with
@@ -163,20 +159,20 @@ private theorem tables {p : ImpureProgram} (low : Fir.Wasm.lower p = .ok raw) :
   obtain ⟨_,_,_,_,_,_,eq⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
   rw [eq]; exact ⟨rfl,rfl⟩
 
-theorem dispatchSubset (accepted : Accepted m entry) (supported : WasmSupported m.program)
+theorem dispatchSubset (accepted : Accepted m entry) (supported : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) :
     raw.closureDispatch.toList ⊆ m.program.decls.toList.map (·.name) := by
   rw [(tables low).1, dispatchEq]
   intro name mem
   obtain ⟨op,mo,eq⟩ :=
     (gather RuntimeOp.closureTarget? raw.runtimeOperations).2 name (Array.mem_toList_iff.mp mem)
-  have orig := (operations accepted supported low op mo).1
+  have orig := (operations_validated accepted supported low op mo).1
   cases op <;> simp only [RuntimeOp.closureTarget?] at eq <;> cases eq
   all_goals
     obtain ⟨d,hd,hn,_⟩ := orig
     exact List.mem_map.mpr ⟨d,Array.mem_toList_iff.mpr hd,hn⟩
 
-theorem dispatchSize (accepted : Accepted m entry) (supported : WasmSupported m.program)
+theorem dispatchSize (accepted : Accepted m entry) (supported : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) :
     raw.closureDispatch.size ≤ m.program.decls.size := by
   have uniq : raw.closureDispatch.toList.Nodup := by
@@ -190,7 +186,7 @@ theorem tableSizes {p : ImpureProgram} (low : Fir.Wasm.lower p = .ok raw) :
   rw [(tables low).1,(tables low).2,dispatchEq,descriptorEq]
   exact ⟨(gather RuntimeOp.closureTarget? _).1,(gather RuntimeOp.closureDescriptor? _).1⟩
 
-theorem descriptorSources (accepted : Accepted m entry) (supported : WasmSupported m.program)
+theorem descriptorSources (accepted : Accepted m entry) (supported : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw) :
     raw.closureDescriptors.toList.Nodup ∧
       ∀ fields ∈ raw.closureDescriptors, Prefix m.program fields ∨ Direct m.program fields := by
@@ -199,9 +195,15 @@ theorem descriptorSources (accepted : Accepted m entry) (supported : WasmSupport
   rw [descriptorEq]
   intro fields mem
   obtain ⟨op,mo,eq⟩ := (gather RuntimeOp.closureDescriptor? raw.runtimeOperations).2 fields mem
-  have src := traced accepted supported low op mo
+  have src := traced_validated accepted supported low op mo
   cases op <;> simp only [RuntimeOp.closureDescriptor?] at eq <;> cases eq
   exact src.1
+
+theorem descriptorHit {p : ImpureProgram} (low : Fir.Wasm.lower p = .ok raw)
+    {fields : Array AbiKind} (mem : fields ∈ raw.closureDescriptors) :
+    ∃ op ∈ raw.runtimeOperations, op.closureDescriptor? = some fields := by
+  rw [(tables low).2, descriptorEq] at mem
+  exact (gather RuntimeOp.closureDescriptor? raw.runtimeOperations).2 fields mem
 
 theorem descriptorSizes {p : ImpureProgram} (low : Fir.Wasm.lower p = .ok raw)
     (fit : ∀ op ∈ raw.runtimeOperations, Fits op) :
@@ -293,7 +295,7 @@ theorem core_iff_widths (accepted : Accepted m entry) (supported : WasmSupported
 
 /-- For suitably small declaration signatures, every generated closure row is
 within range. This need only hold for targets that occur in the dispatch table. -/
-theorem widths_of_targets (acc : Accepted m entry) (sup : WasmSupported m.program)
+theorem widths_of_targets (acc : Accepted m entry) (sup : ValidatedProgram m.program)
     (low : Fir.Wasm.lower m.program = .ok raw)
     (str : ∀ s k, RuntimeOp.literal (.str s) k ∈ raw.runtimeOperations → StringFits s)
     (nat : ∀ n k, RuntimeOp.literal (.nat n) k ∈ raw.runtimeOperations → NaturalFits n)
@@ -302,11 +304,11 @@ theorem widths_of_targets (acc : Accepted m entry) (sup : WasmSupported m.progra
     (dispatch : raw.closureDispatch.size < UInt32.size)
     (descriptors : raw.closureDescriptors.size < UInt32.size) : Widths raw := by
   refine ⟨?_, dispatch, descriptors⟩
-  have valid := validateModule_ok_of_lower sup (Coverage.accepted_program_names_unique acc) low
+  have valid := validateModule_ok_of_validated sup (Coverage.accepted_program_names_unique acc) low
   have parts := (moduleShapeFacts_iff _).mp (ecValidateModuleParts valid).1
   intro op mem
   have abi := ((validateOperations_iff _ _).mp parts.rtOpsValid op (Array.mem_toList_iff.mpr mem)).1
-  have origin := (operations acc sup low op mem).1
+  have origin := (operations_validated acc sup low op mem).1
   have target {name : Name} {a : Nat} (src : Target m.program name a)
       (e : op.closureTarget? = some name) : CapturesFit (a - 1) ∧ a < UInt32.size := by
     obtain ⟨d,hd,rfl,rfl⟩ := src

@@ -106,7 +106,7 @@ theorem propagate {p : ImpureProgram} {entries : Array Name} {src m : Fir.Wasm.M
     (fixed : src.functions.map (fun f => (TailCall.rewriteFunction f).1) = src.functions)
     (bad : rlApplyStepsPlanned m.functions.size (closedReportPolicy src entries).steps.toList #[] m =
       .error e) :
-    compileBinaryArtifact p entries = .error (reprStr (ResidentPanicReport.Error.linker e)) := by
+    compileBinaryArtifact p entries = .error (binaryReportError (ResidentPanicReport.Error.linker e)) := by
   let policy := closedReportPolicy src entries
   have pv : rlValidatePolicy policy = .ok () := validatePolicy_closedApplicationAvailable_ok _ nd
   have pub : policy.publicExports = some (publicNames entries) := rfl
@@ -162,8 +162,7 @@ theorem propagate {p : ImpureProgram} {entries : Array Name} {src m : Fir.Wasm.M
     rfl
   unfold compileBinaryArtifact
   rw [lowered]
-  simp only [Bind.bind, Except.bind, prepared, report]
-  rfl
+  simp only [Except.mapError, Bind.bind, Except.bind, prepared, report]
 
 theorem reject {m : Fir.Wasm.Module} {r : RuntimeOp} {e : ResidentLiteral.LinkError}
     (pred : RuntimeOp → Bool) (ops : m.runtimeOperations.filter pred = #[r])

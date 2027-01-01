@@ -5221,8 +5221,8 @@ theorem compileBinaryArtifact_of_linked_valid
       art.linked = linked ∧
       art.source = source ∧
       art.bytes.size ≤ Fir.Compiler.Contract.maxBinaryBytes) ∨
-    Fir.Compiler.Contract.compileBinaryArtifact program entries =
-      .error Fir.Compiler.Contract.binaryTooLargeError := by
+    ∃ n, Fir.Compiler.Contract.compileBinaryArtifact program entries =
+      .error (Fir.Compiler.Contract.binaryTooLargeError n) := by
   obtain ⟨bytes, hEnc, _⟩ := encode_ok_of_validateModule hValid
   unfold Fir.Compiler.Contract.compileBinaryArtifact
   simp only [hTail, hLink, hMem, hOps, hImps, Except.mapError, Bind.bind, Except.bind,
@@ -5234,8 +5234,7 @@ theorem compileBinaryArtifact_of_linked_valid
     by_cases hSize : bs.size ≤ Fir.Compiler.Contract.maxBinaryBytes
     · left
       exact ⟨⟨bs, linked, source, hOk⟩, by simp [hSize], rfl, rfl, hSize⟩
-    · right
-      simp [hSize]
+    · exact .inr ⟨bs.size, by simp [hSize]⟩
 
 /-! Specializations to the current backend domain. -/
 

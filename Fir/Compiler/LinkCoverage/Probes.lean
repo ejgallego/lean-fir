@@ -33,7 +33,7 @@ private theorem compileBinaryArtifact_error_of_link_error
       (ResidentLinker.closedApplicationAvailablePolicy
         (BinaryNames.prepare source) (entries.map binaryName))
       (BinaryNames.prepare source) = .error err) :
-    compileBinaryArtifact program entries = .error (reprStr err) := by
+    compileBinaryArtifact program entries = .error (binaryReportError err) := by
   unfold compileBinaryArtifact
   simp only [hTail, hLink, Except.mapError, Bind.bind, Except.bind]
 
