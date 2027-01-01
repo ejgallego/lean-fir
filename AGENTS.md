@@ -241,15 +241,26 @@ If `main` advances during review, preserve the reviewed object and arrange one
 refreshed checkpoint. Only the integration coordinator lands with
 `git merge --ff-only`.
 
-Use Lean Beam for Lean iteration and focused checks for local steps.
-At an integration candidate, run:
+Use Lean Beam for Lean iteration and match validation cost to the stage:
 
-- `git diff --check` and `make check`;
-- for Wasm/Talos code or proofs, `make talos-check` after worktree-local
-  `make talos-setup`, plus the focused `lake build` proof cone;
-- for Wasm emitter artifacts, `bash integration/talos/artifact/check.sh`
-  (browser checks through `FIR_BROWSER`);
-- for Blueprint updates, `make blueprint` and `make blueprint-targets`.
+- **Working on a proof:** Lean Beam on the open file only.
+- **Local commit:** build the changed files and direct consumers with low
+  priority and few threads (`nice -n 19`, `LEAN_NUM_THREADS=4` to `6`,
+  `lake -Kjobs=2`).
+- **Ready for review:** `git diff --check`, `make check`, plus a build of the
+  main theorem if the work affects it. A branch waiting for its base should
+  not run full gates; one run on the final stack is enough.
+- **Landing on `main` (combined landings):** stack several independently
+  audited branches, run the full gate once on the combined stack, and land
+  them together (if a check fails, bisect the branches separately):
+  - `git diff --check` and `make check`;
+  - for Wasm/Talos code or proofs, `make talos-check` after worktree-local
+    `make talos-setup`, plus the focused `lake build` proof cone;
+  - for Wasm emitter artifacts, `bash integration/talos/artifact/check.sh`
+    (browser checks through `FIR_BROWSER`);
+  - for Blueprint updates, `make blueprint` and `make blueprint-targets`;
+  - trusted-definition comparison, full axiom check, and independent audits
+    remain mandatory before every landing.
 
 Documentation-only successors need not rebuild unchanged Talos code: cite its
 last checked commit separately, never as fresh exact-head evidence. Full gates
