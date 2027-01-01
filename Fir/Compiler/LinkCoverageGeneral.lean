@@ -1,5 +1,6 @@
 import Fir.Compiler.LinkCoverage.General
 import Fir.Compiler.LinkCoverage.ClosureLimitLink
+import Fir.Compiler.LinkCoverage.MetadataGuard
 import Fir.Compiler.LinkCoverage.NatLimitLink
 import Fir.Compiler.LinkCoverage.SourceWidths
 import Fir.Compiler.LinkCoverage.StringLimitLink
