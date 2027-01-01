@@ -5868,19 +5868,25 @@ private theorem u32_ofNat_add_one {a : Nat} (hFit : a + 1 < UInt32.size) :
   rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), show (1 : UInt32).toNat = 1 from rfl,
     UInt32.toNat_ofNat_of_lt' hFit, Nat.mod_eq_of_lt hFit]
 
-/-- Abstract local-slot updater for a 2-param, 34-local function (`params.length = 2`,
-`locals.length = 34`, empty operand stack) — avoids ever expanding a 34-element list! -/
-private def setMulLocal (ls : Wasm.Locals) (idx : Nat) (v : Value) : Wasm.Locals :=
+/-- Abstract local-slot updater for a 2-param, ≥34-local function (`params.length = 2`,
+`34 ≤ locals.length`, empty operand stack) — avoids ever expanding a 34/35-element list! -/
+def setMulLocal (ls : Wasm.Locals) (idx : Nat) (v : Value) : Wasm.Locals :=
   { ls with locals := ls.locals.set (idx - 2) v }
 
-private theorem locals_get_mk (ls : Wasm.Locals) (vs : List Value) (idx : Nat) :
+theorem locals_get_mk (ls : Wasm.Locals) (vs : List Value) (idx : Nat) :
     ({ ls with values := vs } : Wasm.Locals).get idx = ls.get idx := rfl
+
+theorem setMulLocal_set?_mk_ge (ls : Wasm.Locals) (vs : List Value) (idx : Nat) (v : Value)
+    {nLoc : Nat} (hP : ls.params.length = 2) (hL : ls.locals.length = nLoc)
+    (hNLoc : 34 ≤ nLoc) (hLo : 2 ≤ idx) (hHi : idx < 36) :
+    ({ ls with values := vs } : Wasm.Locals).set? idx v = some { setMulLocal ls idx v with values := vs } := by
+  simp only [Wasm.Locals.set?, hP, hL, show ¬ (idx < 2) by omega,
+    show idx < 2 + nLoc by omega, ↓reduceIte, setMulLocal]
 
 private theorem setMulLocal_set?_mk (ls : Wasm.Locals) (vs : List Value) (idx : Nat) (v : Value)
     (hP : ls.params.length = 2) (hL : ls.locals.length = 34) (hLo : 2 ≤ idx) (hHi : idx < 36) :
-    ({ ls with values := vs } : Wasm.Locals).set? idx v = some { setMulLocal ls idx v with values := vs } := by
-  simp only [Wasm.Locals.set?, hP, hL, show ¬ (idx < 2) by omega,
-    show idx < 2 + 34 by omega, ↓reduceIte, setMulLocal]
+    ({ ls with values := vs } : Wasm.Locals).set? idx v = some { setMulLocal ls idx v with values := vs } :=
+  setMulLocal_set?_mk_ge ls vs idx v hP hL (by decide) hLo hHi
 
 private theorem setMulLocal_set? {ls : Wasm.Locals} {idx : Nat} {v : Value}
     (hP : ls.params.length = 2) (hL : ls.locals.length = 34) (hLo : 2 ≤ idx) (hHi : idx < 36) :
@@ -5888,20 +5894,20 @@ private theorem setMulLocal_set? {ls : Wasm.Locals} {idx : Nat} {v : Value}
   simp only [Wasm.Locals.set?, hP, hL, show ¬ (idx < 2) by omega,
     show idx < 2 + 34 by omega, ↓reduceIte, setMulLocal]
 
-private theorem setMulLocal_params (ls : Wasm.Locals) (idx : Nat) (v : Value) :
+theorem setMulLocal_params (ls : Wasm.Locals) (idx : Nat) (v : Value) :
     (setMulLocal ls idx v).params = ls.params := rfl
 
-private theorem setMulLocal_params_len (ls : Wasm.Locals) (idx : Nat) (v : Value) :
+theorem setMulLocal_params_len (ls : Wasm.Locals) (idx : Nat) (v : Value) :
     (setMulLocal ls idx v).params.length = ls.params.length := rfl
 
-private theorem setMulLocal_with_values (ls : Wasm.Locals) (idx : Nat) (v : Value) :
+theorem setMulLocal_with_values (ls : Wasm.Locals) (idx : Nat) (v : Value) :
     ({ setMulLocal ls idx v with values := ls.values } : Wasm.Locals) = setMulLocal ls idx v := rfl
 
-private theorem setMulLocal_len (ls : Wasm.Locals) (idx : Nat) (v : Value) :
+theorem setMulLocal_len (ls : Wasm.Locals) (idx : Nat) (v : Value) :
     (setMulLocal ls idx v).locals.length = ls.locals.length := by
   simp [setMulLocal]
 
-private theorem setMulLocal_values (ls : Wasm.Locals) (idx : Nat) (v : Value) :
+theorem setMulLocal_values (ls : Wasm.Locals) (idx : Nat) (v : Value) :
     (setMulLocal ls idx v).values = ls.values := rfl
 
 private theorem u32_one_add_ofNat {a : Nat} (hFit : a + 1 < UInt32.size) :
@@ -5911,14 +5917,20 @@ private theorem u32_one_add_ofNat {a : Nat} (hFit : a + 1 < UInt32.size) :
 private theorem u32_addr_comm (p h d : UInt32) : d + (h + p) = p + h + d := by
   rw [UInt32.add_comm, UInt32.add_comm h p]
 
-private theorem setMulLocal_get_eq {ls : Wasm.Locals} {idx : Nat} {v : Value}
-    (hP : ls.params.length = 2) (hL : ls.locals.length = 34) (hLo : 2 ≤ idx) (hHi : idx < 36) :
+theorem setMulLocal_get_eq_ge {ls : Wasm.Locals} {idx : Nat} {v : Value} {nLoc : Nat}
+    (hP : ls.params.length = 2) (hL : ls.locals.length = nLoc) (hNLoc : 34 ≤ nLoc)
+    (hLo : 2 ≤ idx) (hHi : idx < 36) :
     (setMulLocal ls idx v).get idx = some v := by
   simp only [Wasm.Locals.get, setMulLocal, hP, List.length_set, hL, show ¬ (idx < 2) by omega,
-    show idx < 2 + 34 by omega, ↓reduceIte,
+    show idx < 2 + nLoc by omega, ↓reduceIte,
     List.getElem?_set_self (show idx - 2 < ls.locals.length by omega)]
 
-private theorem setMulLocal_get_ne {ls : Wasm.Locals} {idx j : Nat} {v : Value}
+private theorem setMulLocal_get_eq {ls : Wasm.Locals} {idx : Nat} {v : Value}
+    (hP : ls.params.length = 2) (hL : ls.locals.length = 34) (hLo : 2 ≤ idx) (hHi : idx < 36) :
+    (setMulLocal ls idx v).get idx = some v :=
+  setMulLocal_get_eq_ge hP hL (by decide) hLo hHi
+
+theorem setMulLocal_get_ne {ls : Wasm.Locals} {idx j : Nat} {v : Value}
     (hP : ls.params.length = 2) (hLo : 2 ≤ idx) (hNe : j ≠ idx) :
     (setMulLocal ls idx v).get j = ls.get j := by
   simp only [Wasm.Locals.get, setMulLocal, hP, List.length_set]
@@ -5930,11 +5942,11 @@ private theorem setMulLocal_get_ne {ls : Wasm.Locals} {idx j : Nat} {v : Value}
       exact List.getElem?_set_ne (by omega)
     · simp [hjHi]
 
-/-- Memory-level reading contract for a canonical natural operand `(w, x)` in `mem`:
+/-- Memory-level reading contract for a canonical natural or sign-magnitude operand `(w, x)` in `mem`:
 invariant under every write to a disjoint output buffer! -/
 def ReadsNatural (mem : Wasm.Mem) (w : UInt32) (x : Nat) : Prop :=
   (x ≤ maxImmediatePayload ∧ w = encNat x) ∨
-  (maxImmediatePayload < x ∧ (1 &&& w) = 0 ∧
+  (True ∧ (1 &&& w) = 0 ∧
     w.toNat + headerBytes + naturalLimbBytes * (naturalLimbs x).length ≤ UInt32.size ∧
     (∀ l < (naturalLimbs x).length,
       let p := w + UInt32.ofNat headerBytes + UInt32.ofNat (8 * l)
@@ -5973,7 +5985,7 @@ theorem ReadsNatural.of_natWordRel {s : MemoryState} {mem : Wasm.Mem} {w : UInt3
       change 1 &&& addr.value = 0
       rw [Nat.and_comm, show (1 : Nat) = 2 ^ 1 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; omega
     have hVal : (UInt32.ofNat addr.value).toNat = addr.value := UInt32.toNat_ofNat_of_lt' addr.isLt
-    refine Or.inr ⟨adm.heapBacked, hEven, by rw [hVal]; exact hFit, ?_, ?_⟩
+    refine Or.inr ⟨trivial, hEven, by rw [hVal]; exact hFit, ?_, ?_⟩
     · intro l hl
       obtain ⟨hB, hIn, hR⟩ := naturalAdmission_read64 memRel adm hFit hl
       exact ⟨by rw [hVal]; exact hB, hIn, hR⟩
@@ -5982,18 +5994,18 @@ theorem ReadsNatural.of_natWordRel {s : MemoryState} {mem : Wasm.Mem} {w : UInt3
       exact ⟨by rw [hVal]; exact hB, hIn, hR⟩
 
 /-- `ReadsNatural` is preserved whenever `mem'` has at least as many pages and
-agrees with `mem` on every payload byte of a heap-backed operand `w`. -/
+agrees with `mem` on every payload byte of a heap-backed (even-pointer) operand `w`. -/
 theorem ReadsNatural.of_mem_agree {mem mem' : Wasm.Mem} {w : UInt32} {x : Nat}
     (hr : ReadsNatural mem w x)
     (hPages : mem.pages ≤ mem'.pages)
-    (hAgree : maxImmediatePayload < x →
+    (hAgree : (1 &&& w) = 0 →
       ∀ p, w.toNat + headerBytes ≤ p →
         p < w.toNat + headerBytes + naturalLimbBytes * (naturalLimbs x).length →
         mem'.bytes p = mem.bytes p) :
     ReadsNatural mem' w x := by
-  rcases hr with hImm | ⟨hBig, hEven, hFit, hR64, hR32⟩
+  rcases hr with hImm | ⟨hTriv, hEven, hFit, hR64, hR32⟩
   · exact Or.inl hImm
-  · refine Or.inr ⟨hBig, hEven, hFit, ?_, ?_⟩
+  · refine Or.inr ⟨hTriv, hEven, hFit, ?_, ?_⟩
     · intro l hl
       obtain ⟨hP, hIn, hEq⟩ := hR64 l hl
       have hL : naturalLimbBytes = 8 := rfl
@@ -6002,7 +6014,7 @@ theorem ReadsNatural.of_mem_agree {mem mem' : Wasm.Mem} {w : UInt32} {x : Nat}
       unfold Wasm.Mem.read64
       have hAg : ∀ j < 8, mem'.bytes ((w + UInt32.ofNat headerBytes + UInt32.ofNat (8 * l)).toNat + j) =
           mem.bytes ((w + UInt32.ofNat headerBytes + UInt32.ofNat (8 * l)).toNat + j) := by
-        intro j hj; apply hAgree hBig; rw [hP]; omega; rw [hP, hL]; omega
+        intro j hj; apply hAgree hEven; rw [hP]; omega; rw [hP, hL]; omega
       have h0 := hAg 0 (by decide); rw [Nat.add_zero] at h0
       rw [h0, hAg 1 (by decide), hAg 2 (by decide), hAg 3 (by decide),
           hAg 4 (by decide), hAg 5 (by decide), hAg 6 (by decide), hAg 7 (by decide)]
@@ -6014,7 +6026,7 @@ theorem ReadsNatural.of_mem_agree {mem mem' : Wasm.Mem} {w : UInt32} {x : Nat}
       unfold Wasm.Mem.read32
       have hAg : ∀ j < 4, mem'.bytes ((w + UInt32.ofNat headerBytes + UInt32.ofNat (4 * d)).toNat + j) =
           mem.bytes ((w + UInt32.ofNat headerBytes + UInt32.ofNat (4 * d)).toNat + j) := by
-        intro j hj; apply hAgree hBig; rw [hP]; omega; rw [hP, hL]; omega
+        intro j hj; apply hAgree hEven; rw [hP]; omega; rw [hP, hL]; omega
       have h0 := hAg 0 (by decide); rw [Nat.add_zero] at h0
       rw [h0, hAg 1 (by decide), hAg 2 (by decide), hAg 3 (by decide)]
 
@@ -6127,13 +6139,13 @@ private def mulCombaOuterBodyProg (writeOut : Bool) : Wasm.Program :=
    .localGet 32, .constI64 32, .shrUI64, .localSet 32,
    .localGet 13, .const 1, .add, .localSet 13, .br 0]
 
-private def mulCombaPassProg (writeOut : Bool) : Wasm.Program :=
+def mulCombaPassProg (writeOut : Bool) : Wasm.Program :=
   [.constI64 0, .localSet 31, .constI64 0, .localSet 32] ++
   (if writeOut then [] else [.const 0, .localSet 35]) ++
   [.const 0, .localSet 13,
    .block 0 0 [.loop 0 0 (mulCombaOuterBodyProg writeOut)]]
 
-private def mulDetermineExactCountProg : Wasm.Program :=
+def mulDetermineExactCountProg : Wasm.Program :=
   [.localGet 2, .const 1, .sub, .localSet 13] ++
   mulLoadLimb64Prog 0 13 16 ++
   [.localGet 3, .const 1, .sub, .localSet 13] ++
@@ -6861,14 +6873,15 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
 from `ptr` into `dest`, preserving all other locals and memory. -/
 private theorem wp_mulLoadLimb64 {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
     {st : Wasm.Store host} {ls : Wasm.Locals} {rest : Wasm.Program} {Q : Wasm.Assertion host}
-    {ptr idx dest l xv : Nat} {pw : UInt32}
-    (hP : ls.params.length = 2) (hL : ls.locals.length = 34)
+    {ptr idx dest l xv nLoc : Nat} {pw : UInt32}
+    (hP : ls.params.length = 2) (hL : ls.locals.length = nLoc)
     (hDestLo : 2 ≤ dest) (hDestHi : dest < 36)
     (hPtr : ls.get ptr = some (.i32 pw))
     (hIdx : ls.get idx = some (.i32 (UInt32.ofNat l)))
     (hRead : ReadsNatural st.mem pw xv)
     (hl : l < (naturalLimbs xv).length)
-    (hK : Wasm.wp n rest Q st (setMulLocal ls dest (.i64 (UInt64.ofNat (natLimb64 xv l)))) env) :
+    (hK : Wasm.wp n rest Q st (setMulLocal ls dest (.i64 (UInt64.ofNat (natLimb64 xv l)))) env)
+    (hNLoc : 34 ≤ nLoc := by decide) :
     Wasm.wp n (mulLoadLimb64Prog ptr idx dest ++ rest) Q st ls env := by
   simp only [mulLoadLimb64Prog, List.cons_append, List.nil_append,
     Wasm.wp_localGet_cons, hPtr, Wasm.wp_const_cons, Wasm.wp_and_cons]
@@ -6894,7 +6907,7 @@ private theorem wp_mulLoadLimb64 {host : Type} {n : Wasm.Module} {env : Wasm.Hos
     simp only [Wasm.wp_localGet_cons, hPtr, Wasm.wp_const_cons, Wasm.wp_shrU_cons,
       show ((1 : UInt32) % 32) = 1 from rfl, hShr,
       Wasm.wp_extendUI32_cons, hLimb0, Wasm.wp_localSet_cons,
-      setMulLocal_set?_mk, hP, hL, hDestLo, hDestHi, Wasm.wp_nil,
+      setMulLocal_set?_mk_ge, hP, hL, hNLoc, hDestLo, hDestHi, Wasm.wp_nil,
       List.take_zero, List.drop_zero, List.nil_append, setMulLocal_with_values]
     exact hK
   · rw [hEven, ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
@@ -6918,7 +6931,7 @@ private theorem wp_mulLoadLimb64 {host : Type} {n : Wasm.Module} {env : Wasm.Hos
       Wasm.wp_localGet_cons, locals_get_mk, hPtr, hIdx, Wasm.wp_const_cons, Wasm.wp_add_cons, Wasm.wp_shl_cons,
       show ((3 : UInt32) % 32) = 3 from rfl, hShl, u32_addr_comm,
       Wasm.wp_load64_cons, hNotOob, ↓reduceIte, UInt32.add_zero, hVal,
-      Wasm.wp_localSet_cons, setMulLocal_set?_mk, hP, hL, hDestLo, hDestHi, Wasm.wp_nil,
+      Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, hP, hL, hNLoc, hDestLo, hDestHi, Wasm.wp_nil,
       List.take_zero, List.drop_zero, List.nil_append, setMulLocal_with_values]
     exact hK
 
@@ -6926,14 +6939,15 @@ private theorem wp_mulLoadLimb64 {host : Type} {n : Wasm.Module} {env : Wasm.Hos
 from `ptr` into `dest`, preserving all other locals and memory. -/
 private theorem wp_mulDigit {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
     {st : Wasm.Store host} {ls : Wasm.Locals} {rest : Wasm.Program} {Q : Wasm.Assertion host}
-    {ptr idx dest d xv : Nat} {pw : UInt32}
-    (hP : ls.params.length = 2) (hL : ls.locals.length = 34)
+    {ptr idx dest d xv nLoc : Nat} {pw : UInt32}
+    (hP : ls.params.length = 2) (hL : ls.locals.length = nLoc)
     (hDestLo : 2 ≤ dest) (hDestHi : dest < 36)
     (hPtr : ls.get ptr = some (.i32 pw))
     (hIdx : ls.get idx = some (.i32 (UInt32.ofNat d)))
     (hRead : ReadsNatural st.mem pw xv)
     (hd : d < 2 * (naturalLimbs xv).length)
-    (hK : Wasm.wp n rest Q st (setMulLocal ls dest (.i32 (UInt32.ofNat (natDigit32 xv d)))) env) :
+    (hK : Wasm.wp n rest Q st (setMulLocal ls dest (.i32 (UInt32.ofNat (natDigit32 xv d)))) env)
+    (hNLoc : 34 ≤ nLoc := by decide) :
     Wasm.wp n (mulDigitProg ptr idx dest ++ rest) Q st ls env := by
   simp only [mulDigitProg, List.cons_append, List.nil_append,
     Wasm.wp_localGet_cons, hPtr, Wasm.wp_const_cons, Wasm.wp_and_cons]
@@ -6960,7 +6974,7 @@ private theorem wp_mulDigit {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv 
           Nat.shiftRight_eq_div_pow]; omega
       simp only [Wasm.wp_localGet_cons, hPtr, Wasm.wp_const_cons, Wasm.wp_shrU_cons,
         show ((1 : UInt32) % 32) = 1 from rfl, hShr,
-        Wasm.wp_localSet_cons, setMulLocal_set?_mk, hP, hL, hDestLo, hDestHi, Wasm.wp_nil,
+        Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, hP, hL, hNLoc, hDestLo, hDestHi, Wasm.wp_nil,
         List.take_zero, List.drop_zero, List.nil_append, setMulLocal_with_values]
       exact hK
     · have hd1 : d = 1 := by omega
@@ -6970,7 +6984,7 @@ private theorem wp_mulDigit {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv 
         unfold natDigit32; rw [Nat.mul_one, Nat.div_eq_of_lt (by omega), Nat.zero_mod]
       rw [hDig1] at hK
       simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons,
-        setMulLocal_set?_mk, hP, hL, hDestLo, hDestHi, Wasm.wp_nil,
+        setMulLocal_set?_mk_ge, hP, hL, hNLoc, hDestLo, hDestHi, Wasm.wp_nil,
         List.take_zero, List.drop_zero, List.nil_append, setMulLocal_with_values]
       exact hK
   · rw [hEven, ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
@@ -6994,7 +7008,7 @@ private theorem wp_mulDigit {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv 
       Wasm.wp_localGet_cons, locals_get_mk, hPtr, hIdx, Wasm.wp_const_cons, Wasm.wp_add_cons, Wasm.wp_shl_cons,
       show ((2 : UInt32) % 32) = 2 from rfl, hShl, u32_addr_comm,
       Wasm.wp_load32_cons, hNotOob, ↓reduceIte, UInt32.add_zero, hVal,
-      Wasm.wp_localSet_cons, setMulLocal_set?_mk, hP, hL, hDestLo, hDestHi, Wasm.wp_nil,
+      Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, hP, hL, hNLoc, hDestLo, hDestHi, Wasm.wp_nil,
       List.take_zero, List.drop_zero, List.nil_append, setMulLocal_with_values]
     exact hK
 
@@ -7002,15 +7016,16 @@ private theorem wp_mulDigit {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv 
 in locals `27` and `28`, preserving memory and every local outside `18..28`. -/
 private theorem wp_mul128Top {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
     {st : Wasm.Store host} {ls : Wasm.Locals} {rest : Wasm.Program} {Q : Wasm.Assertion host}
-    {tA tB : UInt64}
-    (hP : ls.params.length = 2) (hL : ls.locals.length = 34)
+    {nLoc : Nat} {tA tB : UInt64}
+    (hP : ls.params.length = 2) (hL : ls.locals.length = nLoc)
     (hA : ls.get 16 = some (.i64 tA)) (hB : ls.get 17 = some (.i64 tB))
     (hK : ∀ ls' lo64 hi64,
-      ls'.params = ls.params → ls'.locals.length = 34 → ls'.values = ls.values →
+      ls'.params = ls.params → ls'.locals.length = nLoc → ls'.values = ls.values →
       (∀ idx, idx < 18 ∨ 28 < idx → ls'.get idx = ls.get idx) →
       ls'.get 27 = some (.i64 lo64) → ls'.get 28 = some (.i64 hi64) →
       lo64.toNat + 2 ^ 64 * hi64.toNat = tA.toNat * tB.toNat →
-      Wasm.wp n rest Q st ls' env) :
+      Wasm.wp n rest Q st ls' env)
+    (hNLoc : 34 ≤ nLoc := by decide) :
     Wasm.wp n (mul128TopProg ++ rest) Q st ls env := by
   simp only [mul128TopProg, List.cons_append, List.nil_append,
     Wasm.wp_localGet_cons, locals_get_mk, Wasm.wp_constI64_cons, Wasm.wp_andI64_cons,
@@ -7018,9 +7033,9 @@ private theorem wp_mul128Top {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv
     Wasm.wp_orI64_cons, Wasm.wp_localSet_cons,
     show ((32 : UInt64) % 64) = 32 from rfl,
     hA, hB, ne_eq, not_false_eq_true,
-    setMulLocal_set?_mk, setMulLocal_get_eq, setMulLocal_get_ne,
+    setMulLocal_set?_mk_ge, setMulLocal_get_eq_ge, setMulLocal_get_ne,
     setMulLocal_params_len, setMulLocal_len, setMulLocal_values,
-    hP, hL,
+    hP, hL, hNLoc,
     show (2 : Nat) ≤ 18 by decide, show (18 : Nat) < 36 by decide,
     show (2 : Nat) ≤ 19 by decide, show (19 : Nat) < 36 by decide,
     show (2 : Nat) ≤ 20 by decide, show (20 : Nat) < 36 by decide,
@@ -7051,9 +7066,9 @@ private theorem wp_mul128Top {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv
     rw [locals_get_mk]
     repeat rw [setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by omega)]
   · rw [locals_get_mk, setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by decide)]
-    exact setMulLocal_get_eq (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) (by decide) (by decide)
+    exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) hNLoc (by decide) (by decide)
   · rw [locals_get_mk]
-    exact setMulLocal_get_eq (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) (by decide) (by decide)
+    exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) hNLoc (by decide) (by decide)
   · exact mul128Top_arith tA tB
 
 /-- Inner loop WP for `mulCombaInnerBodyProg` (shared between dry-run and write passes!):
@@ -7061,8 +7076,8 @@ accumulates `∑_{i = i0}^{iEnd - 1} natDigit32 xv i * natDigit32 yv (k - i)` in
 with zero memory modification and zero overflow (for `min na32 nb32 ≤ 2^30`). -/
 private theorem wp_mulCombaInner {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
     {st : Wasm.Store host} {ls : Wasm.Locals} {rest : Wasm.Program} {Q : Wasm.Assertion host}
-    {xv yv k i0 : Nat} {aw bw : UInt32} {accLo0 accHi0 : UInt64}
-    (hP : ls.params.length = 2) (hL : ls.locals.length = 34) (hVals : ls.values = [])
+    {xv yv k i0 nLoc : Nat} {aw bw : UInt32} {accLo0 accHi0 : UInt64}
+    (hP : ls.params.length = 2) (hL : ls.locals.length = nLoc) (hVals : ls.values = [])
     (hA : ls.get 0 = some (.i32 aw)) (hB : ls.get 1 = some (.i32 bw))
     (hRA : ReadsNatural st.mem aw xv) (hRB : ReadsNatural st.mem bw yv)
     (hNaFit : 2 * (naturalLimbs xv).length < UInt32.size)
@@ -7081,13 +7096,14 @@ private theorem wp_mulCombaInner {host : Type} {n : Wasm.Module} {env : Wasm.Hos
         sumRange (combaIStart (2 * (naturalLimbs yv).length) k) i0
           (fun r => natDigit32 xv r * natDigit32 yv (k - r)))
     (hPost : ∀ ls' accLoF accHiF,
-      ls'.params = ls.params → ls'.locals.length = 34 → ls'.values = [] →
-      (∀ idx, idx < 10 ∨ idx = 11 ∨ idx = 13 ∨ idx = 35 → ls'.get idx = ls.get idx) →
+      ls'.params = ls.params → ls'.locals.length = nLoc → ls'.values = [] →
+      (∀ idx, idx < 10 ∨ idx = 11 ∨ idx = 13 ∨ idx = 27 ∨ idx = 35 ∨ 36 ≤ idx → ls'.get idx = ls.get idx) →
       ls'.get 31 = some (.i64 accLoF) → ls'.get 32 = some (.i64 accHiF) →
       accLoF.toNat + 2 ^ 64 * accHiF.toNat =
         combaAcc xv yv (2 * (naturalLimbs xv).length) (2 * (naturalLimbs yv).length) k →
       accHiF.toNat < 2 ^ 30 →
-      Wasm.wp n rest Q st ls' env) :
+      Wasm.wp n rest Q st ls' env)
+    (hNLoc : 34 ≤ nLoc := by decide) :
     Wasm.wp n (.block 0 0 [.loop 0 0 mulCombaInnerBodyProg] :: rest) Q st ls env := by
   set na32 := 2 * (naturalLimbs xv).length
   set nb32 := 2 * (naturalLimbs yv).length
@@ -7097,8 +7113,8 @@ private theorem wp_mulCombaInner {host : Type} {n : Wasm.Module} {env : Wasm.Hos
   have hGo : ∀ (rem : Nat) (iCur : Nat) (lsC : Wasm.Locals) (loC hiC : UInt64),
       iEndV - iCur = rem →
       combaIStart nb32 k ≤ iCur → iCur ≤ iEndV →
-      lsC.params = ls.params → lsC.locals.length = 34 → lsC.values = [] →
-      (∀ idx, idx < 10 ∨ idx = 11 ∨ idx = 13 ∨ idx = 35 → lsC.get idx = ls.get idx) →
+      lsC.params = ls.params → lsC.locals.length = nLoc → lsC.values = [] →
+      (∀ idx, idx < 10 ∨ idx = 11 ∨ idx = 13 ∨ idx = 27 ∨ idx = 35 ∨ 36 ≤ idx → lsC.get idx = ls.get idx) →
       lsC.get 10 = some (.i32 (UInt32.ofNat iCur)) →
       lsC.get 31 = some (.i64 loC) → lsC.get 32 = some (.i64 hiC) →
       loC.toNat + 2 ^ 64 * hiC.toNat =
@@ -7164,33 +7180,33 @@ private theorem wp_mulCombaInner {host : Type} {n : Wasm.Module} {env : Wasm.Hos
         cases lsC; simp at hVC; subst hVC; rfl
       rw [hLsCId]
       simp only [Wasm.wp_localGet_cons, locals_get_mk, h13C, hIC, Wasm.wp_sub_cons, hSubJ,
-        Wasm.wp_localSet_cons, setMulLocal_set?_mk, hP2, hLC,
+        Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, hP2, hLC, hNLoc,
         show (2 : Nat) ≤ 12 by decide, show (12 : Nat) < 36 by decide]
       have hLs1Eq : ({ setMulLocal lsC 12 (.i32 (UInt32.ofNat (k - iCur))) with values := lsC.values } : Wasm.Locals) =
           setMulLocal lsC 12 (.i32 (UInt32.ofNat (k - iCur))) := rfl
       rw [hLs1Eq]
       set ls1 := setMulLocal lsC 12 (.i32 (UInt32.ofNat (k - iCur)))
       have hLs1P : ls1.params.length = 2 := hP2
-      have hLs1L : ls1.locals.length = 34 := by rw [setMulLocal_len, hLC]
+      have hLs1L : ls1.locals.length = nLoc := by rw [setMulLocal_len, hLC]
       apply wp_mulDigit hLs1P hLs1L (by decide) (by decide)
         (by rw [setMulLocal_get_ne hP2 (by decide) (by decide), h0C])
-        (by rw [setMulLocal_get_ne hP2 (by decide) (by decide), hIC]) hRA hILtNa
+        (by rw [setMulLocal_get_ne hP2 (by decide) (by decide), hIC]) hRA hILtNa _ hNLoc
       set ls2 := setMulLocal ls1 14 (.i32 (UInt32.ofNat (natDigit32 xv iCur)))
       have hLs2P : ls2.params.length = 2 := hLs1P
-      have hLs2L : ls2.locals.length = 34 := by rw [setMulLocal_len, hLs1L]
+      have hLs2L : ls2.locals.length = nLoc := by rw [setMulLocal_len, hLs1L]
       apply wp_mulDigit hLs2P hLs2L (by decide) (by decide)
         (by rw [setMulLocal_get_ne hLs1P (by decide) (by decide),
           setMulLocal_get_ne hP2 (by decide) (by decide), h1C])
-        (by rw [setMulLocal_get_ne hLs1P (by decide) (by decide),
-          setMulLocal_get_eq hP2 hLC (by decide) (by decide)]) hRB hJLtNb
+        (by rw [setMulLocal_get_ne hLs1P (by decide) (by decide)]
+            exact setMulLocal_get_eq_ge hP2 hLC hNLoc (by decide) (by decide)) hRB hJLtNb _ hNLoc
       set ls3 := setMulLocal ls2 15 (.i32 (UInt32.ofNat (natDigit32 yv (k - iCur))))
       have hLs3P : ls3.params.length = 2 := hLs2P
-      have hLs3L : ls3.locals.length = 34 := by rw [setMulLocal_len, hLs2L]
+      have hLs3L : ls3.locals.length = nLoc := by rw [setMulLocal_len, hLs2L]
       have h14_3 : ls3.get 14 = some (.i32 (UInt32.ofNat (natDigit32 xv iCur))) := by
         rw [setMulLocal_get_ne hLs2P (by decide) (by decide)]
-        exact setMulLocal_get_eq hLs1P hLs1L (by decide) (by decide)
+        exact setMulLocal_get_eq_ge hLs1P hLs1L hNLoc (by decide) (by decide)
       have h15_3 : ls3.get 15 = some (.i32 (UInt32.ofNat (natDigit32 yv (k - iCur)))) :=
-        setMulLocal_get_eq hLs2P hLs2L (by decide) (by decide)
+        setMulLocal_get_eq_ge hLs2P hLs2L hNLoc (by decide) (by decide)
       have h31_3 : ls3.get 31 = some (.i64 loC) := by
         rw [setMulLocal_get_ne hLs2P (by decide) (by decide),
           setMulLocal_get_ne hLs1P (by decide) (by decide),
@@ -7226,9 +7242,9 @@ private theorem wp_mulCombaInner {host : Type} {n : Wasm.Module} {env : Wasm.Hos
         exact Nat.lt_of_mul_lt_mul_left this
       have hAdd1I : (1 : UInt32) + UInt32.ofNat iCur = UInt32.ofNat (iCur + 1) := u32_one_add_ofNat (by omega)
       simp only [Wasm.wp_localGet_cons, locals_get_mk, h14_3, h15_3, Wasm.wp_extendUI32_cons, Wasm.wp_mulI64_cons,
-        Wasm.wp_localSet_cons, setMulLocal_set?_mk, ne_eq, not_false_eq_true,
-        setMulLocal_get_eq, setMulLocal_get_ne, setMulLocal_params_len, setMulLocal_len,
-        hLs3P, hLs3L, h31_3, Wasm.wp_addI64_cons, Wasm.wp_ltUI64_cons,
+        Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, ne_eq, not_false_eq_true,
+        setMulLocal_get_eq_ge, setMulLocal_get_ne, setMulLocal_params_len, setMulLocal_len,
+        hLs3P, hLs3L, hNLoc, h31_3, Wasm.wp_addI64_cons, Wasm.wp_ltUI64_cons,
         show (2 : Nat) ≤ 33 by decide, show (33 : Nat) < 36 by decide,
         show (2 : Nat) ≤ 34 by decide, show (34 : Nat) < 36 by decide,
         show (31 : Nat) ≠ 33 by decide, show (31 : Nat) ≠ 34 by decide]
@@ -7263,9 +7279,9 @@ private theorem wp_mulCombaInner {host : Type} {n : Wasm.Module} {env : Wasm.Hos
       · rw [ifTrue' hLtC, ifTrue' (by decide : (1 : UInt32) ≠ 0)]
         simp only [Wasm.wp_localGet_cons, locals_get_mk, Wasm.wp_constI64_cons, Wasm.wp_addI64_cons,
           Wasm.wp_localSet_cons, Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
-          setMulLocal_set?_mk, setMulLocal_get_eq, setMulLocal_get_ne, ne_eq, not_false_eq_true,
+          setMulLocal_set?_mk_ge, setMulLocal_get_eq_ge, setMulLocal_get_ne, ne_eq, not_false_eq_true,
           setMulLocal_params_len, setMulLocal_len, setMulLocal_values,
-          hLs3P, hLs3L, h32_3, h10_3, hVC,
+          hLs3P, hLs3L, hNLoc, h32_3, h10_3, hVC,
           show (2 : Nat) ≤ 34 by decide, show (34 : Nat) < 36 by decide,
           show (2 : Nat) ≤ 33 by decide, show (33 : Nat) < 36 by decide,
           show (2 : Nat) ≤ 32 by decide, show (32 : Nat) < 36 by decide,
@@ -7284,19 +7300,19 @@ private theorem wp_mulCombaInner {host : Type} {n : Wasm.Module} {env : Wasm.Hos
           repeat rw [setMulLocal_get_ne (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by decide) (by omega)]
           exact hPres idx hIdx
         · rw [locals_get_mk]
-          exact setMulLocal_get_eq (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by simp [ls3, ls2, ls1, setMulLocal_len, hLC]) (by decide) (by decide)
+          exact setMulLocal_get_eq_ge (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by simp [ls3, ls2, ls1, setMulLocal_len, hLC]) hNLoc (by decide) (by decide)
         · rw [locals_get_mk, setMulLocal_get_ne (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by decide) (by decide)]
-          exact setMulLocal_get_eq (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by simp [ls3, ls2, ls1, setMulLocal_len, hLC]) (by decide) (by decide)
+          exact setMulLocal_get_eq_ge (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by simp [ls3, ls2, ls1, setMulLocal_len, hLC]) hNLoc (by decide) (by decide)
         · rw [locals_get_mk, setMulLocal_get_ne (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by decide) (by decide),
             setMulLocal_get_ne (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by decide) (by decide)]
-          exact setMulLocal_get_eq (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by simp [ls3, ls2, ls1, setMulLocal_len, hLC]) (by decide) (by decide)
+          exact setMulLocal_get_eq_ge (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by simp [ls3, ls2, ls1, setMulLocal_len, hLC]) hNLoc (by decide) (by decide)
         · simpa [hLtC] using hNextAcc
       · rw [ifFalse' hLtC, ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0), Wasm.wp_nil]
         simp only [List.take_zero, List.drop_zero, List.nil_append,
           Wasm.wp_localGet_cons, locals_get_mk, Wasm.wp_const_cons, Wasm.wp_add_cons, Wasm.wp_localSet_cons,
-          setMulLocal_set?_mk, setMulLocal_get_eq, setMulLocal_get_ne, ne_eq, not_false_eq_true,
+          setMulLocal_set?_mk_ge, setMulLocal_get_eq_ge, setMulLocal_get_ne, ne_eq, not_false_eq_true,
           setMulLocal_params_len, setMulLocal_len, setMulLocal_values,
-          hLs3P, hLs3L, h10_3, hVC,
+          hLs3P, hLs3L, hNLoc, h10_3, hVC,
           show (2 : Nat) ≤ 34 by decide, show (34 : Nat) < 36 by decide,
           show (2 : Nat) ≤ 33 by decide, show (33 : Nat) < 36 by decide,
           show (2 : Nat) ≤ 31 by decide, show (31 : Nat) < 36 by decide,
@@ -7312,9 +7328,9 @@ private theorem wp_mulCombaInner {host : Type} {n : Wasm.Module} {env : Wasm.Hos
           repeat rw [setMulLocal_get_ne (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by decide) (by omega)]
           exact hPres idx hIdx
         · rw [locals_get_mk]
-          exact setMulLocal_get_eq (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by simp [ls3, ls2, ls1, setMulLocal_len, hLC]) (by decide) (by decide)
+          exact setMulLocal_get_eq_ge (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by simp [ls3, ls2, ls1, setMulLocal_len, hLC]) hNLoc (by decide) (by decide)
         · rw [locals_get_mk, setMulLocal_get_ne (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by decide) (by decide)]
-          exact setMulLocal_get_eq (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by simp [ls3, ls2, ls1, setMulLocal_len, hLC]) (by decide) (by decide)
+          exact setMulLocal_get_eq_ge (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by simp [ls3, ls2, ls1, setMulLocal_len, hLC]) hNLoc (by decide) (by decide)
         · rw [locals_get_mk, setMulLocal_get_ne (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by decide) (by decide),
             setMulLocal_get_ne (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by decide) (by decide),
             setMulLocal_get_ne (by simp [ls3, ls2, ls1, setMulLocal_params, hP2]) (by decide) (by decide),
@@ -7361,18 +7377,19 @@ private theorem comba_shift32_arith (accLo accHi : UInt64) (hHi : accHi.toNat < 
 /-- Helper: `wp` for the Comba loop setup (`i := iStart`, `iEnd := min na32 (k + 1)`). -/
 private theorem wp_mulCombaColSetup {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
     {st : Wasm.Store host} {ls : Wasm.Locals} {rest : Wasm.Program} {Q : Wasm.Assertion host}
-    {na32 nb32 k : Nat}
-    (hP : ls.params.length = 2) (hL : ls.locals.length = 34) (hVals : ls.values = [])
+    {na32 nb32 k nLoc : Nat}
+    (hP : ls.params.length = 2) (hL : ls.locals.length = nLoc) (hVals : ls.values = [])
     (hNaFit : na32 < UInt32.size) (hNbFit : nb32 < UInt32.size) (hKFit : k + 1 < UInt32.size)
     (h4 : ls.get 4 = some (.i32 (UInt32.ofNat na32)))
     (h5 : ls.get 5 = some (.i32 (UInt32.ofNat nb32)))
     (h13 : ls.get 13 = some (.i32 (UInt32.ofNat k)))
     (hPost : ∀ ls',
-      ls'.params = ls.params → ls'.locals.length = 34 → ls'.values = [] →
+      ls'.params = ls.params → ls'.locals.length = nLoc → ls'.values = [] →
       (∀ idx, idx ≠ 10 → idx ≠ 11 → ls'.get idx = ls.get idx) →
       ls'.get 10 = some (.i32 (UInt32.ofNat (combaIStart nb32 k))) →
       ls'.get 11 = some (.i32 (UInt32.ofNat (combaIEnd na32 k))) →
-      Wasm.wp n rest Q st ls' env) :
+      Wasm.wp n rest Q st ls' env)
+    (hNLoc : 34 ≤ nLoc := by decide) :
     Wasm.wp n ([.localGet 13, .localGet 5, .ltU,
       .iff 0 0 [.const 0, .localSet 10]
         [.localGet 13, .localGet 5, .sub, .const 1, .add, .localSet 10],
@@ -7385,7 +7402,7 @@ private theorem wp_mulCombaColSetup {host : Type} {n : Wasm.Module} {env : Wasm.
   simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons, locals_get_mk, h13, h5, Wasm.wp_ltU_cons]
   apply Wasm.wp_iff_cons rfl
   have hAfterI : ∀ (ls1 : Wasm.Locals),
-      ls1.params = ls.params → ls1.locals.length = 34 → ls1.values = [] →
+      ls1.params = ls.params → ls1.locals.length = nLoc → ls1.values = [] →
       (∀ idx, idx ≠ 10 → ls1.get idx = ls.get idx) →
       ls1.get 10 = some (.i32 (UInt32.ofNat (combaIStart nb32 k))) →
       Wasm.wp n (.localGet 13 :: .const 1 :: .add :: .localSet 11 ::
@@ -7396,14 +7413,14 @@ private theorem wp_mulCombaColSetup {host : Type} {n : Wasm.Module} {env : Wasm.
     have h13_1 : ls1.get 13 = some (.i32 (UInt32.ofNat k)) := by rw [hPres1 13 (by decide), h13]
     have h4_1 : ls1.get 4 = some (.i32 (UInt32.ofNat na32)) := by rw [hPres1 4 (by decide), h4]
     simp only [Wasm.wp_localGet_cons, locals_get_mk, h13_1, Wasm.wp_const_cons, Wasm.wp_add_cons, hK1,
-      Wasm.wp_localSet_cons, setMulLocal_set?_mk, setMulLocal_get_eq, setMulLocal_get_ne, ne_eq, not_false_eq_true,
-      setMulLocal_params_len, setMulLocal_len, hP1', hL1, h4_1,
+      Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, setMulLocal_get_eq_ge, setMulLocal_get_ne, ne_eq, not_false_eq_true,
+      setMulLocal_params_len, setMulLocal_len, hP1', hL1, hNLoc, h4_1,
       show (2 : Nat) ≤ 11 by decide, show (11 : Nat) < 36 by decide, show (4 : Nat) ≠ 11 by decide,
       Wasm.wp_ltU_cons]
     apply Wasm.wp_iff_cons rfl
     set ls2 := setMulLocal ls1 11 (.i32 (UInt32.ofNat (k + 1)))
     have hP2' : ls2.params.length = 2 := hP1'
-    have hL2' : ls2.locals.length = 34 := by rw [setMulLocal_len, hL1]
+    have hL2' : ls2.locals.length = nLoc := by rw [setMulLocal_len, hL1]
     have hV2' : ls2.values = [] := hV1
     have h4_2 : ls2.get 4 = some (.i32 (UInt32.ofNat na32)) := by
       rw [setMulLocal_get_ne hP1' (by decide) (by decide), h4_1]
@@ -7413,7 +7430,7 @@ private theorem wp_mulCombaColSetup {host : Type} {n : Wasm.Module} {env : Wasm.
           UInt32.toNat_ofNat_of_lt' hKFit]; exact hMin
       rw [ifTrue' hLtU, ifTrue' (by decide : (1 : UInt32) ≠ 0)]
       simp only [Wasm.wp_localGet_cons, locals_get_mk, h4_2, Wasm.wp_localSet_cons,
-        setMulLocal_set?_mk, hP2', hL2', show (2 : Nat) ≤ 11 by decide, show (11 : Nat) < 36 by decide,
+        setMulLocal_set?_mk_ge, hP2', hL2', hNLoc, show (2 : Nat) ≤ 11 by decide, show (11 : Nat) < 36 by decide,
         Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, setMulLocal_values, hV2', hV1]
       rw [hLsId _ (by simp [setMulLocal_values, hV2'])]
       exact hPost _ (by simpa [ls2, setMulLocal_params] using hP1) (by simp [ls2, setMulLocal_len, hL1]) hV1
@@ -7424,7 +7441,7 @@ private theorem wp_mulCombaColSetup {host : Type} {n : Wasm.Module} {env : Wasm.
           setMulLocal_get_ne hP1' (by decide) (by decide), h10_1])
         (by
           rw [show combaIEnd na32 k = na32 by unfold combaIEnd; omega]
-          exact setMulLocal_get_eq hP2' hL2' (by decide) (by decide))
+          exact setMulLocal_get_eq_ge hP2' hL2' hNLoc (by decide) (by decide))
     · have hNotLt : ¬ (UInt32.ofNat na32 < UInt32.ofNat (k + 1)) := by
         rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' hNaFit,
           UInt32.toNat_ofNat_of_lt' hKFit]; omega
@@ -7436,21 +7453,21 @@ private theorem wp_mulCombaColSetup {host : Type} {n : Wasm.Module} {env : Wasm.
         (by rw [setMulLocal_get_ne hP1' (by decide) (by decide), h10_1])
         (by
           rw [show combaIEnd na32 k = k + 1 by unfold combaIEnd; omega]
-          exact setMulLocal_get_eq hP1' hL1 (by decide) (by decide))
+          exact setMulLocal_get_eq_ge hP1' hL1 hNLoc (by decide) (by decide))
   by_cases hk : k < nb32
   · have hLtU : UInt32.ofNat k < UInt32.ofNat nb32 := by
       rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
         UInt32.toNat_ofNat_of_lt' hNbFit]; exact hk
     rw [ifTrue' hLtU, ifTrue' (by decide : (1 : UInt32) ≠ 0)]
     simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons,
-      setMulLocal_set?_mk, hP, hL, show (2 : Nat) ≤ 10 by decide, show (10 : Nat) < 36 by decide,
+      setMulLocal_set?_mk_ge, hP, hL, hNLoc, show (2 : Nat) ≤ 10 by decide, show (10 : Nat) < 36 by decide,
       Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, setMulLocal_values, hVals]
     rw [hLsId _ (by simp [setMulLocal_values, hVals])]
     exact hAfterI _ rfl (by rw [setMulLocal_len, hL]) hVals
       (fun idx hne => setMulLocal_get_ne hP (by decide) hne)
       (by
         rw [show combaIStart nb32 k = 0 by unfold combaIStart; simp [hk]]
-        exact setMulLocal_get_eq hP hL (by decide) (by decide))
+        exact setMulLocal_get_eq_ge hP hL hNLoc (by decide) (by decide))
   · have hNotLt : ¬ (UInt32.ofNat k < UInt32.ofNat nb32) := by
       rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega),
         UInt32.toNat_ofNat_of_lt' hNbFit]; omega
@@ -7460,7 +7477,7 @@ private theorem wp_mulCombaColSetup {host : Type} {n : Wasm.Module} {env : Wasm.
     rw [Wasm.wp_localGet_cons]; simp only [locals_get_mk, h13]
     rw [Wasm.wp_localGet_cons]; simp only [locals_get_mk, h5]
     simp only [Wasm.wp_sub_cons, Wasm.wp_const_cons, Wasm.wp_add_cons, hSubAdd, Wasm.wp_localSet_cons,
-      setMulLocal_set?_mk, hP, hL, show (2 : Nat) ≤ 10 by decide, show (10 : Nat) < 36 by decide]
+      setMulLocal_set?_mk_ge, hP, hL, hNLoc, show (2 : Nat) ≤ 10 by decide, show (10 : Nat) < 36 by decide]
     rw [Wasm.wp_nil]
     simp only [List.take_zero, List.drop_zero, List.nil_append, setMulLocal_values, hVals]
     rw [hLsId _ (by simp [setMulLocal_values, hVals])]
@@ -7468,15 +7485,15 @@ private theorem wp_mulCombaColSetup {host : Type} {n : Wasm.Module} {env : Wasm.
       (fun idx hne => setMulLocal_get_ne hP (by decide) hne)
       (by
         rw [show combaIStart nb32 k = k - nb32 + 1 by unfold combaIStart; simp [hk]]
-        exact setMulLocal_get_eq hP hL (by decide) (by decide))
+        exact setMulLocal_get_eq_ge hP hL hNLoc (by decide) (by decide))
 
 /-- WP for `mulCombaPassProg false` (zero-allocation dry run):
-never modifies memory, preserves all locals `< 10`, and sets local `35` (`topNonzero`)
+never modifies memory, preserves all locals `< 10`, `27`, and `≥ 36`, and sets local `35` (`topNonzero`)
 to `1` iff `natDigit32 (xv * yv) (nOut32 - 2) ≠ 0 ∨ natDigit32 (xv * yv) (nOut32 - 1) ≠ 0`! -/
 private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
     {st : Wasm.Store host} {ls : Wasm.Locals} {rest : Wasm.Program} {Q : Wasm.Assertion host}
-    {xv yv nOut : Nat} {aw bw : UInt32}
-    (hP : ls.params.length = 2) (hL : ls.locals.length = 34) (hVals : ls.values = [])
+    {xv yv nOut nLoc : Nat} {aw bw : UInt32}
+    (hP : ls.params.length = 2) (hL : ls.locals.length = nLoc) (hVals : ls.values = [])
     (hA : ls.get 0 = some (.i32 aw)) (hB : ls.get 1 = some (.i32 bw))
     (hRA : ReadsNatural st.mem aw xv) (hRB : ReadsNatural st.mem bw yv)
     (h4 : ls.get 4 = some (.i32 (UInt32.ofNat (2 * (naturalLimbs xv).length))))
@@ -7488,11 +7505,12 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
     (hNbFit : 2 * (naturalLimbs yv).length < UInt32.size)
     (hMinBnd : min (2 * (naturalLimbs xv).length) (2 * (naturalLimbs yv).length) ≤ 2 ^ 30)
     (hPost : ∀ ls' (tnz : UInt32),
-      ls'.params = ls.params → ls'.locals.length = 34 → ls'.values = [] →
-      (∀ idx, idx < 10 → ls'.get idx = ls.get idx) →
+      ls'.params = ls.params → ls'.locals.length = nLoc → ls'.values = [] →
+      (∀ idx, idx < 10 ∨ idx = 27 ∨ 36 ≤ idx → ls'.get idx = ls.get idx) →
       ls'.get 35 = some (.i32 tnz) →
       (tnz ≠ 0 ↔ natDigit32 (xv * yv) (nOut - 2) ≠ 0 ∨ natDigit32 (xv * yv) (nOut - 1) ≠ 0) →
-      Wasm.wp n rest Q st ls' env) :
+      Wasm.wp n rest Q st ls' env)
+    (hNLoc : 34 ≤ nLoc := by decide) :
     Wasm.wp n (mulCombaPassProg false ++ rest) Q st ls env := by
   set na32 := 2 * (naturalLimbs xv).length
   set nb32 := 2 * (naturalLimbs yv).length
@@ -7504,7 +7522,7 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
     intro m hm; cases m; simp at hm; subst hm; rfl
   simp only [mulCombaPassProg, Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append,
     Wasm.wp_constI64_cons, Wasm.wp_const_cons, Wasm.wp_localSet_cons,
-    setMulLocal_set?_mk, setMulLocal_params_len, setMulLocal_len, hP, hL,
+    setMulLocal_set?_mk_ge, setMulLocal_params_len, setMulLocal_len, hP, hL, hNLoc,
     show (2 : Nat) ≤ 31 by decide, show (31 : Nat) < 36 by decide,
     show (2 : Nat) ≤ 32 by decide, show (32 : Nat) < 36 by decide,
     show (2 : Nat) ≤ 35 by decide, show (35 : Nat) < 36 by decide,
@@ -7512,8 +7530,8 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
   apply Wasm.wp_block_cons
   have hGo : ∀ (rem kCur : Nat) (lsC : Wasm.Locals) (loC hiC : UInt64) (tnzC : UInt32),
       nOut - kCur = rem → kCur ≤ nOut →
-      lsC.params = ls.params → lsC.locals.length = 34 → lsC.values = [] →
-      (∀ idx, idx < 10 → lsC.get idx = ls.get idx) →
+      lsC.params = ls.params → lsC.locals.length = nLoc → lsC.values = [] →
+      (∀ idx, idx < 10 ∨ idx = 27 ∨ 36 ≤ idx → lsC.get idx = ls.get idx) →
       lsC.get 13 = some (.i32 (UInt32.ofNat kCur)) →
       lsC.get 31 = some (.i64 loC) → lsC.get 32 = some (.i64 hiC) →
       lsC.get 35 = some (.i32 tnzC) →
@@ -7531,7 +7549,7 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
       intro kCur lsC loC hiC tnzC hRem hkLe hPC hLC hVC hPres hKC hLoC hHiC hTnzC _ hTnzIff
       have hEq : kCur = nOut := by omega
       subst kCur
-      have h8C : lsC.get 8 = some (.i32 (UInt32.ofNat nOut)) := by rw [hPres 8 (by decide), h8]
+      have h8C : lsC.get 8 = some (.i32 (UInt32.ofNat nOut)) := by rw [hPres 8 (Or.inl (by decide)), h8]
       apply wp_loop_round
       simp only [mulCombaOuterBodyProg, Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append,
         Wasm.wp_localGet_cons, locals_get_mk, hKC, h8C, Wasm.wp_eq_cons]
@@ -7553,11 +7571,11 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
       intro kCur lsC loC hiC tnzC hRem hkLe hPC hLC hVC hPres hKC hLoC hHiC hTnzC hCarryC hTnzIff
       have hKLt : kCur < nOut := by omega
       have hP2 : lsC.params.length = 2 := by rw [hPC, hP]
-      have h8C : lsC.get 8 = some (.i32 (UInt32.ofNat nOut)) := by rw [hPres 8 (by decide), h8]
-      have h4C : lsC.get 4 = some (.i32 (UInt32.ofNat na32)) := by rw [hPres 4 (by decide), h4]
-      have h5C : lsC.get 5 = some (.i32 (UInt32.ofNat nb32)) := by rw [hPres 5 (by decide), h5]
-      have h0C : lsC.get 0 = some (.i32 aw) := by rw [hPres 0 (by decide), hA]
-      have h1C : lsC.get 1 = some (.i32 bw) := by rw [hPres 1 (by decide), hB]
+      have h8C : lsC.get 8 = some (.i32 (UInt32.ofNat nOut)) := by rw [hPres 8 (Or.inl (by decide)), h8]
+      have h4C : lsC.get 4 = some (.i32 (UInt32.ofNat na32)) := by rw [hPres 4 (Or.inl (by decide)), h4]
+      have h5C : lsC.get 5 = some (.i32 (UInt32.ofNat nb32)) := by rw [hPres 5 (Or.inl (by decide)), h5]
+      have h0C : lsC.get 0 = some (.i32 aw) := by rw [hPres 0 (Or.inl (by decide)), hA]
+      have h1C : lsC.get 1 = some (.i32 bw) := by rw [hPres 1 (Or.inl (by decide)), hB]
       have hNeEnd : UInt32.ofNat kCur ≠ UInt32.ofNat nOut := by
         intro h; have := congrArg UInt32.toNat h
         rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' hNOutFit] at this; omega
@@ -7568,7 +7586,7 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
       rw [ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0), Wasm.wp_nil]
       simp only [List.take_zero, List.drop_zero, List.nil_append, hVC]
       rw [hLsId _ hVC]
-      apply wp_mulCombaColSetup hP2 hLC hVC hNaFit hNbFit (by omega) h4C h5C hKC
+      apply wp_mulCombaColSetup hP2 hLC hVC hNaFit hNbFit (by omega) h4C h5C hKC _ hNLoc
       intro ls1 hP1 hL1 hV1 hPres1 h10_1 h11_1
       have hP1' : ls1.params.length = 2 := by rw [hP1, hP2]
       have h0_1 : ls1.get 0 = some (.i32 aw) := by rw [hPres1 0 (by decide) (by decide), h0C]
@@ -7580,7 +7598,7 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
         h13_1 h10_1 h11_1 h31_1 h32_1 (Nat.le_refl _) (by
           unfold combaIStart combaIEnd
           by_cases hk : kCur < nb32 <;> simp only [hk, ↓reduceIte] <;> omega)
-        (by rw [sumRange_empty (Nat.le_refl _), Nat.add_zero]; exact hCarryC)
+        (by rw [sumRange_empty (Nat.le_refl _), Nat.add_zero]; exact hCarryC) _ hNLoc
       intro ls2 loF hiF hP2' hL2' hV2' hPres2 hLoF hHiF hAccF hHiBnd
       have hP2'' : ls2.params.length = 2 := by rw [hP2', hP1']
       have h13_2 : ls2.get 13 = some (.i32 (UInt32.ofNat kCur)) := by rw [hPres2 13 (by omega), h13_1]
@@ -7596,8 +7614,8 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
         rw [hMod, comba_exact_digits hxLt hyLt kCur]
       have hSub2 : UInt32.ofNat nOut - 2 = UInt32.ofNat (nOut - 2) := u32_ofNat_sub_two hNOutGe hNOutFit
       have hAfterTnz : ∀ (ls3 : Wasm.Locals) (tnzN : UInt32),
-          ls3.params = ls.params → ls3.locals.length = 34 → ls3.values = [] →
-          (∀ idx, idx < 10 → ls3.get idx = ls.get idx) →
+          ls3.params = ls.params → ls3.locals.length = nLoc → ls3.values = [] →
+          (∀ idx, idx < 10 ∨ idx = 27 ∨ 36 ≤ idx → ls3.get idx = ls.get idx) →
           ls3.get 13 = some (.i32 (UInt32.ofNat kCur)) →
           ls3.get 31 = some (.i64 loF) → ls3.get 32 = some (.i64 hiF) →
           ls3.get 35 = some (.i32 tnzN) →
@@ -7637,8 +7655,8 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
           Wasm.wp_shrUI64_cons, Wasm.wp_shlI64_cons, Wasm.wp_orI64_cons, Wasm.wp_const_cons,
           show ((32 : UInt64) % 64) = 32 from rfl,
           Wasm.wp_add_cons, hK1, Wasm.wp_localSet_cons,
-          setMulLocal_set?_mk, setMulLocal_get_ne, ne_eq, not_false_eq_true, setMulLocal_params_len, setMulLocal_len, setMulLocal_values,
-          hP3', hL3, hV3, hVC,
+          setMulLocal_set?_mk_ge, setMulLocal_get_ne, ne_eq, not_false_eq_true, setMulLocal_params_len, setMulLocal_len, setMulLocal_values,
+          hP3', hL3, hNLoc, hV3, hVC,
           show (2 : Nat) ≤ 31 by decide, show (31 : Nat) < 36 by decide,
           show (2 : Nat) ≤ 32 by decide, show (32 : Nat) < 36 by decide,
           show (2 : Nat) ≤ 13 by decide, show (13 : Nat) < 36 by decide,
@@ -7654,12 +7672,12 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
           repeat rw [setMulLocal_get_ne (by simp [setMulLocal_params, hP3']) (by decide) (by omega)]
           exact hPres3 idx hIdx
         · rw [locals_get_mk]
-          exact setMulLocal_get_eq (by simp [setMulLocal_params, hP3']) (by simp [setMulLocal_len, hL3]) (by decide) (by decide)
+          exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP3']) (by simp [setMulLocal_len, hL3]) hNLoc (by decide) (by decide)
         · rw [locals_get_mk, setMulLocal_get_ne (by simp [setMulLocal_params, hP3']) (by decide) (by decide),
             setMulLocal_get_ne (by simp [setMulLocal_params, hP3']) (by decide) (by decide)]
-          exact setMulLocal_get_eq hP3' hL3 (by decide) (by decide)
+          exact setMulLocal_get_eq_ge hP3' hL3 hNLoc (by decide) (by decide)
         · rw [locals_get_mk, setMulLocal_get_ne (by simp [setMulLocal_params, hP3']) (by decide) (by decide)]
-          exact setMulLocal_get_eq (by simp [setMulLocal_params, hP3']) (by simp [setMulLocal_len, hL3]) (by decide) (by decide)
+          exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP3']) (by simp [setMulLocal_len, hL3]) hNLoc (by decide) (by decide)
         · rw [locals_get_mk]
           repeat rw [setMulLocal_get_ne (by simp [setMulLocal_params, hP3']) (by decide) (by decide)]
           exact h35_3
@@ -7683,8 +7701,8 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
             rw [UInt32.toNat_ofNat_of_lt' (by simpa [UInt32.size] using natDigit32_lt (xv * yv) kCur)] at this
             exact hDigNe this
           rw [ifTrue' hU32Ne]
-          simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons, setMulLocal_set?_mk,
-            hP2'', hL2', show (2 : Nat) ≤ 35 by decide, show (35 : Nat) < 36 by decide]
+          simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge,
+            hP2'', hL2', hNLoc, show (2 : Nat) ≤ 35 by decide, show (35 : Nat) < 36 by decide]
           rw [Wasm.wp_nil]
           simp only [List.take_zero, List.drop_zero, List.nil_append, setMulLocal_values, hV2']
           rw [Wasm.wp_nil]
@@ -7698,7 +7716,7 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
             (by rw [setMulLocal_get_ne hP2'' (by decide) (by decide), h13_2])
             (by rw [setMulLocal_get_ne hP2'' (by decide) (by decide), hLoF])
             (by rw [setMulLocal_get_ne hP2'' (by decide) (by decide), hHiF])
-            (setMulLocal_get_eq hP2'' hL2' (by decide) (by decide))
+            (setMulLocal_get_eq_ge hP2'' hL2' hNLoc (by decide) (by decide))
             ⟨fun _ => ⟨kCur, hTop, by omega, hDigNe⟩, fun _ => by decide⟩
         · push Not at hDigNe
           rw [hDigNe, ifFalse' (by decide : ¬ (UInt32.ofNat 0 ≠ 0)), Wasm.wp_nil]
@@ -7738,27 +7756,29 @@ private theorem wp_mulCombaPass_dry {host : Type} {n : Wasm.Module} {env : Wasm.
       repeat rw [setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by omega)])
     (by
       rw [locals_get_mk]
-      exact setMulLocal_get_eq (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) (by decide) (by decide))
+      exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) hNLoc (by decide) (by decide))
     (by
       rw [locals_get_mk]
       repeat rw [setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by decide)]
-      exact setMulLocal_get_eq hP hL (by decide) (by decide))
+      exact setMulLocal_get_eq_ge hP hL hNLoc (by decide) (by decide))
     (by
       rw [locals_get_mk, setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by decide),
         setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by decide)]
-      exact setMulLocal_get_eq (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) (by decide) (by decide))
+      exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) hNLoc (by decide) (by decide))
     (by
       rw [locals_get_mk, setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by decide)]
-      exact setMulLocal_get_eq (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) (by decide) (by decide))
+      exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) hNLoc (by decide) (by decide))
     (by simp [combaCarry])
     ⟨fun h => (h rfl).elim, fun ⟨r, h1, h2, _⟩ => by omega⟩
 
 /-- WP for `mulDetermineExactCountProg`: sets local `6` (`count`) to the EXACT
-output limb count `(naturalLimbs (xv * yv)).length` with ZERO memory modification! -/
-private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
+output limb count `(naturalLimbs (xv * yv)).length` with ZERO memory modification!
+When the product fits in 1 limb (`(naturalLimbs (xv * yv)).length = 1`), local `27` (`lo64`)
+holds `UInt64.ofNat (xv * yv)`. -/
+theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
     {st : Wasm.Store host} {ls : Wasm.Locals} {rest : Wasm.Program} {Q : Wasm.Assertion host}
-    {xv yv : Nat} {aw bw : UInt32}
-    (hP : ls.params.length = 2) (hL : ls.locals.length = 34) (hVals : ls.values = [])
+    {xv yv nLoc : Nat} {aw bw : UInt32}
+    (hP : ls.params.length = 2) (hL : ls.locals.length = nLoc) (hVals : ls.values = [])
     (hxPos : 0 < xv) (hyPos : 0 < yv)
     (hA : ls.get 0 = some (.i32 aw)) (hB : ls.get 1 = some (.i32 bw))
     (hRA : ReadsNatural st.mem aw xv) (hRB : ReadsNatural st.mem bw yv)
@@ -7770,10 +7790,12 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
     (hCapFit : 2 * ((naturalLimbs xv).length + (naturalLimbs yv).length) < UInt32.size)
     (hMinBnd : min (2 * (naturalLimbs xv).length) (2 * (naturalLimbs yv).length) ≤ 2 ^ 30)
     (hPost : ∀ ls',
-      ls'.params = ls.params → ls'.locals.length = 34 → ls'.values = [] →
-      (∀ idx, idx < 6 → ls'.get idx = ls.get idx) →
+      ls'.params = ls.params → ls'.locals.length = nLoc → ls'.values = [] →
+      (∀ idx, idx < 6 ∨ 36 ≤ idx → ls'.get idx = ls.get idx) →
       ls'.get 6 = some (.i32 (UInt32.ofNat (naturalLimbs (xv * yv)).length)) →
-      Wasm.wp n rest Q st ls' env) :
+      ((naturalLimbs (xv * yv)).length = 1 → ls'.get 27 = some (.i64 (UInt64.ofNat (xv * yv)))) →
+      Wasm.wp n rest Q st ls' env)
+    (hNLoc : 34 ≤ nLoc := by decide) :
     Wasm.wp n (mulDetermineExactCountProg ++ rest) Q st ls env := by
   set na := (naturalLimbs xv).length
   set nb := (naturalLimbs yv).length
@@ -7794,48 +7816,48 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
   have hSubCap : UInt32.ofNat (na + nb) - 1 = UInt32.ofNat (na + nb - 1) := u32_ofNat_sub_one (by omega) (by omega)
   simp only [mulDetermineExactCountProg, List.cons_append, List.nil_append, List.append_assoc,
     Wasm.wp_localGet_cons, locals_get_mk, h2, Wasm.wp_const_cons, Wasm.wp_sub_cons, hSubNa,
-    Wasm.wp_localSet_cons, setMulLocal_set?_mk, hP, hL,
+    Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, hP, hL, hNLoc,
     show (2 : Nat) ≤ 13 by decide, show (13 : Nat) < 36 by decide]
   have hLs1Eq : ({ setMulLocal ls 13 (.i32 (UInt32.ofNat (na - 1))) with values := ls.values } : Wasm.Locals) =
       setMulLocal ls 13 (.i32 (UInt32.ofNat (na - 1))) := rfl
   rw [hLs1Eq]
   set ls1 := setMulLocal ls 13 (.i32 (UInt32.ofNat (na - 1)))
   have hP1 : ls1.params.length = 2 := hP
-  have hL1 : ls1.locals.length = 34 := by rw [setMulLocal_len, hL]
+  have hL1 : ls1.locals.length = nLoc := by rw [setMulLocal_len, hL]
   apply wp_mulLoadLimb64 hP1 hL1 (by decide) (by decide)
     (by rw [setMulLocal_get_ne hP (by decide) (by decide), hA])
-    (setMulLocal_get_eq hP hL (by decide) (by decide)) hRA (by omega)
+    (setMulLocal_get_eq_ge hP hL hNLoc (by decide) (by decide)) hRA (by omega) _ hNLoc
   set ls2 := setMulLocal ls1 16 (.i64 (UInt64.ofNat (natLimb64 xv (na - 1))))
   have hP2 : ls2.params.length = 2 := hP1
-  have hL2 : ls2.locals.length = 34 := by rw [setMulLocal_len, hL1]
+  have hL2 : ls2.locals.length = nLoc := by rw [setMulLocal_len, hL1]
   have h3_2 : ls2.get 3 = some (.i32 (UInt32.ofNat nb)) := by
     rw [setMulLocal_get_ne hP1 (by decide) (by decide), setMulLocal_get_ne hP (by decide) (by decide), h3]
   simp only [Wasm.wp_localGet_cons, locals_get_mk, h3_2, Wasm.wp_const_cons, Wasm.wp_sub_cons, hSubNb,
-    Wasm.wp_localSet_cons, setMulLocal_set?_mk, hP2, hL2,
+    Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, hP2, hL2, hNLoc,
     show (2 : Nat) ≤ 13 by decide, show (13 : Nat) < 36 by decide]
   have hLs3Eq : ({ setMulLocal ls2 13 (.i32 (UInt32.ofNat (nb - 1))) with values := ls2.values } : Wasm.Locals) =
       setMulLocal ls2 13 (.i32 (UInt32.ofNat (nb - 1))) := rfl
   rw [hLs3Eq]
   set ls3 := setMulLocal ls2 13 (.i32 (UInt32.ofNat (nb - 1)))
   have hP3 : ls3.params.length = 2 := hP2
-  have hL3 : ls3.locals.length = 34 := by rw [setMulLocal_len, hL2]
+  have hL3 : ls3.locals.length = nLoc := by rw [setMulLocal_len, hL2]
   apply wp_mulLoadLimb64 hP3 hL3 (by decide) (by decide)
     (by rw [setMulLocal_get_ne hP2 (by decide) (by decide), setMulLocal_get_ne hP1 (by decide) (by decide),
       setMulLocal_get_ne hP (by decide) (by decide), hB])
-    (setMulLocal_get_eq hP2 hL2 (by decide) (by decide)) hRB (by omega)
+    (setMulLocal_get_eq_ge hP2 hL2 hNLoc (by decide) (by decide)) hRB (by omega) _ hNLoc
   set ls4 := setMulLocal ls3 17 (.i64 (UInt64.ofNat (natLimb64 yv (nb - 1))))
   have hP4 : ls4.params.length = 2 := hP3
-  have hL4 : ls4.locals.length = 34 := by rw [setMulLocal_len, hL3]
+  have hL4 : ls4.locals.length = nLoc := by rw [setMulLocal_len, hL3]
   have h16_4 : ls4.get 16 = some (.i64 (UInt64.ofNat (natLimb64 xv (na - 1)))) := by
     rw [setMulLocal_get_ne hP3 (by decide) (by decide), setMulLocal_get_ne hP2 (by decide) (by decide)]
-    exact setMulLocal_get_eq hP1 hL1 (by decide) (by decide)
+    exact setMulLocal_get_eq_ge hP1 hL1 hNLoc (by decide) (by decide)
   have h17_4 : ls4.get 17 = some (.i64 (UInt64.ofNat (natLimb64 yv (nb - 1)))) :=
-    setMulLocal_get_eq hP3 hL3 (by decide) (by decide)
-  have hPres4 : ∀ idx, idx < 10 → ls4.get idx = ls.get idx := by
+    setMulLocal_get_eq_ge hP3 hL3 hNLoc (by decide) (by decide)
+  have hPres4 : ∀ idx, idx < 10 ∨ 36 ≤ idx → ls4.get idx = ls.get idx := by
     intro idx hIdx
     rw [setMulLocal_get_ne hP3 (by decide) (by omega), setMulLocal_get_ne hP2 (by decide) (by omega),
       setMulLocal_get_ne hP1 (by decide) (by omega), setMulLocal_get_ne hP (by decide) (by omega)]
-  apply wp_mul128Top hP4 hL4 h16_4 h17_4
+  apply wp_mul128Top hP4 hL4 h16_4 h17_4 _ hNLoc
   intro ls5 lo64 hi64 hP5 hL5 hV5 hPres5 hLo5 hHi5 hMul128
   have hP5' : ls5.params.length = 2 := by rw [hP5, hP4]
   have hTopAEq : (UInt64.ofNat (natLimb64 xv (na - 1))).toNat = natLimb64 xv (na - 1) :=
@@ -7844,7 +7866,7 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
     UInt64.toNat_ofNat_of_lt' (by simpa [UInt64.size] using natLimb64_lt yv (nb - 1))
   rw [hTopAEq, hTopBEq] at hMul128
   have h7_5 : ls5.get 7 = some (.i32 (UInt32.ofNat (na + nb))) := by
-    rw [hPres5 7 (by omega), hPres4 7 (by decide), h7]
+    rw [hPres5 7 (by omega), hPres4 7 (Or.inl (by decide)), h7]
   have h16_5 : ls5.get 16 = some (.i64 (UInt64.ofNat (natLimb64 xv (na - 1)))) := by
     rw [hPres5 16 (by omega), h16_4]
   have h17_5 : ls5.get 17 = some (.i64 (UInt64.ofNat (natLimb64 yv (nb - 1)))) := by
@@ -7856,13 +7878,29 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
     rw [ifTrue' rfl, ifTrue' (by decide : (1 : UInt32) ≠ 0)]
     have hLoProd : lo64.toNat = natLimb64 xv (na - 1) * natLimb64 yv (nb - 1) := by
       have : (0 : UInt64).toNat = 0 := rfl; omega
+    have hLoEqOfLen1 : (naturalLimbs (xv * yv)).length = 1 → lo64 = UInt64.ofNat (xv * yv) := by
+      intro hLen1
+      have hNa1 : na = 1 := by omega
+      have hNb1 : nb = 1 := by omega
+      have hXLt64 : xv < 2 ^ 64 := by
+        have := nat_lt_pow64_limbs xv; change xv < 2 ^ (64 * na) at this; rw [hNa1] at this; simpa using this
+      have hYLt64 : yv < 2 ^ 64 := by
+        have := nat_lt_pow64_limbs yv; change yv < 2 ^ (64 * nb) at this; rw [hNb1] at this; simpa using this
+      have hProdLt64 : xv * yv < UInt64.size := by
+        have := nat_lt_pow64_limbs (xv * yv); rw [hLen1] at this; simpa [UInt64.size] using this
+      have hLx : natLimb64 xv (na - 1) = xv := by
+        rw [hNa1]; unfold natLimb64; simp; exact hXLt64
+      have hLy : natLimb64 yv (nb - 1) = yv := by
+        rw [hNb1]; unfold natLimb64; simp; exact hYLt64
+      apply UInt64.toNat_inj.mp
+      rw [hLoProd, hLx, hLy, UInt64.toNat_ofNat_of_lt' hProdLt64]
     set tA := UInt64.ofNat (natLimb64 xv (na - 1))
     set tB := UInt64.ofNat (natLimb64 yv (nb - 1))
     set s1V := lo64 + tA
     set s2V := s1V + tB
     simp only [Wasm.wp_localGet_cons, locals_get_mk, hLo5, h16_5, h17_5, Wasm.wp_addI64_cons,
-      Wasm.wp_localSet_cons, setMulLocal_set?_mk, setMulLocal_get_eq, setMulLocal_get_ne, ne_eq, not_false_eq_true,
-      setMulLocal_params_len, setMulLocal_len, setMulLocal_values, hP5', hL5, hV5, hVals,
+      Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, setMulLocal_get_eq_ge, setMulLocal_get_ne, ne_eq, not_false_eq_true,
+      setMulLocal_params_len, setMulLocal_len, setMulLocal_values, hP5', hL5, hNLoc, hV5, hVals,
       show (2 : Nat) ≤ 29 by decide, show (29 : Nat) < 36 by decide,
       show (2 : Nat) ≤ 30 by decide, show (30 : Nat) < 36 by decide,
       show (17 : Nat) ≠ 29 by decide, show (27 : Nat) ≠ 29 by decide,
@@ -7871,15 +7909,19 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
     apply Wasm.wp_iff_cons rfl
     set ls6 := setMulLocal (setMulLocal ls5 29 (.i64 s1V)) 30 (.i64 s2V)
     have hP6 : ls6.params.length = 2 := hP5'
-    have hL6 : ls6.locals.length = 34 := by simp [ls6, setMulLocal_len, hL5]
+    have hL6 : ls6.locals.length = nLoc := by simp [ls6, setMulLocal_len, hL5]
     have hV6 : ls6.values = [] := by simp [ls6, ls4, ls3, ls2, ls1, setMulLocal_values, hV5, hVals]
-    have hPres6 : ∀ idx, idx < 10 → ls6.get idx = ls.get idx := by
+    have hPres6 : ∀ idx, idx < 10 ∨ 36 ≤ idx → ls6.get idx = ls.get idx := by
       intro idx hIdx
       simp only [ls6]
       rw [setMulLocal_get_ne (by simp [setMulLocal_params, hP5']) (by decide) (by omega),
         setMulLocal_get_ne hP5' (by decide) (by omega),
         hPres5 idx (by omega), hPres4 idx hIdx]
-    have h7_6 : ls6.get 7 = some (.i32 (UInt32.ofNat (na + nb))) := by rw [hPres6 7 (by decide), h7]
+    have h27_6 : ls6.get 27 = some (.i64 lo64) := by
+      simp only [ls6]
+      rw [setMulLocal_get_ne (by simp [setMulLocal_params, hP5']) (by decide) (by decide),
+        setMulLocal_get_ne hP5' (by decide) (by decide), hLo5]
+    have h7_6 : ls6.get 7 = some (.i32 (UInt32.ofNat (na + nb))) := by rw [hPres6 7 (Or.inl (by decide)), h7]
     by_cases hOvf : s1V < lo64 ∨ s2V < s1V
     · have hCond1 : ((if s1V < lo64 then (1 : UInt32) else 0) ||| (if s2V < s1V then 1 else 0)) ≠ 0 := by
         rcases hOvf with h | h
@@ -7895,35 +7937,37 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
           Nat.mod_eq_of_lt (by have := hCapFit; rw [UInt32.size] at this; omega)]; omega
       simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons, locals_get_mk, h7_6,
         Wasm.wp_const_cons, Wasm.wp_shl_cons, show ((1 : UInt32) % 32) = 1 from rfl, hShlCap,
-        Wasm.wp_localSet_cons, setMulLocal_set?_mk, hP6, hL6,
+        Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, hP6, hL6, hNLoc,
         show (2 : Nat) ≤ 8 by decide, show (8 : Nat) < 36 by decide, setMulLocal_with_values]
       set ls7 := setMulLocal ls6 8 (.i32 (UInt32.ofNat (2 * (na + nb))))
       have hP7 : ls7.params.length = 2 := hP6
-      have hL7 : ls7.locals.length = 34 := by rw [setMulLocal_len, hL6]
+      have hL7 : ls7.locals.length = nLoc := by rw [setMulLocal_len, hL6]
       have hV7 : ls7.values = [] := hV6
       have hLs7Mk : ({ ls7 with values := ls4.values } : Wasm.Locals) = ls7 := by
         have : ls4.values = [] := by simp [ls4, ls3, ls2, ls1, setMulLocal_values, hVals]
         rw [this]; exact hLsId _ hV7
       rw [hLs7Mk]
       apply wp_mulCombaPass_dry hP7 hL7 hV7
-        (by rw [setMulLocal_get_ne hP6 (by decide) (by decide), hPres6 0 (by decide), hA])
-        (by rw [setMulLocal_get_ne hP6 (by decide) (by decide), hPres6 1 (by decide), hB])
+        (by rw [setMulLocal_get_ne hP6 (by decide) (by decide), hPres6 0 (Or.inl (by decide)), hA])
+        (by rw [setMulLocal_get_ne hP6 (by decide) (by decide), hPres6 1 (Or.inl (by decide)), hB])
         hRA hRB
-        (by rw [setMulLocal_get_ne hP6 (by decide) (by decide), hPres6 4 (by decide), h4])
-        (by rw [setMulLocal_get_ne hP6 (by decide) (by decide), hPres6 5 (by decide), h5])
-        (setMulLocal_get_eq hP6 hL6 (by decide) (by decide))
-        (by omega) (by omega) hCapFit (by omega) (by omega) hMinBnd
+        (by rw [setMulLocal_get_ne hP6 (by decide) (by decide), hPres6 4 (Or.inl (by decide)), h4])
+        (by rw [setMulLocal_get_ne hP6 (by decide) (by decide), hPres6 5 (Or.inl (by decide)), h5])
+        (setMulLocal_get_eq_ge hP6 hL6 hNLoc (by decide) (by decide))
+        (by omega) (by omega) hCapFit (by omega) (by omega) hMinBnd _ hNLoc
       intro ls8 tnz hP8 hL8 hV8 hPres8 h35_8 hTnzIff
       have hP8' : ls8.params.length = 2 := by rw [hP8, hP7]
       have h7_8 : ls8.get 7 = some (.i32 (UInt32.ofNat (na + nb))) := by
-        rw [hPres8 7 (by decide), setMulLocal_get_ne hP6 (by decide) (by decide), h7_6]
+        rw [hPres8 7 (Or.inl (by decide)), setMulLocal_get_ne hP6 (by decide) (by decide), h7_6]
+      have h27_8 : ls8.get 27 = some (.i64 lo64) := by
+        rw [hPres8 27 (by omega), setMulLocal_get_ne hP6 (by decide) (by decide), h27_6]
       simp only [Wasm.wp_localGet_cons, locals_get_mk, h35_8]
       apply Wasm.wp_iff_cons rfl
       by_cases hTnz : tnz ≠ 0
       · have hLenEq : (naturalLimbs (xv * yv)).length = na + nb := hDigitsIff.mp (hTnzIff.mp hTnz)
         rw [ifTrue' hTnz]
         simp only [Wasm.wp_localGet_cons, locals_get_mk, h7_8, Wasm.wp_localSet_cons,
-          setMulLocal_set?_mk, hP8', hL8, show (2 : Nat) ≤ 6 by decide, show (6 : Nat) < 36 by decide,
+          setMulLocal_set?_mk_ge, hP8', hL8, hNLoc, show (2 : Nat) ≤ 6 by decide, show (6 : Nat) < 36 by decide,
           Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
           ls4, ls3, ls2, ls1, setMulLocal_values, hV8, hV6, hVals]
         rw [hLsId _ (by simp [setMulLocal_values, hV8])]
@@ -7932,14 +7976,15 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
           (fun idx hIdx => by
             rw [setMulLocal_get_ne hP8' (by decide) (by omega), hPres8 idx (by omega),
               setMulLocal_get_ne hP6 (by decide) (by omega), hPres6 idx (by omega)])
-          (by rw [hLenEq]; exact setMulLocal_get_eq hP8' hL8 (by decide) (by decide))
+          (by rw [hLenEq]; exact setMulLocal_get_eq_ge hP8' hL8 hNLoc (by decide) (by decide))
+          (fun hLen1 => by omega)
       · push Not at hTnz
         have hNotMax : (naturalLimbs (xv * yv)).length ≠ na + nb := by
           intro hEq; exact (hTnzIff.mpr (hDigitsIff.mpr hEq)) hTnz
         have hLenEq : (naturalLimbs (xv * yv)).length = na + nb - 1 := by omega
         rw [ifFalse' (by simp [hTnz])]
         simp only [Wasm.wp_localGet_cons, locals_get_mk, h7_8, Wasm.wp_const_cons, Wasm.wp_sub_cons, hSubCap,
-          Wasm.wp_localSet_cons, setMulLocal_set?_mk, hP8', hL8,
+          Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, hP8', hL8, hNLoc,
           show (2 : Nat) ≤ 6 by decide, show (6 : Nat) < 36 by decide,
           Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
           ls4, ls3, ls2, ls1, setMulLocal_values, hV8, hV6, hVals]
@@ -7949,7 +7994,9 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
           (fun idx hIdx => by
             rw [setMulLocal_get_ne hP8' (by decide) (by omega), hPres8 idx (by omega),
               setMulLocal_get_ne hP6 (by decide) (by omega), hPres6 idx (by omega)])
-          (by rw [hLenEq]; exact setMulLocal_get_eq hP8' hL8 (by decide) (by decide))
+          (by rw [hLenEq]; exact setMulLocal_get_eq_ge hP8' hL8 hNLoc (by decide) (by decide))
+          (fun hLen1 => by
+            rw [setMulLocal_get_ne hP8' (by decide) (by decide), h27_8, hLoEqOfLen1 hLen1])
     · push Not at hOvf
       rcases hOvf with ⟨hNo1, hNo2⟩
       have hNo1N : lo64.toNat + tA.toNat < 2 ^ 64 := by
@@ -7980,7 +8027,7 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
         rw [ifFalse' hNo1, ifFalse' hNo2]; rfl
       rw [hCond0, ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
       simp only [Wasm.wp_localGet_cons, locals_get_mk, h7_6, Wasm.wp_const_cons, Wasm.wp_sub_cons, hSubCap,
-        Wasm.wp_localSet_cons, setMulLocal_set?_mk, hP6, hL6,
+        Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, hP6, hL6, hNLoc,
         show (2 : Nat) ≤ 6 by decide, show (6 : Nat) < 36 by decide,
         Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
         ls4, ls3, ls2, ls1, setMulLocal_values, hV6, hVals]
@@ -7988,7 +8035,9 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
       exact hPost _ (by rw [setMulLocal_params]; simpa [ls6, ls4, ls3, ls2, ls1, setMulLocal_params] using hP5)
         (by rw [setMulLocal_len, hL6]) hV6
         (fun idx hIdx => by rw [setMulLocal_get_ne hP6 (by decide) (by omega), hPres6 idx (by omega)])
-        (by rw [hLenEq]; exact setMulLocal_get_eq hP6 hL6 (by decide) (by decide))
+        (by rw [hLenEq]; exact setMulLocal_get_eq_ge hP6 hL6 hNLoc (by decide) (by decide))
+        (fun hLen1 => by
+          rw [setMulLocal_get_ne hP6 (by decide) (by decide), h27_6, hLoEqOfLen1 hLen1])
   · have hHiPos : 0 < hi64.toNat := by
       by_contra h; push Not at h
       exact hHi0 (UInt64.toNat_inj.mp (by change hi64.toNat = 0; omega))
@@ -7998,27 +8047,32 @@ private theorem wp_mulDetermineExactCount {host : Type} {n : Wasm.Module} {env :
     have hLenEq : (naturalLimbs (xv * yv)).length = na + nb := hFastHi hGe64
     rw [ifFalse' hHi0, ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
     simp only [Wasm.wp_localGet_cons, locals_get_mk, h7_5, Wasm.wp_localSet_cons,
-      setMulLocal_set?_mk, hP5', hL5, show (2 : Nat) ≤ 6 by decide, show (6 : Nat) < 36 by decide,
+      setMulLocal_set?_mk_ge, hP5', hL5, hNLoc, show (2 : Nat) ≤ 6 by decide, show (6 : Nat) < 36 by decide,
       Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
       ls4, ls3, ls2, ls1, setMulLocal_values, hV5, hVals]
     rw [hLsId _ (by simp [ls4, ls3, ls2, ls1, setMulLocal_values, hV5, hVals])]
     exact hPost _ (by rw [setMulLocal_params, hP5]; rfl) (by rw [setMulLocal_len, hL5])
       (by simp [ls4, ls3, ls2, ls1, setMulLocal_values, hV5, hVals])
       (fun idx hIdx => by rw [setMulLocal_get_ne hP5' (by decide) (by omega), hPres5 idx (by omega), hPres4 idx (by omega)])
-      (by rw [hLenEq]; exact setMulLocal_get_eq hP5' hL5 (by decide) (by decide))
+      (by rw [hLenEq]; exact setMulLocal_get_eq_ge hP5' hL5 hNLoc (by decide) (by decide))
+      (fun hLen1 => by omega)
 
 /-- WP for `mulCombaPassProg true` (direct-write pass into pre-allocated `out`):
 writes all `2 * count` 32-bit digits of `xv * yv` directly into `[out + 32, out + 32 + 8 * count)`,
 producing `writeDigits32Wasm st.mem out (xv * yv) (2 * count)`! -/
-private theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
+theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
     {st : Wasm.Store host} {ls : Wasm.Locals} {rest : Wasm.Program} {Q : Wasm.Assertion host}
-    {xv yv : Nat} {aw bw out : UInt32}
-    (hP : ls.params.length = 2) (hL : ls.locals.length = 34) (hVals : ls.values = [])
+    {xv yv nLoc : Nat} {aw bw out : UInt32}
+    (hP : ls.params.length = 2) (hL : ls.locals.length = nLoc) (hVals : ls.values = [])
     (hxPos : 0 < xv) (hyPos : 0 < yv)
     (hA : ls.get 0 = some (.i32 aw)) (hB : ls.get 1 = some (.i32 bw))
     (hRA : ReadsNatural st.mem aw xv) (hRB : ReadsNatural st.mem bw yv)
-    (hDisjA : OperandDisjoint aw xv out.toNat (headerBytes + naturalLimbBytes * (naturalLimbs (xv * yv)).length))
-    (hDisjB : OperandDisjoint bw yv out.toNat (headerBytes + naturalLimbBytes * (naturalLimbs (xv * yv)).length))
+    (hDisjA : (1 &&& aw) = 0 →
+      aw.toNat + headerBytes + naturalLimbBytes * (naturalLimbs xv).length ≤ out.toNat ∨
+      out.toNat + (headerBytes + naturalLimbBytes * (naturalLimbs (xv * yv)).length) ≤ aw.toNat + headerBytes)
+    (hDisjB : (1 &&& bw) = 0 →
+      bw.toNat + headerBytes + naturalLimbBytes * (naturalLimbs yv).length ≤ out.toNat ∨
+      out.toNat + (headerBytes + naturalLimbBytes * (naturalLimbs (xv * yv)).length) ≤ bw.toNat + headerBytes)
     (h4 : ls.get 4 = some (.i32 (UInt32.ofNat (2 * (naturalLimbs xv).length))))
     (h5 : ls.get 5 = some (.i32 (UInt32.ofNat (2 * (naturalLimbs yv).length))))
     (h8 : ls.get 8 = some (.i32 (UInt32.ofNat (2 * (naturalLimbs (xv * yv)).length))))
@@ -8029,11 +8083,12 @@ private theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Was
     (hNbFit : 2 * (naturalLimbs yv).length < UInt32.size)
     (hMinBnd : min (2 * (naturalLimbs xv).length) (2 * (naturalLimbs yv).length) ≤ 2 ^ 30)
     (hPost : ∀ ls',
-      ls'.params = ls.params → ls'.locals.length = 34 → ls'.values = [] →
-      (∀ idx, idx < 10 → ls'.get idx = ls.get idx) →
+      ls'.params = ls.params → ls'.locals.length = nLoc → ls'.values = [] →
+      (∀ idx, idx < 10 ∨ 36 ≤ idx → ls'.get idx = ls.get idx) →
       Wasm.wp n rest Q
         { st with mem := writeDigits32Wasm st.mem out (xv * yv) (2 * (naturalLimbs (xv * yv)).length) }
-        ls' env) :
+        ls' env)
+    (hNLoc : 34 ≤ nLoc := by decide) :
     Wasm.wp n (mulCombaPassProg true ++ rest) Q st ls env := by
   set na32 := 2 * (naturalLimbs xv).length
   set nb32 := 2 * (naturalLimbs yv).length
@@ -8080,15 +8135,15 @@ private theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Was
     exact hWriteDisj k hk p (by rw [hB32, hL8]; omega)
   simp only [mulCombaPassProg, ↓reduceIte, List.cons_append, List.nil_append,
     Wasm.wp_constI64_cons, Wasm.wp_const_cons, Wasm.wp_localSet_cons,
-    setMulLocal_set?_mk, setMulLocal_params_len, setMulLocal_len, hP, hL,
+    setMulLocal_set?_mk_ge, setMulLocal_params_len, setMulLocal_len, hP, hL, hNLoc,
     show (2 : Nat) ≤ 31 by decide, show (31 : Nat) < 36 by decide,
     show (2 : Nat) ≤ 32 by decide, show (32 : Nat) < 36 by decide,
     show (2 : Nat) ≤ 13 by decide, show (13 : Nat) < 36 by decide]
   apply Wasm.wp_block_cons
   have hGo : ∀ (rem kCur : Nat) (lsC : Wasm.Locals) (loC hiC : UInt64),
       nOut - kCur = rem → kCur ≤ nOut →
-      lsC.params = ls.params → lsC.locals.length = 34 → lsC.values = [] →
-      (∀ idx, idx < 10 → lsC.get idx = ls.get idx) →
+      lsC.params = ls.params → lsC.locals.length = nLoc → lsC.values = [] →
+      (∀ idx, idx < 10 ∨ 36 ≤ idx → lsC.get idx = ls.get idx) →
       lsC.get 13 = some (.i32 (UInt32.ofNat kCur)) →
       lsC.get 31 = some (.i64 loC) → lsC.get 32 = some (.i64 hiC) →
       loC.toNat + 2 ^ 64 * hiC.toNat = combaCarry xv yv na32 nb32 kCur →
@@ -8105,7 +8160,7 @@ private theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Was
       intro kCur lsC loC hiC hRem hkLe hPC hLC hVC hPres hKC _ _ _
       have hEq : kCur = nOut := by omega
       subst kCur
-      have h8C : lsC.get 8 = some (.i32 (UInt32.ofNat nOut)) := by rw [hPres 8 (by decide), h8]
+      have h8C : lsC.get 8 = some (.i32 (UInt32.ofNat nOut)) := by rw [hPres 8 (Or.inl (by decide)), h8]
       apply wp_loop_round
       simp only [mulCombaOuterBodyProg, ↓reduceIte, List.cons_append, List.nil_append,
         Wasm.wp_localGet_cons, locals_get_mk, hKC, h8C, Wasm.wp_eq_cons]
@@ -8118,11 +8173,11 @@ private theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Was
       intro kCur lsC loC hiC hRem hkLe hPC hLC hVC hPres hKC hLoC hHiC hCarryC
       have hKLt : kCur < nOut := by omega
       have hP2 : lsC.params.length = 2 := by rw [hPC, hP]
-      have h8C : lsC.get 8 = some (.i32 (UInt32.ofNat nOut)) := by rw [hPres 8 (by decide), h8]
-      have h4C : lsC.get 4 = some (.i32 (UInt32.ofNat na32)) := by rw [hPres 4 (by decide), h4]
-      have h5C : lsC.get 5 = some (.i32 (UInt32.ofNat nb32)) := by rw [hPres 5 (by decide), h5]
-      have h0C : lsC.get 0 = some (.i32 aw) := by rw [hPres 0 (by decide), hA]
-      have h1C : lsC.get 1 = some (.i32 bw) := by rw [hPres 1 (by decide), hB]
+      have h8C : lsC.get 8 = some (.i32 (UInt32.ofNat nOut)) := by rw [hPres 8 (Or.inl (by decide)), h8]
+      have h4C : lsC.get 4 = some (.i32 (UInt32.ofNat na32)) := by rw [hPres 4 (Or.inl (by decide)), h4]
+      have h5C : lsC.get 5 = some (.i32 (UInt32.ofNat nb32)) := by rw [hPres 5 (Or.inl (by decide)), h5]
+      have h0C : lsC.get 0 = some (.i32 aw) := by rw [hPres 0 (Or.inl (by decide)), hA]
+      have h1C : lsC.get 1 = some (.i32 bw) := by rw [hPres 1 (Or.inl (by decide)), hB]
       have hNeEnd : UInt32.ofNat kCur ≠ UInt32.ofNat nOut := by
         intro h; have := congrArg UInt32.toNat h
         rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' hNOutFit] at this; omega
@@ -8133,7 +8188,7 @@ private theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Was
       rw [ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0), Wasm.wp_nil]
       simp only [List.take_zero, List.drop_zero, List.nil_append, hVC]
       rw [hLsId _ hVC]
-      apply wp_mulCombaColSetup hP2 hLC hVC hNaFit hNbFit (by omega) h4C h5C hKC
+      apply wp_mulCombaColSetup hP2 hLC hVC hNaFit hNbFit (by omega) h4C h5C hKC _ hNLoc
       intro ls1 hP1 hL1 hV1 hPres1 h10_1 h11_1
       have hP1' : ls1.params.length = 2 := by rw [hP1, hP2]
       have h0_1 : ls1.get 0 = some (.i32 aw) := by rw [hPres1 0 (by decide) (by decide), h0C]
@@ -8149,11 +8204,11 @@ private theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Was
         hP1' hL1 hV1 h0_1 h1_1 (hRA_at kCur hkLe) (hRB_at kCur hkLe)
         hNaFit hNbFit (by omega) hMinBnd h13_1 h10_1 h11_1 h31_1 h32_1 (Nat.le_refl _)
         (by unfold combaIStart combaIEnd; by_cases hk : kCur < nb32 <;> simp only [hk, ↓reduceIte] <;> omega)
-        (by rw [sumRange_empty (Nat.le_refl _), Nat.add_zero]; exact hCarryC)
+        (by rw [sumRange_empty (Nat.le_refl _), Nat.add_zero]; exact hCarryC) _ hNLoc
       intro ls2 loF hiF hP2' hL2' hV2' hPres2 hLoF hHiF hAccF hHiBnd
       have hP2'' : ls2.params.length = 2 := by rw [hP2', hP1']
       have h9_2 : ls2.get 9 = some (.i32 out) := by
-        rw [hPres2 9 (by omega), hPres1 9 (by decide) (by decide), hPres 9 (by decide), h9]
+        rw [hPres2 9 (by omega), hPres1 9 (by decide) (by decide), hPres 9 (Or.inl (by decide)), h9]
       have h13_2 : ls2.get 13 = some (.i32 (UInt32.ofNat kCur)) := by rw [hPres2 13 (by omega), h13_1]
       have hDigEq : UInt32.ofNat (loF.toNat % 2 ^ 32) = UInt32.ofNat (natDigit32 (xv * yv) kCur) := by
         have hMod : loF.toNat % 2 ^ 32 = combaDigit xv yv na32 nb32 kCur := by
@@ -8190,8 +8245,8 @@ private theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Was
         hNotOob, ↓reduceIte, UInt32.add_zero,
         Wasm.wp_constI64_cons, Wasm.wp_shrUI64_cons, Wasm.wp_shlI64_cons, Wasm.wp_orI64_cons,
         show ((32 : UInt64) % 64) = 32 from rfl,
-        hK1, Wasm.wp_localSet_cons, setMulLocal_set?_mk, setMulLocal_get_ne, ne_eq, not_false_eq_true,
-        setMulLocal_params_len, setMulLocal_len, setMulLocal_values, hP2'', hL2', hV2', hVC,
+        hK1, Wasm.wp_localSet_cons, setMulLocal_set?_mk_ge, setMulLocal_get_ne, ne_eq, not_false_eq_true,
+        setMulLocal_params_len, setMulLocal_len, setMulLocal_values, hP2'', hL2', hNLoc, hV2', hVC,
         show (2 : Nat) ≤ 31 by decide, show (31 : Nat) < 36 by decide,
         show (2 : Nat) ≤ 32 by decide, show (32 : Nat) < 36 by decide,
         show (2 : Nat) ≤ 13 by decide, show (13 : Nat) < 36 by decide,
@@ -8207,14 +8262,14 @@ private theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Was
           rw [hPres2 idx (by omega), hPres1 idx (by omega) (by omega), hPres idx hIdx])
         (by
           rw [locals_get_mk]
-          exact setMulLocal_get_eq (by simp [setMulLocal_params, hP2'']) (by simp [setMulLocal_len, hL2']) (by decide) (by decide))
+          exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP2'']) (by simp [setMulLocal_len, hL2']) hNLoc (by decide) (by decide))
         (by
           rw [locals_get_mk, setMulLocal_get_ne (by simp [setMulLocal_params, hP2'']) (by decide) (by decide),
             setMulLocal_get_ne (by simp [setMulLocal_params, hP2'']) (by decide) (by decide)]
-          exact setMulLocal_get_eq hP2'' hL2' (by decide) (by decide))
+          exact setMulLocal_get_eq_ge hP2'' hL2' hNLoc (by decide) (by decide))
         (by
           rw [locals_get_mk, setMulLocal_get_ne (by simp [setMulLocal_params, hP2'']) (by decide) (by decide)]
-          exact setMulLocal_get_eq (by simp [setMulLocal_params, hP2'']) (by simp [setMulLocal_len, hL2']) (by decide) (by decide))
+          exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP2'']) (by simp [setMulLocal_len, hL2']) hNLoc (by decide) (by decide))
         (by rw [hShiftEq, hAccF]; rfl)
   exact hGo nOut 0 _ 0 0 (Nat.sub_zero _) (Nat.zero_le _)
     (by simp [setMulLocal_params]) (by simp [setMulLocal_len, hL]) hVals
@@ -8223,14 +8278,14 @@ private theorem wp_mulCombaPass_write {host : Type} {n : Wasm.Module} {env : Was
       repeat rw [setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by omega)])
     (by
       rw [locals_get_mk]
-      exact setMulLocal_get_eq (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) (by decide) (by decide))
+      exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) hNLoc (by decide) (by decide))
     (by
       rw [locals_get_mk, setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by decide),
         setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by decide)]
-      exact setMulLocal_get_eq hP hL (by decide) (by decide))
+      exact setMulLocal_get_eq_ge hP hL hNLoc (by decide) (by decide))
     (by
       rw [locals_get_mk, setMulLocal_get_ne (by simp [setMulLocal_params, hP]) (by decide) (by decide)]
-      exact setMulLocal_get_eq (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) (by decide) (by decide))
+      exact setMulLocal_get_eq_ge (by simp [setMulLocal_params, hP]) (by simp [setMulLocal_len, hL]) hNLoc (by decide) (by decide))
     (by simp [combaCarry])
 
 /-- WP for the 64-bit limb copy loop in `mulCopyOtherIfOneProg`: copies all
@@ -8306,8 +8361,8 @@ private theorem wp_mulCopyLoop {host : Type} {n : Wasm.Module} {env : Wasm.HostE
       exact ih (by omega) p hp
   have hRO_at : ∀ k (hk : k ≤ cnt), ReadsNatural (writeLimbs64Prefix st.mem out ov k) ow ov := by
     intro k hk
-    refine ReadsNatural.of_mem_agree hRO (by rw [hPages]) fun hB' p h1 h2 => ?_
-    have hD := hDisj hB'
+    refine ReadsNatural.of_mem_agree hRO (by rw [hPages]) fun _ p h1 h2 => ?_
+    have hD := hDisj hBig
     rw [hB32] at h1; rw [hB32, hL8] at hD h2
     exact hWriteDisj k hk p (by rw [hB32, hL8]; omega)
   apply Wasm.wp_block_cons
@@ -9014,8 +9069,14 @@ theorem mulGeneric_runs_large_of_alloc
     subst this; simp at hLarge
   have hRA0 := ReadsNatural.of_natWordRel memRel lRel hMemFit
   have hRB0 := ReadsNatural.of_natWordRel memRel rRel hMemFit
-  have hRA1 : ReadsNatural b1.mem lw xv := ReadsNatural.of_mem_agree hRA0 hB1Pages hB1AgreeL
-  have hRB1 : ReadsNatural b1.mem rw yv := ReadsNatural.of_mem_agree hRB0 hB1Pages hB1AgreeR
+  have hRA1 : ReadsNatural b1.mem lw xv := ReadsNatural.of_mem_agree hRA0 hB1Pages fun hEven =>
+    hB1AgreeL (by
+      by_contra hLe; have hOdd := (natWordRel_odd_iff lRel).mpr (Nat.le_of_not_lt hLe)
+      rw [hEven] at hOdd; cases hOdd)
+  have hRB1 : ReadsNatural b1.mem rw yv := ReadsNatural.of_mem_agree hRB0 hB1Pages fun hEven =>
+    hB1AgreeR (by
+      by_contra hLe; have hOdd := (natWordRel_odd_iff rRel).mpr (Nat.le_of_not_lt hLe)
+      rw [hEven] at hOdd; cases hOdd)
   have hNaLt29 := readsNatural_limbs_lt_pow29 hRA0
   have hNbLt29 := readsNatural_limbs_lt_pow29 hRB0
   have hB32 : headerBytes = 32 := rfl
@@ -9046,11 +9107,17 @@ theorem mulGeneric_runs_large_of_alloc
   have hHdrPages : hdrMem.pages = b1.mem.pages := by
     simp [hdrMem, writeHeader32, Wasm.Mem.write32]
   have hRAHdr : ReadsNatural hdrMem lw xv := by
-    refine ReadsNatural.of_mem_agree hRA1 (by rw [hHdrPages]) fun hBig p h1 h2 => ?_
+    refine ReadsNatural.of_mem_agree hRA1 (by rw [hHdrPages]) fun hEven p h1 h2 => ?_
+    have hBig : maxImmediatePayload < xv := by
+      by_contra hLe; have hOdd := (natWordRel_odd_iff lRel).mpr (Nat.le_of_not_lt hLe)
+      rw [hEven] at hOdd; cases hOdd
     have hD := hDisjL hBig
     exact hHdrDisj p (by omega)
   have hRBHdr : ReadsNatural hdrMem rw yv := by
-    refine ReadsNatural.of_mem_agree hRB1 (by rw [hHdrPages]) fun hBig p h1 h2 => ?_
+    refine ReadsNatural.of_mem_agree hRB1 (by rw [hHdrPages]) fun hEven p h1 h2 => ?_
+    have hBig : maxImmediatePayload < yv := by
+      by_contra hLe; have hOdd := (natWordRel_odd_iff rRel).mpr (Nat.le_of_not_lt hLe)
+      rw [hEven] at hOdd; cases hOdd
     have hD := hDisjR hBig
     exact hHdrDisj p (by omega)
   obtain ⟨hBody, hP, hL, hR⟩ := mulGeneric_adapted_body
@@ -9551,7 +9618,7 @@ theorem mulGeneric_runs_large_of_alloc
         -- Step 1: `wp_mulDetermineExactCount` (ZERO allocation!)
         apply wp_mulDetermineExactCount hP3 hL3 hV3 hxPos hyPos h0_3 h1_3 hRA0 hRB0
           h2_3 h3_3 h4_3 h5_3 h7_3 (by omega) (by omega)
-        intro ls4 hP4 hL4 hV4 hPres4 h6_4
+        intro ls4 hP4 hL4 hV4 hPres4 h6_4 _
         have hP4' : ls4.params.length = 2 := by rw [hP4, hP3]
         -- Step 2: `bigNaturalAllocate count`!
         simp only [mulAllocProg, List.cons_append, List.nil_append,
@@ -9583,21 +9650,27 @@ theorem mulGeneric_runs_large_of_alloc
         -- Step 3: `wp_mulCombaPass_write`!
         apply wp_mulCombaPass_write hP5 hL5 hV5 hxPos hyPos
           (by simp only [ls5]; rw [setMulLocal_get_ne hP4_9 (by decide) (by decide),
-            setMulLocal_get_ne hP4' (by decide) (by decide), hPres4 0 (by decide), h0_3])
+            setMulLocal_get_ne hP4' (by decide) (by decide), hPres4 0 (Or.inl (by decide)), h0_3])
           (by simp only [ls5]; rw [setMulLocal_get_ne hP4_9 (by decide) (by decide),
-            setMulLocal_get_ne hP4' (by decide) (by decide), hPres4 1 (by decide), h1_3])
-          hRAHdr hRBHdr hDisjL hDisjR
+            setMulLocal_get_ne hP4' (by decide) (by decide), hPres4 1 (Or.inl (by decide)), h1_3])
+          hRAHdr hRBHdr
+          (fun hEven => hDisjL (by
+            by_contra hLe; have hOdd := (natWordRel_odd_iff lRel).mpr (Nat.le_of_not_lt hLe)
+            rw [hEven] at hOdd; cases hOdd))
+          (fun hEven => hDisjR (by
+            by_contra hLe; have hOdd := (natWordRel_odd_iff rRel).mpr (Nat.le_of_not_lt hLe)
+            rw [hEven] at hOdd; cases hOdd))
           (by simp only [ls5]; rw [setMulLocal_get_ne hP4_9 (by decide) (by decide),
-            setMulLocal_get_ne hP4' (by decide) (by decide), hPres4 4 (by decide), h4_3])
+            setMulLocal_get_ne hP4' (by decide) (by decide), hPres4 4 (Or.inl (by decide)), h4_3])
           (by simp only [ls5]; rw [setMulLocal_get_ne hP4_9 (by decide) (by decide),
-            setMulLocal_get_ne hP4' (by decide) (by decide), hPres4 5 (by decide), h5_3])
+            setMulLocal_get_ne hP4' (by decide) (by decide), hPres4 5 (Or.inl (by decide)), h5_3])
           (by simp only [ls5]; exact setMulLocal_get_eq hP4_9 (by rw [setMulLocal_len, hL4]) (by decide) (by decide))
           (by simp only [ls5]; rw [setMulLocal_get_ne hP4_9 (by decide) (by decide)]
               exact setMulLocal_get_eq hP4' hL4 (by decide) (by decide))
           hOutFit (by rw [hHdrPages]; exact hOutIn) (by omega) (by omega) (by omega)
         intro ls6 _ _ hV6 hPres6
         have h9_6 : ls6.get 9 = some (.i32 out) := by
-          rw [hPres6 9 (by decide)]; simp only [ls5]
+          rw [hPres6 9 (Or.inl (by decide))]; simp only [ls5]
           rw [setMulLocal_get_ne hP4_9 (by decide) (by decide)]
           exact setMulLocal_get_eq hP4' hL4 (by decide) (by decide)
         simp only [mulAsObjectProg, List.cons_append, List.nil_append,
@@ -9929,7 +10002,7 @@ theorem mulGeneric_runs_storeView_oom
               setMulLocal_get_ne hP2_7 (by decide) (by decide)]
               exact setMulLocal_get_eq hP2 hL2 (by decide) (by decide))
           (by omega) (by omega)
-        intro ls4 _ _ hV4 _ h6_4
+        intro ls4 _ _ hV4 _ h6_4 _
         simp only [mulAllocProg, List.cons_append, List.nil_append,
           Wasm.wp_const_cons, Wasm.wp_localGet_cons, locals_get_mk, h6_4, hV4]
         exact wp_call_trap hBigOom rfl

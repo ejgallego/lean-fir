@@ -1314,17 +1314,27 @@ workspace vs. headroom charge) and prove linked `All.entry` membership with
 room and exhaustion bounds.
 :::
 
-:::theorem "open-part3-helper-int-mul" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
-*Part 3 helper family (`count-3-helpers`):* Resolve the `Int.mul (-2^30) 1`
-transient frontier bump and prove linked `All.entry` membership for `Int.mul`.
+:::theorem "open-part3-helper-int-mul" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (lean := "FirTalos.Linking.Joint.IntMul.entry") (uses := "v2-joint-table-contract")
+*Part 3 helper family (`count-3-helpers`, closed):*
+`ResidentNatMultiplication.integerFunction` multiplies signed integers directly
+(word-product fast path + Comba wide path with zero boxed `Nat` intermediates,
+resolving the `Int.mul (-2^30) 1` transient frontier bump), and
+`FirTalos.Linking.Joint.IntMul.entry` proves unconditional `All.entry`
+membership across immediate, 1-limb, and multi-limb `Int` operands with
+free-list reuse, bump allocation, and marked OOM in both observing and bounded
+runs.
 :::
 
-:::theorem "open-part3-helper-float-and-nat-staged" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
-*Part 3 helper families (`count-3-helpers`):* Integrate the remaining staged
-proved helper family into `All.entry`: 64-bit `Nat.shiftLeft` (all 16/16
-IEEE-754 `Float` ops, Comba `Nat.mul`, `Nat.{log2, land, lor, shiftRight}`,
-`String.Pos.Raw.{next, prev, extract}`, and `USize.repr` are already integrated
-in `All.entry`).
+:::theorem "open-part3-helper-float-and-nat-staged" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (lean := "FirTalos.Linking.Joint.NatShiftLeft.entry") (uses := "v2-joint-table-contract")
+*Part 3 helper families (`count-3-helpers`, closed):*
+`ResidentNatArithmetic.shiftLeftFunction` shifts directly into a single
+exact-size allocation without materializing `2^right`, and
+`FirTalos.Linking.Joint.NatShiftLeft.entry` integrates arbitrary-precision
+`Nat.shiftLeft` unconditionally into `All.entry` across zero, immediate,
+1-limb, multi-limb, and `≥ 2^35` overflow-cap OOM cases (completing all staged
+helper families alongside all 16/16 IEEE-754 `Float` ops, Comba `Nat.mul`,
+`Nat.{log2, land, lor, shiftRight}`, `String.Pos.Raw.{next, prev, extract}`,
+and `USize.repr`).
 :::
 
 :::theorem "open-part3-helper-container-writes" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
@@ -1414,17 +1424,16 @@ modifying the source semantics or top-level theorem.
 ({bpref "v2-joint-table-contract"}[], {bpref "open-part3-bridge-to-correct"}[]),
 the first goal `Joint.tableCorrect` ({bpref "v2-table-correct"}[]),
 `FirTalos.Linking.warmUnchanged` ({bpref "open-part2-warm-unchanged"}[]), all
-five registered Lean `v4.37.1` signatures ({bpref "v2-signature-gaps"}[]), and
-Stages 1–3 + closed-scalar Stage 4 `Covers` ({bpref "v2-main-theorem-facade"}[],
+five registered Lean `v4.37.1` signatures ({bpref "v2-signature-gaps"}[]),
+`Int.ofNat`, `Int.mul`, and `Nat.shiftLeft` ({bpref "open-part3-helper-int-of-nat"}[],
+{bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[]),
+and Stages 1–3 + closed-scalar Stage 4 `Covers` ({bpref "v2-main-theorem-facade"}[],
 {bpref "v2-link-coverage-partial"}[]) are kernel-proved. Until Verso Blueprint
 computes open conditions directly from Lean, `FirTalos.Linking.Joint.Gaps` is
 the authoritative reference for open linking conditions. Closing the remaining
 open obligations ({bpref "open-part1-unrefined-lowering"}[],
 {bpref "open-part1-public-report-boundary"}[],
-{bpref "open-part3-helper-int-of-nat"}[],
 {bpref "open-part3-helper-wide-nat-div-mod-pow"}[],
-{bpref "open-part3-helper-int-mul"}[],
-{bpref "open-part3-helper-float-and-nat-staged"}[],
 {bpref "open-part3-helper-container-writes"}[],
 {bpref "open-part3-public-io-and-privacy"}[], and
 {bpref "open-covers-stage4-link"}[]) completes the goal.

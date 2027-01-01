@@ -198,6 +198,8 @@ import FirTalos.Binary.JointUSizeRepr
 import FirTalos.Binary.FloatNumericAgreement
 import FirTalos.Binary.JointFloatEntry
 import FirTalos.Binary.JointNatMul
+import FirTalos.Binary.JointNatShiftLeft
+import FirTalos.Binary.JointIntMul
 import FirTalos.Binary.JointIntOfNat
 import FirTalos.Binary.LinkerMiscResident
 import FirTalos.Binary.PlanNamesAbsent
