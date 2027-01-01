@@ -1,4 +1,6 @@
 import Fir.Compiler.LinkCoverage.General
+import Fir.Compiler.LinkCoverage.NatLimitLink
+import Fir.Compiler.LinkCoverage.StringLimitLink
 
 /-!
 # Stage 4 General Coverage (`Fir/Compiler/LinkCoverageGeneral.lean`)
