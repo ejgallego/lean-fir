@@ -212,40 +212,6 @@ theorem Binds.canonical {ws : List (Value a)} (ok : Binds ps vs ws) : Inputs ps 
     obtain ⟨good,same⟩ := checked_canon val
     exact ⟨.cons ty good ih.1,.cons same ih.2⟩
 
-/-- Without erased parameters a binding passes the arguments themselves. -/
-theorem bindParams_inputs {env out : Env a} {ps : Array Param} {vs : Array (Value a)}
-    (kept : ∀ p ∈ ps.toList, ∀ t, ImpureType.ofExpr? p.type = some t →
-      (t == .erased || t == .void) = false)
-    (ok : bindParams env ps vs = .ok out) : Inputs ps.toList vs.toList := by
-  by_cases size : ps.size = vs.size
-  · rw [bind_eq _ size] at ok
-    have len : ps.toList.length = vs.toList.length := by simpa using size
-    clear size
-    generalize ps.toList = xs at *
-    generalize vs.toList = ys at *
-    induction xs generalizing env ys with
-    | nil =>
-      cases ys with
-      | nil => exact .nil
-      | cons => simp at len
-    | cons p ps ih =>
-      cases ys with
-      | nil => simp at len
-      | cons v vs =>
-        simp only [bindList, Bind.bind, Except.bind] at ok
-        cases ty : ImpureType.ofExpr? p.type with
-        | none => simp [ty, need] at ok
-        | some t =>
-          simp only [ty, need] at ok
-          cases ck : checkedValue v t with
-          | error => simp [ck] at ok
-          | ok w =>
-            simp only [ck] at ok
-            have same := checked_same (kept p (by simp) t ty) ck
-            subst same
-            exact .cons ty ck (ih (fun q mem => kept q (by simp [mem])) vs ok (by simpa using len))
-  · simp [bindParams,ensure,size,Bind.bind,Except.bind] at ok
-
 scoped instance : LawfulBEq FVarId :=
   Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
 

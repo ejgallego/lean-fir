@@ -1,6 +1,6 @@
 module
 
-public import Fir.LeanIR.Spec.Check
+public import Fir.LeanIR.Spec.Proofs.Check
 public import Fir.LeanIR.Spec.Proofs.External
 
 /-! One-step preservation. The machine carries no liveness or open-slot

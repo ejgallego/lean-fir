@@ -286,8 +286,6 @@ def hollows (γ : Locals a) (i : Location) : Nat := γ.countP fun b =>
 
 def solid (Γ : Context) : Bool := Γ.all fun b => match b.role with | .hollow _ => false | _ => true
 
-@[simp] theorem holes_nil : holes ([] : Locals a) = noSlots := rfl
-
 theorem holes_append (γ δ : Locals a) (i : Location) (j : Nat) :
     holes (γ ++ δ) i j = (holes γ i j || holes δ i j) := by simp [holes]
 

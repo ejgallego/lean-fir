@@ -121,4 +121,17 @@ theorem report_preserves {r s : Shares}
       · contradiction
     · contradiction
   · contradiction
+
+/-- A primitive without a condition on its arguments. -/
+def unconditioned (a : WordSize) (f : Lean.Name) (publicIO : Bool) : Bool :=
+  publicIO || ((argTypes a f).isNone && !provedIndex f)
+
+theorem Request.typed_of_unconditioned (free : unconditioned a q.name q.publicIO = true)
+    (h : Heap a) : q.typed h = true := by
+  unfold unconditioned at free
+  unfold Request.typed
+  cases pub : q.publicIO <;> cases ts : argTypes a q.name <;> simp_all
+  have entry : (argTypes a ``String.decodeChar).isSome := rfl
+  exact .inl fun is => by simp [← is, ts] at entry
+
 end Fir.LeanIR.Spec

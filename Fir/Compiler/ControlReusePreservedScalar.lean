@@ -1,5 +1,5 @@
 import Fir.Compiler.LCNF
-import Fir.LeanIR.Spec.Check
+import Fir.LeanIR.Spec.Proofs.Check
 import Fir.Wasm.Lower
 import Fir.Wasm.Validate
 import Fir.Wasm.Concrete.SpecBridge

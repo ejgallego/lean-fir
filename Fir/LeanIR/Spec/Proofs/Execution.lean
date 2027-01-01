@@ -1,6 +1,7 @@
 module
 
 public import Fir.LeanIR.Spec.Proofs.StepProof
+public import Fir.LeanIR.Spec.Proofs.Behavior
 public import Fir.LeanIR.Spec.Execution
 
 /-!

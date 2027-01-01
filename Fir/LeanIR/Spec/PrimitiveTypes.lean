@@ -128,10 +128,6 @@ def decodes (h : Heap a) : List (Value a) → Bool
     | _, _ => false
   | _ => false
 
-/-- A primitive without a condition on its arguments. -/
-def unconditioned (a : WordSize) (f : Name) (publicIO : Bool) : Bool :=
-  publicIO || ((argTypes a f).isNone && !provedIndex f)
-
 /-- The arguments have the types that Lean gives to the primitive. A public
 request has no condition: its host is arbitrary. -/
 def Request.typed (q : Request a) (h : Heap a) : Bool :=
@@ -141,13 +137,5 @@ def Request.typed (q : Request a) (h : Heap a) : Bool :=
       | some ts => ts.length == q.args.size && (ts.zip q.args.toList).all fun (t,v) => t.admits h v) &&
     (!provedIndex q.name || inRange h q.args.toList) &&
     (q.name != ``String.decodeChar || decodes h q.args.toList))
-
-theorem Request.typed_of_unconditioned {q : Request a} (free : unconditioned a q.name q.publicIO = true)
-    (h : Heap a) : q.typed h = true := by
-  unfold unconditioned at free
-  unfold Request.typed
-  cases pub : q.publicIO <;> cases ts : argTypes a q.name <;> simp_all
-  have entry : (argTypes a ``String.decodeChar).isSome := rfl
-  exact .inl fun is => by simp [← is, ts] at entry
 
 end Fir.LeanIR.Spec
