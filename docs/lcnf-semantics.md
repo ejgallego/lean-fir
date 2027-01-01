@@ -120,7 +120,7 @@ is what a proof of `Lean → LCNF` would have to supply.
 
 ## What is tested
 
-[SpecCorpus.lean](../Fir/Validation/SpecCorpus.lean) compiles 725 Lean programs,
+[SpecCorpus.lean](../Fir/Validation/SpecCorpus.lean) compiles 730 Lean programs,
 runs them with `step` at 64 bits and compares the results with native values. All
 agree. As a control, the check exchanges the arms of two-way `cases`; at least 80
 programs must then give a different result. The programs are small. Lean expands
@@ -129,13 +129,13 @@ programs must then give a different result. The programs are small. Lean expands
 Building that file also counts the programs that each check accepts, and fails if
 a count changes:
 
-| Check, at 64 bits | Accepted, of 725 |
+| Check, at 64 bits | Accepted, of 730 |
 | --- | ---: |
-| `checkModule` | 725 |
-| `checkOwnership` | 448 |
-| `checkTier1Wide` | 643 |
+| `checkModule` | 730 |
+| `checkOwnership` | 451 |
+| `checkTier1Wide` | 647 |
 
-Of the 82 programs that `checkTier1Wide` rejects, 47 have an initialization order.
+Of the 83 programs that `checkTier1Wide` rejects, 48 have an initialization order.
 In a separate analysis on 2026-12-30, 30 of the others had unsupported call
 arguments, and 5 freed an object of unknown size. A sweep of 13 real applications
 on the same day found that **it accepts none of them**, mainly because of code
