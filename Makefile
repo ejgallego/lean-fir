@@ -76,8 +76,7 @@ scalar-surface-check:
 	fi
 	@bash scripts/quiet-run.sh scalar-surface-check -- node scripts/test_wasm_scalar_surface.mjs _build/wasm-scalar-surface.wasm
 
-private-float-check:
-	@if test "$(FIR_VALIDATION_NO_BUILD)" != 1; then $(MAKE) --no-print-directory build; fi
+private-float-check: $(if $(filter 1,$(FIR_VALIDATION_NO_BUILD)),,build)
 	@bash scripts/quiet-run.sh private-float-source -- lake env lean bugs/repro/FloatBits.lean
 	@bash scripts/quiet-run.sh private-float-v8 -- node bugs/repro/float-bits.mjs
 
@@ -100,8 +99,7 @@ validate-harness:
 
 VALIDATION_BUILD_FLAGS := $(if $(filter 1,$(FIR_VALIDATION_NO_BUILD)),--no-build,)
 
-validate:
-	@if test "$(FIR_SKIP_VALIDATE_HARNESS)" != 1; then $(MAKE) --no-print-directory validate-harness; fi
+validate: $(if $(filter 1,$(FIR_SKIP_VALIDATE_HARNESS)),,validate-harness)
 	@bash scripts/quiet-run.sh validate-native-lcnf -- python3 scripts/validate_interpreters.py $(VALIDATION_BUILD_FLAGS) --plan validation-plans/native-lcnf.json
 	@bash scripts/quiet-run.sh validate-native-lcnf-receipt -- python3 scripts/validate_interpreters.py --verify-matrix _build/validation/matrix.json
 
@@ -126,8 +124,7 @@ validate-source-from-v8: validate-v8
 		--receipt _build/validation-v8/evidence-receipt.json \
 		--plan validation-plans/native-lcnf.json
 
-validate-native-oracle-attestations:
-	@if test "$(FIR_SKIP_ATTESTATION_DEPS)" != 1; then $(MAKE) --no-print-directory validate-v8; fi
+validate-native-oracle-attestations: $(if $(filter 1,$(FIR_SKIP_ATTESTATION_DEPS)),,validate-v8)
 	@bash scripts/quiet-run.sh oracle-attestations -- python3 scripts/record_backend_comparisons.py \
 		--evidence-receipt _build/validation-v8/evidence-receipt.json \
 		--policy validation-plans/native-oracle-attestations.json
@@ -136,10 +133,7 @@ validate-native-oracle-attestations:
 		_build/validation-comparison-attestations/attestations.json \
 		--policy validation-plans/native-oracle-attestations.json
 
-validate-coverage-index:
-	@if test "$(FIR_SKIP_COVERAGE_DEPS)" != 1; then \
-		$(MAKE) --no-print-directory validate-harness validate validate-v8 validate-direct-lcnf validate-native-oracle-attestations; \
-	fi
+validate-coverage-index: $(if $(filter 1,$(FIR_SKIP_COVERAGE_DEPS)),,validate-harness validate validate-v8 validate-direct-lcnf validate-native-oracle-attestations)
 	@bash scripts/quiet-run.sh validation-coverage-index -- python3 scripts/validation_coverage_index.py \
 		--plan validation-plans/coverage-index.json \
 		--out _build/validation-coverage/index.json
@@ -213,7 +207,7 @@ check-run:
 			wait "$$pid" || status=$$?; \
 		done; \
 		if [[ "$$status" != 0 ]]; then exit "$$status"; fi; \
-		( $(MAKE) --no-print-directory FIR_VALIDATION_NO_BUILD=1 validate-v8 && \
+		( $(MAKE) --no-print-directory validate-v8 && \
 		  $(MAKE) --no-print-directory FIR_SKIP_ATTESTATION_DEPS=1 validate-native-oracle-attestations ) & \
 		pid_v8=$$!; \
 		( $(MAKE) --no-print-directory FIR_VALIDATION_NO_BUILD=1 FIR_SKIP_VALIDATE_HARNESS=1 validate && \

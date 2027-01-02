@@ -24,8 +24,8 @@ mkdir -p "$scratch_base"
 tmp_dir="$(mktemp -d "$scratch_base/fir-source-mirror.XXXXXXXX")"
 trap 'rm -rf -- "$tmp_dir"' EXIT
 
+before="$(tree_digest "$source_dir")"
 if [[ "$mode" == copy ]]; then
-  before="$(tree_digest "$source_dir")"
   mkdir -p "$target_dir"
   rsync -a --delete -- "$source_dir/" "$target_dir/"
 fi
@@ -43,7 +43,7 @@ wait "$pid_copied"
 after="$(cat "$tmp_dir/after")"
 copied="$(cat "$tmp_dir/copied")"
 
-if [[ "$mode" == copy && "$before" != "$after" ]]; then
+if [[ "$before" != "$after" ]]; then
   echo "source changed during mirror copy: $source_dir" >&2
   exit 1
 fi
