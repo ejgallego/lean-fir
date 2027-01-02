@@ -1,9 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkerArrayWriteFull
-import FirTalos.Binary.ClosureRegion
-import FirTalos.Binary.HostedWrite
-import Fir.Compiler.ArrayWriteHost
-import FirTalos.Binary.ArraySlotRead
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkerArrayWriteFull
+public import FirTalos.Binary.ClosureRegion
+public import FirTalos.Binary.HostedWrite
+public import Fir.Compiler.ArrayWriteHost
+public import FirTalos.Binary.ArraySlotRead
+
+@[expose] public section
 
 set_option autoImplicit false
 

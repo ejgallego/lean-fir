@@ -1,8 +1,12 @@
-import FirTalos.Binary.PanicReportDynamic
-import FirTalos.Binary.PanicReportFrame
+module
+
+public import FirTalos.Binary.PanicReportDynamic
+public import FirTalos.Binary.PanicReportFrame
 
 /-! The installed appender keeps the hosted heap relation and records the
 observation of this call. The descriptor may already be full. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

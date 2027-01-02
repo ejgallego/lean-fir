@@ -1,11 +1,18 @@
-import FirTalos.ConcreteExternalAlignment
-import FirTalos.Binary.PanicCoreSite
-import FirTalos.Binary.JointTable
-import FirTalos.Binary.ExternalWordSource
+module
+
+public import FirTalos.ConcreteExternalAlignment
+public import FirTalos.Binary.PanicCoreSite
+public import FirTalos.Binary.JointTable
+public import FirTalos.Binary.ExternalWordSource
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.PanicCorePlacement
+import all FirTalos.HostedGeneralExternalCall
 
 /-! A row of the linking table for the source panic import forces a call to
 the decoded reporting wrapper. The successful compiler and linker checks fix
 the argument lanes, the result type, and the host selected at that slot. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -86,12 +93,13 @@ theorem resolved_report {mod entries entry art hosted before p s d c ρ g₀ g r
   have results : row.signature.results = #[.tobject] := by rw [sig]; rfl
   obtain ⟨atImp, atHost⟩ :=
     resolvedExternalImportAt_in hosted.adaptedFromSource site.resolved slot key metadata results
-  refine ⟨decl, _, by rw [qName]; exact found, ext, by rw [qName]; rfl,
+  refine ⟨decl, _, by rw [qName]; exact found, ext, by rw [qName]; simp [Spec.isPanicCore, ResidentPanicReport.panicFunction, ResidentPanicReport.panicFunctionFor],
     result, ?_, ?_, ?_, atImp, atHost⟩
   · exact qName.symm
-  · rfl
+  · simp [externalOperationOfImport, Spec.isPanicCore, ResidentPanicReport.panicFunction,
+      ResidentPanicReport.panicFunctionFor]
   · change row.signature.params = _
     rw [sig]
-    decide +kernel
+    simp [Function.signature, panicFunction, panicFunctionFor]
 
 end FirTalos.Binary.PanicCoreService

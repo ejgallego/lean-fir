@@ -1,6 +1,8 @@
-import FirTalos.Binary.CacheCore
-import FirTalos.Binary.RoutedRows
-import FirTalos.Binary.RoutedLayout
+module
+
+public import FirTalos.Binary.CacheCore
+public import FirTalos.Binary.RoutedRows
+public import FirTalos.Binary.RoutedLayout
 
 /-!
 # The layout over the routed module, for the code of the linker
@@ -10,6 +12,8 @@ same code and placing the layout of the linker holds over the routed module `R` 
 and the callers of the tag reader in `R` have their scratch locals apart. The imports can be
 core operations and cache operations.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

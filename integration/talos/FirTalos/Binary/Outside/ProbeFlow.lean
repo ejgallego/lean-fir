@@ -1,4 +1,6 @@
-import FirTalos.Binary.JointLink
+module
+
+public import FirTalos.Binary.JointLink
 
 /-!
 # Control flow of external call replacements
@@ -8,6 +10,8 @@ either renames its declaration or emits a nonempty piece of inline code
 whose only calls go to helpers. Later steps preserve such inline code.
 Composition with the next batch needs only control flow at declarations.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow

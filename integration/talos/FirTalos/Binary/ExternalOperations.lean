@@ -1,7 +1,9 @@
-import FirTalos.Binary.ExternalImport
-import FirTalos.Binary.ExternalPinned
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.Binary.AllocOpsPlaced
+module
+
+public import FirTalos.Binary.ExternalImport
+public import FirTalos.Binary.ExternalPinned
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.Binary.AllocOpsPlaced
 
 /-!
 # Interface for non-allocating scalar imports
@@ -12,6 +14,8 @@ the exact bytes are those of the resident mirror. Only owned bytes can
 be compared with the hosted heap. A successful private call can add a
 hidden event without allocating a report slot.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

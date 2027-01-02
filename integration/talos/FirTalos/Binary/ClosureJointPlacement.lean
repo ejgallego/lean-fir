@@ -1,7 +1,12 @@
-import FirTalos.Binary.ClosureCells
-import FirTalos.Binary.JointClosure
+module
+
+public import FirTalos.Binary.ClosureCells
+public import FirTalos.Binary.JointClosure
+import all FirTalos.Binary.ClosurePlacement
 
 /-! The closure entry's installed helpers and reserved runtime cells. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint

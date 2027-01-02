@@ -1,8 +1,13 @@
-import FirTalos.Binary.PanicCorePrefix
+module
+
+public import FirTalos.Binary.PanicCorePrefix
+import all FirTalos.Binary.SourceUnreachable
 
 /-! Every live trace in the original (pre-tail) machine is covered by
 a simulated trace. A source fault can end this argument only at an
 explicit unreach, where the target cannot make another live step. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,8 +1,12 @@
-import FirTalos.Binary.ExternalEmbeddingInit
-import FirTalos.Binary.ExternalEmbeddingApplyEnd
-import Fir.LeanIR.Spec.Proofs.Closure
+module
+
+public import FirTalos.Binary.ExternalEmbeddingInit
+public import FirTalos.Binary.ExternalEmbeddingApplyEnd
+public import Fir.LeanIR.Spec.Proofs.Closure
 
 /-! # Initialization and closure-application source transitions -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

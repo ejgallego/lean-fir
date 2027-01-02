@@ -1,6 +1,12 @@
-import FirTalos.Binary.PanicCoreInstalled
-import FirTalos.Binary.PanicCorePlacement
-import FirTalos.Binary.ExternalImport
+module
+
+public import FirTalos.Binary.PanicCoreInstalled
+public import FirTalos.Binary.PanicCorePlacement
+public import FirTalos.Binary.ExternalImport
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.PanicCorePlacement
+
+@[expose] public section
 
 set_option autoImplicit false
 

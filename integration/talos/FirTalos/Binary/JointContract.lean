@@ -1,6 +1,8 @@
-import FirTalos.Binary.ExternalWarmLayout
-import FirTalos.Binary.JointClosure
-import FirTalos.Binary.ReachServe
+module
+
+public import FirTalos.Binary.ExternalWarmLayout
+public import FirTalos.Binary.JointClosure
+public import FirTalos.Binary.ReachServe
 
 /-!
 # The joint contract over the table
@@ -8,6 +10,8 @@ import FirTalos.Binary.ReachServe
 This file has statements and no proof of them. `JointContract` is the goal: each
 program whose calls the table covers meets the binary contract.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

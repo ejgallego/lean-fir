@@ -1,4 +1,11 @@
-import FirTalos.Binary.ClosureBatch
+module
+
+public import FirTalos.Binary.ClosureBatch
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.ClosureBatch
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -104,9 +111,9 @@ private theorem closureProj_name_helper_free {name : Name} {tail : String}
     rw [List.isPrefixOf_iff_prefix, String.toList_append]
     exact ⟨tail.toList, rfl⟩
   have hHelp : isHelper (Name.str .anonymous ("fir_cproj_" ++ tail)) = true :=
-    FirTalos.Binary.HelperStays.Under.helper hUnder (by decide +kernel) (by decide +kernel)
+    FirTalos.Binary.HelperStays.Under.helper hUnder (by decide +kernel) (by decide_names)
   have hFree : Free (Name.str .anonymous ("fir_cproj_" ++ tail)) :=
-    FirTalos.Binary.HelperStays.Under.free hUnder (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    FirTalos.Binary.HelperStays.Under.free hUnder (by decide +kernel) (by decide +kernel) (by decide_names)
   have hNeRec : Name.str .anonymous ("fir_cproj_" ++ tail) ≠ ResidentAllocator.recycleName := by
     intro hEq
     have hStr : "fir_cproj_" ++ tail = "fir_heap_recycle" := by
@@ -193,7 +200,7 @@ theorem closureProjectionFunction_facts {globals : ClosureApplicationGlobals}
             [.localSet resultLocal]) ++
           finishClosureProjection globals recycle ++
           [.localGet resultLocal, .ret]) :=
-      hBodyCalls.imp (fun n hn => by rw [hn.2]; decide +kernel) _
+      hBodyCalls.imp (fun n hn => by rw [hn.2]; decide_names) _
     have hSettled : Settled {
         name := name
         params := #[(objectParam, .tobject)]

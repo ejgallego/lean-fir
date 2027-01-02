@@ -1,6 +1,12 @@
-import FirTalos.Binary.HostedClosureStart
-import FirTalos.Binary.OperationCode
-import FirTalos.Binary.CacheFloor
+module
+
+public import FirTalos.Binary.HostedClosureStart
+public import FirTalos.Binary.OperationCode
+public import FirTalos.Binary.CacheFloor
+import all Fir.Wasm.Emit.ResidentAllocator
+import all FirTalos.Binary.HostedClosureStart
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -11,8 +17,9 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperStays
 open FirTalos.Linker (PlanResult persistentPlan)
 
-open private postCacheSteps free_takeClosureApplicationName isHelper_takeClosureApplicationName
+open private free_takeClosureApplicationName isHelper_takeClosureApplicationName
   from FirTalos.Binary.HostedClosureStart
+open FirTalos.Linking (postCacheSteps)
 open FirTalos.Linking (midPreCacheSteps)
 open Fir.Wasm.Emit.ResidentRuntime (takeClosureApplicationName)
 open Fir.Wasm.Emit.ResidentLinker (applyStep applyPersistentPlan helperTailCalls RewritePlan)

@@ -1,6 +1,8 @@
-import FirTalos.Binary.ExternalWarmLayout
-import FirTalos.Binary.ExternalWarmCompiled
-import FirTalos.Binary.ExternalWarmParts
+module
+
+public import FirTalos.Binary.ExternalWarmLayout
+public import FirTalos.Binary.ExternalWarmCompiled
+public import FirTalos.Binary.ExternalWarmParts
 
 /-!
 # One routed table for the reporting and bounded runs
@@ -9,6 +11,8 @@ The table is selected before decoding, resolving hosts or choosing an
 initial state. The source declarations imply that every external name
 is hierarchical and distinct from the prepared function names.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

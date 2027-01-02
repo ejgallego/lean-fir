@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalDispatch
-import FirTalos.Binary.ExternalResolve
+module
+
+public import FirTalos.Binary.ExternalDispatch
+public import FirTalos.Binary.ExternalResolve
 
 /-!
 # A common linker placement for scalar imports and the runtime
@@ -8,6 +10,8 @@ A placement certificate refers to one code map and one renumbering.
 Two independently existential linker results need not select the same
 map. Runtime and external sites below use the very same table.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

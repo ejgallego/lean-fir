@@ -1,6 +1,29 @@
-import FirTalos.Binary.JointHelpers
-import FirTalos.Binary.LinkerNatArith
-import FirTalos.Binary.NatDecisionContract
+module
+
+public import FirTalos.Binary.DecideTail
+public import Fir.LeanIR.CoreBodiesStrings
+public import FirTalos.Binary.JointHelpers
+public import FirTalos.Binary.LinkerNatArith
+public import FirTalos.Binary.NatDecisionContract
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentFallback
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentHash
+import all Fir.Wasm.Emit.ResidentName
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentPlatform
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentUSize
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentString
+import all FirTalos.Binary.LinkerStringRead
+import all FirTalos.Binary.NatDecisionContract
 
 /-!
 # The linker part of the number helpers
@@ -45,6 +68,8 @@ every related natural or integer passes the validators, so no entry needs a prem
 about them.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.Number
 
@@ -53,8 +78,10 @@ open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.HelperExports (Post)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep)
-open private CodeSlots CodeSlots.refl CodeSlots.trans CodeSlots.append CodeSlots.of_track CodeSlots.of_map
-  HasExtImport from FirTalos.Binary.NatDecisionContract
+open private CodeSlots.refl CodeSlots.trans CodeSlots.append CodeSlots.of_track CodeSlots.of_map
+  from FirTalos.Binary.NatDecisionContract
+open FirTalos.Binary.NatDecisionContract (CodeSlots)
+open FirTalos.Binary.NatDecisionContract (HasExtImport)
 
 section Keeps
 open Fir.Wasm.Emit.ResidentString (internalizeSelected)
@@ -271,14 +298,14 @@ section Two
 open private natDecisionCallSiteRewriteFor from Fir.Wasm.Emit.ResidentBigNumeric
 open Fir.Wasm.Emit.ResidentBigNumeric (natAddCallSiteRewriteFor natSubCallSiteRewriteFor)
 open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites replacementNames)
-open private CodeSlots.of_callSite_rewrite numExtName_2 escapePart_Int escapePart_of_toList numExtName_intNatAbs
+open private CodeSlots.of_callSite_rewrite numExtName_2 numExtName_intNatAbs
   numExtName_intSub numExtName_intAdd numExtName_natAdd numExtName_natSub numExtName_natDecEq numExtName_natDecLt
   numExtName_natDecLe numExtName_intDecEq numExtName_intDecLt numExtName_intDecLe numExtName_intNegSucc
   numExtName_intNeg from FirTalos.Binary.NatDecisionContract
 
 theorem extName_intOfNat : ResidentNumeric.externalName `Int.ofNat = Name.mkSimple "fir_ext_Int_ofNat" :=
-  numExtName_2 "Int" "ofNat" escapePart_Int
-    (escapePart_of_toList "ofNat" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Int" "ofNat" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 /-- The provisional names, in the order of the declarations. -/
 theorem extName_all : ResidentNumeric.externalDeclarations.toList.map ResidentNumeric.externalName =
@@ -287,7 +314,7 @@ theorem extName_all : ResidentNumeric.externalDeclarations.toList.map ResidentNu
       "fir_ext_Int_negSucc", "fir_ext_Int_neg", "fir_ext_Int_decEq", "fir_ext_Int_decLe"].map Name.mkSimple := by
   have all : ResidentNumeric.externalDeclarations.toList =
       [`Int.ofNat, `Int.decLt, `Int.natAbs, `Int.sub, `Nat.add, `Nat.decEq, `Nat.sub,
-       `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe] := by decide
+       `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe] := by rfl
   rw [all]
   simp only [List.map_cons, List.map_nil, extName_intOfNat, numExtName_intDecLt, numExtName_intNatAbs,
     numExtName_intSub, numExtName_natAdd, numExtName_natDecEq, numExtName_natSub, numExtName_intAdd,
@@ -295,7 +322,8 @@ theorem extName_all : ResidentNumeric.externalDeclarations.toList.map ResidentNu
     numExtName_intDecLe]
 
 theorem extName_nodup : (ResidentNumeric.externalDeclarations.toList.map ResidentNumeric.externalName).Nodup := by
-  rw [extName_all]; decide +kernel
+  rw [extName_all]
+  exact List.Nodup.map (fun a b same => by injection same) (by decide)
 
 private theorem get_fold (key val : Name → Name) {n : Name} : ∀ (l : List Name) (init : Std.HashMap Name Name),
     (l.map key).Nodup → n ∈ l ∨ (init.get? (key n) = some (val n) ∧ key n ∉ l.map key) →
@@ -331,12 +359,12 @@ theorem final_int {n : Name} (mem : n ∈ ResidentNumeric.externalDeclarations) 
     FinalCode n [.call (.declaration (ResidentBigNumeric.externalName n))] := by
   have all : ResidentNumeric.externalDeclarations.toList =
       [`Int.ofNat, `Int.decLt, `Int.natAbs, `Int.sub, `Nat.add, `Nat.decEq, `Nat.sub,
-       `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe] := by decide
+       `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe] := by rfl
   rw [← Array.mem_toList_iff, all] at mem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     first
-    | exact absurd int (by decide)
+    | exact absurd int (by rw [Fir.LeanIR.CoreBodies.getPrefix_str]; decide_names)
     | simp [FinalCode, internalCallSiteRewrites, natDecisionCallSiteRewriteFor, natAddCallSiteRewriteFor,
         natSubCallSiteRewriteFor, extName_intOfNat, numExtName_intDecLt, numExtName_intNatAbs, numExtName_intSub,
         numExtName_natAdd, numExtName_natDecEq, numExtName_natSub, numExtName_intAdd, numExtName_natDecLt,
@@ -410,12 +438,22 @@ end Two
 
 theorem numeric_flat {n : Name} (mem : n ∈ ResidentNumeric.externalDeclarations) (s : String) : n ≠ .str .anonymous s := by
   rintro rfl
-  have all : ∀ n ∈ ResidentNumeric.externalDeclarations.toList, n.getPrefix ≠ .anonymous := by decide
-  exact all _ (Array.mem_toList_iff.mpr mem) rfl
+  have all : ResidentNumeric.externalDeclarations.toList =
+      [`Int.ofNat, `Int.decLt, `Int.natAbs, `Int.sub, `Nat.add, `Nat.decEq, `Nat.sub,
+       `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe] := by rfl
+  rw [← Array.mem_toList_iff, all] at mem
+  simp at mem
+
+private theorem target_beq_eq (t : CallTarget) (n : Name) :
+    (t == .declaration n) = DecideNames.sameTarget t (.declaration n) := by
+  cases t with
+  | declaration a => exact (show _ = (a == n) by rfl).trans (DecideNames.name_beq_eq a n)
+  | runtime op => rfl
 
 theorem numeric_others {n : Name} (mem : n ∈ ResidentNumeric.externalDeclarations) : otherFamilies n = false := by
-  have all : ∀ n ∈ ResidentNumeric.externalDeclarations.toList, otherFamilies n = false := by decide +kernel
-  exact all _ (Array.mem_toList_iff.mpr mem)
+  have all : ResidentNumeric.externalDeclarations.toList.all (fun n => !otherFamilies n) = true := by
+    simp only [otherFamilies, ← Array.any_toList, target_beq_eq]; decide_names
+  simpa using List.all_eq_true.mp all _ (Array.mem_toList_iff.mpr mem)
 
 /-! ## The facts of one family -/
 

@@ -1,6 +1,11 @@
-import FirTalos.Binary.ExternalArgumentBounds
-import FirTalos.Binary.ExternalGuardGrowth
-import FirTalos.Binary.LinkerFixedWidth
+module
+
+public import FirTalos.Binary.ExternalArgumentBounds
+public import FirTalos.Binary.ExternalGuardGrowth
+public import FirTalos.Binary.LinkerFixedWidth
+import all FirTalos.Binary.LinkerFixedWidth
+
+@[expose] public section
 
 set_option autoImplicit false
 

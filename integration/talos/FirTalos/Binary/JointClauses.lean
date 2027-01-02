@@ -1,7 +1,10 @@
-import FirTalos.Binary.JointState
-import FirTalos.Binary.ExternalWarmHeadroom
-import FirTalos.Binary.ExternalWordSource
-import FirTalos.HostedValidate.Artifact
+module
+
+public import FirTalos.Binary.JointState
+public import FirTalos.Binary.ExternalWarmHeadroom
+public import FirTalos.Binary.ExternalWordSource
+public import FirTalos.HostedValidate.Artifact
+import all FirTalos.Binary.RuntimeHeadroomRelease
 
 /-!
 # The clauses of the joint contract
@@ -21,6 +24,8 @@ first statement from the second. `jointPlaced` in `JointPlacement` proves the se
 `jointHeadroom_of` derives the clause on headroom from the last two. It uses the source host of the
 certificate for the whole proof. No theorem has to compare the runs of two source hosts.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

@@ -1,14 +1,18 @@
-import FirTalos.Binary.PanicCoreService
-import FirTalos.Binary.PanicCoreIncrement
-import FirTalos.Binary.PanicCoreAppend
-import FirTalos.Binary.PanicCoreRelease
-import FirTalos.Binary.PanicCoreInstalled
+module
+
+public import FirTalos.Binary.PanicCoreService
+public import FirTalos.Binary.PanicCoreIncrement
+public import FirTalos.Binary.PanicCoreAppend
+public import FirTalos.Binary.PanicCoreRelease
+public import FirTalos.Binary.PanicCoreInstalled
 
 /-!
 The linked `panicCore` call first retains its default, appends the message
 from that heap, then drops the message. The two arguments may alias.
 The installation facts are independent of the particular call and store.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

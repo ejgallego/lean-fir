@@ -1,5 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.RuntimeDecrementBridge
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.RuntimeDecrementBridge
+import all Fir.Wasm.Emit.ResidentRelease
+import all FirTalos.Binary.RuntimeDecrementBridge
 
 /-!
 # Source runtime imports after the decrement front end
@@ -8,6 +12,8 @@ The source-side decrement specialization and optional tail-call rewrite preserve
 runtime import identity. These lemmas let the headroom proof align a post-front
 source runtime import with its renamed slot before the resident linker runs.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

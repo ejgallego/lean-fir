@@ -16,8 +16,10 @@ open private requiredHelpers landCallSiteRewrite modCallSiteRewrite mulCallSiteR
   inlineLeftLocal inlineRightLocal inlineLeftPayloadLocal inlineRightPayloadLocal boxImmediatePayload
   inlineResultLocal binaryImmediateTest binaryFallback binaryPrefix rewriteInstruction
   from Fir.Wasm.Emit.ResidentNatArithmetic
-open private CodeSlots CodeSlots.refl CodeSlots.trans CodeSlots.append CodeSlots.of_track
-  CodeSlots.of_map CodeSlots.of_callSite_rewrite from FirTalos.Binary.NatDecisionContract
+open private CodeSlots.refl CodeSlots.trans CodeSlots.append CodeSlots.of_track CodeSlots.of_map
+  CodeSlots.of_callSite_rewrite
+  from FirTalos.Binary.NatDecisionContract
+open FirTalos.Binary.NatDecisionContract (CodeSlots)
 open private natArith_present_nonempty natArith_required_names policy_has_natArithmetic
   from FirTalos.Binary.JointNatBitwise
 open private calls_of_declCalls from FirTalos.Binary.LinkerNatArith

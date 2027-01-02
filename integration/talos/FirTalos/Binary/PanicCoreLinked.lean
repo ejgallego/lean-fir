@@ -1,11 +1,15 @@
-import FirTalos.Binary.PanicCoreRow
-import FirTalos.Binary.PanicCoreJoint
-import FirTalos.Binary.PanicCoreInput
+module
+
+public import FirTalos.Binary.PanicCoreRow
+public import FirTalos.Binary.PanicCoreJoint
+public import FirTalos.Binary.PanicCoreInput
 
 /-!
 A successful source panic call at an actual compiled import gives both
 executions of that call, including the observation, heap and returned value.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

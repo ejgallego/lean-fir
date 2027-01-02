@@ -1,7 +1,10 @@
-import FirTalos.Binary.RoutedRows
-import FirTalos.Binary.SlotsKept
-import FirTalos.Binary.BinaryNamesTyping
-import FirTalos.Binary.BinaryNamesHosts
+module
+
+public import FirTalos.Binary.RoutedRows
+public import FirTalos.Binary.SlotsKept
+public import FirTalos.Binary.BinaryNamesTyping
+public import FirTalos.Binary.BinaryNamesHosts
+import all FirTalos.HostedBackend
 
 /-!
 # Prepared linker tables for the routed hosted module
@@ -11,6 +14,8 @@ not agree. The names already declared by the lowered source do agree under the
 two binary-reference functions, which is enough for imports, initializer slots,
 and closure targets.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

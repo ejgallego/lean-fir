@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalWarmRows
-import FirTalos.Binary.ExternalWordContract
+module
+
+public import FirTalos.Binary.ExternalWarmRows
+public import FirTalos.Binary.ExternalWordContract
 
 /-!
 # One table of helpers for the binary contract
@@ -46,6 +48,8 @@ Limits of this version:
   that leaves temporary blocks, or returns an argument where the primitive
   makes a new object, does not fit.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

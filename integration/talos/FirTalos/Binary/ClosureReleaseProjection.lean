@@ -1,8 +1,13 @@
-import FirTalos.Binary.ClosureJointProjection
-import FirTalos.Binary.ClosureProject
-import FirTalos.Binary.ClosureRecycler
+module
+
+public import FirTalos.Binary.ClosureJointProjection
+public import FirTalos.Binary.ClosureProject
+public import FirTalos.Binary.ClosureRecycler
+import all FirTalos.Binary.ClosureReuseTraps
 
 /-! Joint projection calls use the releasing emitter and its installed recycler. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint

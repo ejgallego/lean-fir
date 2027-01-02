@@ -1,5 +1,7 @@
-import FirTalos.Binary.ReachSelect
-import FirTalos.Binary.ExternalWordContract
+module
+
+public import FirTalos.Binary.ReachSelect
+public import FirTalos.Binary.ExternalWordContract
 
 /-!
 # The external declarations that a run can call
@@ -9,6 +11,8 @@ two hosts that agree on the external declarations of this list give the same run
 speaks of the cached constants of the caller, and an earlier run of each constant made them. `CanEnter` therefore has the
 names of the entry and those of every constant. `contract_agree` moves the whole contract from one host to the other.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.SourceFailure

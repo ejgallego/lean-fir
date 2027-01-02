@@ -1,4 +1,6 @@
-import FirTalos.Binary.NatBankWalk
+module
+
+public import FirTalos.Binary.NatBankWalk
 
 /-!
 # Private two-slot lifetime for the abstract `Nat.pow` walk
@@ -8,6 +10,8 @@ carries a proof on every product event that the selected slot is disjoint from
 the live accumulator, or that an immediate product writes no slot. It does not
 refine the Wasm instruction execution of resident `Nat.mul`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.BankLifetime

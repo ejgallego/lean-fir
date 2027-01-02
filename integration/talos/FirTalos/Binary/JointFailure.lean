@@ -1,5 +1,8 @@
-import FirTalos.Binary.JointClauses
-import FirTalos.Binary.HostedFailure
+module
+
+public import FirTalos.Binary.JointClauses
+public import FirTalos.Binary.HostedFailure
+import all FirTalos.Binary.HostedStoreStart
 
 /-!
 # A small run ends in no defined failure
@@ -10,6 +13,8 @@ host answers as they do (`Served.related`).
 
 `JointRefinement` treats the clause on refinement.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

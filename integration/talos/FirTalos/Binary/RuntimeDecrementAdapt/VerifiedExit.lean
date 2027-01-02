@@ -1,5 +1,11 @@
-import FirTalos.Binary.RuntimeDecrementAdapt.ReleaseValidation
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.Binary.RuntimeDecrementAdapt.ReleaseValidation
+public import Batteries.Tactic.OpenPrivate
+import all Fir.Wasm.Emit.TailCall
+import all FirTalos.Binary.RuntimeDecrementAdapt.ReleaseValidation
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.RuntimeDecrementAdapt

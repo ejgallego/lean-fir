@@ -1,6 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedProtocolColdFits
-import FirTalos.TailCallRefinementStatic
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedProtocolColdFits
+public import FirTalos.TailCallRefinementStatic
+import all Fir.Wasm.Emit.TailCall
+import all Fir.Wasm.Validate
+import all FirTalos.HostedBackend
+import all FirTalos.HostedProtocolCold
+import all FirTalos.HostedEntry
+import all FirTalos.TailCallRefinementSim
+import all FirTalos.HostedGeneralFrameRelV2
 
 /-!
 # Unconditional routed adaptation (`hAdaptN`) across self-tail rewrites
@@ -38,6 +47,8 @@ by inverting Talos's `Wasm.Module.validate` backwards across `TailCall.eliminate
      `compiled_meetsContract_of_closedLazy_cold_closed`, yielding `MeetsContract` with ZERO
      `coldSimulation`, ZERO `coldFits`, and ZERO `hAdaptN` across BOTH `Hosting` modes.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -2306,7 +2317,7 @@ private theorem roundTripMatch_of_compileCodeCore
         hLowerDecl hName _ k entryCode (.jpCont hSub) hEntry
       have _ : sizeOf d.value < sizeOf (LCNF.Code.jp d k) := by
         rcases d with ⟨a, b, c, t, v⟩
-        change sizeOf v < sizeOf (LCNF.Code.jp ⟨a, b, c, t, v⟩ k)
+        rw [Fir.LeanIR.CoreBodies.funDecl_value_mk]
         simp; omega
       have hRecB := roundTripMatch_of_compileCodeCore hChecked hDeclMem hFindSelf hDeclCode
         hLowerDecl hName _ d.value bodyCode (.jpBody hSub) hBody
@@ -2430,7 +2441,9 @@ private theorem roundTripMatch_of_compileCodeCore
                     have := sizeOf_alt_lt_cases cs (hMem _ List.mem_cons_self)
                     simp at this ⊢; omega
                   exact roundTripMatch_of_compileCodeCore hChecked hDeclMem hFindSelf hDeclCode
-                    hLowerDecl hName ctx k code' (.casesAlt (hMem _ List.mem_cons_self) hSub) hF
+                    hLowerDecl hName ctx k code'
+                    (Fir.LeanIR.CoreBodies.alt_getCode_default k ▸
+                      .casesAlt (hMem _ List.mem_cons_self) hSub) hF
               | alt _ _ _ =>
                   simp only [compileCaseFallbackWithM] at hF
                   exact ih code' (fun x hx => hMem x (List.mem_cons_of_mem _ hx)) hF
@@ -2474,7 +2487,8 @@ private theorem roundTripMatch_of_compileCodeCore
                       simp at this ⊢; omega
                     have hRThn := roundTripMatch_of_compileCodeCore hChecked hDeclMem hFindSelf
                       hDeclCode hLowerDecl hName ctx k thnCode
-                      (.casesAlt (hMem _ List.mem_cons_self) hSub) hThn
+                      (Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt _ k _ ▸
+                        .casesAlt (hMem _ List.mem_cons_self) hSub) hThn
                     have hREls := ih elsCode (fun x hx => hMem x (List.mem_cons_of_mem _ hx)) hEls
                     cases caseDiscriminatorMode ctx cs.discr with
                     | scalarUInt8 =>
@@ -3632,6 +3646,7 @@ private theorem checkTypes_single_nonControl_stateEq (m : Wasm.Module)
             obtain ⟨next1, hSig1, hEqN⟩ := applySig_stateEq m hSt sig next2 hSig2
             rw [hSig1]; exact ⟨some next1, rfl, hEqN⟩
 
+set_option maxHeartbeats 800000 in
 /-- **Lockstep backward inversion of `Wasm.Program.checkTypes` across `TailCall.rewriteInstructions`:**
 If the rewritten program succeeds under `Program.checkTypes`, then the pre-tail program succeeds
 in exact lockstep (`OptStateEq`). -/
@@ -4389,6 +4404,7 @@ private theorem checkStorePhysical_fall {ctx : CheckContext} {st0 stMid : Operan
         simpa using hL
   · simp [throw, throwThe, MonadExceptOf.throw] at h
 
+set_option maxHeartbeats 800000 in
 /-- Stack-height delta agreement for every straight-line numeric/memory/conversion instruction. -/
 private theorem checkInstruction_straight_height
     {m : Wasm.Module} {n : Fir.Wasm.Module} {fn : Fir.Wasm.Function}

@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalOracleBridge
+module
+
+public import FirTalos.Binary.ExternalOracleBridge
 
 /-!
 # Argument guards for the hosted intermediate machine
@@ -8,6 +10,8 @@ bits of an i32. The concrete adapter accepts any i32, including values no
 well-formed source request supplies. A guard can restrict this intermediate
 machine if every related request passes it. The binary runs unchanged.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalOracleBridge

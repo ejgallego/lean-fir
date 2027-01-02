@@ -1,5 +1,14 @@
-import FirTalos.Binary.Outside.ProbeFlow
-import FirTalos.Binary.LinkerNatArith
+module
+
+public import FirTalos.Binary.Outside.ProbeFlow
+public import FirTalos.Binary.LinkerNatArith
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentUSize
+import all FirTalos.Binary.LinkerNatArith
 
 /-!
 # Inline calls in the closed resident linker
@@ -9,6 +18,8 @@ large-number step sees the internal names installed by the preceding
 numeric step. A registry member has a stable body even if the operation
 has no entry in the semantic table.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow
@@ -34,7 +45,7 @@ theorem valid_big :
     natDecisionCallSiteRewriteFor, natAddCallSiteBody, natSubCallSiteBody, natDecisionCallSiteBody,
     boxImmediatePayload, ResidentBigNumeric.immediateNaturalPayload, valid, Linker.flows,
     Linker.flowsOne, targets, targetsOne, stable]
-  decide +kernel
+  decide_names
 
 end
 
@@ -58,7 +69,7 @@ theorem valid_arith :
     residentNumeric_extName_eq "Nat" "mul" "Nat_mul"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]
   repeat' constructor
-  all_goals exact isHelper_of_simple _ (by decide) (by decide)
+  all_goals exact isHelper_of_simple _ (by decide) (by decide_names)
 
 end
 
@@ -74,14 +85,14 @@ theorem valid_array :
     ResidentRelease.checkedDecrementLocal, checkedDecrementLocalCalls, ResidentRelease.equalsConst,
     List.range_succ, valid, Linker.flows, Linker.flowsOne, targets, targetsOne, stable]
   have dec : isHelper ResidentRelease.decrementOnceName = true :=
-    isHelper_of_simple "fir_dec_once" (by decide) (by decide)
+    isHelper_of_simple "fir_dec_once" (by decide) (by decide_names)
   suffices pair : isHelper (ResidentNumeric.externalName `Array.set) = true ∧
       isHelper (ResidentNumeric.externalName `Array.set!) = true from ⟨⟨dec, pair.1⟩, dec, pair.2⟩
   rw [residentNumeric_extName_eq "Array" "set" "Array_set"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
     residentNumeric_extName_eq "Array" "set!" "Array_set!"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]
-  exact ⟨isHelper_of_simple _ (by decide) (by decide), isHelper_of_simple _ (by decide) (by decide)⟩
+  exact ⟨isHelper_of_simple _ (by decide_names) (by decide_names), isHelper_of_simple _ (by decide_names) (by decide_names)⟩
 
 end
 
@@ -92,7 +103,7 @@ theorem valid_shift :
     ResidentNatShift.callSiteRewrites.toList.all (fun r => valid r.body) = true := by
   simp [ResidentNatShift.callSiteRewrites, shiftRightCallSiteRewrite, boxImmediateRaw, valid,
     Linker.flows, Linker.flowsOne, targets, targetsOne, stable]
-  exact isHelper_of_simple "fir_ext_Nat_shiftRight" (by decide) (by decide)
+  exact isHelper_of_simple "fir_ext_Nat_shiftRight" (by decide) (by decide_names)
 
 end
 
@@ -109,7 +120,7 @@ theorem valid_usize :
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
     residentNumeric_extName_eq "USize" "toNat" "USize_toNat"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]
-  exact ⟨isHelper_of_simple _ (by decide) (by decide), isHelper_of_simple _ (by decide) (by decide)⟩
+  exact ⟨isHelper_of_simple _ (by decide_names) (by decide_names), isHelper_of_simple _ (by decide_names) (by decide_names)⟩
 
 end
 

@@ -1,10 +1,13 @@
-import FirTalos.Binary.ExternalOutcome
-import FirTalos.Binary.ExternalReplies
-import FirTalos.Binary.ExternalOracleTransfer
-import FirTalos.Binary.ExternalOracleBridge
-import FirTalos.Binary.ExternalHeadroom
-import FirTalos.Binary.ExternalPlacement
-import FirTalos.Binary.ExternalRuns
+module
+
+public import FirTalos.Binary.ExternalOutcome
+public import FirTalos.Binary.ExternalReplies
+public import FirTalos.Binary.ExternalOracleTransfer
+public import FirTalos.Binary.ExternalOracleBridge
+public import FirTalos.Binary.ExternalHeadroom
+public import FirTalos.Binary.ExternalPlacement
+public import FirTalos.Binary.ExternalRuns
+import all FirTalos.Binary.RuntimeHeadroomRelease
 
 /-!
 # Regular and simple ground binary contracts with non-allocating private external primitives
@@ -13,6 +16,8 @@ The external implementation belongs to the run's initial store. A single
 placement accounts for every resident helper, with the same operations used
 in the semantic and bounded simulations.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

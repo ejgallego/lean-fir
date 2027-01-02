@@ -1,5 +1,9 @@
-import FirTalos.Binary.AllocOpsPlaced
-import FirTalos.HostedClosureTables
+module
+
+public import FirTalos.Binary.AllocOpsPlaced
+public import FirTalos.HostedClosureTables
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all FirTalos.Binary.AllocOpsPlaced
 
 /-!
 # A linked binary has all positions of its closures
@@ -7,6 +11,8 @@ import FirTalos.HostedClosureTables
 The linker writes the position of a function and the position of a descriptor into the code that builds a closure. It
 refuses a position that does not fit 32 bits. So the closure tables of a compiled binary resolve.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.HelperStays

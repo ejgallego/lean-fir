@@ -65,7 +65,7 @@ open FirTalos.Linker (bind_ok)
 
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep transform)
 open private calls_of_declCalls declCalls decodePhysicalLanes_singleton decodePhysicalLane_word32
-  still_of_isStillList simpleFir_isHelper_and_free extName_isHelper_and_free name_toString_head_two
+  still_of_isStillList simpleFir_isHelper_and_free extName_isHelper_and_free
   string_selected_slots string_selected_has byteArray_selected_slots scalarBox_slots_id
   outsideOtherFamilies_of_check not_contains_of_not_mem
   from FirTalos.Binary.LinkerStringRead
@@ -211,7 +211,7 @@ private theorem usizeReprName_facts :
     isHelper ResidentString.usizeReprFunction.name = true ∧
     Linker.Free ResidentString.usizeReprFunction.name :=
   extName_isHelper_and_free ``USize.repr 'U'
-    (name_toString_head_two "USize" "repr" 'U' (by decide) (by decide) (by decide +kernel) (by decide))
+    (Fir.LeanIR.CoreBodies.toString_head_two "USize" "repr" 'U' (by decide) (by decide) (by decide +kernel) (by decide))
     (by decide) (by decide) (by decide) (by decide)
 
 private theorem allocateCapacityName_facts :

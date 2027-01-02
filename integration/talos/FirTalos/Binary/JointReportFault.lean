@@ -1,9 +1,16 @@
-import FirTalos.Binary.JointGuard
-import FirTalos.Binary.ReportTrap
+module
+
+public import FirTalos.Binary.JointGuard
+public import FirTalos.Binary.ReportTrap
+import all FirTalos.Binary.HostedEntryRuns
+import all FirTalos.Binary.HostedInstanceRuns
+import all FirTalos.HostedGeneralSimulation
 
 /-! A hosted run that reaches an explicit trap has already passed every
 guard on the way there. Replay just this prefix through the guarded entry
 call and recover the observable reports from the linked binary. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

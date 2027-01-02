@@ -1,13 +1,21 @@
-import FirTalos.Binary.ClosureFront
-import FirTalos.Binary.ClosureTransfer
-import FirTalos.Binary.ClosureTransferIncrement
-import FirTalos.Binary.ClosureMatchPlan
-import FirTalos.Binary.ClosureTakeRemap
-import FirTalos.Binary.ClosureRewriteRemap
-import FirTalos.Binary.ClosurePlacedHits
-import FirTalos.Binary.ClosureTakeStart
-import FirTalos.Binary.ClosureBeforeIncrement
-import FirTalos.Binary.ClosureIncrement
+module
+
+public import FirTalos.Binary.ClosureFront
+public import FirTalos.Binary.ClosureTransfer
+public import FirTalos.Binary.ClosureTransferIncrement
+public import FirTalos.Binary.ClosureMatchPlan
+public import FirTalos.Binary.ClosureTakeRemap
+public import FirTalos.Binary.ClosureRewriteRemap
+public import FirTalos.Binary.ClosurePlacedHits
+public import FirTalos.Binary.ClosureTakeStart
+public import FirTalos.Binary.ClosureBeforeIncrement
+public import FirTalos.Binary.ClosureIncrement
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.BinaryPureBridge
+import all FirTalos.Binary.ClosureFront
+import all FirTalos.Binary.HostedClosureStart
+import all FirTalos.Binary.LinkerClosureRead
+import all FirTalos.HostedBackend
 
 /-! # The take function called by a linked closure matcher
 
@@ -15,6 +23,8 @@ The take function can retain object captures. Its increment calls become
 calls to resident helpers, even on runs that only use the persistent branch.
 Recover that rewritten row from the same binary as the matcher.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -32,9 +42,10 @@ open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplication
   takeClosureApplicationFunction takeClosureApplicationName closureMatchFunction)
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan helperTailCalls
   RewritePlan)
-open private postCacheSteps applySteps_append_ok applySteps_stay noSelfTail_of_callsNe
+open private applySteps_append_ok applySteps_stay noSelfTail_of_callsNe
   isHelper_releasedBlockRecyclerName callIndex_of_mem_valid_closed
   from FirTalos.Binary.HostedClosureStart
+open FirTalos.Linking (postCacheSteps)
 open FirTalos.Linking (midPreCacheSteps)
 open private closureMatchLinked_adapted from FirTalos.Binary.LinkerClosureRead
 
@@ -93,7 +104,7 @@ private theorem rewritten_take {before middle after : Fir.Wasm.Module}
     (g := {f with body := f.body.map φ})
     ⟨both.name, both.params, both.results, both.locals, by simp only [t, both.body]⟩ sameK
   have settled : Settled t := by
-    refine ⟨by change tf.name ≠ _; rw [named]; decide, ?_, noSelfTail_of_callsNe t t.body ?_⟩
+    refine ⟨by change tf.name ≠ _; rw [named]; decide_names, ?_, noSelfTail_of_callsNe t t.body ?_⟩
     · refine Calls.imp ?_ _ targets
       rintro n (rfl | ⟨h, rooted, rfl, _⟩)
       · exact isHelper_releasedBlockRecyclerName
@@ -102,7 +113,7 @@ private theorem rewritten_take {before middle after : Fir.Wasm.Module}
       change ∀ n, _ → n ≠ tf.name
       rw [named]
       rintro n (rfl | ⟨_, _, _, ne⟩)
-      · decide
+      · decide_names
       · exact ne
   have stay := applySteps_stay rest
   obtain ⟨v, atV, sameV⟩ := stay k installed (placed.settled settled)

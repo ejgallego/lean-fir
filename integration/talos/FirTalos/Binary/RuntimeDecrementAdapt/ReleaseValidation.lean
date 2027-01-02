@@ -1,8 +1,12 @@
-import FirTalos.Binary.NonAllocatingCoreContract
-import FirTalos.Binary.DecrementTypes
-import FirTalos.Binary.DecrementSlots
-import FirTalos.HostedAdapterCoverage
-import FirTalos.HostedProtocolRoutedAdapt
+module
+
+public import FirTalos.Binary.NonAllocatingCoreContract
+public import FirTalos.Binary.DecrementTypes
+public import FirTalos.Binary.DecrementSlots
+public import FirTalos.HostedAdapterCoverage
+public import FirTalos.HostedProtocolRoutedAdapt
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Validate
 
 /-!
 # Symbolic validation after checked decrement specialization
@@ -11,6 +15,8 @@ The pass reconstructs the runtime import prefix from the surviving
 operations. This proof covers runtime-only modules and permits the
 last use of an operation to disappear.
 -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Binary.RuntimeDecrementAdapt
@@ -67,8 +73,11 @@ private theorem parseDec_append (acc : Nat) (xs ys : List Char) :
 
 private theorem digitChar_val (d : Nat) (hd : d < 10) :
     (Nat.digitChar d).toNat - 48 = d ∧ Nat.digitChar d ≠ '_' := by
-  have : d = 0 ∨ d = 1 ∨ d = 2 ∨ d = 3 ∨ d = 4 ∨ d = 5 ∨ d = 6 ∨ d = 7 ∨ d = 8 ∨ d = 9 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have value := Nat.toNat_digitChar_of_lt_ten hd
+  have bar : '_'.toNat = 95 := by decide
+  refine ⟨by omega, fun eq => ?_⟩
+  rw [eq] at value
+  omega
 
 private theorem toDigits_facts (n : Nat) :
     '_' ∉ Nat.toDigits 10 n ∧ parseDec 0 (Nat.toDigits 10 n) = n := by
@@ -98,14 +107,14 @@ private theorem toDigits_facts (n : Nat) :
 
 private theorem nat_repr_facts (n : Nat) :
     '_' ∉ (Nat.repr n).toList ∧ parseDec 0 (Nat.repr n).toList = n := by
-  have hStr : (Nat.repr n).toList = Nat.toDigits 10 n := by simp [Nat.repr]
+  have hStr : (Nat.repr n).toList = Nat.toDigits 10 n := Nat.toList_repr
   rw [hStr]
   exact toDigits_facts n
 
 private theorem stem_index_inj {a b : String} {m n : Nat}
     (h : s!"{a}_{m}" = s!"{b}_{n}") : m = n := by
   have hList : (a ++ "_" ++ Nat.repr m).toList = (b ++ "_" ++ Nat.repr n).toList := by
-    simpa [toString, Nat.repr] using congrArg String.toList h
+    simpa [toString] using congrArg String.toList h
   have h1 : (a ++ "_" ++ Nat.repr m).toList = a.toList ++ ('_' :: (Nat.repr m).toList) := by
     simp [String.toList_append]
   have h2 : (b ++ "_" ++ Nat.repr n).toList = b.toList ++ ('_' :: (Nat.repr n).toList) := by

@@ -1,6 +1,8 @@
-import FirTalos.Binary.ArrayPushSlots
-import FirTalos.Binary.LinkerArrayWriteFull
-import FirTalos.Binary.ClosureRegionRelease
+module
+
+public import FirTalos.Binary.ArrayPushSlots
+public import FirTalos.Binary.LinkerArrayWriteFull
+public import FirTalos.Binary.ClosureRegionRelease
 
 /-!
 # Completing a copied array
@@ -9,6 +11,8 @@ The host constructs the new array before updating reference counts or
 recycling the old allocation. The Wasm helper writes the last slot after
 these operations. Prove that the two orders give the same entire store.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

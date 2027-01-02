@@ -70,10 +70,11 @@ open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned checkP
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open FirTalos.HostedSteps (boundOk)
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
-open private HasExtImport hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
-  same_eq_of_locals_eq exact_of_same_limb exact_of_same_magnitudeLimb
-  exact_of_same_compareAt exact_of_same_compare helperEntry_of_adapt
+open private hasExtImport_of_runtime_filter hasExtImport_of_decl_filter same_eq_of_locals_eq
+  exact_of_same_limb exact_of_same_magnitudeLimb exact_of_same_compareAt exact_of_same_compare
+  helperEntry_of_adapt
   from FirTalos.Binary.NatDecisionContract
+open FirTalos.Binary.NatDecisionContract (HasExtImport)
 open FirTalos.Linking.FixedWidthNat (HasNames)
 open FirTalos.Linker (persistentPlan probeModule)
 open private plan_hasNames_of_old hasNames_of_has hasNames_of_names has_of_stay

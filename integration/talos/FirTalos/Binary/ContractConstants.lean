@@ -1,5 +1,8 @@
-import FirTalos.HostedSimpleGround
-import FirTalos.Binary.ExternalWarmParts
+module
+
+public import FirTalos.HostedSimpleGround
+public import FirTalos.Binary.ExternalWarmParts
+import all FirTalos.HostedBackend
 
 /-!
 # The contract of a compiled binary with constants
@@ -13,6 +16,8 @@ All imports of the source are runtime operations here. What stays assumed is nam
 linker over `R` and the floor of the cache helpers for one code and one placing, and the runtime operations on the
 related stores (`InstanceOperationsAt`, `RoomOperationsWarmAt`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,9 +1,11 @@
-import FirTalos.Binary.ExternalWarmPlaced
-import FirTalos.Binary.ExternalWarmRefines
-import FirTalos.Binary.ExternalWarmHeadroom
-import FirTalos.HostedSimpleGround
-import FirTalos.Binary.ExternalGuardTransport
-import FirTalos.Binary.ExternalLiveGuard
+module
+
+public import FirTalos.Binary.ExternalWarmPlaced
+public import FirTalos.Binary.ExternalWarmRefines
+public import FirTalos.Binary.ExternalWarmHeadroom
+public import FirTalos.HostedSimpleGround
+public import FirTalos.Binary.ExternalGuardTransport
+public import FirTalos.Binary.ExternalLiveGuard
 
 /-!
 # Binary contract for private word operations with stored constants
@@ -14,6 +16,8 @@ binary executions use the same routed layout, including every cache slot
 that survives linking. The helper hypotheses concern the implementation
 and installation of each designated scalar operation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

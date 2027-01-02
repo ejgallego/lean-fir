@@ -1,4 +1,7 @@
-import FirTalos.Binary.Outside.ProbeComposite
+module
+
+public import FirTalos.Binary.Outside.ProbeComposite
+import all FirTalos.Binary.LinkerStringRead
 
 /-!
 # Every declaration block survives a closed application batch
@@ -8,6 +11,8 @@ The external families may also rename a destination or leave inline
 code at the slot. Neither cache installation nor tail-call elimination
 runs on a planning function.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow

@@ -1,5 +1,9 @@
-import FirTalos.Binary.RuntimeHeadroomBound
-import FirTalos.Binary.ExternalGrowth
+module
+
+public import FirTalos.Binary.RuntimeHeadroomBound
+public import FirTalos.Binary.ExternalGrowth
+
+@[expose] public section
 
 set_option autoImplicit false
 

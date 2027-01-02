@@ -1,6 +1,11 @@
-import FirTalos.Binary.JointNumberSteps
-import FirTalos.Binary.JointNatDecision
-import FirTalos.Binary.LinkerNatArith
+module
+
+public import FirTalos.Binary.JointNumberSteps
+public import FirTalos.Binary.JointNatDecision
+public import FirTalos.Binary.LinkerNatArith
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentLinker
+import all FirTalos.Binary.LinkerNatArith
 
 /-!
 # Linker `NumberCode`, `installed`, `scratch`/`reserved`, and `free`/`falls` for `Nat` and `Int` arithmetic
@@ -24,6 +29,8 @@ the `ResidentNumeric.helperNames` prerequisite check inside
 `makeInteger`), ready to snap straight into `HelperEntry` once allocating
 `Served` lands.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.NumberArith
@@ -211,12 +218,12 @@ theorem bigArithDirectCallees_isHelper :
       `fir_numeric_make_natural,
       `fir_numeric_make_integer,
       `fir_dec_once] := by
-    decide +kernel
+    rfl
   rw [hEq] at hMem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
   rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    exact isHelper_of_simple _ (by decide) (by decide)
+    exact isHelper_of_simple _ (by decide_names) (by decide_names)
 
 theorem bigNumeric_step_has_directCallee {m out : FwModule}
     (ok : applyStep false .bigNumeric m = .ok out)
@@ -271,6 +278,16 @@ private theorem noSelfTailOne_of_callsNe {f : FwFunction} :
 termination_by i => sizeOf i
 end
 
+private theorem mem_of_check {l k : List Name} (ok : l.all (fun n => k.any (DecideNames.nameEq n)) = true) :
+    ∀ n ∈ l, n ∈ k := fun n mem => by
+  obtain ⟨m, there, same⟩ := List.any_eq_true.mp (List.all_eq_true.mp ok n mem)
+  exact DecideNames.nameEq_iff.mp same ▸ there
+
+private theorem apart_of_check {l : List Name} {a : Name} (ok : l.all (fun n => !DecideNames.nameEq n a) = true) :
+    ∀ n ∈ l, n ≠ a := by
+  rintro n mem rfl
+  simpa using List.all_eq_true.mp ok n mem
+
 /-- Build `Rooted out.functions f` and `Linker.Free f.name` uniformly for any
 `f ∈ ResidentBigNumeric.externalFunctions` whose name is a simple `"fir_big_ext_..."`
 name and whose direct callees all lie in `bigArithDirectCallees`. -/
@@ -319,8 +336,8 @@ theorem natAdd_free_and_rooted :
       Rooted out.functions ResidentBigNumeric.natAddFunction) :=
   mk_bigArith_rooted_and_free ResidentBigNumeric.natAddFunction "fir_big_ext_Nat_add"
     bigExt_natAdd (by simp [ResidentBigNumeric.externalFunctions])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide)
+    (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+    (mem_of_check (by decide +kernel)) (apart_of_check (by decide +kernel)) (by decide)
 
 theorem natSub_free_and_rooted :
     Linker.Free ResidentBigNumeric.natSubFunction.name ∧
@@ -328,8 +345,8 @@ theorem natSub_free_and_rooted :
       Rooted out.functions ResidentBigNumeric.natSubFunction) :=
   mk_bigArith_rooted_and_free ResidentBigNumeric.natSubFunction "fir_big_ext_Nat_sub"
     bigExt_natSub (by simp [ResidentBigNumeric.externalFunctions])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide)
+    (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+    (mem_of_check (by decide +kernel)) (apart_of_check (by decide +kernel)) (by decide)
 
 theorem intAdd_free_and_rooted :
     Linker.Free ResidentBigNumeric.intAddFunction.name ∧
@@ -337,8 +354,8 @@ theorem intAdd_free_and_rooted :
       Rooted out.functions ResidentBigNumeric.intAddFunction) :=
   mk_bigArith_rooted_and_free ResidentBigNumeric.intAddFunction "fir_big_ext_Int_add"
     bigExt_intAdd (by simp [ResidentBigNumeric.externalFunctions])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide)
+    (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+    (mem_of_check (by decide +kernel)) (apart_of_check (by decide +kernel)) (by decide)
 
 theorem intSub_free_and_rooted :
     Linker.Free ResidentBigNumeric.intSubFunction.name ∧
@@ -346,8 +363,8 @@ theorem intSub_free_and_rooted :
       Rooted out.functions ResidentBigNumeric.intSubFunction) :=
   mk_bigArith_rooted_and_free ResidentBigNumeric.intSubFunction "fir_big_ext_Int_sub"
     bigExt_intSub (by simp [ResidentBigNumeric.externalFunctions])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide)
+    (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+    (mem_of_check (by decide +kernel)) (apart_of_check (by decide +kernel)) (by decide)
 
 theorem intNeg_free_and_rooted :
     Linker.Free ResidentBigNumeric.intNegFunction.name ∧
@@ -355,8 +372,8 @@ theorem intNeg_free_and_rooted :
       Rooted out.functions ResidentBigNumeric.intNegFunction) :=
   mk_bigArith_rooted_and_free ResidentBigNumeric.intNegFunction "fir_big_ext_Int_neg"
     bigExt_intNeg (by simp [ResidentBigNumeric.externalFunctions])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide)
+    (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+    (mem_of_check (by decide +kernel)) (apart_of_check (by decide +kernel)) (by decide)
 
 theorem intNatAbs_free_and_rooted :
     Linker.Free ResidentBigNumeric.intNatAbsFunction.name ∧
@@ -364,8 +381,8 @@ theorem intNatAbs_free_and_rooted :
       Rooted out.functions ResidentBigNumeric.intNatAbsFunction) :=
   mk_bigArith_rooted_and_free ResidentBigNumeric.intNatAbsFunction "fir_big_ext_Int_natAbs"
     bigExt_intNatAbs (by simp [ResidentBigNumeric.externalFunctions])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide)
+    (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+    (mem_of_check (by decide +kernel)) (apart_of_check (by decide +kernel)) (by decide)
 
 theorem intOfNat_free_and_rooted :
     Linker.Free ResidentBigNumeric.intOfNatFunction.name ∧
@@ -373,8 +390,8 @@ theorem intOfNat_free_and_rooted :
       Rooted out.functions ResidentBigNumeric.intOfNatFunction) :=
   mk_bigArith_rooted_and_free ResidentBigNumeric.intOfNatFunction "fir_big_ext_Int_ofNat"
     bigExt_intOfNat (by simp [ResidentBigNumeric.externalFunctions])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide)
+    (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+    (mem_of_check (by decide +kernel)) (apart_of_check (by decide +kernel)) (by decide)
 
 theorem intNegSucc_free_and_rooted :
     Linker.Free ResidentBigNumeric.intNegSuccFunction.name ∧
@@ -382,8 +399,8 @@ theorem intNegSucc_free_and_rooted :
       Rooted out.functions ResidentBigNumeric.intNegSuccFunction) :=
   mk_bigArith_rooted_and_free ResidentBigNumeric.intNegSuccFunction "fir_big_ext_Int_negSucc"
     bigExt_intNegSucc (by simp [ResidentBigNumeric.externalFunctions])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide)
+    (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+    (mem_of_check (by decide +kernel)) (apart_of_check (by decide +kernel)) (by decide)
 
 /-! ## Family 1: `Nat.add` and `Nat.sub` (`NatArith`) -/
 
@@ -407,7 +424,7 @@ def NatArithHelper (n : Name) (f : FwFunction) : Prop :=
 theorem natArithCode :
     Number.NumberCode IsNatArithDecl natArithTargetCode NatArithHelper where
   numeric := by
-    rintro n (rfl | rfl) <;> decide +kernel
+    rintro n (rfl | rfl) <;> decide_names
   final := by
     rintro n (rfl | rfl)
     · simpa [natArithTargetCode] using Number.final_natAdd
@@ -429,8 +446,10 @@ def natArithInstalled :
         NatArithHelper n f ∧ p = natArithTargetCode n ∧ fs = [f]) :=
   natArithCode.installed
 
+open private inlineAddLeftLocal inlineAddRightLocal inlineAddPayloadLocal inlineAddResultLocal
+  inlineSubLeftLocal inlineSubRightLocal inlineSubResultLocal from Fir.Wasm.Emit.ResidentBigNumeric in
 /-- Scratch locals used by the inline call-site rewrites of `Nat.add` and `Nat.sub`. -/
-def natArithScratch : CallTarget → List FVarId
+@[no_expose] def natArithScratch : CallTarget → List FVarId
   | .declaration `Nat.add =>
     [inlineAddLeftLocal, inlineAddRightLocal, inlineAddPayloadLocal, inlineAddResultLocal]
   | .declaration `Nat.sub =>
@@ -515,10 +534,10 @@ def IntArithHelper (n : Name) (f : FwFunction) : Prop :=
 theorem intArithCode :
     Number.NumberCode IsIntArithDecl intArithTargetCode IntArithHelper where
   numeric := by
-    rintro n (rfl | rfl | rfl | rfl | rfl | rfl) <;> decide +kernel
+    rintro n (rfl | rfl | rfl | rfl | rfl | rfl) <;> decide_names
   final := by
     rintro n (rfl | rfl | rfl | rfl | rfl | rfl) <;>
-      exact Number.final_int (by decide +kernel) rfl
+      exact Number.final_int (by decide_names) (Fir.LeanIR.CoreBodies.getPrefix_str _ _)
   has := by
     rintro n (rfl | rfl | rfl | rfl | rfl | rfl)
     · exact ⟨ResidentBigNumeric.intAddFunction, .inl ⟨rfl, rfl⟩,
@@ -617,7 +636,7 @@ theorem numberArithCode :
     · have hNat : n = `Nat.add ∨ n = `Nat.sub := h
       simpa [numberArithTargetCode, hNat] using natArithCode.final h
     · have hNotNat : ¬ (n = `Nat.add ∨ n = `Nat.sub) := by
-        rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+        rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
       simpa [numberArithTargetCode, hNotNat] using intArithCode.final h
   has := by
     rintro n (h | h)
@@ -625,7 +644,7 @@ theorem numberArithCode :
       obtain ⟨f, hf, hCalls, hRoot⟩ := natArithCode.has h
       exact ⟨f, .inl hf, by simpa [numberArithTargetCode, hNat] using hCalls, hRoot⟩
     · have hNotNat : ¬ (n = `Nat.add ∨ n = `Nat.sub) := by
-        rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+        rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
       obtain ⟨f, hf, hCalls, hRoot⟩ := intArithCode.has h
       exact ⟨f, .inr hf, by simpa [numberArithTargetCode, hNotNat] using hCalls, hRoot⟩
 
@@ -658,7 +677,7 @@ theorem numberArith_falls {n : Name} (h : IsNumberArithDecl n) :
   · have hNat : n = `Nat.add ∨ n = `Nat.sub := h
     simpa [numberArithTargetCode, hNat] using natArith_falls h
   · have hNotNat : ¬ (n = `Nat.add ∨ n = `Nat.sub) := by
-      rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+      rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
     simpa [numberArithTargetCode, hNotNat] using (intArith_falls (n := n))
 
 def NumberArithDecl (m : Spec.Module) (n : Name) : Prop :=

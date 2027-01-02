@@ -1,7 +1,11 @@
-import FirTalos.Binary.ExternalWordLimits
-import FirTalos.Binary.ExternalWordImports
-import FirTalos.Binary.ExternalWordPhysical
-import FirTalos.Binary.ExternalBoundedContract
+module
+
+public import FirTalos.Binary.ExternalWordLimits
+public import FirTalos.Binary.ExternalWordImports
+public import FirTalos.Binary.ExternalWordPhysical
+public import FirTalos.Binary.ExternalBoundedContract
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords
@@ -13,11 +17,11 @@ open FirTalos.Binary.LinkerFixedWidth (uint8PureDecls uint16PureDecls)
 private theorem decode_small {t : Option ImpureType} {k : ScalarType}
     (eq : t.bind impureTypeToAbiKind? = kind k) : t = some (.scalar k) := by
   cases t with
-  | none => cases k <;> contradiction
+  | none => cases k <;> simp [kind, impureTypeToAbiKind?] at eq
   | some t =>
     cases t with
-    | scalar t => cases t <;> cases k <;> first | rfl | contradiction
-    | _ => cases k <;> contradiction
+    | scalar t => cases t <;> cases k <;> first | rfl | simp [kind, impureTypeToAbiKind?] at eq
+    | _ => cases k <;> simp [kind, impureTypeToAbiKind?] at eq
 
 theorem TypedWords.bounds {m : Spec.Module} (typed : TypedWords m) :
     DeclaredBounds m narrowLimit := by

@@ -1,6 +1,8 @@
-import FirTalos.Binary.ArrayPushAlloc
-import FirTalos.Binary.ArrayPushCopy
-import FirTalos.Binary.ArrayPushInit
+module
+
+public import FirTalos.Binary.ArrayPushAlloc
+public import FirTalos.Binary.ArrayPushCopy
+public import FirTalos.Binary.ArrayPushInit
 
 /-!
 # Entering either copy loop of the linked array helper
@@ -11,6 +13,8 @@ in the intermediate host heap and disjoint from the new one. The completed
 Wasm memory provides the same loads for both arrays, even when the allocator
 rewrote a free-list pointer or grew memory.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

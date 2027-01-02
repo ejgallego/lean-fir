@@ -1,5 +1,11 @@
-import FirTalos.Binary.HostedInstanceRuns
-import FirTalos.Binary.ExternalWarmPinned
+module
+
+public import FirTalos.Binary.HostedInstanceRuns
+public import FirTalos.Binary.ExternalWarmPinned
+import all FirTalos.Binary.HostedInstanceRuns
+import all FirTalos.Binary.HostedStoreRuns
+
+@[expose] public section
 
 set_option autoImplicit false
 

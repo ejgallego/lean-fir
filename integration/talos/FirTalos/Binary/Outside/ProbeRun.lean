@@ -1,4 +1,7 @@
-import FirTalos.Binary.Outside.ProbePlan
+module
+
+public import FirTalos.Binary.Outside.ProbePlan
+import all FirTalos.Binary.JointLink
 
 /-!
 # Declaration blocks throughout the persistent plan
@@ -8,6 +11,8 @@ Every declaration, including those outside the table, has a nonempty
 replacement that falls through. The cache step is identity there,
 and each batch is justified on the actual probe.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow

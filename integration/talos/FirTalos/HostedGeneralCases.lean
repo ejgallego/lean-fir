@@ -1,5 +1,7 @@
-import FirTalos.HostedGeneralColdCall
-import FirTalos.HostedGeneralCacheReturn
+module
+
+public import FirTalos.HostedGeneralColdCall
+public import FirTalos.HostedGeneralCacheReturn
 
 /-!
 # General step with concrete internal calls, lazy entry, and cache returns
@@ -10,6 +12,8 @@ the slot image of the reached instance, and all four `GeneralFrameV2` return
 shapes (`erasedBind`, `cacheTop`, `cacheBind`, `cacheNested`) are discharged
 directly over `{reuse : FirTalos.Concrete.Hosting}`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

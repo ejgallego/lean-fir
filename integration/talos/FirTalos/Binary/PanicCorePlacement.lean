@@ -1,14 +1,22 @@
-import FirTalos.Binary.PanicCoreRun
-import FirTalos.Binary.IncrementPlaced
-import FirTalos.Binary.ImportlessLayout
-import FirTalos.Binary.RoutedInstalled
-import FirTalos.Binary.CompilerImports
+module
+
+public import FirTalos.Binary.PanicCoreRun
+public import FirTalos.Binary.IncrementPlaced
+public import FirTalos.Binary.ImportlessLayout
+public import FirTalos.Binary.RoutedInstalled
+public import FirTalos.Binary.CompilerImports
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.CoreHelperStays
+import all FirTalos.ExportRoutingRefinementRoute
+import all Fir.Wasm.Emit.ResidentArray
 
 /-!
 The wrapper survives routing because a panic call cannot be a lazy initializer.
 After linking, validation and the compiled module's empty runtime table rule
 out leaving either reference-counting operation as an unresolved call.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -36,10 +44,10 @@ def HasLinkedPanicCore (m : Fir.Wasm.Module) : Prop :=
   ∃ f ∈ m.functions, f.name = ResidentPanicReport.panicFunction.name
 
 private theorem panicCore_free : FirTalos.Linker.Free ResidentPanicReport.panicFunction.name := by
-  refine ⟨by decide +kernel, by decide +kernel, ?_⟩
+  refine ⟨by decide_names, by decide_names, ?_⟩
   intro h mem eq
   have none : (ResidentArray.boundsFunctions.all fun h =>
-      !(h.name == ResidentPanicReport.panicFunction.name)) = true := by decide +kernel
+      !(h.name == ResidentPanicReport.panicFunction.name)) = true := by decide_names
   have hnot := Array.all_eq_true_iff_forall_mem.mp none h mem
   simp [eq] at hnot
 
@@ -202,7 +210,7 @@ private theorem front_panicFunction_same
       rw [Array.getElem?_eq_getElem lt, eq]
     obtain ⟨a, aAt, same⟩ := headers i _ atIdx (by
       change ResidentPanicReport.appendName ≠ ResidentAllocator.rewindName
-      decide +kernel)
+      decide_names)
     exact ⟨a, Array.mem_of_getElem? aAt, same.name⟩
 
 private theorem panicCall_not_identity

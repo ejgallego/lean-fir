@@ -1,13 +1,17 @@
-import FirTalos.Binary.ExternalEmbeddingStep
-import FirTalos.Binary.ExternalEmbeddingRetain
-import FirTalos.Binary.ExternalEmbeddingEnv
-import FirTalos.Binary.ExternalEmbeddingRelease
-import FirTalos.Binary.ExternalEmbeddingAlloc
-import FirTalos.Binary.ExternalEmbeddingMono
+module
+
+public import FirTalos.Binary.ExternalEmbeddingStep
+public import FirTalos.Binary.ExternalEmbeddingRetain
+public import FirTalos.Binary.ExternalEmbeddingEnv
+public import FirTalos.Binary.ExternalEmbeddingRelease
+public import FirTalos.Binary.ExternalEmbeddingAlloc
+public import FirTalos.Binary.ExternalEmbeddingMono
 
 /-!
 # Closure application under a heap embedding
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

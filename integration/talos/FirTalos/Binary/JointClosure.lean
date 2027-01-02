@@ -1,6 +1,8 @@
-import FirTalos.Binary.ClosureAppState
-import FirTalos.Binary.ClosurePlacement
-import FirTalos.Binary.JointHelpers
+module
+
+public import FirTalos.Binary.ClosureAppState
+public import FirTalos.Binary.ClosurePlacement
+public import FirTalos.Binary.JointHelpers
 
 /-!
 # The closure operations beside the table
@@ -20,6 +22,8 @@ persistent, exclusive and shared hits. It uses `closurePair_project_operation`
 through the last projection, including recycling an exclusive closure.
 The whole-program composition in `JointContract.lean` remains open.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint
@@ -228,7 +232,7 @@ private theorem start_of_order {policy : ResidentLinker.Policy} {source p s : Fw
     AllocReady source policy.steps.toList s :=
   allocReady_start (policy := policy) order.before install front
 
-private theorem closure_start {entries : Array Name} {art : BinaryArtifact} {p s : FwModule}
+theorem closure_start {entries : Array Name} {art : BinaryArtifact} {p s : FwModule}
     {d : ResidentPanicReport.Descriptor}
     (install : ResidentPanicReport.installFunctions { capacity := floorReportBytes } (prepare art.source) = .ok (p, d))
     (front : Linker.Front (Linker.artifactFrontPolicy art entries) p s) :

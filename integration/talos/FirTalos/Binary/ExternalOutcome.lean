@@ -1,6 +1,12 @@
-import FirTalos.Binary.ClosedSource
-import FirTalos.Binary.HostedInstanceRuns
-import FirTalos.Binary.ExternalOracleBridge
+module
+
+public import FirTalos.Binary.ClosedSource
+public import FirTalos.Binary.HostedInstanceRuns
+public import FirTalos.Binary.ExternalOracleBridge
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedResetReuseExec
+import all FirTalos.HostedGeneralSimulation
 
 /-!
 # Closed source outcomes with private scalar externals
@@ -9,6 +15,8 @@ Only external calls made by the execution orbit need a success premise. Their
 arguments may include live objects (for example `Nat` and `Int`). A call must
 return a correctly typed scalar and preserve heap, world, and public trace.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.ClosedSource
@@ -26,7 +34,7 @@ open private noFail_observe from FirTalos.HostedGeneralExternalCall
 variable {m : Spec.Module} {w : Nat} {st : Spec.State .bits32}
   {π : Spec.ExclusivityPolicy .bits32} {src : Spec.ExternalOracle .bits32}
 
-private def Plain : List (Spec.Frame .bits32) → Prop
+def Plain : List (Spec.Frame .bits32) → Prop
   | [] => True
   | .init .. :: _ => False
   | _ :: fs => Plain fs
@@ -53,7 +61,7 @@ def PrivatePureScalarCallsFrom (m : Spec.Module) (π : Spec.ExclusivityPolicy .b
     ∀ f args, st.control = .call f args →
       PrivatePureScalarInvoke m src st f args
 
-private structure PublicQuiet (m : Spec.Module) (w : Nat) (s : Spec.State .bits32) : Prop where
+structure PublicQuiet (m : Spec.Module) (w : Nat) (s : Spec.State .bits32) : Prop where
   trace : Spec.publicTrace m s.rt.trace = #[]
   world : s.rt.world = w
   frames : Plain s.frames
@@ -225,12 +233,12 @@ private theorem invoke (h : PublicQuiet m w st) (f : Name) (args : Array (Spec.V
       simp only [found, get, value]
       quiet_steps h
 
-private def Stopped (m : Spec.Module) (w : Nat) : Spec.Outcome .bits32 → Prop
+def Stopped (m : Spec.Module) (w : Nat) : Spec.Outcome .bits32 → Prop
   | .terminates tr u _ => Spec.publicTrace m tr = #[] ∧ u = w
   | .goesWrong tr => Spec.publicTrace m tr = #[]
   | _ => False
 
-private def Step (m : Spec.Module) (w : Nat) : Spec.Transition .bits32 → Prop
+def Step (m : Spec.Module) (w : Nat) : Spec.Transition .bits32 → Prop
   | .inr next => PublicQuiet m w next
   | .inl out => Stopped m w out
 

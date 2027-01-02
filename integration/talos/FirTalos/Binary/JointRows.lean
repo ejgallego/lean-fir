@@ -1,6 +1,11 @@
-import FirTalos.Binary.JointState
-import FirTalos.Binary.JointReserved
-import FirTalos.Binary.ExternalWarmPlaced
+module
+
+public import FirTalos.Binary.JointState
+public import FirTalos.Binary.JointReserved
+public import FirTalos.Binary.ExternalWarmPlaced
+import all FirTalos.Binary.ExternalImport
+import all FirTalos.Binary.ExternalWarmRuns
+import all FirTalos.Binary.HostedStoreStart
 
 /-!
 # The operations of a whole table
@@ -14,6 +19,8 @@ application, so it is not one of them (`AppCells`).
 
 `Runs` has what the operations need from a store relation. Both runs give it: `runs_observing` and `runs_bounded`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

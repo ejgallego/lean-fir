@@ -1,4 +1,11 @@
-import FirTalos.Binary.JointClosure
+module
+
+public import FirTalos.Binary.JointClosure
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.AllocOpsPlaced
+import all FirTalos.Binary.BinaryPureBridge
+import all FirTalos.Binary.ExternalFinish
 
 /-!
 # One run of the linker for a whole table
@@ -9,6 +16,8 @@ them. `link_table` takes this through pruning, and `compiled_table` is the resul
 
 Nothing here knows a family, and nothing assumes that the program has no closures.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint
@@ -101,7 +110,7 @@ theorem table_plan {steps : Array ResidentLinker.Step} {m out p : FwModule} {pla
   have at_ : (probeModule m).functions[m.functions.size]? = some probe := by
     simp only [probeModule]
     rw [Array.getElem?_push, ite_eq_left (by simp)]
-  have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide +kernel, fun i mem => by
+  have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide_names, fun i mem => by
     obtain ⟨x, _, rfl⟩ := List.mem_map.mp mem; exact ⟨_, _, rfl⟩⟩
   obtain ⟨g, there, put⟩ := rows _ _ at_ cells
   have here : probe.body[i]? = some (.block (rewriteProbeLabel i) [.call t]) := by

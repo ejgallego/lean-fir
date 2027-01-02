@@ -1,9 +1,12 @@
-import Fir.Compiler.ScalarLowering
-import Fir.Compiler.RoutedCoverage
-import FirTalos.HostedScalarPhysical
-import FirTalos.HostedSimpleGround
-import FirTalos.HostedValidate.Artifact
-import FirTalos.Binary.LowerStorage
+module
+
+public import Fir.Compiler.ScalarLowering
+public import Fir.Compiler.RoutedCoverage
+public import FirTalos.HostedScalarPhysical
+public import FirTalos.HostedSimpleGround
+public import FirTalos.HostedValidate.Artifact
+public import FirTalos.Binary.LowerStorage
+import all FirTalos.HostedValidate.Lower
 
 /-!
 # End-to-end coverage for inline scalar literal chains
@@ -16,6 +19,8 @@ physical scalar validator; for arbitrary-arity modules (including cached
 nullary constants) `ScalarProgram.covers` composes `RoutedCoverage`,
 `HostedValidate`, and `hostedBackend` stage resolution.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

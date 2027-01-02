@@ -1,7 +1,14 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.RoutedLayout
-import FirTalos.Binary.ExternalNameFinish
-import FirTalos.Binary.CoreHelperStays
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.RoutedLayout
+public import FirTalos.Binary.ExternalNameFinish
+public import FirTalos.Binary.CoreHelperStays
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.CoreHelperStays
+import all FirTalos.Binary.GetTagPlacement
+
+@[expose] public section
 
 set_option autoImplicit false
 

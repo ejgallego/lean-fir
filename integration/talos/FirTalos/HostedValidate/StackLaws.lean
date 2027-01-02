@@ -1,4 +1,14 @@
-import FirTalos.HostedValidate.Stack
+module
+
+public import FirTalos.HostedValidate.Stack
+import all Fir.Wasm.Lower
+import all Fir.Wasm.Validate
+import all FirTalos.HostedEntry
+import all FirTalos.HostedProtocolRoutedAdapt
+public import Fir.LeanIR.CoreBodies
+import all FirTalos.TailCallRefinementSim
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -171,13 +181,13 @@ private theorem option_impureType_beq_eq {a b : Option Fir.LeanIR.ImpureType}
       | some tb => exact congrArg some (impureType_beq_eq h)
 
 private theorem fvarId_beq_eq {a b : FVarId} (h : (a == b) = true) : a = b := by
-  cases a; cases b
-  exact congrArg FVarId.mk (beq_iff_eq.mp h)
+  haveI := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
+  exact eq_of_beq h
 
 private theorem list_lookup_cons_self {β : Type} (x : FVarId) (v : β) (xs : List (FVarId × β)) :
     ((x, v) :: xs).lookup x = some v := by
   have hSelf : (x == x) = true := by
-    change (x.name == x.name) = true
+    haveI := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
     exact beq_self_eq_true _
   simp [List.lookup, hSelf]
 
@@ -188,22 +198,13 @@ private theorem list_lookup_cons_ne {β : Type} {x y : FVarId} (h : (x == y) = f
     intro eq
     subst y
     have hSelf : (x == x) = true := by
-      change (x.name == x.name) = true
+      haveI := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
       exact beq_self_eq_true _
     rw [hSelf] at h
     cases h
   have hSym : (y == x) = false := by
-    cases x with
-    | mk xn =>
-        cases y with
-        | mk yn =>
-            have hName : (xn == yn) = false := by
-              change (xn == yn) = false at h
-              exact h
-            have hNameNe : xn ≠ yn := beq_eq_false_iff_ne.mp hName
-            have hNameSym : (yn == xn) = false := beq_eq_false_iff_ne.mpr hNameNe.symm
-            change (yn == xn) = false
-            exact hNameSym
+    haveI := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
+    exact beq_eq_false_iff_ne.mpr hNe.symm
   simp [List.lookup, hSym]
 
 private theorem isObjectField_physOfImpure {t : Fir.LeanIR.ImpureType}

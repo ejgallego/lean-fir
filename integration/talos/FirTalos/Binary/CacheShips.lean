@@ -1,8 +1,11 @@
-import FirTalos.Binary.HostedCache
-import FirTalos.Binary.ReleaseInstalled
-import FirTalos.Binary.MarkerLoopRuns
-import FirTalos.Binary.MarkerStays
-import FirTalos.Binary.ImportlessLayout
+module
+
+public import FirTalos.Binary.HostedCache
+public import FirTalos.Binary.ReleaseInstalled
+public import FirTalos.Binary.MarkerLoopRuns
+public import FirTalos.Binary.MarkerStays
+public import FirTalos.Binary.ImportlessLayout
+import all FirTalos.Binary.LinkerCacheSet
 
 /-!
 # The helpers of the cache operation for objects in a compiled binary
@@ -14,6 +17,8 @@ captures an object. So the placed operation uses what the marker of the binary d
 marker marks in every form in which the linker can ship it (`shipped_runs`), and the linker ships it when it replaces the
 cache operation of an object (`MarkerResolved`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

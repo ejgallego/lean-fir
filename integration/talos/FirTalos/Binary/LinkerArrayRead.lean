@@ -1,16 +1,28 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ResidentArrayReads
-import FirTalos.ResidentArrayOwned
-import FirTalos.ResidentArrayBang
-import FirTalos.Binary.ExternalArrayCode
-import FirTalos.Binary.ExternalArrayHeader
-import FirTalos.Binary.ExternalArrayReply
-import FirTalos.Binary.ExternalArraySize
-import FirTalos.Binary.HostedIncrement
-import FirTalos.Binary.IncrementInstalled
-import FirTalos.Binary.LinkerStringRead
-import FirTalos.Binary.LinkerNatArith
-import FirTalos.Binary.RuntimeHeadroomStore
+module
+
+public import Fir.LeanIR.CoreBodiesStrings
+public import FirTalos.Binary.DecideTail
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ResidentArrayReads
+public import FirTalos.ResidentArrayOwned
+public import FirTalos.ResidentArrayBang
+public import FirTalos.Binary.ExternalArrayCode
+public import FirTalos.Binary.ExternalArrayHeader
+public import FirTalos.Binary.ExternalArrayReply
+public import FirTalos.Binary.ExternalArraySize
+public import FirTalos.Binary.HostedIncrement
+public import FirTalos.Binary.IncrementInstalled
+public import FirTalos.Binary.LinkerStringRead
+public import FirTalos.Binary.LinkerNatArith
+public import FirTalos.Binary.RuntimeHeadroomStore
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentString
+import all FirTalos.Binary.ExternalArrayHeader
+import all FirTalos.Binary.LinkerNatArith
+import all FirTalos.Binary.LinkerStringRead
+import all FirTalos.HostedCacheABI
 
 /-!
 # Resident `Array` read externals — linker refinement, placement, and helper shipping
@@ -37,6 +49,8 @@ All 5 core read operations (`usize`, `ugetBorrowed`, `getInternalBorrowed`, `uge
 `getInternal`) never allocate (`t.heapCursor = s.heapCursor`), never exhaust
 (`arrayHost_not_exhausted`), and produce no observable events (`obs = none`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -102,7 +116,7 @@ def trustedUsizeProgram : Wasm.Program :=
 
 theorem trustedUsize_shape : trustedUsizer.body =
     ResidentArray.loadArraySizeSourceProgram trustedUsizer.params[1]!.1 trustedUsizer.locals[0]!.1 ++
-      [.localGet trustedUsizer.locals[0]!.1, .i64ExtendI32U .uint64, .i32WrapI64 .usize, .ret] := rfl
+      [.localGet trustedUsizer.locals[0]!.1, .i64ExtendI32U .uint64, .i32WrapI64 .usize, .ret] := by rfl
 
 theorem trustedUsize_lastRet : trustedUsizer.body.getLast? = some .ret := by
   rw [trustedUsize_shape]; simp
@@ -119,9 +133,9 @@ theorem trustedUsize_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     tf.body = trustedUsizeProgram ++ FirTalos.functionTerminal sm trustedUsizer := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have p1 : FirTalos.findFVar? (trustedUsizer.params.toList ++ trustedUsizer.locals.toList)
-      trustedUsizer.params[1]!.1 = some 1 := by decide
+      trustedUsizer.params[1]!.1 = some 1 := by decide_locals
   have l0 : FirTalos.findFVar? (trustedUsizer.params.toList ++ trustedUsizer.locals.toList)
-      trustedUsizer.locals[0]!.1 = some 2 := by decide
+      trustedUsizer.locals[0]!.1 = some 2 := by decide_locals
   rw [trustedUsize_shape]
   simp [trustedUsizeProgram, ResidentArray.loadArraySizeSourceProgram,
     ResidentArray.loadArraySizeProgram, ResidentPrimitives.unsignedI32RoundTrip,
@@ -151,7 +165,7 @@ theorem trustedUsize_runs {host : Type} {module : Wasm.Module} {env : Wasm.HostE
 
 /-! ### 1B. `Array.ugetBorrowed` (checked & trusted) -/
 
-theorem ugetBorrowed_lastRet : borrowed.body.getLast? = some .ret := rfl
+theorem ugetBorrowed_lastRet : borrowed.body.getLast? = some .ret := by rfl
 
 theorem ugetBorrowed_adapted_of_same {sm : Fir.Wasm.Module} {actual : Fir.Wasm.Function}
     {tf : Wasm.Function}
@@ -169,9 +183,9 @@ theorem trustedUgetBorrowed_shape : trustedUgetBorrowed.body =
       .localSet trustedUgetBorrowed.locals[1]!.1] ++
       (ResidentArray.elementAddressSourceProgram trustedUgetBorrowed.params[1]!.1
         trustedUgetBorrowed.locals[1]!.1 trustedUgetBorrowed.locals[3]!.1 ++
-      [.localGet trustedUgetBorrowed.locals[3]!.1, .i32Load .tobject 0, .ret]) := rfl
+      [.localGet trustedUgetBorrowed.locals[3]!.1, .i32Load .tobject 0, .ret]) := by rfl
 
-theorem trustedUgetBorrowed_lastRet : trustedUgetBorrowed.body.getLast? = some .ret := rfl
+theorem trustedUgetBorrowed_lastRet : trustedUgetBorrowed.body.getLast? = some .ret := by rfl
 
 theorem trustedUgetBorrowed_adapted_of_same {sm : Fir.Wasm.Module} {actual : Fir.Wasm.Function}
     {tf : Wasm.Function}
@@ -185,13 +199,13 @@ theorem trustedUgetBorrowed_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     tf.body = trustedUgetBorrowedProgram ++ FirTalos.functionTerminal sm trustedUgetBorrowed := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have p1 : FirTalos.findFVar? (trustedUgetBorrowed.params.toList ++ trustedUgetBorrowed.locals.toList)
-      trustedUgetBorrowed.params[1]!.1 = some 1 := by decide
+      trustedUgetBorrowed.params[1]!.1 = some 1 := by decide_locals
   have p2 : FirTalos.findFVar? (trustedUgetBorrowed.params.toList ++ trustedUgetBorrowed.locals.toList)
-      trustedUgetBorrowed.params[2]!.1 = some 2 := by decide
+      trustedUgetBorrowed.params[2]!.1 = some 2 := by decide_locals
   have l1 : FirTalos.findFVar? (trustedUgetBorrowed.params.toList ++ trustedUgetBorrowed.locals.toList)
-      trustedUgetBorrowed.locals[1]!.1 = some 5 := by decide
+      trustedUgetBorrowed.locals[1]!.1 = some 5 := by decide_locals
   have l3 : FirTalos.findFVar? (trustedUgetBorrowed.params.toList ++ trustedUgetBorrowed.locals.toList)
-      trustedUgetBorrowed.locals[3]!.1 = some 7 := by decide
+      trustedUgetBorrowed.locals[3]!.1 = some 7 := by decide_locals
   rw [trustedUgetBorrowed_shape]
   refine instructions_append ?_ (instructions_append ?_ ?_)
   · simp [ResidentPrimitives.unsignedI32RoundTrip, FirTalos.instructions, FirTalos.instruction,
@@ -229,7 +243,7 @@ theorem trustedUgetBorrowed_runs {host : Type} {module : Wasm.Module} {env : Was
 
 /-! ### 1C. `Array.getInternalBorrowed` (checked & trusted) -/
 
-theorem getBorrowed_lastRet : getter.body.getLast? = some .ret := rfl
+theorem getBorrowed_lastRet : getter.body.getLast? = some .ret := by rfl
 
 theorem getBorrowed_adapted_of_same {sm : Fir.Wasm.Module} {actual : Fir.Wasm.Function}
     {tf : Wasm.Function}
@@ -250,9 +264,9 @@ theorem trustedGetBorrowed_shape : trustedGetBorrowed.body =
         trustedGetBorrowed.locals[1]!.1 trustedGetBorrowed.locals[3]!.1 ++
       [.localGet trustedGetBorrowed.locals[3]!.1, .i32Load .tobject 0,
         .localSet trustedGetBorrowed.locals[4]!.1,
-        .localGet trustedGetBorrowed.locals[4]!.1, .ret]) := rfl
+        .localGet trustedGetBorrowed.locals[4]!.1, .ret]) := by rfl
 
-theorem trustedGetBorrowed_lastRet : trustedGetBorrowed.body.getLast? = some .ret := rfl
+theorem trustedGetBorrowed_lastRet : trustedGetBorrowed.body.getLast? = some .ret := by rfl
 
 theorem trustedGetBorrowed_adapted_of_same {sm : Fir.Wasm.Module} {actual : Fir.Wasm.Function}
     {tf : Wasm.Function}
@@ -266,15 +280,15 @@ theorem trustedGetBorrowed_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     tf.body = trustedGetBorrowedProgram ++ FirTalos.functionTerminal sm trustedGetBorrowed := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have p1 : FirTalos.findFVar? (trustedGetBorrowed.params.toList ++ trustedGetBorrowed.locals.toList)
-      trustedGetBorrowed.params[1]!.1 = some 1 := by decide
+      trustedGetBorrowed.params[1]!.1 = some 1 := by decide_locals
   have p2 : FirTalos.findFVar? (trustedGetBorrowed.params.toList ++ trustedGetBorrowed.locals.toList)
-      trustedGetBorrowed.params[2]!.1 = some 2 := by decide
+      trustedGetBorrowed.params[2]!.1 = some 2 := by decide_locals
   have l1 : FirTalos.findFVar? (trustedGetBorrowed.params.toList ++ trustedGetBorrowed.locals.toList)
-      trustedGetBorrowed.locals[1]!.1 = some 5 := by decide
+      trustedGetBorrowed.locals[1]!.1 = some 5 := by decide_locals
   have l3 : FirTalos.findFVar? (trustedGetBorrowed.params.toList ++ trustedGetBorrowed.locals.toList)
-      trustedGetBorrowed.locals[3]!.1 = some 7 := by decide
+      trustedGetBorrowed.locals[3]!.1 = some 7 := by decide_locals
   have l4 : FirTalos.findFVar? (trustedGetBorrowed.params.toList ++ trustedGetBorrowed.locals.toList)
-      trustedGetBorrowed.locals[4]!.1 = some 8 := by decide
+      trustedGetBorrowed.locals[4]!.1 = some 8 := by decide_locals
   rw [trustedGetBorrowed_shape]
   refine instructions_append ?_ (instructions_append ?_ ?_)
   · simp [FirTalos.instructions, FirTalos.instruction, p2, l1, Bind.bind, Except.bind, pure, Except.pure]
@@ -312,7 +326,7 @@ theorem trustedGetBorrowed_runs {host : Type} {module : Wasm.Module} {env : Wasm
 
 /-! ### 1D. `Array.uget` (owned, checked & trusted) -/
 
-theorem ugetOwned_lastRet : ugetOwned.body.getLast? = some .ret := rfl
+theorem ugetOwned_lastRet : ugetOwned.body.getLast? = some .ret := by rfl
 
 theorem ugetOwned_adapted_of_same {sm : Fir.Wasm.Module} {actual : Fir.Wasm.Function}
     {tf : Wasm.Function}
@@ -334,9 +348,9 @@ theorem trustedUgetOwned_shape : trustedUgetOwned.body =
       [.localGet trustedUgetOwned.locals[3]!.1, .i32Load .tobject 0,
         .localSet trustedUgetOwned.locals[4]!.1,
         .localGet trustedUgetOwned.locals[4]!.1, .call (.declaration incrementOnceName),
-        .localGet trustedUgetOwned.locals[4]!.1, .ret]) := rfl
+        .localGet trustedUgetOwned.locals[4]!.1, .ret]) := by rfl
 
-theorem trustedUgetOwned_lastRet : trustedUgetOwned.body.getLast? = some .ret := rfl
+theorem trustedUgetOwned_lastRet : trustedUgetOwned.body.getLast? = some .ret := by rfl
 
 theorem trustedUgetOwned_adapted_of_same {sm : Fir.Wasm.Module} {actual : Fir.Wasm.Function}
     {tf : Wasm.Function}
@@ -351,15 +365,15 @@ theorem trustedUgetOwned_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function} {in
     tf.body = trustedUgetOwnedProgram inc ++ FirTalos.functionTerminal sm trustedUgetOwned := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have p1 : FirTalos.findFVar? (trustedUgetOwned.params.toList ++ trustedUgetOwned.locals.toList)
-      trustedUgetOwned.params[1]!.1 = some 1 := by decide
+      trustedUgetOwned.params[1]!.1 = some 1 := by decide_locals
   have p2 : FirTalos.findFVar? (trustedUgetOwned.params.toList ++ trustedUgetOwned.locals.toList)
-      trustedUgetOwned.params[2]!.1 = some 2 := by decide
+      trustedUgetOwned.params[2]!.1 = some 2 := by decide_locals
   have l1 : FirTalos.findFVar? (trustedUgetOwned.params.toList ++ trustedUgetOwned.locals.toList)
-      trustedUgetOwned.locals[1]!.1 = some 5 := by decide
+      trustedUgetOwned.locals[1]!.1 = some 5 := by decide_locals
   have l3 : FirTalos.findFVar? (trustedUgetOwned.params.toList ++ trustedUgetOwned.locals.toList)
-      trustedUgetOwned.locals[3]!.1 = some 7 := by decide
+      trustedUgetOwned.locals[3]!.1 = some 7 := by decide_locals
   have l4 : FirTalos.findFVar? (trustedUgetOwned.params.toList ++ trustedUgetOwned.locals.toList)
-      trustedUgetOwned.locals[4]!.1 = some 8 := by decide
+      trustedUgetOwned.locals[4]!.1 = some 8 := by decide_locals
   rw [trustedUgetOwned_shape]
   refine instructions_append ?_ (instructions_append ?_ ?_)
   · simp [ResidentPrimitives.unsignedI32RoundTrip, FirTalos.instructions, FirTalos.instruction,
@@ -403,7 +417,7 @@ theorem trustedUgetOwned_runs {host : Type} {module : Wasm.Module} {env : Wasm.H
 
 /-! ### 1E. `Array.getInternal` (owned, checked & trusted) -/
 
-theorem getOwned_lastRet : getOwned.body.getLast? = some .ret := rfl
+theorem getOwned_lastRet : getOwned.body.getLast? = some .ret := by rfl
 
 theorem getOwned_adapted_of_same {sm : Fir.Wasm.Module} {actual : Fir.Wasm.Function}
     {tf : Wasm.Function}
@@ -425,9 +439,9 @@ theorem trustedGetOwned_shape : trustedGetOwned.body =
       [.localGet trustedGetOwned.locals[3]!.1, .i32Load .tobject 0,
         .localSet trustedGetOwned.locals[4]!.1,
         .localGet trustedGetOwned.locals[4]!.1, .call (.declaration incrementOnceName),
-        .localGet trustedGetOwned.locals[4]!.1, .ret]) := rfl
+        .localGet trustedGetOwned.locals[4]!.1, .ret]) := by rfl
 
-theorem trustedGetOwned_lastRet : trustedGetOwned.body.getLast? = some .ret := rfl
+theorem trustedGetOwned_lastRet : trustedGetOwned.body.getLast? = some .ret := by rfl
 
 theorem trustedGetOwned_adapted_of_same {sm : Fir.Wasm.Module} {actual : Fir.Wasm.Function}
     {tf : Wasm.Function}
@@ -442,15 +456,15 @@ theorem trustedGetOwned_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function} {inc
     tf.body = trustedGetOwnedProgram inc ++ FirTalos.functionTerminal sm trustedGetOwned := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have p1 : FirTalos.findFVar? (trustedGetOwned.params.toList ++ trustedGetOwned.locals.toList)
-      trustedGetOwned.params[1]!.1 = some 1 := by decide
+      trustedGetOwned.params[1]!.1 = some 1 := by decide_locals
   have p2 : FirTalos.findFVar? (trustedGetOwned.params.toList ++ trustedGetOwned.locals.toList)
-      trustedGetOwned.params[2]!.1 = some 2 := by decide
+      trustedGetOwned.params[2]!.1 = some 2 := by decide_locals
   have l1 : FirTalos.findFVar? (trustedGetOwned.params.toList ++ trustedGetOwned.locals.toList)
-      trustedGetOwned.locals[1]!.1 = some 5 := by decide
+      trustedGetOwned.locals[1]!.1 = some 5 := by decide_locals
   have l3 : FirTalos.findFVar? (trustedGetOwned.params.toList ++ trustedGetOwned.locals.toList)
-      trustedGetOwned.locals[3]!.1 = some 7 := by decide
+      trustedGetOwned.locals[3]!.1 = some 7 := by decide_locals
   have l4 : FirTalos.findFVar? (trustedGetOwned.params.toList ++ trustedGetOwned.locals.toList)
-      trustedGetOwned.locals[4]!.1 = some 8 := by decide
+      trustedGetOwned.locals[4]!.1 = some 8 := by decide_locals
   rw [trustedGetOwned_shape]
   refine instructions_append ?_ (instructions_append ?_ ?_)
   · simp [FirTalos.instructions, FirTalos.instruction, p2, l1, Bind.bind, Except.bind, pure, Except.pure]
@@ -2021,7 +2035,7 @@ def ArrayOwnedHelper (n : Name) (f : Fir.Wasm.Function) : Prop :=
   (n = `Array.uget ∧ f = trustedUgetOwned) ∨
   (n = `Array.getInternal ∧ f = trustedGetOwned)
 
-open private isHelper_of_simple toString_two replace_dot_eq
+open private isHelper_of_simple
   from FirTalos.Binary.LinkerNatArith
 
 private theorem boundsFunctions_names_list :
@@ -2035,15 +2049,15 @@ private theorem boundsFunctions_names_list :
 
 private theorem arrayExtName_eq (s2 res : String)
     (hPos2 : 0 < s2.utf8ByteSize := by decide)
-    (hFirst2 : Lean.isIdFirst s2.front = true := by decide)
-    (hRest2 : ((s2.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true := by decide)
-    (hMap : ("Array." ++ s2).toList.map (fun c => if c == '.' then '_' else c) = res.toList := by decide) :
+    (hFirst2 : s2.toList.head?.any (fun c => c.isAlpha || c == '_') = true := by decide)
+    (hRest2 : s2.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true := by decide)
+    (hMap : ("Array" ++ "." ++ s2).toList.map (fun c => if c == '.' then '_' else c) = res.toList := by decide)
+    (ascii : ("Array" ++ "." ++ s2).toList.all (fun c => decide (c.toNat < 128)) = true := by decide +kernel) :
     ResidentArray.externalName (Lean.Name.str (Lean.Name.str .anonymous "Array") s2) =
       Name.mkSimple ("fir_ext_" ++ res) := by
   unfold ResidentArray.externalName
-  rw [toString_two "Array" s2 (by decide) (by decide) (by decide) hPos2 hFirst2 hRest2]
-  have hDot : "Array" ++ "." = "Array." := rfl
-  rw [hDot, replace_dot_eq ("Array." ++ s2) res hMap]
+  rw [Fir.LeanIR.CoreBodies.replace_dot_two_parts "Array" s2 (by decide) (by decide) (by decide)
+    hPos2 hFirst2 hRest2 ascii, hMap, String.ofList_toList]
   rfl
 
 private theorem boundsFunctionNames_eq :
@@ -2111,7 +2125,7 @@ theorem incrementOnce_calls_empty : Calls (fun _ => False) once.body :=
 
 theorem incrementOnce_invariants : ReadHelperInvariants once := by
   have hN : once.name = Name.mkSimple "fir_inc_once" := rfl
-  have hf := helper_and_free_simple "fir_inc_once" (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hf := helper_and_free_simple "fir_inc_once" (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
   rw [← hN] at hf
   refine ⟨still_of_isStillList _ (by decide +kernel),
     ⟨hf.2.1, Calls.imp (fun _ h => h.elim) _ incrementOnce_calls_empty, by decide +kernel⟩,
@@ -2120,7 +2134,7 @@ theorem incrementOnce_invariants : ReadHelperInvariants once := by
 theorem trustedSize_invariants : ReadHelperInvariants trustedSizer := by
   have hN : trustedSizer.name = Name.mkSimple "fir_ext_Array_size" :=
     arrayExtName_eq "size" "Array_size"
-  have hf := helper_and_free_simple "fir_ext_Array_size" (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hf := helper_and_free_simple "fir_ext_Array_size" (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
   rw [← hN] at hf
   refine ⟨still_of_isStillList _ (by decide +kernel),
     ⟨hf.2.1, Calls.imp (fun _ h => h.elim) _ trustedSize_calls_empty, by decide +kernel⟩,
@@ -2129,7 +2143,7 @@ theorem trustedSize_invariants : ReadHelperInvariants trustedSizer := by
 theorem trustedUsize_invariants : ReadHelperInvariants trustedUsizer := by
   have hN : trustedUsizer.name = Name.mkSimple "fir_ext_Array_usize" :=
     arrayExtName_eq "usize" "Array_usize"
-  have hf := helper_and_free_simple "fir_ext_Array_usize" (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hf := helper_and_free_simple "fir_ext_Array_usize" (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
   rw [← hN] at hf
   refine ⟨still_of_isStillList _ (by decide +kernel),
     ⟨hf.2.1, Calls.imp (fun _ h => h.elim) _ trustedUsize_calls_empty, by decide +kernel⟩,
@@ -2138,7 +2152,7 @@ theorem trustedUsize_invariants : ReadHelperInvariants trustedUsizer := by
 theorem trustedUgetBorrowed_invariants : ReadHelperInvariants trustedUgetBorrowed := by
   have hN : trustedUgetBorrowed.name = Name.mkSimple "fir_ext_Array_ugetBorrowed" :=
     arrayExtName_eq "ugetBorrowed" "Array_ugetBorrowed"
-  have hf := helper_and_free_simple "fir_ext_Array_ugetBorrowed" (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hf := helper_and_free_simple "fir_ext_Array_ugetBorrowed" (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
   rw [← hN] at hf
   refine ⟨still_of_isStillList _ (by decide +kernel),
     ⟨hf.2.1, Calls.imp (fun _ h => h.elim) _ trustedUgetBorrowed_calls_empty, by decide +kernel⟩,
@@ -2147,7 +2161,7 @@ theorem trustedUgetBorrowed_invariants : ReadHelperInvariants trustedUgetBorrowe
 theorem trustedGetBorrowed_invariants : ReadHelperInvariants trustedGetBorrowed := by
   have hN : trustedGetBorrowed.name = Name.mkSimple "fir_ext_Array_getInternalBorrowed" :=
     arrayExtName_eq "getInternalBorrowed" "Array_getInternalBorrowed"
-  have hf := helper_and_free_simple "fir_ext_Array_getInternalBorrowed" (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hf := helper_and_free_simple "fir_ext_Array_getInternalBorrowed" (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
   rw [← hN] at hf
   refine ⟨still_of_isStillList _ (by decide +kernel),
     ⟨hf.2.1, Calls.imp (fun _ h => h.elim) _ trustedGetBorrowed_calls_empty, by decide +kernel⟩,
@@ -2156,7 +2170,7 @@ theorem trustedGetBorrowed_invariants : ReadHelperInvariants trustedGetBorrowed 
 theorem trustedUgetOwned_invariants : ReadHelperInvariants trustedUgetOwned := by
   have hN : trustedUgetOwned.name = Name.mkSimple "fir_ext_Array_uget" :=
     arrayExtName_eq "uget" "Array_uget"
-  have hf := helper_and_free_simple "fir_ext_Array_uget" (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hf := helper_and_free_simple "fir_ext_Array_uget" (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
   rw [← hN] at hf
   refine ⟨still_of_isStillList _ (by decide +kernel),
     ⟨hf.2.1, Calls.imp (fun _ h => by subst h; exact incrementOnce_invariants.helper) _ trustedUgetOwned_callees,
@@ -2166,7 +2180,7 @@ theorem trustedUgetOwned_invariants : ReadHelperInvariants trustedUgetOwned := b
 theorem trustedGetOwned_invariants : ReadHelperInvariants trustedGetOwned := by
   have hN : trustedGetOwned.name = Name.mkSimple "fir_ext_Array_getInternal" :=
     arrayExtName_eq "getInternal" "Array_getInternal"
-  have hf := helper_and_free_simple "fir_ext_Array_getInternal" (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hf := helper_and_free_simple "fir_ext_Array_getInternal" (by decide_names) (by decide_names) (by decide_names) (by decide_names) (by decide_names)
   rw [← hN] at hf
   refine ⟨still_of_isStillList _ (by decide +kernel),
     ⟨hf.2.1, Calls.imp (fun _ h => by subst h; exact incrementOnce_invariants.helper) _ trustedGetOwned_callees,
@@ -2334,8 +2348,9 @@ private theorem array_selected_installs_mem {n : Name} {f : Fir.Wasm.Function} {
       exact ⟨{ g with body := g.body.map (rewriteInstruction ds) },
         Array.mem_append.mpr (.inl (Array.mem_map.mpr ⟨g, hg, rfl⟩)), hEq⟩
 
-private theorem callTarget_ne_of_beq_false {a b : CallTarget} (h : (a == b) = false) : a ≠ b :=
-  fun heq => by rw [heq, beq_self_eq_true] at h; cases h
+private theorem callTarget_ne_of_beq_false {a b : CallTarget} (h : FirTalos.Binary.DecideNames.sameTarget a b = false) :
+    a ≠ b :=
+  FirTalos.Binary.DecideNames.ne_of_sameTarget h
 
 /-- `.arraysTrustedAvailable` installs every pure-read `Array` helper (`Array.size`, `Array.usize`,
 `Array.ugetBorrowed`, `Array.getInternalBorrowed`) cleanly into `ExternalSlots.Installs`. -/
@@ -2504,37 +2519,37 @@ theorem arrayRead_other_step_slots_id {n : Name} (hDecl : ArrayReadDecl n)
   have hNonFlat : ∀ str : String, n ≠ .str .anonymous str := by
     rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> (intro _ h; cases h)
   have hNotBox : n ∉ ResidentScalarBox.externalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotNum : n ∉ ResidentNumeric.externalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotArith : n ∉ ResidentNatArithmetic.externalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotFW : n ∉ ResidentFixedWidth.externalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotHash : n ∉ ResidentHash.externalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotName : n ≠ ResidentName.declaration := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotFall : n ∉ ResidentFallback.externalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotFloat : n ∉ ResidentFloat.externalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotMod : n ≠ ResidentNatMod.declaration := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotShiftR : n ≠ ResidentNatShift.declaration := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotLog2 : n ≠ ResidentNatShift.log2Declaration := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotPlat : n ≠ ResidentPlatform.declaration := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotUSize : n ∉ ResidentUSize.externalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotStr : n ∉ ResidentString.externalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotStrAv : n ∉ ResidentString.availableExternalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hNotBA : n ∉ ResidentByteArray.externalDeclarations.toList := by
-    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
   have hRtCS : ∀ x ∈ ResidentRuntime.callSiteRewrites.toList, x.target ≠ .declaration n := by
     intro x hx
     simp only [ResidentRuntime.callSiteRewrites, List.mem_cons, List.not_mem_nil, or_false] at hx

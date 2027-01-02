@@ -1,8 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.ExternalWordSource
-import FirTalos.Binary.ExternalWordSignatures
-import FirTalos.HostedCacheABI
-import FirTalos.HostedGeneralExternalCall
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.ExternalWordSource
+public import FirTalos.Binary.ExternalWordSignatures
+public import FirTalos.HostedCacheABI
+public import FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedGeneralExternalCall
 
 /-!
 # Source imports of fixed-width word primitives
@@ -11,6 +14,8 @@ Successful artifact compilation preserves the source imports. Every external
 import therefore comes from a source declaration, and its ABI agrees with the
 fixed-width word helper selected for that declaration.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

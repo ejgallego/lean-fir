@@ -28,6 +28,8 @@ theorem nameEq_iff : ∀ {a b : Name}, nameEq a b = true ↔ a = b
   | .str p s, b => by cases b <;> simp [nameEq, nameEq_iff (a := p), and_comm]
   | .num p s, b => by cases b <;> simp [nameEq, nameEq_iff (a := p), and_comm]
 
+@[simp] theorem nameEq_self (a : Name) : nameEq a a = true := nameEq_iff.mpr rfl
+
 theorem name_beq_eq (a b : Name) : (a == b) = nameEq a b := by
   rw [Bool.eq_iff_iff, beq_iff_eq, nameEq_iff]
 

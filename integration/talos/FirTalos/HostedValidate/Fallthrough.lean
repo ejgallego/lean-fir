@@ -1,5 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedValidate.Arguments
+module
+
+public import Fir.LeanIR.CoreBodies
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedValidate.Arguments
+import all Fir.Wasm.Emit.TailCall
+import all FirTalos.HostedEntry
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -123,7 +130,7 @@ private theorem analyzeInstructions_fallthrough_none_of_compileCode
         · have hLt : sizeOf dc < sizeOf (LCNF.Code.cases cs) := by
             have h1 := List.sizeOf_lt_of_mem hMem
             have h2 : sizeOf cs.alts.toList < sizeOf (LCNF.Code.cases cs) := by
-              rcases cs with ⟨_, _, _, ⟨as⟩⟩; simp [LCNF.Cases.alts]; omega
+              rcases cs with ⟨_, _, _, ⟨as⟩⟩; simp [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
             simp only [LCNF.Alt.default.sizeOf_spec] at h1; omega
           exact analyzeInstructions_fallthrough_none_of_compileCode dc hDC ln
       have hChainNone : ∀ (alts : List (LCNF.Alt .impure)) (chCode : List Fir.Wasm.Instruction),
@@ -169,7 +176,7 @@ private theorem analyzeInstructions_fallthrough_none_of_compileCode
                                   have hLt : sizeOf body < sizeOf (LCNF.Code.cases cs) := by
                                     have h1 := List.sizeOf_lt_of_mem (hSub _ (List.mem_cons_self ..))
                                     have h2 : sizeOf cs.alts.toList < sizeOf (LCNF.Code.cases cs) := by
-                                      rcases cs with ⟨_, _, _, ⟨as⟩⟩; simp [LCNF.Cases.alts]; omega
+                                      rcases cs with ⟨_, _, _, ⟨as⟩⟩; simp [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
                                     simp only [LCNF.Alt.ctorAlt.sizeOf_spec] at h1; omega
                                   have hThnNone := analyzeInstructions_fallthrough_none_of_compileCode body
                                     (finishCompileResult_eq_ok_iff.mpr hT) ln
@@ -184,7 +191,7 @@ private theorem analyzeInstructions_fallthrough_none_of_compileCode
 termination_by sizeOf c
 decreasing_by
   all_goals subst c
-  all_goals first | assumption | (simp; done) | (cases jd; simp [LCNF.FunDecl.value]; omega)
+  all_goals first | assumption | (simp; done) | (cases jd; simp [Fir.LeanIR.CoreBodies.funDecl_value_mk]; omega)
 
 theorem functionBodyFallsThrough_false_of_lower {prog : ImpureProgram}
     {raw : Fir.Wasm.Module} (hLower : Fir.Wasm.lower prog = .ok raw) :

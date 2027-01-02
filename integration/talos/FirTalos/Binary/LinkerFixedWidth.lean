@@ -1,19 +1,48 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.PrimitiveTable
-import Fir.Compiler.PrimitiveHost
-import Fir.Compiler.ArrayHost
-import Fir.Wasm.Emit.ResidentFixedWidth
-import Fir.Wasm.Emit.ResidentUSize
-import FirTalos.Binary.LinkerCall
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.OperationCode
-import FirTalos.Binary.OperationHit
-import FirTalos.Binary.DecrementRegistry
-import FirTalos.Binary.ExternalOperations
-import FirTalos.Binary.ExternalOracleBridge
-import FirTalos.ConcreteResidentPrimitives
-import FirTalos.HostedExternalServiceBridge
+module
+
+public import Fir.LeanIR.CoreBodiesStrings
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.PrimitiveTable
+public import Fir.Compiler.PrimitiveHost
+public import Fir.Compiler.ArrayHost
+public import Fir.Wasm.Emit.ResidentFixedWidth
+public import Fir.Wasm.Emit.ResidentUSize
+public import FirTalos.Binary.LinkerCall
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.OperationCode
+public import FirTalos.Binary.OperationHit
+public import FirTalos.Binary.DecrementRegistry
+public import FirTalos.Binary.ExternalOperations
+public import FirTalos.Binary.ExternalOracleBridge
+public import FirTalos.ConcreteResidentPrimitives
+public import FirTalos.HostedExternalServiceBridge
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentUSize
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentHash
+import all Fir.Wasm.Emit.ResidentString
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentFallback
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentName
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentPlatform
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentScalarBox
 
 /-!
 # First external-stdlib binary linking proof: pure scalar fixed-width & `USize`
@@ -71,6 +100,8 @@ unchanged store, and exact match with `Fir.Compiler.Primitives.leafTable`:
   `u.toNat < 65536` for `UInt16`, unconstrained for `UInt32`/`UInt64`/`USize`),
   every helper agrees bit-for-bit with `Fir.Compiler.Primitives.leafTable`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedTactic false
@@ -296,15 +327,15 @@ private theorem pureFixedWidthExt_mem_iff {decl : Name} :
 private theorem fixedWidth_usize_disjoint :
     (pureFixedWidthDecls.all fun d => !ResidentUSize.externalDeclarations.contains d) = true ∧
     (pureUSizeDecls.all fun d => !ResidentFixedWidth.externalDeclarations.contains d) = true := by
-  decide +kernel
+  decide_names
 
 private theorem pureFixedWidthDecls_subset :
     (pureFixedWidthDecls.all fun d => ResidentFixedWidth.externalDeclarations.contains d) = true := by
-  decide +kernel
+  decide_names
 
 private theorem pureUSizeDecls_subset :
     (pureUSizeDecls.all fun d => ResidentUSize.externalDeclarations.contains d) = true := by
-  decide +kernel
+  decide_names
 
 theorem emittedHelper_isSome {decl : Name} (h : PureFixedWidthExt decl) :
     (emittedHelper decl).isSome = true := by
@@ -373,7 +404,7 @@ theorem emittedHelper_mem_fixedWidth {decl : Name} {f : Fir.Wasm.Function}
       ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
       (intro hMem f hf; cases hf;
         first | (rw [← Array.mem_toList_iff]; simp [ResidentFixedWidth.functions]; done)
-              | exact absurd (Array.contains_iff_mem.mpr hMem) (by decide +kernel))
+              | exact absurd (Array.contains_iff_mem.mpr hMem) (by decide_names))
   exact key decl hP h f hf
 
 theorem emittedHelper_mem_usize {decl : Name} {f : Fir.Wasm.Function}
@@ -390,7 +421,7 @@ theorem emittedHelper_mem_usize {decl : Name} {f : Fir.Wasm.Function}
       ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
       (intro hMem f hf; cases hf;
         first | (rw [← Array.mem_toList_iff]; simp [ResidentUSize.functions]; done)
-              | exact absurd (Array.contains_iff_mem.mpr hMem) (by decide +kernel))
+              | exact absurd (Array.contains_iff_mem.mpr hMem) (by decide_names))
   exact key decl hP h f hf
 
 /-! ### Helper invariants: zero calls (`Calls`), zero globals (`Still`), `Free`, `isHelper`, `Settled`, `Falls` -/
@@ -503,216 +534,47 @@ theorem emittedHelper_results_size {decl : Name} {f : Fir.Wasm.Function}
     f.results.size = 1 := by
   have hAll : (allPureFixedWidthDecls.all fun d =>
       match emittedHelper d with | some g => g.results.size == 1 | none => false) = true := by
-    decide +kernel
+    decide_names
   have hMem : decl ∈ allPureFixedWidthDecls := Array.contains_iff_mem.mp h
   have hAt := Array.all_eq_true_iff_forall_mem.mp hAll decl hMem
   rw [hf] at hAt
   exact beq_iff_eq.mp hAt
 
-open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
-  Lean.Name.toStringWithToken.maybePseudoSyntax from Init.Data.ToString.Name
-
-private theorem maybeEscape_of_ident (escape : Bool) (a : String)
-    (hPos : a.utf8ByteSize > 0)
-    (hId : (Lean.isIdFirst a.front && (a.toRawSubstring.drop 1).all Lean.isIdRest) = true) :
-    Lean.Name.toStringWithSep.maybeEscape escape a false = a := by
-  unfold Lean.Name.toStringWithSep.maybeEscape
-  cases escape
-  · rfl
-  · simp only [↓reduceIte, Lean.Name.escapePart, hPos, ↓reduceDIte, Bool.not_false, Bool.true_and]
-    have hN : Lean.Name.needsNoEscape a hPos = true := by
-      unfold Lean.Name.needsNoEscape
-      rw [hId, Bool.or_true]
-    rw [hN]; rfl
-
-private theorem name_toString_prefix (a b : String)
-    (hPos : a.utf8ByteSize > 0)
-    (hId : (Lean.isIdFirst a.front && (a.toRawSubstring.drop 1).all Lean.isIdRest) = true) :
-    ∃ rest : String, (Lean.Name.str (.str .anonymous a) b).toString = a ++ "." ++ rest := by
-  unfold Lean.Name.toString Lean.Name.toStringWithToken
-  set esc := (true && !(Lean.Name.str (.str .anonymous a) b).isInaccessibleUserName &&
-    !(Lean.Name.str (.str .anonymous a) b).hasMacroScopes &&
-    !(Lean.Name.toStringWithToken.maybePseudoSyntax (Lean.Name.str (.str .anonymous a) b)))
-  refine ⟨Lean.Name.toStringWithSep.maybeEscape esc b false, ?_⟩
-  have hUnfold : Lean.Name.toStringWithSep "." esc (.str (.str .anonymous a) b) (fun _ => false) =
-      Lean.Name.toStringWithSep.maybeEscape esc a false ++ "." ++
-      Lean.Name.toStringWithSep.maybeEscape esc b false := by
-    simp only [Lean.Name.toStringWithSep, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-  rw [hUnfold, maybeEscape_of_ident esc a hPos hId]
-
-private theorem fold_append_prefix {α β : Type} [Std.Iterator α Id β] [Std.Iterators.Finite α Id]
-    [Std.IteratorLoop α Id Id] [Std.LawfulIteratorLoop α Id Id]
-    (f : String → β → String) (hf : ∀ acc x, ∃ ext, f acc x = acc ++ ext)
-    (init : String) (it : Std.Iter (α := α) β) :
-    ∃ tail, it.fold f init = init ++ tail := by
-  induction it using Std.Iter.inductSteps generalizing init with
-  | step it ih_yield ih_skip =>
-    rw [Std.Iter.fold_eq_match_step]
-    split
-    · next it' out hplaus _ =>
-      obtain ⟨ext, hext⟩ := hf init out
-      rw [hext]
-      obtain ⟨tail, htail⟩ := ih_yield hplaus (init ++ ext)
-      exact ⟨ext ++ tail, by rw [htail, String.append_assoc]⟩
-    · next it' hplaus _ =>
-      exact ih_skip hplaus init
-    · exact ⟨"", by simp⟩
-
-private theorem fold_append_eq {α β : Type} [Std.Iterator α Id β] [Std.Iterators.Finite α Id]
-    [Std.IteratorLoop α Id Id] [Std.LawfulIteratorLoop α Id Id]
-    (f : String → β → String) (hf : ∀ acc x, ∃ ext, f acc x = acc ++ ext)
-    (init target : String) (it : Std.Iter (α := α) β) (hEq : init = target) :
-    ∃ tail, it.fold f init = target ++ tail := by
-  subst hEq
-  exact fold_append_prefix f hf init it
-
-private theorem replace_dot_first_char (c : Char) (rest : String)
-    (hAscii : c.toNat ≤ 127) (hNe : c ≠ '.') :
-    ∃ tail, (String.singleton c ++ rest).replace "." "_" = String.singleton c ++ tail := by
-  set s := String.singleton c ++ rest
-  unfold String.replace String.Slice.replace
-  rw [Std.Iter.fold_eq_match_step]
-  have hIter : String.Slice.Pattern.ToForwardSearcher.toSearcher "." s.toSlice =
-      String.Slice.Pattern.ForwardSliceSearcher.iter ".".toSlice s.toSlice := rfl
-  rw [hIter]
-  unfold String.Slice.Pattern.ForwardSliceSearcher.iter
-  have hPatNe : (".".toSlice).utf8ByteSize ≠ 0 := by decide
-  rw [dite_eq_right hPatNe]
-  dsimp only [Std.Iter.step, Std.IterM.step, Std.Iterator.step, Std.Iter.toIterM]
-  have hcVal : c.val ≤ 127 := hAscii
-  have hcSize : c.utf8Size = 1 := by simp [Char.utf8Size, hcVal]
-  have hSByte : s.toSlice.utf8ByteSize = 1 + rest.utf8ByteSize := by
-    rw [String.utf8ByteSize_toSlice]
-    simp [s, String.utf8ByteSize_append, String.utf8ByteSize_singleton, hcSize]
-  have hLe : (s.toSlice.startPos.offset.unoffsetBy ".".toSlice.startPos.offset).increaseBy
-      ".".toSlice.utf8ByteSize ≤ s.toSlice.rawEndPos := by
-    change (0 : Nat) + 1 ≤ s.toSlice.utf8ByteSize
-    omega
-  rw [dite_eq_left hLe]
-  have hEnc : String.utf8EncodeChar c = [UInt8.ofNat c.toNat] := by
-    unfold String.utf8EncodeChar
-    simp [hAscii]
-  have hByte0 : s.toByteArray[0]'(by change 0 < s.utf8ByteSize; simp [s, String.utf8ByteSize_append, String.utf8ByteSize_singleton, hcSize]) = UInt8.ofNat c.toNat := by
-    simp only [s, String.toByteArray_append, String.toByteArray_singleton, List.utf8Encode,
-      List.flatMap_cons, List.flatMap_nil, List.append_nil, hEnc]
-    rw [ByteArray.getElem_append_left (by show 0 < [UInt8.ofNat c.toNat].length; simp)]
-    rfl
-  have hB0 : s.toSlice.getUTF8Byte s.toSlice.startPos.offset
-      (by change (0 : Nat) < s.toSlice.utf8ByteSize; omega) = UInt8.ofNat c.toNat := hByte0
-  have hP0 : ".".toSlice.getUTF8Byte ".".toSlice.startPos.offset (by decide) = 0x2e := by decide
-  have hNeB : s.toSlice.getUTF8Byte s.toSlice.startPos.offset
-      (by change (0 : Nat) < s.toSlice.utf8ByteSize; omega) ≠
-      ".".toSlice.getUTF8Byte ".".toSlice.startPos.offset (by decide) := by
-    rw [hB0, hP0]
-    intro heq
-    apply hNe
-    apply Char.ext
-    have h1 : (UInt8.ofNat c.toNat).toNat = (0x2e : UInt8).toNat := congrArg UInt8.toNat heq
-    have h2 : c.toNat < 256 := by omega
-    rw [UInt8.toNat_ofNat_of_lt' h2] at h1
-    exact UInt32.toNat_inj.mp h1
-  rw [ite_eq_right (fun h => hNeB h)]
-  have hNp : ".".toSlice.startPos.offset = 0 := rfl
-  rw [dite_eq_left hNp]
-  rw [Id.run_pure, Std.Shrink.inflate_deflate]
-  dsimp only [Std.IterM.Step.toPure, Std.IterStep.mapIterator]
-  refine fold_append_eq _ (fun acc x => by cases x <;> exact ⟨_, rfl⟩) _ _ _ ?_
-  have hNeEnd : s.toSlice.startPos ≠ s.toSlice.endPos := by
-    intro heq
-    have := congrArg (fun p => p.offset.byteIdx) heq
-    change 0 = s.toSlice.utf8ByteSize at this
-    omega
-  have hPos0 : s.toSlice.pos! s.toSlice.startPos.offset = s.toSlice.startPos := by
-    apply String.Slice.Pos.ext
-    simp [String.Slice.pos!]
-  have hPos1 : s.toSlice.posGT s.toSlice.startPos.offset
-      (by change (0 : Nat) < s.toSlice.utf8ByteSize; omega) =
-      s.toSlice.startPos.next hNeEnd := by
-    rw [String.Slice.posGT_eq_next s.toSlice.startPos.isValidForSlice]
-    rfl
-  rw [hPos0, hPos1]
-  have hDec0 : s.toByteArray.utf8DecodeChar? 0 = some c := by
-    unfold ByteArray.utf8DecodeChar?
-    have h0lt : 0 < s.toByteArray.size := by
-      change 0 < s.utf8ByteSize
-      simp [s, String.utf8ByteSize_append, String.utf8ByteSize_singleton, hcSize]
-    rw [dite_eq_left h0lt, hByte0]
-    have hPFB : ByteArray.utf8DecodeChar?.parseFirstByte (UInt8.ofNat c.toNat) = .done := by
-      unfold ByteArray.utf8DecodeChar?.parseFirstByte
-      have hAnd : (UInt8.ofNat c.toNat &&& 0x80) = 0 := by
-        apply UInt8.toNat_inj.mp
-        rw [UInt8.toNat_and, UInt8.toNat_ofNat_of_lt' (show c.toNat < 256 by omega)]
-        change c.toNat &&& 128 = 0
-        have hSh : (c.toNat >>> 7) = 0 := by
-          rw [Nat.shiftRight_eq_div_pow]
-          exact Nat.div_eq_of_lt (by omega)
-        apply Nat.eq_of_testBit_eq
-        intro i
-        rw [Nat.testBit_and, Nat.zero_testBit]
-        by_cases hi : i = 7
-        · subst hi; simp [Nat.testBit, hSh]
-        · have h128 : (128 : Nat).testBit i = false := by
-            have : (128 : Nat) = 2 ^ 7 := rfl
-            rw [this, Nat.testBit_two_pow]
-            simp [Ne.symm hi]
-          simp [h128]
-      simp [hAnd]
-    split
-    · next h => rw [hPFB] at h; cases h
-    · next h =>
-      unfold ByteArray.utf8DecodeChar?.assemble₁
-      congr 1
-      apply Char.ext
-      apply UInt32.toNat_inj.mp
-      rw [UInt8.toNat_toUInt32, UInt8.toNat_ofNat_of_lt' (show c.toNat < 256 by omega)]
-      rfl
-    · next h => rw [hPFB] at h; cases h
-    · next h => rw [hPFB] at h; cases h
-    · next h => rw [hPFB] at h; cases h
-  have hGet : s.startPos.get (by
-      intro heq
-      have := congrArg (fun p => p.offset.byteIdx) heq
-      change 0 = s.utf8ByteSize at this
-      have : s.utf8ByteSize = 1 + rest.utf8ByteSize := by
-        simp [s, String.utf8ByteSize_append, String.utf8ByteSize_singleton, hcSize]
-      omega) = c := by
-    unfold String.Pos.get String.Slice.Pos.get String.decodeChar ByteArray.utf8DecodeChar
-    change (s.toByteArray.utf8DecodeChar? 0).get _ = c
-    simp [hDec0]
-  simp [String.Slice.slice!, hGet]
-
-private theorem isIdentStr_of (a : String)
-    (h1 : Lean.isIdFirst a.front = true := by decide +kernel)
-    (h2 : ((a.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true := by decide +kernel) :
-    (Lean.isIdFirst a.front && (a.toRawSubstring.drop 1).all Lean.isIdRest) = true := by
-  simp only [h1, Bool.true_and, Substring.Raw.all]
-  simp only [List.all_eq_true] at h2
-  simpa using h2
-
-private theorem hId_UInt8 : (Lean.isIdFirst "UInt8".front && ("UInt8".toRawSubstring.drop 1).all Lean.isIdRest) = true := isIdentStr_of "UInt8"
-private theorem hId_UInt16 : (Lean.isIdFirst "UInt16".front && ("UInt16".toRawSubstring.drop 1).all Lean.isIdRest) = true := isIdentStr_of "UInt16"
-private theorem hId_UInt32 : (Lean.isIdFirst "UInt32".front && ("UInt32".toRawSubstring.drop 1).all Lean.isIdRest) = true := isIdentStr_of "UInt32"
-private theorem hId_UInt64 : (Lean.isIdFirst "UInt64".front && ("UInt64".toRawSubstring.drop 1).all Lean.isIdRest) = true := isIdentStr_of "UInt64"
-private theorem hId_USize : (Lean.isIdFirst "USize".front && ("USize".toRawSubstring.drop 1).all Lean.isIdRest) = true := isIdentStr_of "USize"
-private theorem hId_Int : (Lean.isIdFirst "Int".front && ("Int".toRawSubstring.drop 1).all Lean.isIdRest) = true := isIdentStr_of "Int"
-private theorem hId_Nat : (Lean.isIdFirst "Nat".front && ("Nat".toRawSubstring.drop 1).all Lean.isIdRest) = true := isIdentStr_of "Nat"
-private theorem hId_Array : (Lean.isIdFirst "Array".front && ("Array".toRawSubstring.drop 1).all Lean.isIdRest) = true := isIdentStr_of "Array"
+private theorem hId_UInt8 : ("UInt8".toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      "UInt8".toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true := by decide +kernel
+private theorem hId_UInt16 : ("UInt16".toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      "UInt16".toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true := by decide +kernel
+private theorem hId_UInt32 : ("UInt32".toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      "UInt32".toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true := by decide +kernel
+private theorem hId_UInt64 : ("UInt64".toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      "UInt64".toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true := by decide +kernel
+private theorem hId_USize : ("USize".toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      "USize".toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true := by decide +kernel
+private theorem hId_Int : ("Int".toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      "Int".toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true := by decide +kernel
+private theorem hId_Nat : ("Nat".toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      "Nat".toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true := by decide +kernel
+private theorem hId_Array : ("Array".toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      "Array".toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true := by decide +kernel
 
 private theorem externalName_first_char (a b : String) (c : Char) (aTail : String)
     (ha : a = String.singleton c ++ aTail)
-    (hId : (Lean.isIdFirst a.front && (a.toRawSubstring.drop 1).all Lean.isIdRest) = true)
+    (hId : (a.toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      a.toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true)
     (hPos : a.utf8ByteSize > 0 := by decide +kernel)
     (hAscii : c.toNat ≤ 127 := by decide +kernel) (hNe : c ≠ '.' := by decide +kernel) :
     ∃ tail, s!"fir_ext_{(Lean.Name.str (.str .anonymous a) b).toString.replace "." "_"}" =
       "fir_ext_" ++ (String.singleton c ++ tail) := by
-  obtain ⟨rest, hStr⟩ := name_toString_prefix a b hPos hId
+  obtain ⟨rest, hStr⟩ := Fir.LeanIR.CoreBodies.toString_two_parts a b hPos
+    ((Bool.and_eq_true _ _).mp hId).1 ((Bool.and_eq_true _ _).mp hId).2
   rw [hStr, ha, String.append_assoc, String.append_assoc]
-  obtain ⟨tail, hRep⟩ := replace_dot_first_char c (aTail ++ ("." ++ rest)) hAscii hNe
+  obtain ⟨tail, hRep⟩ := Fir.LeanIR.CoreBodies.replace_dot_first_char c (aTail ++ ("." ++ rest)) hAscii hNe
   exact ⟨tail, by change "fir_ext_" ++ _ = _; rw [hRep]; rfl⟩
 
 private theorem under_fir_ext_U_of_prefix (a b aTail : String)
     (ha : a = String.singleton 'U' ++ aTail)
-    (hId : (Lean.isIdFirst a.front && (a.toRawSubstring.drop 1).all Lean.isIdRest) = true)
+    (hId : (a.toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      a.toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true)
     (hPos : a.utf8ByteSize > 0 := by decide +kernel) :
     Under "fir_ext_U" (Name.mkSimple s!"fir_ext_{(Lean.Name.str (.str .anonymous a) b).toString.replace "." "_"}") = true := by
   obtain ⟨tail, hEq⟩ := externalName_first_char a b 'U' aTail ha hId hPos
@@ -727,7 +589,8 @@ private theorem under_fir_ext_U_of_prefix (a b aTail : String)
 
 private theorem not_under_fir_ext_U_of_prefix (a b aTail : String) (c : Char)
     (ha : a = String.singleton c ++ aTail) (hcNe : c ≠ 'U')
-    (hId : (Lean.isIdFirst a.front && (a.toRawSubstring.drop 1).all Lean.isIdRest) = true)
+    (hId : (a.toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      a.toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true)
     (hPos : a.utf8ByteSize > 0 := by decide +kernel)
     (hAscii : c.toNat ≤ 127 := by decide +kernel) (hNe : c ≠ '.' := by decide +kernel) :
     Under "fir_ext_U" (Name.mkSimple s!"fir_ext_{(Lean.Name.str (.str .anonymous a) b).toString.replace "." "_"}") = false := by
@@ -745,11 +608,13 @@ private theorem not_under_fir_ext_U_of_prefix (a b aTail : String) (c : Char)
 private theorem pureFixedWidthExt_first_U {d : Name} (h : PureFixedWidthExt d) :
     ∃ a b aTail, d = .str (.str .anonymous a) b ∧ a = String.singleton 'U' ++ aTail ∧
       a.utf8ByteSize > 0 ∧
-      (Lean.isIdFirst a.front && (a.toRawSubstring.drop 1).all Lean.isIdRest) = true := by
+      (a.toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      a.toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true := by
   refine pureFixedWidthExt_cases
     (P := fun d => ∃ a b aTail, d = .str (.str .anonymous a) b ∧ a = String.singleton 'U' ++ aTail ∧
       a.utf8ByteSize > 0 ∧
-      (Lean.isIdFirst a.front && (a.toRawSubstring.drop 1).all Lean.isIdRest) = true) h
+      (a.toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      a.toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true) h
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
@@ -772,13 +637,15 @@ private theorem emittedHelper_under {decl : Name} {f : Fir.Wasm.Function}
 private theorem residentNumeric_first_nonU {d : Name} (hd : d ∈ ResidentNumeric.externalDeclarations) :
     ∃ a b aTail c, d = .str (.str .anonymous a) b ∧ a = String.singleton c ++ aTail ∧ c ≠ 'U' ∧
       a.utf8ByteSize > 0 ∧
-      (Lean.isIdFirst a.front && (a.toRawSubstring.drop 1).all Lean.isIdRest) = true ∧
+      (a.toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      a.toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true ∧
       c.toNat ≤ 127 ∧ c ≠ '.' := by
   have hd' : d ∈ ResidentNumeric.externalDeclarations.toList := Array.mem_toList_iff.mpr hd
   have hList : ResidentNumeric.externalDeclarations.toList =
       [`Int.ofNat, `Int.decLt, `Int.natAbs, `Int.sub, `Nat.add, `Nat.decEq, `Nat.sub,
        `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe] := by
-    decide +kernel
+    simp [ResidentNumeric.externalDeclarations, ResidentNumeric.requiredExternalDeclarations,
+      ResidentNumeric.additionalExternalDeclarations]
   rw [hList] at hd'
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hd'
   rcases hd' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -1508,7 +1375,7 @@ theorem fullWidth_canonicalArgs {decl : Name} (h : FullWidthFixedWidthExt decl)
 
 private theorem canonical_uint8 {decl : Name} {args : List Wasm.Value} {u : UInt32}
     (hCan : CanonicalArgs decl args) (hMem : Wasm.Value.i32 u ∈ args)
-    (hIn : uint8PureDecls.contains decl = true := by decide +kernel) :
+    (hIn : uint8PureDecls.contains decl = true := by decide_names) :
     u.toNat < 256 := by
   unfold CanonicalArgs at hCan
   rw [hIn] at hCan
@@ -1516,8 +1383,8 @@ private theorem canonical_uint8 {decl : Name} {args : List Wasm.Value} {u : UInt
 
 private theorem canonical_uint16 {decl : Name} {args : List Wasm.Value} {u : UInt32}
     (hCan : CanonicalArgs decl args) (hMem : Wasm.Value.i32 u ∈ args)
-    (hNot8 : uint8PureDecls.contains decl = false := by decide +kernel)
-    (hIn : uint16PureDecls.contains decl = true := by decide +kernel) :
+    (hNot8 : uint8PureDecls.contains decl = false := by decide_names)
+    (hIn : uint16PureDecls.contains decl = true := by decide_names) :
     u.toNat < 65536 := by
   unfold CanonicalArgs at hCan
   rw [hNot8, hIn] at hCan
@@ -3860,57 +3727,67 @@ private theorem extOutside_of {r : Array ResidentCallSite.Rewrite}
 
 /-! ### Disjointness of all non-FixedWidth / non-USize emitter registries from `PureFixedWidthExt` -/
 
+/-- The fixed width declarations have names of two parts. -/
+private theorem flat_disjoint_fw (s : String) :
+    allPureFixedWidthDecls.contains (.str .anonymous s) = false := by
+  rw [Bool.eq_false_iff]
+  intro member
+  rw [Array.contains_iff_mem] at member
+  simp [allPureFixedWidthDecls, pureFixedWidthDecls, pureUSizeDecls] at member
 private theorem numeric_disjoint_fw :
     (ResidentNumeric.externalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem numeric_extNames_disjoint_fw :
     ((ResidentNumeric.externalDeclarations.map ResidentNumeric.externalName).all fun n =>
       !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  rw [Array.all_map, Array.all_eq_true_iff_forall_mem]
+  intro n _
+  simp only [Function.comp_apply, ResidentNumeric.externalName, Name.mkSimple, flat_disjoint_fw,
+    Bool.not_false]
 private theorem hash_disjoint_fw :
     (ResidentHash.externalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem string_disjoint_fw :
     (ResidentString.externalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem string_avail_disjoint_fw :
     (ResidentString.availableExternalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem natArith_disjoint_fw :
     (ResidentNatArithmetic.externalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem float_disjoint_fw :
     (ResidentFloat.externalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem array_disjoint_fw :
     (ResidentArray.externalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem array_avail_disjoint_fw :
     (ResidentArray.availableExternalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem byteArray_disjoint_fw :
     (ResidentByteArray.externalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem fallback_disjoint_fw :
     (ResidentFallback.externalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem scalarBox_disjoint_fw :
     (ResidentScalarBox.externalDeclarations.all fun n => !allPureFixedWidthDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 
 private theorem runtime_extOutside : ExtOutside PureFixedWidthExt ResidentRuntime.callSiteRewrites :=
-  extOutside_of (by decide +kernel)
+  extOutside_of (by decide_names)
 private theorem natArith_extOutside : ExtOutside PureFixedWidthExt ResidentNatArithmetic.callSiteRewrites :=
-  extOutside_of (by decide +kernel)
+  extOutside_of (by decide_names)
 private theorem natShift_extOutside : ExtOutside PureFixedWidthExt ResidentNatShift.callSiteRewrites :=
-  extOutside_of (by decide +kernel)
+  extOutside_of (by decide_names)
 private theorem usize_extOutside : ExtOutside PureFixedWidthExt ResidentUSize.callSiteRewrites :=
-  extOutside_of (by decide +kernel)
+  extOutside_of (by decide_names)
 private theorem array_extOutside : ExtOutside PureFixedWidthExt ResidentArray.trustedCallSiteRewrites :=
-  extOutside_of (by decide +kernel)
+  extOutside_of (by decide_names)
 open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites) in
 private theorem big_extOutside : ExtOutside PureFixedWidthExt internalCallSiteRewrites :=
-  extOutside_of (by decide +kernel)
+  extOutside_of (by decide_names)
 
 private theorem pure_ne_named {n target : Name} (h : PureFixedWidthExt n)
     (hOut : allPureFixedWidthDecls.contains target = false) : n ≠ target := by
@@ -4329,7 +4206,7 @@ private theorem extTrack_natMod (m : Fir.Wasm.Module) :
     exact ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
       (fun n hn => by
         rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right]
-        intro e; exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp e)))
+        intro e; exact pure_ne_named hn (by decide_names) (beq_iff_eq.mp e)))
 
 private theorem extTrack_natModAvail (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4351,7 +4228,7 @@ private theorem extTrack_natShift (m : Fir.Wasm.Module) :
         (fun n hn => by
           rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right, ite_eq_right] <;>
             intro e <;>
-            exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2))))
+            exact pure_ne_named hn (by decide_names) (beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2))))
 end
 
 section
@@ -4365,7 +4242,7 @@ private theorem extTrack_platform (m : Fir.Wasm.Module) :
     exact ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
       (fun n hn => by
         rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right]
-        intro e; exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp e)))
+        intro e; exact pure_ne_named hn (by decide_names) (beq_iff_eq.mp e)))
 end
 
 private theorem extTrack_ensureString (m : Fir.Wasm.Module) (ds : Array Name) :
@@ -4384,7 +4261,7 @@ private theorem extTrack_name (m : Fir.Wasm.Module) :
       (ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
         (fun n hn => by
           rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right]
-          intro e; exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp e))))
+          intro e; exact pure_ne_named hn (by decide_names) (beq_iff_eq.mp e))))
 end
 
 section

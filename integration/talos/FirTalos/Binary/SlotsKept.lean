@@ -1,6 +1,9 @@
-import FirTalos.Binary.CacheFloor
-import FirTalos.Binary.BinaryNamesPass
-import FirTalos.Binary.BinaryModel
+module
+
+public import FirTalos.Binary.CacheFloor
+public import FirTalos.Binary.BinaryNamesPass
+public import FirTalos.Binary.BinaryModel
+import all Fir.Wasm.Emit.BinaryNames
 
 /-!
 # The cache slots of a compiled binary
@@ -9,6 +12,8 @@ The linker keeps the constants of the source in their order and drops those that
 binary are its slots (`binarySlots`) with the prepared names, and the place that the linker gives to the two globals of a
 constant of the source is the slot of that constant in the binary, or no global of the binary when the constant is dropped.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

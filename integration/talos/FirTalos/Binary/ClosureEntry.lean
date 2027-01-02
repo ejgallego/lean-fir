@@ -1,9 +1,14 @@
-import FirTalos.Binary.ClosureJointMatch
-import FirTalos.Binary.ClosureMatchStep
-import FirTalos.Binary.ClosureReleaseProjection
+module
+
+public import FirTalos.Binary.ClosureJointMatch
+public import FirTalos.Binary.ClosureMatchStep
+public import FirTalos.Binary.ClosureReleaseProjection
+import all FirTalos.Binary.ClosureMatchTraps
 
 /-! The two closure operations in a single joint table. The translated row,
 checked increment and recycler are all recovered from the compiled artifact. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint

@@ -1,7 +1,12 @@
-import Fir.Compiler.NumberAdmission
-import FirTalos.Binary.ExternalWordHost
-import FirTalos.Binary.JointFixedWidth
-import FirTalos.Binary.JointNumberSteps
+module
+
+public import Fir.Compiler.NumberAdmission
+public import FirTalos.Binary.ExternalWordHost
+public import FirTalos.Binary.JointFixedWidth
+public import FirTalos.Binary.JointNumberSteps
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentLinker
+import all FirTalos.Binary.NatDecisionContract
 
 /-!
 # The decisions of naturals and integers as an entry
@@ -15,6 +20,8 @@ before they read it. What they check follows from the relation between the heaps
 * `canonical`: each argument satisfies the validators, for every related heap.
 * `code`: the two steps of the linker, from `JointNumberSteps.lean`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.Decision
@@ -210,7 +217,7 @@ theorem rooted {f : FwFunction} (mem : f ∈ decisionHelpers) {m out : FwModule}
   exact ⟨k, at_, same.name⟩
 
 theorem code : Number.NumberCode IsNatDecisionDecl natDecisionTargetCode Helper where
-  numeric := by rintro n (⟨k, rfl⟩ | ⟨k, rfl⟩) <;> cases k <;> decide +kernel
+  numeric := by rintro n (⟨k, rfl⟩ | ⟨k, rfl⟩) <;> cases k <;> decide_names
   final := by
     rintro n (⟨k, rfl⟩ | ⟨k, rfl⟩) <;> cases k <;>
       simp [Number.FinalCode, internalCallSiteRewrites, natDecisionTargetCode, natDecisionDecl, intDecisionDecl,
@@ -343,6 +350,6 @@ noncomputable def withFixed : HelperEntry tablePrimitives tableHost :=
     have pure := supp.1
     unfold FirTalos.Binary.LinkerFixedWidth.PureFixedWidthExt at pure
     revert pure
-    rcases dec with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;> decide +kernel)
+    rcases dec with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;> exact Bool.eq_false_iff.mp (by decide_names))
 
 end FirTalos.Linking.Joint.Decision

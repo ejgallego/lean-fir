@@ -1,6 +1,11 @@
-import FirTalos.Binary.JointState
-import FirTalos.Binary.ExternalWarmRuns
-import FirTalos.Binary.ExternalWarmHeadroom
+module
+
+public import FirTalos.Binary.JointState
+public import FirTalos.Binary.ExternalWarmRuns
+public import FirTalos.Binary.ExternalWarmHeadroom
+import all FirTalos.Binary.HostedEntryRuns
+import all FirTalos.Binary.HostedInstanceRuns
+import all FirTalos.Binary.RuntimeHeadroomTransfer
 
 /-!
 # Hosted runs with the idle guard
@@ -11,6 +16,8 @@ also a run with this guard: `atTime_idle` and `runs_idle`. The hosted machine ke
 
 `IdleRun` is the condition on the run. `IdleRun.outer` takes it from the body of the entry to the call of the entry.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

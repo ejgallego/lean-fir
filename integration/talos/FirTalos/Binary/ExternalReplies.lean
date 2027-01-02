@@ -1,7 +1,12 @@
-import FirTalos.Binary.ExternalRequests
-import FirTalos.Binary.ExternalArity
-import FirTalos.Binary.ExternalOracleBridge
-import FirTalos.Binary.ClosedSource
+module
+
+public import FirTalos.Binary.ExternalRequests
+public import FirTalos.Binary.ExternalArity
+public import FirTalos.Binary.ExternalOracleBridge
+public import FirTalos.Binary.ClosedSource
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedResetReuseExec
 
 /-!
 # Replies to private calls on a source execution
@@ -10,6 +15,8 @@ Only requests dispatched along this run need to be handled. Invalid
 arguments may stop the source before dispatch. A successful scalar
 primitive has no public report and leaves the world unchanged.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

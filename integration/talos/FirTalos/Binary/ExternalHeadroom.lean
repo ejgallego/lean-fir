@@ -1,14 +1,23 @@
-import FirTalos.Binary.ExternalGrowth
-import FirTalos.Binary.ExternalEntry
-import FirTalos.Binary.ExternalPinned
-import FirTalos.Binary.ExternalEntryBound
-import FirTalos.Binary.RuntimeHeadroomEntry
+module
+
+public import FirTalos.Binary.ExternalGrowth
+public import FirTalos.Binary.ExternalEntry
+public import FirTalos.Binary.ExternalPinned
+public import FirTalos.Binary.ExternalEntryBound
+public import FirTalos.Binary.RuntimeHeadroomEntry
+import all FirTalos.Binary.HostedEntryRuns
+import all FirTalos.Binary.HostedInstanceRuns
+import all FirTalos.Binary.HostedStoreRuns
+import all FirTalos.Binary.HostedStoreStart
+import all FirTalos.HostedVoidEntry
 
 /-!
 # Headroom for binary runs with a fixed external host
 
 Preserve the external handler from entry through the room-sensitive table.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

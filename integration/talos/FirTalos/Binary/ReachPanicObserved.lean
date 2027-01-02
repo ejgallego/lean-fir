@@ -1,4 +1,8 @@
-import FirTalos.Binary.ReachPanicWorld
+module
+
+public import FirTalos.Binary.ReachPanicWorld
+
+@[expose] public section
 
 set_option autoImplicit false
 

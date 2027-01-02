@@ -1,8 +1,12 @@
-import Fir.Compiler.NumberAdmission
-import FirTalos.Binary.ArrayEmptyFrame
-import FirTalos.Binary.LinkerFixedWidthNat
-import FirTalos.Binary.LinkerNatAddSubAlloc
-import FirTalos.Binary.LinkerNatMulDiv
+module
+
+public import Fir.Compiler.NumberAdmission
+public import FirTalos.Binary.ArrayEmptyFrame
+public import FirTalos.Binary.LinkerFixedWidthNat
+public import FirTalos.Binary.LinkerNatAddSubAlloc
+public import FirTalos.Binary.LinkerNatMulDiv
+
+@[expose] public section
 
 set_option autoImplicit false
 

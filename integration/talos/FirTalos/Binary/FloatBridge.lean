@@ -1,11 +1,16 @@
-import FirTalos.Binary.LinkerFloat
-import FirTalos.Binary.ExternalWordHost
-import Fir.Compiler.FloatMeaning
+module
+
+public import FirTalos.Binary.LinkerFloat
+public import FirTalos.Binary.ExternalWordHost
+public import Fir.Compiler.FloatMeaning
+import all Fir.LeanIR.FloatPrimitives
 
 /-!
 For casts and sign operations, compare the source, hosted target and installed
 helper on every binary64 encoding, including signaling and signed NaNs.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -25,7 +30,7 @@ theorem floatSpec_total (op : FloatPrimitives.Op) (x y : UInt64) :
     (floatSpec op.entry.name
       ((floatCall x y op.entry.meaning).args.toList.map physical)).isSome = true := by
   unfold floatSpec
-  rw [FloatPrimitives.find_entry]
+  rw [FloatPrimitives.find_entry, Option.bind_eq_bind, Option.bind_some]
   cases op <;> rfl
 
 /-- Bit-preserving casts and sign operations have no rounding step. -/
@@ -41,7 +46,7 @@ theorem agrees_raw (op : FloatPrimitives.Op) (raw : Raw op) : Agrees op := by
   intro x y
   dsimp only
   unfold floatSpec
-  rw [FloatPrimitives.find_entry]
+  rw [FloatPrimitives.find_entry, Option.bind_eq_bind, Option.bind_some]
   rcases raw with rfl | rfl | rfl | rfl <;> rfl
 
 /-- All registered shapes reach the installed helper without a host
@@ -68,7 +73,7 @@ theorem installed (op : FloatPrimitives.Op) (x y : UInt64)
     exact List.mem_map.mpr ⟨op, List.mem_of_find?_eq_some (FloatPrimitives.find_entry op), rfl⟩
   have emitted : emittedFloatHelper op.entry.name =
       some (Fir.Wasm.Emit.ResidentFloat.helper op) := by
-    simp [emittedFloatHelper, FloatPrimitives.find_entry]
+    simp [emittedFloatHelper, FloatPrimitives.find_entry, Option.bind_eq_bind, Option.bind_some]
   obtain ⟨res, spec⟩ := Option.isSome_iff_exists.mp (floatSpec_total op x y)
   refine ⟨res, spec, terminatesWith_pureFloat pure emitted same adapted localFn found pages spec, ?_⟩
   intro raw

@@ -1,5 +1,7 @@
-import FirTalos.Binary.ReachOutcome
-import FirTalos.Binary.ReachPanicObserved
+module
+
+public import FirTalos.Binary.ReachOutcome
+public import FirTalos.Binary.ReachPanicObserved
 
 /-!
 # Visible reports before a source fault
@@ -8,6 +10,8 @@ A public prefix survives a later representation fault. Each event in it
 comes from an actual successful panicCore call of the original execution.
 If there is no such dispatch, the existing empty-prefix rule applies.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

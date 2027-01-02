@@ -1,6 +1,10 @@
-import FirTalos.Binary.JointReserved
-import FirTalos.Binary.ReachNames
-import FirTalos.Binary.ExternalWarmFront
+module
+
+public import FirTalos.Binary.JointReserved
+public import FirTalos.Binary.ReachNames
+public import FirTalos.Binary.ExternalWarmFront
+import all FirTalos.Binary.ExternalWarmFront
+import all FirTalos.HostedCacheABI
 
 /-!
 # Routing when unused external declarations can have any name
@@ -10,6 +14,8 @@ even if no other declaration calls it. Installing a panic handler changes
 the import table but neither the evaluator names nor the cache operations
 required by the routed functions.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,7 +1,9 @@
-import FirTalos.Binary.ArrayPushDispatch
-import FirTalos.Binary.ArrayPushInput
-import FirTalos.Binary.ArrayPushPlan
-import FirTalos.Binary.JointTable
+module
+
+public import FirTalos.Binary.ArrayPushDispatch
+public import FirTalos.Binary.ArrayPushInput
+public import FirTalos.Binary.ArrayPushPlan
+public import FirTalos.Binary.JointTable
 
 /-!
 # Relating the input of an Array.push call to its actual reply
@@ -10,6 +12,8 @@ The call's own request fixes the declaration and parameters. Recover the
 source cell, reads, and branch from that one witness. There is no assumption
 that two independently chosen requests agree on their type information.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

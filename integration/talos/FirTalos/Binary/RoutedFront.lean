@@ -1,8 +1,16 @@
-import FirTalos.Binary.RoutedOperationSet
-import FirTalos.HostedCacheABI
-import FirTalos.ExportRoutingRefinementCommute
-import FirTalos.Binary.RuntimeLayout
-import FirTalos.Binary.GetTagPlacement
+module
+
+public import FirTalos.Binary.RoutedOperationSet
+public import FirTalos.HostedCacheABI
+public import FirTalos.ExportRoutingRefinementCommute
+public import FirTalos.Binary.RuntimeLayout
+public import FirTalos.Binary.GetTagPlacement
+import all Fir.Wasm.Emit.CachedExport
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.GetTagPlacement
+import all FirTalos.ExportRoutingRefinementRoute
+import all FirTalos.HostedCacheABI
+import all FirTalos.ExportRoutingRefinementCommute
 
 /-!
 # The front of the linker with lazy constants
@@ -12,6 +20,8 @@ functions, to routing of the prepared module alone. The general front-end
 preservation lemmas `RoutedOf`, `Front.routed_unchanged`, and
 `Front.routed_general` live in `ImportlessLayout` and `RuntimeLayout`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

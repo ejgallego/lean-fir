@@ -1,4 +1,10 @@
-import FirTalos.Binary.PanicReportCopy
+module
+
+public import FirTalos.Binary.PanicReportCopy
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.PanicReportProof
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -96,36 +102,36 @@ private theorem wp_append_after_fallthrough {host : Type} {module : Wasm.Module}
   rw [execAppend, hCodeRun]
   exact hSuffixRun
 
-private def requireFieldProgram (offset : Nat) (expected : UInt32) : Wasm.Program :=
-  [.localGet 0, .load32 (u32 offset), .const expected, .ne,
+def requireFieldProgram (offset : Nat) (expected : UInt32) : Wasm.Program :=
+  [.localGet 0, .load32 (UInt32.ofNat offset), .const expected, .ne,
    .iff 0 0 [.unreachable] []]
 
-private def appendRecordPrefixProgram (desc : Descriptor) : Wasm.Program :=
-  let header : Wasm.Instruction := .const (u32 desc.start)
+def appendRecordPrefixProgram (desc : Descriptor) : Wasm.Program :=
+  let header : Wasm.Instruction := .const (UInt32.ofNat desc.start)
   let setOverflow : Wasm.Program :=
-    [header, .const 1, .store32 (u32 overflowOffset), .ret]
+    [header, .const 1, .store32 (UInt32.ofNat overflowOffset), .ret]
   let overflowWhen (condition : Wasm.Program) : Wasm.Program :=
     condition ++ [.iff 0 0 setOverflow []]
-  [header, .load32 (u32 overflowOffset), .iff 0 0 [.ret] [],
-   header, .load32 (u32 usedOffset), .localSet 1,
-   .const (u32 desc.capacity), .localGet 1, .sub, .localSet 2] ++
-  overflowWhen [.localGet 2, .const (u32 recordHeaderBytes), .ltU] ++
-  overflowWhen [.localGet 2, .const (u32 recordHeaderBytes), .sub,
+  [header, .load32 (UInt32.ofNat overflowOffset), .iff 0 0 [.ret] [],
+   header, .load32 (UInt32.ofNat usedOffset), .localSet 1,
+   .const (UInt32.ofNat desc.capacity), .localGet 1, .sub, .localSet 2] ++
+  overflowWhen [.localGet 2, .const (UInt32.ofNat recordHeaderBytes), .ltU] ++
+  overflowWhen [.localGet 2, .const (UInt32.ofNat recordHeaderBytes), .sub,
     .localGet 4, .ltU] ++
-  [.localGet 1, .const (u32 (desc.start + reportHeaderBytes)), .add, .localSet 3]
+  [.localGet 1, .const (UInt32.ofNat (desc.start + reportHeaderBytes)), .add, .localSet 3]
 
-private def appendFunctionCopyProgram : Wasm.Program :=
+def appendFunctionCopyProgram : Wasm.Program :=
   [.const 0, .localSet 5] ++ FirTalos.Binary.PanicReportCopy.appendCopyLoopProgram
 
-private def appendFunctionSuffixProgram (desc : Descriptor) : Wasm.Program :=
+def appendFunctionSuffixProgram (desc : Descriptor) : Wasm.Program :=
   [.localGet 3, .localGet 4, .store32 0,
-   .const (u32 desc.start), .localGet 1, .const (u32 recordHeaderBytes), .add,
-   .localGet 4, .add, .store32 (u32 usedOffset), .ret]
+   .const (UInt32.ofNat desc.start), .localGet 1, .const (UInt32.ofNat recordHeaderBytes), .add,
+   .localGet 4, .add, .store32 (UInt32.ofNat usedOffset), .ret]
 
-private def appendFunctionHeaderProgram : Wasm.Program :=
+def appendFunctionHeaderProgram : Wasm.Program :=
   requireFieldProgram headerKindOffset ObjectKind.string.code ++
   requireFieldProgram headerAux0Offset stringUtf8Marker ++
-  [.localGet 0, .load32 (u32 headerAux1Offset), .localSet 4]
+  [.localGet 0, .load32 (UInt32.ofNat headerAux1Offset), .localSet 4]
 
 private def appendFunctionInitialLocals (w : Fir.Wasm.Concrete.Word32) : Wasm.Locals :=
   { params := [.i32 (UInt32.ofNat w.value)]

@@ -1,7 +1,9 @@
-import FirTalos.Binary.ExternalWordArgs
-import FirTalos.Binary.ExternalWordLanes
-import FirTalos.Binary.ExternalWordHost
-import FirTalos.Binary.ExternalWordHandled
+module
+
+public import FirTalos.Binary.ExternalWordArgs
+public import FirTalos.Binary.ExternalWordLanes
+public import FirTalos.Binary.ExternalWordHost
+public import FirTalos.Binary.ExternalWordHandled
 
 /-!
 # Results of private word calls in a binary headroom witness
@@ -11,6 +13,8 @@ are words, so the answer is the same on every heap with consistent ownership. Th
 the source oracle used for refinement, nor does the current heap have to be
 representable.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords

@@ -1,5 +1,7 @@
-import FirTalos.Binary.RuntimeHeadroom
-import FirTalos.Binary.RuntimeDecrementBridge
+module
+
+public import FirTalos.Binary.RuntimeHeadroom
+public import FirTalos.Binary.RuntimeDecrementBridge
 
 /-!
 # Fixing the external implementation at a binary call
@@ -9,6 +11,8 @@ external oracle. The simulation of an external operation needs the actual
 implementation from the start of the instance. Carry it as an invariant of
 the operation relation, leaving the three local rules unchanged.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

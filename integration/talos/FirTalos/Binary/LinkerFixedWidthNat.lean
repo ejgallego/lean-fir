@@ -1,24 +1,34 @@
-import FirTalos.Binary.LinkerCall
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.PrimitiveHost
-import Fir.Compiler.PrimitiveTable
-import Fir.Wasm.Concrete.NaturalAllocationCorrectness
-import Fir.Wasm.Concrete.SpecHeapCanonical
-import FirTalos.Binary.LinkerNumericWords
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentFixedWidth
-import Fir.Wasm.Emit.ResidentFloat
-import Fir.Wasm.Emit.ResidentNumeric
-import Fir.Wasm.Emit.ResidentString
-import Fir.Wasm.Emit.ResidentUSize
-import FirTalos.Binary.ExternalLiveGuard
-import FirTalos.Binary.ExternalOperations
-import FirTalos.Binary.LinkerLiteral
-import FirTalos.ConcreteResidentBigNumeric
-import FirTalos.ConcreteResidentFixedWidth
-import FirTalos.ConcreteResidentNat
-import FirTalos.ConcreteResidentUSize
-import FirTalos.HostedExternalServiceBridge
+module
+
+public import FirTalos.Binary.LinkerCall
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.PrimitiveHost
+public import Fir.Compiler.PrimitiveTable
+public import Fir.Wasm.Concrete.NaturalAllocationCorrectness
+public import Fir.Wasm.Concrete.SpecHeapCanonical
+public import FirTalos.Binary.LinkerNumericWords
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentFixedWidth
+public import Fir.Wasm.Emit.ResidentFloat
+public import Fir.Wasm.Emit.ResidentNumeric
+public import Fir.Wasm.Emit.ResidentString
+public import Fir.Wasm.Emit.ResidentUSize
+public import FirTalos.Binary.ExternalLiveGuard
+public import FirTalos.Binary.ExternalOperations
+public import FirTalos.Binary.LinkerLiteral
+public import FirTalos.ConcreteResidentBigNumeric
+public import FirTalos.ConcreteResidentFixedWidth
+public import FirTalos.ConcreteResidentNat
+public import FirTalos.ConcreteResidentUSize
+public import FirTalos.HostedExternalServiceBridge
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentUSize
+import all Fir.Wasm.Emit.ResidentString
+import all FirTalos.Binary.LinkerLiteral
+public import FirTalos.Binary.DecideLocals
+import all Fir.Wasm.Emit.ResidentBigNumeric
 
 /-!
 # Resident `Nat ↔ FixedWidth` external linking (`byteTable`, `word32Table`, `word64Table`, `usizeTable`)
@@ -51,6 +61,8 @@ Closes all 16 `Nat ↔ FixedWidth` conversion primitives omitted from
    `usizeRepr_oom_runs` propagates a marked exhaustion. The joint proof
    combines the successful run with the String allocator's memory transform.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -621,7 +633,7 @@ theorem terminatesWith_ofNat32
       (fun final values => final = store ∧ values = .i32 (mask &&& UInt32.ofNat n) :: tail) := by
   obtain ⟨paramsEq, _localsEq, resultsEq⟩ :=
     FirTalos.Correctness.function_preserves_signature adapted
-  have hValIdx : FirTalos.findFVar? [(valueParam, AbiKind.tobject)] valueParam = some 0 := by decide
+  have hValIdx : FirTalos.findFVar? [(valueParam, AbiKind.tobject)] valueParam = some 0 := by decide_locals
   have hProg : FirTalos.instructions sm (ofNat32Function decl resKind mask) []
       (ofNat32Function decl resKind mask).body =
       .ok [.localGet 0, .call H.validateNaturalIdx, .localGet 0, .const 0,
@@ -681,7 +693,7 @@ theorem terminatesWith_ofNatLT32
   obtain ⟨paramsEq, _localsEq, resultsEq⟩ :=
     FirTalos.Correctness.function_preserves_signature adapted
   have hValIdx : FirTalos.findFVar? [(valueParam, AbiKind.tobject), (proofParam, AbiKind.erased)]
-      valueParam = some 0 := by decide
+      valueParam = some 0 := by decide_locals
   have hProg : FirTalos.instructions sm (ofNatLT32Function decl resKind mask) []
       (ofNatLT32Function decl resKind mask).body =
       .ok [.localGet 0, .call H.validateNaturalIdx, .localGet 0, .const 0,
@@ -737,7 +749,7 @@ theorem terminatesWith_uint64OfNatural
       (fun final values => final = store ∧ values = .i64 (UInt64.ofNat n) :: tail) := by
   obtain ⟨paramsEq, _localsEq, resultsEq⟩ :=
     FirTalos.Correctness.function_preserves_signature adapted
-  have hValIdx : FirTalos.findFVar? [(valueParam, AbiKind.tobject)] valueParam = some 0 := by decide
+  have hValIdx : FirTalos.findFVar? [(valueParam, AbiKind.tobject)] valueParam = some 0 := by decide_locals
   have hProg : FirTalos.instructions sm (uint64OfNaturalFunction decl) []
       (uint64OfNaturalFunction decl).body =
       .ok [.localGet 0, .call H.validateNaturalIdx, .localGet 0, .const 0,
@@ -791,7 +803,7 @@ theorem terminatesWith_uint64OfNatLT
   obtain ⟨paramsEq, _localsEq, resultsEq⟩ :=
     FirTalos.Correctness.function_preserves_signature adapted
   have hValIdx : FirTalos.findFVar? [(valueParam, AbiKind.tobject), (proofParam, AbiKind.erased)]
-      valueParam = some 0 := by decide
+      valueParam = some 0 := by decide_locals
   have hProg : FirTalos.instructions sm ResidentFixedWidth.uint64OfNatLTFunction []
       ResidentFixedWidth.uint64OfNatLTFunction.body =
       .ok [.localGet 0, .call H.validateNaturalIdx, .localGet 0, .const 0,
@@ -855,7 +867,7 @@ theorem terminatesWith_usizeOfNatKind
         ((FirTalos.Concrete.ResidentUSize.conversionFunction kind).params.toList ++
           (FirTalos.Concrete.ResidentUSize.conversionFunction kind).locals.toList)
         (FirTalos.Concrete.ResidentUSize.conversionFunction kind).params[0]!.1 = some 0 := by
-      cases kind <;> decide
+      cases kind <;> exact FirTalos.Binary.DecideNames.findFVar?_head _ _
     have hFallback :=
       FirTalos.Concrete.ResidentUSize.instructions_checkedSource (labels := [none]) hValIdx
         H.validateNaturalCall H.naturalLowCall
@@ -1838,7 +1850,8 @@ theorem NonAllocNatConv.operation_of_scalarStore
                 obtain ⟨pEq, _, rEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
                 have hVI : FirTalos.findFVar?
                     (ResidentUSize.ofNatLTFunction.params.toList ++ ResidentUSize.ofNatLTFunction.locals.toList)
-                    ResidentUSize.ofNatLTFunction.params[0]!.1 = some 0 := by decide
+                    ResidentUSize.ofNatLTFunction.params[0]!.1 = some 0 :=
+                    FirTalos.Binary.DecideNames.findFVar?_head _ _
                 have hFB := FirTalos.Concrete.ResidentUSize.instructions_checkedSource (labels := [none]) hVI
                   H.validateNaturalCall H.naturalLowCall
                 have hBd := FirTalos.Concrete.ResidentUSize.adaptedConversionFunction_body_of_shape
@@ -1875,7 +1888,8 @@ theorem NonAllocNatConv.operation_of_scalarStore
                 obtain ⟨pEq, _, rEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
                 have hVI : FirTalos.findFVar?
                     (ResidentUSize.ofNatLTFunction.params.toList ++ ResidentUSize.ofNatLTFunction.locals.toList)
-                    ResidentUSize.ofNatLTFunction.params[0]!.1 = some 0 := by decide
+                    ResidentUSize.ofNatLTFunction.params[0]!.1 = some 0 :=
+                    FirTalos.Binary.DecideNames.findFVar?_head _ _
                 have hFB := FirTalos.Concrete.ResidentUSize.instructions_checkedSource (labels := [none]) hVI
                   H.validateNaturalCall H.naturalLowCall
                 have hBd := FirTalos.Concrete.ResidentUSize.adaptedConversionFunction_body_of_shape
@@ -2261,7 +2275,7 @@ theorem terminatesWith_allocateOneLimb_of_alloc
         .localGet 7, .localGet 6, .store32 (UInt32.ofNat (headerBytes + 4)),
         .localGet 7, .ret] := by
     simp [ResidentNumeric.allocateOneLimbFunction, FirTalos.instructions, FirTalos.instruction,
-      allocCall, FirTalos.findFVar?, Bind.bind, Except.bind, pure, Except.pure]
+      allocCall, FirTalos.findFVar?, FirTalos.Binary.DecideNames.name_beq_eq, Bind.bind, Except.bind, pure, Except.pure]
     rfl
   have hBody := adapted_body_eq adapted hProg
   have hParamKind : gFn.params = [.i32, .i32, .i32, .i32, .i32, .i32, .i32] := by
@@ -2350,7 +2364,7 @@ theorem allocateOneLimb_oom
         .localGet 7, .localGet 6, .store32 (UInt32.ofNat (headerBytes + 4)),
         .localGet 7, .ret] := by
     simp [ResidentNumeric.allocateOneLimbFunction, FirTalos.instructions, FirTalos.instruction,
-      allocCall, FirTalos.findFVar?, Bind.bind, Except.bind, pure, Except.pure]
+      allocCall, FirTalos.findFVar?, FirTalos.Binary.DecideNames.name_beq_eq, Bind.bind, Except.bind, pure, Except.pure]
     rfl
   have hBody := adapted_body_eq adapted hProg
   have hParamKind : gFn.params = [.i32, .i32, .i32, .i32, .i32, .i32, .i32] := by
@@ -2408,8 +2422,8 @@ private theorem makeNatural_prog {sm : Fir.Wasm.Module} {oneLimbIdx : Nat}
             .call oneLimbIdx, .ret]] := by
   simp [ResidentNumeric.makeNaturalFunction, equalsConst, callAllocateOneLimb,
     FirTalos.instructions, FirTalos.instruction, oneLimbCall, FirTalos.findFVar?,
+    lowParam, highParam,
     Bind.bind, Except.bind, pure, Except.pure]
-  rfl
 
 theorem makeNatural_large_of_oneLimb
     {sm : Fir.Wasm.Module} {n : Wasm.Module}
@@ -2785,7 +2799,7 @@ theorem uint64ToNat_of_makeNatural
         .const 0, .localGet 4, .store32 0,
         .localGet 5, .ret] := by
     simp [ResidentFloat.uint64ToNatFunction, retypeNatural, FirTalos.instructions,
-      FirTalos.instruction, makeCall, FirTalos.findFVar?,
+      FirTalos.instruction, makeCall, FirTalos.Binary.DecideNames.findFVar?_eq,
       Bind.bind, Except.bind, pure, Except.pure]
     rfl
   have hBody := adapted_body_eq adapted hProg
@@ -3025,6 +3039,13 @@ theorem decimalBytes_length (n : Nat) : (decimalBytes n).length = decimalDigitCo
 
 private theorem utf8EncodeChar_digitChar {d : Nat} (hd : d < 10) :
     String.utf8EncodeChar (Nat.digitChar d) = [UInt8.ofNat (d + 48)] := by
+  have digit : Nat.digitChar d = Char.ofNat (d + 48) := by
+    apply Char.toNat_inj.mp
+    have value := Nat.toNat_digitChar_of_lt_ten hd
+    have code : ∀ k < 10, (Char.ofNat (k + 48)).toNat = k + 48 := by decide
+    rw [code d hd]
+    omega
+  rw [digit]
   interval_cases d <;> decide
 
 private theorem toDigitsCore_eq_decimalChars (fuel m : Nat) (acc : List Char) (h : m < fuel) :
@@ -3032,8 +3053,7 @@ private theorem toDigitsCore_eq_decimalChars (fuel m : Nat) (acc : List Char) (h
   induction fuel generalizing m acc with
   | zero => omega
   | succ f ih =>
-    rw [Nat.toDigitsCore]
-    dsimp only
+    rw [Fir.LeanIR.CoreBodies.nat_toDigitsCore_succ]
     by_cases h10 : m < 10
     · have hDiv : m / 10 = 0 := by omega
       have hMod : m % 10 = m := Nat.mod_eq_of_lt h10
@@ -3062,10 +3082,13 @@ private theorem decimalChars_flatMap_utf8 (n : Nat) :
 theorem decimalBytes_eq_stringUtf8Bytes (n : Nat) :
     decimalBytes n = stringUtf8Bytes n.repr := by
   have hBytes : stringUtf8Bytes n.repr = (Nat.toDigits 10 n).flatMap String.utf8EncodeChar := by
+    have text : n.repr = String.ofList (Nat.toDigits 10 n) := by
+      rw [← Nat.toList_repr, String.ofList_toList]
+    rw [text]
     change (String.ofList (Nat.toDigits 10 n)).toUTF8.data.toList = _
     simp only [String.toUTF8, String.toByteArray_ofList, List.utf8Encode]
   have hDigits : Nat.toDigits 10 n = decimalChars n := by
-    unfold Nat.toDigits
+    rw [Fir.LeanIR.CoreBodies.nat_toDigits_eq]
     have h := toDigitsCore_eq_decimalChars (n + 1) n [] (Nat.lt_succ_self n)
     simpa using h
   rw [hBytes, hDigits, decimalChars_flatMap_utf8]
@@ -3230,14 +3253,14 @@ private theorem usizeRepr_adapted_body {sm : Fir.Wasm.Module} {capIdx retypeIdx 
       ResidentString.usizeReprFunction.body = .ok (usizeReprProg capIdx retypeIdx) := by
   let f := ResidentString.usizeReprFunction
   let strLowLocal : FVarId := ⟨`lowValue⟩
-  have hF0 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) usizeParam = some 0 := by decide
-  have hF1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) addressLocal = some 1 := by decide
-  have hF2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) decimalRemainderLocal = some 2 := by decide
-  have hF3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) decimalLengthLocal = some 3 := by decide
-  have hF4 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) decimalDigitLocal = some 4 := by decide
-  have hF5 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) strLowLocal = some 5 := by decide
-  have hL1 : FirTalos.findLabel? [none, some decimalCountLoopLabel] decimalCountLoopLabel = some 1 := by decide
-  have hL2 : FirTalos.findLabel? [none, some decimalWriteLoopLabel] decimalWriteLoopLabel = some 1 := by decide
+  have hF0 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) usizeParam = some 0 := by decide_locals
+  have hF1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) addressLocal = some 1 := by decide_locals
+  have hF2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) decimalRemainderLocal = some 2 := by decide_locals
+  have hF3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) decimalLengthLocal = some 3 := by decide_locals
+  have hF4 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) decimalDigitLocal = some 4 := by decide_locals
+  have hF5 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) strLowLocal = some 5 := by decide_locals
+  have hL1 : FirTalos.findLabel? [none, some decimalCountLoopLabel] decimalCountLoopLabel = some 1 := by simp [FirTalos.findLabel?]
+  have hL2 : FirTalos.findLabel? [none, some decimalWriteLoopLabel] decimalWriteLoopLabel = some 1 := by simp [FirTalos.findLabel?]
   change FirTalos.instructions sm f [] f.body = .ok (usizeReprProg capIdx retypeIdx)
   have hBodyDef : f.body = [
     .localGet usizeParam,

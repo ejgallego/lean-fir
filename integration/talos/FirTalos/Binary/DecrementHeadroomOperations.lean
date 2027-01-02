@@ -1,8 +1,13 @@
-import FirTalos.Binary.RuntimeOperations
-import FirTalos.Binary.RuntimeHeadroom
-import FirTalos.Binary.RuntimeDecrementBridge
-import FirTalos.Binary.BinaryNamesValid
-import FirTalos.Binary.BinaryNamesCode
+module
+
+public import FirTalos.Binary.RuntimeOperations
+public import FirTalos.Binary.RuntimeHeadroom
+public import FirTalos.Binary.RuntimeDecrementBridge
+public import FirTalos.Binary.BinaryNamesValid
+public import FirTalos.Binary.BinaryNamesCode
+import all Fir.Wasm.Emit.BinaryNames
+
+@[expose] public section
 
 set_option autoImplicit false
 

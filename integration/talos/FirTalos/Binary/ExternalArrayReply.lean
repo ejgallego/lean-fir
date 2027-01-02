@@ -1,8 +1,11 @@
-import Fir.Compiler.ArrayHost
-import FirTalos.Binary.ExternalLiveGuard
-import FirTalos.Binary.ExternalOperations
-import FirTalos.Binary.LinkerPartialApply
-import FirTalos.Binary.LinkerSameMemory
+module
+
+public import Fir.Compiler.ArrayHost
+public import FirTalos.Binary.ExternalLiveGuard
+public import FirTalos.Binary.ExternalOperations
+public import FirTalos.Binary.LinkerPartialApply
+public import FirTalos.Binary.LinkerSameMemory
+import all FirTalos.Binary.LinkerPartialApply
 
 /-!
 # Outcomes of a hosted array read
@@ -10,6 +13,8 @@ import FirTalos.Binary.LinkerSameMemory
 A normal return carries the live arguments for the corresponding source
 read. A refused read cannot be classified as resource exhaustion.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

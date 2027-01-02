@@ -1,5 +1,7 @@
-import FirTalos.Binary.ReachNames
-import FirTalos.Binary.JointTable
+module
+
+public import FirTalos.Binary.ReachNames
+public import FirTalos.Binary.JointTable
 
 /-!
 # External calls selected by the helper table
@@ -7,6 +9,8 @@ import FirTalos.Binary.JointTable
 Both hosts decline the names that the table does not cover (`ScopedHost`, `Declines`). A run that stays in the scope
 of the table never asks for one. `transferable_of_table` gives the comparison of outcomes for such a run.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

@@ -1,25 +1,35 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.Contract
-import Fir.Compiler.HeapHeadroom
-import Fir.Compiler.PrimitiveHost
-import Fir.Compiler.PrimitiveTable
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentNatArithmetic
-import Fir.Wasm.Emit.ResidentNatMod
-import Fir.Wasm.Emit.ResidentNatMultiplication
-import FirTalos.Binary.ExternalNameArithmetic
-import FirTalos.Binary.ExternalOracleBridge
-import FirTalos.Binary.HelperStays
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.LinkerFixedWidthNat
-import FirTalos.Binary.LinkerLiteral
-import FirTalos.Binary.LinkerNatArith
-import FirTalos.Binary.LinkerNatDecision
-import FirTalos.Binary.MarkerLoop
-import FirTalos.ConcreteResidentBigNumeric
-import FirTalos.ConcreteResidentBigNumericAllocator
-import FirTalos.ConcreteResidentNat
-import FirTalos.ConcreteResidentNatMul
+module
+
+public import Fir.LeanIR.CoreBodiesStrings
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.Contract
+public import Fir.Compiler.HeapHeadroom
+public import Fir.Compiler.PrimitiveHost
+public import Fir.Compiler.PrimitiveTable
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentNatArithmetic
+public import Fir.Wasm.Emit.ResidentNatMod
+public import Fir.Wasm.Emit.ResidentNatMultiplication
+public import FirTalos.Binary.ExternalNameArithmetic
+public import FirTalos.Binary.ExternalOracleBridge
+public import FirTalos.Binary.HelperStays
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.LinkerFixedWidthNat
+public import FirTalos.Binary.LinkerLiteral
+public import FirTalos.Binary.LinkerNatArith
+public import FirTalos.Binary.LinkerNatDecision
+public import FirTalos.Binary.MarkerLoop
+public import FirTalos.ConcreteResidentBigNumeric
+public import FirTalos.ConcreteResidentBigNumericAllocator
+public import FirTalos.ConcreteResidentNat
+public import FirTalos.ConcreteResidentNatMul
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentNatMultiplication
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.LinkerNatArith
 
 /-!
 # Resident `Nat.mul`, `Nat.div`, `Nat.mod`, and `Nat.pow` binary linker proofs
@@ -54,6 +64,8 @@ Covers selected cases of the four natural arithmetic primitives in `Fir.Compiler
    source, binary and engine witnesses are in `bugs/repro/NatHeadroom.lean`,
    `NatHeadroomBinary.lean` and `nat-headroom.mjs`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -184,240 +196,49 @@ private theorem mapError_ok {ε δ α : Type} {f : ε → δ} {x : Except ε α}
   | error e => simp [Except.mapError] at h
   | ok value => simpa [Except.mapError] using h
 
-private theorem sliceFrom_copy_endPos (s : String.Slice) : (s.sliceFrom s.endPos).copy = "" := by
-  have h1 : (s.sliceTo s.endPos).copy ++ (s.sliceFrom s.endPos).copy = s.copy := by simp
-  have hTo : (s.sliceTo s.endPos).copy.utf8ByteSize = s.copy.utf8ByteSize := by
-    have h0 := s.endPos.splits.offset_eq_rawEndPos
-    have h1' : s.endPos.offset.byteIdx = s.utf8ByteSize := rfl
-    have h2' : (s.sliceTo s.endPos).copy.utf8ByteSize = s.endPos.offset.byteIdx := by
-      simp
-    rw [h2', h1', String.Slice.utf8ByteSize_copy]
-  have hZ : (s.sliceFrom s.endPos).copy.utf8ByteSize = 0 := by
-    have hLen := congrArg String.utf8ByteSize h1
-    simp only [String.utf8ByteSize_append, hTo] at hLen
-    omega
-  exact String.utf8ByteSize_eq_zero_iff.mp hZ
+/-- The characters of a plain name part are ASCII. -/
+private theorem ascii_of_plain {c : Char} (h : (c.isAlphanum || c == '_' || c == '!') = true) : c.toNat < 128 := by
+  simp only [Char.isAlphanum, Char.isAlpha, Char.isUpper, Char.isLower, Char.isDigit, Bool.or_eq_true,
+    Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  rcases h with (((⟨_, h⟩ | ⟨_, h⟩) | ⟨_, h⟩) | rfl) | rfl
+  · exact Nat.lt_of_le_of_lt (UInt32.le_iff_toNat_le.mp h) (by decide)
+  · exact Nat.lt_of_le_of_lt (UInt32.le_iff_toNat_le.mp h) (by decide)
+  · exact Nat.lt_of_le_of_lt (UInt32.le_iff_toNat_le.mp h) (by decide)
+  · decide
+  · decide
 
-private theorem sliceFrom_copy_eq_of_splits {s : String.Slice} {p : s.Pos} {t₁ t₂ : String}
-    (hSp : p.Splits t₁ t₂) : (s.sliceFrom p).copy = t₂ := by
-  have h0 := p.splits
-  have hEq1 := h0.eq_append
-  have hEq2 := hSp.eq_append
-  have hLen1 : (s.sliceTo p).copy.utf8ByteSize = t₁.utf8ByteSize := by
-    have hR := h0.offset_eq_rawEndPos.symm.trans hSp.offset_eq_rawEndPos
-    simpa [String.rawEndPos] using congrArg String.Pos.Raw.byteIdx hR
-  have hConcat : (s.sliceTo p).copy ++ (s.sliceFrom p).copy = t₁ ++ t₂ := hEq1.symm.trans hEq2
-  have hBytes := congrArg String.toByteArray hConcat
-  simp only [String.toByteArray_append] at hBytes
-  have hSz : (s.sliceTo p).copy.toByteArray.size = t₁.toByteArray.size := by
-    simpa [String.size_toByteArray] using hLen1
-  have hDrop := congrArg (fun ba : ByteArray => ba.extract (s.sliceTo p).copy.toByteArray.size ba.size) hBytes
-  have hExt : ∀ (a b : ByteArray), (a ++ b).extract a.size (a ++ b).size = b := by
-    intro a b
-    apply ByteArray.ext
-    apply Array.ext
-    · simp [ByteArray.size_append]
-    · intro i hi1 hi2
-      simp only [ByteArray.data_extract, ByteArray.data_append, ByteArray.size,
-        Array.getElem_extract, Array.getElem_append_right (Nat.le_add_right a.data.size i),
-        Nat.add_sub_cancel_left]
-  rw [hExt] at hDrop
-  rw [hSz, hExt] at hDrop
-  exact String.toByteArray_inj.mp hDrop
-
-private theorem sliceFrom_copy_split (str : String) {p q : str.toSlice.Pos} (hLe : p ≤ q) :
-    (str.toSlice.sliceFrom p).copy = (str.toSlice.slice! p q).copy ++ (str.toSlice.sliceFrom q).copy := by
-  have hSlice : (str.toSlice.slice! p q).copy = (str.toSlice.slice p q hLe).copy := by
-    simp [String.Slice.slice!, hLe]
-  rw [hSlice]
-  have h1 : (str.toSlice.sliceTo p).copy ++ (str.toSlice.sliceFrom p).copy = str := by simp
-  have h2 : (str.toSlice.sliceTo q).copy ++ (str.toSlice.sliceFrom q).copy = str := by simp
-  have h3 : (str.toSlice.sliceTo p).copy ++ (str.toSlice.slice p q hLe).copy = (str.toSlice.sliceTo q).copy := by
-    apply String.toByteArray_inj.mp
-    have hPQ : p.offset.byteIdx ≤ q.offset.byteIdx := hLe
-    have hQ : q.offset.byteIdx ≤ str.toByteArray.data.size := by
-      change q.offset.byteIdx ≤ str.toByteArray.size
-      simpa [String.size_toByteArray] using q.isValidForSlice.le_utf8ByteSize
-    have hP0 : str.toSlice.startInclusive.offset.byteIdx = 0 := rfl
-    have hPS : p.str.offset.byteIdx = p.offset.byteIdx := by
-      change str.toSlice.startInclusive.offset.byteIdx + p.offset.byteIdx = _; rw [hP0, Nat.zero_add]
-    have hQS : q.str.offset.byteIdx = q.offset.byteIdx := by
-      change str.toSlice.startInclusive.offset.byteIdx + q.offset.byteIdx = _; rw [hP0, Nat.zero_add]
-    have hStrEq : str.toSlice.str = str := rfl
-    apply ByteArray.ext
-    apply Array.ext
-    · simp only [String.toByteArray_append, String.Slice.toByteArray_copy,
-        String.Slice.sliceTo, String.Slice.slice, ByteArray.data_append, ByteArray.data_extract,
-        Array.size_append, Array.size_extract, hP0, hPS, hQS, hStrEq]
-      omega
-    · intro i hi1 hi2
-      simp only [String.toByteArray_append, String.Slice.toByteArray_copy,
-        String.Slice.sliceTo, String.Slice.slice, ByteArray.data_append, ByteArray.data_extract,
-        Array.size_append, Array.size_extract, hP0, hPS, hQS, hStrEq] at hi1 hi2 ⊢
-      by_cases hLt : i < p.offset.byteIdx
-      · rw [Array.getElem_append_left (by simp only [Array.size_extract]; omega)]
-        simp [Array.getElem_extract]
-      · rw [Array.getElem_append_right (by simp only [Array.size_extract]; omega)]
-        simp only [Array.getElem_extract, Array.size_extract]
-        congr 1; omega
-  have h4 : (str.toSlice.sliceTo p).copy ++ (str.toSlice.sliceFrom p).copy =
-      (str.toSlice.sliceTo p).copy ++ ((str.toSlice.slice p q hLe).copy ++ (str.toSlice.sliceFrom q).copy) := by
-    rw [← String.append_assoc, h3, h2, h1]
-  apply String.toList_inj.mp
-  have hL := congrArg String.toList h4
-  simp only [String.toList_append] at hL ⊢
-  exact List.append_cancel_left hL
-
-/-- `s.replace "." "_"` preserves string length and every non-`'.'` character at
-its exact index. -/
-theorem replace_dot_char_eq (s : String) :
-    (s.replace "." "_").toList.length = s.toList.length ∧
-    ∀ (i : Nat) c, s.toList[i]? = some c → c ≠ '.' → (s.replace "." "_").toList[i]? = some c := by
-  unfold String.replace String.Slice.replace
-  rw [← Std.Iter.foldl_toList]
-  have _ : String.Slice.Pattern.Model.LawfulToForwardSearcherModel ".".toSlice :=
-    String.Slice.Pattern.Model.ForwardSliceSearcher.lawfulToForwardSearcherModel (by decide)
-  have hValid : String.Slice.Pattern.Model.IsValidSearchFrom ".".toSlice s.toSlice.startPos
-      (String.Slice.Pattern.ToForwardSearcher.toSearcher "." s.toSlice).toList :=
-    String.Slice.Pattern.Model.LawfulToForwardSearcherModel.isValidSearchFrom_toList
-      (pat := ".".toSlice) s.toSlice
-  let stepFn : String → String.Slice.Pattern.SearchStep s.toSlice → String := fun x x_1 =>
-    match x, x_1 with
-    | sofar, .matched _ _ => sofar ++ String.ToSlice.toSlice "_"
-    | sofar, .rejected start stop => sofar ++ s.toSlice.slice! start stop
-  have hAppendSlice : ∀ (acc : String) (sl : String.Slice), acc ++ sl = acc ++ sl.copy := by
-    intro acc sl; rfl
-  have hUnder : (String.ToSlice.toSlice "_").copy = "_" := rfl
-  have hFoldApp : ∀ (steps : List (String.Slice.Pattern.SearchStep s.toSlice)) (acc : String),
-      steps.foldl stepFn acc = acc ++ steps.foldl stepFn "" := by
-    intro steps
-    induction steps with
-    | nil => intro acc; simp
-    | cons st rest ih =>
-      intro acc
-      simp only [List.foldl_cons]
-      rw [ih, ih (stepFn "" st)]
-      cases st <;> simp [stepFn, hAppendSlice, String.append_assoc]
-  have hInd : ∀ {p : s.toSlice.Pos} {steps : List (String.Slice.Pattern.SearchStep s.toSlice)},
-      String.Slice.Pattern.Model.IsValidSearchFrom ".".toSlice p steps →
-      (steps.foldl stepFn "").toList.length = (s.toSlice.sliceFrom p).copy.toList.length ∧
-      ∀ (i : Nat) c, (s.toSlice.sliceFrom p).copy.toList[i]? = some c → c ≠ '.' →
-        (steps.foldl stepFn "").toList[i]? = some c := by
-    intro p steps hV
-    induction hV with
-    | endPos =>
-      simp
-    | @matched steps startPos endPos hMatch hRest ih =>
-      obtain ⟨t₁, t₂, hSp1, hSp2⟩ :=
-        String.Slice.Pattern.Model.ForwardSliceSearcher.isLongestMatchAt_iff_splits.mp hMatch
-      have hFromStart : (s.toSlice.sliceFrom startPos).copy = "." ++ t₂ :=
-        sliceFrom_copy_eq_of_splits hSp1
-      have hFromEnd : (s.toSlice.sliceFrom endPos).copy = t₂ :=
-        sliceFrom_copy_eq_of_splits hSp2
-      simp only [List.foldl_cons]
-      rw [hFoldApp]
-      have hSt : stepFn "" (.matched startPos endPos) = "_" := by
-        dsimp only [stepFn]; rw [hAppendSlice, hUnder, String.empty_append]
-      rw [hSt, hFromStart, String.toList_append, String.toList_append]
-      rw [hFromEnd] at ih
-      refine ⟨by simp [ih.1], ?_⟩
-      intro i c hAt hNe
-      cases i with
-      | zero =>
-        simp at hAt
-        exact (hNe hAt.symm).elim
-      | succ j =>
-        simpa using ih.2 j c (by simpa using hAt) hNe
-    | @mismatched steps startPos endPos hLt _ hRest ih =>
-      have hLe : startPos ≤ endPos := show startPos.offset.byteIdx ≤ endPos.offset.byteIdx from
-        Nat.le_of_lt hLt
-      have hSplit := sliceFrom_copy_split s hLe
-      simp only [List.foldl_cons]
-      rw [hFoldApp]
-      have hSt : stepFn "" (.rejected startPos endPos) = (s.toSlice.slice! startPos endPos).copy := by
-        dsimp only [stepFn]; rw [hAppendSlice, String.empty_append]
-      rw [hSt, hSplit, String.toList_append, String.toList_append]
-      refine ⟨by simp [ih.1], ?_⟩
-      intro i c hAt hNe
-      by_cases hI : i < (s.toSlice.slice! startPos endPos).copy.toList.length
-      · rw [List.getElem?_append_left hI] at hAt ⊢
-        exact hAt
-      · rw [List.getElem?_append_right (Nat.le_of_not_lt hI)] at hAt ⊢
-        exact ih.2 _ c hAt hNe
-  have hRes := hInd hValid
-  have hStart : (s.toSlice.sliceFrom s.toSlice.startPos).copy = s := by
-    simp
-  rw [hStart] at hRes
-  have hFoldEq : ∀ (f : String → String.Slice.Pattern.SearchStep s.toSlice → String),
-      (∀ acc st, f acc st = stepFn acc st) →
-      (List.foldl f "" (String.Slice.Pattern.ToForwardSearcher.toSearcher "." s.toSlice).toList).toList.length =
-        s.toList.length ∧
-      ∀ (i : Nat) c, s.toList[i]? = some c → c ≠ '.' →
-        (List.foldl f "" (String.Slice.Pattern.ToForwardSearcher.toSearcher "." s.toSlice).toList).toList[i]? = some c := by
-    intro f hf
-    have : f = stepFn := funext fun acc => funext fun st => hf acc st
-    rw [this]; exact hRes
-  exact hFoldEq _ fun acc st => by cases st <;> rfl
-
-open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape from Init.Data.ToString.Name
-
-private theorem maybeEscape_id_eq (s : String) (hPos : 0 < s.utf8ByteSize)
-    (hFirst : Lean.isIdFirst s.front = true)
-    (hRest : ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true)
-    (b : Bool) :
-    Lean.Name.toStringWithSep.maybeEscape b s false = s := by
-  have hSub : (s.toRawSubstring.drop 1).all Lean.isIdRest = true := by
-    unfold Substring.Raw.all
-    rw [String.Slice.all_bool_eq]
-    exact hRest
-  unfold Lean.Name.toStringWithSep.maybeEscape
-  cases b
-  · rfl
-  · simp only [↓reduceIte, Lean.Name.escapePart, hPos, ↓reduceDIte, Bool.not_false,
-      Lean.Name.needsNoEscape, hFirst, hSub, Bool.and_self, Bool.or_true, Option.getD_some]
-
-private theorem name_toString_two (s1 s2 : String)
-    (hPos1 : 0 < s1.utf8ByteSize) (hFirst1 : Lean.isIdFirst s1.front = true)
-    (hRest1 : ((s1.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true)
-    (hPos2 : 0 < s2.utf8ByteSize) (hFirst2 : Lean.isIdFirst s2.front = true)
-    (hRest2 : ((s2.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
-    (Name.str (Name.str .anonymous s1) s2).toString = s1 ++ "." ++ s2 := by
-  unfold Lean.Name.toString Lean.Name.toStringWithToken
-  have h1 : ∀ b, Lean.Name.toStringWithSep "." b (.str .anonymous s1) (fun _ => false) = s1 :=
-    fun b => by
-      unfold Lean.Name.toStringWithSep
-      exact maybeEscape_id_eq s1 hPos1 hFirst1 hRest1 b
-  have h2 : ∀ b, Lean.Name.toStringWithSep "." b (.str (.str .anonymous s1) s2) (fun _ => false) =
-      s1 ++ "." ++ s2 := fun b => by
-    conv_lhs => unfold Lean.Name.toStringWithSep
-    simp only [Bool.false_eq_true, Bool.and_false, ↓reduceIte, h1,
-      maybeEscape_id_eq s2 hPos2 hFirst2 hRest2 b]
-  exact h2 _
+private theorem ascii_append {a b : String} (ha : a.toList.all (fun c => decide (c.toNat < 128)) = true)
+    (hb : b.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true) :
+    (a ++ b).toList.all (fun c => decide (c.toNat < 128)) = true := by
+  rw [String.toList_append, List.all_append, ha, Bool.true_and, List.all_eq_true]
+  exact fun c m => decide_eq_true (ascii_of_plain (List.all_eq_true.mp hb c m))
 
 private theorem name_toString_nat (s : String)
-    (hPos : 0 < s.utf8ByteSize) (hFirst : Lean.isIdFirst s.front = true)
-    (hRest : ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
+    (hPos : 0 < s.utf8ByteSize) (hFirst : s.toList.head?.any (fun c => c.isAlpha || c == '_') = true)
+    (hRest : s.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true) :
     (Name.str (Name.str .anonymous "Nat") s).toString = "Nat." ++ s :=
-  name_toString_two "Nat" s (by decide) (by decide) (by decide +kernel) hPos hFirst hRest
+  Fir.LeanIR.CoreBodies.toString_of_parts_2 "Nat" s (by decide) (by decide) (by decide) hPos hFirst hRest
 
 private theorem name_toString_int (s : String)
-    (hPos : 0 < s.utf8ByteSize) (hFirst : Lean.isIdFirst s.front = true)
-    (hRest : ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
+    (hPos : 0 < s.utf8ByteSize) (hFirst : s.toList.head?.any (fun c => c.isAlpha || c == '_') = true)
+    (hRest : s.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true) :
     (Name.str (Name.str .anonymous "Int") s).toString = "Int." ++ s :=
-  name_toString_two "Int" s (by decide) (by decide) (by decide +kernel) hPos hFirst hRest
+  Fir.LeanIR.CoreBodies.toString_of_parts_2 "Int" s (by decide) (by decide) (by decide) hPos hFirst hRest
 
 private theorem name_toString_array (s : String)
-    (hPos : 0 < s.utf8ByteSize) (hFirst : Lean.isIdFirst s.front = true)
-    (hRest : ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
+    (hPos : 0 < s.utf8ByteSize) (hFirst : s.toList.head?.any (fun c => c.isAlpha || c == '_') = true)
+    (hRest : s.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true) :
     (Name.str (Name.str .anonymous "Array") s).toString = "Array." ++ s :=
-  name_toString_two "Array" s (by decide) (by decide) (by decide +kernel) hPos hFirst hRest
+  Fir.LeanIR.CoreBodies.toString_of_parts_2 "Array" s (by decide) (by decide) (by decide) hPos hFirst hRest
 
 private theorem extName_char_at (d : Name) (s : String) (i : Nat) (c : Char)
-    (hStr : d.toString = s) (hAt : s.toList[i]? = some c) (hNeDot : c ≠ '.') :
+    (hStr : d.toString = s) (ascii : s.toList.all (fun c => decide (c.toNat < 128)) = true)
+    (hAt : s.toList[i]? = some c) (hNeDot : c ≠ '.') :
     ("fir_ext_" ++ d.toString.replace "." "_").toList[8 + i]? = some c := by
   have hLen : "fir_ext_".toList.length = 8 := rfl
-  rw [hStr, String.toList_append, List.getElem?_append_right (by omega), hLen, Nat.add_sub_cancel_left]
-  exact (replace_dot_char_eq s).2 i c hAt hNeDot
+  rw [hStr, String.toList_append, List.getElem?_append_right (by omega), hLen, Nat.add_sub_cancel_left,
+    Fir.LeanIR.CoreBodies.replace_dot_ascii s (fun c m => of_decide_eq_true (List.all_eq_true.mp ascii c m)), String.toList_ofList, List.getElem?_map, hAt]
+  simp [hNeDot]
 
 private theorem extName_str (d : Name) :
     ResidentNumeric.externalName d = .str .anonymous ("fir_ext_" ++ d.toString.replace "." "_") := rfl
@@ -491,7 +312,7 @@ private theorem natMulDiv_extName_isHelper_and_free (op : NatMulDivOp) :
   have hChar4 : ("fir_ext_" ++ op.declName.toString.replace "." "_").toList[4]? = some 'e' := by
     rw [String.toList_append]; rfl
   have hChar8 : ("fir_ext_" ++ op.declName.toString.replace "." "_").toList[8]? = some 'N' :=
-    extName_char_at op.declName _ 0 'N' hOpStr (by cases op <;> decide) (by decide)
+    extName_char_at op.declName _ 0 'N' hOpStr (by cases op <;> decide) (by cases op <;> decide) (by decide)
   have hNumNotEq : ∀ x ∈ ResidentNumeric.externalDeclarations,
       ResidentNumeric.externalName x ≠ op.helperName := by
     intro x hx hEq
@@ -509,25 +330,27 @@ private theorem natMulDiv_extName_isHelper_and_free (op : NatMulDivOp) :
       intro i c₁ c₂ h1 h2 hNe
       rw [hStr] at h1; rw [h1] at h2; exact hNe (Option.some.inj h2)
     have hIntNo : ∀ s, x = Name.str (Name.str .anonymous "Int") s →
-        0 < s.utf8ByteSize → Lean.isIdFirst s.front = true →
-        ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true → False := by
+        0 < s.utf8ByteSize → s.toList.head?.any (fun c => c.isAlpha || c == '_') = true →
+        s.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true → False := by
       intro s hX hP hF hR
       subst hX
       exact hSameChar 8 'I' 'N'
         (extName_char_at _ ("Int." ++ s) 0 'I' (name_toString_int s hP hF hR)
+          (ascii_append (by decide) hR)
           (by rw [String.toList_append]; rfl) (by decide))
         hChar8 (by decide)
     have hNatChar : ∀ s (i : Nat) c₁ c₂, x = Name.str (Name.str .anonymous "Nat") s →
-        0 < s.utf8ByteSize → Lean.isIdFirst s.front = true →
-        ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true →
+        0 < s.utf8ByteSize → s.toList.head?.any (fun c => c.isAlpha || c == '_') = true →
+        s.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true →
         ("Nat." ++ s).toList[i]? = some c₁ →
         (match op with | .mul => "Nat.mul" | .div => "Nat.div" | .mod => "Nat.mod" | .pow => "Nat.pow").toList[i]? = some c₂ →
         c₁ ≠ '.' → c₂ ≠ '.' → c₁ ≠ c₂ → False := by
       intro s i c₁ c₂ hX hP hF hR h1 h2 hNd1 hNd2 hNe
       subst hX
       exact hSameChar (8 + i) c₁ c₂
-        (extName_char_at _ ("Nat." ++ s) i c₁ (name_toString_nat s hP hF hR) h1 hNd1)
-        (extName_char_at _ _ i c₂ hOpStr h2 hNd2) hNe
+        (extName_char_at _ ("Nat." ++ s) i c₁ (name_toString_nat s hP hF hR)
+          (ascii_append (by decide) hR) h1 hNd1)
+        (extName_char_at _ _ i c₂ hOpStr (by cases op <;> decide) h2 hNd2) hNe
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx'
     rcases hx' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact hIntNo "ofNat" rfl (by decide) (by decide) (by decide +kernel)
@@ -595,14 +418,15 @@ private theorem natMulDiv_extName_isHelper_and_free (op : NatMulDivOp) :
     have hIn : f.name ∈ (ResidentArray.boundsFunctions none).toList.map (·.name) :=
       List.mem_map_of_mem (Array.mem_toList_iff.mpr hf)
     rw [hList] at hIn
-    have hArrChar : ∀ s, 0 < s.utf8ByteSize → Lean.isIdFirst s.front = true →
-        ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true →
+    have hArrChar : ∀ s, 0 < s.utf8ByteSize → s.toList.head?.any (fun c => c.isAlpha || c == '_') = true →
+        s.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true →
         ResidentArray.externalName (Name.str (Name.str .anonymous "Array") s) ≠ op.helperName := by
       intro s hP hF hR hE
       have hArrStr := name_toString_array s hP hF hR
       rw [arrExtName_str, hOpNameStr] at hE
       injection hE with _ hStr
       have hA8 := extName_char_at _ ("Array." ++ s) 0 'A' hArrStr
+        (ascii_append (by decide) hR)
         (by rw [String.toList_append]; rfl) (by decide)
       have hN8 := hChar8
       rw [hStr] at hA8; rw [hA8] at hN8; cases hN8
@@ -692,11 +516,11 @@ set_option maxRecDepth 8192 in
 private theorem division_settled {f : Fir.Wasm.Function} (hf : f ∈ divisionHelpers)
     (free : Free f.name) : Settled f := by
   have hTail : divisionHelpers.all (fun f => !containsDirectSelfTailCall f f.body) = true := by
-    decide +kernel
+    decide_tail
   have hNoRuntime : divisionHelpers.all (fun f => !hasRuntimeCall f.body) = true := by
     decide +kernel
   have hCalls : divisionHelpers.all
-      (fun f => (declCalls f.body).all (divisionCallees.contains ·)) = true := by decide +kernel
+      (fun f => (declCalls f.body).all (divisionCallees.contains ·)) = true := by decide_names
   refine ⟨free.1, calls_of_declCalls _ (by simpa using List.all_eq_true.mp hNoRuntime f hf) ?_,
     by simpa using List.all_eq_true.mp hTail f hf⟩
   intro n hn
@@ -941,25 +765,26 @@ theorem natArithmeticAvailable_installs_op (op : NatMulDivOp)
             have hMulStr : (`Nat.mul).toString = "Nat.mul" :=
               name_toString_nat "mul" (by decide) (by decide) (by decide +kernel)
             have hSameC : ∀ d s (i : Nat) c₁ c₂, d.toString = s →
+                s.toList.all (fun c => decide (c.toNat < 128)) = true →
                 ResidentNatArithmetic.externalName d = ResidentNatArithmetic.mulFunction.name →
                 s.toList[i]? = some c₁ → ("Nat.mul").toList[i]? = some c₂ →
                 c₁ ≠ '.' → c₂ ≠ '.' → c₁ ≠ c₂ → False := by
-              intro d s i c₁ c₂ hDS hE h1 h2 hNd1 hNd2 hNe
+              intro d s i c₁ c₂ hDS hAsc hE h1 h2 hNd1 hNd2 hNe
               change ResidentNumeric.externalName d = ResidentNumeric.externalName `Nat.mul at hE
               rw [extName_str, extName_str] at hE
               injection hE with _ hStr
-              have hC1 := extName_char_at d s i c₁ hDS h1 hNd1
-              have hC2 := extName_char_at `Nat.mul "Nat.mul" i c₂ hMulStr h2 hNd2
+              have hC1 := extName_char_at d s i c₁ hDS hAsc h1 hNd1
+              have hC2 := extName_char_at `Nat.mul "Nat.mul" i c₂ hMulStr (by decide) h2 hNd2
               rw [hStr] at hC1; rw [hC1] at hC2; exact hNe (Option.some.inj hC2)
             rcases hList with h | h | h | h | h | h | h | h
             · exact h
-            · rw [h] at hNameEq; exact (hSameC `Nat.pow "Nat.pow" 4 'p' 'm' (name_toString_nat "pow" (by decide) (by decide) (by decide +kernel)) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
-            · rw [h] at hNameEq; exact (hSameC `Nat.land "Nat.land" 4 'l' 'm' (name_toString_nat "land" (by decide) (by decide) (by decide +kernel)) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
-            · rw [h] at hNameEq; exact (hSameC `Nat.lor "Nat.lor" 4 'l' 'm' (name_toString_nat "lor" (by decide) (by decide) (by decide +kernel)) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
-            · rw [h] at hNameEq; exact (hSameC `Nat.div "Nat.div" 4 'd' 'm' (name_toString_nat "div" (by decide) (by decide) (by decide +kernel)) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
-            · rw [h] at hNameEq; exact (hSameC `Nat.mod "Nat.mod" 5 'o' 'u' (name_toString_nat "mod" (by decide) (by decide) (by decide +kernel)) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
-            · rw [h] at hNameEq; exact (hSameC `Nat.shiftLeft "Nat.shiftLeft" 4 's' 'm' (name_toString_nat "shiftLeft" (by decide) (by decide) (by decide +kernel)) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
-            · rw [h] at hNameEq; exact (hSameC `Int.mul "Int.mul" 0 'I' 'N' (name_toString_int "mul" (by decide) (by decide) (by decide +kernel)) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
+            · rw [h] at hNameEq; exact (hSameC `Nat.pow "Nat.pow" 4 'p' 'm' (name_toString_nat "pow" (by decide) (by decide) (by decide +kernel)) (by decide) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
+            · rw [h] at hNameEq; exact (hSameC `Nat.land "Nat.land" 4 'l' 'm' (name_toString_nat "land" (by decide) (by decide) (by decide +kernel)) (by decide) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
+            · rw [h] at hNameEq; exact (hSameC `Nat.lor "Nat.lor" 4 'l' 'm' (name_toString_nat "lor" (by decide) (by decide) (by decide +kernel)) (by decide) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
+            · rw [h] at hNameEq; exact (hSameC `Nat.div "Nat.div" 4 'd' 'm' (name_toString_nat "div" (by decide) (by decide) (by decide +kernel)) (by decide) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
+            · rw [h] at hNameEq; exact (hSameC `Nat.mod "Nat.mod" 5 'o' 'u' (name_toString_nat "mod" (by decide) (by decide) (by decide +kernel)) (by decide) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
+            · rw [h] at hNameEq; exact (hSameC `Nat.shiftLeft "Nat.shiftLeft" 4 's' 'm' (name_toString_nat "shiftLeft" (by decide) (by decide) (by decide +kernel)) (by decide) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
+            · rw [h] at hNameEq; exact (hSameC `Int.mul "Int.mul" 0 'I' 'N' (name_toString_int "mul" (by decide) (by decide) (by decide +kernel)) (by decide) hNameEq (by decide) (by decide) (by decide) (by decide) (by decide)).elim
           rwa [← hGEq]
         · have hF : (ResidentNatArithmetic.externalFunctions.filter fun function =>
               (ResidentNatArithmetic.externalDeclarations.filter fun declaration =>
@@ -1311,7 +1136,7 @@ theorem terminatesWith_incOnce_immediate
       .ok [.localGet 0, .const 1, .and, .iff 0 0 [.ret] pElse] := by
     have h0 : FirTalos.findFVar?
         [(objectParam, AbiKind.tobject), (oldCountLocal, AbiKind.uint32)]
-        objectParam = some 0 := by decide
+        objectParam = some 0 := by decide_locals
     have hElse' : FirTalos.instructions sm
         { name := ResidentReferenceCount.incrementOnceName
           params := #[(objectParam, AbiKind.tobject)]
@@ -1361,14 +1186,14 @@ theorem terminatesWith_natAdd_immediate
       ResidentBigNumeric.natAddFunction.body =
       .ok (ResidentPrimitives.immediateNaturalPairDispatch 0 1 thenProg pElse) := by
     apply ResidentPrimitives.instructions_withImmediateNaturalPair (leftIndex := 0) (rightIndex := 1)
-    · decide
-    · decide
+    · decide_locals
+    · decide_locals
     · have h0 : FirTalos.findFVar?
           (ResidentBigNumeric.natAddFunction.params.toList ++
-            ResidentBigNumeric.natAddFunction.locals.toList) leftParam = some 0 := by decide
+            ResidentBigNumeric.natAddFunction.locals.toList) leftParam = some 0 := by decide_locals
       have h1 : FirTalos.findFVar?
           (ResidentBigNumeric.natAddFunction.params.toList ++
-            ResidentBigNumeric.natAddFunction.locals.toList) rightParam = some 1 := by decide
+            ResidentBigNumeric.natAddFunction.locals.toList) rightParam = some 1 := by decide_locals
       simp [callImmediateNaturalSum, ResidentBigNumeric.immediateNaturalPayload,
         retypeKnownObjectResult, thenProg, FirTalos.instructions, FirTalos.instruction,
         h0, h1, core.naturalSumAt, Bind.bind, Except.bind, pure, Except.pure]
@@ -1446,23 +1271,23 @@ theorem terminatesWith_natSub_immediate
       ResidentBigNumeric.natSubFunction.body =
       .ok (ResidentPrimitives.immediateNaturalPairDispatch 0 1 thenProg pElse) := by
     apply ResidentPrimitives.instructions_withImmediateNaturalPair (leftIndex := 0) (rightIndex := 1)
-    · decide
-    · decide
+    · decide_locals
+    · decide_locals
     · have h0 : FirTalos.findFVar?
           (ResidentBigNumeric.natSubFunction.params.toList ++
-            ResidentBigNumeric.natSubFunction.locals.toList) leftParam = some 0 := by decide
+            ResidentBigNumeric.natSubFunction.locals.toList) leftParam = some 0 := by decide_locals
       have h1 : FirTalos.findFVar?
           (ResidentBigNumeric.natSubFunction.params.toList ++
-            ResidentBigNumeric.natSubFunction.locals.toList) rightParam = some 1 := by decide
+            ResidentBigNumeric.natSubFunction.locals.toList) rightParam = some 1 := by decide_locals
       have h2 : FirTalos.findFVar?
           (ResidentBigNumeric.natSubFunction.params.toList ++
-            ResidentBigNumeric.natSubFunction.locals.toList) rawLocal = some 2 := by decide
+            ResidentBigNumeric.natSubFunction.locals.toList) rawLocal = some 2 := by decide_locals
       have h3 : FirTalos.findFVar?
           (ResidentBigNumeric.natSubFunction.params.toList ++
-            ResidentBigNumeric.natSubFunction.locals.toList) savedScratchLocal = some 3 := by decide
+            ResidentBigNumeric.natSubFunction.locals.toList) savedScratchLocal = some 3 := by decide_locals
       have h4 : FirTalos.findFVar?
           (ResidentBigNumeric.natSubFunction.params.toList ++
-            ResidentBigNumeric.natSubFunction.locals.toList) objectResultLocal = some 4 := by decide
+            ResidentBigNumeric.natSubFunction.locals.toList) objectResultLocal = some 4 := by decide_locals
       simp [immediateNaturalDifference, retypeRawResult, ResidentNat.retypeRawObjectResultProgram,
         thenProg, FirTalos.instructions, FirTalos.instruction, h0, h1, h2, h3, h4,
         Bind.bind, Except.bind, pure, Except.pure]
@@ -1633,10 +1458,10 @@ theorem terminatesWith_mulGeneric_zero
             .iff 0 0 [.const 1, .ret] []] ++ pRest) := by
     have h0 : FirTalos.findFVar?
         (ResidentNatArithmetic.mulGenericFunction.params.toList ++
-          ResidentNatArithmetic.mulGenericFunction.locals.toList) a = some 0 := by decide
+          ResidentNatArithmetic.mulGenericFunction.locals.toList) a = some 0 := by decide_locals
     have h1 : FirTalos.findFVar?
         (ResidentNatArithmetic.mulGenericFunction.params.toList ++
-          ResidentNatArithmetic.mulGenericFunction.locals.toList) b = some 1 := by decide
+          ResidentNatArithmetic.mulGenericFunction.locals.toList) b = some 1 := by decide_locals
     rw [hSplit]
     simp [mulGenPre, FirTalos.instructions, FirTalos.instruction, h0, h1,
       core.validateNaturalAt, hRest, Bind.bind, Except.bind, pure, Except.pure]
@@ -1974,9 +1799,9 @@ private theorem instructions_divFunction {sm : Fir.Wasm.Module} {valIdx divGenId
     FirTalos.instructions sm ResidentNatArithmetic.divFunction []
       ResidentNatArithmetic.divFunction.body = .ok (divProgram valIdx divGenIdx) := by
   have h0 : FirTalos.findFVar?
-      [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject)] leftParam = some 0 := by decide
+      [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject)] leftParam = some 0 := by decide_locals
   have h1 : FirTalos.findFVar?
-      [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject)] rightParam = some 1 := by decide
+      [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject)] rightParam = some 1 := by decide_locals
   simp [ResidentNatArithmetic.divFunction, validateInputs, rightIsCanonicalZero,
     returnImmediate, callGenericDiv, divProgram, FirTalos.instructions, FirTalos.instruction,
     h0, h1, hVal, hDivG, Bind.bind, Except.bind, pure, Except.pure]
@@ -2089,20 +1914,20 @@ theorem terminatesWith_divGeneric_immediate
   obtain ⟨paramsEq, localsEq, resultsEq⟩ :=
     FirTalos.Correctness.function_preserves_signature core.divGenericAdapted
   let f := ResidentNatArithmetic.divGenericFunction
-  have h0  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftParam = some 0 := by decide
-  have h1  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightParam = some 1 := by decide
-  have h2  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftCountLocal = some 2 := by decide
-  have h3  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightCountLocal = some 3 := by decide
-  have h4  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) indexLocal = some 4 := by decide
-  have h5  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) comparisonLocal = some 5 := by decide
-  have h6  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) partIndexLocal = some 6 := by decide
-  have h11 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) wordLocal = some 11 := by decide
-  have h16 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divB64Local = some 16 := by decide
-  have h17 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divRem64Local = some 17 := by decide
-  have h18 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divCur64Local = some 18 := by decide
-  have h19 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divTmp64Local = some 19 := by decide
-  have h22 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divQCountLocal = some 22 := by decide
-  have h23 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divQ64Local = some 23 := by decide
+  have h0  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftParam = some 0 := by decide_locals
+  have h1  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightParam = some 1 := by decide_locals
+  have h2  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftCountLocal = some 2 := by decide_locals
+  have h3  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightCountLocal = some 3 := by decide_locals
+  have h4  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) indexLocal = some 4 := by decide_locals
+  have h5  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) comparisonLocal = some 5 := by decide_locals
+  have h6  : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) partIndexLocal = some 6 := by decide_locals
+  have h11 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) wordLocal = some 11 := by decide_locals
+  have h16 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divB64Local = some 16 := by decide_locals
+  have h17 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divRem64Local = some 17 := by decide_locals
+  have h18 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divCur64Local = some 18 := by decide_locals
+  have h19 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divTmp64Local = some 19 := by decide_locals
+  have h22 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divQCountLocal = some 22 := by decide_locals
+  have h23 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) divQ64Local = some 23 := by decide_locals
   have hAdaptBody : ∃ b, FirTalos.instructions sm f [] f.body = .ok b := by
     have had := core.divGenericAdapted
     unfold FirTalos.function at had
@@ -2404,10 +2229,10 @@ theorem terminatesWith_divGeneric_immediate
            pRetHeap] := by
     have hL2 : FirTalos.findLabel?
         [none, some (divLocal "s32Loop"), some (divLocal "s32Done"), none, none]
-        (divLocal "s32Done") = some 2 := by decide
+        (divLocal "s32Done") = some 2 := by simp only [FirTalos.Binary.DecideNames.findLabel?_eq]; decide +kernel
     have hL0 : FirTalos.findLabel?
         [some (divLocal "s32Loop"), some (divLocal "s32Done"), none, none]
-        (divLocal "s32Loop") = some 0 := by decide
+        (divLocal "s32Loop") = some 0 := by simp only [FirTalos.Binary.DecideNames.findLabel?_eq]; decide +kernel
     change FirTalos.instructions sm f [none, none]
         ([.localGet leftCountLocal, .i32Const .uint32 1, .i32Shl, .localSet partIndexLocal] ++
          ([.block (divLocal "s32Done") [
@@ -3336,15 +3161,15 @@ private theorem wordPower_body {sm : Fir.Wasm.Module} {n : Wasm.Module}
     ∃ rest, core.powFn.body = wordPowerPrefix core.validateNaturalIdx core.naturalCountIdx
       core.makeNaturalIdx ++ rest := by
   intro f
-  have h0 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftParam = some 0 := by decide
-  have h1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightParam = some 1 := by decide
-  have h2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftCountLocal = some 2 := by decide
-  have h3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) indexLocal = some 3 := by decide
-  have h4 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) wordLocal = some 4 := by decide
-  have h5 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) powBase64Local = some 5 := by decide
-  have h6 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) powLimit64Local = some 6 := by decide
-  have h7 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) powValue64Local = some 7 := by decide
-  have hL : FirTalos.findLabel? [none, none, some powWordLoop, none] powWordLoop = some 2 := by decide
+  have h0 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftParam = some 0 := by decide_locals
+  have h1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightParam = some 1 := by decide_locals
+  have h2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftCountLocal = some 2 := by decide_locals
+  have h3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) indexLocal = some 3 := by decide_locals
+  have h4 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) wordLocal = some 4 := by decide_locals
+  have h5 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) powBase64Local = some 5 := by decide_locals
+  have h6 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) powLimit64Local = some 6 := by decide_locals
+  have h7 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) powValue64Local = some 7 := by decide_locals
+  have hL : FirTalos.findLabel? [none, none, some powWordLoop, none] powWordLoop = some 2 := by simp only [FirTalos.Binary.DecideNames.findLabel?_eq]; decide +kernel
   have trial : FirTalos.instructions sm f [none] powTryWord =
       .ok (wordPowerCode core.makeNaturalIdx) := by
     simp only [powTryWord, ResidentBigNumeric.immediateNaturalPayload, returnNatural64,
@@ -6039,30 +5864,30 @@ def OperandDisjoint (w : UInt32) (x out len : Nat) : Prop :=
     out + len ≤ w.toNat + headerBytes
 
 /-- Exact Wasm target subprograms for `ResidentNatMultiplication.function` (indices `0..35`). -/
-private def mulAddrProg (ptr idx : Nat) (shift : UInt32) : Wasm.Program :=
+def mulAddrProg (ptr idx : Nat) (shift : UInt32) : Wasm.Program :=
   [.localGet ptr, .const (UInt32.ofNat headerBytes), .add,
    .localGet idx, .const shift, .shl, .add]
 
-private def mulAsObjectProg : Wasm.Program := [.extendUI32, .wrapI64]
+def mulAsObjectProg : Wasm.Program := [.extendUI32, .wrapI64]
 
-private def mulAllocProg (nIdx destIdx bigAllocIdx : Nat) : Wasm.Program :=
+def mulAllocProg (nIdx destIdx bigAllocIdx : Nat) : Wasm.Program :=
   [.const ObjectKind.natural.code, .const bigNaturalMarker, .const 0,
    .localGet nIdx, .call bigAllocIdx, .localSet destIdx]
 
-private def mulLoadLimb64Prog (ptr idx dest : Nat) : Wasm.Program :=
+def mulLoadLimb64Prog (ptr idx dest : Nat) : Wasm.Program :=
   [.localGet ptr, .const 1, .and,
    .iff 0 0
      [.localGet ptr, .const 1, .shrU, .extendUI32, .localSet dest]
      (mulAddrProg ptr idx 3 ++ [.load64 0, .localSet dest])]
 
-private def mulDigitProg (ptr idx dest : Nat) : Wasm.Program :=
+def mulDigitProg (ptr idx dest : Nat) : Wasm.Program :=
   [.localGet ptr, .const 1, .and,
    .iff 0 0
      [.localGet idx, .eqz,
       .iff 0 0 [.localGet ptr, .const 1, .shrU, .localSet dest] [.const 0, .localSet dest]]
      (mulAddrProg ptr idx 2 ++ [.load32 0, .localSet dest])]
 
-private def mul128TopProg : Wasm.Program :=
+def mul128TopProg : Wasm.Program :=
   [.localGet 16, .constI64 0xFFFFFFFF, .andI64, .localSet 18,
    .localGet 16, .constI64 32, .shrUI64, .localSet 19,
    .localGet 17, .constI64 0xFFFFFFFF, .andI64, .localSet 20,
@@ -6081,7 +5906,7 @@ private def mul128TopProg : Wasm.Program :=
    .localGet 24, .constI64 32, .shrUI64, .addI64,
    .localGet 26, .constI64 32, .shrUI64, .addI64, .localSet 28]
 
-private def mulCopyOtherIfOneProg (unit other naturalCountIdx bigAllocIdx : Nat) : Wasm.Program :=
+def mulCopyOtherIfOneProg (unit other naturalCountIdx bigAllocIdx : Nat) : Wasm.Program :=
   [.localGet unit, .const 3, .eq,
    .iff 0 0 [
      .localGet other, .const 1, .and,
@@ -6097,7 +5922,7 @@ private def mulCopyOtherIfOneProg (unit other naturalCountIdx bigAllocIdx : Nat)
              .localGet 10, .const 1, .add, .localSet 10, .br 0])],
         .localGet 9] ++ mulAsObjectProg ++ [.ret])] []]
 
-private def mulOneByOneProg (makeNaturalIdx bigAllocIdx : Nat) : Wasm.Program :=
+def mulOneByOneProg (makeNaturalIdx bigAllocIdx : Nat) : Wasm.Program :=
   [.localGet 2, .const 1, .eq, .localGet 3, .const 1, .eq, .and,
    .iff 0 0 (
      [.const 0, .localSet 13] ++
@@ -6111,7 +5936,7 @@ private def mulOneByOneProg (makeNaturalIdx bigAllocIdx : Nat) : Wasm.Program :=
          .localGet 9, .localGet 28, .store64 (UInt32.ofNat (headerBytes + 8)),
          .localGet 9] ++ mulAsObjectProg ++ [.ret])]) []]
 
-private def mulCombaInnerBodyProg : Wasm.Program :=
+def mulCombaInnerBodyProg : Wasm.Program :=
   [.localGet 10, .localGet 11, .geU, .iff 0 0 [.br 2] [],
    .localGet 13, .localGet 10, .sub, .localSet 12] ++
   mulDigitProg 0 10 14 ++ mulDigitProg 1 12 15 ++ [
@@ -6122,7 +5947,7 @@ private def mulCombaInnerBodyProg : Wasm.Program :=
    .localGet 34, .localSet 31,
    .localGet 10, .const 1, .add, .localSet 10, .br 0]
 
-private def mulCombaOuterBodyProg (writeOut : Bool) : Wasm.Program :=
+def mulCombaOuterBodyProg (writeOut : Bool) : Wasm.Program :=
   [.localGet 13, .localGet 8, .eq, .iff 0 0 [.br 2] [],
    .localGet 13, .localGet 5, .ltU,
    .iff 0 0 [.const 0, .localSet 10]
@@ -6166,7 +5991,7 @@ def mulDetermineExactCountProg : Wasm.Program :=
        [.localGet 7, .const 1, .sub, .localSet 6]]
      [.localGet 7, .localSet 6]]
 
-private def mulGenericBodyProg (validateIdx countIdx makeNatIdx bigAllocIdx : Nat) : Wasm.Program :=
+def mulGenericBodyProg (validateIdx countIdx makeNatIdx bigAllocIdx : Nat) : Wasm.Program :=
   [.localGet 0, .call validateIdx,
    .localGet 1, .call validateIdx,
    .localGet 0, .const 1, .eq, .localGet 1, .const 1, .eq, .or,
@@ -6218,7 +6043,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
       FirTalos.findFVar? fv s2 = some 30 ∧ FirTalos.findFVar? fv accLo = some 31 ∧
       FirTalos.findFVar? fv accHi = some 32 ∧ FirTalos.findFVar? fv prod = some 33 ∧
       FirTalos.findFVar? fv newLo = some 34 ∧ FirTalos.findFVar? fv topNonzero = some 35 := by
-    decide
+    simp only [FirTalos.Binary.DecideNames.findFVar?_eq]; decide +kernel
   rcases hFVars with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
     h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32, h33, h34, h35⟩
   have hAddr : ∀ {lbls ptr idx pIdx iIdx shift},
@@ -6700,7 +6525,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
     simpa [List.append_assoc] using hAll
   have hDet : FirTalos.instructions sm f [] determineExactCount = .ok mulDetermineExactCountProg := by
     have hDry := hComba (lbls := [none, none]) (writeOut := false)
-      dryColLoop doneDryCol dryInnerLoop doneDryInner (by decide) (by decide)
+      dryColLoop doneDryCol dryInnerLoop doneDryInner (by first | decide_names | (simp only [FirTalos.Binary.DecideNames.findLabel?_eq]; decide +kernel)) (by first | decide_names | (simp only [FirTalos.Binary.DecideNames.findLabel?_eq]; decide +kernel))
     have hp1 : FirTalos.instructions sm f [] [.localGet na, .i32Const .uint32 1, .i32Sub, .localSet k] =
         .ok [.localGet 2, .const 1, .sub, .localSet 13] := by
       simp [FirTalos.instructions, FirTalos.instruction, h2, h13, Bind.bind, Except.bind, pure, Except.pure]
@@ -6855,13 +6680,13 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
       simp [asObject, mulAsObjectProg, FirTalos.instructions, FirTalos.instruction, h9,
         Bind.bind, Except.bind, pure, Except.pure]
     have hWrite := hComba (lbls := []) (writeOut := true)
-      colLoop doneCol innerLoop doneInner (by decide) (by decide)
+      colLoop doneCol innerLoop doneInner (by first | decide_names | (simp only [FirTalos.Binary.DecideNames.findLabel?_eq]; decide +kernel)) (by first | decide_names | (simp only [FirTalos.Binary.DecideNames.findLabel?_eq]; decide +kernel))
     have hAll :=
       instructions_append_ok (instructions_append_ok (instructions_append_ok
       (instructions_append_ok (instructions_append_ok (instructions_append_ok
       (instructions_append_ok (instructions_append_ok (instructions_append_ok
-      (instructions_append_ok hPre (hCopy copyLoopA doneCopyA h0 h1 (by decide)))
-      (hCopy copyLoopB doneCopyB h1 h0 (by decide))) hCnts) hOneByOne) hCap) hDet) hAllocI) hSetNOut) hWrite) hRetOut
+      (instructions_append_ok hPre (hCopy copyLoopA doneCopyA h0 h1 (by first | decide_names | (simp only [FirTalos.Binary.DecideNames.findLabel?_eq]; decide +kernel))))
+      (hCopy copyLoopB doneCopyB h1 h0 (by first | decide_names | (simp only [FirTalos.Binary.DecideNames.findLabel?_eq]; decide +kernel)))) hCnts) hOneByOne) hCap) hDet) hAllocI) hSetNOut) hWrite) hRetOut
     simpa [f, ResidentNatArithmetic.mulGenericFunction, ResidentNatMultiplication.function,
       mulGenericBodyProg, List.append_assoc] using hAll
   refine ⟨ResidentPrimitives.adaptedFunction_body_of_exact hAdapted hBodyInstrs, ?_, ?_, ?_⟩
@@ -10262,11 +10087,11 @@ private theorem setMulFnLocal_get_ne {ls : Wasm.Locals} {idx j : Nat} {v : Value
       exact List.getElem?_set_ne (by omega)
     · simp [hjHi]
 
-private def mulFnMakeResultProg (makeNatIdx : Nat) : Wasm.Program :=
+def mulFnMakeResultProg (makeNatIdx : Nat) : Wasm.Program :=
   [.localGet 12, .localGet 13, .call makeNatIdx] ++
   ResidentNat.retypeRawObjectResultProgram 19 21 22
 
-private def mulFnSmallProg (lowIdx makeNatIdx : Nat) : Wasm.Program := [
+def mulFnSmallProg (lowIdx makeNatIdx : Nat) : Wasm.Program := [
   .localGet 0, .const 0, .call lowIdx, .localSet 9,
   .const 0, .localSet 10,
   .localGet 1, .const 0, .call lowIdx, .localSet 8,
@@ -10287,7 +10112,7 @@ private def mulFnSmallProg (lowIdx makeNatIdx : Nat) : Wasm.Program := [
     .localGet 10, .localGet 10, .add, .localGet 14, .add, .localSet 10,
     .br 0])]
 
-private def mulFnImmediateProg (makeNatIdx : Nat) : Wasm.Program :=
+def mulFnImmediateProg (makeNatIdx : Nat) : Wasm.Program :=
   [.localGet 0, .const 1, .shrU, .extendUI32,
    .localGet 1, .const 1, .shrU, .extendUI32,
    .mulI64, .localSet 20,
@@ -10295,7 +10120,7 @@ private def mulFnImmediateProg (makeNatIdx : Nat) : Wasm.Program :=
    .localGet 20, .constI64 32, .shrUI64, .wrapI64, .localSet 13] ++
   mulFnMakeResultProg makeNatIdx
 
-private def mulFnCheckedProg (valIdx cntIdx lowIdx highIdx makeNatIdx mulGenIdx : Nat) : Wasm.Program := [
+def mulFnCheckedProg (valIdx cntIdx lowIdx highIdx makeNatIdx mulGenIdx : Nat) : Wasm.Program := [
   .localGet 0, .call valIdx,
   .localGet 1, .call valIdx,
   .localGet 0, .call cntIdx, .localSet 2,
@@ -10324,21 +10149,21 @@ private theorem mulFunction_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Funct
     fn.params.length = 2 ∧ fn.locals.length = 21 ∧ fn.results.length = 1 := by
   let f := ResidentNatArithmetic.mulFunction
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapted
-  have h0 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftParam = some 0 := by decide
-  have h1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightParam = some 1 := by decide
-  have h2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftCountLocal = some 2 := by decide
-  have h3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightCountLocal = some 3 := by decide
-  have h8 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) wordLocal = some 8 := by decide
-  have h9 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftLowLocal = some 9 := by decide
-  have h10 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftHighLocal = some 10 := by decide
-  have h11 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightLowLocal = some 11 := by decide
-  have h12 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) lowLocal = some 12 := by decide
-  have h13 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) highLocal = some 13 := by decide
-  have h14 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) carryLocal = some 14 := by decide
-  have h19 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rawLocal = some 19 := by decide
-  have h20 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) raw64Local = some 20 := by decide
-  have h21 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) savedScratchLocal = some 21 := by decide
-  have h22 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) objectResultLocal = some 22 := by decide
+  have h0 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftParam = some 0 := by decide_locals
+  have h1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightParam = some 1 := by decide_locals
+  have h2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftCountLocal = some 2 := by decide_locals
+  have h3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightCountLocal = some 3 := by decide_locals
+  have h8 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) wordLocal = some 8 := by decide_locals
+  have h9 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftLowLocal = some 9 := by decide_locals
+  have h10 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftHighLocal = some 10 := by decide_locals
+  have h11 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightLowLocal = some 11 := by decide_locals
+  have h12 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) lowLocal = some 12 := by decide_locals
+  have h13 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) highLocal = some 13 := by decide_locals
+  have h14 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) carryLocal = some 14 := by decide_locals
+  have h19 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rawLocal = some 19 := by decide_locals
+  have h20 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) raw64Local = some 20 := by decide_locals
+  have h21 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) savedScratchLocal = some 21 := by decide_locals
+  have h22 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) objectResultLocal = some 22 := by decide_locals
   have hMakeRes : ∀ {lbls}, FirTalos.instructions sm f lbls (makeNaturalResult lowLocal highLocal) =
       .ok (mulFnMakeResultProg makeNatIdx) := by
     intro lbls

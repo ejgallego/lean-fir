@@ -1,5 +1,8 @@
-import Fir.Wasm.InstructionLaws
-import FirTalos.HostedProtocolLazy
+module
+
+public import Fir.Wasm.InstructionLaws
+public import FirTalos.HostedProtocolLazy
+import all FirTalos.HostedCacheStep
 
 /-!
 # Warm hits in the hosted export protocol
@@ -9,6 +12,8 @@ guard. Only the slot number matters on this path, even when routing recognizes
 an existing guard or the request appears several times. We use the layout of
 the plain lowering and the cache image of the actual compiled artifact.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

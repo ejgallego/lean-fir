@@ -1,5 +1,8 @@
-import FirTalos.Binary.JointRows
-import FirTalos.Binary.JointRefinement
+module
+
+public import FirTalos.Binary.JointRows
+public import FirTalos.Binary.JointRefinement
+import all FirTalos.HostedBackend
 
 /-!
 # The joint contract for programs without closures
@@ -12,6 +15,8 @@ table with them, if the program imports none: the two globals and the state of t
 program that does import them, `jointPlaced` already gives the operations. `jointContract_all` in
 `JointApplication` is the contract for them.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

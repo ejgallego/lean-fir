@@ -1,8 +1,24 @@
-import FirTalos.Binary.LinkerFixedWidthNat
-import FirTalos.Binary.ExternalContract
-import FirTalos.Binary.ExternalWordContract
-import FirTalos.Binary.CacheCore
-import FirTalos.Binary.RuntimeOperations
+module
+
+public import Fir.LeanIR.CoreBodiesStrings
+public import FirTalos.Binary.LinkerFixedWidthNat
+public import FirTalos.Binary.ExternalContract
+public import FirTalos.Binary.ExternalWordContract
+public import FirTalos.Binary.CacheCore
+public import FirTalos.Binary.RuntimeOperations
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentUSize
+import all FirTalos.Binary.AllocOpsPlaced
+import all FirTalos.Binary.ExternalFinish
+import all FirTalos.HostedBackend
+import all FirTalos.HostedVoidEntry
+import all Fir.Wasm.Emit.ResidentNumeric
+public import FirTalos.Binary.DecideTail
+public import FirTalos.Binary.HelperStays
 
 /-!
 # Binary contract, helper groups, and linker placement for `Nat ↔ FixedWidth` conversions
@@ -48,6 +64,8 @@ linker placement and end-to-end binary contract (`MeetsContract binaryModel`):
      `NonAllocNatConv` primitives (plus `NonAllocatingOps ∨ AllocatingOps` core runtime ops).
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 
 namespace FirTalos.Linking.FixedWidthNat
@@ -78,8 +96,6 @@ open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint
   from FirTalos.Binary.AllocOpsPlaced
 open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
-open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
-  from Init.Data.ToString.Name
 open private equalsConst trapWhenTrue trapUnlessTrue scale8 limbAddress dynamicLimbLoad
   requireOrdinaryOrPersistent requireReservedZero loadTopLow loadTopHigh requireTopNonzero
   naturalBigValidation valueParam indexParam countLocal scaledLocal naturalLimbFunction
@@ -183,14 +199,14 @@ where
     | _ => simp [CallsOne]
 
 def isBigNumericNatName (n : Name) : Bool :=
-  n == ResidentBigNumeric.validateCommonName ||
-  n == ResidentBigNumeric.validateNaturalName ||
-  n == ResidentBigNumeric.naturalLowName ||
-  n == ResidentBigNumeric.naturalHighName
+  FirTalos.Binary.DecideNames.nameEq n ResidentBigNumeric.validateCommonName ||
+  FirTalos.Binary.DecideNames.nameEq n ResidentBigNumeric.validateNaturalName ||
+  FirTalos.Binary.DecideNames.nameEq n ResidentBigNumeric.naturalLowName ||
+  FirTalos.Binary.DecideNames.nameEq n ResidentBigNumeric.naturalHighName
 
 private theorem mem_bigNumericNatGroup_of_name {n : Name} (h : isBigNumericNatName n = true) :
     ∃ f ∈ bigNumericNatGroup, f.name = n := by
-  simp only [isBigNumericNatName, Bool.or_eq_true, beq_iff_eq] at h
+  simp only [isBigNumericNatName, Bool.or_eq_true, FirTalos.Binary.DecideNames.nameEq_iff] at h
   rcases h with ((rfl | rfl) | rfl) | rfl
   · exact ⟨ResidentBigNumeric.validateCommonFunction, by simp [bigNumericNatGroup], rfl⟩
   · exact ⟨ResidentBigNumeric.validateNaturalFunction, by simp [bigNumericNatGroup], rfl⟩
@@ -198,15 +214,15 @@ private theorem mem_bigNumericNatGroup_of_name {n : Name} (h : isBigNumericNatNa
   · exact ⟨ResidentBigNumeric.naturalHighFunction, by simp [bigNumericNatGroup], rfl⟩
 
 def isNumericAllocNatName (n : Name) : Bool :=
-  n == ResidentAllocator.oomTrapName ||
-  n == ResidentAllocator.allocateName ||
-  n == ResidentNumeric.allocateOneLimbName ||
-  n == ResidentNumeric.makeNaturalName
+  FirTalos.Binary.DecideNames.nameEq n ResidentAllocator.oomTrapName ||
+  FirTalos.Binary.DecideNames.nameEq n ResidentAllocator.allocateName ||
+  FirTalos.Binary.DecideNames.nameEq n ResidentNumeric.allocateOneLimbName ||
+  FirTalos.Binary.DecideNames.nameEq n ResidentNumeric.makeNaturalName
 
 private theorem mem_numericAllocNatGroup_of_name (g : Nat) {n : Name}
     (h : isNumericAllocNatName n = true) :
     ∃ f ∈ numericAllocNatGroup g, f.name = n := by
-  simp only [isNumericAllocNatName, Bool.or_eq_true, beq_iff_eq] at h
+  simp only [isNumericAllocNatName, Bool.or_eq_true, FirTalos.Binary.DecideNames.nameEq_iff] at h
   rcases h with ((rfl | rfl) | rfl) | rfl
   · exact ⟨ResidentAllocator.oomTrapFunction g, by simp [numericAllocNatGroup], rfl⟩
   · exact ⟨ResidentAllocator.allocateFunction g, by simp [numericAllocNatGroup], rfl⟩
@@ -257,142 +273,57 @@ private theorem firstByte_append (x y : String) :
       exact Array.eq_empty_of_size_eq_zero h0
     simp [hEmpty]
 
-private theorem firstByte_appendSlice (x : String) (y : String.Slice) :
-    x.toByteArray[0]?.or y.copy.toByteArray[0]? = (x ++ y).toByteArray[0]? := by
-  change x.toByteArray[0]?.or y.copy.toByteArray[0]? = (x.append y.copy).toByteArray[0]?
-  exact firstByte_append x y.copy
+/-- A text that Lean prints unchanged as a part of a name. -/
+private def PlainPart (s : String) : Prop :=
+  0 < s.utf8ByteSize ∧
+  s.toList.head?.any (fun c => c.isAlpha || c == '_') = true ∧
+  s.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true
 
-private theorem fold_const_some
-    {α β γ : Type} [Std.Iterator α Id β] [Std.Iterators.Finite α Id]
-    [Std.IteratorLoop α Id Id] [Std.LawfulIteratorLoop α Id Id]
-    {rhs : β → Option γ} {c : γ} (it : Std.Iter (α := α) β) :
-    Std.Iter.fold (fun opt step => opt.or (rhs step)) (some c) it = some c := by
-  induction it using Std.Iter.inductSteps with
-  | step it ih_yield ih_skip =>
-    rw [Std.Iter.fold_eq_match_step]
-    cases h : it.step with
-    | mk s hs =>
-      cases s with
-      | yield it' out => exact ih_yield hs
-      | skip it' => exact ih_skip hs
-      | done => rfl
+private theorem firstByte_of_head {s : String} {c : Char}
+    (head : s.toList[0]? = some c) (ascii : c.toNat < 128) :
+    s.toByteArray[0]? = some (UInt8.ofNat c.toNat) := by
+  obtain ⟨rest, chars⟩ : ∃ rest, s.toList = c :: rest := by
+    cases chars : s.toList with
+    | nil => simp [chars] at head
+    | cons d rest => simp [chars] at head; exact ⟨rest, by rw [head]⟩
+  have bytes : s.toByteArray.data.toList[0]? = some (UInt8.ofNat c.toNat) := by
+    have text := String.toByteArray_ofList (l := s.toList)
+    rw [String.ofList_toList, chars] at text
+    rw [text]
+    change ((c :: rest).flatMap String.utf8EncodeChar)[0]? = _
+    rw [List.flatMap_cons, Fir.LeanIR.CoreBodies.utf8EncodeChar_ascii c ascii]
+    rfl
+  rw [Array.getElem?_toList] at bytes
+  exact bytes
 
-private theorem fold_step_firstByte
-    {α β : Type} [Std.Iterator α Id β] [Std.Iterators.Finite α Id]
-    [Std.IteratorLoop α Id Id] [Std.LawfulIteratorLoop α Id Id]
-    {f : String → β → String} {rhs : β → Option UInt8}
-    (hf : ∀ x step, x.toByteArray[0]?.or (rhs step) = (f x step).toByteArray[0]?)
-    {init : String} {b : UInt8}
-    (it : Std.Iter (α := α) β) (hInit : init.toByteArray[0]? = some b) :
-    (Std.Iter.fold f init it).toByteArray[0]? = some b := by
-  have hHom := @Std.Iter.fold_hom α β String (Option UInt8) _ _ _ _ _ _ it
-    (fun s => s.toByteArray[0]?) f (fun opt step => opt.or (rhs step)) init hf
-  rw [← hHom, hInit]
-  exact fold_const_some it
-
-private theorem replace_dot_firstByte (s : String) (b : UInt8)
-    (hFirst : s.toByteArray[0]? = some b) (hNeDot : b ≠ 46) :
-    (s.replace "." "_").toByteArray[0]? = some b := by
-  have hPosSize : 0 < s.toByteArray.size := by
-    cases hS : s.toByteArray.size with
-    | zero =>
-      have : s.toByteArray[0]? = none := by simp [hS]
-      rw [hFirst] at this; cases this
-    | succ n => omega
-  have hPos : 0 < s.utf8ByteSize := by simpa [String.size_toByteArray] using hPosSize
-  have hB : s.toByteArray[0]'hPosSize = b := by
-    have hEq : s.toByteArray[0]? = some (s.toByteArray[0]'hPosSize) := getElem?_pos s.toByteArray 0 hPosSize
-    rw [hFirst] at hEq
-    exact Option.some.inj hEq.symm
-  unfold String.replace String.Slice.replace
-  rw [Std.Iter.fold_eq_match_step]
-  have hDotPos : (0 : String.Pos.Raw) < ".".toSlice.rawEndPos := by decide
-  have hStackLt : (0 : String.Pos.Raw) < s.toSlice.rawEndPos := by
-    change 0 < s.utf8ByteSize; exact hPos
-  have hStep :
-      (String.Slice.Pattern.ToForwardSearcher.toSearcher "." s.toSlice).step.val =
-      Std.IterStep.yield
-        { internalState := String.Slice.Pattern.ForwardSliceSearcher.proper
-            ".".toSlice
-            (String.Slice.Pattern.ForwardSliceSearcher.buildTable ".".toSlice)
-            rfl
-            (s.toSlice.posGT 0 hStackLt).offset
-            0
-            hDotPos }
-        (String.Slice.Pattern.SearchStep.rejected
-          (s.toSlice.pos! 0)
-          (s.toSlice.posGT 0 hStackLt)) := by
-    change (String.Slice.Pattern.ForwardSliceSearcher.iter ".".toSlice s.toSlice).step.val = _
-    unfold String.Slice.Pattern.ForwardSliceSearcher.iter
-    have hPatNe : ".".toSlice.utf8ByteSize ≠ 0 := by decide
-    rw [dite_eq_right (fun h => absurd h hPatNe)]
-    have hLe : (s.toSlice.startPos.offset.unoffsetBy ".".toSlice.startPos.offset).increaseBy
-        ".".toSlice.utf8ByteSize ≤ s.toSlice.rawEndPos := by
-      show 0 + 1 ≤ s.utf8ByteSize; omega
-    have hByteEq : s.toSlice.getUTF8Byte s.toSlice.startPos.offset hStackLt = b := by
-      simpa [String.Slice.getUTF8Byte, String.getUTF8Byte] using hB
-    have hPatByte : ".".toSlice.getUTF8Byte ".".toSlice.startPos.offset (by decide) = 46 := by decide
-    have hNe : s.toSlice.getUTF8Byte s.toSlice.startPos.offset hStackLt ≠
-        ".".toSlice.getUTF8Byte ".".toSlice.startPos.offset hDotPos := by
-      rw [hByteEq, hPatByte]; exact hNeDot
-    simp only [Std.Iter.step, Std.Iter.toIterM, Std.IterM.step, Id.run]
-    dsimp only [Std.Iterator.step, String.Slice.Pattern.ForwardSliceSearcher.instIteratorIdSearchStep]
-    have hStart0 : ".".toSlice.startPos.offset = 0 := rfl
-    rw [dite_eq_left_of_eq_true (eq_true hLe)]
-    simp only [hNe, ↓reduceIte]
-    rw [dite_eq_left_of_eq_true (eq_true hStart0)]
-    simp [pure, Std.Shrink.inflate_deflate]
-  cases hIt : (String.Slice.Pattern.ToForwardSearcher.toSearcher "." s.toSlice).step with
-  | mk stepVal hProp =>
-    rw [hIt] at hStep
-    dsimp only at hStep
-    subst hStep
-    dsimp only
-    apply fold_step_firstByte (rhs := fun step => match step with
-      | .matched _ _ => (String.ToSlice.toSlice "_").copy.toByteArray[0]?
-      | .rejected start stop => (s.toSlice.slice! start stop).copy.toByteArray[0]?)
-    · intro x step
-      cases step <;> exact firstByte_appendSlice x _
-    · rw [← firstByte_appendSlice]
-      have hEmpty0 : ("" : String).toByteArray[0]? = none := by decide
-      rw [hEmpty0]
-      show (s.toSlice.slice! (s.toSlice.pos! 0) (s.toSlice.posGT 0 hStackLt)).copy.toByteArray[0]? = some b
-      have hZeroPos : s.toSlice.pos! 0 = s.toSlice.startPos := by
-        simp [String.Slice.pos!, String.Slice.pos, String.Slice.startPos]
-      have hGT : 0 < (s.toSlice.posGT 0 hStackLt).offset.byteIdx :=
-        String.Slice.lt_offset_posGT (s := s.toSlice) (p := 0) (h := hStackLt)
-      have hStartLe : s.toSlice.startPos ≤ s.toSlice.posGT 0 hStackLt := by
-        show 0 ≤ (s.toSlice.posGT 0 hStackLt).offset.byteIdx; omega
-      have hEndLe : (s.toSlice.posGT 0 hStackLt).offset.byteIdx ≤ s.toByteArray.size := by
-        have hValid := (s.toSlice.posGT 0 hStackLt).isValidForSlice.le_utf8ByteSize
-        simpa [String.size_toByteArray] using hValid
-      rw [hZeroPos, ← String.Slice.slice_eq_slice! (h := hStartLe), String.Slice.toByteArray_copy]
-      dsimp only [String.Slice.slice]
-      have hStart0' : s.toSlice.startPos.str.offset.byteIdx = 0 := rfl
-      have hEndEq : (s.toSlice.posGT 0 hStackLt).str.offset.byteIdx =
-          (s.toSlice.posGT 0 hStackLt).offset.byteIdx := by
-        simp [String.Slice.Pos.str]
-      rw [hStart0', hEndEq]
-      have hExtSize : 0 < (s.toByteArray.extract 0 (s.toSlice.posGT 0 hStackLt).offset.byteIdx).size := by
-        rw [ByteArray.size_extract]; omega
-      rw [getElem?_pos _ 0 hExtSize, ByteArray.getElem_extract]
-      simpa using hB
-
-private theorem simple_escapePart (s : String) (nonempty : 0 < s.utf8ByteSize)
-    (first : Lean.isIdFirst (s.front?.getD 'A') = true)
-    (rest : (s.toRawSubstring.drop 1).all Lean.isIdRest = true) :
-    Lean.Name.escapePart s false = some s := by
-  simp [Lean.Name.escapePart, Lean.Name.needsNoEscape, nonempty, first, rest]
-
-private theorem pair_toString_firstByte (a b : String) (byte : UInt8)
-    (ha : Lean.Name.escapePart a false = some a)
+/-- The printed import name of a two-part name starts with the first byte of its first part. -/
+private theorem pair_replaced_firstByte (a b : String) (byte : UInt8) (ha : PlainPart a)
     (hByte : a.toByteArray[0]? = some byte) :
-    (Lean.Name.str (Lean.Name.str .anonymous a) b).toString.toByteArray[0]? = some byte := by
-  simp only [Lean.Name.toString, Lean.Name.toStringWithToken, Lean.Name.toStringWithSep]
-  have hEsc : ∀ esc : Bool, Lean.Name.toStringWithSep.maybeEscape esc a false = a := by
-    intro esc; cases esc <;> simp [Lean.Name.toStringWithSep.maybeEscape, ha]
-  rw [hEsc]
-  split <;> rw [← firstByte_append, ← firstByte_append, hByte] <;> rfl
+    ((Lean.Name.str (Lean.Name.str .anonymous a) b).toString.replace "." "_").toByteArray[0]? =
+      some byte := by
+  obtain ⟨nonempty, first, rest⟩ := ha
+  obtain ⟨c, head, start⟩ : ∃ c, a.toList[0]? = some c ∧ (c.isAlpha || c == '_') = true := by
+    cases chars : a.toList with
+    | nil => simp [chars] at first
+    | cons d rest => exact ⟨d, by simp, by simpa [chars] using first⟩
+  have ascii : c.toNat < 128 := by
+    rcases Bool.or_eq_true_iff.mp start with alpha | under
+    · simp only [Char.isAlpha, Char.isUpper, Char.isLower, Bool.or_eq_true, Bool.and_eq_true,
+        decide_eq_true_eq, ge_iff_le, UInt32.le_iff_toNat_le] at alpha
+      change c.val.toNat < 128
+      rcases alpha with ⟨_, high⟩ | ⟨_, high⟩
+      · exact Nat.lt_of_le_of_lt high (by decide)
+      · exact Nat.lt_of_le_of_lt high (by decide)
+    · rw [beq_iff_eq.mp under]; decide
+  have noDot : c ≠ '.' := by
+    rintro rfl
+    exact absurd start (by decide)
+  have same := firstByte_of_head head ascii
+  rw [hByte] at same
+  rw [same]
+  exact firstByte_of_head
+    (Fir.LeanIR.CoreBodies.replace_dot_head _ c
+      (Fir.LeanIR.CoreBodies.toString_head_two a b c nonempty first rest head) noDot) ascii
 
 private theorem extName_byte4 (d : Name) :
     (toString "fir_ext_" ++ toString (d.toString.replace "." "_")).toByteArray[4]? = some 101 := by
@@ -404,14 +335,14 @@ private theorem extName_byte4 (d : Name) :
   decide
 
 private theorem extName_byte8 (a b : String) (byte : UInt8)
-    (ha : Lean.Name.escapePart a false = some a)
+    (ha : PlainPart a)
     (hByte : a.toByteArray[0]? = some byte) (hNeDot : byte ≠ 46) :
     (toString "fir_ext_" ++
       toString ((Lean.Name.str (Lean.Name.str .anonymous a) b).toString.replace "." "_")).toByteArray[8]? =
       some byte := by
   change ("fir_ext_" ++ (Lean.Name.str (Lean.Name.str .anonymous a) b).toString.replace "." "_").toByteArray[8]? =
     some byte
-  have hRep := replace_dot_firstByte _ byte (pair_toString_firstByte a b byte ha hByte) hNeDot
+  have hRep := pair_replaced_firstByte a b byte ha hByte
   have hPos : 0 < ((Lean.Name.str (Lean.Name.str .anonymous a) b).toString.replace "." "_").toByteArray.size := by
     cases hS : ((Lean.Name.str (Lean.Name.str .anonymous a) b).toString.replace "." "_").toByteArray.size with
     | zero =>
@@ -442,8 +373,8 @@ private theorem simple_ne_ext_of_byte4 {s : String} {d : Name} {b : UInt8}
   exact hNe (Option.some.inj hL)
 
 private theorem ext_ne_ext_of_byte8 {a1 b1 a2 b2 : String} {x1 x2 : UInt8}
-    (ha1 : Lean.Name.escapePart a1 false = some a1) (hx1 : a1.toByteArray[0]? = some x1) (hn1 : x1 ≠ 46)
-    (ha2 : Lean.Name.escapePart a2 false = some a2) (hx2 : a2.toByteArray[0]? = some x2) (hn2 : x2 ≠ 46)
+    (ha1 : PlainPart a1) (hx1 : a1.toByteArray[0]? = some x1) (hn1 : x1 ≠ 46)
+    (ha2 : PlainPart a2) (hx2 : a2.toByteArray[0]? = some x2) (hn2 : x2 ≠ 46)
     (hNe : x1 ≠ x2) :
     Name.mkSimple s!"fir_ext_{(Lean.Name.str (Lean.Name.str .anonymous a1) b1).toString.replace "." "_"}" ≠
     Name.mkSimple s!"fir_ext_{(Lean.Name.str (Lean.Name.str .anonymous a2) b2).toString.replace "." "_"}" := by
@@ -456,22 +387,22 @@ private theorem ext_ne_ext_of_byte8 {a1 b1 a2 b2 : String} {x1 x2 : UInt8}
   rw [h1] at h2
   exact hNe (Option.some.inj h2)
 
-private theorem escape_Array : Lean.Name.escapePart "Array" false = some "Array" :=
-  simple_escapePart "Array" (by decide) (by cbv) (by cbv)
-private theorem escape_Int : Lean.Name.escapePart "Int" false = some "Int" :=
-  simple_escapePart "Int" (by decide) (by cbv) (by cbv)
-private theorem escape_Nat : Lean.Name.escapePart "Nat" false = some "Nat" :=
-  simple_escapePart "Nat" (by decide) (by cbv) (by cbv)
-private theorem escape_UInt8 : Lean.Name.escapePart "UInt8" false = some "UInt8" :=
-  simple_escapePart "UInt8" (by decide) (by cbv) (by cbv)
-private theorem escape_UInt16 : Lean.Name.escapePart "UInt16" false = some "UInt16" :=
-  simple_escapePart "UInt16" (by decide) (by cbv) (by cbv)
-private theorem escape_UInt32 : Lean.Name.escapePart "UInt32" false = some "UInt32" :=
-  simple_escapePart "UInt32" (by decide) (by cbv) (by cbv)
-private theorem escape_UInt64 : Lean.Name.escapePart "UInt64" false = some "UInt64" :=
-  simple_escapePart "UInt64" (by decide) (by cbv) (by cbv)
-private theorem escape_USize : Lean.Name.escapePart "USize" false = some "USize" :=
-  simple_escapePart "USize" (by decide) (by cbv) (by cbv)
+private theorem escape_Array : PlainPart "Array" :=
+  by unfold PlainPart; decide +kernel
+private theorem escape_Int : PlainPart "Int" :=
+  by unfold PlainPart; decide +kernel
+private theorem escape_Nat : PlainPart "Nat" :=
+  by unfold PlainPart; decide +kernel
+private theorem escape_UInt8 : PlainPart "UInt8" :=
+  by unfold PlainPart; decide +kernel
+private theorem escape_UInt16 : PlainPart "UInt16" :=
+  by unfold PlainPart; decide +kernel
+private theorem escape_UInt32 : PlainPart "UInt32" :=
+  by unfold PlainPart; decide +kernel
+private theorem escape_UInt64 : PlainPart "UInt64" :=
+  by unfold PlainPart; decide +kernel
+private theorem escape_USize : PlainPart "USize" :=
+  by unfold PlainPart; decide +kernel
 
 private theorem boundsFunction_is_arrayExt {h : Fir.Wasm.Function}
     (mem : h ∈ ResidentArray.boundsFunctions) :
@@ -542,7 +473,7 @@ private theorem isHelper_of_byte4 {s : String} (b : UInt8)
   exact simple_ne_ext_of_byte4 h4 hNe hEq.symm
 
 private theorem free_of_uExt (a b : String)
-    (ha : Lean.Name.escapePart a false = some a)
+    (ha : PlainPart a)
     (hByte : a.toByteArray[0]? = some 85) :
     Free (Name.mkSimple s!"fir_ext_{(Name.str (Name.str .anonymous a) b).toString.replace "." "_"}") := by
   refine ⟨?_, ?_, ?_⟩
@@ -555,7 +486,7 @@ private theorem free_of_uExt (a b : String)
       escape_Array (by decide) (by decide) (by decide) hEq.symm
 
 private theorem isHelper_of_uExt (a b : String)
-    (ha : Lean.Name.escapePart a false = some a)
+    (ha : PlainPart a)
     (hByte : a.toByteArray[0]? = some 85) :
     isHelper (Name.mkSimple s!"fir_ext_{(Name.str (Name.str .anonymous a) b).toString.replace "." "_"}") = true := by
   have hPre : "fir_".toList.isPrefixOf
@@ -577,8 +508,8 @@ theorem bigNumericNatGroup_settled : ∀ f ∈ bigNumericNatGroup, Settled f := 
   simp only [bigNumericNatGroup, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl
   all_goals
-    refine ⟨by decide +kernel, calls_of_callsOnlyB (p := isBigNumericNatName) (fun n hn => ?_) _ (by decide +kernel), by decide +kernel⟩
-    simp only [isBigNumericNatName, Bool.or_eq_true, beq_iff_eq] at hn
+    refine ⟨by decide_names, calls_of_callsOnlyB (p := isBigNumericNatName) (fun n hn => ?_) _ (by decide_names), by decide_names⟩
+    simp only [isBigNumericNatName, Bool.or_eq_true, FirTalos.Binary.DecideNames.nameEq_iff] at hn
     rcases hn with ((rfl | rfl) | rfl) | rfl <;>
       exact isHelper_of_byte4 98 (by decide) (by decide) (by decide)
 
@@ -588,7 +519,7 @@ theorem bigNumericNatGroup_calls_self :
   simp only [bigNumericNatGroup, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl
   all_goals
-    exact calls_of_callsOnlyB (p := isBigNumericNatName) (fun _ h => mem_bigNumericNatGroup_of_name h) _ (by decide +kernel)
+    exact calls_of_callsOnlyB (p := isBigNumericNatName) (fun _ h => mem_bigNumericNatGroup_of_name h) _ (by decide_names)
 
 theorem bigNumericNatGroup_group : Group bigNumericNatGroup :=
   fun f mem => ⟨bigNumericNatGroup_settled f mem, bigNumericNatGroup_calls_self f mem⟩
@@ -597,7 +528,7 @@ theorem bigNumericNatGroup_free : ∀ f ∈ bigNumericNatGroup, Free f.name := b
   intro f mem
   simp only [bigNumericNatGroup, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl <;>
-    exact free_of_byte4 98 (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    exact free_of_byte4 98 (by decide_names) (by decide_names) (by decide_names) (by decide_names)
 
 theorem bigNumericNatGroup_still : ∀ f ∈ bigNumericNatGroup, Still f.body := by
   intro f mem
@@ -615,7 +546,7 @@ theorem validateCommon_terminal :
     Linker.terminal ResidentBigNumeric.validateCommonFunction.body = [] := by decide +kernel
 
 private theorem NonAllocNatConv.helperFn_name_uExt (k : NonAllocNatConv) :
-    ∃ a b : String, Lean.Name.escapePart a false = some a ∧ a.toByteArray[0]? = some 85 ∧
+    ∃ a b : String, PlainPart a ∧ a.toByteArray[0]? = some 85 ∧
       k.helperFn.name =
         Name.mkSimple s!"fir_ext_{(Name.str (Name.str .anonymous a) b).toString.replace "." "_"}" := by
   cases k with
@@ -670,16 +601,16 @@ theorem NonAllocNatConv.helperFn_settled (k : NonAllocNatConv) : Settled k.helpe
     rw [hNameEq]
     exact (simple_ne_ext_of_byte4 (s := "fir_heap_rewind") (b := 104) (by decide) (by decide)).symm
   have hBN : Calls (fun n => isBigNumericNatName n = true) k.helperFn.body := by
-    cases k <;> exact calls_of_callsOnlyB (fun _ h => h) _ (by decide +kernel)
+    cases k <;> exact calls_of_callsOnlyB (fun _ h => h) _ (by decide_names)
   have hCalls : Calls (fun n => isHelper n = true) k.helperFn.body :=
     hBN.imp (fun n hn => by
-      simp only [isBigNumericNatName, Bool.or_eq_true, beq_iff_eq] at hn
+      simp only [isBigNumericNatName, Bool.or_eq_true, FirTalos.Binary.DecideNames.nameEq_iff] at hn
       rcases hn with ((rfl | rfl) | rfl) | rfl <;>
         exact isHelper_of_byte4 98 (by decide) (by decide) (by decide)) _
   have hNeSelf : Calls (fun n => n ≠ k.helperFn.name) k.helperFn.body :=
     hBN.imp (fun n hn => by
       rw [hNameEq]
-      simp only [isBigNumericNatName, Bool.or_eq_true, beq_iff_eq] at hn
+      simp only [isBigNumericNatName, Bool.or_eq_true, FirTalos.Binary.DecideNames.nameEq_iff] at hn
       rcases hn with ((rfl | rfl) | rfl) | rfl <;>
         exact simple_ne_ext_of_byte4 (b := 98) (by decide) (by decide)) _
   exact ⟨hName, hCalls, noSelfTail_of_callsNe k.helperFn.body hNeSelf⟩
@@ -706,7 +637,7 @@ theorem NonAllocNatConv.helperFn_terminal_fixedWidth {k : NonAllocNatConv}
 
 theorem NonAllocNatConv.helperFn_calls_bigNumeric (k : NonAllocNatConv) :
     Calls (fun n => ∃ g ∈ bigNumericNatGroup, g.name = n) k.helperFn.body := by
-  cases k <;> exact calls_of_callsOnlyB (fun _ h => mem_bigNumericNatGroup_of_name h) _ (by decide +kernel)
+  cases k <;> exact calls_of_callsOnlyB (fun _ h => mem_bigNumericNatGroup_of_name h) _ (by decide_names)
 
 theorem NonAllocNatConv.group (k : NonAllocNatConv) :
     Group (k.helperFn :: bigNumericNatGroup) := by
@@ -725,14 +656,14 @@ theorem NonAllocNatConv.not_flat (k : NonAllocNatConv) : ¬ Flat k.declName := b
 
 theorem NonAllocNatConv.not_panic (k : NonAllocNatConv) :
     k.declName ≠ ResidentPanicReport.panicFunction.name := by
-  cases k <;> decide
+  cases k <;> decide_names
 
 theorem AllocNatConv.not_flat (a : AllocNatConv) : ¬ Flat a.declName := by
   rintro ⟨s, hEq⟩
   cases a <;> cases hEq
 
 private theorem AllocNatConv.helperFn_name_uExt (a : AllocNatConv) :
-    ∃ p b : String, Lean.Name.escapePart p false = some p ∧ p.toByteArray[0]? = some 85 ∧
+    ∃ p b : String, PlainPart p ∧ p.toByteArray[0]? = some 85 ∧
       a.helperFn.name =
         Name.mkSimple s!"fir_ext_{(Name.str (Name.str .anonymous p) b).toString.replace "." "_"}" := by
   cases a with
@@ -754,10 +685,10 @@ theorem AllocNatConv.helperFn_settled (a : AllocNatConv) : Settled a.helperFn :=
     rw [hNameEq]
     exact (simple_ne_ext_of_byte4 (s := "fir_heap_rewind") (b := 104) (by decide) (by decide)).symm
   have hNA : Calls (fun n => isNumericAllocNatName n = true) a.helperFn.body := by
-    cases a <;> exact calls_of_callsOnlyB (fun _ h => h) _ (by decide +kernel)
+    cases a <;> exact calls_of_callsOnlyB (fun _ h => h) _ (by decide_names)
   have hCalls : Calls (fun n => isHelper n = true) a.helperFn.body :=
     hNA.imp (fun n hn => by
-      simp only [isNumericAllocNatName, Bool.or_eq_true, beq_iff_eq] at hn
+      simp only [isNumericAllocNatName, Bool.or_eq_true, FirTalos.Binary.DecideNames.nameEq_iff] at hn
       rcases hn with ((rfl | rfl) | rfl) | rfl
       · exact isHelper_of_byte4 104 (by decide) (by decide) (by decide)
       · exact isHelper_of_byte4 104 (by decide) (by decide) (by decide)
@@ -766,7 +697,7 @@ theorem AllocNatConv.helperFn_settled (a : AllocNatConv) : Settled a.helperFn :=
   have hNeSelf : Calls (fun n => n ≠ a.helperFn.name) a.helperFn.body :=
     hNA.imp (fun n hn => by
       rw [hNameEq]
-      simp only [isNumericAllocNatName, Bool.or_eq_true, beq_iff_eq] at hn
+      simp only [isNumericAllocNatName, Bool.or_eq_true, FirTalos.Binary.DecideNames.nameEq_iff] at hn
       rcases hn with ((rfl | rfl) | rfl) | rfl
       · exact simple_ne_ext_of_byte4 (b := 104) (by decide) (by decide)
       · exact simple_ne_ext_of_byte4 (b := 104) (by decide) (by decide)
@@ -783,32 +714,32 @@ theorem AllocNatConv.helperFn_real (a : AllocNatConv) :
 
 theorem AllocNatConv.helperFn_calls_numericAlloc (a : AllocNatConv) (g : Nat) :
     Calls (fun n => ∃ h ∈ numericAllocNatGroup g, h.name = n) a.helperFn.body := by
-  cases a <;> exact calls_of_callsOnlyB (fun _ h => mem_numericAllocNatGroup_of_name g h) _ (by decide +kernel)
+  cases a <;> exact calls_of_callsOnlyB (fun _ h => mem_numericAllocNatGroup_of_name g h) _ (by decide_names)
 
 theorem numericAllocNatGroup_settled (g : Nat) : ∀ f ∈ numericAllocNatGroup g, Settled f := by
   intro f mem
   simp only [numericAllocNatGroup, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl
-  · refine ⟨by show ResidentAllocator.oomTrapName ≠ _; decide +kernel, ?_, ?_⟩
+  · refine ⟨by show ResidentAllocator.oomTrapName ≠ _; decide_names, ?_, ?_⟩
     · simp [ResidentAllocator.oomTrapFunction, Calls, CallsOne]
     · simp [ResidentAllocator.oomTrapFunction, containsDirectSelfTailCall,
         instructionContainsDirectSelfTailCall]
   · exact allocateFunction_settled g
-  · refine ⟨by decide +kernel, ?_, by decide +kernel⟩
+  · refine ⟨by decide_names, ?_, by decide +kernel⟩
     have hNA : Calls (fun n => isNumericAllocNatName n = true) ResidentNumeric.allocateOneLimbFunction.body :=
-      calls_of_callsOnlyB (fun _ h => h) _ (by decide +kernel)
+      calls_of_callsOnlyB (fun _ h => h) _ (by decide_names)
     exact hNA.imp (fun n hn => by
-      simp only [isNumericAllocNatName, Bool.or_eq_true, beq_iff_eq] at hn
+      simp only [isNumericAllocNatName, Bool.or_eq_true, FirTalos.Binary.DecideNames.nameEq_iff] at hn
       rcases hn with ((rfl | rfl) | rfl) | rfl
       · exact isHelper_of_byte4 104 (by decide) (by decide) (by decide)
       · exact isHelper_of_byte4 104 (by decide) (by decide) (by decide)
       · exact isHelper_of_byte4 110 (by decide) (by decide) (by decide)
       · exact isHelper_of_byte4 110 (by decide) (by decide) (by decide)) _
-  · refine ⟨by decide +kernel, ?_, by decide +kernel⟩
+  · refine ⟨by decide_names, ?_, by decide_tail⟩
     have hNA : Calls (fun n => isNumericAllocNatName n = true) ResidentNumeric.makeNaturalFunction.body :=
-      calls_of_callsOnlyB (fun _ h => h) _ (by decide +kernel)
+      calls_of_callsOnlyB (fun _ h => h) _ (by decide_names)
     exact hNA.imp (fun n hn => by
-      simp only [isNumericAllocNatName, Bool.or_eq_true, beq_iff_eq] at hn
+      simp only [isNumericAllocNatName, Bool.or_eq_true, FirTalos.Binary.DecideNames.nameEq_iff] at hn
       rcases hn with ((rfl | rfl) | rfl) | rfl
       · exact isHelper_of_byte4 104 (by decide) (by decide) (by decide)
       · exact isHelper_of_byte4 104 (by decide) (by decide) (by decide)
@@ -820,11 +751,11 @@ theorem numericAllocNatGroup_free (g : Nat) : ∀ f ∈ numericAllocNatGroup g, 
   simp only [numericAllocNatGroup, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl
   · show Free ResidentAllocator.oomTrapName
-    exact free_of_byte4 104 (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    exact free_of_byte4 104 (by decide_names) (by decide_names) (by decide_names) (by decide_names)
   · show Free ResidentAllocator.allocateName
-    exact free_of_byte4 104 (by decide +kernel) (by decide +kernel) (by decide) (by decide)
-  · exact free_of_byte4 110 (by decide +kernel) (by decide +kernel) (by decide) (by decide)
-  · exact free_of_byte4 110 (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    exact free_of_byte4 104 (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+  · exact free_of_byte4 110 (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+  · exact free_of_byte4 110 (by decide_names) (by decide_names) (by decide_names) (by decide_names)
 
 theorem numericAllocNatGroup_real (g : Nat) :
     ∀ f ∈ numericAllocNatGroup g, f.body ≠ [] ∧ isHelper f.name = true := by
@@ -844,8 +775,8 @@ theorem numericAllocNatGroup_group (g : Nat) : Group (numericAllocNatGroup g) :=
   rcases mem with rfl | rfl | rfl | rfl
   · simp [ResidentAllocator.oomTrapFunction, Calls, CallsOne]
   · exact Calls.imp (fun _ => False.elim) _ (allocateFunction_silent g)
-  · exact calls_of_callsOnlyB (fun _ h => mem_numericAllocNatGroup_of_name g h) _ (by decide +kernel)
-  · exact calls_of_callsOnlyB (fun _ h => mem_numericAllocNatGroup_of_name g h) _ (by decide +kernel)
+  · exact calls_of_callsOnlyB (fun _ h => mem_numericAllocNatGroup_of_name g h) _ (by decide_names)
+  · exact calls_of_callsOnlyB (fun _ h => mem_numericAllocNatGroup_of_name g h) _ (by decide_names)
 
 theorem AllocNatConv.group (a : AllocNatConv) (g : Nat) :
     Group (a.helperFn :: numericAllocNatGroup g) := by
@@ -862,12 +793,12 @@ theorem AllocNatConv.group (a : AllocNatConv) (g : Nat) :
 
 /-- Decidable check that `.call (.declaration target)` occurs somewhere inside an
 instruction list. -/
-private def mentionsDecl (target : Name) : List Fir.Wasm.Instruction → Bool
+def mentionsDecl (target : Name) : List Fir.Wasm.Instruction → Bool
   | [] => false
   | i :: is => mentionsDeclOne target i || mentionsDecl target is
 where
   mentionsDeclOne (target : Name) : Fir.Wasm.Instruction → Bool
-    | .call (.declaration n) => n == target
+    | .call (.declaration n) => FirTalos.Binary.DecideNames.nameEq n target
     | .block _ b | .loop _ b => mentionsDecl target b
     | .ifElse a b => mentionsDecl target a || mentionsDecl target b
     | _ => false
@@ -908,7 +839,7 @@ private theorem callIndex_some_of_mentionsDeclOne {sm : Fir.Wasm.Module} {fn : F
     | call t =>
       cases t with
       | declaration n =>
-        have hEq : n = target := eq_of_beq hM
+        have hEq : n = target := FirTalos.Binary.DecideNames.nameEq_iff.mp hM
         subst hEq
         simp only [FirTalos.instruction] at hOk
         cases hIdx : FirTalos.callIndex? sm (.declaration n) with
@@ -962,19 +893,19 @@ theorem mem_functions_of_mentionsDecl {linked : Fir.Wasm.Module} {bytes : ByteAr
 
 private theorem NonAllocNatConv.mentions_validateNatural (k : NonAllocNatConv) :
     mentionsDecl ResidentBigNumeric.validateNaturalName k.helperFn.body = true := by
-  cases k <;> decide
+  cases k <;> decide_names
 
 private theorem validateNatural_mentions_validateCommon :
     mentionsDecl ResidentBigNumeric.validateCommonName
-      ResidentBigNumeric.validateNaturalFunction.body = true := by decide
+      ResidentBigNumeric.validateNaturalFunction.body = true := by decide_names
 
 private theorem validateNatural_mentions_naturalLow :
     mentionsDecl ResidentBigNumeric.naturalLowName
-      ResidentBigNumeric.validateNaturalFunction.body = true := by decide
+      ResidentBigNumeric.validateNaturalFunction.body = true := by decide_names
 
 private theorem validateNatural_mentions_naturalHigh :
     mentionsDecl ResidentBigNumeric.naturalHighName
-      ResidentBigNumeric.validateNaturalFunction.body = true := by decide
+      ResidentBigNumeric.validateNaturalFunction.body = true := by decide_names
 
 /-- Helper lemma: moving a `Free`, `Still` function through `Ends x out d ρ`
 when a function of the same name survives in `out.functions`. -/
@@ -1206,11 +1137,11 @@ private theorem checkInstructions_naturalLimbAux {sm : Fir.Wasm.Module}
   have hLocV : ctx.localKind? valueParam = some .tobject := by
     simp [ctx, hParams, hLocals, Fir.Wasm.CheckContext.localKind?, Fir.Wasm.findLocalKind?]
   have hLocI : ctx.localKind? indexParam = some .uint32 := by
-    have hNe : valueParam.name ≠ indexParam.name := by unfold valueParam indexParam; decide
+    have hNe : valueParam.name ≠ indexParam.name := by unfold valueParam indexParam; decide_names
     simp [ctx, hParams, hLocals, Fir.Wasm.CheckContext.localKind?, Fir.Wasm.findLocalKind?, hNe]
   have hLocS : ctx.localKind? scaledLocal = some .uint32 := by
-    have hNe1 : valueParam.name ≠ scaledLocal.name := by unfold valueParam scaledLocal; decide
-    have hNe2 : indexParam.name ≠ scaledLocal.name := by unfold indexParam scaledLocal; decide
+    have hNe1 : valueParam.name ≠ scaledLocal.name := by unfold valueParam scaledLocal; decide_names
+    have hNe2 : indexParam.name ≠ scaledLocal.name := by unfold indexParam scaledLocal; decide_names
     simp [ctx, hParams, hLocals, Fir.Wasm.CheckContext.localKind?, Fir.Wasm.findLocalKind?, hNe1, hNe2]
   have hDyn : Fir.Wasm.checkInstructions ctx (some [])
       (dynamicLimbLoad valueParam indexParam scaledLocal offset) =
@@ -1345,7 +1276,7 @@ private theorem checkInstructions_validateNatural {sm : Fir.Wasm.Module}
     simp [ctx, ResidentBigNumeric.validateNaturalFunction,
       Fir.Wasm.CheckContext.localKind?, Fir.Wasm.findLocalKind?]
   have hLocC : ctx.localKind? countLocal = some .uint32 := by
-    have hNe : valueParam.name ≠ countLocal.name := by unfold valueParam countLocal; decide
+    have hNe : valueParam.name ≠ countLocal.name := by unfold valueParam countLocal; decide_names
     simp [ctx, ResidentBigNumeric.validateNaturalFunction,
       Fir.Wasm.CheckContext.localKind?, Fir.Wasm.findLocalKind?, hNe]
   have hLoad : ∀ off st, Fir.Wasm.checkInstructions ctx (some st) (load32 valueParam off) =
@@ -2032,7 +1963,7 @@ private theorem group_decl_plan
     have at_ : (probeModule m).functions[m.functions.size]? = some probe := by
       simp only [probeModule]
       rw [Array.getElem?_push, ite_eq_left (by simp)]
-    have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide, fun i mem => by
+    have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide_names, fun i mem => by
       obtain ⟨x, _, rfl⟩ := List.mem_map.mp mem; exact ⟨_, _, rfl⟩⟩
     have here : probe.body[i]? = some (.block (rewriteProbeLabel i) [.call (.declaration n)]) := by
       show (List.map _ _)[i]? = _
@@ -2124,7 +2055,7 @@ theorem planned_group_joint_marked
                 Fir.Wasm.Instruction.block (rewriteProbeLabel i) [.call t] }
             have at_ : (probeModule a).functions[a.functions.size]? = some probe := by
               simp only [probeModule]; rw [Array.getElem?_push, ite_eq_left (by simp)]
-            have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide, fun j mem => by
+            have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide_names, fun j mem => by
               obtain ⟨x, _, rfl⟩ := List.mem_map.mp mem; exact ⟨_, _, rfl⟩⟩
             have here : probe.body[i]? = some (.block (rewriteProbeLabel i) [.call (.declaration n)]) := by
               show (List.map _ _)[i]? = _
@@ -2727,7 +2658,7 @@ theorem usizeOfNatLT_groupInstalls :
       set present := ResidentUSize.externalDeclarations.filter fun declaration =>
         m.imports.any (·.declaration? == some declaration)
       have hCS := slots_callSite_untouched
-        (usize_callSiteRewrites_find_none (n := `USize.ofNatLT) (by decide) (by decide) _)
+        (usize_callSiteRewrites_find_none (n := `USize.ofNatLT) (by decide_names) (by decide_names) _)
         (Binary.CompiledAbi.mapError_ok (by assumption))
       by_cases hPres : present.contains `USize.ofNatLT = true
       · right

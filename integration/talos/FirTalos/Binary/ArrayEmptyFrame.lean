@@ -1,4 +1,8 @@
-import FirTalos.Binary.ArrayPushInit
+module
+
+public import FirTalos.Binary.ArrayPushInit
+
+@[expose] public section
 
 set_option autoImplicit false
 

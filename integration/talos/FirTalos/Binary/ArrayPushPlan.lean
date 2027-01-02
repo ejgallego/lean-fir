@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.ArrayPushInit
-import FirTalos.Binary.RuntimeHeadroomRelease
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.ArrayPushInit
+public import FirTalos.Binary.RuntimeHeadroomRelease
+import all FirTalos.Binary.RuntimeHeadroomRelease
 
 /-! # Inverting the actual Array.push host
 
@@ -9,6 +12,8 @@ host. Both copying branches give the exact allocation equation and preserve
 the allocator cursor thereafter. For exhaustion we recover the linked
 allocator's failure condition, including the absence of a reusable block.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,4 +1,9 @@
-import FirTalos.Binary.RuntimeHeadroomTransfer
+module
+
+public import FirTalos.Binary.RuntimeHeadroomTransfer
+import all FirTalos.Binary.HostedInstanceRuns
+import all FirTalos.Binary.HostedStoreRuns
+import all FirTalos.Binary.HostedStoreStart
 
 /-!
 # Headroom on the decoded initial store
@@ -8,6 +13,8 @@ number of reports. Private calls do not add records, and writes above the
 descriptor preserve both the header and the payload. This excludes report
 exhaustion on finite returns and on settled states of infinite executions.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

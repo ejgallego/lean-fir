@@ -1,21 +1,29 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentByteArray
-import Fir.Wasm.Emit.ResidentLinker
-import Fir.Compiler.Contract
-import FirTalos.Binary.AdaptInstr
-import FirTalos.Binary.CoreHelperStays
-import FirTalos.Binary.ExternalNameArrays
-import FirTalos.Binary.ExternalSlots
-import FirTalos.Binary.ByteArrayTail
-import FirTalos.Binary.ContainerAlloc
-import FirTalos.Binary.ContainerTail
-import FirTalos.Binary.HelperExports
-import FirTalos.Binary.HelperStays
-import FirTalos.Binary.LinkerStringPosRaw
-import FirTalos.Binary.LinkerStringRead
-import FirTalos.ConcreteResidentNat
-import FirTalos.Resident.FreeListsCode
-import FirTalos.ResidentUnbox
+module
+
+public import Fir.LeanIR.CoreBodiesStrings
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentByteArray
+public import Fir.Wasm.Emit.ResidentLinker
+public import Fir.Compiler.Contract
+public import FirTalos.Binary.AdaptInstr
+public import FirTalos.Binary.CoreHelperStays
+public import FirTalos.Binary.ExternalNameArrays
+public import FirTalos.Binary.ExternalSlots
+public import FirTalos.Binary.ByteArrayTail
+public import FirTalos.Binary.ContainerAlloc
+public import FirTalos.Binary.ContainerTail
+public import FirTalos.Binary.HelperExports
+public import FirTalos.Binary.HelperStays
+public import FirTalos.Binary.LinkerStringPosRaw
+public import FirTalos.Binary.LinkerStringRead
+public import FirTalos.ConcreteResidentNat
+public import FirTalos.Resident.FreeListsCode
+public import FirTalos.ResidentUnbox
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentContainerLayout
+import all FirTalos.Binary.LinkerStringPosRaw
+import all FirTalos.Binary.LinkerStringRead
 
 /-!
 # Linked `ResidentByteArray` helper family — placement, bounds, and Wasm execution
@@ -47,6 +55,8 @@ Completes binary-linker coverage of `Fir.Wasm.Emit.ResidentByteArray` alongside
 4. **External helper Wasm execution (`Wasm.TerminatesWith` / marked OOM traps)** and
    `SpecHeap.BytesRel` frame lemmas for all 8 remaining declarations.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -672,46 +682,16 @@ private theorem noSelfTailOne_of_callsNe {f : Fir.Wasm.Function} :
 termination_by i => sizeOf i
 end
 
-open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
-  from Init.Data.ToString.Name
-
-private theorem maybeEscape_eq_self (escape : Bool) (s : String)
-    (hPos : s.utf8ByteSize > 0)
-    (hFirst : Lean.isIdFirst s.front = true)
-    (hRest : ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
-    Lean.Name.toStringWithSep.maybeEscape escape s false = s := by
-  cases escape
-  · rfl
-  · simp only [Lean.Name.toStringWithSep.maybeEscape, Lean.Name.escapePart, ↓reduceIte,
-      hPos, ↓reduceDIte, Bool.not_false, Bool.true_and]
-    have hNoEsc : Lean.Name.needsNoEscape s hPos = true := by
-      unfold Lean.Name.needsNoEscape
-      rw [hFirst, Substring.Raw.all, String.Slice.all_bool_eq, hRest, Bool.and_self, Bool.or_true]
-    rw [hNoEsc]; rfl
-
-private theorem name_toStringWithSep_step (p : Name) (s ps : String) (hp : p ≠ .anonymous)
-    (hpt : ∀ esc, Name.toStringWithSep "." esc p (fun _ => false) = ps)
-    (hPos : s.utf8ByteSize > 0) (hF : Lean.isIdFirst s.front = true)
-    (hR : ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
-    ∀ esc, Name.toStringWithSep "." esc (p.str s) (fun _ => false) = ps ++ "." ++ s := by
-  intro esc
-  rw [Name.toStringWithSep.eq_4 _ _ _ _ _ hp]
-  simp only [hpt esc, maybeEscape_eq_self esc s hPos hF hR, Bool.and_false,
-    Bool.false_eq_true, ↓reduceIte]
-
 private theorem name_toString_ba (b : String)
-    (hbP : b.utf8ByteSize > 0) (hbF : Lean.isIdFirst b.front = true)
-    (hbR : ((b.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
+    (hbP : b.utf8ByteSize > 0) (hbF : b.toList.head?.any (fun c => c.isAlpha || c == '_') = true)
+    (hbR : b.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true) :
     (Name.str (Name.str .anonymous "ByteArray") b).toString = "ByteArray." ++ b := by
-  have h1 : ∀ esc, Name.toStringWithSep "." esc (Name.str .anonymous "ByteArray") (fun _ => false) = "ByteArray" :=
-    fun esc => by
-      rw [Name.toStringWithSep.eq_2]
-      exact maybeEscape_eq_self esc "ByteArray" (by decide) (by decide) (by decide)
-  exact name_toStringWithSep_step _ b "ByteArray" (by intro h; cases h) h1 hbP hbF hbR _
+  rw [show "ByteArray." ++ b = "ByteArray" ++ "." ++ b by rfl]
+  exact Fir.LeanIR.CoreBodies.toString_of_parts_2 "ByteArray" b (by decide) (by decide) (by decide) hbP hbF hbR
 
 private theorem byteArrayExtName_eq (s : String)
-    (hPos : s.utf8ByteSize > 0) (hF : Lean.isIdFirst s.front = true)
-    (hR : ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true)
+    (hPos : s.utf8ByteSize > 0) (hF : s.toList.head?.any (fun c => c.isAlpha || c == '_') = true)
+    (hR : s.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true)
     (hAscii : ("ByteArray." ++ s).toList.all (fun c => c.toNat < 128) = true)
     (hMap : (("ByteArray." ++ s).toList.map fun c => if c == '.' then '_' else c) =
       ("ByteArray_" ++ s).toList) :

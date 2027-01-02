@@ -1,4 +1,7 @@
-import FirTalos.Binary.ClosedSource
+module
+
+public import FirTalos.Binary.ClosedSource
+import all FirTalos.Binary.ClosedSource
 
 /-!
 # The hosted cursor between source steps
@@ -7,6 +10,8 @@ The binary headroom contract supplies an arbitrary initial reservation. The
 simulation propagates that reservation, and the small source run bounds every
 checkpoint. A monotone cursor also bounds each intervening machine step.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

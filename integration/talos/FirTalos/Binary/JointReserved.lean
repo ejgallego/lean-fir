@@ -1,5 +1,11 @@
-import FirTalos.Binary.JointLink
-import FirTalos.Binary.NatDecisionContract
+module
+
+public import FirTalos.Binary.JointLink
+public import FirTalos.Binary.NatDecisionContract
+import all Fir.Wasm.Emit.ResidentLinker
+import all FirTalos.Binary.GetTagPlacement
+import all FirTalos.Binary.NatDecisionContract
+import all FirTalos.HostedBackend
 
 /-!
 # The callers of a table
@@ -11,6 +17,8 @@ replaces a call that a later one rewrites. `callers_apart` is the result for the
 
 Nothing here knows a family. The steps are those of the policy, and the rewrites are those that the steps have.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint
@@ -25,10 +33,13 @@ open FirTalos.Linker (subst subst_keep substOne keep andThen planCode persistent
 open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
   isTailCallStep availableCallSiteRewrites rewriteFunctionBatch callSiteRewritesForStep)
-open private preCacheSteps preCacheSteps_subset batch2Steps postBigNumericSteps artifactFrontPolicy_steps_split
-  artifactFrontPolicy_phases preCache_steps_keeps planCode_of_codeSlots applyPersistentPlan_keeps_extImport
-  cacheSets_keeps_extImport HasExtImport hasExtImport_of_install hasExtImport_of_front target_in_subst
-  any_instructionCalls_of_mem_targets reserveLocals_disjoint_of_mem from FirTalos.Binary.NatDecisionContract
+open private preCacheSteps_subset artifactFrontPolicy_steps_split artifactFrontPolicy_phases
+  preCache_steps_keeps planCode_of_codeSlots applyPersistentPlan_keeps_extImport
+  cacheSets_keeps_extImport hasExtImport_of_install hasExtImport_of_front target_in_subst
+  any_instructionCalls_of_mem_targets reserveLocals_disjoint_of_mem
+  from FirTalos.Binary.NatDecisionContract
+open FirTalos.Binary.NatDecisionContract (postBigNumericSteps)
+open FirTalos.Binary.NatDecisionContract (preCacheSteps batch2Steps HasExtImport)
 open Fir.Wasm.Emit.ResidentCallSite (instructionCalls)
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open private compiled_plan from FirTalos.Binary.GetTagPlacement
@@ -69,7 +80,7 @@ theorem rewrite_late {s : ResidentLinker.Step} (step : s ∈ (artifactFrontPolic
           ResidentNatArithmetic.callSiteRewrites, ResidentArray.trustedCallSiteRewrites, ResidentNatShift.callSiteRewrites,
           ResidentUSize.callSiteRewrites, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at mem
     all_goals rcases mem with rfl | rfl | rfl | rfl | rfl
-    all_goals exact ⟨_, rfl, by decide, by decide, by decide⟩
+    all_goals exact ⟨_, rfl, by decide_names, by decide_names, by decide_names⟩
   · cases List.mem_singleton.mp tail; exact (none rfl).elim
 
 /-- **The first batch and the step for the caches leave the late calls and their imports.** -/

@@ -1,6 +1,8 @@
-import FirTalos.Binary.ExternalWarmFalls
-import FirTalos.Binary.ExternalWarmFront
-import FirTalos.Binary.ExternalWarmWords
+module
+
+public import FirTalos.Binary.ExternalWarmFalls
+public import FirTalos.Binary.ExternalWarmFront
+public import FirTalos.Binary.ExternalWarmWords
 
 /-!
 # Routed layout with private scalar calls
@@ -9,6 +11,8 @@ After installing the panic helpers, routing selects the functions for
 the entry and the lazy caches. A scalar call can change the locals during
 refinement. Check the decrement premise on precisely those refined rows.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

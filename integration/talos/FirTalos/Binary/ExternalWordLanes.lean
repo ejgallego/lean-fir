@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalOracleBridge
+module
+
+public import FirTalos.Binary.ExternalOracleBridge
 
 /-!
 # Typed scalar lanes
@@ -6,6 +8,8 @@ import FirTalos.Binary.ExternalOracleBridge
 A lane relation can identify a scalar by its type. Typed source results rule
 out another scalar with the same raw bits in a different lane.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords

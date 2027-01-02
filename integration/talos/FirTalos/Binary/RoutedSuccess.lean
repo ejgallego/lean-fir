@@ -1,9 +1,12 @@
-import FirTalos.Binary.RoutedFirst
-import FirTalos.Binary.RoutedFront
-import FirTalos.Binary.RoutedGuard
-import FirTalos.Binary.RoutedInstalled
-import FirTalos.Binary.RoutedUnprepare
-import FirTalos.Binary.CompiledEntry
+module
+
+public import FirTalos.Binary.RoutedFirst
+public import FirTalos.Binary.RoutedFront
+public import FirTalos.Binary.RoutedGuard
+public import FirTalos.Binary.RoutedInstalled
+public import FirTalos.Binary.RoutedUnprepare
+public import FirTalos.Binary.CompiledEntry
+import all FirTalos.Binary.GetTagPlacement
 
 /-!
 # Successful binary linking provides the source cache guards
@@ -14,6 +17,8 @@ initializer that is itself requested must therefore have had a matching
 cache setter. Neither the extra functions nor binary renaming can supply
 a missing operation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

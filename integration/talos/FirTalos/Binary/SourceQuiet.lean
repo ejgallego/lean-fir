@@ -1,4 +1,6 @@
-import FirTalos.Binary.ReachReportSplit
+module
+
+public import FirTalos.Binary.ReachReportSplit
 
 /-!
 # Source outcomes with private calls
@@ -8,6 +10,8 @@ of the caller. If the strict run has no defined failure, the source run
 has no public event or defined failure. The declaration-wide statements
 follow by restricting their premise to the calls of that run.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.SourceFailure

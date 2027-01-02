@@ -1,7 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ExportRoutingRefinementCache
-import FirTalos.HostedGeneralCases
-import FirTalos.HostedInitialStore
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ExportRoutingRefinementCache
+public import FirTalos.HostedGeneralCases
+public import FirTalos.HostedInitialStore
 
 /-!
 # Public calls to a routed lazy initializer
@@ -13,6 +15,8 @@ evaluator row and step obligations on the same artifact as the guard.
 Applying the general simulation to the plain lowering also requires a
 transfer from that protocol to the public export.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,11 +1,16 @@
-import FirTalos.Binary.ReachQuiet
-import FirTalos.HostedPanicEvidence
-import FirTalos.HostedGeneralExternalCall
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.Binary.ReachQuiet
+public import FirTalos.HostedPanicEvidence
+public import FirTalos.HostedGeneralExternalCall
+public import Batteries.Tactic.OpenPrivate
+import all FirTalos.HostedGeneralExternalCall
 
 /-! A reached panicCore request uses the source reporting protocol, which
 returns the borrowed default in the caller's world and appends its visible
 report event. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

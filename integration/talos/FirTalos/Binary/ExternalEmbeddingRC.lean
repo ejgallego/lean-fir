@@ -1,6 +1,8 @@
-import FirTalos.Binary.ExternalEmbeddingRetain
-import FirTalos.Binary.ExternalEmbeddingStep
-import FirTalos.Binary.ExternalEmbeddingRelease
+module
+
+public import FirTalos.Binary.ExternalEmbeddingRetain
+public import FirTalos.Binary.ExternalEmbeddingStep
+public import FirTalos.Binary.ExternalEmbeddingRelease
 
 /-! # Preservation of continuing reference count instructions
 
@@ -8,6 +10,8 @@ For a decrement we transport successful releases in the forward direction.
 Only an incorrect static size can cause an invalid step under the source
 invariant. That error is visible in the embedded heap as well.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

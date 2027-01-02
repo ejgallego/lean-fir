@@ -1,5 +1,8 @@
-import Fir.Compiler.NatBanks
-import FirTalos.Binary.RuntimeHeadroomStore
+module
+
+public import Fir.Compiler.NatBanks
+public import FirTalos.Binary.RuntimeHeadroomStore
+import all Fir.Wasm.Emit.ResidentPanicReport
 
 /-!
 # Framing a private arithmetic prefix
@@ -9,6 +12,8 @@ private region. A call may leave arbitrary bytes in that region.
 Neither the report header, free-list words nor heap can observe such writes.
 No zero initialization or clearing of the private region is assumed.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Headroom

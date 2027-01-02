@@ -1,8 +1,12 @@
-import FirTalos.Binary.ExternalEntry
-import FirTalos.Binary.RuntimeHeadroomTail
-import FirTalos.Binary.RuntimeHeadroomGrowth
-import FirTalos.Binary.RuntimeHeadroomStore
-import FirTalos.HostedVoidEntry
+module
+
+public import FirTalos.Binary.ExternalEntry
+public import FirTalos.Binary.RuntimeHeadroomTail
+public import FirTalos.Binary.RuntimeHeadroomGrowth
+public import FirTalos.Binary.RuntimeHeadroomStore
+public import FirTalos.HostedVoidEntry
+import all FirTalos.HostedVoidEntry
+import all FirTalos.Binary.ClosedSource
 
 /-!
 # Headroom for regular and simple ground entries
@@ -12,6 +16,8 @@ host. The offset comes from the binary reservation and the source oracle
 is that of the contract. The concrete lookup, caller roots, and argument and
 result types come from the compiled artifacts and the original legal input.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

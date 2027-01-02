@@ -1,7 +1,9 @@
-import FirTalos.Binary.ExternalWordContract
-import FirTalos.Binary.ExternalWordBounds
-import FirTalos.Binary.ExternalWordOperation
-import FirTalos.Binary.LinkerFixedWidth
+module
+
+public import FirTalos.Binary.ExternalWordContract
+public import FirTalos.Binary.ExternalWordBounds
+public import FirTalos.Binary.ExternalWordOperation
+public import FirTalos.Binary.LinkerFixedWidth
 
 /-!
 # Binary contracts for private fixed-width declarations
@@ -10,6 +12,8 @@ The selected declarations come from the source program. The helper proof
 uses the full-width family so arbitrary arguments at the operation boundary
 are covered. Smaller arguments need additional range facts.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalSlots
@@ -22,7 +26,7 @@ open FirTalos.Binary.ExternalWords
 open FirTalos.Binary.LinkerFixedWidth FirTalos.Binary.ExternalOracleBridge
 open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
 
-private def Emits (n : Name) (f : Function) : Prop := emittedHelper n = some f
+def Emits (n : Name) (f : Function) : Prop := emittedHelper n = some f
 
 private theorem step_slots {n t : Name} {s : ResidentLinker.Step} {m out : Fir.Wasm.Module}
     (plain : isTailCallStep s = false) (ok : applyStep false s m = .ok out)
@@ -39,7 +43,7 @@ private theorem step_slots {n t : Name} {s : ResidentLinker.Step} {m out : Fir.W
   cases there.symm.trans there'
   exact hit
 
-private theorem fixed_installs (s : ResidentLinker.Step) (nc : s ≠ .cacheSets)
+theorem fixed_installs (s : ResidentLinker.Step) (nc : s ≠ .cacheSets)
     (plain : isTailCallStep s = false) {n : Name} (full : SupportedWidth n) :
     Installs Emits n s := by
   intro m out ok

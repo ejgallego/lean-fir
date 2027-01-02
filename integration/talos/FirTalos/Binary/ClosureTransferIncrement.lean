@@ -1,7 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.OperationCode
-import FirTalos.Binary.CacheFloor
-import FirTalos.Binary.ReadWriteOpsPlaced
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.OperationCode
+public import FirTalos.Binary.CacheFloor
+public import FirTalos.Binary.ReadWriteOpsPlaced
+
+@[expose] public section
 
 set_option autoImplicit false
 

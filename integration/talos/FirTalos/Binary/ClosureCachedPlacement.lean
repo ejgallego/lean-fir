@@ -1,8 +1,15 @@
-import FirTalos.Binary.ClosurePlacedHits
-import FirTalos.Binary.ClosurePlacement
-import FirTalos.Binary.ClosureSlots
+module
+
+public import FirTalos.Binary.ClosurePlacedHits
+public import FirTalos.Binary.ClosurePlacement
+public import FirTalos.Binary.ClosureSlots
+import all FirTalos.Binary.AllocOpsPlaced
+import all FirTalos.Binary.ClosurePlacement
+import all FirTalos.Binary.HostedClosureStart
 
 /-! Placement of closure helpers when pruning can change the number of cache slots. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Binary.HelperStays
@@ -10,10 +17,14 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (Front)
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open private projection_known_at from FirTalos.Binary.ClosurePlacement
-open private HasAllocator HasAllocator.keep Installed Installed.probe Installed.named
-  allocator_installed allocator_planned from FirTalos.Binary.AllocOpsPlaced
+open private HasAllocator.keep Installed.probe Installed.named allocator_installed
+  allocator_planned
+  from FirTalos.Binary.AllocOpsPlaced
+open FirTalos.Binary.HelperStays (Installed)
+open FirTalos.Binary.HelperStays (HasAllocator)
 open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep helperTailCalls)
-open private availableClosedApp_split postCacheSteps from FirTalos.Binary.HostedClosureStart
+open private availableClosedApp_split from FirTalos.Binary.HostedClosureStart
+open FirTalos.Linking (postCacheSteps)
 open FirTalos.Linking (midPreCacheSteps)
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact compileBinaryArtifact_source floorReportBytes)
 
@@ -72,7 +83,7 @@ private theorem allocatorBeforeProjection_append_prefix {xs ss : List ResidentLi
           simpa [AllocatorBeforeProjection] using
             ih (fun t mem => noProjection t (List.mem_cons_of_mem _ mem))
 
-private def AllocatorPassed (ss : List ResidentLinker.Step) (m : Fir.Wasm.Module) : Prop :=
+def AllocatorPassed (ss : List ResidentLinker.Step) (m : Fir.Wasm.Module) : Prop :=
   .allocator ∉ ss → HasAllocator m
 
 private theorem allocatorPassed_invariant :

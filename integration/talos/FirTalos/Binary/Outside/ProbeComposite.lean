@@ -1,5 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.Outside.ProbeRename
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.Outside.ProbeRename
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentString
+import all FirTalos.Binary.HelperStays
+import all FirTalos.Binary.LinkerStringRead
 
 /-!
 # Resident families that install another family first
@@ -8,6 +15,8 @@ The reference-count and float installers leave each direct declaration
 call unchanged. A string or byte array installer can also install the
 small scalar conversion needed by its implementation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow

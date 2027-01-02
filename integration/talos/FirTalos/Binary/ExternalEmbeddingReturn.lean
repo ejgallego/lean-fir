@@ -1,7 +1,11 @@
-import FirTalos.Binary.ExternalEmbeddingStep
-import FirTalos.Binary.ExternalEmbeddingLet
-import FirTalos.Binary.ExternalEmbeddingRelease
-import FirTalos.Binary.ExternalEmbeddingInit
+module
+
+public import FirTalos.Binary.ExternalEmbeddingStep
+public import FirTalos.Binary.ExternalEmbeddingLet
+public import FirTalos.Binary.ExternalEmbeddingRelease
+public import FirTalos.Binary.ExternalEmbeddingInit
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

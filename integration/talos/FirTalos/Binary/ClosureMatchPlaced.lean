@@ -1,4 +1,11 @@
-import FirTalos.Binary.ClosureBatch
+module
+
+public import FirTalos.Binary.ClosureBatch
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.ClosureBatch
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -63,9 +70,9 @@ private theorem closureMatch_name_helper_free {name : Name} {tail : String}
     rw [List.isPrefixOf_iff_prefix, String.toList_append]
     exact ⟨tail.toList, rfl⟩
   have hHelp : isHelper (Name.str .anonymous ("fir_cmatch_" ++ tail)) = true :=
-    Under.helper hUnder (by decide +kernel) (by decide +kernel)
+    Under.helper hUnder (by decide +kernel) (by decide_names)
   have hFree : Free (Name.str .anonymous ("fir_cmatch_" ++ tail)) :=
-    Under.free hUnder (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    Under.free hUnder (by decide +kernel) (by decide +kernel) (by decide_names)
   have hNeTake : Name.str .anonymous ("fir_cmatch_" ++ tail) ≠ takeClosureApplicationName := by
     intro hEq
     have hStr : "fir_cmatch_" ++ tail = "fir_take_closure_application" := by
@@ -151,7 +158,7 @@ theorem closureMatchFunction_facts {dispatch : Array Name} {op : RuntimeOp} {f :
         refine calls_append (calls_append (closureHeapBody_calls hCompCalls)
           (by simp [Calls, CallsOne])) (by simp [Calls, CallsOne])
       have hHelpCalls : Calls (fun n => isHelper n = true) _ :=
-        hBodyCalls.imp (fun n hn => by rw [hn]; decide +kernel) _
+        hBodyCalls.imp (fun n hn => by rw [hn]; decide_names) _
       have hBodyNoG : NoGlobals (
           closureHeapBody (
             [.localGet objectParam,

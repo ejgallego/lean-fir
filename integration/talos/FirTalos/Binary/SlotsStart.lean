@@ -1,5 +1,8 @@
-import FirTalos.Binary.SlotsKept
-import FirTalos.Binary.LinkerStart
+module
+
+public import FirTalos.Binary.SlotsKept
+public import FirTalos.Binary.LinkerStart
+import all FirTalos.Binary.BinaryPureBridge
 
 /-!
 # The cache slots at the start of a compiled binary
@@ -10,6 +13,8 @@ it either sets that global or traps, and a trap leaves the store as it was. So b
 compiled binary has flag 0, and after it slot `j` has flag 1 and the caller's value exactly when the caches have its
 name. Reading back right after the start therefore gives the caches of the caller.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

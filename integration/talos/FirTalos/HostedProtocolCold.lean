@@ -1,9 +1,23 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedApplyRouted
-import FirTalos.HostedProtocolWarm
-import FirTalos.HostedGeneralLazyEntry
-import FirTalos.HostedGeneralEntry
-import FirTalos.HostedExternalServiceBridge
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedApplyRouted
+public import FirTalos.HostedProtocolWarm
+public import FirTalos.HostedGeneralLazyEntry
+public import FirTalos.HostedGeneralEntry
+public import FirTalos.HostedExternalServiceBridge
+import all Fir.Wasm.Lower
+import all Fir.Wasm.Validate
+import all FirTalos.ExportRoutingRefinementTransport
+import all FirTalos.HostedBackend
+import all FirTalos.HostedDirectCall
+import all FirTalos.HostedGeneralInternalFallback
+import all FirTalos.HostedGeneralSimulation
+import all FirTalos.HostedEntry
+import all FirTalos.HostedDirectCallContract
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedCacheStep
+import all FirTalos.ExportRoutingRefinementPrecheck
 
 /-!
 # Cold-miss simulation for routed lazy exports (`HostedProtocolCold.lean`)
@@ -64,6 +78,8 @@ this module takes only 5 explicit premises:
    `AdaptedLayout n` (already derived unconditionally) to `HostedArtifact`
    (required by `HostedGeneralSimulation.SimStateRel`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -269,6 +285,7 @@ private theorem sizeOf_alt_lt_cases (cs : LCNF.Cases .impure)
     sizeOf alt < sizeOf (LCNF.Code.cases cs) := by
   cases cs with
   | mk typeName resultType discr alts =>
+      rw [Fir.LeanIR.CoreBodies.cases_alts_mk] at hMem
       have h1 : sizeOf alt < sizeOf alts := Array.sizeOf_lt_of_mem (Array.mem_toList_iff.mp hMem)
       simp only [LCNF.Code.cases.sizeOf_spec, LCNF.Cases.mk.sizeOf_spec]
       omega

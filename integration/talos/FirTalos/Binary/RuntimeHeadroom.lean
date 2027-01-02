@@ -1,5 +1,7 @@
-import FirTalos.Binary.RuntimeOperations
-import FirTalos.Binary.RuntimeHeadroomEntry
+module
+
+public import FirTalos.Binary.RuntimeOperations
+public import FirTalos.Binary.RuntimeHeadroomEntry
 
 /-!
 # Binary resource safety for resident runtime operations
@@ -9,6 +11,8 @@ sites. The ordinary proof covers all binary behaviors. The second
 instantiation excludes exhaustion within headroom. Both use the same
 decoded memory, caller state and installed helpers.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

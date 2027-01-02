@@ -1,6 +1,14 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.Outside.ProbeRewrites
-import FirTalos.Binary.Outside.ProbeStep
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.Outside.ProbeRewrites
+public import FirTalos.Binary.Outside.ProbeStep
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentUSize
+import all FirTalos.Binary.HelperStays
 
 /-!
 # Resident steps with inline replacements
@@ -9,6 +17,8 @@ Validation of the whole rewrite registry also covers every subset
 selected by the imports of a module. Apply it before the renaming of
 the remaining direct calls.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow

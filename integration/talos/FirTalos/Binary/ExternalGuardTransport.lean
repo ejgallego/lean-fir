@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalArgumentBounds
-import FirTalos.Binary.BinaryModel
+module
+
+public import FirTalos.Binary.ExternalArgumentBounds
+public import FirTalos.Binary.BinaryModel
 
 /-!
 # Transport across a source-valid argument guard
@@ -8,6 +10,8 @@ On requests related to a well-formed source request, a valid argument guard
 cannot change the target oracle. This transports host laws and the binary
 contract, including the host witnesses carried by binary headroom.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

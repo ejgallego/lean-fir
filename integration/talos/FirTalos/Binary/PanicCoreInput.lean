@@ -1,8 +1,12 @@
-import FirTalos.Binary.ReachPanicObserved
-import FirTalos.Binary.PanicCoreService
+module
+
+public import FirTalos.Binary.ReachPanicObserved
+public import FirTalos.Binary.PanicCoreService
 
 /-! A related argument vector and a successful source call supply the
 reporter's inputs, including the bytes of its public message. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

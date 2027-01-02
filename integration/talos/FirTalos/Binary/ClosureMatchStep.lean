@@ -1,11 +1,16 @@
-import FirTalos.Binary.ClosureJointProjection
-import FirTalos.Binary.ClosureMatchWalk
-import FirTalos.Binary.ClosureOrdinaryRuns
-import FirTalos.Binary.ClosureSharedBegin
-import FirTalos.Binary.ClosureTakeCalls
+module
+
+public import FirTalos.Binary.ClosureJointProjection
+public import FirTalos.Binary.ClosureMatchWalk
+public import FirTalos.Binary.ClosureOrdinaryRuns
+public import FirTalos.Binary.ClosureSharedBegin
+public import FirTalos.Binary.ClosureTakeCalls
+import all FirTalos.Binary.LinkerClosureRead
 
 /-! Termination of a strict closure matcher with its two application globals.
 A successful test may use a persistent, exclusive or shared closure. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint

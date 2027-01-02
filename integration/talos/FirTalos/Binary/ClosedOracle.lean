@@ -1,4 +1,6 @@
-import FirTalos.HostedProtocolRegular
+module
+
+public import FirTalos.HostedProtocolRegular
 
 /-!
 # Oracle independence for internal modules
@@ -7,6 +9,8 @@ Oracle admissibility includes equivariance even for requests the module
 can never make. Transfer the contract itself along source-step equality,
 including earlier evaluations certifying the caller's genuine caches.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

@@ -1,6 +1,12 @@
-import FirTalos.Binary.LinkerStringPosRaw
-import Fir.Wasm.Emit.ResidentPanicReport
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.Binary.LinkerStringPosRaw
+public import Fir.Wasm.Emit.ResidentPanicReport
+public import Batteries.Tactic.OpenPrivate
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentArray
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -11,7 +17,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary
 open private panicDefaultParam panicMessageParam from Fir.Wasm.Emit.ResidentPanicReport
 
-private def panicRuntimeRewrite (increment release : Name) : Fir.Wasm.Instruction → Fir.Wasm.Instruction
+def panicRuntimeRewrite (increment release : Name) : Fir.Wasm.Instruction → Fir.Wasm.Instruction
   | .call (.runtime (.inc 1 true)) => .call (.declaration increment)
   | .call (.runtime (.dec 1 false none)) => .call (.declaration release)
   | instruction => instruction
@@ -24,10 +30,10 @@ def linkedPanicSource (increment release : Name) : Fir.Wasm.Function :=
     body := ResidentPanicReport.panicFunction.body.map (panicRuntimeRewrite increment release) }
 
 theorem panicAppendName_free : FirTalos.Linker.Free ResidentPanicReport.appendName := by
-  refine ⟨by decide +kernel, by decide +kernel, ?_⟩
+  refine ⟨by decide_names, by decide_names, ?_⟩
   intro h mem eq
   have none : (ResidentArray.boundsFunctions.all fun h =>
-      !(h.name == ResidentPanicReport.appendName)) = true := by decide +kernel
+      !(h.name == ResidentPanicReport.appendName)) = true := by decide_names
   have hnot := Array.all_eq_true_iff_forall_mem.mp none h mem
   simp [eq] at hnot
 

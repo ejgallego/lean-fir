@@ -1,5 +1,8 @@
-import FirTalos.Binary.ResetReuseOpsPlaced
-import FirTalos.Binary.RuntimeOperations
+module
+
+public import FirTalos.Binary.ResetReuseOpsPlaced
+public import FirTalos.Binary.RuntimeOperations
+import all Fir.Wasm.Emit.BinaryNames
 
 /-!
 # Raw reset and reuse in the binary contract
@@ -8,6 +11,8 @@ The strict host functions exist, but no linked code can use them in a closed
 module. The import-table proof includes the non-allocating operations, whose
 USize reads and writes execute through generated code.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

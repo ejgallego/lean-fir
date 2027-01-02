@@ -1,7 +1,11 @@
-import FirTalos.Binary.KindsKept
-import FirTalos.Binary.RoutedRows
-import FirTalos.Binary.BoundConstants
-import FirTalos.HostedUnslottedLazy
+module
+
+public import FirTalos.Binary.KindsKept
+public import FirTalos.Binary.RoutedRows
+public import FirTalos.Binary.BoundConstants
+public import FirTalos.HostedUnslottedLazy
+import all FirTalos.Binary.HostedStoreStart
+import all FirTalos.HostedBackend
 
 /-!
 # Shared facts for a routed binary and hosted instance
@@ -10,6 +14,8 @@ The two artifacts may differ in their function rows. They have the same
 imports and closure tables, and the hosted module has a slot for every
 source constant. The proof is independent of the runtime import family.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

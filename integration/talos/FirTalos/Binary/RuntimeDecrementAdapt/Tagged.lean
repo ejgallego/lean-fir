@@ -1,8 +1,11 @@
-import FirTalos.Binary.NonAllocatingCoreContract
-import FirTalos.Binary.DecrementTypes
-import FirTalos.Binary.DecrementSlots
-import FirTalos.HostedAdapterCoverage
-import FirTalos.HostedProtocolRoutedAdapt
+module
+
+public import FirTalos.Binary.NonAllocatingCoreContract
+public import FirTalos.Binary.DecrementTypes
+public import FirTalos.Binary.DecrementSlots
+public import FirTalos.HostedAdapterCoverage
+public import FirTalos.HostedProtocolRoutedAdapt
+import all FirTalos.HostedBackend
 
 /-!
 # Tagged entry parameters and internal writes
@@ -10,6 +13,8 @@ import FirTalos.HostedProtocolRoutedAdapt
 Legal related inputs determine the initial tagged locals. The execution
 hypothesis concerns subsequent writes and arguments of internal calls.
 -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Binary.RuntimeDecrementAdapt
@@ -32,7 +37,7 @@ open private checkedParamRows addDeclarationParams_checkedRows from FirTalos.Hos
 
 section TaggedKindsBridge
 
-private def taggedLocalsSmall (f : Function) (ls : Wasm.Locals) : Prop :=
+def taggedLocalsSmall (f : Function) (ls : Wasm.Locals) : Prop :=
   ∀ i, kindAt f i = some .tagged → ∃ v, ls.get i = some v ∧ Shape.small.Fits v
 
 private def taggedCallStack : List StructuredWasmFrame → List Function → Prop

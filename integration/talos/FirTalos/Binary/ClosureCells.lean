@@ -1,7 +1,13 @@
-import FirTalos.Binary.ClosureFront
-import FirTalos.Binary.ClosureDecls
+module
+
+public import FirTalos.Binary.ClosureFront
+public import FirTalos.Binary.ClosureDecls
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.HostedClosureStart
 
 /-! Initial closure globals of a compiled binary, including cached programs. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking
@@ -11,10 +17,10 @@ open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan)
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
 open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
-open private availableClosedApp_split closure_plans applySteps_append_ok postCacheSteps
-  applySteps_preAlloc probe_runtime_fragment allocator_step_globals
-  closureProjections_step_globals
+open private availableClosedApp_split closure_plans applySteps_append_ok applySteps_preAlloc
+  probe_runtime_fragment allocator_step_globals closureProjections_step_globals
   from FirTalos.Binary.HostedClosureStart
+open FirTalos.Linking (postCacheSteps)
 open FirTalos.Linking (midPreCacheSteps)
 
 /-- The nonempty plan probes every live operation, so the projection pass

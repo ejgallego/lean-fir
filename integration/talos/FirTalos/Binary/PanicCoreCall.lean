@@ -1,9 +1,18 @@
-import FirTalos.Binary.PanicCoreEntry
-import FirTalos.Binary.ExternalArraySize
-import FirTalos.Binary.JointIdle
+module
+
+public import FirTalos.Binary.PanicCoreEntry
+public import FirTalos.Binary.ExternalArraySize
+public import FirTalos.Binary.JointIdle
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.HostedEntryRuns
+import all FirTalos.Binary.JointIdle
+import all FirTalos.Binary.PanicCoreRoom
+import all FirTalos.HostedGeneralExternalCall
 
 /-! Any successful invocation of the reporting slot on a covered run
 supplies the exact arguments and byte charge required by the link proof. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -92,7 +101,10 @@ theorem reporter_at_slot {mod entries entry art hosted before p s d c ρ g₀ g 
   have results : row.signature.results = #[.tobject] := by
     rw [signature_of_compiled site.compiled mem key]; rfl
   have selected := resolvedExternalImportAt_in hosted.adaptedFromSource resolved at_ key metadata results
-  exact ⟨⟨decl, attr, found, ext, rfl⟩, _, rfl, rfl, selected.2⟩
+  have core : Spec.isPanicCore Fir.Wasm.Emit.ResidentPanicReport.panicFunction.name attr = true := by
+    simp [Spec.isPanicCore, Fir.Wasm.Emit.ResidentPanicReport.panicFunction,
+      Fir.Wasm.Emit.ResidentPanicReport.panicFunctionFor]
+  exact ⟨⟨decl, attr, found, ext, core⟩, _, rfl, core, selected.2⟩
 
 private theorem report_args_of_event {a : Wasm.Store Host} {vs : List Wasm.Value} {e : ConcreteExternalEvent}
     (named : e.name = panicFunction.name) (panic : e.isPanicCore = true)

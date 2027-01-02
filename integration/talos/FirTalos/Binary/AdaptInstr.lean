@@ -1,6 +1,7 @@
 module
 
 public import FirTalos.Adapter
+public import FirTalos.Binary.DecideLocals
 
 /-!
 # Computing instruction bodies for resident helper proofs
@@ -50,11 +51,11 @@ def instr (k : Fragment) (locals : List (FVarId × AbiKind)) (calls : List (Name
     match i with
     | .i32Const _ v => some (.const v)
     | .i64Const _ v => some (.constI64 v)
-    | .localGet fv | .localGetObject fv => (findFVar? locals fv).map .localGet
-    | .localSet fv => (findFVar? locals fv).map .localSet
+    | .localGet fv | .localGetObject fv => (DecideNames.position fv locals).map .localGet
+    | .localSet fv => (DecideNames.position fv locals).map .localSet
     | .globalGet i _ => some (.globalGet i)
     | .globalSet i _ => some (.globalSet i)
-    | .call (.declaration n) => (calls.lookup n).map .call
+    | .call (.declaration n) => (DecideNames.lookupName n calls).map .call
     | .i32Eqz => some .eqz
     | .i32Eq => some .eq
     | .i32Ne => some .ne
@@ -96,7 +97,7 @@ def instr (k : Fragment) (locals : List (FVarId × AbiKind)) (calls : List (Name
         match instrs k locals calls (none :: labels) t, instrs k locals calls (none :: labels) e with
         | some a, some b => some (.iff 0 0 a b)
         | _, _ => none
-    | .br l => (findLabel? labels l).map .br
+    | .br l => (DecideNames.labelPosition l labels).map .br
     | .ret => some .ret
     | .unreachable => some .unreachable
     | _ => none
@@ -127,15 +128,13 @@ theorem instr_sound (hCalls : ∀ p ∈ calls, callIndex? sm (.declaration p.1) 
     cases i with
     | localGet fv | localGetObject fv | localSet fv | br fv =>
       obtain ⟨idx, found, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp [instruction, found, pure, Except.pure]
+      simp [instruction, DecideNames.findFVar?_eq, DecideNames.findLabel?_eq, found, pure, Except.pure]
     | call t =>
       cases t with
       | runtime => cases h
       | declaration nm =>
         obtain ⟨idx, found, rfl⟩ := Option.map_eq_some_iff.mp h
-        have mem : (nm, idx) ∈ calls := by
-          obtain ⟨xs, ys, rfl, _⟩ := List.lookup_eq_some_iff.mp found
-          simp
+        have mem : (nm, idx) ∈ calls := DecideNames.mem_of_lookupName found
         simp [instruction, hCalls _ mem, pure, Except.pure]
     | block l body | loop l body =>
       obtain ⟨out, ok, rfl⟩ := Option.map_eq_some_iff.mp h

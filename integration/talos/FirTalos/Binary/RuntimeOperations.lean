@@ -1,17 +1,31 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.ClosedSource
-import FirTalos.Binary.HostedView
-import FirTalos.Binary.HostedNumbers
-import FirTalos.Binary.HostedWrite
-import FirTalos.Binary.HostedIncrement
-import FirTalos.Binary.HostedDelete
-import FirTalos.Binary.HostedDecrement
-import FirTalos.Binary.LinkerAllocCtor
-import FirTalos.Binary.LinkerPartialApply
-import FirTalos.Binary.LinkerBox
-import FirTalos.Binary.LinkerLiteral
-import FirTalos.Binary.HelperStays
-import FirTalos.ConcreteResolver
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.ClosedSource
+public import FirTalos.Binary.HostedView
+public import FirTalos.Binary.HostedNumbers
+public import FirTalos.Binary.HostedWrite
+public import FirTalos.Binary.HostedIncrement
+public import FirTalos.Binary.HostedDelete
+public import FirTalos.Binary.HostedDecrement
+public import FirTalos.Binary.LinkerAllocCtor
+public import FirTalos.Binary.LinkerPartialApply
+public import FirTalos.Binary.LinkerBox
+public import FirTalos.Binary.LinkerLiteral
+public import FirTalos.Binary.HelperStays
+public import FirTalos.ConcreteResolver
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Validate
+import all FirTalos.HostedBackend
+import all Fir.Wasm.Emit.ResidentScalarBox
 
 /-!
 # Resident runtime operations dispatcher
@@ -48,6 +62,8 @@ Structure:
    (`operation_of_coreOpSpec`, `residentOperations_of_core`,
    `binaryArtifactRefines_regular_core`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

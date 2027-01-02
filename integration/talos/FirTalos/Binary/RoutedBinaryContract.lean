@@ -1,7 +1,9 @@
-import FirTalos.Binary.ClosurePositions
-import FirTalos.Binary.RoutedArtifact
-import FirTalos.Binary.RoutedSuccess
-import FirTalos.Binary.ExternalWarmContract
+module
+
+public import FirTalos.Binary.ClosurePositions
+public import FirTalos.Binary.RoutedArtifact
+public import FirTalos.Binary.RoutedSuccess
+public import FirTalos.Binary.ExternalWarmContract
 
 /-!
 # What remains of hosted compilation after successful binary linking
@@ -10,6 +12,8 @@ The linker has already checked the prepared names and routed the exports.
 The raw route succeeds and keeps symbolic validation. The remaining
 failure case records a rejection by the Talos module validator.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

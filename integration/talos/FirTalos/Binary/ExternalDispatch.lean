@@ -1,10 +1,14 @@
-import FirTalos.Binary.ExternalCore
-import FirTalos.Binary.ExternalOperations
-import FirTalos.Binary.ExternalLayout
+module
+
+public import FirTalos.Binary.ExternalCore
+public import FirTalos.Binary.ExternalOperations
+public import FirTalos.Binary.ExternalLayout
 
 /-!
 # One mixed operation table for refinement and resource safety
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

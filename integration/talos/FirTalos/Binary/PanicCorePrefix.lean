@@ -1,7 +1,12 @@
-import FirTalos.Binary.PanicCoreTrace
+module
+
+public import FirTalos.Binary.PanicCoreTrace
+import all FirTalos.HostedGeneralSimulation
 
 /-! Any live state before a simulated checkpoint inherits its trace facts.
 A terminal checkpoint is also usable, including exhaustion and defined failure. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

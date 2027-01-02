@@ -49,8 +49,9 @@ open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep callSiteR
   helperTailCalls applyPersistentPlan)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
-open private HasExtImport hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
+open private hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
   from FirTalos.Binary.NatDecisionContract
+open FirTalos.Binary.NatDecisionContract (HasExtImport)
 open FirTalos.Linking.FixedWidthNat (HasNames)
 open FirTalos.Linker (persistentPlan probeModule)
 open private rewriteFunctionBatch_name plan_hasNames_of_old hasNames_of_has hasNames_of_names

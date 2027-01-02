@@ -1,8 +1,13 @@
-import FirTalos.Binary.ClosureJointPlacement
-import FirTalos.Binary.ClosureProjWalk
-import FirTalos.Binary.ClosureReuseTraps
+module
+
+public import FirTalos.Binary.ClosureJointPlacement
+public import FirTalos.Binary.ClosureProjWalk
+public import FirTalos.Binary.ClosureReuseTraps
+import all FirTalos.Binary.ClosureAppState
 
 /-! Non-releasing projections in both modes of the joint table. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint

@@ -1,9 +1,13 @@
-import FirTalos.Binary.ClosureJointProjection
-import FirTalos.Binary.ClosureTakePlacement
-import FirTalos.Binary.ClosureMatchTraps
-import FirTalos.Binary.ClosureMatchWalk
+module
+
+public import FirTalos.Binary.ClosureJointProjection
+public import FirTalos.Binary.ClosureTakePlacement
+public import FirTalos.Binary.ClosureMatchTraps
+public import FirTalos.Binary.ClosureMatchWalk
 
 /-! Mismatches and persistent hits in the joint table, with or without cache slots. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint

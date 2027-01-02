@@ -1,9 +1,13 @@
-import FirTalos.Binary.ContractConstantsWarm
-import FirTalos.Binary.ExternalWarmCompiled
+module
+
+public import FirTalos.Binary.ContractConstantsWarm
+public import FirTalos.Binary.ExternalWarmCompiled
 
 /-!
 # A binary contract with routed import agreement derived from compilation
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

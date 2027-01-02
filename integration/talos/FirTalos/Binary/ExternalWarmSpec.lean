@@ -1,6 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.RuntimeOperations
-import FirTalos.Binary.DecrementHeadroomOperations
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.RuntimeOperations
+public import FirTalos.Binary.DecrementHeadroomOperations
+import all FirTalos.Binary.DecrementHeadroomOperations
+import all FirTalos.Binary.RuntimeOperations
+
+@[expose] public section
 
 set_option autoImplicit false
 

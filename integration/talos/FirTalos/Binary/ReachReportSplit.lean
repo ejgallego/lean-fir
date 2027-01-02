@@ -1,6 +1,10 @@
-import FirTalos.Binary.ReachPanicWorld
+module
+
+public import FirTalos.Binary.ReachPanicWorld
 
 /-! Split reached source outcomes while retaining public panic reports. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

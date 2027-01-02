@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalArgumentSound
-import FirTalos.Binary.ExternalImportContract
+module
+
+public import FirTalos.Binary.ExternalArgumentSound
+public import FirTalos.Binary.ExternalImportContract
 
 /-!
 # Scalar helper bounds from declaration types
@@ -9,6 +11,8 @@ declared range. This theorem derives that range for every related request
 and keeps both the binary behavior and the public headroom condition on
 the original scalar oracle.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

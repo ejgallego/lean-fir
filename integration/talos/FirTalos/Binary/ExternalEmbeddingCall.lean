@@ -1,6 +1,8 @@
-import FirTalos.Binary.ExternalEmbeddingHeap
-import Fir.LeanIR.Spec.Proofs.ArgsLive
-import FirTalos.Binary.ExternalWordEffect
+module
+
+public import FirTalos.Binary.ExternalEmbeddingHeap
+public import Fir.LeanIR.Spec.Proofs.ArgsLive
+public import FirTalos.Binary.ExternalWordEffect
 
 /-!
 # Dispatch of scalar calls in two related source runs
@@ -9,6 +11,8 @@ A scalar response agrees on the returned bits, world and report. Its heap
 can be larger on the witness side. The relation only uses preservation of
 the old prefix there.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

@@ -1,7 +1,13 @@
-import FirTalos.Binary.InternalHeadroom
-import FirTalos.Binary.VoidEntry
-import FirTalos.HostedResetReuseExec
-import FirTalos.HostedGeneralExternalCall
+module
+
+public import FirTalos.Binary.InternalHeadroom
+public import FirTalos.Binary.VoidEntry
+public import FirTalos.HostedResetReuseExec
+public import FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedResetReuseExec
+import all FirTalos.HostedGeneralSimulation
 
 /-!
 # Closed source executions with runtime imports
@@ -12,6 +18,8 @@ reference counting, etc.) do not give the source machine an external call.
 We reason directly about its transitions, including recursive calls, over-
 application and lazy frames, without any termination or safety hypothesis.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

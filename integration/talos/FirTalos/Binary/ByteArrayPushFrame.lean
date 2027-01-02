@@ -1,10 +1,12 @@
-import Fir.Compiler.ByteArrayPushHost
-import FirTalos.Binary.ContainerAlloc
-import FirTalos.Binary.LinkerLiteral
-import FirTalos.Binary.LinkerStringPosRaw
-import FirTalos.Binary.LinkerByteArray
-import FirTalos.Binary.ClosureRegionRelease
-import FirTalos.Binary.ArrayPushRecycle
+module
+
+public import Fir.Compiler.ByteArrayPushHost
+public import FirTalos.Binary.ContainerAlloc
+public import FirTalos.Binary.LinkerLiteral
+public import FirTalos.Binary.LinkerStringPosRaw
+public import FirTalos.Binary.LinkerByteArray
+public import FirTalos.Binary.ClosureRegionRelease
+public import FirTalos.Binary.ArrayPushRecycle
 
 /-!
 # Memory frame, allocation, in-place update, and release bridges for `ByteArray.push`
@@ -21,6 +23,8 @@ and `LinkerByteArray` Wasm execution theorems:
    refcount cases (persistent, sticky/frozen, shared decrement, unique free+recycle)
    and preserves `R` via `Allocating.keep` / `StoreView.push`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

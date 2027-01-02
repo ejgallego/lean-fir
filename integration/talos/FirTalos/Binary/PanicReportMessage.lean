@@ -1,6 +1,11 @@
-import FirTalos.HostedExternalServiceBridge
-import FirTalos.Binary.HostedView
-import FirTalos.Binary.LinkerStringPosRaw
+module
+
+public import FirTalos.HostedExternalServiceBridge
+public import FirTalos.Binary.HostedView
+public import FirTalos.Binary.LinkerStringPosRaw
+import all FirTalos.HostedExternalServiceBridge
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,7 +1,16 @@
-import FirTalos.Binary.CacheShips
-import FirTalos.Binary.CachePlaced
-import FirTalos.Binary.FrontierSlots
-import FirTalos.Binary.HostedSized
+module
+
+public import FirTalos.Binary.CacheShips
+public import FirTalos.Binary.CachePlaced
+public import FirTalos.Binary.FrontierSlots
+public import FirTalos.Binary.HostedSized
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Emit.CachedExport
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.LinkerCacheSet
 
 /-!
 # The floor of the cache helpers in a compiled binary
@@ -12,6 +21,8 @@ the allocator is there (`SlotsReady`). So the floor is above the frontier, which
 (`FrontierAt`), and pruning keeps this order. In the output the floor is therefore not the frontier and not a slot of the
 program, which is what the store relation asks of a global that the cache operation may move (`Floating`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.HelperStays
@@ -114,7 +125,7 @@ theorem link_counts_caches_floor {config : ResidentPanicReport.Config} {policy :
 /-! ## The frontier and the floor in the output -/
 
 theorem allocate_free : Free ResidentAllocator.allocateName :=
-  Under.free (pre := "fir_heap_alloc") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  Under.free (pre := "fir_heap_alloc") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide_names)
 
 /-- The allocator reads its global. -/
 theorem allocate_index {ρ : Nat → Nat} {a b : Nat}

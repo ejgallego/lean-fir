@@ -1,7 +1,12 @@
-import FirTalos.Binary.RuntimeHeadroom
-import FirTalos.Binary.ClosedOracle
-import FirTalos.HostedSimpleGround
-import FirTalos.HostedVoidEntry
+module
+
+public import FirTalos.Binary.RuntimeHeadroom
+public import FirTalos.Binary.ClosedOracle
+public import FirTalos.HostedSimpleGround
+public import FirTalos.HostedVoidEntry
+import all FirTalos.HostedVoidEntry
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,8 @@
-import FirTalos.Binary.ContractConstants
-import FirTalos.Binary.ExternalWarmRows
-import FirTalos.Binary.RoutedPlaced
+module
+
+public import FirTalos.Binary.ContractConstants
+public import FirTalos.Binary.ExternalWarmRows
+public import FirTalos.Binary.RoutedPlaced
 
 /-!
 # The contract of a compiled binary with constants, with its operations proved
@@ -12,6 +14,8 @@ that the callers of `getTag` keep the scratch locals apart, and `WarmImports.ope
 operations. So the contract holds with these premises left: the facts on the imports and the closure tables after
 routing (`WarmImports`), that the checked decrements of the prepared source are unchanged, and `noGround`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

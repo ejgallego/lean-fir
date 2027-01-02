@@ -1706,7 +1706,7 @@ def midPreCacheSteps : List ResidentLinker.Step :=
   [.constructors, .immediateNaturals, .partialApplications, .setters, .increments,
     .releases, .tagSetters]
 
-private def postCacheSteps : List ResidentLinker.Step :=
+def postCacheSteps : List ResidentLinker.Step :=
   [.scalarBoxesAvailable, .numericAvailable, .bigNumeric, .natArithmeticAvailable,
     .fixedWidthAvailable, .floatAvailable, .arraysTrustedAvailable,
     .byteArraysTrustedAvailable, .natModAvailable, .natShiftAvailable,

@@ -1,5 +1,10 @@
-import FirTalos.HostedValidate.Stack
-import Fir.Wasm.LoweredCalls
+module
+
+public import FirTalos.HostedValidate.Stack
+public import Fir.Wasm.LoweredCalls
+public import FirTalos.Binary.HelperStays
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -100,7 +105,7 @@ private theorem applyResultNotParam
     applyResultId = none
   rw [findLocalKind_append]
   simp only [findLocalKind?]
-  have closureNe : (applyClosureId.name == applyResultId.name) = false := by decide
+  have closureNe : (applyClosureId.name == applyResultId.name) = false := by decide_names
   rw [closureNe]
   simp only [Bool.false_eq_true, ↓reduceIte]
   exact findApplyArgNotResult n

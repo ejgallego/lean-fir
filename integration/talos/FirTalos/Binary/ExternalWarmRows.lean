@@ -1,6 +1,8 @@
-import FirTalos.Binary.ExternalWarmRoom
-import FirTalos.Binary.SlotsWarm
-import FirTalos.Binary.RoutedRows
+module
+
+public import FirTalos.Binary.ExternalWarmRoom
+public import FirTalos.Binary.SlotsWarm
+public import FirTalos.Binary.RoutedRows
 
 /-!
 # The warm runtime rows of a routed binary
@@ -10,6 +12,8 @@ its initial globals hold two slots per initializer. Each imported runtime
 operation keeps its index under routing and renaming. For each such row we
 prove the reporting and bounded operations on the very same linking table.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

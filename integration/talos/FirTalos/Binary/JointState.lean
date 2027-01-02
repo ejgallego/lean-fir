@@ -1,4 +1,7 @@
-import FirTalos.Binary.JointContract
+module
+
+public import FirTalos.Binary.JointContract
+import all FirTalos.Binary.HostedStoreStart
 
 /-!
 # The application in progress beside the store relation
@@ -15,6 +18,8 @@ notices.
   the program keeps it when it writes a global of its own.
 * `JointOperations`: every operation of one linked module, for the run that observes and for the bounded run.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

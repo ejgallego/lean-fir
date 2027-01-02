@@ -1,5 +1,8 @@
-import FirTalos.Binary.RuntimeDecrementBridge
-import FirTalos.Binary.RuntimeHeadroomTail
+module
+
+public import FirTalos.Binary.RuntimeDecrementBridge
+public import FirTalos.Binary.RuntimeHeadroomTail
+import all FirTalos.Binary.HostedInstanceRuns
 
 /-!
 # Cursor bounds across checked-decrement specialization
@@ -8,6 +11,8 @@ Each step on the specialized machine matches one or more source steps.
 The matched stores have the same cursor. A finite source outcome under
 the bound must be a return, which excludes the trap case of the match.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalArgumentBounds
-import FirTalos.Binary.ExternalGrowth
+module
+
+public import FirTalos.Binary.ExternalArgumentBounds
+public import FirTalos.Binary.ExternalGrowth
 
 /-!
 # Guarded external calls
@@ -8,6 +10,8 @@ A guard can reject an ordinary call before invoking the external oracle.
 Every successful call therefore has the same concrete response as the
 unguarded one. Panic handling is independent of the oracle.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalOracleBridge

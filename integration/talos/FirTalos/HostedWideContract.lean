@@ -1,4 +1,6 @@
-import FirTalos.HostedSimpleGround
+module
+
+public import FirTalos.HostedSimpleGround
 
 /-!
 # The contract of the hosted backend with closures
@@ -10,6 +12,8 @@ wide ownership check accepts.
 not resolve. A closure of a function that is too late in the table cannot be
 allocated.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

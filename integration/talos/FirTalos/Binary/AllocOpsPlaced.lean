@@ -1,9 +1,20 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.GroundContract
-import FirTalos.Binary.DecrementHeadroom
-import FirTalos.Binary.DecrementHeadroomOperations
-import FirTalos.Binary.CoreHelperStays
-import FirTalos.Binary.NonAllocatingCoreContract
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.GroundContract
+public import FirTalos.Binary.DecrementHeadroom
+public import FirTalos.Binary.DecrementHeadroomOperations
+public import FirTalos.Binary.CoreHelperStays
+public import FirTalos.Binary.NonAllocatingCoreContract
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all FirTalos.Binary.HelperStays
 
 /-!
 # Placement and binary refinement of allocating operations
@@ -25,6 +36,8 @@ all regular entries and composes with the nonvoid refinement bridge.
 The prepared-source theorem remains available with its original signature.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 
 namespace FirTalos.Binary.HelperStays
@@ -43,7 +56,7 @@ open Fir.Wasm.Emit.ResidentLinker (applySteps)
 
 /-- The group witnesses the calls made by a helper across persistent plans.
 A probe can keep just the name and an empty body. -/
-private def Installed (m : Fir.Wasm.Module) (name : Name) : Prop :=
+def Installed (m : Fir.Wasm.Module) (name : Name) : Prop :=
   ∃ fs, Group fs ∧ Has m.functions fs ∧ ∃ f ∈ fs, f.name = name
 
 private theorem Installed.named {m : Fir.Wasm.Module} {n : Name} (h : Installed m n) :
@@ -68,7 +81,7 @@ private theorem Installed.keep {m out : Fir.Wasm.Module} {n : Name} (h : Install
   obtain ⟨fs, group, has, mem⟩ := h
   exact ⟨fs, group, keep group has, mem⟩
 
-private def HasAllocator (m : Fir.Wasm.Module) : Prop :=
+def HasAllocator (m : Fir.Wasm.Module) : Prop :=
   Installed m allocateName ∧ Installed m recycleName
 
 private theorem HasAllocator.keep {m out : Fir.Wasm.Module} (h : HasAllocator m)
@@ -281,9 +294,9 @@ def AllocatingMaker (source : Fir.Wasm.Module) : Maker :=
 private theorem box_core_of_spec {kind : BoxedScalarKind} {result : AbiKind} {f : Function}
     (spec : BoxFunctionSpec kind result f) : CoreHelper f := by
   cases spec with
-  | uint8 => exact boxUInt8Function_pure.toCoreHelper (by decide +kernel)
-  | uint16 => exact boxUInt16Function_pure.toCoreHelper (by decide +kernel)
-  | uint16Tagged => exact boxUInt16TaggedFunction_pure.toCoreHelper (by decide +kernel)
+  | uint8 => exact boxUInt8Function_pure.toCoreHelper (by decide_names)
+  | uint16 => exact boxUInt16Function_pure.toCoreHelper (by decide_names)
+  | uint16Tagged => exact boxUInt16TaggedFunction_pure.toCoreHelper (by decide_names)
   | uint32 => exact boxUInt32Function_core
   | uint64 => exact boxUInt64Function_core
   | uint64Object => exact boxUInt64ObjectFunction_core

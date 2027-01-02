@@ -1,9 +1,16 @@
-import FirTalos.Binary.ClosureJointProjection
-import FirTalos.Binary.ClosureRegion
+module
+
+public import FirTalos.Binary.ClosureJointProjection
+public import FirTalos.Binary.ClosureRegion
+import all FirTalos.Binary.ClosureAppState
+import all FirTalos.Binary.HostedClosureMatches
+import all FirTalos.Binary.LinkerClosureRead
 
 /-! A pending projection can read an exclusive closure after the matcher has
 consumed its last reference. The strict projection guard supplies the snapshot
 of the captures. The matcher supplies the region and its size. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking

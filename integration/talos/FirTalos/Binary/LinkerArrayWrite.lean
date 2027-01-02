@@ -1,14 +1,23 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentArray
-import FirTalos.Binary.AdaptInstr
-import FirTalos.Binary.LinkerStringRead
-import FirTalos.Binary.LinkerStringPosRaw
-import FirTalos.Binary.LinkerAllocBlock
-import FirTalos.Binary.HostedRelease
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.ExternalArrayHeader
-import FirTalos.Binary.ArrayTail
-import FirTalos.Binary.ContainerTail
+module
+
+public import FirTalos.Binary.DecideTail
+public import Fir.LeanIR.CoreBodiesStrings
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentArray
+public import FirTalos.Binary.AdaptInstr
+public import FirTalos.Binary.LinkerStringRead
+public import FirTalos.Binary.LinkerStringPosRaw
+public import FirTalos.Binary.LinkerAllocBlock
+public import FirTalos.Binary.HostedRelease
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.ExternalArrayHeader
+public import FirTalos.Binary.ArrayTail
+public import FirTalos.Binary.ContainerTail
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentString
+import all FirTalos.Binary.LinkerStringPosRaw
+import all FirTalos.Binary.LinkerStringRead
 
 /-!
 # Resident Binary Linker Placement, Headroom, and `HostedStoreRel` Refinement for `Array` Writes
@@ -48,6 +57,8 @@ emitted by `Fir.Wasm.Emit.ResidentArray`:
   and dynamically by `wp_trustedSetCallSiteProg_exclusive` / `wp_trustedSetBangCallSiteProg_exclusive`).
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 
 namespace FirTalos.Binary.LinkerArrayWrite
@@ -81,7 +92,7 @@ open Fir.Wasm.Emit.ResidentArray (pushFunctionFor popFunctionFor swapFunctionFor
 open Fir.Wasm.Emit.ResidentArray (ProofIndexValidation)
 open Fir.Wasm.Emit.ResidentArray (internalizeSelected functionsFor InputValidation)
 
-open private isHelper_of_name free_of_name extName_from_bytes name_toString_2 noSelfTail_of_callsNe
+open private isHelper_of_name free_of_name extName_from_bytes noSelfTail_of_callsNe
   from FirTalos.Binary.LinkerStringPosRaw
 
 /-! ## Section 1: Public Aliases, Helper Invariants, and Call-Site Audit Witnesses -/
@@ -301,15 +312,15 @@ private theorem isHelper_swapElementsName :
   isHelper_of_name _ "fir_array_swap_elements" rfl (by decide) (by decide)
 
 private theorem arrayExtName_eq (b res : String)
-    (hbP : b.utf8ByteSize > 0) (hbF : Lean.isIdFirst b.front = true)
-    (hbR : ((b.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true)
+    (hbP : b.utf8ByteSize > 0) (hbF : b.toList.head?.any (fun c => c.isAlpha || c == '_') = true)
+    (hbR : b.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true)
     (hB : ("Array." ++ b).toByteArray.data.toList.all (fun x => x.toNat < 128) = true)
     (hR : "fir_ext_" ++ String.ofList
         ((("Array." ++ b).toByteArray.data.toList.map fun x => Char.ofNat x.toNat).map
           fun c => if c == '.' then '_' else c) = res) :
     ResidentArray.externalName (Name.str (Name.str .anonymous "Array") b) = Name.mkSimple res :=
   extName_from_bytes (Name.str (Name.str .anonymous "Array") b) ("Array." ++ b) res
-    (name_toString_2 "Array" b (by decide) (by decide) (by decide) hbP hbF hbR) hB hR
+    (Fir.LeanIR.CoreBodies.toString_of_parts_2 "Array" b (by decide) (by decide) (by decide) hbP hbF hbR) hB hR
 
 theorem extName_emptyWithCapacity :
     ResidentArray.externalName ``Array.emptyWithCapacity = `fir_ext_Array_emptyWithCapacity :=
@@ -759,8 +770,9 @@ open private callSite_slots_id not_contains_of_not_mem
   string_selected_slots byteArray_selected_slots
   from FirTalos.Binary.LinkerStringRead
 
-private theorem callTarget_ne_of_beq_false {a b : CallTarget} (h : (a == b) = false) : a ≠ b :=
-  fun hEq => by subst hEq; simp at h
+private theorem callTarget_ne_of_beq_false {a b : CallTarget} (h : FirTalos.Binary.DecideNames.sameTarget a b = false) :
+    a ≠ b :=
+  FirTalos.Binary.DecideNames.ne_of_sameTarget h
 
 private def selectedHelperNames (ds : Array Name) : Array Name :=
   let needsEmpty := ds.contains `Array.emptyWithCapacity ||
@@ -925,7 +937,7 @@ theorem arraysTrustedAvailable_outOfLine_installs {n : Name}
       rw [ite_eq_right (by rw [hC]; decide)] at hSl
       refine .inl ⟨hSl, ?_⟩
       have avail : n ∈ ResidentArray.availableExternalDeclarations := by
-        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+        rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl <;> decide_names
       cases used : m.imports.any (·.declaration? == some n) with
       | false => rfl
       | true =>
@@ -991,7 +1003,7 @@ theorem arraysTrustedAvailable_inlineCold_helpers_installed {n : Name}
   set ds := ResidentArray.availableExternalDeclarations.filter
     (fun declaration => m.imports.any (·.declaration? == some declaration))
   have hInAv : n ∈ ResidentArray.availableExternalDeclarations := by
-    rcases hDecl with rfl | rfl <;> decide +kernel
+    rcases hDecl with rfl | rfl <;> decide_names
   have hInDs : ds.contains n = true :=
     Array.contains_iff_exists_mem_beq.mpr ⟨n, Array.mem_filter.mpr ⟨hInAv, hImp⟩, beq_self_eq_true n⟩
   have hOwn := mem_selectedHelperNames_of_mem hInDs

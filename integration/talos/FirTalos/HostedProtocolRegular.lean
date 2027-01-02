@@ -1,7 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.CacheArity
-import FirTalos.HostedProtocolRoutedAdapt
-import FirTalos.HostedScalarNullary
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.CacheArity
+public import FirTalos.HostedProtocolRoutedAdapt
+public import FirTalos.HostedScalarNullary
+import all FirTalos.HostedBackend
+import all FirTalos.HostedProtocolCold
+import all FirTalos.HostedGeneralInternalFallback
 
 /-!
 # Regular public entries through export routing and tail elimination
@@ -12,6 +17,8 @@ module. Calls from it can still enter the guarded rows, so the proof
 uses the routed call and return cases. The protocol transfer restores
 the actual public execution after direct self calls become loops.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

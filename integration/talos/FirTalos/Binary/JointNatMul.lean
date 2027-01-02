@@ -69,10 +69,12 @@ open private internalizeOperation internalizeOperationWithCallSiteRewrites valid
 open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
   validateOutput)
 open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
-open private array_to_two allLent_of_all_borrow CodeSlots CodeSlots.refl CodeSlots.trans
-  CodeSlots.append CodeSlots.of_track CodeSlots.of_map CodeSlots.of_callSite_rewrite
-  HasExtImport hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
+open private array_to_two allLent_of_all_borrow CodeSlots.refl CodeSlots.trans CodeSlots.append
+  CodeSlots.of_track CodeSlots.of_map CodeSlots.of_callSite_rewrite hasExtImport_of_runtime_filter
+  hasExtImport_of_decl_filter
   from FirTalos.Binary.NatDecisionContract
+open FirTalos.Binary.NatDecisionContract (CodeSlots)
+open FirTalos.Binary.NatDecisionContract (HasExtImport)
 open Fir.Wasm.Emit.BinaryNames (rewrite)
 open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall)
 open private instruction_eq_of_same from FirTalos.Binary.LinkerNatArith

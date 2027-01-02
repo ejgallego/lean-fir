@@ -1,24 +1,35 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentString
-import Fir.Wasm.Emit.ResidentByteArray
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentLinker
-import Fir.Compiler.PrimitiveTable
-import Fir.Compiler.PrimitiveHost
-import FirTalos.Binary.AdaptInstr
-import FirTalos.Binary.CoreHelperStays
-import FirTalos.Binary.HelperExports
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.LinkerAllocBlock
-import FirTalos.Binary.ContainerAlloc
-import FirTalos.Binary.ContainerTail
-import FirTalos.Binary.LinkerLiteral
-import FirTalos.Binary.ExternalOperations
-import FirTalos.Binary.ExternalSlots
-import FirTalos.Binary.ExternalLiveGuard
-import FirTalos.ConcreteResidentNat
-import FirTalos.ConcreteResidentNatSub
-import FirTalos.ResidentArrayReads
+module
+
+public import Fir.LeanIR.CoreBodiesStrings
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentString
+public import Fir.Wasm.Emit.ResidentByteArray
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentLinker
+public import Fir.Compiler.PrimitiveTable
+public import Fir.Compiler.PrimitiveHost
+public import FirTalos.Binary.AdaptInstr
+public import FirTalos.Binary.CoreHelperStays
+public import FirTalos.Binary.HelperExports
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.LinkerAllocBlock
+public import FirTalos.Binary.ContainerAlloc
+public import FirTalos.Binary.ContainerTail
+public import FirTalos.Binary.LinkerLiteral
+public import FirTalos.Binary.ExternalOperations
+public import FirTalos.Binary.ExternalSlots
+public import FirTalos.Binary.ExternalLiveGuard
+public import FirTalos.ConcreteResidentNat
+public import FirTalos.ConcreteResidentNatSub
+public import FirTalos.ResidentArrayReads
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentString
+import all Fir.LeanIR.CoreBodiesStrings
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentContainerLayout
 
 /-!
 # Linked `String.Pos.Raw` and `ByteArray.emptyWithCapacity` primitives
@@ -33,6 +44,8 @@ Completes binary coverage of the remaining 6 primitives of `stringTable` in
 5. `String.Pos.Raw.extract` (`ResidentString.rawExtractFunction` → `extractFunction`, allocates `String`)
 6. `ByteArray.emptyWithCapacity` (`ResidentByteArray.emptyWithCapacityFunction`, allocates `ByteArray`)
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -930,296 +943,28 @@ theorem wasmRawExtract_eq_extract (s : String) (b e : String.Pos.Raw) :
 
 section AsciiReplace
 
-private theorem ascii_encode_char (c : Char) (h : c.toNat < 128) :
-    String.utf8EncodeChar c = [UInt8.ofNat c.toNat] := by
-  unfold String.utf8EncodeChar
-  have hle : c.toNat ≤ 127 := by omega
-  change (if c.toNat ≤ 127 then [UInt8.ofNat c.toNat] else _) = [UInt8.ofNat c.toNat]
-  exact ite_eq_left hle
-
-private theorem ascii_flatMap_eq (cs : List Char) (h : ∀ c ∈ cs, c.toNat < 128) :
-    cs.flatMap String.utf8EncodeChar = cs.map (fun c => UInt8.ofNat c.toNat) := by
-  induction cs with
-  | nil => rfl
-  | cons c cs ih =>
-    rw [List.flatMap_cons, List.map_cons, ascii_encode_char c (h c (by simp)),
-      List.singleton_append, ih (fun d hd => h d (by simp [hd]))]
-
-private theorem ascii_bytes (s : String) (h : ∀ c ∈ s.toList, c.toNat < 128) :
-    s.toByteArray.data.toList = s.toList.map (fun c => UInt8.ofNat c.toNat) := by
-  have h1 : s.toByteArray = s.toList.utf8Encode := by
-    have h2 := String.toByteArray_ofList (l := s.toList)
-    rwa [String.ofList_toList] at h2
-  rw [h1]
-  exact ascii_flatMap_eq s.toList h
-
-private theorem ascii_utf8ByteSize (s : String) (h : ∀ c ∈ s.toList, c.toNat < 128) :
-    s.utf8ByteSize = s.toList.length := by
-  have hb := congrArg List.length (ascii_bytes s h)
-  change s.toByteArray.data.size = s.toList.length
-  simpa using hb
-
-private theorem ascii_getUTF8Byte (s : String) (h : ∀ c ∈ s.toList, c.toNat < 128)
-    (k : Nat) (hk : k < s.toList.length) (hk' : (⟨k⟩ : String.Pos.Raw) < s.rawEndPos) :
-    s.getUTF8Byte ⟨k⟩ hk' = UInt8.ofNat s.toList[k].toNat := by
-  have hb := congrArg (·[k]?) (ascii_bytes s h)
-  have hSz : k < s.toByteArray.data.size := hk'
-  have hL : s.toByteArray.data.toList[k]? = some (s.getUTF8Byte ⟨k⟩ hk') := by
-    change s.toByteArray.data.toList[k]? = some s.toByteArray.data[k]
-    rw [List.getElem?_eq_getElem (by simpa using hSz)]
-    rfl
-  rw [hL, List.getElem?_map, List.getElem?_eq_getElem hk] at hb
-  exact Option.some.inj hb
-
-private theorem ascii_isValid (s : String) (h : ∀ c ∈ s.toList, c.toNat < 128)
-    (k : Nat) (hk : k ≤ s.utf8ByteSize) : String.Pos.Raw.IsValid s ⟨k⟩ := by
-  rw [← String.Pos.Raw.isValid_eq_true_iff]
-  unfold String.Pos.Raw.isValid
-  by_cases hlt : (⟨k⟩ : String.Pos.Raw) < s.rawEndPos
-  · rw [dite_eq_left hlt]
-    have hlen := ascii_utf8ByteSize s h
-    have hkl : k < s.toList.length := by
-      have : k < s.utf8ByteSize := hlt; omega
-    rw [ascii_getUTF8Byte s h k hkl hlt]
-    have hlt128 : s.toList[k].toNat < 128 := h _ (List.getElem_mem hkl)
-    have hfirst : (UInt8.ofNat s.toList[k].toNat).IsUTF8FirstByte := by
-      have : ∀ n : Nat, n < 128 → (UInt8.ofNat n).IsUTF8FirstByte := by decide
-      exact this _ hlt128
-    simp [hfirst]
-  · rw [dite_eq_right hlt]
-    have hEq : (⟨k⟩ : String.Pos.Raw) = s.rawEndPos := by
-      have h1 : ¬ (k < s.utf8ByteSize) := hlt
-      have h2 : k = s.utf8ByteSize := by omega
-      cases hEnd : s.rawEndPos with | mk m =>
-      have : m = s.utf8ByteSize := by
-        have := congrArg String.Pos.Raw.byteIdx hEnd; simpa using this.symm
-      congr; omega
-    simp [hEq]
-
-private theorem ascii_slice_one_copy (s : String) (h : ∀ c ∈ s.toList, c.toNat < 128)
-    (k : Nat) (hk : k < s.toList.length)
-    (h1 : (⟨k⟩ : String.Pos.Raw).IsValidForSlice s.toSlice)
-    (h2 : (⟨k + 1⟩ : String.Pos.Raw).IsValidForSlice s.toSlice) :
-    (s.toSlice.slice! (s.toSlice.pos ⟨k⟩ h1) (s.toSlice.pos ⟨k + 1⟩ h2)).copy =
-      String.ofList [s.toList[k]] := by
-  have hLe : s.toSlice.pos ⟨k⟩ h1 ≤ s.toSlice.pos ⟨k + 1⟩ h2 := by
-    change k ≤ k + 1; omega
-  rw [String.Slice.slice!, dite_eq_left hLe]
-  apply String.toByteArray_inj.mp
-  rw [String.Slice.toByteArray_copy]
-  have hLen := ascii_utf8ByteSize s h
-  have hS : s.toByteArray.size = s.toList.length := hLen
-  have hRhs : (String.ofList [s.toList[k]]).toByteArray = ByteArray.mk #[UInt8.ofNat s.toList[k].toNat] := by
-    rw [String.toByteArray_ofList]
-    have hf := ascii_flatMap_eq [s.toList[k]] (fun d hd => by simp at hd; subst hd; exact h _ (List.getElem_mem hk))
-    apply ByteArray.ext
-    apply Array.ext_iff.mpr
-    simp [List.utf8Encode, hf]
-  rw [hRhs]
-  simp only [String.Slice.slice, String.Slice.pos, String.Slice.Pos.str, String.toSlice,
-    String.Pos.Raw.offsetBy, String.offset_startPos, String.Pos.Raw.byteIdx_zero, Nat.zero_add]
-  apply ByteArray.ext
-  apply Array.ext_iff.mpr
-  change (s.toByteArray.extract k (k + 1)).size = 1 ∧ _
-  refine ⟨by rw [ByteArray.size_extract]; omega, ?_⟩
-  intro i hi1 hi2
-  have hi0 : i = 0 := by simp at hi2; omega
-  subst hi0
-  change (s.toByteArray.extract k (k + 1))[0]'(by rw [ByteArray.size_extract]; omega) = UInt8.ofNat s.toList[k].toNat
-  rw [ByteArray.getElem_extract]
-  have hlt' : (⟨k⟩ : String.Pos.Raw) < s.rawEndPos := by change k < s.utf8ByteSize; omega
-  have hgb := ascii_getUTF8Byte s h k hk hlt'
-  simpa [String.getUTF8Byte] using hgb
+open private ascii_flatMap_eq from Fir.LeanIR.CoreBodiesStrings
 
 theorem replace_dot_ascii (s : String) (hAscii : ∀ c ∈ s.toList, c.toNat < 128) :
-    s.replace "." "_" = String.ofList (s.toList.map fun c => if c == '.' then '_' else c) := by
-  have hLen := ascii_utf8ByteSize s hAscii
-  simp only [String.replace, String.Slice.replace,
-    String.Slice.Pattern.ToForwardSearcher.toSearcher,
-    String.Slice.Pattern.ForwardSliceSearcher.iter]
-  rw [dite_eq_right (by decide)]
-  suffices ∀ rem (acc : String) (k : Nat) (pos p : String.Pos.Raw)
-      (hp : p < ".".toSlice.rawEndPos), k ≤ s.utf8ByteSize → rem = s.utf8ByteSize - k →
-      pos = ⟨k⟩ → p = 0 →
-      Std.Iter.fold
-        (fun (x : String) (x_1 : String.Slice.Pattern.SearchStep s.toSlice) =>
-          match x, x_1 with
-          | sofar, .matched _ _ => sofar ++ String.ToSlice.toSlice "_"
-          | sofar, .rejected start stop => sofar ++ s.toSlice.slice! start stop)
-        acc
-        { internalState := String.Slice.Pattern.ForwardSliceSearcher.proper
-            ".".toSlice (String.Slice.Pattern.ForwardSliceSearcher.buildTable ".".toSlice) rfl
-            pos p hp }
-      = acc ++ String.ofList ((s.toList.drop k).map fun c => if c == '.' then '_' else c) by
-    have h0 := this s.utf8ByteSize "" 0 s.toSlice.startPos.offset ".".toSlice.startPos.offset
-      (by decide) (Nat.zero_le _) (by omega) rfl rfl
-    rw [List.drop_zero, String.empty_append] at h0
-    convert h0 using 1
-    congr 1
-    funext x y
-    cases y <;> rfl
-  intro rem
-  induction rem with
-  | zero =>
-    intro acc k pos p hp hK hk hpos hp0
-    subst hpos; subst hp0
-    rw [Std.Iter.fold_eq_match_step]
-    have hkEq : k = s.utf8ByteSize := by omega
-    subst hkEq
-    have hDrop : s.toList.drop s.utf8ByteSize = [] := by rw [hLen, List.drop_length]
-    rw [hDrop]
-    simp only [List.map_nil, String.ofList_nil, String.append_empty]
-    have hCond : ¬ ((((String.Pos.Raw.mk s.utf8ByteSize).unoffsetBy 0).increaseBy ".".toSlice.utf8ByteSize) ≤ s.toSlice.rawEndPos) := by
-      change ¬ (s.utf8ByteSize + 1 ≤ s.utf8ByteSize); omega
-    have hCond2 : ¬ (((String.Pos.Raw.mk s.utf8ByteSize).unoffsetBy 0) < s.toSlice.rawEndPos) := by
-      change ¬ (s.utf8ByteSize < s.utf8ByteSize); omega
-    simp only [Std.Iter.step, Std.Iter.toIterM, Std.IterM.step, Std.Iterator.step]
-    rw [dite_eq_right hCond, ite_eq_right hCond2]
-    simp only [pure, Id.run, Std.Shrink.inflate_deflate, Std.IterM.Step.toPure, Std.IterStep.mapIterator]
-  | succ rem ih =>
-    intro acc k pos p hp hK hk hpos hp0
-    subst hpos; subst hp0
-    by_cases hLt : k < s.utf8ByteSize
-    · rw [Std.Iter.fold_eq_match_step]
-      have hkl : k < s.toList.length := by omega
-      have hCond : (((String.Pos.Raw.mk k).unoffsetBy 0).increaseBy ".".toSlice.utf8ByteSize) ≤ s.toSlice.rawEndPos := by
-        change k + 1 ≤ s.utf8ByteSize; omega
-      have hLtRaw : (⟨k⟩ : String.Pos.Raw) < s.rawEndPos := hLt
-      have hByte : s.toSlice.getUTF8Byte ⟨k⟩ hLt = UInt8.ofNat s.toList[k].toNat := by
-        have hgb := ascii_getUTF8Byte s hAscii k hkl hLtRaw
-        simpa [String.Slice.getUTF8Byte, String.getUTF8Byte, String.toSlice] using hgb
-      have hPatByte : ".".toSlice.getUTF8Byte 0 (by decide) = UInt8.ofNat '.'.toNat := rfl
-      have hCharLt : s.toList[k].toNat < 128 := hAscii _ (List.getElem_mem hkl)
-      have hDropCons : s.toList.drop k = s.toList[k] :: s.toList.drop (k + 1) :=
-        List.drop_eq_getElem_cons hkl
-      simp only [Std.Iter.step, Std.Iter.toIterM, Std.IterM.step, Std.Iterator.step]
-      rw [dite_eq_left hCond]
-      by_cases hDot : s.toList[k] = '.'
-      · have hByteEq : s.toSlice.getUTF8Byte ⟨k⟩ hLt = ".".toSlice.getUTF8Byte 0 (by decide) := by
-          rw [hByte, hPatByte, hDot]
-        rw [ite_eq_left hByteEq]
-        have hEndPat : (0 : String.Pos.Raw).inc = ".".toSlice.rawEndPos := rfl
-        rw [dite_eq_left hEndPat]
-        simp only [pure, Id.run, Std.Shrink.inflate_deflate, Std.IterM.Step.toPure,
-          Std.IterStep.mapIterator, Std.IterM.toIter, String.Pos.Raw.inc]
-        have hNext := ih (acc ++ String.ToSlice.toSlice "_") (k + 1) ⟨k + 1⟩ 0 (by decide) (by omega) (by omega) rfl rfl
-        rw [hNext, hDropCons, List.map_cons, hDot]
-        have hStr : acc ++ String.ToSlice.toSlice "_" = acc ++ "_" := rfl
-        rw [hStr, String.append_assoc]
-        congr 1
-      · have hByteNe : s.toSlice.getUTF8Byte ⟨k⟩ hLt ≠ ".".toSlice.getUTF8Byte 0 (by decide) := by
-          rw [hByte, hPatByte]
-          intro heq
-          apply hDot
-          have h1 := congrArg UInt8.toNat heq
-          have h2 : (UInt8.ofNat s.toList[k].toNat).toNat = s.toList[k].toNat :=
-            UInt8.toNat_ofNat_of_lt (by unfold UInt8.size; omega)
-          have h3 : (UInt8.ofNat '.'.toNat).toNat = '.'.toNat := by decide
-          rw [h2, h3] at h1
-          exact Char.ext (UInt32.toNat_inj.mp h1)
-        rw [ite_eq_right hByteNe]
-        simp only [↓reduceDIte, pure, Id.run, Std.Shrink.inflate_deflate, Std.IterM.Step.toPure,
-          Std.IterStep.mapIterator, Std.IterM.toIter]
-        have hv1 : (⟨k⟩ : String.Pos.Raw).IsValidForSlice s.toSlice :=
-          (String.Pos.Raw.isValidForSlice_toSlice_iff).mpr (ascii_isValid s hAscii k (by omega))
-        have hv2 : (⟨k + 1⟩ : String.Pos.Raw).IsValidForSlice s.toSlice :=
-          (String.Pos.Raw.isValidForSlice_toSlice_iff).mpr (ascii_isValid s hAscii (k + 1) (by omega))
-        have hPosGT : s.toSlice.posGT ⟨k⟩ hLt = s.toSlice.pos ⟨k + 1⟩ hv2 := by
-          unfold String.Slice.posGT
-          exact String.Slice.posGE_eq_pos hv2
-        have hPosBang : s.toSlice.pos! ⟨k⟩ = s.toSlice.pos ⟨k⟩ hv1 := by
-          unfold String.Slice.pos!
-          have hv1b : (⟨k⟩ : String.Pos.Raw).isValidForSlice s.toSlice = true := by
-            rw [String.Pos.Raw.isValidForSlice_eq_true_iff]; exact hv1
-          rw [dite_eq_left hv1b]
-        rw [hPosGT, hPosBang]
-        have hOff : (s.toSlice.pos ⟨k + 1⟩ hv2).offset = ⟨k + 1⟩ := rfl
-        rw [hOff]
-        have hNext := ih (acc ++ s.toSlice.slice! (s.toSlice.pos ⟨k⟩ hv1) (s.toSlice.pos ⟨k + 1⟩ hv2))
-          (k + 1) ⟨k + 1⟩ 0 (by decide) (by omega) (by omega) rfl rfl
-        rw [hNext, hDropCons, List.map_cons]
-        have hBeqFalse : (s.toList[k] == '.') = false := beq_false_of_ne hDot
-        rw [hBeqFalse]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        have hApp : acc ++ s.toSlice.slice! (s.toSlice.pos ⟨k⟩ hv1) (s.toSlice.pos ⟨k + 1⟩ hv2) =
-            acc ++ (s.toSlice.slice! (s.toSlice.pos ⟨k⟩ hv1) (s.toSlice.pos ⟨k + 1⟩ hv2)).copy := rfl
-        rw [hApp, ascii_slice_one_copy s hAscii k hkl hv1 hv2, String.append_assoc]
-        congr 1
-        rw [← String.ofList_append]; rfl
-    · exact ih acc k ⟨k⟩ 0 hp hK (by omega) rfl rfl
-
-open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
-  from Init.Data.ToString.Name
-
-private theorem maybeEscape_eq_self (escape : Bool) (s : String)
-    (hPos : s.utf8ByteSize > 0)
-    (hFirst : Lean.isIdFirst s.front = true)
-    (hRest : ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
-    Lean.Name.toStringWithSep.maybeEscape escape s false = s := by
-  cases escape
-  · rfl
-  · simp only [Lean.Name.toStringWithSep.maybeEscape, Lean.Name.escapePart, ↓reduceIte,
-      hPos, ↓reduceDIte, Bool.not_false, Bool.true_and]
-    have hNoEsc : Lean.Name.needsNoEscape s hPos = true := by
-      unfold Lean.Name.needsNoEscape
-      rw [hFirst, Substring.Raw.all, String.Slice.all_bool_eq, hRest, Bool.and_self, Bool.or_true]
-    rw [hNoEsc]; rfl
-
-private theorem name_toStringWithSep_step (p : Name) (s ps : String) (hp : p ≠ .anonymous)
-    (hpt : ∀ esc, Name.toStringWithSep "." esc p (fun _ => false) = ps)
-    (hPos : s.utf8ByteSize > 0) (hF : Lean.isIdFirst s.front = true)
-    (hR : ((s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
-    ∀ esc, Name.toStringWithSep "." esc (p.str s) (fun _ => false) = ps ++ "." ++ s := by
-  intro esc
-  rw [Name.toStringWithSep.eq_4 _ _ _ _ _ hp]
-  simp only [hpt esc, maybeEscape_eq_self esc s hPos hF hR, Bool.and_false,
-    Bool.false_eq_true, ↓reduceIte]
-
-private theorem name_toString_2 (a b : String)
-    (haP : a.utf8ByteSize > 0) (haF : Lean.isIdFirst a.front = true)
-    (haR : ((a.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true)
-    (hbP : b.utf8ByteSize > 0) (hbF : Lean.isIdFirst b.front = true)
-    (hbR : ((b.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
-    (Name.str (Name.str .anonymous a) b).toString = a ++ "." ++ b := by
-  have h1 : ∀ esc, Name.toStringWithSep "." esc (Name.str .anonymous a) (fun _ => false) = a :=
-    fun esc => by rw [Name.toStringWithSep.eq_2]; exact maybeEscape_eq_self esc a haP haF haR
-  exact name_toStringWithSep_step _ b a (by intro h; cases h) h1 hbP hbF hbR _
-
-private theorem name_toString_3 (a b c : String)
-    (haP : a.utf8ByteSize > 0) (haF : Lean.isIdFirst a.front = true)
-    (haR : ((a.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true)
-    (hbP : b.utf8ByteSize > 0) (hbF : Lean.isIdFirst b.front = true)
-    (hbR : ((b.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true)
-    (hcP : c.utf8ByteSize > 0) (hcF : Lean.isIdFirst c.front = true)
-    (hcR : ((c.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
-    (Name.str (Name.str (Name.str .anonymous a) b) c).toString = a ++ "." ++ b ++ "." ++ c := by
-  have h1 : ∀ esc, Name.toStringWithSep "." esc (Name.str .anonymous a) (fun _ => false) = a :=
-    fun esc => by rw [Name.toStringWithSep.eq_2]; exact maybeEscape_eq_self esc a haP haF haR
-  have h2 := name_toStringWithSep_step _ b a (by intro h; cases h) h1 hbP hbF hbR
-  exact name_toStringWithSep_step _ c (a ++ "." ++ b) (by intro h; cases h) h2 hcP hcF hcR _
-
-private theorem name_toString_4 (a b c d : String)
-    (haP : a.utf8ByteSize > 0) (haF : Lean.isIdFirst a.front = true)
-    (haR : ((a.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true)
-    (hbP : b.utf8ByteSize > 0) (hbF : Lean.isIdFirst b.front = true)
-    (hbR : ((b.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true)
-    (hcP : c.utf8ByteSize > 0) (hcF : Lean.isIdFirst c.front = true)
-    (hcR : ((c.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true)
-    (hdP : d.utf8ByteSize > 0) (hdF : Lean.isIdFirst d.front = true)
-    (hdR : ((d.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true) :
-    (Name.str (Name.str (Name.str (Name.str .anonymous a) b) c) d).toString =
-      a ++ "." ++ b ++ "." ++ c ++ "." ++ d := by
-  have h1 : ∀ esc, Name.toStringWithSep "." esc (Name.str .anonymous a) (fun _ => false) = a :=
-    fun esc => by rw [Name.toStringWithSep.eq_2]; exact maybeEscape_eq_self esc a haP haF haR
-  have h2 := name_toStringWithSep_step _ b a (by intro h; cases h) h1 hbP hbF hbR
-  have h3 := name_toStringWithSep_step _ c (a ++ "." ++ b) (by intro h; cases h) h2 hcP hcF hcR
-  exact name_toStringWithSep_step _ d (a ++ "." ++ b ++ "." ++ c) (by intro h; cases h) h3 hdP hdF hdR _
+    s.replace "." "_" = String.ofList (s.toList.map fun c => if c == '.' then '_' else c) :=
+  Fir.LeanIR.CoreBodies.replace_dot_ascii s hAscii
 
 private theorem ascii_of_all_lt128 (s : String) (h : s.toList.all (fun c => c.toNat < 128) = true) :
     ∀ c ∈ s.toList, c.toNat < 128 := by
   intro c hc
   have h1 := List.all_eq_true.mp h c hc
   exact of_decide_eq_true h1
+
+open private maybeEscape_eq_self_idFirst name_toStringWithSep_step_idFirst name_toString_2_idFirst name_toString_3_idFirst name_toString_4_idFirst
+  from Fir.LeanIR.CoreBodiesStrings
+
+/-! `LinkerStringWrite` opens these names here. They can go when it uses the lemmas of `CoreBodiesStrings`. -/
+
+private def maybeEscape_eq_self := @maybeEscape_eq_self_idFirst
+private def name_toStringWithSep_step := @name_toStringWithSep_step_idFirst
+private def name_toString_2 := @name_toString_2_idFirst
+private def name_toString_3 := @name_toString_3_idFirst
+private def name_toString_4 := @name_toString_4_idFirst
 
 private theorem extName_eq_of_cs (d : Name) (s res : String) (cs : List Char)
     (hd : d.toString = s) (hCs : s = String.ofList cs)
@@ -1279,17 +1024,17 @@ theorem numericExternalNames_eq :
       `fir_ext_Nat_decLt, `fir_ext_Nat_decLe, `fir_ext_Int_negSucc, `fir_ext_Int_neg,
       `fir_ext_Int_decEq, `fir_ext_Int_decLe] := by
   have hMap : ∀ a b res,
-      a.utf8ByteSize > 0 → Lean.isIdFirst a.front = true →
-      ((a.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true →
-      b.utf8ByteSize > 0 → Lean.isIdFirst b.front = true →
-      ((b.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true →
+      a.utf8ByteSize > 0 → a.toList.head?.any (fun c => c.isAlpha || c == '_') = true →
+      a.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true →
+      b.utf8ByteSize > 0 → b.toList.head?.any (fun c => c.isAlpha || c == '_') = true →
+      b.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true →
       (a ++ "." ++ b).toByteArray.data.toList.all (fun x => x.toNat < 128) = true →
       "fir_ext_" ++ String.ofList
         (((a ++ "." ++ b).toByteArray.data.toList.map fun x => Char.ofNat x.toNat).map
           fun c => if c == '.' then '_' else c) = res →
       ResidentNumeric.externalName (Name.str (Name.str .anonymous a) b) = Name.mkSimple res := by
     intro a b res haP haF haR hbP hbF hbR hB hR
-    exact extName_from_bytes _ _ res (name_toString_2 a b haP haF haR hbP hbF hbR) hB hR
+    exact extName_from_bytes _ _ res (Fir.LeanIR.CoreBodies.toString_of_parts_2 a b haP haF haR hbP hbF hbR) hB hR
   have hList : ResidentNumeric.externalDeclarations.map ResidentNumeric.externalName =
       Array.mk ([`Int.ofNat, `Int.decLt, `Int.natAbs, `Int.sub, `Nat.add, `Nat.decEq, `Nat.sub,
         `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe].map
@@ -1322,10 +1067,10 @@ theorem arrayBoundsNames_eq :
       `fir_ext_Array_get!InternalBorrowed, `fir_ext_Array_get!Internal, `fir_ext_Array_set!,
       `fir_ext_Array_get!InternalBorrowed, `fir_ext_Array_get!Internal, `fir_ext_Array_set!] := by
   have hArr : ∀ a b res,
-      a.utf8ByteSize > 0 → Lean.isIdFirst a.front = true →
-      ((a.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true →
-      b.utf8ByteSize > 0 → Lean.isIdFirst b.front = true →
-      ((b.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest) = true →
+      a.utf8ByteSize > 0 → a.toList.head?.any (fun c => c.isAlpha || c == '_') = true →
+      a.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true →
+      b.utf8ByteSize > 0 → b.toList.head?.any (fun c => c.isAlpha || c == '_') = true →
+      b.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true →
       (a ++ "." ++ b).toByteArray.data.toList.all (fun x => x.toNat < 128) = true →
       "fir_ext_" ++ String.ofList
         (((a ++ "." ++ b).toByteArray.data.toList.map fun x => Char.ofNat x.toNat).map
@@ -1333,7 +1078,7 @@ theorem arrayBoundsNames_eq :
       ResidentArray.externalName (Name.str (Name.str .anonymous a) b) = Name.mkSimple res := by
     intro a b res haP haF haR hbP hbF hbR hB hR
     exact extName_from_bytes (Name.str (Name.str .anonymous a) b) (a ++ "." ++ b) res
-      (name_toString_2 a b haP haF haR hbP hbF hbR) hB hR
+      (Fir.LeanIR.CoreBodies.toString_of_parts_2 a b haP haF haR hbP hbF hbR) hB hR
   have hNames : ResidentArray.boundsFunctions.map (·.name) = #[
       ResidentArray.externalName `Array.get!InternalBorrowed,
       ResidentArray.externalName `Array.get!Internal,
@@ -1354,62 +1099,62 @@ theorem arrayBoundsNames_eq :
 
 theorem stringExtName_decodeChar :
     ResidentString.externalName `String.decodeChar = `fir_ext_String_decodeChar :=
-  extName_from_bytes _ _ _ (name_toString_2 "String" "decodeChar"
+  extName_from_bytes _ _ _ (Fir.LeanIR.CoreBodies.toString_of_parts_2 "String" "decodeChar"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 theorem stringExtName_rawGet :
     ResidentString.externalName `String.Pos.Raw.get = `fir_ext_String_Pos_Raw_get :=
-  extName_from_bytes _ _ _ (name_toString_4 "String" "Pos" "Raw" "get"
+  extName_from_bytes _ _ _ (Fir.LeanIR.CoreBodies.toString_of_parts_4 "String" "Pos" "Raw" "get"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 theorem stringExtName_rawIsValid :
     ResidentString.externalName `String.Pos.Raw.isValid = `fir_ext_String_Pos_Raw_isValid :=
-  extName_from_bytes _ _ _ (name_toString_4 "String" "Pos" "Raw" "isValid"
+  extName_from_bytes _ _ _ (Fir.LeanIR.CoreBodies.toString_of_parts_4 "String" "Pos" "Raw" "isValid"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 theorem stringExtName_internalNext :
     ResidentString.externalName `String.Internal.next = `fir_ext_String_Internal_next :=
-  extName_from_bytes _ _ _ (name_toString_3 "String" "Internal" "next"
+  extName_from_bytes _ _ _ (Fir.LeanIR.CoreBodies.toString_of_parts_3 "String" "Internal" "next"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 theorem stringExtName_rawNext :
     ResidentString.externalName `String.Pos.Raw.next = `fir_ext_String_Pos_Raw_next :=
-  extName_from_bytes _ _ _ (name_toString_4 "String" "Pos" "Raw" "next"
+  extName_from_bytes _ _ _ (Fir.LeanIR.CoreBodies.toString_of_parts_4 "String" "Pos" "Raw" "next"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 theorem stringExtName_rawPrev :
     ResidentString.externalName `String.Pos.Raw.prev = `fir_ext_String_Pos_Raw_prev :=
-  extName_from_bytes _ _ _ (name_toString_4 "String" "Pos" "Raw" "prev"
+  extName_from_bytes _ _ _ (Fir.LeanIR.CoreBodies.toString_of_parts_4 "String" "Pos" "Raw" "prev"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 theorem stringExtName_internalExtract :
     ResidentString.externalName `String.Internal.extract = `fir_ext_String_Internal_extract :=
-  extName_from_bytes _ _ _ (name_toString_3 "String" "Internal" "extract"
+  extName_from_bytes _ _ _ (Fir.LeanIR.CoreBodies.toString_of_parts_3 "String" "Internal" "extract"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 theorem stringExtName_rawExtract :
     ResidentString.externalName `String.Pos.Raw.extract = `fir_ext_String_Pos_Raw_extract :=
-  extName_from_bytes _ _ _ (name_toString_4 "String" "Pos" "Raw" "extract"
+  extName_from_bytes _ _ _ (Fir.LeanIR.CoreBodies.toString_of_parts_4 "String" "Pos" "Raw" "extract"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 theorem byteArrayExtName_emptyWithCapacity :
     ResidentByteArray.externalName `ByteArray.emptyWithCapacity = `fir_ext_ByteArray_emptyWithCapacity :=
-  extName_from_bytes _ _ _ (name_toString_2 "ByteArray" "emptyWithCapacity"
+  extName_from_bytes _ _ _ (Fir.LeanIR.CoreBodies.toString_of_parts_2 "ByteArray" "emptyWithCapacity"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
     (by decide) (by decide)
 

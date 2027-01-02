@@ -1,4 +1,6 @@
-import FirTalos.Binary.ArrayPushObserve
+module
+
+public import FirTalos.Binary.ArrayPushObserve
 
 /-!
 # The marked exhaustion path of Array.push
@@ -6,6 +8,8 @@ import FirTalos.Binary.ArrayPushObserve
 Host exhaustion and an earlier Wasm page limit both lead to the same trap.
 Only a successful allocation within the permitted mode proceeds to copying.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

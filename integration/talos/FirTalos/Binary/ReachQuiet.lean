@@ -1,5 +1,7 @@
-import FirTalos.Binary.SourceFailure
-import FirTalos.Binary.ExternalWarmRuns
+module
+
+public import FirTalos.Binary.SourceFailure
+public import FirTalos.Binary.ExternalWarmRuns
 
 /-!
 # Privacy of the requests in a run
@@ -8,6 +10,8 @@ A private request preserves the caller's world. Under a strict oracle,
 it also keeps the public trace empty. Both proofs concern one request
 and apply to all the calls reached by the source execution.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.SourceFailure

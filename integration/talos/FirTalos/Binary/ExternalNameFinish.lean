@@ -1,7 +1,11 @@
-import FirTalos.Binary.ExternalNamePlan
-import FirTalos.Binary.ExternalWordFresh
-import FirTalos.Binary.RuntimeLayout
-import FirTalos.HostedCacheABI
+module
+
+public import FirTalos.Binary.ExternalNamePlan
+public import FirTalos.Binary.ExternalWordFresh
+public import FirTalos.Binary.RuntimeLayout
+public import FirTalos.HostedCacheABI
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.HostedCacheABI
 
 /-!
 # External names after the last linker step
@@ -11,6 +15,8 @@ source external. Validation therefore rules out a local definition of
 that name even after cache routing, specialization and tail rewriting.
 Only flat helper names can be added after that point.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

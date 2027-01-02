@@ -1,6 +1,8 @@
-import FirTalos.Binary.ExternalWarmTables
-import FirTalos.Binary.ExternalWarmRows
-import FirTalos.Binary.KindsKept
+module
+
+public import FirTalos.Binary.ExternalWarmTables
+public import FirTalos.Binary.ExternalWarmRows
+public import FirTalos.Binary.KindsKept
 
 /-!
 # Operations of the routed hosted module
@@ -9,6 +11,8 @@ At a chosen export of two compiled artifacts, the linker route and the
 hosted route give the same import slots and closure targets. The start
 of the hosted module already has exactly the cache globals of the source.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

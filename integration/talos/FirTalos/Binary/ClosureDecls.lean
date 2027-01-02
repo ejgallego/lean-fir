@@ -1,7 +1,16 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.CacheFloor
-import FirTalos.Binary.FrontierSlots
-import FirTalos.Binary.OperationCode
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.CacheFloor
+public import FirTalos.Binary.FrontierSlots
+public import FirTalos.Binary.OperationCode
+import all Fir.Wasm.Emit.ResidentCache
+import all FirTalos.Binary.BinaryPureBridge
+import all FirTalos.Binary.HostedClosureStart
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option maxHeartbeats 1000000

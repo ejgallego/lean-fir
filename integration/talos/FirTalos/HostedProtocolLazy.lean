@@ -1,9 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ExportRoutingRefinementTransfer
-import FirTalos.HostedGeneralLazyEntry
-import FirTalos.HostedGeneralEntry
-import FirTalos.HostedCompileResolves
-import FirTalos.HostedCacheGenuine
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ExportRoutingRefinementTransfer
+public import FirTalos.HostedGeneralLazyEntry
+public import FirTalos.HostedGeneralEntry
+public import FirTalos.HostedCompileResolves
+public import FirTalos.HostedCacheGenuine
+import all FirTalos.HostedCacheStep
+import all FirTalos.HostedDirectCall
+import all Fir.Wasm.Validate
+import all FirTalos.HostedBackend
 
 /-!
 # Plain protocol cold-miss reachability for routed lazy exports
@@ -34,6 +40,8 @@ symbolic validation (`validateModule m = .ok ()`), and `AdaptedLayout` (NO
    over `{reuse : FirTalos.Concrete.Hosting}`, exposing the exact remaining protocol-step
    continuation and warm-hit premises explicitly.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

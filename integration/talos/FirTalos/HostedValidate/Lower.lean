@@ -1,5 +1,16 @@
-import FirTalos.HostedValidate.Code
-import FirTalos.HostedValidate.Apply
+module
+
+public import FirTalos.HostedValidate.Code
+public import FirTalos.HostedValidate.Apply
+import all Fir.Wasm.Validate
+import all FirTalos.HostedBackend
+import all FirTalos.HostedEntry
+import all FirTalos.HostedProtocolRoutedAdapt
+import all FirTalos.HostedValidate.Code
+import all FirTalos.HostedValidate.StackLaws
+import all FirTalos.TailCallRefinementSim
+
+@[expose] public section
 
 namespace FirTalos.HostedValidate
 
@@ -145,7 +156,7 @@ private theorem strictFlow_empty_of_lower {mod : Spec.Module} {raw : Fir.Wasm.Mo
               rw [hNames]; exact hParamNd
             have hRefNd : ((applyEffectiveLocalKindUpdates (applyLocalKindInsertions [] ins) upd).map fun r => r.1.name).Nodup := by
               rw [applyEffectiveLocalKindUpdates_names]
-              exact applyLocalKindInsertions_names_nodup [] ins List.nodup_nil
+              exact Fir.Wasm.applyLocalKindInsertions_names_nodup [] ins List.nodup_nil
             -- Every binder in codeBinders body is absent from paramLocals.reverse
             have hBodyNotInParam : ∀ x ∈ Fir.LeanIR.ImpureHygiene.codeBinders body,
                 findLocalKind? paramLocals.reverse x = none := by

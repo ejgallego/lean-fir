@@ -1,6 +1,13 @@
-import FirTalos.Binary.ImportlessLayout
-import FirTalos.Binary.ClosedSource
-import FirTalos.Binary.DecrementPass
+module
+
+public import FirTalos.Binary.ImportlessLayout
+public import FirTalos.Binary.ClosedSource
+public import FirTalos.Binary.DecrementPass
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.TailCall
+import all FirTalos.Binary.TailStable
 
 /-!
 # Linking programs with resident runtime imports
@@ -32,6 +39,8 @@ Key results:
    op-to-code proofs), and connect directly into
    `ClosedSource.binaryArtifactRefines_regular_runtime`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

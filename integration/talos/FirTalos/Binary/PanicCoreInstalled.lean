@@ -1,10 +1,17 @@
-import FirTalos.Binary.IncrementInstalled
-import FirTalos.Binary.PanicCoreRun
-import FirTalos.Binary.ImportlessLayout
-import FirTalos.Binary.ReadWriteOpsPlaced
+module
+
+public import FirTalos.Binary.IncrementInstalled
+public import FirTalos.Binary.PanicCoreRun
+public import FirTalos.Binary.ImportlessLayout
+public import FirTalos.Binary.ReadWriteOpsPlaced
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.PanicCoreRun
+import all FirTalos.Binary.ReadWriteOpsPlaced
 
 /-! The decoded panic wrapper must call the generated increment and decrement
 and exactly the appender checked when the module reserves the report range. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -40,7 +47,7 @@ private theorem reserved_appender {d : Descriptor} {m out : Fir.Wasm.Module}
   rw [eq] at mem
   obtain ⟨orig, origIn, rfl⟩ := Array.mem_map.mp mem
   rw [(named orig).1] at name
-  rw [keep orig (by rw [name]; decide)]
+  rw [keep orig (by rw [name]; decide_names)]
   exact reserve_appender ok origIn name
 
 private theorem linked_appender {m out : Fir.Wasm.Module} {d : Descriptor}
@@ -87,7 +94,7 @@ open FirTalos.Binary.HelperStays (Resolved Increments IsIncrement Decrements IsD
 open FirTalos.Linker (HeapStart targets targetsOne targets_found)
 open Fir.Wasm.Emit.ResidentRelease
 open Fir.Wasm.Emit.ResidentRelease (decrementWrapper)
-open private panicRuntimeRewrite from FirTalos.Binary.PanicCoreRun
+open FirTalos.Binary.PanicCoreRun (panicRuntimeRewrite)
 
 /-- The wrapper and its three callees in the same decoded binary. -/
 structure Installation (sm : Fir.Wasm.Module) (n : Wasm.Module)

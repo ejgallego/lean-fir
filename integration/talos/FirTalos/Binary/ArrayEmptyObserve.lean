@@ -1,7 +1,11 @@
-import Fir.Compiler.ArrayWriteHost
-import Fir.Compiler.PrimitiveHeap
-import Fir.Wasm.Concrete.SpecHeapRead
-import FirTalos.Binary.JointTable
+module
+
+public import Fir.Compiler.ArrayWriteHost
+public import Fir.Compiler.PrimitiveHeap
+public import Fir.Wasm.Concrete.SpecHeapRead
+public import FirTalos.Binary.JointTable
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,3 +1,4 @@
+import FirTalos.Binary.DecideTail
 import FirTalos.Binary.JointArraySize
 import FirTalos.Binary.LinkerArrayRead
 import FirTalos.Binary.CoreHelperStays
@@ -64,8 +65,9 @@ open private boundsFunctions_names_list from FirTalos.Binary.BinaryPureBridge
 
 /-! ## Section 1: Generalized `ResidentArray.internalizeSelected` slot & helper lemmas -/
 
-private theorem callTarget_ne_of_beq_false {a b : CallTarget} (h : (a == b) = false) : a ≠ b :=
-  fun heq => by rw [heq, beq_self_eq_true] at h; cases h
+private theorem callTarget_ne_of_beq_false {a b : CallTarget} (h : FirTalos.Binary.DecideNames.sameTarget a b = false) :
+    a ≠ b :=
+  FirTalos.Binary.DecideNames.ne_of_sameTarget h
 
 private theorem array_selected_slots_any {n : Name}
     (hArrCS : ∀ x ∈ ResidentArray.trustedCallSiteRewrites.toList, x.target ≠ .declaration n)

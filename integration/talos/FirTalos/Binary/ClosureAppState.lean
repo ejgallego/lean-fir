@@ -1,10 +1,16 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.AllocOpsPlaced
-import FirTalos.Binary.HostedClosureMatches
-import FirTalos.Binary.HostedClosureStart
-import FirTalos.Binary.ClosureDispatchStart
-import FirTalos.Binary.RuntimeHeadroomGrowth
-import FirTalos.Binary.RuntimeHeadroomRelease
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.AllocOpsPlaced
+public import FirTalos.Binary.HostedClosureMatches
+public import FirTalos.Binary.HostedClosureStart
+public import FirTalos.Binary.ClosureDispatchStart
+public import FirTalos.Binary.RuntimeHeadroomGrowth
+public import FirTalos.Binary.RuntimeHeadroomRelease
+import all FirTalos.Binary.LinkerClosureRead
+import all FirTalos.Binary.HostedClosureMatches
+
+@[expose] public section
 
 set_option autoImplicit false
 

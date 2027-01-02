@@ -1,4 +1,16 @@
-import FirTalos.Binary.AllocOpsPlaced
+module
+
+public import FirTalos.Binary.AllocOpsPlaced
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentScalarBox
 
 /-!
 # Placement and closed-module exclusion of raw reset and reuse
@@ -11,6 +23,8 @@ argument also allows imports from dead source functions.
 USize reads and writes have actual helpers. Their placement and execution
 belong to the non-allocating cases in the same link.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

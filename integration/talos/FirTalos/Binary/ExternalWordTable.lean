@@ -1,5 +1,9 @@
-import FirTalos.Binary.ExternalWordRow
-import Fir.Compiler.PrimitiveHost
+module
+
+public import FirTalos.Binary.ExternalWordRow
+public import Fir.Compiler.PrimitiveHost
+import all Fir.LeanIR.FloatPrimitives
+import all Fir.Compiler.PrimitiveTable
 
 /-! # Effects determined by the primitive table
 
@@ -7,6 +11,8 @@ A result classified by a word row is scalar even on raw lists of contents
 outside the well-typed call domain. This is the stronger quantification
 needed by the headroom proof.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords
@@ -24,7 +30,9 @@ theorem WordRow.owned (row : WordRow n ts r) : Spec.resultModeFor n = .owned := 
   split
   · rename_i h
     simp only [Bool.or_eq_true, beq_iff_eq] at h
-    rcases h with (rfl | rfl) | rfl <;> contradiction
+    rcases h with (rfl | rfl) | rfl <;>
+      simp [leafTable, natTable, intTable, byteTable, word32Table, word64Table, usizeTable,
+        stringTable, FloatPrimitives.find?, FloatPrimitives.all, FloatPrimitives.Op.entry] at known
   · rfl
 
 private theorem gives_noLeaf {α : Type} [Leaf α] (out : Gives α r) (value : α)

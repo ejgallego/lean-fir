@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalWordReply
-import FirTalos.Binary.ExternalWordTable
+module
+
+public import FirTalos.Binary.ExternalWordReply
+public import FirTalos.Binary.ExternalWordTable
 
 /-!
 # Total replies for well-typed word declarations
@@ -7,6 +9,8 @@ import FirTalos.Binary.ExternalWordTable
 A finite statement about the source declarations suffices for every
 request, independently of the source oracle, input and execution time.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords

@@ -1,4 +1,7 @@
-import FirTalos.Binary.ExternalContract
+module
+
+public import FirTalos.Binary.ExternalContract
+import all FirTalos.Binary.ExternalOracleBridge
 
 /-!
 # Scalar replies from a represented heap
@@ -8,6 +11,8 @@ The host relation can therefore be used in reverse on this one heap. Purity
 then determines the value, world and absence of a report on every heap.
 It leaves the source heap effect of another primitive table unspecified.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords

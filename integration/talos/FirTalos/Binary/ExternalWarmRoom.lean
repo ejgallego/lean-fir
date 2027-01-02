@@ -1,5 +1,7 @@
-import FirTalos.Binary.CacheCore
-import FirTalos.Binary.RuntimeHeadroomStore
+module
+
+public import FirTalos.Binary.CacheCore
+public import FirTalos.Binary.RuntimeHeadroomStore
 
 /-!
 # Warm room-store facts for the general operation contract
@@ -7,6 +9,8 @@ import FirTalos.Binary.RuntimeHeadroomStore
 The warm room relation retains the same record and floating-global freedoms as
 the hosted relation. It also carries the room capacity through the cache's
 floor update. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

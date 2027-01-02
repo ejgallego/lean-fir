@@ -1,4 +1,7 @@
-import FirTalos.Binary.JointHelpers
+module
+
+public import FirTalos.Binary.JointHelpers
+import all FirTalos.Binary.LinkerStringRead
 
 /-!
 # Unselected external declarations
@@ -8,6 +11,8 @@ A refusal can neither return a value nor exhaust memory. The two premises
 of the instruction simulation are therefore impossible, independently of
 the particular replacement code at the surviving call site.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

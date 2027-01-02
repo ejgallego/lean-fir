@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalGuardGrowth
+module
+
+public import FirTalos.Binary.ExternalGuardGrowth
 
 /-!
 # Live arguments at external calls
@@ -9,6 +11,8 @@ in the heap *before* the call. The ordinary source simulation always has
 that explanation. Neither the binary nor its public oracle performs a
 test. This predicate is used only in the proof.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalOracleBridge

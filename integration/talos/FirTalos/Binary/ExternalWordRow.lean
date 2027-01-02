@@ -1,5 +1,7 @@
-import Fir.Compiler.PrimitiveTable
-import FirTalos.Binary.ExternalReplies
+module
+
+public import Fir.Compiler.PrimitiveTable
+public import FirTalos.Binary.ExternalReplies
 
 /-!
 # Source types of unary and binary word primitives
@@ -8,6 +10,8 @@ These rows record the concrete scalar tags on the two sides of a leaf
 operation. Reading a scalar of the input tag must always succeed, and
 giving a result must produce the indicated scalar directly.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords

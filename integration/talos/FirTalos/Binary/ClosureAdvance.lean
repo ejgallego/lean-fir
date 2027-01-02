@@ -1,8 +1,14 @@
-import FirTalos.Binary.ClosurePending
-import FirTalos.Binary.ClosureMatchWalk
+module
+
+public import FirTalos.Binary.ClosurePending
+public import FirTalos.Binary.ClosureMatchWalk
+import all FirTalos.Binary.ClosureAppState
+import all FirTalos.Binary.ClosureMatchWalk
 
 /-! Entering and advancing an application change just its two globals in
 the store obtained after accounting for the heap effects. -/
+
+@[expose] public section
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint
 open Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Binary.BinaryModel

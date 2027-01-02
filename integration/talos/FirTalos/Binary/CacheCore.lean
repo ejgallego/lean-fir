@@ -1,10 +1,14 @@
-import FirTalos.Binary.ExternalFinish
-import FirTalos.Binary.CacheFloor
-import FirTalos.Binary.CacheInstalled
-import FirTalos.Binary.AllocOpsPlaced
-import FirTalos.Binary.ExternalResolve
-import FirTalos.Binary.ExternalWarmSpec
-import FirTalos.Binary.RuntimeOperations
+module
+
+public import FirTalos.Binary.ExternalFinish
+public import FirTalos.Binary.CacheFloor
+public import FirTalos.Binary.CacheInstalled
+public import FirTalos.Binary.AllocOpsPlaced
+public import FirTalos.Binary.ExternalResolve
+public import FirTalos.Binary.ExternalWarmSpec
+public import FirTalos.Binary.RuntimeOperations
+import all FirTalos.Binary.AllocOpsPlaced
+import all FirTalos.Binary.LinkerCacheSet
 
 /-!
 # The core and the cache operations of a compiled binary together
@@ -20,6 +24,8 @@ for this one. The cache operations need the fixed number of globals for the floo
 The binary has the prepared name of a constant where the host has the name of the source. The helper of a cache operation
 does not depend on the name, so `operation_cacheSet_scalar_placed` and `operation_cacheSet_object_placed` take both names.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,7 +1,9 @@
-import FirTalos.Binary.LinkerArrayWriteFull
-import FirTalos.Binary.ClosureRegion
-import Fir.Compiler.ArrayWriteHost
-import Fir.Wasm.Concrete.ArrayAllocationCorrectness
+module
+
+public import FirTalos.Binary.LinkerArrayWriteFull
+public import FirTalos.Binary.ClosureRegion
+public import Fir.Compiler.ArrayWriteHost
+public import Fir.Wasm.Concrete.ArrayAllocationCorrectness
 
 /-!
 # Initializing a resident array before the copy loop
@@ -11,6 +13,8 @@ binary helper first installs its header and clears the unused tail. We relate
 these states by completing only the slots still to be written. The same
 argument covers a fresh block and an exact-size recycled block.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

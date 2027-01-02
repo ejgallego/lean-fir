@@ -1,5 +1,22 @@
-import FirTalos.Binary.RuntimeLayout
-import FirTalos.Binary.DecrementTagged
+module
+
+public import FirTalos.Binary.RuntimeLayout
+public import FirTalos.Binary.DecrementTagged
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.TailCall
+import all FirTalos.HostedTrace
+import all FirTalos.TailCallRefinementStatic
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentUSize
+import all FirTalos.HostedBackend
+import all FirTalos.Binary.HostedStoreStart
+import all FirTalos.Binary.HostedInstanceRuns
 
 /-!
 # Bridging `prepare art.source` across `DecrementPass` and optional second self-tail elimination
@@ -41,6 +58,8 @@ front-end stages to `s₁` and composes with `hostedEntry_binaryRuns` and
    `NoCheckedDec` restriction from `RuntimeLayout.binaryArtifactRefines_regular_runtime_of_shape`.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 
 open Fir.Wasm.Emit.TailCall (zeroValue)
@@ -74,7 +93,6 @@ open FirTalos.Binary.BinaryPureBridge FirTalos.Binary.CompiledAbi
 open FirTalos.Linker FirTalos.Linking FirTalos.DecrementPass FirTalos.Renaming
 open FirTalos.TailCallRefinement
 
-private abbrev Mod := Fir.Wasm.Module
 
 open Fir.Wasm.Emit.BinaryNames (operation)
 open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
@@ -135,7 +153,7 @@ private theorem runtime_rewrite_no_refinement_step (step : ResidentLinker.Step)
 /-- On any `RuntimeOnly` module, no call-site rewrite selected by
 `availableCallSiteRewrites` carries a `conditionalResultRefinement?`. -/
 theorem availableCallSiteRewrites_no_refinement_of_runtimeOnly
-    {pMod : Mod} (rt : RuntimeOnly pMod) (steps : Array ResidentLinker.Step)
+    {pMod : Linker.Mod} (rt : RuntimeOnly pMod) (steps : Array ResidentLinker.Step)
     (w : ResidentCallSite.Rewrite) (mem : w ∈ availableCallSiteRewrites steps pMod) :
     w.conditionalResultRefinement? = none := by
   unfold availableCallSiteRewrites at mem
@@ -203,7 +221,7 @@ theorem refineFunctionLocals_eq_self_of_no_refinement
 
 /-- On any `RuntimeOnly` module `pMod`, `frontUserBase` collapses to pure
 `specializeCheckedDecrements` (when `.releases` is in `policy.steps`) or identity. -/
-theorem frontUserBase_of_runtimeOnly {policy : ResidentLinker.Policy} {pMod m : Mod}
+theorem frontUserBase_of_runtimeOnly {policy : ResidentLinker.Policy} {pMod m : Linker.Mod}
     (rtP : RuntimeOnly pMod) :
     frontUserBase policy pMod m =
       if policy.steps.contains .releases then
@@ -225,7 +243,7 @@ theorem frontUserBase_of_runtimeOnly {policy : ResidentLinker.Policy} {pMod m : 
 is vacuously satisfied for any module, host environment, and invariant. -/
 theorem rulesHold_of_no_refinement {σ : Type} {rewrites : Array ResidentCallSite.Rewrite}
     (hNone : ∀ w ∈ rewrites, w.conditionalResultRefinement? = none)
-    (m : Mod) (mod : Wasm.Module) (env : Wasm.HostEnv σ) (I : Wasm.Store σ → Prop) :
+    (m : Linker.Mod) (mod : Wasm.Module) (env : Wasm.HostEnv σ) (I : Wasm.Store σ → Prop) :
     DecrementPass.RulesHold rewrites m mod env I where
   none := fun w hw r hr => by rw [hNone w hw] at hr; cases hr
   named := fun w hw r hr => by rw [hNone w hw] at hr; cases hr
@@ -406,7 +424,7 @@ private theorem operations_specialize_sub (locals : Fir.Wasm.LocalKinds) (body :
         simp only [operations, callees] at h ⊢
         exact hRecRest op h
 
-private theorem collectRuntimeOps_specialize_sub {m : Mod}
+private theorem collectRuntimeOps_specialize_sub {m : Linker.Mod}
     (valid : validateModule m = .ok ()) :
     ∀ op ∈ collectRuntimeOps (m.functions.map ResidentRelease.specializeCheckedDecrementFunction),
       op ∈ m.runtimeOperations := by
@@ -465,7 +483,7 @@ private theorem collectRuntimeOps_specialize_sub {m : Mod}
   have hOps := (Renaming.imports_iff m).mp hShape.2.1
   exact hOps.1.1 op inColl
 
-private theorem specialize_ops_ren_nodup {m : Mod} {ρ : Name → Name}
+private theorem specialize_ops_ren_nodup {m : Linker.Mod} {ρ : Name → Name}
     (S : Separate m ρ) (valid : validateModule m = .ok ()) :
     ((collectRuntimeOps (m.functions.map ResidentRelease.specializeCheckedDecrementFunction)).toList.map
       (renOp ρ)).Nodup :=
@@ -473,7 +491,7 @@ private theorem specialize_ops_ren_nodup {m : Mod} {ρ : Name → Name}
 
 /-- On any validated `RuntimeOnly` module with `Separate m ρ`,
 `specializeCheckedDecrements` commutes strictly with `renMod · ρ`. -/
-theorem specializeCheckedDecrements_renMod {m : Mod} {ρ : Name → Name}
+theorem specializeCheckedDecrements_renMod {m : Linker.Mod} {ρ : Name → Name}
     (rt : RuntimeOnly m) (S : Separate m ρ) (valid : validateModule m = .ok ()) :
     ResidentRelease.specializeCheckedDecrements (renMod m ρ) =
       renMod (ResidentRelease.specializeCheckedDecrements m) ρ := by
@@ -521,7 +539,7 @@ theorem specializeCheckedDecrements_renMod {m : Mod} {ρ : Name → Name}
   rw [renMod_eq]
   rfl
 
-theorem separate_specializeCheckedDecrements {m : Mod} {ρ : Name → Name}
+theorem separate_specializeCheckedDecrements {m : Linker.Mod} {ρ : Name → Name}
     (rt : RuntimeOnly m) (S : Separate m ρ) (valid : validateModule m = .ok ()) :
     Separate (ResidentRelease.specializeCheckedDecrements m) ρ := by
   have hExtEmpty : externals (ResidentRelease.specializeCheckedDecrements m) = [] := by
@@ -580,13 +598,13 @@ theorem separate_specializeCheckedDecrements {m : Mod} {ρ : Name → Name}
     exact Renaming.nodup_map (specialize_ops_ren_nodup S valid) fun _ _ _ _ h => Fir.Wasm.ImportKey.runtime.inj h
 
 /-- The original-name counterpart of `frontUserBase` on a `RuntimeOnly` module. -/
-def srcFrontBase (policy : ResidentLinker.Policy) (m : Mod) : Mod :=
+def srcFrontBase (policy : ResidentLinker.Policy) (m : Linker.Mod) : Linker.Mod :=
   if policy.steps.contains .releases then
     ResidentRelease.specializeCheckedDecrements m
   else
     m
 
-theorem srcFrontBase_runtimeOnly {policy : ResidentLinker.Policy} {m : Mod}
+theorem srcFrontBase_runtimeOnly {policy : ResidentLinker.Policy} {m : Linker.Mod}
     (rt : RuntimeOnly m) : RuntimeOnly (srcFrontBase policy m) := by
   unfold srcFrontBase
   split
@@ -601,7 +619,7 @@ theorem srcFrontBase_runtimeOnly {policy : ResidentLinker.Policy} {m : Mod}
       simp [Import.operation?, hKey] at hNone
   · exact rt
 
-theorem frontUserBase_eq_renMod_srcFrontBase {policy : ResidentLinker.Policy} {pMod m : Mod}
+theorem frontUserBase_eq_renMod_srcFrontBase {policy : ResidentLinker.Policy} {pMod m : Linker.Mod}
     {ρ : Name → Name} (rtP : RuntimeOnly pMod) (rtM : RuntimeOnly m)
     (S : Separate m ρ) (valid : validateModule m = .ok ()) :
     frontUserBase policy pMod (renMod m ρ) = renMod (srcFrontBase policy m) ρ := by
@@ -611,7 +629,7 @@ theorem frontUserBase_eq_renMod_srcFrontBase {policy : ResidentLinker.Policy} {p
   · exact specializeCheckedDecrements_renMod rtM S valid
   · rfl
 
-theorem separate_srcFrontBase {policy : ResidentLinker.Policy} {m : Mod} {ρ : Name → Name}
+theorem separate_srcFrontBase {policy : ResidentLinker.Policy} {m : Linker.Mod} {ρ : Name → Name}
     (rtM : RuntimeOnly m) (S : Separate m ρ) (valid : validateModule m = .ok ()) :
     Separate (srcFrontBase policy m) ρ := by
   unfold srcFrontBase
@@ -1032,7 +1050,7 @@ private theorem renCode_eq_quad_call_ret {ρ : Name → Name} {xs : List Instruc
 private def SelfInj (ρ : Name → Name) (fnName : Name) (body : List Instruction) : Prop :=
   ∀ n, CallTarget.declaration n ∈ callees body → (ρ n == ρ fnName) = (n == fnName)
 
-private theorem selfInj_of_valid_runtimeOnly {m : Mod} {ρ : Name → Name}
+private theorem selfInj_of_valid_runtimeOnly {m : Linker.Mod} {ρ : Name → Name}
     (rt : RuntimeOnly m) (S : Separate m ρ) (valid : validateModule m = .ok ())
     {f : Function} (mem : f ∈ m.functions) : SelfInj ρ f.name f.body := by
   have ok := Fir.Wasm.validateFunction_ok_of_validateModule m f valid (by simpa using mem)
@@ -1141,7 +1159,7 @@ private theorem containsDirectSelfTailCall_ren {ρ : Name → Name} {f : Functio
           | _ => rfl
         rw [hHead, hTail]
 
-private theorem instructions_restart_eq {m m' : Mod} {f : Function} {ρ : Name → Name}
+private theorem instructions_restart_eq {m m' : Linker.Mod} {f : Function} {ρ : Name → Name}
     {lbl₁ lbl₂ : FVarId} {labels : LabelContext}
     (hFresh₁ : LabelFreshIn lbl₁ labels) (hFresh₂ : LabelFreshIn lbl₂ labels) :
     FirTalos.instructions m' (renFun ρ f) (labels ++ [some lbl₁])
@@ -1273,7 +1291,7 @@ private theorem rewriteInstructions_cons_other (f : Function) (lbl : FVarId)
     rfl
   · next hN => cases hN
 
-private theorem instructions_rewrite_ren {m m' : Mod} {f : Function} {ρ : Name → Name}
+private theorem instructions_rewrite_ren {m m' : Linker.Mod} {f : Function} {ρ : Name → Name}
     (hCall : ∀ t k, callIndex? m t = some k → callIndex? m' (renTarget ρ t) = some k)
     {lbl₁ lbl₂ : FVarId} (body : List Instruction)
     (inj : SelfInj ρ f.name body)
@@ -1526,7 +1544,7 @@ private theorem findLabel?_mem_labels {labels : LabelContext} {l : FVarId} {d : 
           obtain ⟨c', hMem, hEq⟩ := ih hTail
           exact ⟨c', List.mem_cons_of_mem _ hMem, hEq⟩
 
-private theorem flows_rewrite_fst_eq {m : Mod} {ρ : Name → Name} {f : Function}
+private theorem flows_rewrite_fst_eq {m : Linker.Mod} {ρ : Name → Name} {f : Function}
     {lbl₁ lbl₂ : FVarId} (r : Bool) (body : List Instruction)
     (inj : SelfInj ρ f.name body)
     (hFB1 : ∀ l ∈ boundLabels body, l.name ≠ lbl₁.name)
@@ -1893,7 +1911,7 @@ theorem runtime_clears_in {reuse : Hosting} {op : RuntimeOp} {h : Wasm.HostFn Ho
       exact reuseStep_clears hStep hRawRet
 
 /-- Generalization of `DecrementPass.resolved_clears` to arbitrary `Hosting`. -/
-theorem resolved_clears_in {reuse : Hosting} {m : Mod} {hosts : FirTalos.Concrete.ResolvedHosts}
+theorem resolved_clears_in {reuse : Hosting} {m : Linker.Mod} {hosts : FirTalos.Concrete.ResolvedHosts}
     (resolved : resolveHostsIn reuse m = .ok hosts) {k : Nat} {i : Fir.Wasm.Import} {h : Wasm.HostFn Host}
     (at_ : m.imports[k]? = some i) (found : hosts.env.funcs[k]? = some h) : Clears h := by
   cases key : i.key with
@@ -1912,7 +1930,7 @@ theorem resolved_clears_in {reuse : Hosting} {m : Mod} {hosts : FirTalos.Concret
     | some kind => exact DecrementPass.externalFn_clears _ kind
 
 /-- Generalization of `DecrementPass.step_marker` to arbitrary `Hosting`. -/
-theorem step_marker_in {R : Type} {reuse : Hosting} {m : Mod} {spell : Name → String}
+theorem step_marker_in {R : Type} {reuse : Hosting} {m : Linker.Mod} {spell : Name → String}
     {pre : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {trace : Wasm.Store Host → Array ConcreteExternalEvent}
     {terminal : Wasm.Store Host → List Wasm.Value → Behavior ConcreteExternalEvent R ExhaustionWitness}
@@ -1982,7 +2000,7 @@ theorem step_marker_in {R : Type} {reuse : Hosting} {m : Mod} {spell : Name → 
             cases step <;> exact ⟨empty, rfl⟩
 
 /-- Generalization of `DecrementPass.marker_empty` to arbitrary `Hosting`. -/
-theorem marker_empty_in {R : Type} {reuse : Hosting} {m : Mod} {spell : Name → String}
+theorem marker_empty_in {R : Type} {reuse : Hosting} {m : Linker.Mod} {spell : Name → String}
     {pre : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {trace : Wasm.Store Host → Array ConcreteExternalEvent}
     {terminal : Wasm.Store Host → List Wasm.Value → Behavior ConcreteExternalEvent R ExhaustionWitness}
@@ -2004,7 +2022,7 @@ theorem marker_empty_in {R : Type} {reuse : Hosting} {m : Mod} {spell : Name →
       obtain ⟨c1, d1⟩ := step_marker_in adapted resolved h a1
       exact ⟨c1, d1.trans b1⟩
 
-theorem runtime_host_in {reuse : Hosting} {m : Mod} {spell : Name → String}
+theorem runtime_host_in {reuse : Hosting} {m : Linker.Mod} {spell : Name → String}
     {pre : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     (adapted : FirTalos.adapt m spell = .ok pre) (resolved : resolveHostsIn reuse m = .ok hosts)
     {op : RuntimeOp} {k : Nat} (index : callIndex? m (.runtime op) = some k) :
@@ -2021,7 +2039,7 @@ theorem runtime_host_in {reuse : Hosting} {m : Mod} {spell : Name → String}
   exact ⟨importDecl i, h.function, by rw [DecrementPass.import_at adapted, at_]; rfl,
     DecrementPass.host_at found, fn, by simp [importDecl, sig], by simp [importDecl, sig]⟩
 
-theorem external_host_in {reuse : Hosting} {m m' : Mod}
+theorem external_host_in {reuse : Hosting} {m m' : Linker.Mod}
     {hosts hosts' : FirTalos.Concrete.ResolvedHosts}
     (resolved : resolveHostsIn reuse m = .ok hosts)
     (resolved' : resolveHostsIn reuse m' = .ok hosts') {i : Fir.Wasm.Import} {name : Name} {k k' : Nat}
@@ -2037,7 +2055,7 @@ theorem external_host_in {reuse : Hosting} {m m' : Mod}
   · rfl
   · subst b2; rfl
 
-theorem callee_in {reuse : Hosting} {g : Function → Function} {m : Mod} {spell : Name → String}
+theorem callee_in {reuse : Hosting} {g : Function → Function} {m : Linker.Mod} {spell : Name → String}
     {pre post : AdaptedModule} {hosts hosts' : FirTalos.Concrete.ResolvedHosts}
     (names : ∀ f, (g f).name = f.name)
     (adapted : FirTalos.adapt m spell = .ok pre)
@@ -2107,7 +2125,7 @@ theorem callee_in {reuse : Hosting} {g : Function → Function} {m : Mod} {spell
 
 /-- Generalization of `DecrementPass.adapted_linked` to arbitrary `Hosting`
 (including `.lists CallGuard.strict`). -/
-theorem adapted_linked_in {reuse : Hosting} {g : Function → Function} {m : Mod}
+theorem adapted_linked_in {reuse : Hosting} {g : Function → Function} {m : Linker.Mod}
     {spell : Name → String} {pre post : AdaptedModule}
     {hosts hosts' : FirTalos.Concrete.ResolvedHosts}
     (refined : ∀ f, DecrementPass.Refined f (g f))
@@ -2158,7 +2176,7 @@ theorem adapted_linked_in {reuse : Hosting} {g : Function → Function} {m : Mod
     exact ⟨imp, a1, a2, a3⟩
 
 /-- Generalization of `DecrementPass.pass_resolves` to arbitrary `Hosting`. -/
-theorem pass_resolves_in {reuse : Hosting} {g : Function → Function} {m : Mod}
+theorem pass_resolves_in {reuse : Hosting} {g : Function → Function} {m : Linker.Mod}
     {spell : Name → String} {pre post : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     (bodies : ∀ f, (g f).body = f.body)
@@ -2244,7 +2262,7 @@ private theorem traceRuns_eq_of_atTime_inl {σ E R : Type}
 (refusal would produce a non-OOM `"unjustified call"` trap handled by
 `fallback`, contradicting `c.isSafe`). Hence `TaggedKinds` alone discharges
 `DropsHold` for `decrementReuse` under `CallGuard.strict.wrap`. -/
-theorem tagged_drops_of_safe_strict {g : Function → Function} {m : Mod} {spell : Name → String}
+theorem tagged_drops_of_safe_strict {g : Function → Function} {m : Linker.Mod} {spell : Name → String}
     {pre : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {cache : CacheProjection} {fallback : Nat → Wasm.Store Host → HostedOutcome}
     {start : StructuredWasmState Host} {f₀ : Function} {c : HostedOutcome}
@@ -2345,7 +2363,7 @@ theorem behaviorMatch_safe_and_refines
 /-- Transfer a safe hosted run across `DecrementPass.pass g` under
 `.lists CallGuard.strict`! -/
 theorem decrementPass_traceRuns_strict
-    {g : Function → Function} {m : Mod} {spell : Name → String}
+    {g : Function → Function} {m : Linker.Mod} {spell : Name → String}
     {pre post : AdaptedModule} {hosts hosts' : FirTalos.Concrete.ResolvedHosts}
     {cache : CacheProjection} {fallback : Nat → Wasm.Store Host → HostedOutcome}
     {j : Nat} {f : Function} {w w' : Wasm.Function}
@@ -2392,7 +2410,7 @@ theorem decrementPass_traceRuns_strict
 
 /-- Build `TailCall.eliminateDirectSelfCalls m true = .ok res` from `validateModule m = .ok ()`
 via `TailCall.eliminateDirectSelfCalls_total`. -/
-theorem eliminateDirectSelfCalls_of_valid {m : Mod} (valid : validateModule m = .ok ()) :
+theorem eliminateDirectSelfCalls_of_valid {m : Linker.Mod} (valid : validateModule m = .ok ()) :
     ∃ res : TailCall.Result,
       TailCall.eliminateDirectSelfCalls m true = .ok res ∧
       res.module = { m with functions := m.functions.map fun f => (TailCall.rewriteFunction f).1 } ∧
@@ -2404,7 +2422,7 @@ theorem eliminateDirectSelfCalls_of_valid {m : Mod} (valid : validateModule m = 
 /-- Transfer a safe hosted run across an optional second `TailCall.rewriteFunction`
 pass under `.lists CallGuard.strict`. -/
 theorem tailCall_traceRuns_strict
-    {m : Mod} {spell : Name → String} {pre post : AdaptedModule}
+    {m : Linker.Mod} {spell : Name → String} {pre post : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {cache : CacheProjection} {fallback : Nat → Wasm.Store Host → HostedOutcome}
     {j : Nat} {f : Function} {w w' : Wasm.Function}
@@ -2450,7 +2468,7 @@ theorem tailCall_traceRuns_strict
 post-front symbolic user module `before` (which may differ from
 `prepare art.source` after `DecrementPass` and optional second self-tail
 elimination). -/
-def ResidentOperationsAt (before : Mod) (art : BinaryArtifact) (hosted : HostedArtifact)
+def ResidentOperationsAt (before : Linker.Mod) (art : BinaryArtifact) (hosted : HostedArtifact)
     (code : Linker.Code) (ρ : Nat → Nat) (rows : List Wasm.Function)
     (hosts : FirTalos.Concrete.ResolvedHosts) (tgt : TargetOracle) (init : TargetInit) : Prop :=
   let n := translated art.linked rows
@@ -2475,7 +2493,7 @@ private theorem no_slots_of_empty {hosted : HostedArtifact}
   simp [Wasm.Module.initialStore, globalDecls, hGlob, Fir.Wasm.Module.cacheGlobalKinds, hInit]
 
 private theorem requested_entry_at {program : ImpureProgram} {entries : Array Name} {entry : Name}
-    {art : BinaryArtifact} {hosted : HostedArtifact} {before : Mod}
+    {art : BinaryArtifact} {hosted : HostedArtifact} {before : Linker.Mod}
     {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
     {exp : Nat} {binaryAbi : HostedAbi} {srcIdx : Nat} {symFn : Function}
     (compiled : compileBinaryArtifact program entries = .ok art)
@@ -2551,7 +2569,7 @@ Handles BOTH disjuncts of `RuntimeLayout.layout_of_runtime_front_shape`:
   `src₁ = rewriteModule srcBase` adapt to identical `Wasm.Function`s (modulo
   outer loop label name erasure). -/
 theorem rows_postFront_of_src
-    {srcBase : Mod} {ρ : Name → Name} {aBase a₁ : AdaptedModule}
+    {srcBase : Linker.Mod} {ρ : Name → Name} {aBase a₁ : AdaptedModule}
     (rtBase : RuntimeOnly srcBase)
     (S : Separate srcBase ρ)
     (hAdaptBase : FirTalos.adapt srcBase Fir.Wasm.Symbol.spelling = .ok aBase)
@@ -2594,9 +2612,9 @@ theorem rows_postFront_of_src
       simp [base, renMod_eq]
   | true =>
     simp only [↓reduceIte] at hAdapt₁ ⊢
-    let s₁' : Mod :=
+    let s₁' : Linker.Mod :=
       { base with functions := base.functions.map fun f => (TailCall.rewriteFunction f).1 }
-    let src₁ : Mod :=
+    let src₁ : Linker.Mod :=
       { srcBase with functions := srcBase.functions.map fun f => (TailCall.rewriteFunction f).1 }
     change Linker.Rows s₁' a₁.wasmModule
     have hAdapt₁' : FirTalos.adapt src₁ Fir.Wasm.Symbol.spelling = .ok a₁ := hAdapt₁
@@ -2792,7 +2810,7 @@ theorem rows_postFront_of_src
       simp [s₁', src₁, base, renMod_eq]
 
 /-- `Renaming.Tables` holds between `src₁` and `s₁` for both post-front cases. -/
-theorem tables_postFront {srcBase : Mod} {ρ : Name → Name}
+theorem tables_postFront {srcBase : Linker.Mod} {ρ : Name → Name}
     (S : Separate srcBase ρ) (valid : validateModule srcBase = .ok ()) (rewritten : Bool) :
     let base := renMod srcBase ρ
     let src₁ := if rewritten then
@@ -2807,19 +2825,19 @@ theorem tables_postFront {srcBase : Mod} {ρ : Name → Name}
   | false => exact hBase
   | true => exact ⟨hBase.imports, hBase.signatures, hBase.targets, hBase.descriptors, hBase.slots⟩
 
-private theorem srcFrontBase_eq_pass (policy : ResidentLinker.Policy) (m : Mod)
+private theorem srcFrontBase_eq_pass (policy : ResidentLinker.Policy) (m : Linker.Mod)
     (hRel : policy.steps.contains .releases = true) :
     srcFrontBase policy m = DecrementPass.pass id m := by
   unfold srcFrontBase DecrementPass.pass
   simp [hRel, Array.map_id]
 
-private theorem srcFrontBase_eq_self (policy : ResidentLinker.Policy) (m : Mod)
+private theorem srcFrontBase_eq_self (policy : ResidentLinker.Policy) (m : Linker.Mod)
     (hRel : policy.steps.contains .releases = false) :
     srcFrontBase policy m = m := by
   unfold srcFrontBase
   simp [hRel]
 
-private theorem srcFrontBase_metadata (policy : ResidentLinker.Policy) (m : Mod) :
+private theorem srcFrontBase_metadata (policy : ResidentLinker.Policy) (m : Linker.Mod) :
     (srcFrontBase policy m).initializers = m.initializers ∧
     (srcFrontBase policy m).globals = m.globals ∧
     (srcFrontBase policy m).closureDispatch = m.closureDispatch ∧
@@ -2829,7 +2847,7 @@ private theorem srcFrontBase_metadata (policy : ResidentLinker.Policy) (m : Mod)
   unfold srcFrontBase
   split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem srcFrontBase_func_at (policy : ResidentLinker.Policy) (m : Mod)
+private theorem srcFrontBase_func_at (policy : ResidentLinker.Policy) (m : Linker.Mod)
     {idx : Nat} {f : Function} (hAt : m.functions[idx]? = some f) :
     ∃ fB, (srcFrontBase policy m).functions[idx]? = some fB ∧
       fB.name = f.name ∧ fB.params = f.params ∧ fB.results = f.results := by
@@ -2926,7 +2944,7 @@ private theorem binaryArtifactRefines_regular_runtime_front_core
     · exact ⟨true, h2⟩
   obtain ⟨aBase, hAdaptBase⟩ := hAdaptBaseEx
   obtain ⟨a₁, hAdapt₁⟩ := hAdapt₁Ex rewritten
-  let src₁ : Mod := if rewritten then
+  let src₁ : Linker.Mod := if rewritten then
       { srcBase with functions := srcBase.functions.map fun f => (TailCall.rewriteFunction f).1 }
     else srcBase
   let hostedBase : HostedArtifact := ⟨srcBase, aBase, hAdaptBase⟩

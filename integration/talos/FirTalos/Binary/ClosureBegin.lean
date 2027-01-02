@@ -1,9 +1,14 @@
-import FirTalos.Binary.ClosureAdvance
-import FirTalos.Binary.ClosureCount
-import FirTalos.Binary.ClosureReleaseRun
+module
+
+public import FirTalos.Binary.ClosureAdvance
+public import FirTalos.Binary.ClosureCount
+public import FirTalos.Binary.ClosureReleaseRun
+import all FirTalos.Binary.LinkerClosureRead
 
 /-! Exclusive application on the reusing heap. Zero projected captures
 release immediately, even when the descriptor has erased slots. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint

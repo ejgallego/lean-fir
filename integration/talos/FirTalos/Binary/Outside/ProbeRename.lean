@@ -1,5 +1,17 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.Outside.ProbeInline
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.Outside.ProbeInline
+import all Fir.Wasm.Emit.ResidentFallback
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentHash
+import all Fir.Wasm.Emit.ResidentName
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentPlatform
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentString
+import all FirTalos.Binary.HelperStays
 
 /-!
 # Direct calls through the remaining resident families
@@ -8,6 +20,8 @@ Only the destination name matters for control flow. This also covers
 the scalar, reference-count and floating-point steps that some families
 run first, before installing their own functions.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow

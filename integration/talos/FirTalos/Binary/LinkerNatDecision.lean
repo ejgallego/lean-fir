@@ -1,17 +1,25 @@
-import FirTalos.Binary.LinkerCall
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.PrimitiveHost
-import Fir.Compiler.PrimitiveTable
-import Fir.Wasm.Concrete.IntegerAllocationCorrectness
-import Fir.Wasm.Emit.ResidentBigNumeric
-import FirTalos.Binary.HelperStays
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.Binary.LinkerNumericWords
-import FirTalos.ConcreteResidentBigNumeric
-import FirTalos.ConcreteResidentNat
-import FirTalos.ConcreteResidentNatDecision
-import FirTalos.HostedExternalServiceBridge
+module
+
+public import FirTalos.Binary.LinkerCall
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.PrimitiveHost
+public import Fir.Compiler.PrimitiveTable
+public import Fir.Wasm.Concrete.IntegerAllocationCorrectness
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import FirTalos.Binary.HelperStays
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.Binary.LinkerNumericWords
+public import FirTalos.ConcreteResidentBigNumeric
+public import FirTalos.ConcreteResidentNat
+public import FirTalos.ConcreteResidentNatDecision
+public import FirTalos.HostedExternalServiceBridge
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentLinker
+public import FirTalos.Binary.DecideLocals
+public import FirTalos.Binary.DecideTail
+import all Fir.Wasm.Emit.ResidentPanicReport
 
 /-!
 # Resident `Nat`/`Int` decision external linking
@@ -47,6 +55,8 @@ over BOTH canonical immediate tagged values AND canonical arbitrary-limb heap
      a 1-limb `Natural` whenever `limbCount > 2^25` (`log2 n ≥ 2^31`, which fits
      in ~268 MB of Wasm32 linear memory).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -305,7 +315,7 @@ theorem immediate_nat_decision_eq_semantic (kind : DecisionKind) (a b : Nat)
     simp only [wa, hWaV]; exact UInt32.toNat_ofNat_of_lt' (by omega)
   have hWb : wb.toNat = b * 2 + 1 := by
     simp only [wb, hWbV]; exact UInt32.toNat_ofNat_of_lt' (by omega)
-  cases kind <;> simp only [natDecisionBool, boolWord, UInt32.ext_iff, UInt32.lt_iff_toNat_lt,
+  cases kind <;> simp only [natDecisionBool, boolWord, ← UInt32.toNat_inj, UInt32.lt_iff_toNat_lt,
     UInt32.le_iff_toNat_le, hWa, hWb]
   · by_cases h : a = b <;> simp [h]
   · by_cases h : a < b <;> simp [h]
@@ -340,10 +350,10 @@ private theorem instructions_natDecision {sm : Fir.Wasm.Module}
     (hCmp : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.compareName) = some compareIdx) :
     FirTalos.instructions sm (natDecisionFunction kind) [] (natDecisionFunction kind).body =
       .ok (natDecisionProgram validateNatIdx compareIdx kind) := by
-  have h0 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] leftParam = some 0 := by decide
-  have h1 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] rightParam = some 1 := by decide
-  have h2 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] rawLocal = some 2 := by decide
-  have h3 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] compareLocal = some 3 := by decide
+  have h0 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] leftParam = some 0 := by decide_locals
+  have h1 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] rightParam = some 1 := by decide_locals
+  have h2 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] rawLocal = some 2 := by decide_locals
+  have h3 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] compareLocal = some 3 := by decide_locals
   cases kind <;>
     simp [natDecisionFunction, ResidentBigNumeric.natDecEqFunction,
       ResidentBigNumeric.natDecLtFunction, ResidentBigNumeric.natDecLeFunction,
@@ -577,14 +587,14 @@ private theorem instructions_intDecision {sm : Fir.Wasm.Module}
     (hCmp : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.compareName) = some compareIdx) :
     FirTalos.instructions sm (intDecisionFunction kind) [] (intDecisionFunction kind).body =
       .ok (intDecisionProgram validateIntIdx intSignIdx compareIdx kind) := by
-  have h0 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] leftParam = some 0 := by decide
-  have h1 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] rightParam = some 1 := by decide
-  have h2 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] rawLocal = some 2 := by decide
-  have h3 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] savedScratchLocal = some 3 := by decide
-  have h4 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] decisionResultLocal = some 4 := by decide
-  have h5 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] leftSignLocal = some 5 := by decide
-  have h6 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] rightSignLocal = some 6 := by decide
-  have h7 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] compareLocal = some 7 := by decide
+  have h0 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] leftParam = some 0 := by decide_locals
+  have h1 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] rightParam = some 1 := by decide_locals
+  have h2 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] rawLocal = some 2 := by decide_locals
+  have h3 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] savedScratchLocal = some 3 := by decide_locals
+  have h4 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] decisionResultLocal = some 4 := by decide_locals
+  have h5 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] leftSignLocal = some 5 := by decide_locals
+  have h6 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] rightSignLocal = some 6 := by decide_locals
+  have h7 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (rightParam, AbiKind.tobject), (rawLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32), (decisionResultLocal, AbiKind.uint8), (leftSignLocal, AbiKind.uint32), (rightSignLocal, AbiKind.uint32), (compareLocal, AbiKind.uint32)] compareLocal = some 7 := by decide_locals
   cases kind <;>
     simp [intDecisionFunction, ResidentBigNumeric.intDecEqFunction,
       ResidentBigNumeric.intDecLtFunction, ResidentBigNumeric.intDecLeFunction,
@@ -2060,7 +2070,7 @@ def decisionHelpers : List Fir.Wasm.Function :=
 
 /-- Every one of the 21 decision helpers is a linker helper (`isHelper f.name = true`). -/
 theorem decisionHelpers_isHelper : ∀ f ∈ decisionHelpers, isHelper f.name = true := by
-  have hAll : decisionHelpers.all (fun f => isHelper f.name) = true := by decide +kernel
+  have hAll : decisionHelpers.all (fun f => isHelper f.name) = true := by decide_names
   intro f hf
   exact List.all_eq_true.mp hAll f hf
 
@@ -2073,9 +2083,12 @@ theorem decisionHelpers_nonempty : ∀ f ∈ decisionHelpers, f.body ≠ [] := b
 
 /-- Every one of the 21 decision helpers has a name untouched by `ResidentPanicReport` (`Free`). -/
 theorem decisionHelpers_free : ∀ f ∈ decisionHelpers, Free f.name := by
-  have h1 : decisionHelpers.all (fun f => f.name != ResidentAllocator.rewindName) = true := by decide +kernel
-  have h2 : decisionHelpers.all (fun f => f.name != ResidentPanicReport.appendBoundsName) = true := by decide +kernel
-  have h3 : decisionHelpers.all (fun f => ResidentArray.boundsFunctions.toList.all (·.name != f.name)) = true := by decide +kernel
+  have h1 : decisionHelpers.all (fun f => f.name != ResidentAllocator.rewindName) = true := by
+    simp only [bne, FirTalos.Binary.DecideNames.name_beq_eq]; decide_names
+  have h2 : decisionHelpers.all (fun f => f.name != ResidentPanicReport.appendBoundsName) = true := by
+    simp only [bne, FirTalos.Binary.DecideNames.name_beq_eq]; decide_names
+  have h3 : decisionHelpers.all (fun f => ResidentArray.boundsFunctions.toList.all (·.name != f.name)) = true := by
+    simp only [bne, FirTalos.Binary.DecideNames.name_beq_eq]; decide_names
   intro f hf
   refine ⟨bne_iff_ne.mp (List.all_eq_true.mp h1 f hf),
     bne_iff_ne.mp (List.all_eq_true.mp h2 f hf), fun h mh eq => ?_⟩
@@ -2118,7 +2131,7 @@ private def callsWithinNames (allowed : List Name) : List Fir.Wasm.Instruction �
   | i :: is => callsWithinOne allowed i && callsWithinNames allowed is
 where
   callsWithinOne (allowed : List Name) : Fir.Wasm.Instruction → Bool
-    | .call (.declaration n) => allowed.contains n
+    | .call (.declaration n) => allowed.any (FirTalos.Binary.DecideNames.nameEq n)
     | .call (.runtime _) => false
     | .block _ b | .loop _ b => callsWithinNames allowed b
     | .ifElse a b => callsWithinNames allowed a && callsWithinNames allowed b
@@ -2137,7 +2150,7 @@ where
       CallsOne (fun n => n ∈ allowed) i := by
     cases i <;> first
       | (rename_i t; cases t with
-          | declaration n => unfold CallsOne; simp only [callsWithinNames.callsWithinOne] at h; exact List.mem_of_elem_eq_true h
+          | declaration n => unfold CallsOne; simp only [callsWithinNames.callsWithinOne] at h; obtain ⟨m, mem, same⟩ := List.any_eq_true.mp h; exact FirTalos.Binary.DecideNames.nameEq_iff.mp same ▸ mem
           | runtime _ => simp [callsWithinNames.callsWithinOne] at h)
       | (rename_i l b; unfold CallsOne; exact calls_of_callsWithinNames allowed b h)
       | (rename_i a b; simp only [callsWithinNames.callsWithinOne, Bool.and_eq_true] at h; unfold CallsOne;
@@ -2150,7 +2163,8 @@ and calls only members of `decisionHelpers`. -/
 theorem decisionHelpers_group : Group decisionHelpers := by
   let names := decisionHelpers.map (·.name)
   have hClosed : decisionHelpers.all (fun f => callsWithinNames names f.body) = true := by decide +kernel
-  have hTail : decisionHelpers.all (fun f => !containsDirectSelfTailCall f f.body) = true := by decide +kernel
+  have hTail : decisionHelpers.all (fun f => !containsDirectSelfTailCall f f.body) = true := by
+    simp only [FirTalos.Binary.DecideNames.containsDirectSelfTailCall_eq]; decide +kernel
   intro f hf
   have hCallsNames : Calls (fun n => n ∈ names) f.body :=
     calls_of_callsWithinNames names f.body (List.all_eq_true.mp hClosed f hf)

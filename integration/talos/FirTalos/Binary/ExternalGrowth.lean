@@ -1,7 +1,10 @@
-import FirTalos.Binary.RuntimeHeadroomGrowth
-import FirTalos.HostedOracleBridge
-import Fir.Compiler.PrimitiveHost
-import Fir.Compiler.PrimitiveTable
+module
+
+public import FirTalos.Binary.RuntimeHeadroomGrowth
+public import FirTalos.HostedOracleBridge
+public import Fir.Compiler.PrimitiveHost
+public import Fir.Compiler.PrimitiveTable
+import all FirTalos.HostedTrace
 
 /-!
 # Cursor growth with a fixed concrete external implementation
@@ -12,6 +15,8 @@ growth has to be stated relative to the implementation installed at the
 start of the run. The headroom caller can recover that equality at every
 reachable state with `RuntimeDecrementBridge.marker_empty_in`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

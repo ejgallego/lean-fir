@@ -1,10 +1,16 @@
-import FirTalos.Binary.ClosureRetainFold
-import FirTalos.Binary.ClosureSharedCount
-import FirTalos.Binary.ClosureSharedFinish
+module
+
+public import FirTalos.Binary.ClosureRetainFold
+public import FirTalos.Binary.ClosureSharedCount
+public import FirTalos.Binary.ClosureSharedFinish
+import all Fir.Compiler.HeapClosureCall
+import all FirTalos.Binary.LinkerClosureRead
 
 /-! A shared match decrements the parent before retaining the children.
 The source transfers ownership in the opposite order. The strict guard
 supplies the fact that no child is the parent. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint

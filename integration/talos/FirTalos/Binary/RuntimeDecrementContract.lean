@@ -1,6 +1,10 @@
-import FirTalos.Binary.RuntimeDecrementAdapt.Front
-import FirTalos.Binary.RuntimeDecrementAdapt.Tagged
-import FirTalos.Binary.AllocOpsPlaced
+module
+
+public import FirTalos.Binary.RuntimeDecrementAdapt.Front
+public import FirTalos.Binary.RuntimeDecrementAdapt.Tagged
+public import FirTalos.Binary.AllocOpsPlaced
+
+@[expose] public section
 
 namespace FirTalos.Linking
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract

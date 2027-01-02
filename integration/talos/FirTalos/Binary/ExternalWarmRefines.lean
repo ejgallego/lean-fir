@@ -1,7 +1,9 @@
-import FirTalos.Binary.ExternalWarmParts
-import FirTalos.Binary.ExternalWarmRuns
-import FirTalos.Binary.KindsKept
-import FirTalos.Binary.SlotsWarm
+module
+
+public import FirTalos.Binary.ExternalWarmParts
+public import FirTalos.Binary.ExternalWarmRuns
+public import FirTalos.Binary.KindsKept
+public import FirTalos.Binary.SlotsWarm
 
 /-!
 # Warm refinement with pinned external operations
@@ -10,6 +12,8 @@ Transfer refinement from a compiled hosted artifact to a compiled binary
 over the routed prepared module. The operation contract is tied to the
 warm binary instance and its actual hosted imports.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

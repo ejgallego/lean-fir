@@ -77,9 +77,10 @@ open private landCallSiteRewrite inlineLeftLocal inlineRightLocal
 open private shiftRightCallSiteRewrite inlineValueLocal inlineCountParamLocal
   inlineCountLocal boxImmediateRaw
   from Fir.Wasm.Emit.ResidentNatShift
-open private array_to_two allLent_of_all_borrow CodeSlots CodeSlots.refl CodeSlots.trans
-  CodeSlots.append CodeSlots.of_track CodeSlots.of_map CodeSlots.of_callSite_rewrite
+open private array_to_two allLent_of_all_borrow CodeSlots.refl CodeSlots.trans CodeSlots.append
+  CodeSlots.of_track CodeSlots.of_map CodeSlots.of_callSite_rewrite
   from FirTalos.Binary.NatDecisionContract
+open FirTalos.Binary.NatDecisionContract (CodeSlots)
 open private decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerStringRead
 open private natShift_internalizeAvailable_extract from FirTalos.Binary.LinkerNatArith
 

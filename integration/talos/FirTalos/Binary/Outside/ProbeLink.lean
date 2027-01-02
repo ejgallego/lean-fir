@@ -1,4 +1,9 @@
-import FirTalos.Binary.Outside.ProbeRun
+module
+
+public import FirTalos.Binary.Outside.ProbeRun
+import all FirTalos.Binary.AllocOpsPlaced
+import all FirTalos.Binary.ExternalFinish
+import all Fir.Wasm.Emit.ResidentPanicReport
 
 /-!
 # Fall-through after linking a compiled binary
@@ -7,6 +12,8 @@ Use the common placement of the core operations, caches and helper
 table, retaining the control flow information from the planned steps.
 Pruning and the choice of exported names leave this code map alone.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow

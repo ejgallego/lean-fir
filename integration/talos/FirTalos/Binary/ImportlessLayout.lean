@@ -1,7 +1,14 @@
-import FirTalos.Binary.HostedInstanceRuns
-import FirTalos.Binary.ImportlessCaches
-import FirTalos.HostedProtocolLazy
-import Fir.Compiler.CacheArity
+module
+
+public import FirTalos.Binary.HostedInstanceRuns
+public import FirTalos.Binary.ImportlessCaches
+public import FirTalos.HostedProtocolLazy
+public import Fir.Compiler.CacheArity
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.TailCall
+import all FirTalos.Binary.BinaryPureBridge
+import all FirTalos.HostedScalarModule
 
 /-!
 # Linking programs with internal calls
@@ -11,6 +18,8 @@ adapter accepts resolves to another definition. This rules out runtime
 decrements and the need for any operation implementations, while still
 permitting calls between functions and recursive control flow.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker

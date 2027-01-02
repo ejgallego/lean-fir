@@ -1,6 +1,9 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.LinkerStringRead
-import FirTalos.Binary.JointTable
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.LinkerStringRead
+public import FirTalos.Binary.JointTable
+import all FirTalos.Binary.LinkerStringRead
 
 /-!
 # Existing proofs as parts of an entry
@@ -16,6 +19,8 @@ import FirTalos.Binary.JointTable
 * `box_from_entry_facts`: the capabilities are enough for an operation that
   allocates, in both runs. Start from here for an allocating helper.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

@@ -1,5 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedProtocolRegular
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedProtocolRegular
+import all Fir.Wasm.Validate
+import all FirTalos.HostedDirectCall
+import all FirTalos.HostedGeneralEntry
+import all FirTalos.HostedProtocolRegular
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedProtocolCold
 
 /-!
 # Void-returning public entries and unified hosted protocol contract
@@ -22,6 +30,8 @@ from `HostedProtocolRegular.compiled_meetsContract_of_nonvoid_protocol`.
    requested slotted `closedLazy` entries under one theorem with NO
    `(art.abi : HostedAbi).results ≠ []` hypothesis.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

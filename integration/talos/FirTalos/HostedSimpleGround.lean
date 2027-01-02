@@ -1,4 +1,6 @@
-import FirTalos.HostedUnslottedLazy
+module
+
+public import FirTalos.HostedUnslottedLazy
 
 /-!
 # `.simpleGround` public exports and complete unified hosted contract
@@ -16,6 +18,8 @@ no `noGround` restriction is needed anywhere in the hosted simulation.
   slotted and unslotted; warm and cold; with or without self-tail rewrites; across BOTH `Hosting`
   modes (`.frontier` and `.lists guard`) — with ZERO side-conditions beyond `Contract.Correct`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

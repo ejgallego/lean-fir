@@ -1,5 +1,9 @@
-import FirTalos.Binary.RoutedOperationSet
-import FirTalos.Binary.RuntimeLayout
+module
+
+public import FirTalos.Binary.RoutedOperationSet
+public import FirTalos.Binary.RuntimeLayout
+
+@[expose] public section
 
 set_option autoImplicit false
 

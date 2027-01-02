@@ -1,7 +1,10 @@
-import FirTalos.Binary.ExternalHeadroom
-import FirTalos.Binary.ExternalWarmParts
-import FirTalos.Binary.ExternalWarmBound
-import FirTalos.Binary.BoundConstants
+module
+
+public import FirTalos.Binary.ExternalHeadroom
+public import FirTalos.Binary.ExternalWarmParts
+public import FirTalos.Binary.ExternalWarmBound
+public import FirTalos.Binary.BoundConstants
+import all FirTalos.HostedVoidEntry
 
 /-!
 # Headroom for a routed binary with a warm hosted instance
@@ -10,6 +13,8 @@ The accepted hosted artifact may already contain cache slots. External calls
 are bounded relative to the concrete implementation installed for this run,
 and every room operation preserves that implementation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

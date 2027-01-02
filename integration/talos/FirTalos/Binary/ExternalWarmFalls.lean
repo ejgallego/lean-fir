@@ -1,5 +1,9 @@
-import FirTalos.Binary.ExternalWarmMixed
-import FirTalos.Binary.RoutedPlaced
+module
+
+public import FirTalos.Binary.ExternalWarmMixed
+public import FirTalos.Binary.RoutedPlaced
+import all FirTalos.Binary.ExternalImport
+import all FirTalos.Binary.ExternalLayout
 
 /-!
 # Control flow of the mixed import table
@@ -8,6 +12,8 @@ The runtime operation key may be renamed, including the constant named by
 a cache setter. The external key and its index stay fixed. Each code
 fragment for a live import falls through and is nonempty.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

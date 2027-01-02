@@ -1,7 +1,12 @@
-import FirTalos.Binary.RuntimeHeadroomStore
-import FirTalos.Binary.PanicCoreLinked
+module
+
+public import FirTalos.Binary.RuntimeHeadroomStore
+public import FirTalos.Binary.PanicCoreLinked
+import all FirTalos.Binary.PanicReportImage
 
 /-! Accounting for the resident report buffer on bounded executions. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,11 @@
-import FirTalos.Binary.AllocOpsPlaced
-import FirTalos.Binary.RuntimeLayout
-import FirTalos.Binary.GetTagPlacement
+module
+
+public import FirTalos.Binary.AllocOpsPlaced
+public import FirTalos.Binary.RuntimeLayout
+public import FirTalos.Binary.GetTagPlacement
+import all FirTalos.Binary.GetTagPlacement
+
+@[expose] public section
 
 set_option autoImplicit false
 

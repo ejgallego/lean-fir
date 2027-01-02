@@ -1,5 +1,11 @@
-import FirTalos.Binary.ClosurePlacement
-import FirTalos.Binary.ClosureImports
+module
+
+public import FirTalos.Binary.ClosurePlacement
+public import FirTalos.Binary.ClosureImports
+import all FirTalos.HostedBackend
+import all Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 set_option autoImplicit false
 

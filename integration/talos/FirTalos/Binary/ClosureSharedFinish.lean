@@ -1,5 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.ClosureBegin
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.ClosureBegin
+import all FirTalos.Binary.LinkerClosureRead
+
+@[expose] public section
 
 set_option autoImplicit false
 

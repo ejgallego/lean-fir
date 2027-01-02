@@ -1,4 +1,8 @@
-import FirTalos.HostedValidate.ApplyArguments
+module
+
+public import FirTalos.HostedValidate.ApplyArguments
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedValidate
@@ -19,10 +23,11 @@ theorem applyErasedLocalKind {program : ImpureProgram}
       findLocalKind? (is.map (fun i => (applyArgId i, AbiKind.tobject)) ++
         [(applyResultId, .tobject), (applyErasedId, .erased)]) applyErasedId = some .erased := by
     induction is with
-    | nil => rfl
-    | cons i rest ih => exact ih
+    | nil => simp [findLocalKind?, applyResultId, applyErasedId]
+    | cons i rest ih =>
+      simpa [findLocalKind?, applyArgId, applyErasedId] using ih
   simp only [applyFunction, Array.toList_append, Array.toList_map, Array.toList_range]
-  exact skip (List.range n)
+  simpa [findLocalKind?, applyClosureId, applyErasedId] using skip (List.range n)
 
 /-- A saturated call with leftover arguments feeds its temporary result to
 the apply function for the remaining arity and stores the new result. -/

@@ -1,5 +1,8 @@
-import Fir.Compiler.PrimitiveHost
-import FirTalos.HostedSimpleGround
+module
+
+public import Fir.Compiler.PrimitiveHost
+public import FirTalos.HostedSimpleGround
+import all FirTalos.HostedVoidEntry
 
 /-!
 # Hosted contracts for private scalar externals
@@ -8,6 +11,8 @@ Private external requests interpreted by `scalarPrimitives` are served by the
 same leaf table in the hosted machine.  This connects that concrete target
 oracle to the hosted regular and ground contract theorems.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

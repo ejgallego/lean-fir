@@ -1,4 +1,6 @@
-import FirTalos.Binary.RuntimeHeadroomBound
+module
+
+public import FirTalos.Binary.RuntimeHeadroomBound
 
 /-!
 # Excluding exhaustion on the linked execution
@@ -8,6 +10,8 @@ linker's operation proofs. The transfer uses the real hosted run. Each
 successful step on that run is available under the restriction by the bound
 at its successor. The ordinary binary refinement still uses the full table.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,8 +1,19 @@
-import FirTalos.Binary.RoutedFront
-import FirTalos.Binary.CompiledEntry
-import FirTalos.Binary.HelperExports
-import FirTalos.Binary.AllocOpsPlaced
-import FirTalos.Binary.CachePlaced
+module
+
+public import FirTalos.Binary.RoutedFront
+public import FirTalos.Binary.CompiledEntry
+public import FirTalos.Binary.HelperExports
+public import FirTalos.Binary.AllocOpsPlaced
+public import FirTalos.Binary.CachePlaced
+import all Fir.Wasm.Emit.CachedExport
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentRelease
+import all FirTalos.Binary.BinaryPureBridge
+import all FirTalos.Binary.GetTagPlacement
+import all FirTalos.ExportRoutingRefinementFresh
+import all FirTalos.ExportRoutingRefinementRoute
+public import Fir.LeanIR.CoreBodies
 
 /-!
 # The layout of the linker over the routed module
@@ -12,6 +23,8 @@ is the name of an evaluator or of a constant of the prepared module. With this t
 on names of `compiled_routed_sub` go away, and the rows of the routed prepared module are free
 names for the panic report.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -40,17 +53,18 @@ theorem evaluateName_ne (x : Name) (s : String) (h : s ≠ "_fir_evaluate") :
   unfold Name.append at e
   split at e
   · rename_i hb; revert hb; decide
-  · unfold MacroScopesView.review at e
-    generalize extractMacroScopes x = view at e
+  · generalize extractMacroScopes x = view at e
     obtain ⟨nm, imp, ctx, scopes⟩ := view
     dsimp only at e
     cases scopes with
     | nil =>
+      rw [Fir.LeanIR.CoreBodies.macroScopesView_review_nil] at e
       simp only [Name.appendCore] at e
       cases e; exact h rfl
     | cons a l =>
-      dsimp only at e
-      rw [List.foldl_cons] at e
+      obtain ⟨base, eq⟩ := Fir.LeanIR.CoreBodies.macroScopesView_review_cons
+        (nm.appendCore `_fir_evaluate) imp ctx a l
+      rw [eq] at e
       obtain ⟨p, i, f⟩ := foldl_mkNum l _ a
       rw [f] at e; cases e
   · rename_i hb; revert hb; decide

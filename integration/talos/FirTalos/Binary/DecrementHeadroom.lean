@@ -1,7 +1,13 @@
-import FirTalos.Binary.DecrementHeadroomImports
-import FirTalos.Binary.DecrementHeadroomPass
-import FirTalos.Binary.DecrementHeadroomTail
-import FirTalos.Binary.RuntimeHeadroomEntry
+module
+
+public import FirTalos.Binary.DecrementHeadroomImports
+public import FirTalos.Binary.DecrementHeadroomPass
+public import FirTalos.Binary.DecrementHeadroomTail
+public import FirTalos.Binary.RuntimeHeadroomEntry
+import all FirTalos.Binary.RuntimeDecrementBridge
+import all FirTalos.Binary.HostedInstanceRuns
+import all FirTalos.HostedVoidEntry
+import all FirTalos.HostedBackend
 
 /-!
 # Binary headroom after checked-decrement specialization
@@ -11,6 +17,8 @@ can change the import indices and expose a new self-tail call. Transport
 the bound first, then select the exported index and link using the rows of
 the actual module after both passes.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,8 +1,12 @@
-import FirTalos.Binary.ArraySlotRead
-import FirTalos.Binary.LinkerArrayWriteFull
-import Fir.Compiler.ArrayHost
-import Fir.Compiler.ArrayWriteHost
-import Fir.Compiler.Contract
+module
+
+public import FirTalos.Binary.ArraySlotRead
+public import FirTalos.Binary.LinkerArrayWriteFull
+public import Fir.Compiler.ArrayHost
+public import Fir.Compiler.ArrayWriteHost
+public import Fir.Compiler.Contract
+
+@[expose] public section
 
 set_option autoImplicit false
 

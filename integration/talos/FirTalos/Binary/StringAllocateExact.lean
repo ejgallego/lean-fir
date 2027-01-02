@@ -1,6 +1,8 @@
-import FirTalos.Binary.LinkerStringPosRaw
-import FirTalos.Binary.StringPayload
-import FirTalos.ConcreteResidentNat
+module
+
+public import FirTalos.Binary.LinkerStringPosRaw
+public import FirTalos.Binary.StringPayload
+public import FirTalos.ConcreteResidentNat
 
 /-!
 # Allocating the exact byte length of a string
@@ -10,6 +12,8 @@ block fits. Feed those facts to the capacity helper once, before either
 writer overwrites the payload. This keeps the padding initialized by the
 helper visible in the resulting memory.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

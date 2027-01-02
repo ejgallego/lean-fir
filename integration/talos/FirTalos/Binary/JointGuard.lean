@@ -1,4 +1,6 @@
-import FirTalos.Binary.JointIdle
+module
+
+public import FirTalos.Binary.JointIdle
 
 /-!
 # Two guards of the host
@@ -10,6 +12,8 @@ second guard never refuses is state for state a run with the first guard. So no 
 `Refuses` compares two hosts, `resolved_refuses` proves it for two guards, and `atTime_guard`, `runs_guard` and
 `IdleRun.guard` take the run over.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

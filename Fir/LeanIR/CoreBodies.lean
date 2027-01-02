@@ -6,6 +6,7 @@ import Init.Data.String.Lemmas.Search
 import Init.Data.String.Lemmas.Iterate
 import Init.Data.String.Lemmas.Pattern.TakeDrop.Pred
 import all Init.Prelude
+import all Init.Data.BitVec.BasicAux
 import all Init.Data.ToString.Name
 import all Init.Data.String.TakeDrop
 import all Init.Meta.Defs
@@ -385,5 +386,19 @@ theorem macroScopesView_review_nil (name imported ctx : Name) :
 theorem macroScopesView_review_cons (name imported ctx : Name) (x : Nat) (xs : List Nat) :
     ∃ base, (Lean.MacroScopesView.mk name imported ctx (x :: xs)).review =
       xs.foldl Name.mkNum (Name.mkNum base x) := ⟨_, rfl⟩
+
+/-- The numbers of a view with macro scopes follow a part named `_hyg`. -/
+theorem macroScopesView_review_hyg (name imported ctx : Name) (x : Nat) (xs : List Nat) :
+    ∃ parent, (Lean.MacroScopesView.mk name imported ctx (x :: xs)).review =
+      (x :: xs).foldl Name.mkNum (Name.mkStr parent "_hyg") := ⟨_, by rfl⟩
+
+/-! ## Clamped words
+
+Hidden: `BitVec.ofNatClamp`. -/
+
+theorem bitVec_ofNatClamp (w n : Nat) :
+    BitVec.ofNatClamp w n =
+      if h : n < 2 ^ w then BitVec.ofNatLT n h
+      else BitVec.ofNatLT (2 ^ w - 1) (Nat.sub_lt (Nat.two_pow_pos w) Nat.one_pos) := by rfl
 
 end Fir.LeanIR.CoreBodies

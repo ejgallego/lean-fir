@@ -1,4 +1,8 @@
-import FirTalos.Binary.ImportlessLayout
+module
+
+public import FirTalos.Binary.ImportlessLayout
+import all Fir.Wasm.Validate
+import all FirTalos.TailCallRefinementSim
 
 /-!
 # The instructions reachable from an import-free entry
@@ -8,6 +12,8 @@ including in nested branches. Transport that fact through the linker's
 code relation. Only retained definitions can be called, even when the
 linked module also contains allocating or reporting helpers.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Internal

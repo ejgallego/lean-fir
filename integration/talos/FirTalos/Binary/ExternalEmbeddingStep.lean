@@ -1,9 +1,13 @@
-import FirTalos.Binary.ExternalEmbeddingRuns
-import FirTalos.Binary.ExternalEmbeddingCode
-import FirTalos.Binary.ExternalEmbeddingDec
-import FirTalos.Binary.ExternalEmbeddingInvoke
+module
+
+public import FirTalos.Binary.ExternalEmbeddingRuns
+public import FirTalos.Binary.ExternalEmbeddingCode
+public import FirTalos.Binary.ExternalEmbeddingDec
+public import FirTalos.Binary.ExternalEmbeddingInvoke
 
 /-! # Simulation of calls and local code steps -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

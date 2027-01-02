@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalOutcome
+module
+
+public import FirTalos.Binary.ExternalOutcome
 
 /-!
 # Invariants at reached external calls
@@ -7,6 +9,8 @@ import FirTalos.Binary.ExternalOutcome
 a call and bound the arguments. `AtDispatch.kept` applies a proof about
 one such request at the corresponding step of the source execution.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.SourceFailure

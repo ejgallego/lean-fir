@@ -1,14 +1,20 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentNumeric
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentAllocator
-import FirTalos.Binary.AdaptInstr
-import FirTalos.ConcreteResidentNat
-import FirTalos.ConcreteResidentNatSub
-import FirTalos.Binary.LinkerNatArith
-import FirTalos.Binary.LinkerLiteral
-import FirTalos.Binary.LinkerStringPosRaw
-import FirTalos.Binary.AllocOpsPlaced
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentNumeric
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentAllocator
+public import FirTalos.Binary.AdaptInstr
+public import FirTalos.ConcreteResidentNat
+public import FirTalos.ConcreteResidentNatSub
+public import FirTalos.Binary.LinkerNatArith
+public import FirTalos.Binary.LinkerLiteral
+public import FirTalos.Binary.LinkerStringPosRaw
+public import FirTalos.Binary.AllocOpsPlaced
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentAllocator
+import all FirTalos.Binary.LinkerLiteral
 
 /-!
 # Full Arbitrary-Precision Allocating `HostedStoreRel` & `RoomStore` Refinement for `Nat.add` and `Nat.sub`
@@ -49,6 +55,8 @@ Designed as clean, self-contained helper refinement + allocation + headroom/OOM 
 ready to plug directly into the joint extensible binary theorem (`Joint.lean`) without a
 standalone per-family `MeetsContract` end theorem.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

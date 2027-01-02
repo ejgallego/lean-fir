@@ -1,5 +1,9 @@
-import FirTalos.HostedValidate.Stack
-import FirTalos.Binary.RoutedBinaryContract
+module
+
+public import FirTalos.HostedValidate.Stack
+public import FirTalos.Binary.RoutedBinaryContract
+
+@[expose] public section
 
 namespace FirTalos.HostedValidate
 

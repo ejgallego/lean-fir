@@ -1,9 +1,15 @@
-import FirTalos.Binary.ClosureAdvance
-import FirTalos.Binary.ClosureProjReleaseRuns
-import FirTalos.Binary.ClosureReleaseRun
+module
+
+public import FirTalos.Binary.ClosureAdvance
+public import FirTalos.Binary.ClosureProjReleaseRuns
+public import FirTalos.Binary.ClosureReleaseRun
+import all FirTalos.Binary.ClosureProjWalk
+import all FirTalos.Binary.LinkerClosureRead
 
 /-! Strict projection of the current application, including the final read
 from a live, zero-count exclusive closure. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint

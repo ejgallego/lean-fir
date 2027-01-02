@@ -1,6 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedAdapterCoverage
-import FirTalos.HostedProtocolRoutedAdapt
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedAdapterCoverage
+public import FirTalos.HostedProtocolRoutedAdapt
+import all Fir.Wasm.Validate
+import all FirTalos.HostedProtocolRoutedAdapt
+import all FirTalos.HostedEntry
+import all FirTalos.HostedBackend
+import all FirTalos.TailCallRefinementSim
 
 /-!
 # Physical validation of symbolic functions
@@ -13,6 +20,8 @@ validation alone permits a wider range of stacks. The inductive relation
 The adapter also needs unique exported strings. For a module without a
 memory export, injectivity of the chosen spelling suffices.
 -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.HostedValidate

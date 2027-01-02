@@ -1,4 +1,6 @@
-import FirTalos.Binary.AllocOpsPlaced
+module
+
+public import FirTalos.Binary.AllocOpsPlaced
 
 /-!
 # Prepared external import slots
@@ -7,6 +9,8 @@ Binary name preparation renames runtime keys but leaves external declaration
 keys alone.  This module records the import slot and connects a singleton
 external helper rewrite to the linked call index used by the operation proof.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

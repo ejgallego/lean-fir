@@ -1,5 +1,7 @@
-import FirTalos.Binary.ArraySlotRead
-import Fir.Compiler.ArrayWriteHost
+module
+
+public import FirTalos.Binary.ArraySlotRead
+public import Fir.Compiler.ArrayWriteHost
 
 /-!
 # Source cells and resident slots across an array copy
@@ -8,6 +10,8 @@ Between allocation and release both arrays are live. Extend the address
 map by the fresh allocation, and use the same heap relation throughout
 the retain loop. The old receiver can itself occur among the retained words.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

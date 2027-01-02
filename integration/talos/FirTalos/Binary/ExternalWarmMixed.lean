@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalWarmPinned
-import FirTalos.Binary.ExternalCombined
+module
+
+public import FirTalos.Binary.ExternalWarmPinned
+public import FirTalos.Binary.ExternalCombined
 
 /-!
 # Runtime helpers and private declarations on the warm routed table
@@ -9,6 +11,8 @@ The hosted table supplies the actual import indices. Its external handler
 is fixed at entry and preserved on each successful operation, including
 ones that adjust a persistent cache floor.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

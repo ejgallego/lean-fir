@@ -1,4 +1,6 @@
-import FirTalos.Binary.SourceQuiet
+module
+
+public import FirTalos.Binary.SourceQuiet
 
 /-!
 # Reachable calls in the two strict runs
@@ -7,6 +9,8 @@ Changing an external oracle to fail on reports can shorten the run. Every
 request it dispatches was already reached by the original run. This transports
 both the selection of names and the private-call property.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.SourceFailure

@@ -1,5 +1,9 @@
-import FirTalos.Binary.ExternalEmbeddingStep
-import FirTalos.Binary.ExternalEmbeddingRelease
+module
+
+public import FirTalos.Binary.ExternalEmbeddingStep
+public import FirTalos.Binary.ExternalEmbeddingRelease
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,9 @@
-import FirTalos.Binary.SlotsWarm
-import FirTalos.Binary.CompiledAbi
-import FirTalos.Binary.BinaryNamesProgram
+module
+
+public import FirTalos.Binary.SlotsWarm
+public import FirTalos.Binary.CompiledAbi
+public import FirTalos.Binary.BinaryNamesProgram
+import all Fir.Wasm.Emit.CachedExport
 
 /-!
 # A kept constant has the same kind on both sides
@@ -20,6 +23,8 @@ dead code only. When all imports of the source are runtime operations, every con
 
 The last section states closed calls and headroom on a warm instance with this premise discharged.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

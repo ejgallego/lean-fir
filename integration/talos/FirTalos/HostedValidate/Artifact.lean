@@ -1,8 +1,13 @@
-import FirTalos.HostedValidate.Lower
-import FirTalos.HostedValidate.Route
-import FirTalos.HostedValidate.Tail
-import FirTalos.HostedValidate.Fallthrough
-import FirTalos.HostedValidate.Resolve
+module
+
+public import FirTalos.HostedValidate.Lower
+public import FirTalos.HostedValidate.Route
+public import FirTalos.HostedValidate.Tail
+public import FirTalos.HostedValidate.Fallthrough
+public import FirTalos.HostedValidate.Resolve
+import all FirTalos.HostedValidate.Lower
+
+@[expose] public section
 
 namespace FirTalos.HostedValidate
 

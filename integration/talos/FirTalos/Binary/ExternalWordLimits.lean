@@ -1,5 +1,10 @@
-import FirTalos.Binary.LinkerFixedWidth
-import FirTalos.Binary.ExternalArgumentBounds
+module
+
+public import FirTalos.Binary.LinkerFixedWidth
+public import FirTalos.Binary.ExternalArgumentBounds
+import all Fir.Wasm.Emit.ResidentFixedWidth
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.LinkerFixedWidth
@@ -19,7 +24,7 @@ set_option maxHeartbeats 1800000 in
 private theorem paramsFit_all {n : Name} (pure : PureFixedWidthExt n) :
     paramsFit n = true := by
   apply pureFixedWidthExt_cases (P := fun n => paramsFit n = true) pure
-  all_goals decide +kernel
+  all_goals simp only [paramsFit]; decide_names
 
 theorem narrow_params {n : Name} {f : Function} (pure : PureFixedWidthExt n)
     (made : emittedHelper n = some f) (a : Option AbiKind)

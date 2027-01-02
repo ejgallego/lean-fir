@@ -1,6 +1,10 @@
-import FirTalos.Binary.ContainerTail
-import FirTalos.Binary.LinkerByteArray
-import FirTalos.Binary.LinkerStringPosRaw
+module
+
+public import FirTalos.Binary.ContainerTail
+public import FirTalos.Binary.LinkerByteArray
+public import FirTalos.Binary.LinkerStringPosRaw
+
+@[expose] public section
 
 namespace FirTalos.Binary.StringTailFrame
 

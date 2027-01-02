@@ -1,5 +1,9 @@
-import FirTalos.Binary.RuntimeHeadroomTail
-import FirTalos.Binary.RuntimeDecrementBridge
+module
+
+public import FirTalos.Binary.RuntimeHeadroomTail
+public import FirTalos.Binary.RuntimeDecrementBridge
+
+@[expose] public section
 
 set_option autoImplicit false
 

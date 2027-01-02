@@ -1,12 +1,17 @@
-import FirTalos.Binary.ArrayPushRetain
-import FirTalos.Binary.ArrayPushAlloc
-import FirTalos.Binary.ArraySlotRead
-import FirTalos.Binary.ArrayPushIncrement
-import FirTalos.Binary.HostedIncrement
-import FirTalos.ResidentIncrement
-import Fir.Compiler.ArrayWriteHost
+module
+
+public import FirTalos.Binary.ArrayPushRetain
+public import FirTalos.Binary.ArrayPushAlloc
+public import FirTalos.Binary.ArraySlotRead
+public import FirTalos.Binary.ArrayPushIncrement
+public import FirTalos.Binary.HostedIncrement
+public import FirTalos.ResidentIncrement
+public import Fir.Compiler.ArrayWriteHost
+import all Fir.Wasm.Emit.ResidentReferenceCount
 
 /-! The inductive step for retaining one more copied `Array.push` element. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

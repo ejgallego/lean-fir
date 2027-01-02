@@ -1,6 +1,8 @@
-import FirTalos.Binary.RuntimeOperations
-import FirTalos.Binary.RuntimeHeadroom
-import FirTalos.Binary.ExternalPinned
+module
+
+public import FirTalos.Binary.RuntimeOperations
+public import FirTalos.Binary.RuntimeHeadroom
+public import FirTalos.Binary.ExternalPinned
 
 /-!
 # Mixed runtime and external operation dispatch
@@ -10,6 +12,8 @@ routes `.external` imports to an implementation-specific operation callback.
 Both runtime paths preserve the fixed external implementation. The resource
 proof checks allocator calls in the bounded environment.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

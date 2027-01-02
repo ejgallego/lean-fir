@@ -1,10 +1,22 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedAdapterCoverage
-import FirTalos.HostedProtocolRoutedAdapt
-import FirTalos.Binary.AllocOpsPlaced
-import FirTalos.Binary.CompiledEntry
-import FirTalos.HostedValidate.Bindings
-import FirTalos.HostedValidate.ApplySignature
+module
+
+public import Fir.LeanIR.CoreBodies
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedAdapterCoverage
+public import FirTalos.HostedProtocolRoutedAdapt
+public import FirTalos.Binary.AllocOpsPlaced
+public import FirTalos.Binary.CompiledEntry
+public import FirTalos.HostedValidate.Bindings
+public import FirTalos.HostedValidate.ApplySignature
+import all FirTalos.HostedEntry
+import all FirTalos.HostedProtocolRoutedAdapt
+import all FirTalos.TailCallRefinementSim
+import all FirTalos.HostedBackend
+import all FirTalos.HostedValidate.StackLaws
+import all FirTalos.HostedValidate.Stack
+import all Fir.Wasm.Validate
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -565,7 +577,7 @@ private theorem strictFlow_of_compileCode
             hProg (by simpa using hGProg) hArch hLoc hNoCands hRes hVars hTokens hJoinsCont
             hInsK hUpdK (fun x k hx => hUpdM x k (List.mem_append_right _ hx))
             hInsKM hHygB_K.2.1 hFreshEntry hContSpec hEntryC hEntryChk hApps.block
-          have hBodyFlow := ih (sizeOf jd.value) (by cases jd; simp [LCNF.FunDecl.value]; omega) jd.value rfl
+          have hBodyFlow := ih (sizeOf jd.value) (by cases jd; simp [Fir.LeanIR.CoreBodies.funDecl_value_mk]; omega) jd.value rfl
             (ctx := { ctx with joins := (jd.fvarId, jd) :: ctx.joins })
             hProg hGBProg hGBArch hLoc hNoCands (hGBRes ▸ hRes) hVarsBody hGBTokens hJoinsBody
             hInsB hUpdB (fun x k hx => hUpdM x k (List.mem_append_left _ hx))
@@ -668,21 +680,21 @@ private theorem strictFlow_of_compileCode
                 (Fir.LeanIR.ImpureHygiene.codeBinders a.getCode ++ Fir.LeanIR.ImpureHygiene.altsBinders rest) := by
               cases a with
               | alt _ _ _ imp => nomatch imp
-              | ctorAlt _ _ => simpa [Fir.LeanIR.ImpureHygiene.altsBinders, LCNF.Alt.getCode] using hHA
-              | default _ => simpa [Fir.LeanIR.ImpureHygiene.altsBinders, LCNF.Alt.getCode] using hHA
+              | ctorAlt _ _ => simpa [Fir.LeanIR.ImpureHygiene.altsBinders, Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt] using hHA
+              | default _ => simpa [Fir.LeanIR.ImpureHygiene.altsBinders, Fir.LeanIR.CoreBodies.alt_getCode_default] using hHA
             have hSplitH := List.pairwise_append.mp hHygPair
             have hSub1 := (collectEffectiveLocalKindUpdates_names_sublist mod.program a.getCode ins1 upd1 hI1 hU1).trans
               (collectLocalKindInsertions_names_sublist a.getCode ins1 hI1)
             have hSubR : (updR.map Prod.fst).Sublist (Fir.LeanIR.ImpureHygiene.altsBinders rest) := by
               have hIR' : collectLocalKindInsertions (.cases ⟨cs.typeName, cs.resultType, cs.discr, rest.toArray⟩) = .ok insR := by
-                simp only [collectLocalKindInsertions, LCNF.Cases.alts, List.toList_toArray]; exact hIR
+                simp only [collectLocalKindInsertions, Fir.LeanIR.CoreBodies.cases_alts_mk, List.toList_toArray]; exact hIR
               have hUR' : collectEffectiveLocalKindUpdates mod.program (.cases ⟨cs.typeName, cs.resultType, cs.discr, rest.toArray⟩) = .ok updR := by
-                simp only [collectEffectiveLocalKindUpdates, LCNF.Cases.alts, List.toList_toArray]; exact hUR
+                simp only [collectEffectiveLocalKindUpdates, Fir.LeanIR.CoreBodies.cases_alts_mk, List.toList_toArray]; exact hUR
               have h1 := collectEffectiveLocalKindUpdates_names_sublist mod.program
                 (.cases ⟨cs.typeName, cs.resultType, cs.discr, rest.toArray⟩) insR updR hIR' hUR'
               have h2 := collectLocalKindInsertions_names_sublist
                 (.cases ⟨cs.typeName, cs.resultType, cs.discr, rest.toArray⟩) insR hIR'
-              simpa [Fir.LeanIR.ImpureHygiene.codeBinders, LCNF.Cases.alts, List.toList_toArray] using h1.trans h2
+              simpa [Fir.LeanIR.ImpureHygiene.codeBinders, Fir.LeanIR.CoreBodies.cases_alts_mk, List.toList_toArray] using h1.trans h2
             have hIM1 : ∀ x k, (x, k) ∈ ins1 → (∀ u ∈ upd1, u.1.name ≠ x.name) → findLocalKind? ctx.localKinds x = some k := by
               intro x k hx hAv
               apply hIM x k (List.mem_append_left _ hx)
@@ -701,10 +713,10 @@ private theorem strictFlow_of_compileCode
               · have hIn1 := hSub1.mem (List.mem_map.mpr ⟨u, h1, rfl⟩)
                 have hSubInsR : (insR.map Prod.fst).Sublist (Fir.LeanIR.ImpureHygiene.altsBinders rest) := by
                   have hIR' : collectLocalKindInsertions (.cases ⟨cs.typeName, cs.resultType, cs.discr, rest.toArray⟩) = .ok insR := by
-                    simp only [collectLocalKindInsertions, LCNF.Cases.alts, List.toList_toArray]; exact hIR
+                    simp only [collectLocalKindInsertions, Fir.LeanIR.CoreBodies.cases_alts_mk, List.toList_toArray]; exact hIR
                   have h2 := collectLocalKindInsertions_names_sublist
                     (.cases ⟨cs.typeName, cs.resultType, cs.discr, rest.toArray⟩) insR hIR'
-                  simpa [Fir.LeanIR.ImpureHygiene.codeBinders, LCNF.Cases.alts, List.toList_toArray] using h2
+                  simpa [Fir.LeanIR.ImpureHygiene.codeBinders, Fir.LeanIR.CoreBodies.cases_alts_mk, List.toList_toArray] using h2
                 have hInR := hSubInsR.mem (List.mem_map.mpr ⟨(x, k), hx, rfl⟩)
                 exact hSplitH.2.2 u.1 hIn1 x hInR
               · exact hAv u hR
@@ -715,7 +727,8 @@ private theorem strictFlow_of_compileCode
                 obtain ⟨_, hCodeA, hRestAS⟩ := bind_success hAS
                 rcases List.mem_cons.mp hAltMem with rfl | hInRest
                 · refine ⟨⟨g.branch cs.discr info.cidx info.isRef, hGProg, hArch, rfl, rfl, rfl,
-                      hBranchVars cs.discr info.cidx info.isRef, hCodeA⟩,
+                      hBranchVars cs.discr info.cidx info.isRef,
+                      by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact hCodeA⟩,
                     ⟨ins1, upd1, hI1, hU1, fun x k hx => hUM x k (List.mem_append_left _ hx), hIM1, hSplitH.1⟩⟩
                 · exact ih _ insR updR hRestAS hIR hUR (fun x k hx => hUM x k (List.mem_append_right _ hx))
                     hIMR hSplitH.2.1 alt hInRest
@@ -725,7 +738,8 @@ private theorem strictFlow_of_compileCode
                     simp only [Spec.Check.alternatives] at hAS
                     obtain ⟨_, hCodeA, hRestAS⟩ := bind_success hAS
                     rcases List.mem_cons.mp hAltMem with rfl | hInRest
-                    · exact ⟨⟨g, hGProg, hArch, rfl, rfl, rfl, hVars, hCodeA⟩,
+                    · exact ⟨⟨g, hGProg, hArch, rfl, rfl, rfl, hVars,
+                          by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact hCodeA⟩,
                         ⟨ins1, upd1, hI1, hU1, fun x k hx => hUM x k (List.mem_append_left _ hx), hIM1, hSplitH.1⟩⟩
                     · exact ih _ insR updR hRestAS hIR hUR (fun x k hx => hUM x k (List.mem_append_right _ hx))
                         hIMR hSplitH.2.1 alt hInRest
@@ -734,7 +748,8 @@ private theorem strictFlow_of_compileCode
                     obtain ⟨_, hCodeA, hRestAS⟩ := bind_success hAS
                     rcases List.mem_cons.mp hAltMem with rfl | hInRest
                     · exact ⟨⟨g.branch cs.discr n false, hGProg, hArch, rfl, rfl, rfl,
-                          hBranchVars cs.discr n false, hCodeA⟩,
+                          hBranchVars cs.discr n false,
+                          by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact hCodeA⟩,
                         ⟨ins1, upd1, hI1, hU1, fun x k hx => hUM x k (List.mem_append_left _ hx), hIM1, hSplitH.1⟩⟩
                     · exact ih _ insR updR hRestAS hIR hUR (fun x k hx => hUM x k (List.mem_append_right _ hx))
                         hIMR hSplitH.2.1 alt hInRest
@@ -759,10 +774,10 @@ private theorem strictFlow_of_compileCode
           have h2 : sizeOf alt.getCode < sizeOf alt := by
             cases alt with
             | alt _ _ _ imp => nomatch imp
-            | ctorAlt _ _ => simp [LCNF.Alt.getCode]
-            | default _ => simp [LCNF.Alt.getCode]
+            | ctorAlt _ _ => simp [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]
+            | default _ => simp [Fir.LeanIR.CoreBodies.alt_getCode_default]
           have h3 : sizeOf cs.alts.toList < sizeOf (LCNF.Code.cases cs) := by
-            rcases cs with ⟨_, _, _, ⟨alts⟩⟩; simp [LCNF.Cases.alts]; omega
+            rcases cs with ⟨_, _, _, ⟨alts⟩⟩; simp [Fir.LeanIR.CoreBodies.cases_alts_mk]; omega
           omega
         exact ih (sizeOf alt.getCode) hSizeLt alt.getCode rfl
           hProg hGAltP hGAltA hLoc hNoCands (hGAltR ▸ hRes) hGAltV (hGAltT ▸ hTokens)
@@ -797,7 +812,8 @@ private theorem strictFlow_of_compileCode
             subst chCode
             rcases compileCaseFallback_of_core hFB with rfl | ⟨defCode, hDefMem, hDefComp⟩
             · exact .unreachable .nil
-            · exact hAltFlow (.default defCode) hDefMem ls' ts' s' fl fb hShift hDefComp hChkCh hChApps
+            · exact hAltFlow (.default defCode) hDefMem ls' ts' s' fl fb hShift
+                (by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact hDefComp) hChkCh hChApps
         | cons alt rest ih =>
             intro hSub ls' ts' s' fl chCode hShift hCh hChkCh hChApps
             rw [compileCaseChainWithM.eq_def] at hCh
@@ -843,7 +859,9 @@ private theorem strictFlow_of_compileCode
                                     intro l hl; simp [findLabel?, hShift l hl]
                                   have hThnFlow := hAltFlow (.ctorAlt info body)
                                     (hSub _ (List.mem_cons_self ..)) (none :: ls') ts' argS fT thnCode
-                                    hShift' (finishCompileResult_eq_ok_iff.mpr hThn) hChkT
+                                    hShift'
+                                    (by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]
+                                        exact finishCompileResult_eq_ok_iff.mpr hThn) hChkT
                                     hChApps.right.tail.thenBody
                                   have hElsFlow := ih (fun a ha => hSub a (List.mem_cons_of_mem _ ha))
                                     (none :: ls') ts' argS fE elsCode hShift' hEls hChkE

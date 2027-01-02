@@ -1,4 +1,8 @@
-import FirTalos.Binary.RuntimeHeadroomTransfer
+module
+
+public import FirTalos.Binary.RuntimeHeadroomTransfer
+import all FirTalos.Binary.HostedEntryRuns
+import all FirTalos.Binary.RuntimeHeadroomTransfer
 
 /-!
 # Bounds throughout tail-call elimination and the outer call
@@ -8,6 +12,8 @@ invariant through the intermediate instructions of the rewritten function,
 then include the public call frame. A finite observation must be a return
 whose result carries the same cursor.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,14 @@
-import FirTalos.Binary.ExternalEntry
-import FirTalos.Binary.RuntimeHeadroomEntry
-import FirTalos.Binary.ClosedSource
+module
+
+public import FirTalos.Binary.ExternalEntry
+public import FirTalos.Binary.RuntimeHeadroomEntry
+public import FirTalos.Binary.ClosedSource
+import all FirTalos.HostedProtocolCold
+import all FirTalos.HostedProtocolRegular
+import all FirTalos.HostedProtocolWarm
+import all FirTalos.HostedVoidEntry
+import all FirTalos.HostedUnslottedLazy
+import all FirTalos.Binary.ClosedSource
 
 /-!
 # The memory bound of the hosted run for programs with constants
@@ -18,6 +26,8 @@ The start never fails: `compiledCacheStart` derives the instance image
 from `Accepted`, the genuine source caches of `LegalInput` and the cache
 relation of `RelatedStart`, and an image has no recorded failure.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

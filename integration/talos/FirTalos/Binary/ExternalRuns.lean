@@ -1,4 +1,8 @@
-import FirTalos.Binary.ExternalPinned
+module
+
+public import FirTalos.Binary.ExternalPinned
+import all FirTalos.Binary.HostedInstanceRuns
+import all FirTalos.Binary.HostedStoreRuns
 
 /-!
 # Binary runs with a fixed scalar host
@@ -7,6 +11,8 @@ The store relation carries the oracle used by the hosted entry through
 the linker. The report projection only observes public events. The source
 outcome condition accounts for the world and the initial fault prefix.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

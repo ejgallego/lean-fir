@@ -1,5 +1,10 @@
-import FirTalos.Binary.ClosureAppState
-import FirTalos.ClosureReuseHeap
+module
+
+public import FirTalos.Binary.ClosureAppState
+public import FirTalos.ClosureReuseHeap
+import all FirTalos.Binary.LinkerClosureRead
+
+@[expose] public section
 
 set_option autoImplicit false
 

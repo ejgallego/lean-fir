@@ -1,5 +1,10 @@
-import FirTalos.Binary.PanicReportProof
-import FirTalos.Binary.LinkerStringPosRaw
+module
+
+public import FirTalos.Binary.PanicReportProof
+public import FirTalos.Binary.LinkerStringPosRaw
+import all FirTalos.Binary.PanicReportProof
+
+@[expose] public section
 
 set_option autoImplicit false
 

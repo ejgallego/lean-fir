@@ -1,5 +1,8 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkerArrayWrite
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkerArrayWrite
+import all FirTalos.Binary.LinkerArrayWrite
 
 /-!
 # Complete Shared/Grow, `Allocating`, and Headroom Refinement for Resident `Array` Writes
@@ -44,6 +47,8 @@ placement, helper shipping/staying, `allocateEmpty`, and exclusive/in-place path
    - `wasmPushSeqBytes_le_linear`, `wasmPushSeqBytes_le_specPushSeqBytes`
    - `pop_shared_empty_allocates_32_witness`, `swap_shared_same_index_allocates_witness`
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

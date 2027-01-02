@@ -1,10 +1,12 @@
-import FirTalos.Binary.LinkerArrayWriteFull
-import FirTalos.Binary.ArrayPushSlots
-import FirTalos.Binary.ClosureRetain
-import FirTalos.Binary.HostedIncrement
-import FirTalos.Binary.LinkerAllocBlock
-import Fir.Compiler.ArrayWriteHost
-import Fir.Compiler.ReuseBoundary
+module
+
+public import FirTalos.Binary.LinkerArrayWriteFull
+public import FirTalos.Binary.ArrayPushSlots
+public import FirTalos.Binary.ClosureRetain
+public import FirTalos.Binary.HostedIncrement
+public import FirTalos.Binary.LinkerAllocBlock
+public import Fir.Compiler.ArrayWriteHost
+public import Fir.Compiler.ReuseBoundary
 
 /-!
 # Retained element copying for shared `Array.push`
@@ -13,6 +15,8 @@ The host finishes construction of the new array before the binary copy loop
 visits it. During that loop, the destination suffix is therefore the only
 region where the concrete Wasm store may lag behind the hosted memory.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

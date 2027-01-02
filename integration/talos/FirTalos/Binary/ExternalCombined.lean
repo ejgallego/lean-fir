@@ -1,5 +1,7 @@
-import FirTalos.Binary.CacheCore
-import FirTalos.Binary.ExternalPlacement
+module
+
+public import FirTalos.Binary.CacheCore
+public import FirTalos.Binary.ExternalPlacement
 
 /-!
 # From individual declaration rewrites to mixed binary placement
@@ -8,6 +10,8 @@ Combine the installing steps with the allocator and cache invariants. The global
 renumbering and the placement of the runtime and cache families are outputs of
 the proof. The scalar implementation supplies facts about its own helper.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalSlots

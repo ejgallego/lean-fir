@@ -1,5 +1,9 @@
-import FirTalos.Binary.ExternalWordRow
-import Fir.Compiler.PrimitiveTable
+module
+
+public import FirTalos.Binary.ExternalWordRow
+public import Fir.Compiler.PrimitiveTable
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords

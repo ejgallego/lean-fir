@@ -1,3 +1,4 @@
+import Fir.LeanIR.CoreBodiesStrings
 import Batteries.Tactic.OpenPrivate
 import Fir.Wasm.Emit.ResidentPlatform
 import Fir.Wasm.Emit.ResidentHash
@@ -82,9 +83,10 @@ open FirTalos.Linker (Free)
 open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep transform)
 open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirectSelfTailCall)
 open private free_of_name isHelper_of_name noSelfTail_of_callsNe
-  extName_from_bytes name_toString_2 name_toString_3 maybeEscape_eq_self
+  extName_from_bytes
   from FirTalos.Binary.LinkerStringPosRaw
-open private ordCode from FirTalos.Binary.LinkerStringRead
+open Fir.LeanIR.CoreBodies (toString_of_parts_2 toString_of_parts_3 toString_of_part)
+open FirTalos.Binary.LinkerStringRead (ordCode)
 
 /-! ## Section 1: Pure Semantic Models, `NameAt`, Uniqueness, and Audit Theorems -/
 
@@ -573,38 +575,36 @@ private theorem settled_of_helperNe {f : Fir.Wasm.Function}
   tail := noSelfTail_of_callsNe f.body (Calls.imp (fun _ h => h.2) _ hC)
 
 private theorem extName_mixHash : ResidentHash.externalName `mixHash = `fir_ext_mixHash := by
-  have hStr : (`mixHash : Name).toString = "mixHash" := by
-    unfold Name.toString Name.toStringWithToken
-    rw [Name.toStringWithSep.eq_2]
-    exact maybeEscape_eq_self _ "mixHash" (by decide) (by decide) (by decide)
+  have hStr : (`mixHash : Name).toString = "mixHash" :=
+    toString_of_part "mixHash" (by decide) (by decide) (by decide)
   exact extName_from_bytes `mixHash "mixHash" "fir_ext_mixHash" hStr (by decide) (by decide)
 
 private theorem extName_stringHash : ResidentHash.externalName `String.hash = `fir_ext_String_hash :=
-  extName_from_bytes _ _ _ (name_toString_2 "String" "hash"
+  extName_from_bytes _ _ _ (toString_of_parts_2 "String" "hash"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 private theorem extName_nameBeq : ResidentName.helperName = `fir_ext_Lean_Name_beq :=
-  extName_from_bytes _ _ _ (name_toString_3 "Lean" "Name" "beq"
+  extName_from_bytes _ _ _ (toString_of_parts_3 "Lean" "Name" "beq"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 private theorem extName_stringDecEq : ResidentString.externalName `String.decEq = `fir_ext_String_decEq :=
-  extName_from_bytes _ _ _ (name_toString_2 "String" "decEq"
+  extName_from_bytes _ _ _ (toString_of_parts_2 "String" "decEq"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 private theorem extName_stringCompare :
     ResidentString.externalName `String.compare = `fir_ext_String_compare :=
-  extName_from_bytes _ _ _ (name_toString_2 "String" "compare"
+  extName_from_bytes _ _ _ (toString_of_parts_2 "String" "compare"
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
     (by decide) (by decide)
 
 private theorem extName_natDecEq :
     ResidentBigNumeric.externalName `Nat.decEq = `fir_big_ext_Nat_decEq := by
   have hStr : (`Nat.decEq : Name).toString = "Nat.decEq" :=
-    name_toString_2 "Nat" "decEq"
+    toString_of_parts_2 "Nat" "decEq"
       (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
   have hA : ∀ c ∈ ("Nat.decEq" : String).toList, c.toNat < 128 := by
     intro c hc
@@ -624,8 +624,8 @@ theorem platform_hygiene :
   have hCalls : Calls (fun _ => False) ResidentPlatform.function.body :=
     calls_false_of_silent 4 _ (by decide)
   have hFree : Free ResidentPlatform.function.name :=
-    free_of_name _ "fir_ext_System_Platform_getNumBits" rfl (by decide) (by decide) (by decide)
-  exact ⟨isHelper_of_name _ "fir_ext_System_Platform_getNumBits" rfl (by decide) (by decide),
+    free_of_name _ "fir_ext_System_Platform_getNumBits" rfl (by decide) (by decide_names) (by decide)
+  exact ⟨isHelper_of_name _ "fir_ext_System_Platform_getNumBits" rfl (by decide) (by decide_names),
     hCalls, hFree, still_of_list 4 _ (by decide), settled_of_silent hFree hCalls⟩
 
 /-- Hygiene bundle for `ResidentHash.mixHashFunction`: `isHelper`, `Calls (fun _ => False)`,
@@ -654,8 +654,8 @@ theorem uint32DecEq_hygiene :
   have hCalls : Calls (fun _ => False) ResidentScalarBox.uint32DecEqFunction.body :=
     calls_false_of_silent 4 _ (by decide)
   have hFree : Free ResidentScalarBox.uint32DecEqFunction.name :=
-    free_of_name _ "fir_ext_UInt32_decEq" rfl (by decide) (by decide) (by decide)
-  exact ⟨isHelper_of_name _ "fir_ext_UInt32_decEq" rfl (by decide) (by decide),
+    free_of_name _ "fir_ext_UInt32_decEq" rfl (by decide) (by decide_names) (by decide)
+  exact ⟨isHelper_of_name _ "fir_ext_UInt32_decEq" rfl (by decide) (by decide_names),
     hCalls, hFree, still_of_list 4 _ (by decide), settled_of_silent hFree hCalls⟩
 
 /-- Hygiene bundle for `ResidentHash.stringHashFunction`: `isHelper`, calls only helpers
@@ -694,9 +694,9 @@ theorem nameBeq_hygiene :
       unfold ResidentName.beqFunction compareCurrentComponent validateNode returnDecision
         trapUnlessTrue trapWhenTrue equalsConst
       have hH1 : isHelper `fir_ext_String_decEq = true :=
-        isHelper_of_name _ "fir_ext_String_decEq" rfl (by decide) (by decide)
+        isHelper_of_name _ "fir_ext_String_decEq" rfl (by decide) (by decide_names)
       have hH2 : isHelper `fir_big_ext_Nat_decEq = true :=
-        isHelper_of_name _ "fir_big_ext_Nat_decEq" rfl (by decide) (by decide)
+        isHelper_of_name _ "fir_big_ext_Nat_decEq" rfl (by decide) (by decide_names)
       simp only [extName_stringDecEq, extName_natDecEq, List.all_cons, List.all_append,
         isHelperCallNeInst, hH1, hH2, Bool.and_true, Bool.true_and, List.all_nil]
       decide
@@ -727,18 +727,18 @@ theorem stringHashGroup_isGroup :
   · exact stringHash_hygiene
   · have hNe : Calls (fun n => isHelper n = true ∧ n ≠ ResidentString.validateFunction.name)
         ResidentString.validateFunction.body := calls_isHelperNe_of_list _ 8 _ (by decide +kernel)
-    have hFree := free_of_name _ "fir_string_validate" rfl (by decide) (by decide) (by decide)
-    exact ⟨isHelper_of_name _ "fir_string_validate" rfl (by decide) (by decide),
+    have hFree := free_of_name _ "fir_string_validate" rfl (by decide) (by decide_names) (by decide)
+    exact ⟨isHelper_of_name _ "fir_string_validate" rfl (by decide) (by decide_names),
       Calls.imp (fun _ h => h.1) _ hNe, hFree, still_of_list 8 _ (by decide), settled_of_helperNe hFree hNe⟩
   · have hNe : Calls (fun n => isHelper n = true ∧ n ≠ ResidentString.byteLengthFunction.name)
         ResidentString.byteLengthFunction.body := calls_isHelperNe_of_list _ 8 _ (by decide +kernel)
-    have hFree := free_of_name _ "fir_string_byte_length" rfl (by decide) (by decide) (by decide)
-    exact ⟨isHelper_of_name _ "fir_string_byte_length" rfl (by decide) (by decide),
+    have hFree := free_of_name _ "fir_string_byte_length" rfl (by decide) (by decide_names) (by decide)
+    exact ⟨isHelper_of_name _ "fir_string_byte_length" rfl (by decide) (by decide_names),
       Calls.imp (fun _ h => h.1) _ hNe, hFree, still_of_list 8 _ (by decide), settled_of_helperNe hFree hNe⟩
   · have hNe : Calls (fun n => isHelper n = true ∧ n ≠ ResidentString.expectedAllocationFunction.name)
         ResidentString.expectedAllocationFunction.body := calls_isHelperNe_of_list _ 8 _ (by decide +kernel)
-    have hFree := free_of_name _ "fir_string_expected_allocation" rfl (by decide) (by decide) (by decide)
-    exact ⟨isHelper_of_name _ "fir_string_expected_allocation" rfl (by decide) (by decide),
+    have hFree := free_of_name _ "fir_string_expected_allocation" rfl (by decide) (by decide_names) (by decide)
+    exact ⟨isHelper_of_name _ "fir_string_expected_allocation" rfl (by decide) (by decide_names),
       Calls.imp (fun _ h => h.1) _ hNe, hFree, still_of_list 8 _ (by decide), settled_of_helperNe hFree hNe⟩
 
 /-- Closed helper group for `Lean.Name.beq` (excluding `Nat.decEq`, which is already
@@ -784,7 +784,7 @@ theorem nameBeqStringGroup_isGroup :
              .localGet ResidentString.stringDecEqFunction.locals[1]!.1, .ret] := rfl
         rw [hBodyRaw]
         have hHC : isHelper `fir_ext_String_compare = true :=
-          isHelper_of_name _ "fir_ext_String_compare" rfl (by decide) (by decide)
+          isHelper_of_name _ "fir_ext_String_compare" rfl (by decide) (by decide_names)
         simp only [List.all_cons, List.all_nil, isHelperCallNeInst, extName_stringCompare,
           hHC, Bool.and_true, Bool.true_and]
         decide

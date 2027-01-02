@@ -1,5 +1,9 @@
-import FirTalos.Binary.ExternalWordPhysical
-import FirTalos.Binary.ExternalWordFault
+module
+
+public import FirTalos.Binary.ExternalWordPhysical
+public import FirTalos.Binary.ExternalWordFault
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.LinkerFixedWidth

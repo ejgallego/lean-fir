@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalWordWitness
+module
+
+public import FirTalos.Binary.ExternalWordWitness
 
 /-!
 # Heap effects of a scalar request
@@ -6,6 +8,8 @@ import FirTalos.Binary.ExternalWordWitness
 The frame of a scalar request contains all previous heap cells. An
 admissible host may still extend the heap with unreachable cells.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords

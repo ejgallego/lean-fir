@@ -1,6 +1,10 @@
-import FirTalos.Binary.RuntimeHeadroomStore
-import FirTalos.Binary.ExternalWarmPinned
-import FirTalos.Binary.KindsKept
+module
+
+public import FirTalos.Binary.RuntimeHeadroomStore
+public import FirTalos.Binary.ExternalWarmPinned
+public import FirTalos.Binary.KindsKept
+import all FirTalos.Binary.HostedStoreRuns
+import all FirTalos.Binary.HostedStoreStart
 
 /-!
 # Bounded binary runs with pinned warm operations
@@ -8,6 +12,8 @@ import FirTalos.Binary.KindsKept
 The warm headroom argument only needs the operation premise to preserve the
 initial external implementation. The linked relation carries that equality
 alongside the sized room store. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

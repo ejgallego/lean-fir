@@ -1,6 +1,12 @@
-import FirTalos.Binary.ClosureMatchPlaced
-import FirTalos.Binary.ClosureProjectionPlaced
-import FirTalos.Binary.CacheCore
+module
+
+public import FirTalos.Binary.ClosureMatchPlaced
+public import FirTalos.Binary.ClosureProjectionPlaced
+public import FirTalos.Binary.CacheCore
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.AllocOpsPlaced
+
+@[expose] public section
 
 set_option autoImplicit false
 

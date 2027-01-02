@@ -1,7 +1,11 @@
-import Fir.Wasm.ValidateLaws
-import FirTalos.Binary.ExternalWordHandled
-import FirTalos.Binary.LinkerFixedWidth
-import FirTalos.Binary.ExternalArgumentBounds
+module
+
+public import Fir.Wasm.ValidateLaws
+public import FirTalos.Binary.ExternalWordHandled
+public import FirTalos.Binary.LinkerFixedWidth
+public import FirTalos.Binary.ExternalArgumentBounds
+import all Fir.Wasm.Emit.ResidentUSize
+import all Fir.Wasm.Emit.ResidentFixedWidth
 
 /-!
 # Scalar primitive signatures from emitted helpers
@@ -10,6 +14,8 @@ The operation table and the emitter compute their signatures independently.
 For the full-width declarations, recover the typed primitive directly from
 the emitted parameter and result kinds.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalWords
@@ -70,9 +76,9 @@ theorem emitted_row {n : Name} (supported : SupportedWidth n)
     {f : Function} (made : emittedHelper n = some f) : ImplementsRow n f := by
   have rows : MatchesRow n := by
     apply pureFixedWidthExt_cases (P := MatchesRow) supported.1
-    all_goals try (intro h; exact absurd h.2.1 (by decide +kernel))
-    all_goals try (intro h; exact absurd h.2.2.1 (by decide +kernel))
-    all_goals try (intro h; exact absurd h.2.2.2 (by decide +kernel))
+    all_goals try (intro h; exact absurd h.2.1 (by decide_names))
+    all_goals try (intro h; exact absurd h.2.2.1 (by decide_names))
+    all_goals try (intro h; exact absurd h.2.2.2 (by decide_names))
     · exact matched (.unary UInt8.toUInt32 rfl read8 give32) rfl rfl rfl
     · exact matched (.unary UInt8.toUInt64 rfl read8 give64) rfl rfl rfl
     · exact matched (.unary (fun x : UInt8 => (x.toBitVec.setWidth 32 : Word)) rfl read8 giveWord) rfl rfl rfl
@@ -144,11 +150,11 @@ def DeclSignature (d : Spec.Decl) (f : Function) : Prop :=
 private theorem tag_eq {x : Option ImpureType} {t : ScalarType}
     (eq : x.bind impureTypeToAbiKind? = kind t) : x = some (.scalar t) := by
   cases x with
-  | none => cases t <;> contradiction
+  | none => cases t <;> simp [kind, impureTypeToAbiKind?] at eq
   | some x =>
     cases x with
-    | scalar u => cases u <;> cases t <;> first | rfl | contradiction
-    | _ => cases t <;> contradiction
+    | scalar u => cases u <;> cases t <;> first | rfl | simp [kind, impureTypeToAbiKind?] at eq
+    | _ => cases t <;> simp [kind, impureTypeToAbiKind?] at eq
 
 private theorem tags_eq {ps : List Spec.Param} {ts : List ScalarType}
     (eq : ps.map (fun p => (ImpureType.ofExpr? p.type).bind impureTypeToAbiKind?) =

@@ -1,9 +1,15 @@
-import FirTalos.Binary.ClosureRoute
-import FirTalos.Binary.ClosureImports
-import FirTalos.Binary.ClosureCachedPlacement
+module
+
+public import FirTalos.Binary.ClosureRoute
+public import FirTalos.Binary.ClosureImports
+public import FirTalos.Binary.ClosureCachedPlacement
+import all Fir.Wasm.Emit.ResidentRelease
+import all FirTalos.Binary.HostedClosureStart
 
 /-! A match or projection in a compiled import reaches the projection pass,
 including when export routing adds cached wrappers. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking

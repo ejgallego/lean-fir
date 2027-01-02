@@ -1,6 +1,9 @@
-import FirTalos.Binary.PanicCoreRoom
-import FirTalos.Binary.JointGuard
-import FirTalos.Binary.LinkerCall
+module
+
+public import FirTalos.Binary.PanicCoreRoom
+public import FirTalos.Binary.JointGuard
+public import FirTalos.Binary.LinkerCall
+import all Fir.Wasm.Emit.ResidentPanicReport
 
 /-!
 # The reporting import in observing and bounded simulations
@@ -14,6 +17,8 @@ consults neither the linked machine nor its result.
 The whole-run proofs in `PanicCoreWhole` recover that justification from
 the hosted simulation for bounded runs and prefixes before an explicit trap.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -170,7 +175,8 @@ private theorem report_operation {mod entries entry art hosted before p s d c ρ
       rw [← site.imports.same]
       exact Array.mem_of_getElem? slot
     simp only [importDecl, signature_of_compiled site.compiled mem key]
-    rfl
+    simp [Fir.Wasm.Function.signature, Fir.Wasm.Emit.ResidentPanicReport.panicFunction,
+      Fir.Wasm.Emit.ResidentPanicReport.panicFunctionFor]
   have guarded := reportEnv_at (mod := mod) (sm := hosted.symbolic) selected ⟨row, slot, key⟩ budget
   let S := fun a b => Pinned (hostedServices.externals tgt) R a b ∧ I a b
   have replay {a b args} (rel : S a b)

@@ -1,13 +1,16 @@
-import FirTalos.Binary.ExternalArrayCode
-import FirTalos.Binary.ExternalArrayHeader
-import FirTalos.Binary.ExternalArrayReply
-import FirTalos.Binary.ExternalLiveGuard
-import FirTalos.Binary.ExternalOperations
-import FirTalos.ResidentArrayReads
-import FirTalos.Binary.LinkerCall
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.Binary.ExternalWordSource
-import FirTalos.ConcreteExternalAlignment
+module
+
+public import FirTalos.Binary.ExternalArrayCode
+public import FirTalos.Binary.ExternalArrayHeader
+public import FirTalos.Binary.ExternalArrayReply
+public import FirTalos.Binary.ExternalLiveGuard
+public import FirTalos.Binary.ExternalOperations
+public import FirTalos.ResidentArrayReads
+public import FirTalos.Binary.LinkerCall
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.Binary.ExternalWordSource
+public import FirTalos.ConcreteExternalAlignment
+import all FirTalos.HostedCacheABI
 
 /-!
 # Array size at a linked external call
@@ -16,6 +19,8 @@ Use the physical arguments and the live source witness to simulate a
 successful read in both store relations. The operation also accounts for
 exhaustion. It makes no claim about a defined source refusal.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

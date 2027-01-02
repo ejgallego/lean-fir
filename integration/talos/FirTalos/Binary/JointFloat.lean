@@ -1,5 +1,11 @@
-import FirTalos.Binary.FloatBridge
-import FirTalos.Binary.JointFixedWidth
+module
+
+public import FirTalos.Binary.FloatBridge
+public import FirTalos.Binary.JointFixedWidth
+import all Fir.LeanIR.FloatPrimitives
+import all Fir.Wasm.Emit.ResidentFloat
+import all FirTalos.Binary.ExternalWordReply
+import all FirTalos.Binary.ExternalWordSignatures
 
 /-!
 # Private floating-point calls in the joint table
@@ -8,6 +14,8 @@ Derive the call shape from the installed helper and actual parameter binding.
 The intermediate machine uses the existing typed target. In particular it
 cannot discard a surplus argument through a zip in the unguarded leaf host.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.Floats
@@ -69,13 +77,13 @@ theorem answers {m : Spec.Module} {entry : Lean.Name} (p : ProgramFacts m entry)
   cases Option.some.inj (found.symm.trans found')
   have owned : q.resultMode = .owned := by
     rw [← mode, (Spec.checkModule_sound (accepted_start p.accepted).1).mode found, name]
-    cases op <;> rfl
+    cases op <;> (simp only [Spec.resultModeFor, FloatPrimitives.Op.entry]; decide_names)
   have abi : ResidentFloat.floatSignature op.entry.meaning =
       (ResidentFloat.helper op).signature := by
     have eq := (ResidentFloat.helper_spec op).2
     unfold ResidentFloat.expectedSignature? at eq
     rw [FloatPrimitives.find_entry] at eq
-    cases op <;> exact Option.some.inj eq
+    cases op <;> exact Option.some.inj (by simpa [FloatPrimitives.Op.entry] using eq)
   have tags := sig.1
   have ret := sig.2
   rw [result] at ret

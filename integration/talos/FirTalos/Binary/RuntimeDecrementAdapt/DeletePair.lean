@@ -1,5 +1,9 @@
-import FirTalos.HostedValidate.StackLaws
-import FirTalos.Binary.RuntimeDecrementAdapt.ReleaseValidation
+module
+
+public import FirTalos.HostedValidate.StackLaws
+public import FirTalos.Binary.RuntimeDecrementAdapt.ReleaseValidation
+import all FirTalos.HostedValidate.StackLaws
+import all Fir.Wasm.Emit.ResidentRelease
 
 /-!
 # Deleting checked decrements preserves strict stack flow
@@ -8,6 +12,8 @@ The specialized instructions remove a tagged local read followed by a
 checked release. Their physical signatures cancel. The resulting flow
 can be transported to the smaller runtime import table independently.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.RuntimeDecrementAdapt

@@ -1,6 +1,14 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.TailCall
-import FirTalos.HostedValidate.Arguments
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.TailCall
+public import FirTalos.HostedValidate.Arguments
+import all Fir.Wasm.Emit.TailCall
+import all FirTalos.HostedEntry
+import all FirTalos.HostedValidate.Stack
+import all FirTalos.HostedValidate.StackLaws
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,8 +1,15 @@
-import FirTalos.Binary.PanicCoreSimulation
-import FirTalos.Binary.HostedFailure
+module
+
+public import FirTalos.Binary.PanicCoreSimulation
+public import FirTalos.Binary.HostedFailure
+import all FirTalos.Binary.HostedFailure
+import all FirTalos.HostedProtocolCold
+import all FirTalos.HostedProtocolWarm
 
 /-! Transport report coverage to the actual compiled entry, including
 the early return from a populated cache slot. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

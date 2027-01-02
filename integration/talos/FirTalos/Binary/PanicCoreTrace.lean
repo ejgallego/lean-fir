@@ -1,8 +1,12 @@
-import FirTalos.Binary.PanicCoreReached
+module
+
+public import FirTalos.Binary.PanicCoreReached
 
 /-! Recover the source dispatch for every report in a simulated trace.
 A second observation on exactly the same execution distinguishes any
 unmatched report by an event outside the image of source observation. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -13,7 +17,7 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap Fir.Wasm.Emit.Residen
 open FirTalos FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.HostedTrace FirTalos.HostedSteps FirTalos.Linking.Headroom
 
-private def marker : Spec.Event .bits32 :=
+def marker : Spec.Event .bits32 :=
   ⟨panicFunction.name, #[.string ""], .string "", 0, none⟩
 
 def HasReporter (mod : Spec.Module) : Prop :=

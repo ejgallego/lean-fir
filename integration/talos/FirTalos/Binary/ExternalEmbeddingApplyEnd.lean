@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalEmbeddingApply
-import FirTalos.Binary.ExternalEmbeddingStep
+module
+
+public import FirTalos.Binary.ExternalEmbeddingApply
+public import FirTalos.Binary.ExternalEmbeddingStep
 
 /-! # Advancing through a closure call
 
@@ -7,6 +9,8 @@ Only successful executions have to transfer. The right run can have a
 larger traversal bound for releasing the closure. Each preceding check
 depends only on the function and the related argument arrays.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

@@ -1,10 +1,12 @@
-import FirTalos.Binary.ExternalEmbeddingRC
-import FirTalos.Binary.ExternalEmbeddingJump
-import FirTalos.Binary.ExternalEmbeddingStart
-import FirTalos.Binary.ExternalEmbeddingControl
-import FirTalos.Binary.ExternalEmbeddingReturn
-import FirTalos.Binary.ExternalEmbeddingMutate
-import FirTalos.Binary.ExternalEmbeddingEval
+module
+
+public import FirTalos.Binary.ExternalEmbeddingRC
+public import FirTalos.Binary.ExternalEmbeddingJump
+public import FirTalos.Binary.ExternalEmbeddingStart
+public import FirTalos.Binary.ExternalEmbeddingControl
+public import FirTalos.Binary.ExternalEmbeddingReturn
+public import FirTalos.Binary.ExternalEmbeddingMutate
+public import FirTalos.Binary.ExternalEmbeddingEval
 
 /-!
 # Scalar budget transfer with unobservable allocations
@@ -14,6 +16,8 @@ step, preserving the injection into the larger heap. A source shape
 violation also forces a violation there. The small-run proof only uses
 those two directions.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

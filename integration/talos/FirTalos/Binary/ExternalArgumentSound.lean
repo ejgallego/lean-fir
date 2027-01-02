@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalArgumentBounds
+module
+
+public import FirTalos.Binary.ExternalArgumentBounds
 
 /-!
 # Physical bounds from external parameter types
@@ -7,6 +9,8 @@ A well-formed request has already bound its arguments to the declared
 parameters. The proof follows this binding and the corresponding concrete
 value relation at the same index.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

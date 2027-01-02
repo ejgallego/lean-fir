@@ -1,5 +1,10 @@
-import FirTalos.Binary.ClosureProjectionPlaced
-import FirTalos.Binary.ClosureTakeStart
+module
+
+public import FirTalos.Binary.ClosureProjectionPlaced
+public import FirTalos.Binary.ClosureTakeStart
+import all Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 set_option autoImplicit false
 

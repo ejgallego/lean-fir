@@ -1,5 +1,11 @@
-import FirTalos.Binary.ExternalFixedWidth
-import FirTalos.Binary.JointHelpers
+module
+
+public import FirTalos.Binary.ExternalFixedWidth
+public import FirTalos.Binary.JointHelpers
+import all FirTalos.Binary.ExternalFixedWidth
+import all FirTalos.Binary.ExternalOracleBridge
+import all FirTalos.Binary.ExternalWordBounds
+import all FirTalos.HostedGeneralExternalCall
 
 /-!
 # The fixed-width family as an entry
@@ -12,6 +18,8 @@ operation theorems. Only `served` and the choice of `Typed` are new here:
 * `served`: the primitive answers a scalar on every heap, and the host agrees.
 * `bounded`: typed narrow arguments are below the limit that the operation needs.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.Fixed
@@ -28,12 +36,13 @@ open Wasm Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.HostedSteps FirTalos.HostedTrace FirTalos.Correctness
 open FirTalos.Binary.CompiledTransport FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Binary.ExternalOracleBridge
-open private fixed_installs Emits from FirTalos.Binary.ExternalFixedWidth
+open FirTalos.Binary.ExternalSlots (Emits)
+open FirTalos.Binary.ExternalSlots (fixed_installs)
 open private decode_small from FirTalos.Binary.ExternalWordBounds
 open private scalarExternalTarget_eq_leafHost from FirTalos.Binary.ExternalOracleBridge
 
 theorem not_read {n : Name} (h : PureFixedWidthExt n) : isArrayRead n = false := by
-  have all : allPureFixedWidthDecls.all (fun n => !isArrayRead n) = true := by decide +kernel
+  have all : allPureFixedWidthDecls.all (fun n => !isArrayRead n) = true := by decide_names
   have := Array.all_eq_true_iff_forall_mem.mp all n (Array.contains_iff_mem.mp h)
   simpa using this
 

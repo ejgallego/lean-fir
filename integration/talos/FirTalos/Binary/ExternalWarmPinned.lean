@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalWarmRows
-import FirTalos.Binary.ExternalOperations
+module
+
+public import FirTalos.Binary.ExternalWarmRows
+public import FirTalos.Binary.ExternalOperations
 
 /-!
 # The actual external implementation on the warm stores
@@ -8,6 +10,8 @@ The binary may retain only some of the hosted cache slots. Carry the actual
 external handler together with both global-table lengths. The bounded
 version uses the same handler and restricts the permitted returns.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

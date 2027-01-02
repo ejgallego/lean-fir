@@ -1,7 +1,10 @@
-import FirTalos.Binary.RuntimeHeadroomBound
-import FirTalos.Binary.RuntimeHeadroomMutation
-import FirTalos.Binary.RuntimeHeadroomHeap
-import FirTalos.Binary.RuntimeHeadroomRelease
+module
+
+public import FirTalos.Binary.RuntimeHeadroomBound
+public import FirTalos.Binary.RuntimeHeadroomMutation
+public import FirTalos.Binary.RuntimeHeadroomHeap
+public import FirTalos.Binary.RuntimeHeadroomRelease
+import all FirTalos.HostedTrace
 
 /-!
 # Growth of the actual hosted heap
@@ -10,6 +13,8 @@ The list resolver selects the executable function of each runtime import.
 Prove growth for that selection, transport it through the call guard and
 adapted import table, then cover every nonterminal machine transition.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

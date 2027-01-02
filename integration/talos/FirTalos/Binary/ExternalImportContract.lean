@@ -1,5 +1,7 @@
-import FirTalos.Binary.ExternalCheckedPass
-import FirTalos.Binary.ExternalWarmWordContract
+module
+
+public import FirTalos.Binary.ExternalCheckedPass
+public import FirTalos.Binary.ExternalWarmWordContract
 
 /-!
 # Scalar binary contracts from a single import classification
@@ -10,6 +12,8 @@ routing and changes to local kinds. The same helper laws apply to direct
 and routed entries. A simple-ground export can coexist with unrelated
 cached initializers because the slot policy concerns only cached names.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

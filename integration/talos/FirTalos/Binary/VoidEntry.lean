@@ -1,5 +1,7 @@
-import FirTalos.Binary.ClosedOracle
-import FirTalos.HostedVoidEntry
+module
+
+public import FirTalos.Binary.ClosedOracle
+public import FirTalos.HostedVoidEntry
 
 /-!
 # Regular entries with arbitrary result arity
@@ -7,6 +9,8 @@ import FirTalos.HostedVoidEntry
 Use the hosted protocol for both ordinary and void returns. Empty initializer
 tables rule out simple-ground slots, and runtime-only imports exclude requests.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

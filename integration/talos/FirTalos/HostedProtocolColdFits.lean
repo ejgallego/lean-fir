@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedProtocolCold
-import FirTalos.HostedAdapterCoverage
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedProtocolCold
+public import FirTalos.HostedAdapterCoverage
+import all FirTalos.HostedProtocolCold
 
 /-!
 # Cold-miss exhaustion exclusion (`coldFits`) and closed consumer for routed lazy exports
@@ -29,6 +32,8 @@ nullary `.closedLazy` export, using the actual `FitsHeadroom` (`chargedBudgetIn 
    discharges `hAdaptN` completely whenever `eliminateDirectSelfCalls` leaves every
    routed function unchanged (`∀ f ∈ n.functions, (rewriteFunction f).1 = f`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

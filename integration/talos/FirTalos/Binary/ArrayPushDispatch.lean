@@ -1,4 +1,6 @@
-import Fir.Compiler.ArrayWriteHost
+module
+
+public import Fir.Compiler.ArrayWriteHost
 
 /-! # Inverting the actual Array.push request
 
@@ -6,6 +8,8 @@ Both the external result shape and the linked execution use the selected
 host plan. Recover it once, without presupposing which request parameters
 were zipped or how the primitive will treat the receiver.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

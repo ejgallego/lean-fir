@@ -1,7 +1,11 @@
-import FirTalos.Binary.ExternalEmbeddingCall
-import FirTalos.Binary.ExternalEmbeddingEnv
+module
+
+public import FirTalos.Binary.ExternalEmbeddingCall
+public import FirTalos.Binary.ExternalEmbeddingEnv
 
 /-! # Calls of source definitions and scalar externals under heap extension -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalEmbedding

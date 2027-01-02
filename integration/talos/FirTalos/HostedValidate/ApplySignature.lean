@@ -1,5 +1,9 @@
-import FirTalos.HostedValidate.Stack
-import Fir.Wasm.LoweredCalls
+module
+
+public import FirTalos.HostedValidate.Stack
+public import Fir.Wasm.LoweredCalls
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedValidate

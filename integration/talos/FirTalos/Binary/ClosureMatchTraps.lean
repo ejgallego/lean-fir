@@ -1,9 +1,14 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.HostedClosureMatches
-import FirTalos.Binary.RuntimeOperations
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.HostedClosureMatches
+public import FirTalos.Binary.RuntimeOperations
+import all FirTalos.Binary.HostedClosureMatches
 
 /-! A match under the list allocator can reject an unfinished application
 or write a live header. Neither adds an exhaustion outcome. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking

@@ -1,5 +1,9 @@
-import FirTalos.Binary.ExternalWarmBound
-import FirTalos.Binary.JointClosure
+module
+
+public import FirTalos.Binary.ExternalWarmBound
+public import FirTalos.Binary.JointClosure
+import all FirTalos.Binary.HostedStoreStart
+import all FirTalos.Binary.LinkerUnbox
 
 /-!
 # A closure projection is not right for every pair of related stores
@@ -12,6 +16,8 @@ projection traps while the host still answers.
 bounded run together: `PinnedRoomOperationsWarmAt` fails for a module as soon as one projection can return. The
 operations of closures need `Idle` or `ClosureEntry.Active` in the relation. `JointPlaced` adds them, as `JointAppState`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

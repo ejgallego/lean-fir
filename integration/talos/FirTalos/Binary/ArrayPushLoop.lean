@@ -1,6 +1,8 @@
-import FirTalos.Binary.ArrayPushStart
-import FirTalos.Binary.ArrayPushRetain
-import FirTalos.Binary.ArrayPushConsume
+module
+
+public import FirTalos.Binary.ArrayPushStart
+public import FirTalos.Binary.ArrayPushRetain
+public import FirTalos.Binary.ArrayPushConsume
 
 /-!
 # Entering and leaving the shared Array.push copy loop
@@ -8,6 +10,8 @@ import FirTalos.Binary.ArrayPushConsume
 Use the heap at the end of the retain loop. The old receiver can occur
 among its own elements, so consumption must read the current header.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

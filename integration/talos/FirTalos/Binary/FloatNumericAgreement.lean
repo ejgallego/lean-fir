@@ -1,4 +1,8 @@
-import FirTalos.Binary.FloatBridge
+module
+
+public import FirTalos.Binary.FloatBridge
+public import Fir.LeanIR.CoreBodies
+import all Fir.LeanIR.FloatPrimitives
 
 /-!
 # Numerical agreement between Lean `Float.Model` and Talos `Wasm.IEEE754`
@@ -28,6 +32,8 @@ through:
   plus direct exact-midpoint proofs for `sqrt` and saturating truncation for
   `toUInt64`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -1500,6 +1506,9 @@ private theorem canonicalResult_encodeRatio (neg : Bool) (num den : Nat) (e : In
 /-- `UInt64.toFloat`: `Wasm.f64ConvertI64U` agrees with `Float.Model.ofUInt64`. -/
 theorem agrees_fromUInt64 : Agrees .fromUInt64 := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.f64 (Wasm.f64ConvertI64U x)) =
     some (Wasm.Value.f64 (Float.Model.ofUInt64 x).toBits)
   congr 2
@@ -1687,6 +1696,9 @@ private theorem f64Add_agrees (a b : UInt64) :
 /-- `Float.add`: `canonicalResult (Wasm.f64Add a b)` agrees with `Float.Model.add`. -/
 theorem agrees_add : Agrees .add := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.f64 (canonicalResult (Wasm.f64Add x y))) =
     some (Wasm.Value.f64 (Float.Model.add (.ofBits x) (.ofBits y)).toBits)
   congr 2
@@ -1763,6 +1775,9 @@ private theorem f64Sub_agrees (a b : UInt64) :
 /-- `Float.sub`: `canonicalResult (Wasm.f64Sub a b)` agrees with `Float.Model.sub`. -/
 theorem agrees_sub : Agrees .sub := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.f64 (canonicalResult (Wasm.f64Sub x y))) =
     some (Wasm.Value.f64 (Float.Model.sub (.ofBits x) (.ofBits y)).toBits)
   congr 2
@@ -1851,6 +1866,9 @@ private theorem f64Mul_agrees (a b : UInt64) :
 /-- `Float.mul`: `canonicalResult (Wasm.f64Mul a b)` agrees with `Float.Model.mul`. -/
 theorem agrees_mul : Agrees .mul := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.f64 (canonicalResult (Wasm.f64Mul x y))) =
     some (Wasm.Value.f64 (Float.Model.mul (.ofBits x) (.ofBits y)).toBits)
   congr 2
@@ -1936,6 +1954,9 @@ private theorem f64Div_agrees (a b : UInt64) :
 /-- `Float.div`: `canonicalResult (Wasm.f64Div a b)` agrees with `Float.Model.div`. -/
 theorem agrees_div : Agrees .div := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.f64 (canonicalResult (Wasm.f64Div x y))) =
     some (Wasm.Value.f64 (Float.Model.div (.ofBits x) (.ofBits y)).toBits)
   congr 2
@@ -2142,6 +2163,9 @@ private theorem f64Sqrt_agrees (a : UInt64) :
 /-- `Float.sqrt`: `canonicalResult (Wasm.f64Sqrt a)` agrees with `Float.Model.sqrt`. -/
 theorem agrees_sqrt : Agrees .sqrt := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.f64 (canonicalResult (Wasm.f64Sqrt x))) =
     some (Wasm.Value.f64 (Float.Model.sqrt (.ofBits x)).toBits)
   congr 2
@@ -2278,6 +2302,9 @@ private theorem f64Floor_agrees (a : UInt64) :
 /-- `Float.floor`: `canonicalResult (Wasm.f64Floor a)` agrees with `FloatPrimitives.integral false`. -/
 theorem agrees_floor : Agrees .floor := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.f64 (canonicalResult (Wasm.f64Floor x))) =
     some (Wasm.Value.f64 (FloatPrimitives.integral false ⟨x⟩).val)
   congr 2
@@ -2305,19 +2332,22 @@ private theorem clamp_u64_eq (v : Int) :
   by_cases hneg : v < 0
   · have h1 : v.toNat = 0 := by omega
     have h2 : (max (0 : Int) (min 18446744073709551615 v)).toNat = 0 := by omega
-    rw [h1, h2]; rfl
+    rw [h1, h2]
+    change (Nat.toUInt64 0).toNat = (BitVec.ofNatClamp 64 0).toNat
+    rw [Fir.LeanIR.CoreBodies.bitVec_ofNatClamp]
+    rfl
   · by_cases hbig : v ≥ 18446744073709551616
     · have h1 : ¬ (v.toNat < 2 ^ 64) := by omega
       have h2 : (max (0 : Int) (min 18446744073709551615 v)).toNat = 18446744073709551615 := by omega
       rw [h2, toUInt64_toNat_eq]
       change 18446744073709551615 % 2 ^ 64 = (BitVec.ofNatClamp 64 v.toNat).toNat
-      simp only [BitVec.ofNatClamp, h1, ↓reduceDIte]
+      simp only [Fir.LeanIR.CoreBodies.bitVec_ofNatClamp, h1, ↓reduceDIte]
       decide
     · have h1 : v.toNat < 2 ^ 64 := by omega
       have h2 : (max (0 : Int) (min 18446744073709551615 v)).toNat = v.toNat := by omega
       rw [h2, toUInt64_toNat_eq]
       change v.toNat % 2 ^ 64 = (BitVec.ofNatClamp 64 v.toNat).toNat
-      simp only [BitVec.ofNatClamp, h1, ↓reduceDIte]
+      simp only [Fir.LeanIR.CoreBodies.bitVec_ofNatClamp, h1, ↓reduceDIte]
       exact Nat.mod_eq_of_lt h1
 
 private theorem i64TruncSatF64U_agrees (a : UInt64) :
@@ -2327,19 +2357,26 @@ private theorem i64TruncSatF64U_agrees (a : UInt64) :
   rw [unpack_ofBits]
   rcases decode64 a with ⟨hu, hd, _⟩ | ⟨s, hu, hd, _⟩ | ⟨s, hu, hd, _⟩ |
     ⟨s, m, hm, hlt, hu, hd, _⟩ | ⟨s, m, e, hm, hlo, hhi, helo, hehi, hu, hd, _⟩
-  · rw [hu, hd]; rfl
-  · rw [hu, hd]; cases s <;> rfl
+  · rw [hu, hd]; exact clamp_u64_eq 0
+  · rw [hu, hd]
+    cases s
+    all_goals first
+      | exact clamp_u64_eq 0
+      | exact clamp_u64_eq 18446744073709551615
   · rw [hu, hd]
     have hneg : ¬ ((-1074 : Int) ≥ 0) := by decide
     simp only [hneg, ↓reduceIte, Nat.zero_div, IEEE754.signed, Int.ofNat_zero, Int.neg_zero,
       ite_self, Option.getD_some]
-    rfl
+    exact clamp_u64_eq 0
   · rw [hu, hd]; simp only [Option.getD_some, roundToInt_eq_signed]; exact clamp_u64_eq _
   · rw [hu, hd]; simp only [Option.getD_some, roundToInt_eq_signed]; exact clamp_u64_eq _
 
 /-- `Float.toUInt64`: `Wasm.i64TruncSatF64U` agrees with `Float.Model.toUInt64`. -/
 theorem agrees_toUInt64 : Agrees .toUInt64 := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.i64 (Wasm.i64TruncSatF64U x)) =
     some (Wasm.Value.i64 (Float.Model.ofBits x).toUInt64)
   congr 2
@@ -3149,6 +3186,9 @@ private theorem f64Round_agrees (a : UInt64) :
 /-- `Float.round`: `floatRoundBits` agrees with `FloatPrimitives.integral true`. -/
 theorem agrees_round : Agrees .round := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.f64 (floatRoundBits x)) =
     some (Wasm.Value.f64 (FloatPrimitives.integral true ⟨x⟩).val)
   congr 2
@@ -3510,6 +3550,9 @@ private theorem f64Le_agrees (a b : UInt64) :
 /-- `Float.beq`: `Wasm.f64Eq` agrees with `Float.Model.beq`. -/
 theorem agrees_beq : Agrees .beq := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.i32 (if Wasm.f64Eq x y then 1 else 0)) =
     some (Wasm.Value.i32 (UInt32.ofNat (if Float.Model.beq (.ofBits x) (.ofBits y) then (1 : UInt8) else 0).toNat))
   rw [f64Eq_agrees]
@@ -3518,6 +3561,9 @@ theorem agrees_beq : Agrees .beq := by
 /-- `Float.decLt`: `Wasm.f64Lt` agrees with `Float.Model.lt`. -/
 theorem agrees_decLt : Agrees .decLt := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.i32 (if Wasm.f64Lt x y then 1 else 0)) =
     some (Wasm.Value.i32 (UInt32.ofNat (if Float.Model.lt (.ofBits x) (.ofBits y) then (1 : UInt8) else 0).toNat))
   rw [f64Lt_agrees]
@@ -3526,6 +3572,9 @@ theorem agrees_decLt : Agrees .decLt := by
 /-- `Float.decLe`: `Wasm.f64Le` agrees with `Float.Model.le`. -/
 theorem agrees_decLe : Agrees .decLe := by
   intro x y
+  dsimp only
+  unfold floatSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry]
   change some (Wasm.Value.i32 (if Wasm.f64Le x y then 1 else 0)) =
     some (Wasm.Value.i32 (UInt32.ofNat (if Float.Model.le (.ofBits x) (.ofBits y) then (1 : UInt8) else 0).toNat))
   rw [f64Le_agrees]

@@ -1,5 +1,7 @@
-import Fir.Compiler.ArrayWrites
-import Fir.Compiler.PrimitiveSignatures
+module
+
+public import Fir.Compiler.ArrayWrites
+public import Fir.Compiler.PrimitiveSignatures
 
 /-!
 # One declaration for the hosted and linked Array.push
@@ -7,6 +9,8 @@ import Fir.Compiler.PrimitiveSignatures
 The erased type has no reference to consume. Keep its actual borrow bit in
 the checked row. Both runtime arguments must transfer ownership.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

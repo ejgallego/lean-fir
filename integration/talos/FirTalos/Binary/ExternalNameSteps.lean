@@ -1,16 +1,19 @@
-import FirTalos.Binary.ExternalNameFinish
-import FirTalos.Binary.ExternalWordRow
-import FirTalos.Binary.ExternalNameAllocation
-import FirTalos.Binary.ExternalNameArithmetic
-import FirTalos.Binary.ExternalNameArrays
-import FirTalos.Binary.ExternalNameCache
-import FirTalos.Binary.ExternalNameHash
-import FirTalos.Binary.ExternalNameMutation
-import FirTalos.Binary.ExternalNameNumbers
-import FirTalos.Binary.ExternalNameRead
-import FirTalos.Binary.ExternalNameShift
-import FirTalos.Binary.ExternalNameStrings
-import FirTalos.Binary.ExternalNameWords
+module
+
+public import FirTalos.Binary.ExternalNameFinish
+public import FirTalos.Binary.ExternalWordRow
+public import FirTalos.Binary.ExternalNameAllocation
+public import FirTalos.Binary.ExternalNameArithmetic
+public import FirTalos.Binary.ExternalNameArrays
+public import FirTalos.Binary.ExternalNameCache
+public import FirTalos.Binary.ExternalNameHash
+public import FirTalos.Binary.ExternalNameMutation
+public import FirTalos.Binary.ExternalNameNumbers
+public import FirTalos.Binary.ExternalNameRead
+public import FirTalos.Binary.ExternalNameShift
+public import FirTalos.Binary.ExternalNameStrings
+public import FirTalos.Binary.ExternalNameWords
+import all Fir.LeanIR.FloatPrimitives
 
 /-!
 # The closed application policy preserves hierarchical external names
@@ -18,6 +21,8 @@ import FirTalos.Binary.ExternalNameWords
 The common prefix can omit singleton operations. Every remaining step
 introduces only flat names, whereas primitive word names are hierarchical.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary

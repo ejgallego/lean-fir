@@ -1,16 +1,23 @@
-import FirTalos.Binary.RuntimeHeadroomTail
-import FirTalos.Binary.RuntimeHeadroomGrowth
-import FirTalos.Binary.RuntimeHeadroomStore
-import FirTalos.Binary.RuntimeDecrementBridge
-import FirTalos.Binary.ExternalEntryBound
-import FirTalos.HostedSimpleGround
-import FirTalos.HostedVoidEntry
+module
+
+public import FirTalos.Binary.RuntimeHeadroomTail
+public import FirTalos.Binary.RuntimeHeadroomGrowth
+public import FirTalos.Binary.RuntimeHeadroomStore
+public import FirTalos.Binary.RuntimeDecrementBridge
+public import FirTalos.Binary.ExternalEntryBound
+public import FirTalos.HostedSimpleGround
+public import FirTalos.HostedVoidEntry
+import all FirTalos.HostedProtocolRegular
+import all FirTalos.HostedProtocolCold
+import all FirTalos.HostedUnslottedLazy
 
 /-!
 # Headroom for regular and ground entries with resident private scalar imports
 
 The routed-entry argument uses related frugal oracles, source safety and
 the absence of defined failures. Growth is needed only on reachable stores. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,4 +1,11 @@
-import FirTalos.Binary.ReachFailure
+module
+
+public import FirTalos.Binary.ReachFailure
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedResetReuseExec
+import all FirTalos.Binary.ExternalOutcome
+import all FirTalos.HostedGeneralSimulation
 
 /-!
 # The host causes every defined failure
@@ -15,6 +22,8 @@ failure.
 All of this needs an empty schedule of initializers. A failed initializer is the only defined failure that
 does not come from the host.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.SourceFailure

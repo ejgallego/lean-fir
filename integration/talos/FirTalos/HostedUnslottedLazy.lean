@@ -1,5 +1,22 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedVoidEntry
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedVoidEntry
+import all FirTalos.HostedGeneralInternalFallback
+import all FirTalos.HostedGeneralSimulation
+import all FirTalos.HostedProtocolCold
+import all FirTalos.HostedProtocolRegular
+import all FirTalos.HostedScalarNullary
+import all FirTalos.HostedVoidEntry
+import all FirTalos.HostedGeneralEntry
+import all FirTalos.HostedDirectCall
+import all FirTalos.HostedBalancedRC
+import all Fir.Wasm.Validate
+import all FirTalos.HostedDirectCallContract
+import all FirTalos.HostedCacheStep
+import all FirTalos.ExportRoutingRefinementTransport
+import all FirTalos.HostedEntry
+import all FirTalos.HostedReturn
 
 /-!
 # Unslotted `closedLazy` public exports and unified non-ground hosted contract
@@ -32,6 +49,8 @@ Main public theorems:
    exports (void or non-void, slotted or unslotted, warm or cold) under one theorem
    with NO `(art.abi : HostedAbi).results ≠ []` and NO `entry ∈ instanceSlots` premise.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

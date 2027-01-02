@@ -1,7 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ExportRoutingRefinementPath
-import FirTalos.ExportRoutingRefinementRoute
-import FirTalos.HostedApplyModule
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ExportRoutingRefinementPath
+public import FirTalos.ExportRoutingRefinementRoute
+public import FirTalos.HostedApplyModule
 
 /-!
 # The apply functions after export routing
@@ -10,6 +12,8 @@ Export routing adds evaluators with fresh names and changes only constants. So
 it keeps the rows of the apply functions, and no evaluator has the name of an
 apply function.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps
@@ -42,8 +46,12 @@ private theorem apart_review (view : MacroScopesView) (apart : Apart view.name) 
     | nil => exact fun _ h => h
     | cons k _ ih => exact fun base h => ih _ (h.num k)
   cases scopes with
-  | nil => exact apart
-  | cons scope rest => exact nums (scope :: rest) _ (apart_str (by decide))
+  | nil => rw [Fir.LeanIR.CoreBodies.macroScopesView_review_nil]; exact apart
+  | cons scope rest =>
+    obtain ⟨parent, eq⟩ :=
+      Fir.LeanIR.CoreBodies.macroScopesView_review_hyg name imported ctx scope rest
+    rw [eq]
+    exact nums (scope :: rest) _ (apart_str (by decide))
 
 private theorem apart_evaluate (name : Name) : Apart (evaluateName name) := by
   have core (a : Name) : Apart (Name.appendCore a `_fir_evaluate) := apart_str (by decide)

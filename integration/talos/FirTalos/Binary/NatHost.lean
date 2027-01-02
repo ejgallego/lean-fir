@@ -1,8 +1,10 @@
-import Fir.Compiler.HeapReuse
-import Fir.Compiler.PrimitiveHost
-import Fir.Compiler.ReleasedHost
-import Fir.Wasm.Concrete.NatShortDivision
-import FirTalos.Binary.BinaryModel
+module
+
+public import Fir.Compiler.HeapReuse
+public import Fir.Compiler.PrimitiveHost
+public import Fir.Compiler.ReleasedHost
+public import Fir.Wasm.Concrete.NatShortDivision
+public import FirTalos.Binary.BinaryModel
 
 /-!
 # A frugal binary host for private natural arithmetic
@@ -13,6 +15,8 @@ host can signal exhaustion at an exact fit without denying a funded call.
 The memory model admits byte arrays whose length is not a page multiple.
 Round these up before ordinary page growth to stay within Wasm32.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.NatHost
@@ -100,7 +104,7 @@ theorem extend_related {endAt cursor : Nat}
   · intro l c a hdr e live map read
     exact nums l c a hdr e live map (old e live map read)
 
-private def pageEnd (n : Nat) := (n + wasmPageBytes - 1) / wasmPageBytes * wasmPageBytes
+def pageEnd (n : Nat) := (n + wasmPageBytes - 1) / wasmPageBytes * wasmPageBytes
 
 def pad (s : MemoryState) := extend s (pageEnd s.memory.size) s.heapCursor
 
@@ -180,7 +184,7 @@ private theorem bump {a : Word32} {n : Nat}
 
 /-- Padding is silent. The only change to a completed answer is to report
 exhaustion when the next frontier itself is unrepresentable. -/
-private def checkCursor : TargetReply → TargetReply
+def checkCursor : TargetReply → TargetReply
   | .ok v s w event =>
     if h : s.heapCursor < wordModulus then .ok v s w event
     else .exhausted ⟨.heapMemory, "store the next heap frontier", 0,

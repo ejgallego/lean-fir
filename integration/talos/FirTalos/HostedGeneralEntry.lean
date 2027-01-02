@@ -1,8 +1,14 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedApplyModule
-import FirTalos.HostedGeneralCases
-import FirTalos.HostedExternalServiceBridge
-import FirTalos.HostedInitialStore
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedApplyModule
+public import FirTalos.HostedGeneralCases
+public import FirTalos.HostedExternalServiceBridge
+public import FirTalos.HostedInitialStore
+import all Fir.Wasm.Validate
+import all FirTalos.HostedBackend
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedDirectCall
 
 /-!
 # Initialization for a regular hosted entry
@@ -17,6 +23,8 @@ cases and the actual host service. It requires agreement of the compiled
 symbolic module with the direct lowering. Rewritten exports and tail
 calls are treated separately.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

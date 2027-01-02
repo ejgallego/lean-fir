@@ -1,5 +1,7 @@
-import FirTalos.Binary.ArrayPushStart
-import FirTalos.Binary.ArrayPushRecycle
+module
+
+public import FirTalos.Binary.ArrayPushStart
+public import FirTalos.Binary.ArrayPushRecycle
 
 /-!
 # Exclusive growth of a linked Array.push
@@ -9,6 +11,8 @@ then run the actual recycler and fill the final slot. The final store is
 related to the host that deleted the transferred receiver, for every
 stack tail and either allocator return path.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

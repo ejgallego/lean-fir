@@ -1,15 +1,42 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.LeanIR.Spec.Proofs.ArgsLive
-import FirTalos.Binary.LinkerNatDecision
-import FirTalos.Binary.LinkerNumericWords
-import FirTalos.Binary.ExternalImportContract
-import FirTalos.Binary.ExternalLiveGuard
-import FirTalos.Binary.ExternalNameSteps
-import FirTalos.Binary.ExternalWarmLayout
-import FirTalos.Binary.ExternalWarmRefines
-import FirTalos.Binary.ExternalWarmHeadroom
-import FirTalos.Binary.ExternalWordSource
-import FirTalos.HostedSimpleGround
+module
+
+public import Fir.LeanIR.CoreBodiesStrings
+public import Batteries.Tactic.OpenPrivate
+public import Fir.LeanIR.Spec.Proofs.ArgsLive
+public import FirTalos.Binary.LinkerNatDecision
+public import FirTalos.Binary.LinkerNumericWords
+public import FirTalos.Binary.ExternalImportContract
+public import FirTalos.Binary.ExternalLiveGuard
+public import FirTalos.Binary.ExternalNameSteps
+public import FirTalos.Binary.ExternalWarmLayout
+public import FirTalos.Binary.ExternalWarmRefines
+public import FirTalos.Binary.ExternalWarmHeadroom
+public import FirTalos.Binary.ExternalWordSource
+public import FirTalos.HostedSimpleGround
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all FirTalos.Binary.AllocOpsPlaced
+import all FirTalos.Binary.ExternalImport
+import all FirTalos.Binary.LinkerNatDecision
+import all FirTalos.Binary.NonAllocatingCoreContract
+import all FirTalos.HostedBackend
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedResetReuseExec
+import all FirTalos.TailCallRefinementSim
 
 /-!
 # End-to-end binary contract for `Nat`/`Int` decision primitives
@@ -36,6 +63,8 @@ Wires all six non-allocating `Nat`/`Int` decision primitives in `scalarPrimitive
    in `translated art.linked rows`.
 4. **Joint resident linker placement & end-to-end `MeetsContract binaryModel`.**
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -102,7 +131,8 @@ theorem IsNatDecisionDecl.noLeaf {n : Name} (h : IsNatDecisionDecl n) :
 
 theorem IsNatDecisionDecl.owned {n : Name} (h : IsNatDecisionDecl n) :
     Spec.resultModeFor n = .owned := by
-  rcases h with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;> rfl
+  rcases h with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;>
+    (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
 
 theorem NatDecisionDeclarations.absent {mod : Spec.Module} {entries : Array Name}
     {art : BinaryArtifact} (typed : NatDecisionDeclarations mod)
@@ -132,7 +162,7 @@ theorem NatDecisionDeclarations.noPanic {mod : Spec.Module}
   rintro ⟨d, found, attr, ext⟩
   have hOrd := (typed _ d found attr ext).1
   change Spec.isPanicCore `panicCore attr = false at hOrd
-  contradiction
+  simp [Spec.isPanicCore] at hOrd
 
 private theorem allLent_of_all_borrow {ps : Array Spec.Param} {xs : Array (Spec.Value .bits32)}
     (hBorrow : ps.toList.all (·.borrow) = true) :
@@ -227,8 +257,10 @@ theorem natDecision_reply_of_typed {mod : Spec.Module} {entry : Name}
   · have hArgTypes : Spec.argTypes .bits32 q.name = some [.nat, .nat] := by
       rw [hName]; cases k <;> rfl
     have hProved : Spec.provedIndex q.name = false := by
-      rw [hName]; cases k <;> rfl
-    have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+      rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
+    have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
     simp only [Spec.Request.typed, hPriv, hArgTypes, hProved, hDc, hArgsArr,
       Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
       List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
@@ -250,8 +282,10 @@ theorem natDecision_reply_of_typed {mod : Spec.Module} {entry : Name}
   · have hArgTypes : Spec.argTypes .bits32 q.name = some [.int, .int] := by
       rw [hName]; cases k <;> rfl
     have hProved : Spec.provedIndex q.name = false := by
-      rw [hName]; cases k <;> rfl
-    have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+      rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
+    have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
     simp only [Spec.Request.typed, hPriv, hArgTypes, hProved, hDc, hArgsArr,
       Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
       List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
@@ -487,9 +521,11 @@ theorem NatDecisionDeclarations.privateScalarCalls {mod : Spec.Module} {entry : 
           · have hAT : Spec.argTypes .bits32 q.name = some [.nat, .nat] := by
               change Spec.argTypes .bits32 f = _; rw [hName]; cases k <;> rfl
             have hPr : Spec.provedIndex q.name = false := by
-              change Spec.provedIndex f = _; rw [hName]; cases k <;> rfl
+              change Spec.provedIndex f = _; rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
             have hDc : (q.name != ``String.decodeChar) = true := by
-              change (f != _) = _; rw [hName]; cases k <;> rfl
+              change (f != _) = _; rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
             have hQT' := hQT
             simp only [Spec.Request.typed, q, hPriv, hAT, hPr, hDc, hXsArr,
               Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
@@ -505,9 +541,11 @@ theorem NatDecisionDeclarations.privateScalarCalls {mod : Spec.Module} {entry : 
           · have hAT : Spec.argTypes .bits32 q.name = some [.int, .int] := by
               change Spec.argTypes .bits32 f = _; rw [hName]; cases k <;> rfl
             have hPr : Spec.provedIndex q.name = false := by
-              change Spec.provedIndex f = _; rw [hName]; cases k <;> rfl
+              change Spec.provedIndex f = _; rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
             have hDc : (q.name != ``String.decodeChar) = true := by
-              change (f != _) = _; rw [hName]; cases k <;> rfl
+              change (f != _) = _; rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
             have hQT' := hQT
             simp only [Spec.Request.typed, q, hPriv, hAT, hPr, hDc, hXsArr,
               Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
@@ -615,11 +653,11 @@ theorem CanonicalBigNumericHeap.args {h : Spec.Heap .bits32} {s : MemoryState} {
 
 section Counterexamples
 
-private def addrBase : Word32 := ⟨heapBase, by decide⟩
+def addrBase : Word32 := ⟨heapBase, by decide⟩
 
 private theorem addrBase_classify : addrBase.classify = .heap := by decide
 
-private def nonCanonNatHdr : Header := {
+def nonCanonNatHdr : Header := {
   kind := .natural
   persistent := false
   live := true
@@ -630,7 +668,7 @@ private def nonCanonNatHdr : Header := {
   aux2 := 0
   aux3 := 0 }
 
-private def nonCanonIntHdr : Header := {
+def nonCanonIntHdr : Header := {
   kind := .integer
   persistent := false
   live := true
@@ -641,26 +679,26 @@ private def nonCanonIntHdr : Header := {
   aux2 := 0
   aux3 := 0 }
 
-private def mkTwoLimbMem (hdr : Header) (loLimb hiLimb : UInt64) : MemoryState :=
+def mkTwoLimbMem (hdr : Header) (loLimb hiLimb : UInt64) : MemoryState :=
   let mem0 : LinearMemory := Array.replicate wasmPageBytes 0
   let mem1 : LinearMemory := (Header.write mem0 addrBase hdr).toOption.getD mem0
   let mem2 : LinearMemory := (mem1.writeUInt64 (heapBase + headerBytes) loLimb).toOption.getD mem1
   let mem3 : LinearMemory := (mem2.writeUInt64 (heapBase + headerBytes + 8) hiLimb).toOption.getD mem2
   { memory := mem3, heapCursor := heapBase + 48, released := [] }
 
-private def nonCanonNatMem : MemoryState :=
+def nonCanonNatMem : MemoryState :=
   mkTwoLimbMem nonCanonNatHdr (UInt64.ofNat (2 ^ 31)) 0
 
-private def nonCanonIntMem : MemoryState :=
+def nonCanonIntMem : MemoryState :=
   mkTwoLimbMem nonCanonIntHdr (UInt64.ofNat (2 ^ 30)) 0
 
-private def hNonCanonNat : Spec.Heap .bits32 :=
+def hNonCanonNat : Spec.Heap .bits32 :=
   #[{ object := .natural (2 ^ 31), rc := 1, persistent := false, frozen := false, live := true }]
 
-private def hNonCanonInt : Spec.Heap .bits32 :=
+def hNonCanonInt : Spec.Heap .bits32 :=
   #[{ object := .integer (2 ^ 30), rc := 1, persistent := false, frozen := false, live := true }]
 
-private def amBase : AddrMap := fun l => if l = 0 then some addrBase else none
+def amBase : AddrMap := fun l => if l = 0 then some addrBase else none
 
 private theorem writeUInt64_exists (mem : LinearMemory) (addr : Nat) (v : UInt64)
     (inBnd : addr + 7 < mem.size) :
@@ -1566,11 +1604,11 @@ private theorem exact_of_same_limb {m : Fir.Wasm.Module} {f k : Fir.Wasm.Functio
   obtain ⟨thenB, tailE, hB⟩ := hBodyEq
   rw [hB] at hChk
   have hV : ({ module := m, function := k, locals := (k.params ++ k.locals).toList } : Fir.Wasm.CheckContext).localKind? ⟨`value⟩ = some .tobject := by
-    simp [Fir.Wasm.CheckContext.localKind?, hLocs]; rfl
+    simp [Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]
   have hIdx : ({ module := m, function := k, locals := (k.params ++ k.locals).toList } : Fir.Wasm.CheckContext).localKind? ⟨`index⟩ = some .uint32 := by
-    simp [Fir.Wasm.CheckContext.localKind?, hLocs]; rfl
+    simp [Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]
   have hSc : ({ module := m, function := k, locals := (k.params ++ k.locals).toList } : Fir.Wasm.CheckContext).localKind? ⟨`scaledValue⟩ = some kind := by
-    simp [Fir.Wasm.CheckContext.localKind?, hLocs]; rfl
+    simp [Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]
   obtain ⟨fE, hElse⟩ := check_ifElse_else hV hChk
   rw [Fir.Wasm.checkInstructions_cons] at hElse
   obtain ⟨_, h1, hElse⟩ := Linker.bind_ok hElse
@@ -1611,9 +1649,9 @@ private theorem exact_of_same_validate {m : Fir.Wasm.Module} {f k vc : Fir.Wasm.
   obtain ⟨thenB, tailE, hB⟩ := hBodyEq
   rw [hB] at hChk
   have hV : ({ module := m, function := k, locals := (k.params ++ k.locals).toList } : Fir.Wasm.CheckContext).localKind? ⟨`value⟩ = some .tobject := by
-    simp [Fir.Wasm.CheckContext.localKind?, hLocs]; rfl
+    simp [Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]
   have hCnt : ({ module := m, function := k, locals := (k.params ++ k.locals).toList } : Fir.Wasm.CheckContext).localKind? ⟨`countValue⟩ = some kind := by
-    simp [Fir.Wasm.CheckContext.localKind?, hLocs]; rfl
+    simp [Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]
   have hSigVC : ({ module := m, function := k, locals := (k.params ++ k.locals).toList } : Fir.Wasm.CheckContext).callSignature?
       (.declaration ResidentBigNumeric.validateCommonName) =
       some { params := #[.tobject], results := #[.uint32] } := by
@@ -1664,11 +1702,11 @@ private theorem exact_of_same_magnitudeLimb {m : Fir.Wasm.Module} {f k mc : Fir.
     { module := m, function := k, locals := (k.params ++ k.locals).toList }
   change Fir.Wasm.checkInstructions ctx (some []) _ = .ok flow at hChk
   have hV : ctx.localKind? ⟨`value⟩ = some .tobject := by
-    simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl
+    simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]
   have hFl : ctx.localKind? ⟨`flavor⟩ = some .uint32 := by
-    simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl
+    simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]
   have hCnt : ctx.localKind? ⟨`countValue⟩ = some kind := by
-    simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl
+    simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]
   have hSigMC : ctx.callSignature? (.declaration ResidentBigNumeric.magnitudeCountName) =
       some { params := #[.tobject, .uint32], results := #[.uint32] } := by
     simpa [ctx, Fir.Wasm.CheckContext.callSignature?, Fir.Wasm.Function.signature,
@@ -1765,28 +1803,28 @@ private theorem exact_of_same_compareAt {m : Fir.Wasm.Module} {k ml mh : Fir.Was
        .call (.declaration ResidentBigNumeric.magnitudeHighName) :: .localSet ⟨`rightHighValue⟩ :: _) = .ok _ := hBody
   obtain ⟨rfl, _, hB1⟩ := hStepLoad ⟨`left⟩ ⟨`leftFlavor⟩ ⟨`leftLowValue⟩ k0
     ResidentBigNumeric.magnitudeLowName _ _
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl) hSigML hBody'
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]) hSigML hBody'
   obtain ⟨rfl, _, hB2⟩ := hStepLoad ⟨`left⟩ ⟨`leftFlavor⟩ ⟨`leftHighValue⟩ k1
     ResidentBigNumeric.magnitudeHighName _ _
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl) hSigMH hB1
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]) hSigMH hB1
   obtain ⟨rfl, _, hB3⟩ := hStepLoad ⟨`right⟩ ⟨`rightFlavor⟩ ⟨`rightLowValue⟩ k2
     ResidentBigNumeric.magnitudeLowName _ _
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl) hSigML hB2
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]) hSigML hB2
   obtain ⟨rfl, _, _⟩ := hStepLoad ⟨`right⟩ ⟨`rightFlavor⟩ ⟨`rightHighValue⟩ k3
     ResidentBigNumeric.magnitudeHighName _ _
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl) hSigMH hB3
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]) hSigMH hB3
   exact same_eq_of_locals_eq same (hKL.trans hLocF.symm)
 
 private theorem exact_of_same_compare {m : Fir.Wasm.Module} {k mc : Fir.Wasm.Function}
@@ -1857,13 +1895,13 @@ private theorem exact_of_same_compare {m : Fir.Wasm.Module} {k mc : Fir.Wasm.Fun
        .localGet ⟨`right⟩ :: .localGet ⟨`rightFlavor⟩ ::
        .call (.declaration ResidentBigNumeric.magnitudeCountName) :: .localSet ⟨`rightCount⟩ :: _) = .ok flow := hChk
   obtain ⟨rfl, _, hB1⟩ := hStepMC ⟨`left⟩ ⟨`leftFlavor⟩ ⟨`leftCount⟩ k0 _ _
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl) hBody'
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]) hBody'
   obtain ⟨rfl, _, _⟩ := hStepMC ⟨`right⟩ ⟨`rightFlavor⟩ ⟨`rightCount⟩ k1 _ _
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl)
-    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs]; rfl) hB1
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?])
+    (by simp [ctx, Fir.Wasm.CheckContext.localKind?, hLocs, Fir.Wasm.findLocalKind?]) hB1
   exact same_eq_of_locals_eq same (hKL.trans hLocF.symm)
 
 private theorem helperEntry_of_adapt
@@ -1927,6 +1965,46 @@ private theorem helperEntry_of_noLocals
   subst hEq
   exact helperEntry_of_adapt d memK (Same.refl k) (fun _ h => h)
 
+mutual
+private def callsName (callee : Name) : List Fir.Wasm.Instruction → Bool
+  | [] => false
+  | i :: is => callsNameOne callee i || callsName callee is
+private def callsNameOne (callee : Name) : Fir.Wasm.Instruction → Bool
+  | .call (.declaration n) => FirTalos.Binary.DecideNames.nameEq n callee
+  | .block _ b | .loop _ b => callsName callee b
+  | .ifElse a b => callsName callee a || callsName callee b
+  | _ => false
+end
+
+mutual
+private theorem mem_targets {callee : Name} : ∀ {p : List Fir.Wasm.Instruction},
+    callsName callee p = true → .declaration callee ∈ Linker.targets p
+  | [], h => by simp [callsName] at h
+  | i :: is, h => by
+    rw [Linker.targets, List.mem_append]
+    rw [callsName, Bool.or_eq_true] at h
+    exact h.imp mem_targetsOne mem_targets
+private theorem mem_targetsOne {callee : Name} : ∀ {i : Fir.Wasm.Instruction},
+    callsNameOne callee i = true → .declaration callee ∈ Linker.targetsOne i := by
+  intro i h
+  cases i with
+  | call t =>
+    cases t with
+    | runtime => simp [callsNameOne] at h
+    | declaration n =>
+      rw [callsNameOne, FirTalos.Binary.DecideNames.nameEq_iff] at h
+      simp [Linker.targetsOne, h]
+  | block _ b | loop _ b =>
+    rw [callsNameOne] at h
+    rw [Linker.targetsOne]
+    exact mem_targets h
+  | ifElse a b =>
+    rw [callsNameOne, Bool.or_eq_true] at h
+    rw [Linker.targetsOne, List.mem_append]
+    exact h.imp mem_targets mem_targets
+  | _ => simp [callsNameOne] at h
+end
+
 private theorem callee_trans
     {linked : Fir.Wasm.Module} {bytes : ByteArray}
     {rows : List Wasm.Function} {decoded : Wasm.Module}
@@ -1950,34 +2028,34 @@ private theorem compareCoreInstalled_of_compare
     Nonempty (CompareCoreInstalled linked (translated linked rows)) := by
   have hMC : ∃ h ∈ linked.functions, h.name = ResidentBigNumeric.magnitudeCountName :=
     callee_trans d kept ResidentBigNumeric.compareFunction (by simp [decisionHelpers, decisionInternalHelpers])
-      hasCmp (by decide +kernel)
+      hasCmp (mem_targets (by decide +kernel))
   have hCmpAt : ∃ h ∈ linked.functions, h.name = ResidentBigNumeric.compareAtName :=
     callee_trans d kept ResidentBigNumeric.compareFunction (by simp [decisionHelpers, decisionInternalHelpers])
-      hasCmp (by decide +kernel)
+      hasCmp (mem_targets (by decide +kernel))
   have hML : ∃ h ∈ linked.functions, h.name = ResidentBigNumeric.magnitudeLowName :=
     callee_trans d kept ResidentBigNumeric.compareAtFunction (by simp [decisionHelpers, decisionInternalHelpers])
-      hCmpAt (by decide +kernel)
+      hCmpAt (mem_targets (by decide +kernel))
   have hMH : ∃ h ∈ linked.functions, h.name = ResidentBigNumeric.magnitudeHighName :=
     callee_trans d kept ResidentBigNumeric.compareAtFunction (by simp [decisionHelpers, decisionInternalHelpers])
-      hCmpAt (by decide +kernel)
+      hCmpAt (mem_targets (by decide +kernel))
   have hNC : ∃ h ∈ linked.functions, h.name = ResidentBigNumeric.naturalCountName :=
     callee_trans d kept ResidentBigNumeric.magnitudeCountFunction (by simp [decisionHelpers, decisionInternalHelpers])
-      hMC (by decide +kernel)
+      hMC (mem_targets (by decide +kernel))
   have hIC : ∃ h ∈ linked.functions, h.name = ResidentBigNumeric.integerCountName :=
     callee_trans d kept ResidentBigNumeric.magnitudeCountFunction (by simp [decisionHelpers, decisionInternalHelpers])
-      hMC (by decide +kernel)
+      hMC (mem_targets (by decide +kernel))
   have hNL : ∃ h ∈ linked.functions, h.name = ResidentBigNumeric.naturalLowName :=
     callee_trans d kept ResidentBigNumeric.magnitudeLowFunction (by simp [decisionHelpers, decisionInternalHelpers])
-      hML (by decide +kernel)
+      hML (mem_targets (by decide +kernel))
   have hIL : ∃ h ∈ linked.functions, h.name = ResidentBigNumeric.integerLowName :=
     callee_trans d kept ResidentBigNumeric.magnitudeLowFunction (by simp [decisionHelpers, decisionInternalHelpers])
-      hML (by decide +kernel)
+      hML (mem_targets (by decide +kernel))
   have hNH : ∃ h ∈ linked.functions, h.name = ResidentBigNumeric.naturalHighName :=
     callee_trans d kept ResidentBigNumeric.magnitudeHighFunction (by simp [decisionHelpers, decisionInternalHelpers])
-      hMH (by decide +kernel)
+      hMH (mem_targets (by decide +kernel))
   have hIH : ∃ h ∈ linked.functions, h.name = ResidentBigNumeric.integerHighName :=
     callee_trans d kept ResidentBigNumeric.magnitudeHighFunction (by simp [decisionHelpers, decisionInternalHelpers])
-      hMH (by decide +kernel)
+      hMH (mem_targets (by decide +kernel))
   obtain ⟨vcI, vcF, vcAt, vcAd, vcNI, vcIn⟩ :=
     helperEntry_of_ret (f := ResidentBigNumeric.validateCommonFunction)
       d kept (by simp [decisionHelpers, decisionInternalHelpers]) rfl hasVC
@@ -2062,12 +2140,12 @@ theorem natDecisionCoreInstalled_of_decoded
   have hMem : natDecisionFunction kind ∈ decisionHelpers := by
     cases kind <;> simp [natDecisionFunction, decisionHelpers, decisionExternalHelpers]
   have hVN : ∃ h ∈ art.linked.functions, h.name = ResidentBigNumeric.validateNaturalName :=
-    callee_trans d kept (natDecisionFunction kind) hMem there (by cases kind <;> decide +kernel)
+    callee_trans d kept (natDecisionFunction kind) hMem there (mem_targets (by cases kind <;> decide +kernel))
   have hCmp : ∃ h ∈ art.linked.functions, h.name = ResidentBigNumeric.compareName :=
-    callee_trans d kept (natDecisionFunction kind) hMem there (by cases kind <;> decide +kernel)
+    callee_trans d kept (natDecisionFunction kind) hMem there (mem_targets (by cases kind <;> decide +kernel))
   have hVC : ∃ h ∈ art.linked.functions, h.name = ResidentBigNumeric.validateCommonName :=
     callee_trans d kept ResidentBigNumeric.validateNaturalFunction
-      (by simp [decisionHelpers, decisionInternalHelpers]) hVN (by decide +kernel)
+      (by simp [decisionHelpers, decisionInternalHelpers]) hVN (mem_targets (by decide +kernel))
   obtain ⟨cmpCore⟩ := compareCoreInstalled_of_compare d kept hVC hCmp
   obtain ⟨kVC, mVC, sVC⟩ := kept ResidentBigNumeric.validateCommonFunction
     (by simp [decisionHelpers, decisionInternalHelpers]) hVC
@@ -2104,14 +2182,14 @@ theorem intDecisionCoreInstalled_of_decoded
   have hMem : intDecisionFunction kind ∈ decisionHelpers := by
     cases kind <;> simp [intDecisionFunction, decisionHelpers, decisionExternalHelpers]
   have hVI : ∃ h ∈ art.linked.functions, h.name = ResidentBigNumeric.validateIntegerName :=
-    callee_trans d kept (intDecisionFunction kind) hMem there (by cases kind <;> decide +kernel)
+    callee_trans d kept (intDecisionFunction kind) hMem there (mem_targets (by cases kind <;> decide +kernel))
   have hIS : ∃ h ∈ art.linked.functions, h.name = ResidentBigNumeric.integerSignName :=
-    callee_trans d kept (intDecisionFunction kind) hMem there (by cases kind <;> decide +kernel)
+    callee_trans d kept (intDecisionFunction kind) hMem there (mem_targets (by cases kind <;> decide +kernel))
   have hCmp : ∃ h ∈ art.linked.functions, h.name = ResidentBigNumeric.compareName :=
-    callee_trans d kept (intDecisionFunction kind) hMem there (by cases kind <;> decide +kernel)
+    callee_trans d kept (intDecisionFunction kind) hMem there (mem_targets (by cases kind <;> decide +kernel))
   have hVC : ∃ h ∈ art.linked.functions, h.name = ResidentBigNumeric.validateCommonName :=
     callee_trans d kept ResidentBigNumeric.validateIntegerFunction
-      (by simp [decisionHelpers, decisionInternalHelpers]) hVI (by decide +kernel)
+      (by simp [decisionHelpers, decisionInternalHelpers]) hVI (mem_targets (by decide +kernel))
   obtain ⟨cmpCore⟩ := compareCoreInstalled_of_compare d kept hVC hCmp
   obtain ⟨kVC, mVC, sVC⟩ := kept ResidentBigNumeric.validateCommonFunction
     (by simp [decisionHelpers, decisionInternalHelpers]) hVC
@@ -2204,23 +2282,23 @@ def natDecisionTargetCode (n : Name) : List Fir.Wasm.Instruction :=
 theorem natDecisionTargetCode_nat (kind : DecisionKind) :
     natDecisionTargetCode (natDecisionDecl kind) =
       natDecisionCallSiteBody (natDecisionFunction kind).name (natDecisionCmp kind) := by
-  cases kind <;> rfl
+  cases kind <;> simp [natDecisionTargetCode, natDecisionDecl, natDecisionFunction, natDecisionCmp] <;> rfl
 
 theorem natDecisionTargetCode_int (kind : DecisionKind) :
     natDecisionTargetCode (intDecisionDecl kind) =
       [.call (.declaration (intDecisionFunction kind).name)] := by
-  cases kind <;> rfl
+  cases kind <;> simp [natDecisionTargetCode, intDecisionDecl, intDecisionFunction,] <;> rfl
 
 theorem natDecisionTargetCode_calls_helpers {n : Name} (h : IsNatDecisionDecl n) :
     Calls (fun t => isHelper t = true) (natDecisionTargetCode n) := by
   rcases h with ⟨k, rfl⟩ | ⟨k, rfl⟩
   · rw [natDecisionTargetCode_nat]
     have hH : isHelper (natDecisionFunction k).name = true := by
-      cases k <;> decide +kernel
+      cases k <;> decide_names
     cases k <;> simp [natDecisionCallSiteBody, natDecisionCmp, Calls, CallsOne, hH]
   · rw [natDecisionTargetCode_int]
     have hH : isHelper (intDecisionFunction k).name = true := by
-      cases k <;> decide +kernel
+      cases k <;> decide_names
     simp [Calls, CallsOne, hH]
 
 theorem natDecisionTargetCode_still {n : Name} (h : IsNatDecisionDecl n) (ρ : Nat → Nat) :
@@ -2241,13 +2319,13 @@ theorem natDecisionTargetCode_falls {n : Name} (h : IsNatDecisionDecl n) :
 
 /-- Generalized probe-slot tracker allowing arbitrary instruction sequences
 (such as `natDecisionCallSiteBody`) in a probe block. -/
-private def CodeSlot (srcCode dstCode : List Fir.Wasm.Instruction)
+def CodeSlot (srcCode dstCode : List Fir.Wasm.Instruction)
     (f g : Fir.Wasm.Function) : Prop :=
   Cells f → Cells g ∧ ∀ (j : Nat) l,
     f.body[j]? = some (.block l srcCode) →
     g.body[j]? = some (.block l dstCode)
 
-private def CodeSlots (srcCode dstCode : List Fir.Wasm.Instruction)
+def CodeSlots (srcCode dstCode : List Fir.Wasm.Instruction)
     (a b : Array Fir.Wasm.Function) : Prop :=
   ∀ (i : Nat) f, a[i]? = some f → ∃ g, b[i]? = some g ∧ CodeSlot srcCode dstCode f g
 
@@ -2366,7 +2444,7 @@ private theorem CodeSlots.of_callSite_rewrite {r : Array ResidentCallSite.Rewrit
     · rename_i hF; rw [hF]; dsimp only; rw [hFind]
 
 /-- `m` has an external import for declaration `n`. -/
-private def HasExtImport (m : Fir.Wasm.Module) (n : Name) : Prop :=
+def HasExtImport (m : Fir.Wasm.Module) (n : Name) : Prop :=
   m.imports.any (·.declaration? == some n) = true
 
 private theorem hasExtImport_of_runtime_filter {m : Fir.Wasm.Module} {n : Name}
@@ -2869,7 +2947,7 @@ private theorem preNumericStep_keeps {s : ResidentLinker.Step} {n : Name}
 
 private theorem IsNatDecisionDecl.stays {n : Name} (hDec : IsNatDecisionDecl n) :
     n ≠ ResidentRuntime.getObjTagNatDeclaration ∧ n ≠ `UInt32.decEq := by
-  rcases hDec with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;> decide
+  rcases hDec with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;> decide_names
 
 private theorem preNumericStep_keeps_decision {s : ResidentLinker.Step} {n : Name}
     (hDec : IsNatDecisionDecl n)
@@ -2891,7 +2969,7 @@ private theorem numericAvailable_rewrites_decision {n : Name} (hDec : IsNatDecis
     CodeSlots [.call (.declaration n)]
       [.call (.declaration (ResidentNumeric.externalName n))] m.functions out.functions := by
   have hInDecl : n ∈ ResidentNumeric.externalDeclarations := by
-    rcases hDec with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;> decide +kernel
+    rcases hDec with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;> decide_names
   unfold applyStep at ok
   have hInPres : (ResidentNumeric.externalDeclarations.filter fun decl =>
       m.imports.any (·.declaration? == some decl)).contains n = true :=
@@ -2929,279 +3007,73 @@ private theorem numericAvailable_rewrites_decision {n : Name} (hDec : IsNatDecis
             rw [hC]; rfl) m.functions).append _).append _
   exact hPost out (CompiledAbi.transform_ok ok)
 
-private theorem slice!_copy_bytes (s : String) (p1 p2 : s.toSlice.Pos) (hle : p1 ≤ p2) :
-    (s.toSlice.slice! p1 p2).copy.toByteArray =
-      s.toByteArray.extract p1.offset.byteIdx p2.offset.byteIdx := by
-  simp [String.Slice.slice!, String.Slice.slice, hle, String.Slice.toByteArray_copy,
-    String.toSlice, String.Slice.Pos.str, String.Pos.Raw.offsetBy]
-
-private theorem isValid_of_ascii (s : String)
-    (hAscii : ∀ i (hi : i < s.toByteArray.size), (s.toByteArray[i]'hi).toNat < 128)
-    {idx : Nat} (hLt : idx < s.toByteArray.size) :
-    String.Pos.Raw.IsValid s ⟨idx⟩ := by
-  rw [String.Pos.Raw.isValid_iff_isUTF8FirstByte]
-  right
-  refine ⟨hLt, ?_⟩
-  have h128 : (s.getUTF8Byte ⟨idx⟩ hLt).toNat < 128 := hAscii idx hLt
-  unfold UInt8.IsUTF8FirstByte
-  have hAnd : (s.getUTF8Byte ⟨idx⟩ hLt &&& 0x80) = 0 := by
-    apply UInt8.toNat_inj.mp
-    rw [UInt8.toNat_and]
-    change (s.getUTF8Byte ⟨idx⟩ hLt).toNat &&& 128 = 0
-    have hBit : ∀ n < 2 ^ 7, n &&& 128 = 0 := by
-      intro n hn
-      have : Nat.testBit (n &&& 128) = fun _ => false := by
-        funext k
-        rw [Nat.testBit_and]
-        by_cases hk : k = 7
-        · subst hk; simp [Nat.testBit_lt_two_pow hn]
-        · have : Nat.testBit 128 k = false := by
-            change Nat.testBit (2 ^ 7) k = false
-            rw [Nat.testBit_two_pow]; exact decide_eq_false (Ne.symm hk)
-          simp [this]
-      exact Nat.eq_of_testBit_eq fun k => by rw [congrFun this k, Nat.zero_testBit]
-    exact hBit _ h128
-  simp [hAnd]
-
-private theorem toSlice_copy (s : String) : s.toSlice.copy = s := by
-  have h := String.Slice.toByteArray_copy (s := s.toSlice)
-  have hEx : s.toByteArray.extract 0 s.toByteArray.size = s.toByteArray := by
-    apply ByteArray.ext
-    rw [ByteArray.data_extract]
-    exact Array.extract_eq_self_of_le (Nat.le_refl _)
-  have hEq : s.toSlice.copy.toByteArray = s.toByteArray := by
-    change s.toSlice.copy.toByteArray = s.toByteArray.extract 0 s.toByteArray.size at h
-    exact h.trans hEx
-  cases h1 : s.toSlice.copy; cases s
-  rw [h1] at hEq
-  congr
-
-private theorem string_eq_of_data {s t : String}
-    (h : s.toByteArray.data = t.toByteArray.data) : s = t := by
-  have hb : s.toByteArray = t.toByteArray := ByteArray.ext h
-  cases s; cases t; congr
-
-private theorem replace_dot_bytes (s : String)
-    (hAscii : ∀ i (hi : i < s.toByteArray.size), (s.toByteArray[i]'hi).toNat < 128) :
-    (s.replace "." "_").toByteArray.data =
-      s.toByteArray.data.map (fun b => if b == 46 then 95 else b) := by
-  have hPatNE : (".".toSlice).isEmpty = false := by decide
-  have hDotSz : ".".toByteArray.size = 1 := by decide
-  have hDotData : ".".toByteArray.data = #[46] := by decide
-  have hDot0 : ".".toByteArray[0]'(by decide) = 46 := by decide
-  have hUnderData : ((String.ToSlice.toSlice "_").copy).toByteArray.data = #[95] := by decide
-  have hCopy : s.toSlice.copy = s := toSlice_copy s
-  have hValid := @String.Slice.Pattern.Model.LawfulToForwardSearcherModel.isValidSearchFrom_toList
-    String.Slice ".".toSlice _ _ _ _ _
-    (String.Slice.Pattern.Model.ForwardSliceSearcher.lawfulToForwardSearcherModel hPatNE) s.toSlice
-  simp only [String.replace, String.Slice.replace]
-  change (Std.Iter.fold _ "" (String.Slice.Pattern.ToForwardSearcher.toSearcher ".".toSlice s.toSlice)).toByteArray.data = _
-  rw [← Std.Iter.foldl_toList]
-  have hAppendSlice : ∀ (a : String) (sl : String.Slice), a ++ sl = a ++ sl.copy := by
-    intro a sl; simp [HAppend.hAppend, Append.append]
-  have hFold : ∀ (pos : s.toSlice.Pos) (l : List (String.Slice.Pattern.SearchStep s.toSlice))
-      (acc : String),
-      String.Slice.Pattern.Model.IsValidSearchFrom ".".toSlice pos l →
-      (l.foldl (fun x x_1 => match x, x_1 with
-        | sofar, .matched _ _ => sofar ++ String.ToSlice.toSlice "_"
-        | sofar, .rejected a b => sofar ++ s.toSlice.slice! a b) acc).toByteArray.data =
-      acc.toByteArray.data ++
-        (s.toByteArray.data.extract pos.offset.byteIdx s.toByteArray.size).map
-          (fun b => if b == 46 then 95 else b) := by
-    intro pos l acc hv
-    induction hv generalizing acc with
-    | endPos =>
-      have hEnd : s.toSlice.endPos.offset.byteIdx = s.toByteArray.size := rfl
-      have hEmpEx : s.toByteArray.data.extract s.toByteArray.size s.toByteArray.size = #[] :=
-        Array.extract_eq_empty_iff.mpr (Nat.min_le_left _ _)
-      rw [List.foldl_nil, hEnd, hEmpEx, Array.map_empty, Array.append_empty]
-    | @matched l p1 p2 hLong hRest ih =>
-      rw [List.foldl_cons, ih]
-      dsimp only
-      rw [hAppendSlice]
-      have hEx := (String.Slice.Pattern.Model.ForwardSliceSearcher.isLongestMatchAt_iff_extract hPatNE).mp hLong
-      rw [hCopy, toSlice_copy] at hEx
-      have hP2Le : p2.offset.byteIdx ≤ s.toByteArray.size := p2.isValidForSlice.le_utf8ByteSize
-      have hLe : p1.offset.byteIdx ≤ p2.offset.byteIdx := by
-        have hSz := congrArg ByteArray.size hEx
-        rw [ByteArray.size_extract, hDotSz] at hSz
-        omega
-      rw [String.toByteArray_append, ByteArray.data_append, Array.append_assoc]
-      congr 1
-      rw [hUnderData]
-      have hExData : s.toByteArray.data.extract p1.offset.byteIdx p2.offset.byteIdx = #[46] := by
-        have := congrArg ByteArray.data hEx
-        rwa [ByteArray.data_extract, hDotData] at this
-      have hSplit : s.toByteArray.data.extract p1.offset.byteIdx s.toByteArray.size =
-          s.toByteArray.data.extract p1.offset.byteIdx p2.offset.byteIdx ++
-          s.toByteArray.data.extract p2.offset.byteIdx s.toByteArray.size := by
-        have := Array.extract_append_extract (as := s.toByteArray.data)
-          (i := p1.offset.byteIdx) (j := p2.offset.byteIdx) (k := s.toByteArray.size)
-        rw [Nat.min_eq_left hLe, Nat.max_eq_right hP2Le] at this
-        exact this.symm
-      rw [hSplit, hExData, Array.map_append]
-      simp
-    | @mismatched l p1 p2 hLt hNo hRest ih =>
-      rw [List.foldl_cons, ih]
-      dsimp only
-      rw [hAppendSlice]
-      have hLtOff : p1.offset.byteIdx < p2.offset.byteIdx := String.Slice.Pos.lt_iff.mp hLt
-      have hLe : p1 ≤ p2 := String.Slice.Pos.le_iff.mpr (Nat.le_of_lt hLtOff)
-      have hP2Le : p2.offset.byteIdx ≤ s.toByteArray.size := p2.isValidForSlice.le_utf8ByteSize
-      rw [String.toByteArray_append, ByteArray.data_append, Array.append_assoc]
-      congr 1
-      rw [slice!_copy_bytes s p1 p2 hLe, ByteArray.data_extract]
-      have hSplit : s.toByteArray.data.extract p1.offset.byteIdx s.toByteArray.size =
-          s.toByteArray.data.extract p1.offset.byteIdx p2.offset.byteIdx ++
-          s.toByteArray.data.extract p2.offset.byteIdx s.toByteArray.size := by
-        have := Array.extract_append_extract (as := s.toByteArray.data)
-          (i := p1.offset.byteIdx) (j := p2.offset.byteIdx) (k := s.toByteArray.size)
-        rw [Nat.min_eq_left (Nat.le_of_lt hLtOff), Nat.max_eq_right hP2Le] at this
-        exact this.symm
-      rw [hSplit, Array.map_append]
-      congr 1
-      apply Array.ext_getElem?
-      intro j
-      rw [Array.getElem?_map]
-      by_cases hj : j < (s.toByteArray.data.extract p1.offset.byteIdx p2.offset.byteIdx).size
-      · rw [Array.getElem?_eq_getElem hj, Option.map_some]
-        congr 1
-        have hIdxLt : p1.offset.byteIdx + j < p2.offset.byteIdx := by
-          simp [Array.size_extract] at hj; omega
-        have hElem : (s.toByteArray.data.extract p1.offset.byteIdx p2.offset.byteIdx)[j]'hj =
-            s.toByteArray[p1.offset.byteIdx + j]'(by omega) := by
-          rw [Array.getElem_extract]; rfl
-        rw [hElem]
-        by_cases hDot : s.toByteArray[p1.offset.byteIdx + j]'(by omega) == 46
-        · exfalso
-          have hv := isValid_of_ascii s hAscii (idx := p1.offset.byteIdx + j) (by omega)
-          let pos : s.toSlice.Pos := (String.Pos.mk ⟨p1.offset.byteIdx + j⟩ hv).toSlice
-          have hGe : p1 ≤ pos := String.Slice.Pos.le_iff.mpr (by show p1.offset.byteIdx ≤ p1.offset.byteIdx + j; omega)
-          have hLtP : pos < p2 := String.Slice.Pos.lt_iff.mpr (by show p1.offset.byteIdx + j < p2.offset.byteIdx; omega)
-          refine hNo pos hGe hLtP ?_
-          rw [String.Slice.Pattern.Model.ForwardSliceSearcher.matchesAt_iff_getElem hPatNE]
-          refine ⟨by rw [hCopy, toSlice_copy, hDotSz]; show p1.offset.byteIdx + j + 1 ≤ s.toByteArray.size; omega,
-            fun k hk => ?_⟩
-          rw [toSlice_copy, hDotSz] at hk
-          have hk0 : k = 0 := by omega
-          subst hk0
-          have h46 : s.toByteArray[p1.offset.byteIdx + j]'(by omega) = 46 := beq_iff_eq.mp hDot
-          simp only [hCopy, toSlice_copy, Nat.add_zero]
-          exact hDot0.trans h46.symm
-        · simp [hDot]
-      · rw [Array.getElem?_eq_none (Nat.le_of_not_lt hj), Option.map_none]
-  have h0 := hFold s.toSlice.startPos _ "" hValid
-  have hStart : s.toSlice.startPos.offset.byteIdx = 0 := rfl
-  have hEmpty : "".toByteArray.data = #[] := rfl
-  have hFull : s.toByteArray.data.extract 0 s.toByteArray.size = s.toByteArray.data :=
-    Array.extract_eq_self_of_le (Nat.le_refl _)
-  rw [hStart, hEmpty, Array.empty_append, hFull] at h0
-  convert h0 using 4
-  funext x step
-  cases step <;> rfl
-
-private theorem replace_dot_eq (s t : String)
-    (hAscii : s.toByteArray.data.toList.all (·.toNat < 128) = true)
-    (hBytes : s.toByteArray.data.toList.map (fun b => if b == 46 then 95 else b) = t.toByteArray.data.toList) :
-    s.replace "." "_" = t := by
-  apply string_eq_of_data
-  rw [replace_dot_bytes s (fun i hi => by
-    have hMem : s.toByteArray.data[i]'hi ∈ s.toByteArray.data.toList := Array.mem_toList_iff.mpr (Array.getElem_mem hi)
-    have h := List.all_eq_true.mp hAscii _ hMem
-    exact of_decide_eq_true h)]
-  exact Array.toList_inj.mp (by simpa [Array.toList_map] using hBytes)
-
-open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
-  from Init.Data.ToString.Name in
-private theorem escapePart_of_toList (s : String)
-    (h1 : 0 < s.utf8ByteSize)
-    (h2 : Lean.isIdFirst (s.front?.getD 'A') = true)
-    (h3 : (s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest = true) :
-    Lean.Name.escapePart s false = some s := by
-  have hall : (s.toRawSubstring.drop 1).all Lean.isIdRest = true := by
-    rw [Substring.Raw.all, String.Slice.all_bool_eq]
-    exact h3
-  simp [Lean.Name.escapePart, Lean.Name.needsNoEscape, h1, h2, hall]
-
-open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
-  from Init.Data.ToString.Name in
-private theorem name_toString_2 (s1 s2 : String)
-    (e1 : Lean.Name.escapePart s1 false = some s1)
-    (e2 : Lean.Name.escapePart s2 false = some s2) :
-    (Lean.Name.str (Lean.Name.str .anonymous s1) s2).toString = s1 ++ "." ++ s2 := by
-  unfold Lean.Name.toString Lean.Name.toStringWithToken
-  generalize (true && _ && _ && _) = esc
-  cases esc <;> simp [Lean.Name.toStringWithSep, Lean.Name.toStringWithSep.maybeEscape, e1, e2]
-
 private theorem numExtName_2 (s1 s2 : String)
-    (e1 : Lean.Name.escapePart s1 false = some s1)
-    (e2 : Lean.Name.escapePart s2 false = some s2)
-    (hAscii : (s1 ++ "." ++ s2).toByteArray.data.toList.all (·.toNat < 128) = true)
-    (hBytes : (s1 ++ "." ++ s2).toByteArray.data.toList.map (fun b => if b == 46 then 95 else b) =
-      (s1 ++ "_" ++ s2).toByteArray.data.toList) :
+    (hPos1 : 0 < s1.utf8ByteSize) (hFirst1 : s1.toList.head?.any (fun c => c.isAlpha || c == '_') = true)
+    (hRest1 : s1.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true)
+    (hPos2 : 0 < s2.utf8ByteSize) (hFirst2 : s2.toList.head?.any (fun c => c.isAlpha || c == '_') = true)
+    (hRest2 : s2.toList.all (fun c => c.isAlphanum || c == '_' || c == '!') = true)
+    (hMap : (s1 ++ "." ++ s2).toList.map (fun c => if c == '.' then '_' else c) =
+      (s1 ++ "_" ++ s2).toList)
+    (ascii : (s1 ++ "." ++ s2).toList.all (fun c => decide (c.toNat < 128)) = true := by decide +kernel) :
     ResidentNumeric.externalName (Lean.Name.str (Lean.Name.str .anonymous s1) s2) =
       Name.mkSimple ("fir_ext_" ++ s1 ++ "_" ++ s2) := by
   unfold ResidentNumeric.externalName
-  rw [name_toString_2 s1 s2 e1 e2, replace_dot_eq _ _ hAscii hBytes]
+  rw [Fir.LeanIR.CoreBodies.replace_dot_two_parts s1 s2 hPos1 hFirst1 hRest1 hPos2 hFirst2 hRest2 ascii, hMap,
+    String.ofList_toList]
   simp [toString, String.append_assoc]
-
-private theorem escapePart_Nat : Lean.Name.escapePart "Nat" false = some "Nat" :=
-  escapePart_of_toList "Nat" (by decide) (by decide +kernel) (by decide +kernel)
-private theorem escapePart_Int : Lean.Name.escapePart "Int" false = some "Int" :=
-  escapePart_of_toList "Int" (by decide) (by decide +kernel) (by decide +kernel)
 
 private theorem numExtName_intNatAbs :
     ResidentNumeric.externalName `Int.natAbs = Name.mkSimple "fir_ext_Int_natAbs" :=
-  numExtName_2 "Int" "natAbs" escapePart_Int
-    (escapePart_of_toList "natAbs" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Int" "natAbs" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_intSub :
     ResidentNumeric.externalName `Int.sub = Name.mkSimple "fir_ext_Int_sub" :=
-  numExtName_2 "Int" "sub" escapePart_Int
-    (escapePart_of_toList "sub" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Int" "sub" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_intAdd :
     ResidentNumeric.externalName `Int.add = Name.mkSimple "fir_ext_Int_add" :=
-  numExtName_2 "Int" "add" escapePart_Int
-    (escapePart_of_toList "add" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Int" "add" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_natAdd :
     ResidentNumeric.externalName `Nat.add = Name.mkSimple "fir_ext_Nat_add" :=
-  numExtName_2 "Nat" "add" escapePart_Nat
-    (escapePart_of_toList "add" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Nat" "add" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_natSub :
     ResidentNumeric.externalName `Nat.sub = Name.mkSimple "fir_ext_Nat_sub" :=
-  numExtName_2 "Nat" "sub" escapePart_Nat
-    (escapePart_of_toList "sub" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Nat" "sub" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_natDecEq :
     ResidentNumeric.externalName `Nat.decEq = Name.mkSimple "fir_ext_Nat_decEq" :=
-  numExtName_2 "Nat" "decEq" escapePart_Nat
-    (escapePart_of_toList "decEq" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Nat" "decEq" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_natDecLt :
     ResidentNumeric.externalName `Nat.decLt = Name.mkSimple "fir_ext_Nat_decLt" :=
-  numExtName_2 "Nat" "decLt" escapePart_Nat
-    (escapePart_of_toList "decLt" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Nat" "decLt" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_natDecLe :
     ResidentNumeric.externalName `Nat.decLe = Name.mkSimple "fir_ext_Nat_decLe" :=
-  numExtName_2 "Nat" "decLe" escapePart_Nat
-    (escapePart_of_toList "decLe" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Nat" "decLe" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_intDecEq :
     ResidentNumeric.externalName `Int.decEq = Name.mkSimple "fir_ext_Int_decEq" :=
-  numExtName_2 "Int" "decEq" escapePart_Int
-    (escapePart_of_toList "decEq" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Int" "decEq" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_intDecLt :
     ResidentNumeric.externalName `Int.decLt = Name.mkSimple "fir_ext_Int_decLt" :=
-  numExtName_2 "Int" "decLt" escapePart_Int
-    (escapePart_of_toList "decLt" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Int" "decLt" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_intDecLe :
     ResidentNumeric.externalName `Int.decLe = Name.mkSimple "fir_ext_Int_decLe" :=
-  numExtName_2 "Int" "decLe" escapePart_Int
-    (escapePart_of_toList "decLe" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Int" "decLe" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_intNegSucc :
     ResidentNumeric.externalName `Int.negSucc = Name.mkSimple "fir_ext_Int_negSucc" :=
-  numExtName_2 "Int" "negSucc" escapePart_Int
-    (escapePart_of_toList "negSucc" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Int" "negSucc" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 private theorem numExtName_intNeg :
     ResidentNumeric.externalName `Int.neg = Name.mkSimple "fir_ext_Int_neg" :=
-  numExtName_2 "Int" "neg" escapePart_Int
-    (escapePart_of_toList "neg" (by decide) (by decide +kernel) (by decide +kernel)) (by decide) (by decide)
+  numExtName_2 "Int" "neg" (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 private theorem replacementNames_get?_of_intDecision (k : DecisionKind) :
     replacementNames.get? (ResidentNumeric.externalName (intDecisionDecl k)) =
@@ -3210,7 +3082,7 @@ private theorem replacementNames_get?_of_intDecision (k : DecisionKind) :
   rw [← Array.foldl_toList]
   have hList : ResidentNumeric.externalDeclarations.toList =
       [`Int.ofNat, `Int.decLt, `Int.natAbs, `Int.sub, `Nat.add, `Nat.decEq, `Nat.sub,
-       `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe] := by decide
+       `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe] := by rfl
   rw [hList]
   have hTail : ∀ (init : Std.HashMap Name Name) (d : Name) (pre post : List Name),
       (∀ x ∈ post, ResidentNumeric.externalName x ≠ ResidentNumeric.externalName d) →
@@ -3241,7 +3113,7 @@ private theorem replacementNames_get?_of_intDecision (k : DecisionKind) :
        `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg]
       [`Int.decLe] (by
         intro x hx; simp only [List.mem_singleton] at hx; subst hx
-        rw [numExtName_intDecLe, numExtName_intDecEq]; decide)
+        rw [numExtName_intDecLe, numExtName_intDecEq]; decide_names)
   | lt =>
     exact hTail _ `Int.decLt
       [`Int.ofNat]
@@ -3249,18 +3121,18 @@ private theorem replacementNames_get?_of_intDecision (k : DecisionKind) :
        `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe] (by
         intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
         rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        · rw [numExtName_intNatAbs, numExtName_intDecLt]; decide
-        · rw [numExtName_intSub, numExtName_intDecLt]; decide
-        · rw [numExtName_natAdd, numExtName_intDecLt]; decide
-        · rw [numExtName_natDecEq, numExtName_intDecLt]; decide
-        · rw [numExtName_natSub, numExtName_intDecLt]; decide
-        · rw [numExtName_intAdd, numExtName_intDecLt]; decide
-        · rw [numExtName_natDecLt, numExtName_intDecLt]; decide
-        · rw [numExtName_natDecLe, numExtName_intDecLt]; decide
-        · rw [numExtName_intNegSucc, numExtName_intDecLt]; decide
-        · rw [numExtName_intNeg, numExtName_intDecLt]; decide
-        · rw [numExtName_intDecEq, numExtName_intDecLt]; decide
-        · rw [numExtName_intDecLe, numExtName_intDecLt]; decide)
+        · rw [numExtName_intNatAbs, numExtName_intDecLt]; decide_names
+        · rw [numExtName_intSub, numExtName_intDecLt]; decide_names
+        · rw [numExtName_natAdd, numExtName_intDecLt]; decide_names
+        · rw [numExtName_natDecEq, numExtName_intDecLt]; decide_names
+        · rw [numExtName_natSub, numExtName_intDecLt]; decide_names
+        · rw [numExtName_intAdd, numExtName_intDecLt]; decide_names
+        · rw [numExtName_natDecLt, numExtName_intDecLt]; decide_names
+        · rw [numExtName_natDecLe, numExtName_intDecLt]; decide_names
+        · rw [numExtName_intNegSucc, numExtName_intDecLt]; decide_names
+        · rw [numExtName_intNeg, numExtName_intDecLt]; decide_names
+        · rw [numExtName_intDecEq, numExtName_intDecLt]; decide_names
+        · rw [numExtName_intDecLe, numExtName_intDecLt]; decide_names)
   | le =>
     exact hTail _ `Int.decLe
       [`Int.ofNat, `Int.decLt, `Int.natAbs, `Int.sub, `Nat.add, `Nat.decEq, `Nat.sub,
@@ -3328,7 +3200,7 @@ private theorem bigNumeric_rewrites_decision {n : Name} (hDec : IsNatDecisionDec
   exact hPost out (CompiledAbi.transform_ok ok)
 
 /-- The 14 non-tail steps after `.bigNumeric` in `closedApplicationFamilySteps`. -/
-private def postBigNumericSteps : List ResidentLinker.Step := [
+def postBigNumericSteps : List ResidentLinker.Step := [
   .natArithmeticAvailable,
   .fixedWidthAvailable,
   .floatAvailable,
@@ -3354,7 +3226,7 @@ private theorem postBigNumericSteps_nonTail :
 
 /-- Batch 2 of `artifactFrontPolicy`: starts with `.scalarBoxesAvailable`, `.numericAvailable`,
 `.bigNumeric`, followed by `postBigNumericSteps`. -/
-private def batch2Steps : Array ResidentLinker.Step :=
+def batch2Steps : Array ResidentLinker.Step :=
   #[.scalarBoxesAvailable, .numericAvailable, .bigNumeric] ++ postBigNumericSteps.toArray
 
 /-- Every non-`cacheSets`, non-tail step in `preCache` leaves `[.call (.declaration n)]`
@@ -3410,7 +3282,7 @@ private theorem planCode_of_codeSlots {xs : Array ResidentLinker.Step}
   have at_ : (probeModule m).functions[m.functions.size]? = some probe := by
     simp only [probeModule]
     rw [Array.getElem?_push, ite_eq_left (by simp)]
-  have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide +kernel, fun x mem => by
+  have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide_names, fun x mem => by
     obtain ⟨y, _, rfl⟩ := List.mem_map.mp mem; exact ⟨_, _, rfl⟩⟩
   have here : probe.body[i]? = some (.block (rewriteProbeLabel i) [.call (.declaration n)]) := by
     show (List.map _ _)[i]? = _
@@ -3476,7 +3348,7 @@ private theorem applyPersistentPlan_keeps_extImport {xs : Array ResidentLinker.S
   exact hPost out ok
 
 /-- Pre-cache steps of `availableCommonSteps m`. -/
-private def preCacheSteps (m : Fir.Wasm.Module) : Array ResidentLinker.Step :=
+def preCacheSteps (m : Fir.Wasm.Module) : Array ResidentLinker.Step :=
   (#[ResidentLinker.Step.getTag, .isShared, .getObjTagNatAvailable,
     .readProjections, .allocator, .closureProjections, .closureMatches,
     .constructors, .immediateNaturals, .partialApplications, .setters,
@@ -4104,7 +3976,7 @@ private theorem reserveLocals_disjoint_of_mem {rs : Array ResidentCallSite.Rewri
       ¬(xs.any (·.1 == v) = true) → ∀ e ∈ xs, e.1 ≠ v := by
     intro xs v hA e he hEq
     exact hA (Array.any_eq_true'.mpr ⟨e, he, by
-      rw [hEq]; cases v with | mk nm => exact beq_self_eq_true nm⟩)
+      rw [hEq]; haveI := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq; exact beq_self_eq_true _⟩)
   have hInner : ∀ (reqs : List (FVarId × AbiKind)) (acc out : Array (FVarId × AbiKind)),
       ForIn.forIn (m := Except ResidentCallSite.Error) reqs acc
         (fun requirement required => do
@@ -4944,7 +4816,7 @@ private theorem instructions_natDecisionCallSite_decode {out : Fir.Wasm.Module}
   have hNeLR : inlineDecisionLeftLocal ≠ inlineDecisionRightLocal := by
     intro h
     have hName : inlineDecisionLeftLocal.name = inlineDecisionRightLocal.name := congrArg FVarId.name h
-    exact absurd hName (by decide)
+    exact absurd hName (by decide_names)
   refine ⟨leftIdx, rightIdx, resIdx, i, rfl, rfl, rfl, rfl, findFVar_ne_of_ne hNeLR hL hR, ?_⟩
   cases kind <;> (rw [natDecisionCmp, FirTalos.instruction] at htCmp; cases htCmp; rfl)
 
@@ -5686,8 +5558,10 @@ private theorem natDecision_witness_answer
       hLive l (.root hv pt)
     rcases hDec with ⟨k, hName⟩ | ⟨k, hName⟩
     · have hAT : Spec.argTypes .bits32 q.name = some [.nat, .nat] := by rw [hName]; cases k <;> rfl
-      have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;> rfl
-      have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+      have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;>
+          (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
+      have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
       have hQT := hTyped
       simp only [Spec.Request.typed, hPriv, hAT, hPr, hDc, hArgsArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
@@ -5706,8 +5580,10 @@ private theorem natDecision_witness_answer
           cases hObj : c.object <;> simp [hObj] at hAdm
           exact .inr ⟨l, c, rfl, hAt, hL, .inl ⟨_, hObj⟩⟩
     · have hAT : Spec.argTypes .bits32 q.name = some [.int, .int] := by rw [hName]; cases k <;> rfl
-      have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;> rfl
-      have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+      have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;>
+          (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
+      have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
       have hQT := hTyped
       simp only [Spec.Request.typed, hPriv, hAT, hPr, hDc, hArgsArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
@@ -5762,8 +5638,10 @@ private theorem natDecision_witness_answer
       intro hS u0 u1 hR0 hR1
       rcases hDec with ⟨k, hName⟩ | ⟨k, hName⟩
       · have hAT : Spec.argTypes .bits32 q.name = some [.nat, .nat] := by rw [hName]; cases k <;> rfl
-        have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;> rfl
-        have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+        have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;>
+          (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
+        have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
         have hQT := hTyped
         simp only [Spec.Request.typed, hPriv, hAT, hPr, hDc, hArgsArr,
           Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
@@ -5772,8 +5650,10 @@ private theorem natDecision_witness_answer
         exact ⟨rfl, hAdmitsSame hS u0 v0 .nat (.inl rfl) hR0 hQT.2.1,
           hAdmitsSame hS u1 v1 .nat (.inl rfl) hR1 hQT.2.2⟩
       · have hAT : Spec.argTypes .bits32 q.name = some [.int, .int] := by rw [hName]; cases k <;> rfl
-        have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;> rfl
-        have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+        have hPr : Spec.provedIndex q.name = false := by rw [hName]; cases k <;>
+          (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
+        have hDc : (q.name != ``String.decodeChar) = true := by rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
         have hQT := hTyped
         simp only [Spec.Request.typed, hPriv, hAT, hPr, hDc, hArgsArr,
           Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
@@ -6376,7 +6256,11 @@ private theorem lent_dispatch_args {ps : Array Spec.Param} {xs args : Array (Spe
       fun _ => pure v) = .ok w from h)
     exact (Except.ok.inj h).symm
   cases same hz0; cases same hz1; cases bound
-  have beq : ∀ a b : Lean.FVarId, (a == b) = (a.name == b.name) := fun ⟨_⟩ ⟨_⟩ => rfl
+  have beq : ∀ a b : Lean.FVarId, (a == b) = (a.name == b.name) := by
+    haveI := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
+    rintro ⟨a⟩ ⟨b⟩
+    rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq]
+    simp
   have ne : (p0.fvarId.name == p1.fvarId.name) = false := beq_eq_false_iff_ne.mpr unique
   simp [Array.mapM_eq_mapM_toList, List.lookup, beq, ne, Spec.need, Bind.bind, Except.bind, Pure.pure,
     Except.pure] at mapped
@@ -6489,8 +6373,10 @@ private theorem natDecision_answer_at_call
     have hPubL : qL.publicIO = false := by rw [hSameReq]; exact hPrivR
     rcases hDec with ⟨k, hName⟩ | ⟨k, hName⟩
     · have hAT : Spec.argTypes .bits32 qR.name = some [.nat, .nat] := by rw [hName]; cases k <;> rfl
-      have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;> rfl
-      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+      have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;>
+          (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
+      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
       simp only [Spec.Request.typed, hNameL, hPubL, hPrivR, hAT, hPr, hDc, hQLArr, hQRArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true,
         List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
@@ -6499,8 +6385,10 @@ private theorem natDecision_answer_at_call
         natDecision_admits_eq st.rt.heap hV1 (.inl rfl) (hQRArgLive v1 (by simp [hQRArr]))]
       rfl
     · have hAT : Spec.argTypes .bits32 qR.name = some [.int, .int] := by rw [hName]; cases k <;> rfl
-      have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;> rfl
-      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+      have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;>
+          (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
+      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
       simp only [Spec.Request.typed, hNameL, hPubL, hPrivR, hAT, hPr, hDc, hQLArr, hQRArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true,
         List.toList_toArray, List.zip_cons_cons, List.zip_nil_right,
@@ -6518,8 +6406,10 @@ private theorem natDecision_answer_at_call
     have hV : v = v0 ∨ v = v1 := by simpa [hQRArr] using hv
     rcases hDec with ⟨k, hName⟩ | ⟨k, hName⟩
     · have hAT : Spec.argTypes .bits32 qR.name = some [.nat, .nat] := by rw [hName]; cases k <;> rfl
-      have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;> rfl
-      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+      have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;>
+          (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
+      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
       have hQT := hTypedR
       simp only [Spec.Request.typed, hPrivR, hAT, hPr, hDc, hQRArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,
@@ -6538,8 +6428,10 @@ private theorem natDecision_answer_at_call
           cases hObj : c.object <;> simp [hObj] at hAdm
           exact .inr ⟨l, c, rfl, hAt, hL, .inl ⟨_, hObj⟩⟩
     · have hAT : Spec.argTypes .bits32 qR.name = some [.int, .int] := by rw [hName]; cases k <;> rfl
-      have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;> rfl
-      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;> rfl
+      have hPr : Spec.provedIndex qR.name = false := by rw [hName]; cases k <;>
+          (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
+      have hDc : (qR.name != ``String.decodeChar) = true := by rw [hName]; cases k <;>
+        (simp only [Spec.provedIndex, Spec.resultModeFor, natDecisionDecl, intDecisionDecl, bne]; decide_names)
       have hQT := hTypedR
       simp only [Spec.Request.typed, hPrivR, hAT, hPr, hDc, hQRArr,
         Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_eq_true,

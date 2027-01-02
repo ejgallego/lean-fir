@@ -1,6 +1,9 @@
-import FirTalos.Binary.ExternalCheckedSites
-import FirTalos.Binary.ExternalCheckedImports
-import FirTalos.Binary.DecrementLinker
+module
+
+public import FirTalos.Binary.ExternalCheckedSites
+public import FirTalos.Binary.ExternalCheckedImports
+public import FirTalos.Binary.DecrementLinker
+import all Fir.Wasm.Emit.CachedExport
 
 /-!
 # From source imports to decrement specialization
@@ -9,6 +12,8 @@ The proofs work with arbitrary call-site refinements. Therefore neither
 the panic installation nor the chosen names of cached evaluators have
 to be re-executed to check the specialization premise.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalSlots

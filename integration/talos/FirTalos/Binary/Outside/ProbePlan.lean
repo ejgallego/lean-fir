@@ -1,4 +1,6 @@
-import FirTalos.Binary.Outside.ProbePolicy
+module
+
+public import FirTalos.Binary.Outside.ProbePolicy
 
 /-!
 # Fall-through for a batch of the closed-application linker
@@ -6,6 +8,8 @@ import FirTalos.Binary.Outside.ProbePolicy
 Look up each declaration on the actual probe. A call outside the
 probe stays a call by construction of the rewrite plan.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow
@@ -28,7 +32,7 @@ theorem plan {steps : Array ResidentLinker.Step} {m out p : FwModule} {plan : Re
   have at_ : (probeModule m).functions[m.functions.size]? = some probe := by
     simp only [probeModule]
     rw [Array.getElem?_push, ite_eq_left (by simp)]
-  have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide +kernel, fun i mem => by
+  have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide_names, fun i mem => by
     obtain ⟨x, _, rfl⟩ := List.mem_map.mp mem; exact ⟨_, _, rfl⟩⟩
   obtain ⟨g, there, move⟩ := batchMoves _ _ at_
   have here : probe.body[i]? = some (.block (rewriteProbeLabel i) [.call (.declaration n)]) := by

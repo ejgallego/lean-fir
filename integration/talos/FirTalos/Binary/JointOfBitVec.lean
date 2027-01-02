@@ -37,12 +37,12 @@ open private valueParam uint32ResultLocal raw64Local retypeI32Result ofBitVec32F
   rewriteInstruction
   from Fir.Wasm.Emit.ResidentFixedWidth
 open Fir.Wasm.Emit.ResidentFixedWidth (internalizeSelected)
-open private free_of_uExt isHelper_of_uExt escape_UInt8 escape_UInt32 escape_UInt64
+open private PlainPart free_of_uExt isHelper_of_uExt escape_UInt8 escape_UInt32 escape_UInt64
   isHelper_of_byte4 simple_ne_ext_of_byte4 noSelfTail_of_callsNe calls_of_callsOnlyB
-  mem_bigNumericNatGroup_of_name still_of_stillB mentionsDecl
-  validateNatural_mentions_validateCommon validateNatural_mentions_naturalLow
-  validateNatural_mentions_naturalHigh hasNames_of_names
+  mem_bigNumericNatGroup_of_name still_of_stillB validateNatural_mentions_validateCommon
+  validateNatural_mentions_naturalLow validateNatural_mentions_naturalHigh hasNames_of_names
   from FirTalos.Binary.FixedWidthNatContract
+open FirTalos.Linking.FixedWidthNat (mentionsDecl)
 open private below_content_of_admits fwn_spares_other_steps float_spares_nonFloat
   stepAt_of_extTrack stepAt_of_slots_same artifactFrontPolicy_steps
   bigNumericOrder_of_steps_eq bigNumericReady_of_order
@@ -163,7 +163,7 @@ private def isOfBitVecCallee (n : Name) : Bool :=
   isBigNumericNatName n || n == ResidentRelease.decrementOnceName
 
 private theorem Op.helperFn_name_uExt (op : Op) :
-    ∃ a b : String, Lean.Name.escapePart a false = some a ∧ a.toByteArray[0]? = some 85 ∧
+    ∃ a b : String, PlainPart a ∧ a.toByteArray[0]? = some 85 ∧
       op.helperFn.name =
         Name.mkSimple s!"fir_ext_{(Name.str (Name.str .anonymous a) b).toString.replace "." "_"}" := by
   cases op with
@@ -180,7 +180,7 @@ private theorem Op.helperFn_settled (op : Op) : Settled op.helperFn := by
     cases op <;> exact calls_of_callsOnlyB (fun _ h => h) _ (by decide +kernel)
   have hCalls : Calls (fun n => isHelper n = true) op.helperFn.body :=
     hCal.imp (fun n hn => by
-      simp only [isOfBitVecCallee, isBigNumericNatName, Bool.or_eq_true, beq_iff_eq] at hn
+      simp only [isOfBitVecCallee, isBigNumericNatName, DecideNames.nameEq_iff, Bool.or_eq_true, beq_iff_eq] at hn
       rcases hn with (((rfl | rfl) | rfl) | rfl) | rfl
       · exact isHelper_of_byte4 98 (by decide) (by decide) (by decide)
       · exact isHelper_of_byte4 98 (by decide) (by decide) (by decide)
@@ -190,7 +190,7 @@ private theorem Op.helperFn_settled (op : Op) : Settled op.helperFn := by
   have hNeSelf : Calls (fun n => n ≠ op.helperFn.name) op.helperFn.body :=
     hCal.imp (fun n hn => by
       rw [hNameEq]
-      simp only [isOfBitVecCallee, isBigNumericNatName, Bool.or_eq_true, beq_iff_eq] at hn
+      simp only [isOfBitVecCallee, isBigNumericNatName, DecideNames.nameEq_iff, Bool.or_eq_true, beq_iff_eq] at hn
       rcases hn with (((rfl | rfl) | rfl) | rfl) | rfl
       · exact simple_ne_ext_of_byte4 (b := 98) (by decide) (by decide)
       · exact simple_ne_ext_of_byte4 (b := 98) (by decide) (by decide)

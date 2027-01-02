@@ -1,6 +1,8 @@
-import FirTalos.Binary.RoutedImports
-import FirTalos.Binary.RoutedRows
-import FirTalos.Binary.ExternalWarmLayout
+module
+
+public import FirTalos.Binary.RoutedImports
+public import FirTalos.Binary.RoutedRows
+public import FirTalos.Binary.ExternalWarmLayout
 
 /-!
 # Checked decrements in the routed code
@@ -9,6 +11,8 @@ The ordinary import list suffices to rule out a checked decrement
 throughout a binary, even after binary renaming and cached export routing.
 The call-site pass changes local kinds and preserves function bodies.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,8 +1,16 @@
-import FirTalos.Binary.PanicCoreOperation
-import FirTalos.Binary.SourceUnreachable
-import FirTalos.HostedGeneralExternalCall
+module
+
+public import FirTalos.Binary.PanicCoreOperation
+public import FirTalos.Binary.SourceUnreachable
+public import FirTalos.HostedGeneralExternalCall
+import all FirTalos.Binary.SourceUnreachable
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedGeneralExternalCall
 
 /-! Source justification at a compiled direct reporting call. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

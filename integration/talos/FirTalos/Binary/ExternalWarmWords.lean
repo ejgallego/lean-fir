@@ -1,7 +1,10 @@
-import FirTalos.Binary.ExternalWarmKept
-import FirTalos.Binary.ExternalWarmFalls
-import FirTalos.Binary.ExternalWordContract
-import FirTalos.Binary.KindsKept
+module
+
+public import FirTalos.Binary.ExternalWarmKept
+public import FirTalos.Binary.ExternalWarmFalls
+public import FirTalos.Binary.ExternalWordContract
+public import FirTalos.Binary.KindsKept
+import all FirTalos.HostedBackend
 
 /-!
 # Private word imports on an instance with stored constants
@@ -13,6 +16,8 @@ The scalar helper laws are applied to the hosted import rows. Their code,
 marker and global positions come from the same linker run as the cache
 operations.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

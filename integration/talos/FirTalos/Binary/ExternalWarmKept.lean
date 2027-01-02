@@ -1,9 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.BinaryModel
-import FirTalos.Binary.CompiledDecode
-import FirTalos.Binary.HelperStays
-import FirTalos.Binary.SlotsKept
-import FirTalos.Binary.RuntimeLayout
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.BinaryModel
+public import FirTalos.Binary.CompiledDecode
+public import FirTalos.Binary.HelperStays
+public import FirTalos.Binary.SlotsKept
+public import FirTalos.Binary.RuntimeLayout
+import all Fir.Wasm.Emit.ResidentPanicReport
 
 /-!
 # Kept warm constants are source functions
@@ -13,6 +16,8 @@ declaration, its closed linked module would need a function under that name.
 The linker absence premise rules that out, so each kept slot is a source
 function.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

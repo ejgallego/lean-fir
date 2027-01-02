@@ -1,4 +1,7 @@
-import FirTalos.Binary.PanicReportMessage
+module
+
+public import FirTalos.Binary.PanicReportMessage
+import all FirTalos.HostedExternalServiceBridge
 
 /-!
 A successful source report determines the three operations of the installed
@@ -6,6 +9,8 @@ panic helper. The host law supplies the exact final heap and the observation.
 The live string in the retained heap supplies the byte range for the middle
 operation and makes the last operation independent of closure descriptors.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

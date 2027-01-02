@@ -1,7 +1,11 @@
-import FirTalos.Binary.ExternalNameSteps
-import FirTalos.Binary.ExternalCombined
-import FirTalos.Binary.ExternalEmbeddingProgress
-import FirTalos.Binary.ExternalWordSource
+module
+
+public import FirTalos.Binary.ExternalNameSteps
+public import FirTalos.Binary.ExternalCombined
+public import FirTalos.Binary.ExternalEmbeddingProgress
+public import FirTalos.Binary.ExternalWordSource
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.LeanIR.Spec.PanicCore
 
 /-!
 # Private unary and binary words in a mixed binary contract
@@ -12,6 +16,8 @@ helper. Compilation supplies the import witnesses and one placement for
 the emitted helpers and both runtime families. The validated linker front
 and the actual installation steps exclude name collisions.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalSlots
@@ -93,8 +99,9 @@ theorem binaryMeetsContract_regular_or_ground_words
   have noPanic : ¬ ExternalDecl mod ResidentPanicReport.panicFunction.name := by
     rintro ⟨d, found, attr, ext⟩
     have ordinary := (typed _ d found attr ext).1
-    change Spec.isPanicCore `panicCore attr = false at ordinary
-    contradiction
+    have name : ResidentPanicReport.panicFunction.name = `panicCore := by rfl
+    rw [name] at ordinary
+    simp [Spec.isPanicCore] at ordinary
   exact binaryMeetsContract_regular_or_ground_of_transfer (Ext := ExternalDecl mod)
     artifact h accepted empty kind privateImports admissible agrees
     (fun _ d found attr external => ⟨d, found, attr, external⟩)

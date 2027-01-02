@@ -1,8 +1,17 @@
-import FirTalos.Binary.ReadWriteOpsPlaced
-import FirTalos.Binary.OperationHit
-import FirTalos.Binary.ReleaseInstalled
-import FirTalos.Binary.RuntimeHeadroom
-import FirTalos.Binary.GetTagPlacement
+module
+
+public import FirTalos.Binary.ReadWriteOpsPlaced
+public import FirTalos.Binary.OperationHit
+public import FirTalos.Binary.ReleaseInstalled
+public import FirTalos.Binary.RuntimeHeadroom
+public import FirTalos.Binary.GetTagPlacement
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentPanicReport
 
 /-!
 # Unconditional 3-clause binary contract for all 13 non-allocating core ops
@@ -39,10 +48,12 @@ Structure:
    - `binaryMeetsContract_regular_nonAllocating_noGetTag`
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 
 open Fir.Wasm.Emit.BinaryNames (operation) in
-private abbrev bnOperation := operation
+abbrev bnOperation := operation
 open Fir.Wasm.Emit.BinaryNames (rewrite) in
 private abbrev bnRewrite := rewrite
 open Fir.Wasm.Emit.BinaryNames (instructions) in
@@ -481,7 +492,7 @@ private theorem plan_stage_of_stands {G : Maker} {D : RuntimeOp → Prop} {xs : 
     have at_ : (probeModule m).functions[m.functions.size]? = some probe := by
       simp only [probeModule]
       rw [Array.getElem?_push, ite_eq_left (by simp)]
-    have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide +kernel, fun i mem => by
+    have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide_names, fun i mem => by
       obtain ⟨x, _, rfl⟩ := List.mem_map.mp mem; exact ⟨_, _, rfl⟩⟩
     obtain ⟨g, there, put⟩ := blocks _ _ at_ cells
     have here : probe.body[i]? = some (.block (rewriteProbeLabel i) [.call (.runtime op)]) := by

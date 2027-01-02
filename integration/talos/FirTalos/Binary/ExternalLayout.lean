@@ -1,5 +1,11 @@
-import FirTalos.Binary.RuntimeLayout
-import FirTalos.Binary.AllocOpsPlaced
+module
+
+public import FirTalos.Binary.RuntimeLayout
+public import FirTalos.Binary.AllocOpsPlaced
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Emit.ResidentPanicReport
+
+@[expose] public section
 
 set_option autoImplicit false
 

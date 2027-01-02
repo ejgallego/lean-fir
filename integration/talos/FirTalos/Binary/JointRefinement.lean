@@ -1,7 +1,9 @@
-import FirTalos.Binary.JointFailure
-import FirTalos.Binary.SourceQuiet
-import FirTalos.Binary.ExternalWarmRefines
-import FirTalos.HostedSimpleGround
+module
+
+public import FirTalos.Binary.JointFailure
+public import FirTalos.Binary.SourceQuiet
+public import FirTalos.Binary.ExternalWarmRefines
+public import FirTalos.HostedSimpleGround
 
 /-!
 # The refinement clause of the joint contract
@@ -12,6 +14,8 @@ The source run has no bound here. So it can call a primitive on a heap that no m
 the primitive may refuse or report (`Served.total` says nothing about such a heap). The hosted instance is
 exhausted before that point (`hosted_exhausts`), and so is the binary.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint

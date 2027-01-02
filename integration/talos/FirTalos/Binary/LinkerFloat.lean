@@ -1,14 +1,42 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentFloat
-import FirTalos.ConcreteResidentMemory
-import FirTalos.Binary.LinkerCall
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.OperationCode
-import FirTalos.Binary.OperationHit
-import FirTalos.Binary.ExternalSlots
-import FirTalos.Binary.Endless
-import FirTalos.Binary.LinkerFixedWidth
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentFloat
+public import FirTalos.ConcreteResidentMemory
+public import FirTalos.Binary.LinkerCall
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.OperationCode
+public import FirTalos.Binary.OperationHit
+public import FirTalos.Binary.ExternalSlots
+public import FirTalos.Binary.Endless
+public import FirTalos.Binary.LinkerFixedWidth
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentFallback
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentHash
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentName
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentPlatform
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentString
+import all Fir.Wasm.Emit.ResidentUSize
+import all FirTalos.Binary.LinkerFixedWidth
 
 /-!
 # Binary linker helper refinement and placement for `Fir.Wasm.Emit.ResidentFloat`
@@ -53,6 +81,8 @@ an independent Talos specification. The operation proof still requires
 `FloatFollows` for all arguments, including special values.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
@@ -87,7 +117,7 @@ open private binaryFloatFunction unaryFloatFunction decisionFloatFunction bitsTo
   uint8ResultLocal floatLocal from Fir.Wasm.Emit.ResidentFloat
 open private externalName_first_char under_fir_ext_U_of_prefix not_under_fir_ext_U_of_prefix
   residentNumeric_first_nonU residentNumeric_not_under_U residentArray_bounds_not_under_U
-  isIdentStr_of functionTerminal_of_endsRet
+  functionTerminal_of_endsRet
   hId_UInt64 hId_Int hId_Nat hId_Array from FirTalos.Binary.LinkerFixedWidth
 
 /-! ## 1. Classification & Helper Table (`PureFloatExt`: 16 declarations) -/
@@ -139,12 +169,8 @@ theorem emittedFloatHelper_mem_externalFunctions {decl : Name} {f : Fir.Wasm.Fun
 theorem emittedFloatHelper_results_size {decl : Name} {f : Fir.Wasm.Function}
     (h : PureFloatExt decl) (hf : emittedFloatHelper decl = some f) :
     f.results.size = 1 := by
-  have hAll : (pureFloatDecls.all fun d =>
-      match emittedFloatHelper d with | some g => g.results.size == 1 | none => false) = true := by
-    decide +kernel
-  have hAt := Array.all_eq_true_iff_forall_mem.mp hAll decl (Array.contains_iff_mem.mp h)
-  rw [hf] at hAt
-  exact beq_iff_eq.mp hAt
+  obtain ⟨op, rfl, rfl⟩ := helper_of_pure h hf
+  cases op <;> rfl
 
 theorem emittedFloatHelper_expectedSignature {decl : Name} {f : Fir.Wasm.Function}
     (h : PureFloatExt decl) (hf : emittedFloatHelper decl = some f) :
@@ -279,8 +305,8 @@ theorem emittedFloatHelper_getLast_ret {decl : Name} {f : Fir.Wasm.Function}
     cases instr <;> first | rfl | cases hLast
 
 private theorem hId_Float :
-    (Lean.isIdFirst "Float".front && ("Float".toRawSubstring.drop 1).all Lean.isIdRest) = true :=
-  isIdentStr_of "Float"
+    ("Float".toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      "Float".toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true := by decide +kernel
 
 private theorem under_fir_ext_F_of_prefix (b : String) :
     Under "fir_ext_F" (Name.mkSimple s!"fir_ext_{(Lean.Name.str (.str .anonymous "Float") b).toString.replace "." "_"}") = true := by
@@ -297,7 +323,8 @@ private theorem under_fir_ext_F_of_prefix (b : String) :
 
 private theorem not_under_fir_ext_F_of_prefix (a b aTail : String) (c : Char)
     (ha : a = String.singleton c ++ aTail) (hcNe : c ≠ 'F')
-    (hId : (Lean.isIdFirst a.front && (a.toRawSubstring.drop 1).all Lean.isIdRest) = true)
+    (hId : (a.toList.head?.any (fun c => c.isAlpha || c == '_') &&
+      a.toList.all (fun c => c.isAlphanum || c == '_' || c == '!')) = true)
     (hPos : a.utf8ByteSize > 0 := by decide +kernel)
     (hAscii : c.toNat ≤ 127 := by decide +kernel) (hNe : c ≠ '.' := by decide +kernel) :
     Under "fir_ext_F" (Name.mkSimple s!"fir_ext_{(Lean.Name.str (.str .anonymous a) b).toString.replace "." "_"}") = false := by
@@ -327,7 +354,7 @@ private theorem residentNumeric_not_under_F :
     have hList : ResidentNumeric.externalDeclarations.toList =
         [`Int.ofNat, `Int.decLt, `Int.natAbs, `Int.sub, `Nat.add, `Nat.decEq, `Nat.sub,
          `Int.add, `Nat.decLt, `Nat.decLe, `Int.negSucc, `Int.neg, `Int.decEq, `Int.decLe] := by
-      decide +kernel
+      rfl
     rw [hList] at hd'
     have hA : a = "Int" ∨ a = "Nat" := by
       simp only [List.mem_cons, List.not_mem_nil, or_false, Name.str.injEq] at hd'
@@ -708,7 +735,8 @@ theorem terminatesWith_roundFunction {sm : Fir.Wasm.Module} {n : Wasm.Module}
     TerminatesWith {} n idx b (.f64 a :: tail)
       (fun final values => final = b ∧ values = .f64 (floatRoundBits a) :: tail) := by
   have hSilent : Calls (fun _ => False) ResidentFloat.roundFunction.body :=
-    emittedFloatHelper_calls_false (decl := `Float.round) (by unfold PureFloatExt; decide +kernel) rfl
+    emittedFloatHelper_calls_false (decl := `Float.round) (by unfold PureFloatExt; decide_names)
+      (congrArg (Option.map ResidentFloat.helper) (Fir.LeanIR.FloatPrimitives.find_entry .round))
   have hRet : ResidentFloat.roundFunction.body.getLast? = some .ret := rfl
   rw [function_same_eq hSame hSilent hRet] at hAdapted
   unfold FirTalos.function at hAdapted
@@ -1407,58 +1435,58 @@ private theorem pure_ne_named {n target : Name} (h : PureFloatExt n)
 
 private theorem numeric_disjoint_fl :
     (ResidentNumeric.externalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem numeric_extNames_disjoint_fl :
     ((ResidentNumeric.externalDeclarations.map ResidentNumeric.externalName).all fun n =>
       !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem hash_disjoint_fl :
     (ResidentHash.externalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem string_disjoint_fl :
     (ResidentString.externalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem string_avail_disjoint_fl :
     (ResidentString.availableExternalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem natArith_disjoint_fl :
     (ResidentNatArithmetic.externalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem fixedWidth_disjoint_fl :
     (ResidentFixedWidth.externalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem usize_disjoint_fl :
     (ResidentUSize.externalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem array_disjoint_fl :
     (ResidentArray.externalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem array_avail_disjoint_fl :
     (ResidentArray.availableExternalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem byteArray_disjoint_fl :
     (ResidentByteArray.externalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem fallback_disjoint_fl :
     (ResidentFallback.externalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 private theorem scalarBox_disjoint_fl :
     (ResidentScalarBox.externalDeclarations.all fun n => !pureFloatDecls.contains n) = true := by
-  decide +kernel
+  decide_names
 
 private theorem runtime_flOutside : FloatExtOutside ResidentRuntime.callSiteRewrites :=
-  floatExtOutside_of (by decide +kernel)
+  floatExtOutside_of (by decide_names)
 private theorem natArith_flOutside : FloatExtOutside ResidentNatArithmetic.callSiteRewrites :=
-  floatExtOutside_of (by decide +kernel)
+  floatExtOutside_of (by decide_names)
 private theorem natShift_flOutside : FloatExtOutside ResidentNatShift.callSiteRewrites :=
-  floatExtOutside_of (by decide +kernel)
+  floatExtOutside_of (by decide_names)
 private theorem usize_flOutside : FloatExtOutside ResidentUSize.callSiteRewrites :=
-  floatExtOutside_of (by decide +kernel)
+  floatExtOutside_of (by decide_names)
 private theorem array_flOutside : FloatExtOutside ResidentArray.trustedCallSiteRewrites :=
-  floatExtOutside_of (by decide +kernel)
+  floatExtOutside_of (by decide_names)
 open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites) in
 private theorem big_flOutside : FloatExtOutside internalCallSiteRewrites :=
-  floatExtOutside_of (by decide +kernel)
+  floatExtOutside_of (by decide_names)
 
 local macro "fl_added" : tactic => `(tactic| repeat' first
   | with_reducible exact extTrack_refl _
@@ -1862,7 +1890,7 @@ private theorem extTrack_natMod (m : Fir.Wasm.Module) :
     exact extTrack_map (extBeside_of_rewriter (by exact .mapCalls _ _)
       (fun n hn => by
         rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right]
-        intro e; exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp e)))
+        intro e; exact pure_ne_named hn (by decide_names) (beq_iff_eq.mp e)))
 
 private theorem extTrack_natModAvail (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFloatExt m.functions out.functions)
@@ -1884,7 +1912,7 @@ private theorem extTrack_natShift (m : Fir.Wasm.Module) :
         (fun n hn => by
           rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right, ite_eq_right] <;>
             intro e <;>
-            exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2))))
+            exact pure_ne_named hn (by decide_names) (beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2))))
 end
 
 section
@@ -1898,7 +1926,7 @@ private theorem extTrack_platform (m : Fir.Wasm.Module) :
     exact extTrack_map (extBeside_of_rewriter (by exact .mapCalls _ _)
       (fun n hn => by
         rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right]
-        intro e; exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp e)))
+        intro e; exact pure_ne_named hn (by decide_names) (beq_iff_eq.mp e)))
 end
 
 private theorem extTrack_ensureString (m : Fir.Wasm.Module) (ds : Array Name) :
@@ -1917,7 +1945,7 @@ private theorem extTrack_name (m : Fir.Wasm.Module) :
       (extTrack_map (extBeside_of_rewriter (by exact .mapCalls _ _)
         (fun n hn => by
           rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right]
-          intro e; exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp e))))
+          intro e; exact pure_ne_named hn (by decide_names) (beq_iff_eq.mp e))))
 end
 
 section

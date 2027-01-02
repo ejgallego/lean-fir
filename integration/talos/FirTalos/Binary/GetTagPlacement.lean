@@ -1,5 +1,15 @@
-import Fir.Compiler.RuntimeOps
-import FirTalos.Binary.RuntimeDecrementBridge
+module
+
+public import Fir.LeanIR.CoreBodies
+public import Fir.Compiler.RuntimeOps
+public import FirTalos.Binary.RuntimeDecrementBridge
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.RuntimeDecrementBridge
+import all FirTalos.HostedBackend
 
 /-!
 # Scratch locals for actual callers of the inline tag reader
@@ -8,6 +18,8 @@ The first persistent plan reserves the two scratch names before rewriting
 a call to `.getTag`. We trace that check back to the function used by the
 linking table. A function with no such call may use either name.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker
@@ -275,7 +287,7 @@ theorem reserveLocals_getTag_disjoint_first {f g : Function} {rs : Array Residen
           ¬(xs.any (·.1 == v) = true) → ∀ e ∈ xs, e.1 ≠ v := by
         intro xs v hA e he hEq
         exact hA (Array.any_eq_true'.mpr ⟨e, he, by
-          rw [hEq]; cases v with | mk nm => exact beq_self_eq_true nm⟩)
+          rw [hEq]; haveI := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq; exact beq_self_eq_true v⟩)
       exact ⟨fun e he => ⟨hNotIn _ _ h1.1 e he, hNotIn _ _ h2.1 e he⟩,
              fun e he => ⟨hNotIn _ _ h1.2 e he, hNotIn _ _ h2.2 e he⟩⟩
 

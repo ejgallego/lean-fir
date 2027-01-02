@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalOracleBridge
+module
+
+public import FirTalos.Binary.ExternalOracleBridge
 
 /-!
 # Scalar arguments have no heap footprint
@@ -7,6 +9,8 @@ Private scalar primitive requests carry only scalar values. Their target
 arguments can be related through the primitive lane encoding without relating
 any heap locations.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

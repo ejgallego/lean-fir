@@ -1,7 +1,9 @@
-import Fir.Compiler.ByteArrayWriteHost
-import FirTalos.Binary.ContainerAlloc
-import FirTalos.Binary.LinkerLiteral
-import FirTalos.Binary.LinkerStringPosRaw
+module
+
+public import Fir.Compiler.ByteArrayWriteHost
+public import FirTalos.Binary.ContainerAlloc
+public import FirTalos.Binary.LinkerLiteral
+public import FirTalos.Binary.LinkerStringPosRaw
 
 /-!
 # Allocation frame and dispatch for `ByteArray.emptyWithCapacity`
@@ -13,6 +15,8 @@ and the zeroed spare capacity + alignment tail `[32 .. align8 (32 + cap))`.
 `byteArrayEmpty_allocBlock_dispatch` then handles exact-size recycled-block reuse,
 fresh bump allocation, and marked OOM exhaustion uniformly over `Allocating`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

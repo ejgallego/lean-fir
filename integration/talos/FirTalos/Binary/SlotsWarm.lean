@@ -1,6 +1,8 @@
-import FirTalos.Binary.SlotsStart
-import FirTalos.Binary.HostedInstanceRuns
-import FirTalos.Binary.RuntimeHeadroomStore
+module
+
+public import FirTalos.Binary.SlotsStart
+public import FirTalos.Binary.HostedInstanceRuns
+public import FirTalos.Binary.RuntimeHeadroomStore
 
 /-!
 # The warm start of a compiled binary
@@ -11,6 +13,8 @@ of the slots holds for every compiled binary, and the places are apart and away 
 the hosted module has the constants of the source and no other globals, that the places are those of `compiled_floor`
 (`FloorLinked`), and that a kept constant starts with the same value on both sides.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

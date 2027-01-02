@@ -1,6 +1,13 @@
-import FirTalos.Binary.BoundConstants
-import FirTalos.Binary.SourceFailure
-import FirTalos.Binary.SourceUnreachable
+module
+
+public import FirTalos.Binary.BoundConstants
+public import FirTalos.Binary.SourceFailure
+public import FirTalos.Binary.SourceUnreachable
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedVoidEntry
+import all FirTalos.HostedProtocolCold
+import all FirTalos.HostedProtocolRegular
+import all FirTalos.HostedUnslottedLazy
 
 /-!
 # A defined failure or explicit source trap in the hosted run
@@ -19,6 +26,8 @@ fail for different reasons on the same start. With `SourceFailure.renamed` this 
 failure needs a request, related to a target state, that the source host does not answer
 (`failure_has_request`). Without the headroom bound, the hosted run is exhausted (`hosted_exhausts`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,5 +1,7 @@
-import FirTalos.Binary.NatBankFrame
-import FirTalos.Binary.LinkerNatMulDiv
+module
+
+public import FirTalos.Binary.NatBankFrame
+public import FirTalos.Binary.LinkerNatMulDiv
 
 /-!
 # Bit selection in the private power loop
@@ -8,6 +10,8 @@ The concrete loop skips the leading one of a positive tagged exponent.
 Relate the Talos leading-zero count, shifts and branch condition to the
 arithmetic walk, including the empty scan for exponent one.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.BankWalk

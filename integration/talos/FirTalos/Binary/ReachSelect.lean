@@ -1,5 +1,7 @@
-import FirTalos.Binary.ReachReportFault
-import FirTalos.Binary.HostedFailure
+module
+
+public import FirTalos.Binary.ReachReportFault
+public import FirTalos.Binary.HostedFailure
 
 /-!
 # Restricting the two hosts to selected names
@@ -9,6 +11,8 @@ the table. Selection is a fact about reached dispatches, including a
 dispatch that fails. The restricted source host has exactly the same
 execution, and a strict host can only shorten it.
 -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.SourceFailure

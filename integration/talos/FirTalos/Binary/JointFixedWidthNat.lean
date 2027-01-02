@@ -2496,14 +2496,11 @@ end LinkerPlacement
 section OperatesAndEntries
 
 open FirTalos.ExecSteps FirTalos.Linking
-open private externalImport_isPanicCore_eq mentionsDecl
-  NonAllocNatConv.mentions_validateNatural
-  validateNatural_mentions_validateCommon
-  validateNatural_mentions_naturalLow
-  validateNatural_mentions_naturalHigh
-  eq_of_same_empty_locals
-  resolved_external_of_import
+open private externalImport_isPanicCore_eq NonAllocNatConv.mentions_validateNatural
+  validateNatural_mentions_validateCommon validateNatural_mentions_naturalLow
+  validateNatural_mentions_naturalHigh eq_of_same_empty_locals resolved_external_of_import
   from FirTalos.Binary.FixedWidthNatContract
+open FirTalos.Linking.FixedWidthNat (mentionsDecl)
 open private target_of_external_slot from FirTalos.Binary.ExternalImport
 open private decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerStringRead
 open private makeNatural_prog from FirTalos.Binary.LinkerFixedWidthNat

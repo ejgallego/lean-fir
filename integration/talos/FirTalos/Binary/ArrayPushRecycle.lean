@@ -1,14 +1,18 @@
-import FirTalos.Binary.LinkerArrayWriteFull
-import FirTalos.Binary.ClosureRecycler
-import FirTalos.Binary.ClosureRegionRelease
-import FirTalos.Binary.ArrayPushSlots
-import FirTalos.Binary.ArrayPushCopy
-import FirTalos.Binary.ArrayTail
-import FirTalos.Binary.LinkerStringPosRaw
+module
+
+public import FirTalos.Binary.LinkerArrayWriteFull
+public import FirTalos.Binary.ClosureRecycler
+public import FirTalos.Binary.ClosureRegionRelease
+public import FirTalos.Binary.ArrayPushSlots
+public import FirTalos.Binary.ArrayPushCopy
+public import FirTalos.Binary.ArrayTail
+public import FirTalos.Binary.LinkerStringPosRaw
 
 /-! The installed recycler execution used by the exclusive-growth branch of
 `Array.push`.  The frame and heap facts are kept explicit so callers can derive
 them from allocation and `ClosureRegion` evidence. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking.ArrayPushRecycle
@@ -50,7 +54,7 @@ private theorem releaseLiveHeader_exists {state : MemoryState} {object : Word32}
   unfold writeLiveHeader
   simp [wrote, liftMemory]
 
-private def pushMemHdr (after : Wasm.Store Unit) (dst : Word32) (hdr : Header)
+def pushMemHdr (after : Wasm.Store Unit) (dst : Word32) (hdr : Header)
     (capacity : Nat) : Wasm.Mem :=
   FirTalos.Binary.ArrayTail.afterUsedSlots
     (writeHeader32Aux2 after.mem (UInt32.ofNat dst.value) ObjectKind.opaque.code

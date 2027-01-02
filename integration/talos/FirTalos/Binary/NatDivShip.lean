@@ -25,8 +25,9 @@ open private internalizeOperation internalizeOperationWithCallSiteRewrites valid
 open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
   validateOutput)
 open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
-open private HasExtImport hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
+open private hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
   from FirTalos.Binary.NatDecisionContract
+open FirTalos.Binary.NatDecisionContract (HasExtImport)
 open Fir.Wasm.Emit.BinaryNames (rewrite)
 open FirTalos.Linking.Joint.StringPosRaw (HasNonPanicExtImport)
 open private applyPersistentPlan_extImport_iff hasExtImport_of_installFunctions

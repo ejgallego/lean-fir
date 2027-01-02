@@ -1,7 +1,9 @@
-import FirTalos.Binary.Outside.Declined
-import FirTalos.Binary.ExternalWordSource
-import FirTalos.ConcreteExternalAlignment
-import FirTalos.Binary.JointRows
+module
+
+public import FirTalos.Binary.Outside.Declined
+public import FirTalos.Binary.ExternalWordSource
+public import FirTalos.ConcreteExternalAlignment
+public import FirTalos.Binary.JointRows
 
 /-!
 # An unselected ordinary row requires no helper semantics
@@ -10,6 +12,8 @@ The source declaration determines the panic flag at its resolved slot.
 The branch for a declined row works for either call shape and either
 mode of the binary proof, at every program position.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

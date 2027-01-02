@@ -1,5 +1,10 @@
-import FirTalos.Binary.InternalCode
-import FirTalos.Binary.ClosedOracle
+module
+
+public import FirTalos.Binary.InternalCode
+public import FirTalos.Binary.ClosedOracle
+import all FirTalos.Binary.HostedStoreRuns
+import all FirTalos.Binary.HostedStoreStart
+import all FirTalos.Binary.BinaryPureBridge
 
 /-!
 # Resource safety of internal calls on decoded binaries
@@ -9,6 +14,8 @@ locals and control. The frontier and report header stay in their initial
 states. This excludes both finite traps marked as exhaustion and report
 overflow along infinite paths, even in the presence of recursion.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Internal

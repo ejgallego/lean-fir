@@ -1,4 +1,8 @@
-import FirTalos.Binary.Outside.ProbeFlow
+module
+
+public import FirTalos.Binary.Outside.ProbeFlow
+import all Fir.Wasm.Emit.ResidentCallSite
+import all FirTalos.HostedBackend
 
 /-!
 # Declaration blocks in the linker's planning function
@@ -8,6 +12,8 @@ and add helper functions. Record what happens at each block index.
 The tracks of settled helpers already supply stability of earlier
 inline bodies, even when a later installer changes adjacent blocks.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow

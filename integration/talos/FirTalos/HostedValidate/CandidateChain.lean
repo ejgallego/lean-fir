@@ -1,5 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedValidate.StackLaws
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedValidate.StackLaws
+import all FirTalos.HostedValidate.StackLaws
+import all FirTalos.HostedEntry
+
+@[expose] public section
 
 set_option autoImplicit false
 
