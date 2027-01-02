@@ -583,7 +583,8 @@ private theorem checkLocalSet_of_popKinds
     (pop : popKinds context.function.name stack [kind] = .ok remaining) :
     checkInstruction context (some stack) (.localSet localId) =
       .ok { fallthrough := some remaining } := by
-  simp [checkInstruction, lookup, pop]
+  rw [checkInstruction_unfold]; dsimp only
+  simp [lookup, pop]
   rfl
 
 private theorem checkInstructions_append
@@ -688,7 +689,8 @@ private theorem checkParameterAssignments_none
       have entryChecked :
           checkInstructions context none [.localSet entry.1] =
             .ok { fallthrough := none } := by
-        simp [checkInstructions, checkInstruction, Option.mapM,
+        rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only
+        simp [checkInstructions_nil, Option.mapM,
           lookup entry (by simp), Bind.bind, Except.bind, Pure.pure, Except.pure]
       rw [entryChecked]
       rfl
@@ -699,8 +701,9 @@ private theorem checkZeroValue_stack
       .ok { fallthrough := some (stack ++ [kind]) } := by
   cases kind with
   | object | tagged | tobject | erased | reuseToken | uint8 | uint16 | uint32 | usize | uint64 | float =>
-      simp [checkInstructions, checkInstruction, zeroValue,
-        AbiKind.valueType, Bind.bind, Except.bind, Pure.pure, Except.pure] <;> rfl
+      simp only [zeroValue, checkInstructions_cons, checkInstructions_nil]
+      rw [checkInstruction_unfold]; dsimp only
+      simp [AbiKind.valueType, Bind.bind, Except.bind, Pure.pure, Except.pure] <;> rfl
   | float32 =>
     change checkInstructions context (some stack)
       [.i32Const .uint32 0, .f32ReinterpretI32 .float32] =
@@ -709,14 +712,16 @@ private theorem checkZeroValue_stack
     have constantChecked :
         checkInstruction context (some stack) (.i32Const .uint32 0) =
           .ok { fallthrough := some (stack ++ [.uint32]) } := by
-      simp [checkInstruction, AbiKind.valueType, Pure.pure, Except.pure] <;> rfl
+      rw [checkInstruction_unfold]; dsimp only
+      simp [AbiKind.valueType, Pure.pure, Except.pure] <;> rfl
     rw [constantChecked]
     simp only [Bind.bind, Except.bind]
     have reinterpretChecked :
         checkInstruction context (some (stack ++ [.uint32]))
           (.f32ReinterpretI32 .float32) =
           .ok { fallthrough := some (stack ++ [.float32]) } := by
-      simp [checkInstruction, AbiKind.valueType, List.length_append,
+      rw [checkInstruction_unfold]; dsimp only
+      simp [AbiKind.valueType, List.length_append,
         Pure.pure, Except.pure] <;> rfl
     rw [Fir.Wasm.checkInstructions_cons]
     rw [reinterpretChecked]
@@ -727,9 +732,10 @@ private theorem checkZeroValue_none
     (context : CheckContext) (kind : AbiKind) :
     checkInstructions context none (zeroValue kind) =
       .ok { fallthrough := none } := by
-  cases kind <;>
-    simp [checkInstructions, checkInstruction, zeroValue,
-      AbiKind.valueType, Pure.pure, Except.pure]
+  cases kind <;> (
+    simp only [zeroValue, checkInstructions_cons, checkInstructions_nil]
+    repeat' (rw [checkInstruction_unfold]; dsimp only)
+    simp [AbiKind.valueType, Bind.bind, Except.bind, Pure.pure, Except.pure])
   all_goals rfl
 
 private theorem checkInstructions_singleLocalSet_none
@@ -737,7 +743,8 @@ private theorem checkInstructions_singleLocalSet_none
     (lookup : context.localKind? localId = some kind) :
     checkInstructions context none [.localSet localId] =
       .ok { fallthrough := none } := by
-  simp [checkInstructions, checkInstruction, lookup, Option.mapM, Bind.bind,
+  rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only
+  simp [checkInstructions_nil, lookup, Option.mapM, Bind.bind,
     Except.bind, Pure.pure, Except.pure]
 
 private theorem checkLocalInitialization
@@ -805,12 +812,15 @@ private theorem checkBranchToLoop
     checkInstructions context stack? [.br loopLabel] =
       .ok { fallthrough := none, branches := if stack?.isSome then [loopLabel] else [] } := by
   cases stack? with
-  | none => simp [checkInstructions, checkInstruction, lookup, Bind.bind, Except.bind,
-      Pure.pure, Except.pure]
+  | none =>
+      rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only
+      simp [checkInstructions_nil, lookup, Bind.bind, Except.bind,
+        Pure.pure, Except.pure]
   | some stack =>
       have stackIsEmpty := stackEmpty stack rfl
       subst stack
-      simp [checkInstructions, checkInstruction, lookup, stackEquivalent,
+      rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only
+      simp [checkInstructions_nil, lookup, stackEquivalent,
         stackMatches, Bind.bind, Except.bind, Pure.pure, Except.pure]
 
 private theorem stackMatches_of_compatiblePairs
@@ -1010,14 +1020,16 @@ private theorem block_agrees {a : AssignmentFlow}
         branches := a.branches.filter fun (x, _) => !sameFVar x label
         needsInitialization := a.needsInitialization } flow := by
   have good := join_agrees matchBody label stack
+  rw [checkInstruction_unfold] at ok
+  dsimp only at ok
   cases fall : inside.fallthrough with
   | none =>
-    simp only [checkInstruction, inner, fall, bind, Except.bind, pure, Except.pure] at ok
+    simp only [inner, fall, bind, Except.bind, pure, Except.pure] at ok
     cases ok
     simpa only [fall, Option.isSome_none] using good
   | some out =>
     cases val : stackEquivalent out stack <;>
-      simp only [checkInstruction, inner, fall, val, Bool.false_eq_true, ↓reduceIte,
+      simp only [inner, fall, val, Bool.false_eq_true, ↓reduceIte,
         bind, Except.bind, pure, Except.pure] at ok <;> cases ok
     simpa only [fall, Option.isSome_some] using good
 
@@ -1030,14 +1042,16 @@ private theorem loop_agrees {a : AssignmentFlow}
     (ok : checkInstruction context (some stack) (.loop label body) = .ok flow) :
     FlowAgrees {a with branches := a.branches.filter fun (x, _) => !sameFVar x label}
       flow := by
+  rw [checkInstruction_unfold] at ok
+  dsimp only at ok
   cases fall : inside.fallthrough with
   | none =>
-    simp only [checkInstruction, inner, fall, bind, Except.bind, pure, Except.pure] at ok
+    simp only [inner, fall, bind, Except.bind, pure, Except.pure] at ok
     cases ok
     simp [FlowAgrees, matchBody.1, matchBody.2, escaping_eq, fall]
   | some out =>
     cases val : stackEquivalent out stack <;>
-      simp only [checkInstruction, inner, fall, val, Bool.false_eq_true, ↓reduceIte,
+      simp only [inner, fall, val, Bool.false_eq_true, ↓reduceIte,
         bind, Except.bind, pure, Except.pure] at ok <;> cases ok
     simp [FlowAgrees, matchBody.1, matchBody.2, escaping_eq, fall]
 
@@ -1079,18 +1093,18 @@ private theorem instruction_agrees (names assigned needs : FVarNames)
   cases op
   case block label body =>
     have result := ok
-    rw [checkInstruction] at result
+    rw [checkInstruction_unfold] at result; dsimp only at result
     obtain ⟨g,inner,_⟩ := checkBind result
     rw [analyzeInstruction]
     exact block_agrees inner (children body (by simp; omega) _ _ _ inner needs) ok
   case loop label body =>
     have result := ok
-    rw [checkInstruction] at result
+    rw [checkInstruction_unfold] at result; dsimp only at result
     obtain ⟨g,inner,_⟩ := checkBind result
     rw [analyzeInstruction]
     exact loop_agrees inner (children body (by simp; omega) _ _ _ inner needs) ok
   case ifElse l r =>
-    rw [checkInstruction] at ok
+    rw [checkInstruction_unfold] at ok; dsimp only at ok
     obtain ⟨branch,cond,ok⟩ := checkBind ok
     obtain ⟨input,rfl⟩ : ∃ s, branch = some s := by
       cases pop : popKinds context.function.name stack [.uint32] with
@@ -1111,15 +1125,14 @@ private theorem instruction_agrees (names assigned needs : FVarNames)
       split at ok <;> cases ok
       exact agree
   case ret =>
-    rw [checkInstruction] at ok
-    simp only at ok
+    rw [checkInstruction_unfold] at ok; dsimp only at ok
     split at ok <;> cases ok
     simp [FlowAgrees, analyzeInstruction]
   case unreachable =>
     cases ok
     simp [FlowAgrees, analyzeInstruction]
   case br label =>
-    rw [checkInstruction] at ok
+    rw [checkInstruction_unfold] at ok; dsimp only at ok
     split at ok
     · rename_i target _
       repeat' split at ok
@@ -1305,8 +1318,9 @@ private theorem checkFinalReturn {ctx : CheckContext} {stk : Option OperandStack
     cases ok
     change stk = some s at fall
     cases fall
-    simp [checkInstructions, checkInstruction, matchesResult]
-    rfl
+    simp only [List.nil_append]
+    rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only
+    simp [checkInstructions_nil, matchesResult]
   | cons op rest ih =>
     rw [checkInstructions_cons] at ok
     obtain ⟨head,first,ok⟩ := checkBind ok
@@ -1328,7 +1342,8 @@ private theorem checkWrapper {ctx : CheckContext} {label : FVarId}
     rw [List.filter_eq_nil_iff]
     intro b mem
     simp [onlyRestart b mem]
-  simp only [checkInstructions_cons, checkInstruction, checked,bind, Except.bind, noFall, caught]
+  rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only
+  simp only [checked, bind, Except.bind, noFall, caught]
   rfl
 
 /-! ### The validated tail has exactly the parameter stack -/
@@ -1367,11 +1382,12 @@ private theorem retHeight (ctx : CheckContext) : ReturnTail ctx [.ret] := by
     cases ok
     exact ⟨rfl, by simp⟩
   | some s =>
+    rw [checkInstruction_unfold] at first; dsimp only at first
     cases matched : stackMatches s ctx.function.results.toList with
-    | false => simp [checkInstruction,matched,bind,Except.bind] at first
+    | false => simp [matched,bind,Except.bind] at first
     | true =>
       have eq : op = {fallthrough := none} := by
-        simp [checkInstruction,matched,pure,Except.pure] at first
+        simp [matched,pure,Except.pure] at first
         exact first.symm
       subst op
       cases ok
@@ -1397,17 +1413,19 @@ private theorem roundTripHeight (ctx : CheckContext) (x : FVarId) :
   refine ⟨by simp only [noStore,noLoad]; rfl,?_⟩
   intro s hs
   subst stk
+  rw [checkInstruction_unfold] at setOk; dsimp only at setOk
+  rw [checkInstruction_unfold] at getOk; dsimp only at getOk
   cases lookup : ctx.localKind? x with
-  | none => simp [checkInstruction,lookup] at setOk
+  | none => simp [lookup] at setOk
   | some k =>
     cases pop : popKinds ctx.function.name s [k] with
     | error =>
-      simp only [checkInstruction,lookup,pop,Option.mapM] at setOk
+      simp only [lookup,pop,Option.mapM] at setOk
       contradiction
     | ok remaining =>
-      simp only [checkInstruction,lookup,pop,Option.mapM] at setOk
+      simp only [lookup,pop,Option.mapM] at setOk
       cases setOk
-      simp only [checkInstruction,lookup, Option.map_some] at getOk
+      simp only [lookup, Option.map_some] at getOk
       cases getOk
       have size := height (remaining ++ [k]) rfl
       rw [(popShape pop).1]
@@ -1431,12 +1449,13 @@ private theorem tailArguments {ctx : CheckContext} {f : Function}
   refine ⟨by simp only [no]; rfl,?_⟩
   intro s hs
   subst stk
+  rw [checkInstruction_unfold] at head; dsimp only at head
   cases pop : popKinds ctx.function.name s f.signature.params.toList with
   | error =>
-    simp only [checkInstruction, self, Option.mapM, pop] at head
+    simp only [self, Option.mapM, pop] at head
     contradiction
   | ok remaining =>
-    simp only [checkInstruction, self, Option.mapM, pop] at head
+    simp only [self, Option.mapM, pop] at head
     cases head
     have size := height (remaining ++ f.signature.results.toList) rfl
     simp only [List.length_append, Array.length_toList, Function.signature, same] at size
@@ -1638,8 +1657,10 @@ theorem blockTransfer {context : CheckContext} {stack : Option OperandStack}
     (ok : checkInstruction context stack (.block label body) = .ok before) :
     ∃ after, checkInstruction context stack (.block label body') = .ok after ∧
       FlowAgreementExcept loopLabel before after := by
-  simp only [checkInstruction, old, bind, Except.bind, pure, Except.pure] at ok
-  simp only [checkInstruction, new, ← agree.1, ← branchAny_name_eq_of_agreementExcept agree ne,
+  rw [checkInstruction_unfold] at ok; dsimp only at ok
+  rw [checkInstruction_unfold]; dsimp only
+  simp only [old, bind, Except.bind, pure, Except.pure] at ok
+  simp only [new, ← agree.1, ← branchAny_name_eq_of_agreementExcept agree ne,
     bind, Except.bind, pure, Except.pure]
   repeat' split at ok
   all_goals try contradiction
@@ -1662,8 +1683,10 @@ theorem loopTransfer {context : CheckContext} {stack : Option OperandStack}
     (ok : checkInstruction context stack (.loop label body) = .ok before) :
     ∃ after, checkInstruction context stack (.loop label body') = .ok after ∧
       FlowAgreementExcept loopLabel before after := by
-  simp only [checkInstruction, old, bind, Except.bind, pure, Except.pure] at ok
-  simp only [checkInstruction, new, ← agree.1, bind, Except.bind, pure, Except.pure]
+  rw [checkInstruction_unfold] at ok; dsimp only at ok
+  rw [checkInstruction_unfold]; dsimp only
+  simp only [old, bind, Except.bind, pure, Except.pure] at ok
+  simp only [new, ← agree.1, bind, Except.bind, pure, Except.pure]
   repeat' split at ok
   all_goals try contradiction
   all_goals
@@ -1684,14 +1707,15 @@ theorem ifElseTransfer {context : CheckContext} {stack : Option OperandStack}
     (ok : checkInstruction context stack (.ifElse l r) = .ok before) :
     ∃ after, checkInstruction context stack (.ifElse l' r') = .ok after ∧
       FlowAgreementExcept loopLabel before after := by
-  rw [checkInstruction] at ok
+  rw [checkInstruction_unfold] at ok; dsimp only at ok
   obtain ⟨input,cond,ok⟩ := checkBind ok
   obtain ⟨a,ha,ok⟩ := checkBind ok
   obtain ⟨b,hb,ok⟩ := checkBind ok
   obtain ⟨merged,hm,ok⟩ := checkBind ok
   obtain ⟨a',ha',ra⟩ := left _ _ ha
   obtain ⟨b',hb',rb⟩ := right _ _ hb
-  simp only [checkInstruction,cond,ha',hb',← ra.1,← rb.1,hm,bind,Except.bind,pure,Except.pure]
+  rw [checkInstruction_unfold]; dsimp only
+  simp only [cond,ha',hb',← ra.1,← rb.1,hm,bind,Except.bind,pure,Except.pure]
   have branches : ∀ n, n ≠ loopLabel.name →
       (n ∈ (a.branches ++ b.branches).map (·.name) ↔
         n ∈ (a'.branches ++ b'.branches).map (·.name)) := by
@@ -2209,7 +2233,7 @@ private theorem rewriteInstructions_preserves_check
           intro same
           simp [sameFVar, same] at ne
         have h := headOk
-        rw [checkInstruction] at h
+        rw [checkInstruction_unfold] at h; dsimp only at h
         obtain ⟨inner, inside, _⟩ := checkBind h
         obtain ⟨_, inside', agree⟩ := rewriteInstructions_preserves_check laws
           (restartContextValid_consLabel valid diff) sub inside
@@ -2220,7 +2244,7 @@ private theorem rewriteInstructions_preserves_check
           intro same
           simp [sameFVar, same] at ne
         have h := headOk
-        rw [checkInstruction] at h
+        rw [checkInstruction_unfold] at h; dsimp only at h
         obtain ⟨inner, inside, _⟩ := checkBind h
         obtain ⟨_, inside', agree⟩ := rewriteInstructions_preserves_check laws
           (restartContextValid_consLabel valid diff) sub inside

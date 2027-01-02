@@ -2,8 +2,7 @@ module
 
 public import Fir.Wasm.RuntimeOpLaws
 public import Fir.Wasm.ValidateLaws
-public import Lean.Meta.Constructions.CasesOnSameCtor
-meta import Lean.Meta.Constructions.CasesOnSameCtor
+meta import Lean
 import Fir.LeanIR.CoreBodies
 
 /-! # The equality test of instructions and functions is equality -/
@@ -16,14 +15,58 @@ open Lean
 local instance : LawfulBEq FVarId :=
   Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
 
-run_meta mkCasesOnSameCtor `Fir.Wasm.Instruction.sameConstructor ``Instruction
+private meta def mkSameConstructorProp (declName indName : Name) : MetaM Unit := do
+  let ConstantInfo.inductInfo info ← getConstInfo indName | unreachable!
+  let indTy := mkConst indName []
+  Meta.withLocalDecl `motive .implicit
+      (mkForall `a .default indTy (mkForall `b .default indTy (mkSort .zero))) fun motive => do
+    let altTypes ← info.ctors.toArray.mapIdxM fun i ctorName => do
+      let ctor := mkConst ctorName []
+      let ctorType ← Meta.inferType ctor
+      Meta.forallTelescope ctorType fun zs1 _ =>
+      Meta.forallTelescope ctorType fun zs2 _ => do
+        let e := mkApp2 motive (mkAppN ctor zs1) (mkAppN ctor zs2)
+        let e ← Meta.mkForallFVars (zs1 ++ zs2) e
+        return (Name.mkSimple s!"alt{i+1}", e)
+    Meta.withLocalDeclsDND altTypes fun alts =>
+    Meta.withLocalDeclD `a indTy fun a =>
+    Meta.withLocalDeclD `b indTy fun b => do
+      let ca := mkApp (mkConst (indName ++ `ctorIdx) []) a
+      let cb := mkApp (mkConst (indName ++ `ctorIdx) []) b
+      Meta.withLocalDeclD `h (← Meta.mkEq ca cb) fun h => do
+        let motive1 ← Meta.mkLambdaFVars #[a]
+          (mkForall `_ .default (← Meta.mkEq cb ca) (mkApp2 motive a b))
+        let alts1 ← info.ctors.toArray.mapIdxM fun i ctorName => do
+          let ctor := mkConst ctorName []
+          let ctorType ← Meta.inferType ctor
+          Meta.forallTelescope ctorType fun zs1 _ => do
+            let app1 := mkAppN ctor zs1
+            let heq := mkApp3 (mkConst ``Eq [1]) (mkConst ``Nat) cb (mkRawNatLit i)
+            Meta.withLocalDeclD `hb heq fun hb => do
+              let motive2 ← Meta.mkLambdaFVars #[b] (mkApp2 motive app1 b)
+              let alt ← Meta.forallTelescope ctorType fun zs2 _ =>
+                Meta.mkLambdaFVars zs2 (mkAppN alts[i]! (zs1 ++ zs2))
+              let elim := mkAppN (mkConst (ctorName ++ `elim) [.zero])
+                #[motive2, b, hb, alt]
+              Meta.mkLambdaFVars (zs1.push hb) elim
+        let body := mkAppN (mkConst (mkCasesOnName indName) [.zero])
+          (#[motive1, a] ++ alts1 ++ #[← Meta.mkEqSymm h])
+        let e ← Meta.mkLambdaFVars (#[motive, a, b, h] ++ alts) body
+        Lean.addDecl (.thmDecl {
+          name := declName
+          levelParams := []
+          type := ← Meta.inferType e
+          value := e
+        })
+
+run_meta mkSameConstructorProp `Fir.Wasm.Instruction.sameConstructor ``Instruction
 
 private theorem Instruction.sameLeaf_eq {a b : Instruction} (h : a.sameLeaf b = true) : a = b := by
   have idx : a.ctorIdx = b.ctorIdx := by
     unfold sameLeaf at h
     split at h <;> first | rfl | exact eq_of_beq h | cases h
   revert h
-  apply Instruction.sameConstructor (motive := fun a b _ => a.sameLeaf b = true → a = b) a b idx
+  apply Instruction.sameConstructor (motive := fun a b => a.sameLeaf b = true → a = b) a b idx
   all_goals
     intros
     first

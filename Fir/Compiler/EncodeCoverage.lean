@@ -82,6 +82,8 @@ open_priv Fir.Wasm.Emit.Binary Fir.Wasm.Emit.encodeCore as binEncodeCore
 open_priv Fir.Wasm.Emit.Binary Fir.Wasm.Emit.encodeFunctionBody as binEncodeFunctionBody
 open_priv Fir.Wasm.Emit.Binary Fir.Wasm.Emit.encodeInstruction as binEncodeInstruction
 open_priv Fir.Wasm.Emit.Binary Fir.Wasm.Emit.encodeInstructions as binEncodeInstructions
+open_priv Fir.Wasm.Emit.Binary Fir.Wasm.Emit.encodeInstruction_unfold as binEncodeInstructionUnfold
+open_priv Fir.Wasm.Emit.Binary Fir.Wasm.Emit.encodeInstructions_unfold as binEncodeInstructionsUnfold
 open_priv Fir.Wasm.Emit.Binary Fir.Wasm.Emit.encodeExport as binEncodeExport
 open_priv Fir.Wasm.Emit.Binary Fir.Wasm.Emit.buildEncodeIndex as binBuildEncodeIndex
 open_priv Fir.Wasm.Emit.Binary Fir.Wasm.Emit.buildLocalIndex as binBuildLocalIndex
@@ -790,31 +792,31 @@ private theorem binEncodeInstruction_ok_of_checkInstruction
       | none => simp [hL] at hChk
       | some kind =>
           obtain ⟨idx, hIdx⟩ := hCompat.localsOk fvarId kind hL
-          exact ⟨_, by rw [binEncodeInstruction]; simp only [hIdx, pure, Except.pure]; rfl⟩
+          exact ⟨_, by rw [binEncodeInstructionUnfold]; dsimp only; simp only [hIdx, pure, Except.pure]; rfl⟩
   | localGetObject fvarId =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk
       cases hL : chkCtx.localKind? fvarId with
       | none => simp [hL] at hChk
       | some kind =>
           obtain ⟨idx, hIdx⟩ := hCompat.localsOk fvarId kind hL
-          exact ⟨_, by rw [binEncodeInstruction]; simp only [hIdx, pure, Except.pure]; rfl⟩
+          exact ⟨_, by rw [binEncodeInstructionUnfold]; dsimp only; simp only [hIdx, pure, Except.pure]; rfl⟩
   | localSet fvarId =>
       rw [symbolicValidatorLocalSet] at hChk
       cases hL : chkCtx.localKind? fvarId with
       | none => simp [hL] at hChk
       | some kind =>
           obtain ⟨idx, hIdx⟩ := hCompat.localsOk fvarId kind hL
-          exact ⟨_, by rw [binEncodeInstruction]; simp only [hIdx, pure, Except.pure]; rfl⟩
+          exact ⟨_, by rw [binEncodeInstructionUnfold]; dsimp only; simp only [hIdx, pure, Except.pure]; rfl⟩
   | call target =>
       rw [symbolicValidatorCall] at hChk
       cases hC : chkCtx.callSignature? target with
       | none => simp [hC] at hChk
       | some sig =>
           obtain ⟨idx, hIdx⟩ := hCompat.callsOk target sig hC
-          exact ⟨_, by rw [binEncodeInstruction]; simp only [hIdx, pure, Except.pure]; rfl⟩
+          exact ⟨_, by rw [binEncodeInstructionUnfold]; dsimp only; simp only [hIdx, pure, Except.pure]; rfl⟩
   | br label =>
-      simp only [checkInstruction, CheckContext.findLabel?, Bind.bind, Except.bind,
+      simp only [checkInstruction_unfold, CheckContext.findLabel?, Bind.bind, Except.bind,
         pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hChk
       cases hF : chkCtx.labels.find? (·.fvarId.name == label.name) with
       | none => simp [hF] at hChk
@@ -823,9 +825,9 @@ private theorem binEncodeInstruction_ok_of_checkInstruction
           cases hIdx : binFindLabelIndex? (binCtxLabels encCtx) label with
           | none => rw [hIdx] at hSome; cases hSome
           | some idx =>
-              exact ⟨_, by rw [binEncodeInstruction]; simp only [hIdx, pure, Except.pure]; rfl⟩
+              exact ⟨_, by rw [binEncodeInstructionUnfold]; dsimp only; simp only [hIdx, pure, Except.pure]; rfl⟩
   | block label body =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk
       cases hB : checkInstructions
           { chkCtx with labels := { fvarId := label, stack? } :: chkCtx.labels } stack? body with
@@ -838,9 +840,9 @@ private theorem binEncodeInstruction_ok_of_checkInstruction
             ⟨hCompat.localsOk, hCompat.callsOk,
               labelsAligned_push_named hCompat.labelsOk label stack?⟩
           obtain ⟨bs, hbs⟩ := binEncodeInstructions_ok_of_checkInstructions hCompat' #[] hB
-          exact ⟨_, by rw [binEncodeInstruction]; simp only [hbs, Bind.bind, Except.bind, pure, Except.pure]; rfl⟩
+          exact ⟨_, by rw [binEncodeInstructionUnfold]; dsimp only; simp only [hbs, Bind.bind, Except.bind, pure, Except.pure]; rfl⟩
   | loop label body =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk
       cases hB : checkInstructions
           { chkCtx with labels := { fvarId := label, stack? } :: chkCtx.labels } stack? body with
@@ -853,9 +855,9 @@ private theorem binEncodeInstruction_ok_of_checkInstruction
             ⟨hCompat.localsOk, hCompat.callsOk,
               labelsAligned_push_named hCompat.labelsOk label stack?⟩
           obtain ⟨bs, hbs⟩ := binEncodeInstructions_ok_of_checkInstructions hCompat' #[] hB
-          exact ⟨_, by rw [binEncodeInstruction]; simp only [hbs, Bind.bind, Except.bind, pure, Except.pure]; rfl⟩
+          exact ⟨_, by rw [binEncodeInstructionUnfold]; dsimp only; simp only [hbs, Bind.bind, Except.bind, pure, Except.pure]; rfl⟩
   | ifElse thenBody elseBody =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk
       cases hIn : stack?.mapM (fun s => popKinds chkCtx.function.name s [.uint32]) with
       | error _ => simp [hIn] at hChk
@@ -874,9 +876,9 @@ private theorem binEncodeInstruction_ok_of_checkInstruction
                     ⟨hCompat.localsOk, hCompat.callsOk, labelsAligned_push_none hCompat.labelsOk⟩
                   obtain ⟨tb, htb⟩ := binEncodeInstructions_ok_of_checkInstructions hCompat' #[] hT
                   obtain ⟨eb, heb⟩ := binEncodeInstructions_ok_of_checkInstructions hCompat' #[] hE
-                  exact ⟨_, by rw [binEncodeInstruction]; simp only [htb, heb, Bind.bind, Except.bind,
+                  exact ⟨_, by rw [binEncodeInstructionUnfold]; dsimp only; simp only [htb, heb, Bind.bind, Except.bind,
                     pure, Except.pure]; rfl⟩
-  | _ => exact ⟨_, by rw [binEncodeInstruction]; rfl⟩
+  | _ => exact ⟨_, by rw [binEncodeInstructionUnfold]; dsimp only; rfl⟩
 termination_by sizeOf instr
 
 private theorem binEncodeInstructions_ok_of_checkInstructions
@@ -886,7 +888,7 @@ private theorem binEncodeInstructions_ok_of_checkInstructions
     (hChk : checkInstructions chkCtx stack? instrs = .ok flow) :
     ∃ bs, binEncodeInstructions encCtx acc instrs = .ok bs := by
   cases instrs with
-  | nil => exact ⟨acc, by rw [binEncodeInstructions]; rfl⟩
+  | nil => exact ⟨acc, by rw [binEncodeInstructionsUnfold]; dsimp only; rfl⟩
   | cons instr rest =>
       simp only [checkInstructions, Bind.bind, Except.bind, pure, Except.pure] at hChk
       cases h1 : checkInstruction chkCtx stack? instr with
@@ -898,7 +900,7 @@ private theorem binEncodeInstructions_ok_of_checkInstructions
           | ok f2 =>
               obtain ⟨b1, hb1⟩ := binEncodeInstruction_ok_of_checkInstruction hCompat h1
               obtain ⟨b2, hb2⟩ := binEncodeInstructions_ok_of_checkInstructions hCompat (acc ++ b1) h2
-              exact ⟨b2, by rw [binEncodeInstructions]; simp only [hb1, hb2, Bind.bind, Except.bind]⟩
+              exact ⟨b2, by rw [binEncodeInstructionsUnfold]; dsimp only; simp only [hb1, hb2, Bind.bind, Except.bind]⟩
 termination_by sizeOf instrs
 
 end
@@ -2357,7 +2359,7 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
                       rw [hPop st sig.params.toList rem hP]
                       exact hChk
   | block lbl body =>
-      simp only [bnInstr, checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       cases hB : checkInstructions { ctx with labels := { fvarId := lbl, stack? } :: ctx.labels } stack? body with
       | error err => simp only [hB] at hChk; cases hChk
@@ -2380,7 +2382,7 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
                   · simp only [hE, ↓reduceIte] at hChk ⊢; exact hChk
                   · simp only [hE] at hChk; cases hChk
   | loop lbl body =>
-      simp only [bnInstr, checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       cases hB : checkInstructions { ctx with labels := { fvarId := lbl, stack? } :: ctx.labels } stack? body with
       | error err => simp only [hB] at hChk; cases hChk
@@ -2403,7 +2405,7 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
                   · simp only [hE, ↓reduceIte] at hChk ⊢; exact hChk
                   · simp only [hE] at hChk; cases hChk
   | ifElse t e =>
-      simp only [bnInstr, checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       have hPopS : ∀ out, stack?.mapM (fun s => popKinds ctx.function.name s [.uint32]) = .ok out →
           stack?.mapM (fun s => popKinds ctx'.function.name s [.uint32]) = .ok out := by
@@ -2465,7 +2467,7 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
       | none => simp only [hL] at hChk; cases hChk
       | some _ => simp only [hL] at hChk ⊢; exact hChk
   | localGetObject fv =>
-      simp only [bnInstr, checkInstruction, hLocal, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, hLocal, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       cases hL : ctx.localKind? fv with
       | none => simp only [hL] at hChk; cases hChk
@@ -2495,7 +2497,7 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
                   simp only [hP']
                   exact hChk
   | globalGet idx k =>
-      simp only [bnInstr, checkInstruction, hGlobal, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, hGlobal, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       cases hG : ctx.globalKinds[idx]? with
       | none => simp only [hG] at hChk; cases hChk
@@ -2505,7 +2507,7 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
           · simp only [hEq, ↓reduceIte] at hChk ⊢; exact hChk
           · simp only [hEq] at hChk; cases hChk
   | globalSet idx k =>
-      simp only [bnInstr, checkInstruction, hGlobal, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, hGlobal, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       cases hG : ctx.globalKinds[idx]? with
       | none => simp only [hG] at hChk; cases hChk
@@ -2526,7 +2528,7 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
                     exact hChk
           · simp only [hEq] at hChk; cases hChk
   | br lbl =>
-      simp only [bnInstr, checkInstruction, CheckContext.findLabel?, Bind.bind, Except.bind,
+      simp only [bnInstr, checkInstruction_unfold, CheckContext.findLabel?, Bind.bind, Except.bind,
         pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       have hLblEq : ctx'.labels = ctx.labels := rfl
       rw [hLblEq]
@@ -2545,7 +2547,7 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
                   · simp only [hEq, ↓reduceIte] at hChk ⊢; exact hChk
                   · simp only [hEq] at hChk; cases hChk
   | i32Eq =>
-      simp only [bnInstr, checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       cases stack? with
       | none => exact hChk
@@ -2578,27 +2580,27 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
           · simp only [hM, ↓reduceIte] at hChk ⊢; exact hChk
           · simp [hM] at hChk
   | i32Const k _ =>
-      simp only [bnInstr, checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       by_cases hV : (k.valueType == .i32) = true
       · simp only [hV, ↓reduceIte] at hChk ⊢; exact hChk
       · simp [hV] at hChk
   | i64Const k _ =>
-      simp only [bnInstr, checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       by_cases hV : (k.valueType == .i64) = true
       · simp only [hV, ↓reduceIte] at hChk ⊢; exact hChk
       · simp [hV] at hChk
   | f32Const _ | f64Const _ | unreachable =>
-      simpa only [bnInstr, checkInstruction] using hChk
+      simpa only [bnInstr, checkInstruction_unfold] using hChk
   | memorySize =>
-      simp only [bnInstr, checkInstruction, hMem, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, hMem, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       by_cases hM : ctx.module.memory.isSome = true
       · simp only [hM, ↓reduceIte] at hChk ⊢; exact hChk
       · simp [hM] at hChk
   | memoryGrow =>
-      simp only [bnInstr, checkInstruction, hMem, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, hMem, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       by_cases hM : ctx.module.memory.isSome = true
       · simp only [hM, ↓reduceIte] at hChk ⊢
@@ -2614,7 +2616,7 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
                 exact hChk
       · simp [hM] at hChk
   | _ =>
-      simp only [bnInstr, checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      simp only [bnInstr, checkInstruction_unfold, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hChk ⊢
       first
         | exact hUnary stack? _ _ flow hChk

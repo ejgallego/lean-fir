@@ -40,7 +40,7 @@ theorem symbolicValidatorLocalGet (context : CheckContext)
       match context.localKind? fvarId with
       | none => .error (.unknownLocal context.function.name fvarId)
       | some kind => .ok { fallthrough := stack?.map (fun stack => stack ++ [kind]) } := by
-  simp only [checkInstruction]
+  rw [checkInstruction_unfold]; dsimp only
   cases context.localKind? fvarId <;> rfl
 
 /-- A local write resolves its identifier first, then pops the required kind
@@ -54,7 +54,7 @@ theorem symbolicValidatorLocalSet (context : CheckContext)
           let remaining? ← stack?.mapM fun stack =>
             popKinds context.function.name stack [kind]
           return { fallthrough := remaining? } := by
-  simp only [checkInstruction]
+  rw [checkInstruction_unfold]; dsimp only
   cases context.localKind? fvarId <;> rfl
 
 /-- A call resolves its target even when unreachable. On a present stack it
@@ -69,7 +69,7 @@ theorem symbolicValidatorCall (context : CheckContext)
             let remaining ← popKinds context.function.name stack signature.params.toList
             return remaining ++ signature.results.toList
           return { fallthrough := remaining? } := by
-  simp only [checkInstruction]
+  rw [checkInstruction_unfold]; dsimp only
   cases context.callSignature? target <;> rfl
 
 /-- Return checks the entire reachable stack against the result row and ends
@@ -84,7 +84,8 @@ theorem symbolicValidatorReturn (context : CheckContext)
             .ok { fallthrough := none }
           else
             .error (.stackMismatch context.function.name context.function.results.toList actual) := by
-  cases stack? <;> simp only [checkInstruction] <;> rfl
+  rw [checkInstruction_unfold]; dsimp only
+  cases stack? <;> rfl
 
 /-- None of the four straight-line instruction forms introduces a label. -/
 theorem symbolicValidatorLabelFreeInstructions (fvarId : FVarId) (target : CallTarget) :

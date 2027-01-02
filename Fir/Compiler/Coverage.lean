@@ -385,7 +385,13 @@ theorem checkInstructions_localGet_ret
     checkInstructions context (some []) [.localGet fvarId, .ret] =
       .ok { fallthrough := none, branches := [] } := by
   have stackValid := stackMatches_singleton_of_leanCompatible actual result compatible
-  simp [checkInstructions, checkInstruction, resolved, functionResult, stackValid]
+  rw [checkInstructions_cons, checkInstruction_unfold]
+  dsimp only
+  simp only [resolved, Bind.bind, Except.bind, pure, Except.pure, Option.map_some, List.nil_append]
+  rw [checkInstructions_cons, checkInstruction_unfold]
+  dsimp only
+  simp only [functionResult, stackValid, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure]
+  rw [checkInstructions_nil]
   rfl
 
 private theorem checkInstructions_append
@@ -440,9 +446,11 @@ theorem checkInstructions_scalarLet_continuation
   simp only [Bind.bind, Except.bind, pure, Except.pure]
   have appendStore := checkInstructions_append context (some [kind])
     [.localSet fvarId] continuationInstructions
-  rw [appendStore]
-  simp [checkInstructions, checkInstruction, localResolved, popKinds,
-    continuationChecked, stackMatches, AbiKind.leanCompatible, selfRefines]
+  rw [appendStore, checkInstructions_cons, checkInstruction_unfold]
+  dsimp only
+  simp [checkInstructions_nil, localResolved, popKinds, continuationChecked, stackMatches,
+    AbiKind.leanCompatible, selfRefines, Bind.bind, Except.bind, Functor.map, Except.map,
+    Pure.pure, Except.pure]
 
 /-- Consume the production `compileCode_let` equation at the symbolic checker
 boundary. The value and arbitrary continuation are checked compositionally,
@@ -529,8 +537,9 @@ private theorem checkInstructions_compileLiteral_scalar
         simpa [AbiKind.acceptsLiteral, Fir.Wasm.literalKind] using accepted
       subst kind
       constructor
-      · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
-          checkInstructions, checkInstruction]
+      · simp only [Fir.Wasm.compileLiteral, checkInstructions_cons, checkInstructions_nil]
+        rw [checkInstruction_unfold]; dsimp only
+        simp [Fir.Wasm.AbiKind.valueType]
         rfl
       · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
           Fir.Wasm.compileLiteral]
@@ -540,8 +549,9 @@ private theorem checkInstructions_compileLiteral_scalar
         simpa [AbiKind.acceptsLiteral, Fir.Wasm.literalKind] using accepted
       subst kind
       constructor
-      · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
-          checkInstructions, checkInstruction]
+      · simp only [Fir.Wasm.compileLiteral, checkInstructions_cons, checkInstructions_nil]
+        rw [checkInstruction_unfold]; dsimp only
+        simp [Fir.Wasm.AbiKind.valueType]
         rfl
       · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
           Fir.Wasm.compileLiteral]
@@ -551,8 +561,9 @@ private theorem checkInstructions_compileLiteral_scalar
         simpa [AbiKind.acceptsLiteral, Fir.Wasm.literalKind] using accepted
       subst kind
       constructor
-      · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
-          checkInstructions, checkInstruction]
+      · simp only [Fir.Wasm.compileLiteral, checkInstructions_cons, checkInstructions_nil]
+        rw [checkInstruction_unfold]; dsimp only
+        simp [Fir.Wasm.AbiKind.valueType]
         rfl
       · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
           Fir.Wasm.compileLiteral]
@@ -562,8 +573,9 @@ private theorem checkInstructions_compileLiteral_scalar
         simpa [AbiKind.acceptsLiteral, Fir.Wasm.literalKind] using accepted
       subst kind
       constructor
-      · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
-          checkInstructions, checkInstruction]
+      · simp only [Fir.Wasm.compileLiteral, checkInstructions_cons, checkInstructions_nil]
+        rw [checkInstruction_unfold]; dsimp only
+        simp [Fir.Wasm.AbiKind.valueType]
         rfl
       · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
           Fir.Wasm.compileLiteral]
@@ -573,8 +585,9 @@ private theorem checkInstructions_compileLiteral_scalar
         simpa [AbiKind.acceptsLiteral, Fir.Wasm.literalKind] using accepted
       subst kind
       constructor
-      · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
-          checkInstructions, checkInstruction]
+      · simp only [Fir.Wasm.compileLiteral, checkInstructions_cons, checkInstructions_nil]
+        rw [checkInstruction_unfold]; dsimp only
+        simp [Fir.Wasm.AbiKind.valueType]
         rfl
       · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
           Fir.Wasm.compileLiteral]

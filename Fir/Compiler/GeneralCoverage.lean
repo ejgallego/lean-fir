@@ -6394,13 +6394,15 @@ private theorem checkInstruction_i32Const (ctx : CheckContext) (s : Option Opera
     (k : AbiKind) (v : UInt32) (hVT : k.valueType = .i32) :
     checkInstruction ctx s (.i32Const k v) = .ok { fallthrough := s.map (· ++ [k]), branches := [] } := by
   have hEq : (ValueType.i32 == ValueType.i32) = true := rfl
-  simp [checkInstruction, hVT, hEq, pure, Except.pure]
+  rw [checkInstruction_unfold]; dsimp only
+  simp [hVT, hEq, pure, Except.pure]
 
 private theorem checkInstruction_i64Const (ctx : CheckContext) (s : Option OperandStack)
     (k : AbiKind) (v : UInt64) (hVT : k.valueType = .i64) :
     checkInstruction ctx s (.i64Const k v) = .ok { fallthrough := s.map (· ++ [k]), branches := [] } := by
   have hEq : (ValueType.i64 == ValueType.i64) = true := rfl
-  simp [checkInstruction, hVT, hEq, pure, Except.pure]
+  rw [checkInstruction_unfold]; dsimp only
+  simp [hVT, hEq, pure, Except.pure]
 
 private theorem checkInstruction_localGet (ctx : CheckContext) (s : Option OperandStack)
     (fv : FVarId) (k : AbiKind) (hLoc : ctx.localKind? fv = some k) :
@@ -6410,7 +6412,8 @@ private theorem checkInstruction_localGet (ctx : CheckContext) (s : Option Opera
 private theorem checkInstruction_localGetObject (ctx : CheckContext) (s : Option OperandStack)
     (fv : FVarId) (hLoc : ctx.localKind? fv = some .tobject) :
     checkInstruction ctx s (.localGetObject fv) = .ok { fallthrough := s.map (· ++ [.object]), branches := [] } := by
-  simp [checkInstruction, hLoc, pure, Except.pure]
+  rw [checkInstruction_unfold]; dsimp only
+  simp [hLoc, pure, Except.pure]
 
 private theorem checkInstruction_localSet (ctx : CheckContext) (s : Option OperandStack)
     (fv : FVarId) (actual expected : AbiKind)
@@ -6431,16 +6434,18 @@ private theorem checkInstruction_globalGet (ctx : CheckContext) (s : Option Oper
     (idx : Nat) (k : AbiKind) (hG : ctx.globalKinds[idx]? = some k) :
     checkInstruction ctx s (.globalGet idx k) =
       .ok { fallthrough := s.map (· ++ [k]), branches := [] } := by
-  simp [checkInstruction, hG, pure, Except.pure]
+  rw [checkInstruction_unfold]; dsimp only
+  simp [hG, pure, Except.pure]
 
 private theorem checkInstruction_globalSet (ctx : CheckContext) (s : Option OperandStack)
     (idx : Nat) (k : AbiKind) (hG : ctx.globalKinds[idx]? = some k) :
     checkInstruction ctx (s.map (· ++ [k])) (.globalSet idx k) =
       .ok { fallthrough := s, branches := [] } := by
+  rw [checkInstruction_unfold]; dsimp only
   cases s with
-  | none => simp [checkInstruction, hG, Bind.bind, Except.bind, pure, Except.pure]
+  | none => simp [hG, Bind.bind, Except.bind, pure, Except.pure]
   | some stk =>
-      simp only [checkInstruction, hG, beq_self_eq_true, ↓reduceIte, Option.map_some,
+      simp only [hG, beq_self_eq_true, ↓reduceIte, Option.map_some,
         Option.mapM_some, Bind.bind, Except.bind, pure, Except.pure,
         popKinds_append_of_matches ctx.function.name stk [k] [k]
           (stackMatches_singleton (leanCompatible_refl k)),
@@ -6470,7 +6475,8 @@ private theorem checkInstruction_i32Eq_uint8 (ctx : CheckContext) (s : Option Op
       have hSub : (stk ++ [AbiKind.uint8, .uint8]).length - 2 = stk.length := by simp
       have hCond : (AbiKind.uint8.valueType == .i32 && AbiKind.uint8.valueType == .i32 &&
           AbiKind.uint8.refines .uint8 && AbiKind.uint8.refines .uint8) = true := rfl
-      simp only [checkInstruction, Option.map_some, Option.mapM_some, hNotLt, ↓reduceIte, hSub,
+      rw [checkInstruction_unfold]; dsimp only
+      simp only [Option.map_some, Option.mapM_some, hNotLt, ↓reduceIte, hSub,
         List.take_left, List.drop_left, List.getElem?_cons_zero, List.getElem?_cons_succ,
         hCond, Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
 
@@ -6508,7 +6514,8 @@ private theorem checkInstruction_ifElse_branches (ctx : CheckContext) (s : Optio
       (flT = none → flE = none → fl = none) := by
   have hPop := mapM_popKinds_append ctx.function.name s [.uint32] [.uint32]
     (stackMatches_singleton (leanCompatible_refl .uint32))
-  simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure, hPop, hT, hE]
+  rw [checkInstruction_unfold]; dsimp only
+  simp only [Bind.bind, Except.bind, pure, Except.pure, hPop, hT, hE]
   cases s with
   | none =>
       rcases hFT with rfl | rfl <;> rcases hFE with rfl | rfl
@@ -7345,7 +7352,7 @@ private theorem checkInstructions_compileClosureCandidateChain_ok
       .ok { fallthrough := fl, branches := [] } ∧ (fl = stack? ∨ fl = none) := by
   rw [compileClosureCandidateChain_eq] at hOps ⊢
   exact checkInstructions_compileClosureCandidateChainFrom_ok [.unreachable] candidates stack?
-    (fun _ => ⟨none, by simp [checkInstructions_cons, checkInstruction, checkInstructions_nil,
+    (fun _ => ⟨none, by rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only; simp [checkInstructions_nil,
       Bind.bind, Except.bind, pure, Except.pure], Or.inr rfl⟩)
     hCands hOps
 
@@ -7476,7 +7483,7 @@ private theorem checkInstructions_compileClosureFallback_ok
         checkInstructions_append checkCtx stack? _ _ _ _ hPreChk hTailChk
   · next hNeeds =>
       simp only [hNeeds, Bool.false_eq_true, ↓reduceIte]
-      exact ⟨none, by simp [checkInstructions_cons, checkInstruction, checkInstructions_nil,
+      exact ⟨none, by rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only; simp [checkInstructions_nil,
         Bind.bind, Except.bind, pure, Except.pure], Or.inr rfl⟩
 
 private theorem checkInstructions_compileClosureDispatch_ok
@@ -7946,7 +7953,8 @@ private theorem checkInstructions_compileLetValue_ok
                     | some stk =>
                         have hPop := mapM_popKinds_append checkCtx.function.name (some stk)
                           [.uint32] [.uint32] (stackMatches_singleton (leanCompatible_refl .uint32))
-                        simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+                        rw [checkInstruction_unfold] at hIfChk; dsimp only at hIfChk
+                        simp only [Bind.bind, Except.bind, pure, Except.pure,
                           hPop, checkInstructions_nil, hElseChk, mergeFallthrough,
                           stackEquivalent_refl, ↓reduceIte, Except.ok.injEq] at hIfChk
                         cases hIfChk; cases hN
@@ -8472,9 +8480,11 @@ private theorem checkInstructions_compileJump_ok
           rcases hStack with rfl | rfl
           · have hTS := hTgtS rfl
             refine ⟨[fvarId], ?_, fun l hl => by simp at hl; subst hl; rfl⟩
-            simp [checkInstruction, hTgt, hTS, stackEquivalent_refl, pure, Except.pure]
+            rw [checkInstruction_unfold]; dsimp only
+            simp [hTgt, hTS, stackEquivalent_refl, pure, Except.pure]
           · refine ⟨[], ?_, fun _ h => by cases h⟩
-            simp [checkInstruction, hTgt, pure, Except.pure]
+            rw [checkInstruction_unfold]; dsimp only
+            simp [hTgt, pure, Except.pure]
         obtain ⟨brs, hBr, hBrMem⟩ := hBrChk
         have h12 := checkInstructions_append checkCtx stack? argInstrs _ _ _ hArgsChk hAssignsChk
         have h123 := checkInstructions_append checkCtx stack? _ [.br fvarId] _ _ h12
@@ -8986,7 +8996,7 @@ private theorem checkInstructions_compileCode_ok
                               let blkBr := eFlow.branches.filter (·.name != decl.fvarId.name)
                               have hBlockChk : checkInstruction checkCtx stack? (.block decl.fvarId entryI) =
                                   .ok { fallthrough := blkFall, branches := blkBr } := by
-                                unfold checkInstruction
+                                rw [checkInstruction_unfold]
                                 dsimp only
                                 rw [show checkInstructions { checkCtx with labels :=
                                   { fvarId := decl.fvarId, stack? } :: checkCtx.labels } stack? entryI =
@@ -9114,7 +9124,7 @@ private theorem checkInstructions_compileCode_ok
                 | none =>
                     simp only [hFindD, pure, Except.pure, Except.ok.injEq] at hFb; subst hFb
                     exact ⟨{ fallthrough := none, branches := [] },
-                      by simp [checkInstructions_cons, checkInstruction, checkInstructions_nil,
+                      by rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only; simp [checkInstructions_nil,
                         Bind.bind, Except.bind, pure, Except.pure],
                       rfl, fun _ h => by cases h⟩
                 | some alt =>
@@ -9123,7 +9133,7 @@ private theorem checkInstructions_compileCode_ok
                     | ctorAlt _ _ =>
                         simp only [hFindD, pure, Except.pure, Except.ok.injEq] at hFb; subst hFb
                         exact ⟨{ fallthrough := none, branches := [] },
-                          by simp [checkInstructions_cons, checkInstruction, checkInstructions_nil,
+                          by rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only; simp [checkInstructions_nil,
                             Bind.bind, Except.bind, pure, Except.pure],
                           rfl, fun _ h => by cases h⟩
                     | default dCode =>
@@ -9166,7 +9176,7 @@ private theorem checkInstructions_compileCode_ok
         Except.ok.inj (hComp.symm.trans (compileCode_unreach compileCtx _))
       subst hEqI
       exact ⟨{ fallthrough := none, branches := [] },
-        by simp [checkInstructions_cons, checkInstruction, checkInstructions_nil,
+        by rw [checkInstructions_cons, checkInstruction_unfold]; dsimp only; simp [checkInstructions_nil,
           Bind.bind, Except.bind, pure, Except.pure],
         rfl, fun _ h => by cases h⟩
   | .oset objectId index arg continuation =>

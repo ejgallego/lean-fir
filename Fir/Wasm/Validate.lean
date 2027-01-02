@@ -1049,26 +1049,465 @@ mutual
 
 end
 
+/-- Unfolding equation for `checkInstruction` proved by `cases`/`rfl` without
+triggering Lean's 177-arm `checkInstruction.match_11.splitter` codegen. -/
+theorem checkInstruction_unfold (context : CheckContext) (stack? : Option OperandStack)
+    (instruction : Instruction) :
+    checkInstruction context stack? instruction =
+      match instruction with
+      | .i32Const kind _ => do
+          unless kind.valueType == .i32 do
+            throw (.invalidConstant context.function.name kind .i32)
+          return { fallthrough := stack?.map (· ++ [kind]) }
+      | .i64Const kind _ => do
+          unless kind.valueType == .i64 do
+            throw (.invalidConstant context.function.name kind .i64)
+          return { fallthrough := stack?.map (· ++ [kind]) }
+      | .f32Const _ =>
+          return { fallthrough := stack?.map (· ++ [.float32]) }
+      | .f64Const _ =>
+          return { fallthrough := stack?.map (· ++ [.float]) }
+      | .localGet fvarId => do
+          let some kind := context.localKind? fvarId |
+            throw (.unknownLocal context.function.name fvarId)
+          return { fallthrough := stack?.map (· ++ [kind]) }
+      | .localGetObject fvarId => do
+          let some kind := context.localKind? fvarId |
+            throw (.unknownLocal context.function.name fvarId)
+          unless kind == .tobject do
+            throw (.invalidLocalRefinement context.function.name fvarId kind)
+          return { fallthrough := stack?.map (· ++ [.object]) }
+      | .localSet fvarId => do
+          let some kind := context.localKind? fvarId |
+            throw (.unknownLocal context.function.name fvarId)
+          let stack? ← stack?.mapM fun stack => popKinds context.function.name stack [kind]
+          return { fallthrough := stack? }
+      | .globalGet index kind => do
+          let some expected := context.globalKinds[index]? |
+            throw (.unknownGlobal context.function.name index)
+          unless kind == expected do
+            throw (.invalidGlobalKind context.function.name index)
+          return { fallthrough := stack?.map (· ++ [kind]) }
+      | .globalSet index kind => do
+          let some expected := context.globalKinds[index]? |
+            throw (.unknownGlobal context.function.name index)
+          unless kind == expected do
+            throw (.invalidGlobalKind context.function.name index)
+          let stack? ← stack?.mapM fun stack => popKinds context.function.name stack [kind]
+          return { fallthrough := stack? }
+      | .call target => do
+          let some signature := context.callSignature? target |
+            throw (.unknownCallTarget context.function.name)
+          let stack? ← stack?.mapM fun stack => do
+            let stack ← popKinds context.function.name stack signature.params.toList
+            return stack ++ signature.results.toList
+          return { fallthrough := stack? }
+      | .i32Eq => do
+          let stack? ← stack?.mapM fun stack => do
+            if stack.length < 2 then
+              throw (.stackUnderflow context.function.name [.uint32, .uint32])
+            let remaining := stack.take (stack.length - 2)
+            let operands := stack.drop (stack.length - 2)
+            let some left := operands[0]? |
+              throw (.stackUnderflow context.function.name [.uint32, .uint32])
+            let some right := operands[1]? |
+              throw (.stackUnderflow context.function.name [.uint32, .uint32])
+            unless left.valueType == .i32 && right.valueType == .i32 &&
+                left.refines right && right.refines left do
+              throw (.stackMismatch context.function.name [right, right] operands)
+            return remaining ++ [.uint32]
+          return { fallthrough := stack? }
+      | .i32Eqz | .i32Clz | .i32Ctz | .i32Popcnt =>
+          checkUnaryPhysical context stack? .i32 .uint32
+      | .i32Ne | .i32LtS | .i32LtU | .i32GtS | .i32GtU
+      | .i32LeS | .i32LeU | .i32GeS | .i32GeU =>
+          checkBinaryPhysical context stack? .i32 .uint32
+      | .i32Add | .i32Sub | .i32Mul | .i32DivS | .i32DivU
+      | .i32RemS | .i32RemU | .i32And | .i32Or | .i32Xor
+      | .i32Shl | .i32ShrS | .i32ShrU | .i32Rotl | .i32Rotr =>
+          checkBinaryPhysical context stack? .i32 .uint32
+      | .i64Eqz =>
+          checkUnaryPhysical context stack? .i64 .uint32
+      | .i64Clz | .i64Ctz | .i64Popcnt =>
+          checkUnaryPhysical context stack? .i64 .uint64
+      | .i64Eq | .i64Ne | .i64LtS | .i64LtU | .i64GtS | .i64GtU
+      | .i64LeS | .i64LeU | .i64GeS | .i64GeU =>
+          checkBinaryPhysical context stack? .i64 .uint32
+      | .i64Add | .i64Sub | .i64Mul | .i64DivS | .i64DivU
+      | .i64RemS | .i64RemU | .i64And | .i64Or | .i64Xor
+      | .i64Shl | .i64ShrS | .i64ShrU | .i64Rotl | .i64Rotr =>
+          checkBinaryPhysical context stack? .i64 .uint64
+      | .f32Eq | .f32Ne | .f32Lt | .f32Gt | .f32Le | .f32Ge =>
+          checkBinaryPhysical context stack? .f32 .uint32
+      | .f32Abs | .f32Neg | .f32Ceil | .f32Floor | .f32Trunc
+      | .f32Nearest | .f32Sqrt =>
+          checkUnaryPhysical context stack? .f32 .float32
+      | .f32Add | .f32Sub | .f32Mul | .f32Div | .f32Min | .f32Max
+      | .f32Copysign =>
+          checkBinaryPhysical context stack? .f32 .float32
+      | .f64Eq | .f64Ne | .f64Lt | .f64Gt | .f64Le | .f64Ge =>
+          checkBinaryPhysical context stack? .f64 .uint32
+      | .f64Abs | .f64Neg | .f64Ceil | .f64Floor | .f64Trunc
+      | .f64Nearest | .f64Sqrt =>
+          checkUnaryPhysical context stack? .f64 .float
+      | .f64Add | .f64Sub | .f64Mul | .f64Div | .f64Min | .f64Max
+      | .f64Copysign =>
+          checkBinaryPhysical context stack? .f64 .float
+      | .i32Store8 value _
+      | .i32Store16 value _
+      | .i32Store value _ => do
+          unless value.valueType == .i32 do
+            throw (.invalidConstant context.function.name value .i32)
+          checkStorePhysical context stack? value
+      | .i64Store8 value _
+      | .i64Store16 value _
+      | .i64Store32 value _
+      | .i64Store value _ => do
+          unless value.valueType == .i64 do
+            throw (.invalidConstant context.function.name value .i64)
+          checkStorePhysical context stack? value
+      | .f32Store _ => checkStorePhysical context stack? .float32
+      | .f64Store _ => checkStorePhysical context stack? .float
+      | .memorySize => do
+          unless context.module.memory.isSome do
+            throw (.memoryInstructionWithoutMemory context.function.name)
+          return { fallthrough := stack?.map (· ++ [.uint32]) }
+      | .memoryGrow => do
+          unless context.module.memory.isSome do
+            throw (.memoryInstructionWithoutMemory context.function.name)
+          let stack? ← stack?.mapM fun stack => do
+            let stack ← popKinds context.function.name stack [.uint32]
+            return stack ++ [.uint32]
+          return { fallthrough := stack? }
+      | .i32Load result _ => do
+          unless result.valueType == .i32 do
+            throw (.invalidConstant context.function.name result .i32)
+          checkLoadPhysical context stack? result
+      | .i32Load8S result _
+      | .i32Load8U result _
+      | .i32Load16S result _
+      | .i32Load16U result _ => do
+          unless result.valueType == .i32 do
+            throw (.invalidConstant context.function.name result .i32)
+          checkLoadPhysical context stack? result
+      | .i64Load result _
+      | .i64Load8S result _
+      | .i64Load8U result _
+      | .i64Load16S result _
+      | .i64Load16U result _
+      | .i64Load32S result _
+      | .i64Load32U result _ => do
+          unless result.valueType == .i64 do
+            throw (.invalidConstant context.function.name result .i64)
+          checkLoadPhysical context stack? result
+      | .f32Load _ => checkLoadPhysical context stack? .float32
+      | .f64Load _ => checkLoadPhysical context stack? .float
+      | .i32WrapI64 result => do
+          unless result.valueType == .i32 do
+            throw (.invalidConstant context.function.name result .i32)
+          checkUnaryPhysical context stack? .i64 result
+      | .i64ExtendI32S result
+      | .i64ExtendI32U result => do
+          unless result.valueType == .i64 do
+            throw (.invalidConstant context.function.name result .i64)
+          checkUnaryPhysical context stack? .i32 result
+      | .i32Extend8S result
+      | .i32Extend16S result => do
+          unless result.valueType == .i32 do
+            throw (.invalidConstant context.function.name result .i32)
+          checkUnaryPhysical context stack? .i32 result
+      | .i64Extend8S result
+      | .i64Extend16S result
+      | .i64Extend32S result => do
+          unless result.valueType == .i64 do
+            throw (.invalidConstant context.function.name result .i64)
+          checkUnaryPhysical context stack? .i64 result
+      | .f32ConvertI32S | .f32ConvertI32U =>
+          checkUnaryPhysical context stack? .i32 .float32
+      | .f32ConvertI64S | .f32ConvertI64U =>
+          checkUnaryPhysical context stack? .i64 .float32
+      | .f64ConvertI32S | .f64ConvertI32U =>
+          checkUnaryPhysical context stack? .i32 .float
+      | .f64ConvertI64S | .f64ConvertI64U =>
+          checkUnaryPhysical context stack? .i64 .float
+      | .i32TruncF32S result | .i32TruncF32U result
+      | .i32TruncSatF32S result | .i32TruncSatF32U result => do
+          unless result.valueType == .i32 do
+            throw (.invalidConstant context.function.name result .i32)
+          checkUnaryPhysical context stack? .f32 result
+      | .i32TruncF64S result | .i32TruncF64U result
+      | .i32TruncSatF64S result | .i32TruncSatF64U result => do
+          unless result.valueType == .i32 do
+            throw (.invalidConstant context.function.name result .i32)
+          checkUnaryPhysical context stack? .f64 result
+      | .i64TruncF32S result | .i64TruncF32U result
+      | .i64TruncSatF32S result | .i64TruncSatF32U result => do
+          unless result.valueType == .i64 do
+            throw (.invalidConstant context.function.name result .i64)
+          checkUnaryPhysical context stack? .f32 result
+      | .i64TruncF64S result | .i64TruncF64U result
+      | .i64TruncSatF64S result | .i64TruncSatF64U result => do
+          unless result.valueType == .i64 do
+            throw (.invalidConstant context.function.name result .i64)
+          checkUnaryPhysical context stack? .f64 result
+      | .f32DemoteF64 => checkUnaryPhysical context stack? .f64 .float32
+      | .f64PromoteF32 => checkUnaryPhysical context stack? .f32 .float
+      | .i32ReinterpretF32 result => do
+          unless result.valueType == .i32 do
+            throw (.invalidConstant context.function.name result .i32)
+          let stack? ← stack?.mapM fun stack => do
+            if stack.isEmpty then
+              throw (.stackUnderflow context.function.name [.float32])
+            let remaining := stack.take (stack.length - 1)
+            let some operand := stack.getLast? |
+              throw (.stackUnderflow context.function.name [.float32])
+            unless operand.valueType == .f32 do
+              throw (.stackMismatch context.function.name [.float32] [operand])
+            return remaining ++ [result]
+          return { fallthrough := stack? }
+      | .i64ReinterpretF64 result => do
+          unless result.valueType == .i64 do
+            throw (.invalidConstant context.function.name result .i64)
+          let stack? ← stack?.mapM fun stack => do
+            if stack.isEmpty then
+              throw (.stackUnderflow context.function.name [.float])
+            let remaining := stack.take (stack.length - 1)
+            let some operand := stack.getLast? |
+              throw (.stackUnderflow context.function.name [.float])
+            unless operand.valueType == .f64 do
+              throw (.stackMismatch context.function.name [.float] [operand])
+            return remaining ++ [result]
+          return { fallthrough := stack? }
+      | .f32ReinterpretI32 result => do
+          unless result.valueType == .f32 do
+            throw (.invalidConstant context.function.name result .f32)
+          let stack? ← stack?.mapM fun stack => do
+            if stack.isEmpty then
+              throw (.stackUnderflow context.function.name [.uint32])
+            let remaining := stack.take (stack.length - 1)
+            let some operand := stack.getLast? |
+              throw (.stackUnderflow context.function.name [.uint32])
+            unless operand.valueType == .i32 do
+              throw (.stackMismatch context.function.name [.uint32] [operand])
+            return remaining ++ [result]
+          return { fallthrough := stack? }
+      | .f64ReinterpretI64 result => do
+          unless result.valueType == .f64 do
+            throw (.invalidConstant context.function.name result .f64)
+          let stack? ← stack?.mapM fun stack => do
+            if stack.isEmpty then
+              throw (.stackUnderflow context.function.name [.uint64])
+            let remaining := stack.take (stack.length - 1)
+            let some operand := stack.getLast? |
+              throw (.stackUnderflow context.function.name [.uint64])
+            unless operand.valueType == .i64 do
+              throw (.stackMismatch context.function.name [.uint64] [operand])
+            return remaining ++ [result]
+          return { fallthrough := stack? }
+      | .block label body => do
+          let nested := { context with labels := { fvarId := label, stack? } :: context.labels }
+          let flow ← checkInstructions nested stack? body
+          let caught := flow.branches.any (·.name == label.name)
+          let branches := flow.branches.filter (·.name != label.name)
+          let normal ←
+            match stack?, flow.fallthrough with
+            | some expected, some actual =>
+                if stackEquivalent actual expected then pure true
+                else throw (.stackMismatch context.function.name expected actual)
+            | none, some actual => throw (.stackMismatch context.function.name [] actual)
+            | _, none => pure false
+          let fallthrough := if normal || caught then stack? else none
+          return { fallthrough, branches }
+      | .loop label body => do
+          let nested := { context with labels := { fvarId := label, stack? } :: context.labels }
+          let flow ← checkInstructions nested stack? body
+          let branches := flow.branches.filter (·.name != label.name)
+          let normal ←
+            match stack?, flow.fallthrough with
+            | some expected, some actual =>
+                if stackEquivalent actual expected then pure true
+                else throw (.stackMismatch context.function.name expected actual)
+            | none, some actual => throw (.stackMismatch context.function.name [] actual)
+            | _, none => pure false
+          let fallthrough := if normal then stack? else none
+          return { fallthrough, branches }
+      | .ifElse thenBody elseBody => do
+          let branchInput ← stack?.mapM fun stack => do
+            popKinds context.function.name stack [.uint32]
+          let thenFlow ← checkInstructions context branchInput thenBody
+          let elseFlow ← checkInstructions context branchInput elseBody
+          let fallthrough ← mergeFallthrough context.function.name
+            thenFlow.fallthrough elseFlow.fallthrough
+          match branchInput, fallthrough with
+          | some expected, some actual =>
+              unless stackEquivalent actual expected do
+                throw (.stackMismatch context.function.name expected actual)
+          | none, some actual =>
+              throw (.stackMismatch context.function.name [] actual)
+          | _, none => pure ()
+          return {
+            fallthrough
+            branches := thenFlow.branches ++ elseFlow.branches }
+      | .br label => do
+          let some target := context.findLabel? label |
+            throw (.unknownLabel context.function.name label)
+          match stack?, target.stack? with
+          | some actual, some expected =>
+              unless stackEquivalent actual expected do
+                throw (.branchStackMismatch context.function.name label expected actual)
+          | some actual, none =>
+              throw (.branchStackMismatch context.function.name label [] actual)
+          | none, _ => pure ()
+          return { fallthrough := none, branches := if stack?.isSome then [label] else [] }
+      | .ret => do
+          if let some actual := stack? then
+            let expected := context.function.results.toList
+            unless stackMatches actual expected do
+              throw (.stackMismatch context.function.name expected actual)
+          return { fallthrough := none }
+      | .unreachable => return { fallthrough := none }
+    := by
+  cases instruction <;> rfl
+
 /-- Instructions without structured control flow or a terminator always leave
 some fallthrough when checked from a reachable operand stack. -/
 def Instruction.hasSimpleFallthrough : Instruction → Prop
   | .block _ _ | .loop _ _ | .ifElse _ _ | .br _ | .ret | .unreachable => False
   | _ => True
 
-private theorem fallthrough_some_of_except_map {α ε : Type} (map : α → Flow)
-    (action : Except ε α) (flow : Flow)
-    (mapSome : ∀ value, (map value).fallthrough.isSome = true)
-    (checked : map <$> action = .ok flow) : flow.fallthrough.isSome = true := by
-  cases action with
-  | error err =>
-    change Except.error err = .ok flow at checked
-    cases checked
-  | ok value =>
-    change Except.ok (map value) = .ok flow at checked
-    cases checked
-    exact mapSome value
+private theorem mapM_flow_shape {ε : Type} (f : OperandStack → Except ε OperandStack)
+    (stack? : Option OperandStack) (flow : Flow)
+    (h : (do let s' ← stack?.mapM f; return ({ fallthrough := s' } : Flow)) = .ok flow) :
+    flow.fallthrough.isSome = stack?.isSome ∧ flow.branches = [] := by
+  cases stack? with
+  | none =>
+      simp only [Option.mapM, Bind.bind, Except.bind, Pure.pure, Except.pure] at h
+      cases h; exact ⟨rfl, rfl⟩
+  | some s =>
+      simp only [Option.mapM_some, Bind.bind, Except.bind, Pure.pure, Except.pure, Functor.map, Except.map] at h
+      cases hf : f s <;> simp [hf] at h
+      cases h; exact ⟨rfl, rfl⟩
 
-set_option maxHeartbeats 2000000 in
+private theorem checkUnary_shape {ctx : CheckContext} {stack? : Option OperandStack}
+    {i : ValueType} {r : AbiKind} {fl : Flow}
+    (h : checkUnaryPhysical ctx stack? i r = .ok fl) :
+    fl.fallthrough.isSome = stack?.isSome ∧ fl.branches = [] := by
+  unfold checkUnaryPhysical at h; exact mapM_flow_shape _ stack? fl h
+
+private theorem checkBinary_shape {ctx : CheckContext} {stack? : Option OperandStack}
+    {i : ValueType} {r : AbiKind} {fl : Flow}
+    (h : checkBinaryPhysical ctx stack? i r = .ok fl) :
+    fl.fallthrough.isSome = stack?.isSome ∧ fl.branches = [] := by
+  unfold checkBinaryPhysical at h; exact mapM_flow_shape _ stack? fl h
+
+private theorem checkLoad_shape {ctx : CheckContext} {stack? : Option OperandStack}
+    {r : AbiKind} {fl : Flow}
+    (h : checkLoadPhysical ctx stack? r = .ok fl) :
+    fl.fallthrough.isSome = stack?.isSome ∧ fl.branches = [] := by
+  unfold checkLoadPhysical at h
+  cases hm : ctx.module.memory.isSome <;> simp only [hm, Bool.false_eq_true, ↓reduceIte,
+    Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
+  · cases h
+  · exact mapM_flow_shape _ stack? fl h
+
+private theorem checkStore_shape {ctx : CheckContext} {stack? : Option OperandStack}
+    {v : AbiKind} {fl : Flow}
+    (h : checkStorePhysical ctx stack? v = .ok fl) :
+    fl.fallthrough.isSome = stack?.isSome ∧ fl.branches = [] := by
+  unfold checkStorePhysical at h
+  cases hm : ctx.module.memory.isSome <;> simp only [hm, Bool.false_eq_true, ↓reduceIte,
+    Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
+  · cases h
+  · exact mapM_flow_shape _ stack? fl h
+
+private theorem guard_then {α : Type} {c : Bool} {err : SymbolicError} {k : Except SymbolicError α} {v : α}
+    (h : (have __do_jp := fun _ : Unit => k; if c = true then __do_jp () else do let r ← throw err; __do_jp r) = .ok v) :
+    k = .ok v := by
+  cases c <;> simp only [Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+  · cases h
+  · exact h
+
+private theorem pure_map_shape {stack? : Option OperandStack} {f : OperandStack → OperandStack} {fl : Flow}
+    (h : (pure ({ fallthrough := stack?.map f } : Flow) : Except SymbolicError Flow) = .ok fl) :
+    fl.fallthrough.isSome = stack?.isSome ∧ fl.branches = [] := by
+  cases h; cases stack? <;> exact ⟨rfl, rfl⟩
+
+private theorem checkInstruction_simple_shape
+    (context : CheckContext) (stack? : Option OperandStack) (instruction : Instruction)
+    (simple : instruction.hasSimpleFallthrough) (flow : Flow)
+    (checked : checkInstruction context stack? instruction = .ok flow) :
+    flow.fallthrough.isSome = stack?.isSome ∧ flow.branches = [] := by
+  have checked' := (checkInstruction_unfold context stack? instruction) ▸ checked
+  clear checked
+  cases instruction with
+  | block _ _ | loop _ _ | ifElse _ _ | br _ | ret | unreachable =>
+    exact False.elim simple
+  | f32Const _ | f64Const _ => exact pure_map_shape checked'
+  | i32Const _ _ | i64Const _ _ | memorySize => exact pure_map_shape (guard_then checked')
+  | localGet fvarId =>
+    cases h : context.localKind? fvarId with
+    | none => simp [h] at checked'
+    | some _ => simp only [h] at checked'; exact pure_map_shape checked'
+  | localGetObject fvarId =>
+    cases h : context.localKind? fvarId with
+    | none => simp [h] at checked'
+    | some _ => simp only [h] at checked'; exact pure_map_shape (guard_then checked')
+  | localSet fvarId =>
+    cases h : context.localKind? fvarId with
+    | none => simp [h] at checked'
+    | some _ => simp only [h] at checked'; exact mapM_flow_shape _ stack? flow checked'
+  | globalGet idx _ =>
+    cases h : context.globalKinds[idx]? with
+    | none => simp [h] at checked'
+    | some _ => simp only [h] at checked'; exact pure_map_shape (guard_then checked')
+  | globalSet idx _ =>
+    cases h : context.globalKinds[idx]? with
+    | none => simp [h] at checked'
+    | some _ => simp only [h] at checked'; exact mapM_flow_shape _ stack? flow (guard_then checked')
+  | call target =>
+    cases h : context.callSignature? target with
+    | none => simp [h] at checked'
+    | some _ => simp only [h] at checked'; exact mapM_flow_shape _ stack? flow checked'
+  | i32Eq => exact mapM_flow_shape _ stack? flow checked'
+  | memoryGrow | i32ReinterpretF32 _ | i64ReinterpretF64 _ | f32ReinterpretI32 _ | f64ReinterpretI64 _ =>
+    exact mapM_flow_shape _ stack? flow (guard_then checked')
+  | i32Eqz | i32Clz | i32Ctz | i32Popcnt | i64Eqz | i64Clz | i64Ctz | i64Popcnt
+  | f32Abs | f32Neg | f32Ceil | f32Floor | f32Trunc | f32Nearest | f32Sqrt
+  | f64Abs | f64Neg | f64Ceil | f64Floor | f64Trunc | f64Nearest | f64Sqrt
+  | f32ConvertI32S | f32ConvertI32U | f32ConvertI64S | f32ConvertI64U
+  | f64ConvertI32S | f64ConvertI32U | f64ConvertI64S | f64ConvertI64U
+  | f32DemoteF64 | f64PromoteF32 =>
+    exact checkUnary_shape checked'
+  | i32WrapI64 _ | i64ExtendI32S _ | i64ExtendI32U _ | i32Extend8S _ | i32Extend16S _
+  | i64Extend8S _ | i64Extend16S _ | i64Extend32S _
+  | i32TruncF32S _ | i32TruncF32U _ | i32TruncSatF32S _ | i32TruncSatF32U _
+  | i32TruncF64S _ | i32TruncF64U _ | i32TruncSatF64S _ | i32TruncSatF64U _
+  | i64TruncF32S _ | i64TruncF32U _ | i64TruncSatF32S _ | i64TruncSatF32U _
+  | i64TruncF64S _ | i64TruncF64U _ | i64TruncSatF64S _ | i64TruncSatF64U _ =>
+    exact checkUnary_shape (guard_then checked')
+  | i32Ne | i32LtS | i32LtU | i32GtS | i32GtU | i32LeS | i32LeU | i32GeS | i32GeU
+  | i32Add | i32Sub | i32Mul | i32DivS | i32DivU | i32RemS | i32RemU
+  | i32And | i32Or | i32Xor | i32Shl | i32ShrS | i32ShrU | i32Rotl | i32Rotr
+  | i64Eq | i64Ne | i64LtS | i64LtU | i64GtS | i64GtU | i64LeS | i64LeU | i64GeS | i64GeU
+  | i64Add | i64Sub | i64Mul | i64DivS | i64DivU | i64RemS | i64RemU
+  | i64And | i64Or | i64Xor | i64Shl | i64ShrS | i64ShrU | i64Rotl | i64Rotr
+  | f32Eq | f32Ne | f32Lt | f32Gt | f32Le | f32Ge
+  | f32Add | f32Sub | f32Mul | f32Div | f32Min | f32Max | f32Copysign
+  | f64Eq | f64Ne | f64Lt | f64Gt | f64Le | f64Ge
+  | f64Add | f64Sub | f64Mul | f64Div | f64Min | f64Max | f64Copysign =>
+    exact checkBinary_shape checked'
+  | f32Load _ | f64Load _ =>
+    exact checkLoad_shape checked'
+  | i32Load _ _ | i32Load8S _ _ | i32Load8U _ _ | i32Load16S _ _ | i32Load16U _ _
+  | i64Load _ _ | i64Load8S _ _ | i64Load8U _ _ | i64Load16S _ _ | i64Load16U _ _
+  | i64Load32S _ _ | i64Load32U _ _ =>
+    exact checkLoad_shape (guard_then checked')
+  | f32Store _ | f64Store _ =>
+    exact checkStore_shape checked'
+  | i32Store8 _ _ | i32Store16 _ _ | i32Store _ _
+  | i64Store8 _ _ | i64Store16 _ _ | i64Store32 _ _ | i64Store _ _ =>
+    exact checkStore_shape (guard_then checked')
+
 /-- The single-instruction checker preserves reachability for ordinary
 instructions. This exposes the stack-shape fact needed by proofs that reason
 about control-flow fallthrough without duplicating opcode validation. -/
@@ -1077,45 +1516,20 @@ theorem checkInstruction_fallthrough_some_of_simple
     (simple : instruction.hasSimpleFallthrough)
     (flow : Flow)
     (checked : checkInstruction context (some stack) instruction = .ok flow) :
-    flow.fallthrough.isSome = true := by
-  cases instruction <;> simp only [Instruction.hasSimpleFallthrough] at simple
-  all_goals try contradiction
-  all_goals
-    simp only [checkInstruction] at checked
-    repeat' (first | split at checked | simp_all [checkUnaryPhysical,
-      checkBinaryPhysical, checkLoadPhysical, checkStorePhysical])
-    try simp_all [checkInstruction, checkUnaryPhysical, checkBinaryPhysical,
-      checkLoadPhysical, checkStorePhysical]
-  all_goals
-    try
-      change (Except.ok _ : Except SymbolicError Flow) = .ok flow at checked
-      cases checked
-      rfl
-    try
-      change (Except.error _ : Except SymbolicError Flow) = .ok flow at checked
-      cases checked
-  all_goals
-    try exact fallthrough_some_of_except_map _ _ _ (by intro; rfl) checked
+    flow.fallthrough.isSome = true :=
+  (checkInstruction_simple_shape context (some stack) instruction simple flow checked).1
 
-set_option maxHeartbeats 2000000 in
 /-- Ordinary instructions preserve the absent fallthrough after a terminator. -/
 theorem checkInstruction_fallthrough_none_of_unreachable_simple
     (context : CheckContext) (instruction : Instruction) (flow : Flow)
     (simple : instruction.hasSimpleFallthrough)
     (checked : checkInstruction context none instruction = .ok flow) :
     flow.fallthrough = none := by
-  cases instruction <;> simp only [Instruction.hasSimpleFallthrough] at simple
-  all_goals try contradiction
-  all_goals
-    simp_all [checkInstruction, checkUnaryPhysical, checkBinaryPhysical,
-      checkLoadPhysical, checkStorePhysical, pure, Except.pure, bind, Except.bind]
-    repeat' (first | split at checked)
-    all_goals
-      try simp_all
-      try cases checked
-      all_goals rfl
+  have h := (checkInstruction_simple_shape context none instruction simple flow checked).1
+  cases hFall : flow.fallthrough with
+  | none => rfl
+  | some _ => simp [hFall] at h
 
-set_option maxHeartbeats 2000000 in
 /-- No instruction can restore a reachable operand stack after checking has
 already entered unreachable code. -/
 theorem checkInstruction_fallthrough_none_of_unreachable
@@ -1128,91 +1542,96 @@ theorem checkInstruction_fallthrough_none_of_unreachable
   · cases instruction <;> simp only [Instruction.hasSimpleFallthrough] at simple
     all_goals try contradiction
     case block label body =>
+      rw [checkInstruction_unfold] at checked; dsimp only at checked
       cases innerChecked : checkInstructions
           { context with labels := { fvarId := label, stack? := none } :: context.labels }
           none body with
       | error err =>
-        simp [checkInstruction, innerChecked, bind, Except.bind] at checked
+        simp [innerChecked, bind, Except.bind] at checked
       | ok innerFlow =>
         cases innerFall : innerFlow.fallthrough with
         | none =>
-          simp [checkInstruction, innerChecked, innerFall, pure, Except.pure,
+          simp [innerChecked, innerFall, pure, Except.pure,
             bind, Except.bind] at checked
           cases checked
           rfl
         | some output =>
-          simp [checkInstruction, innerChecked, innerFall, pure, Except.pure,
+          simp [innerChecked, innerFall, pure, Except.pure,
             bind, Except.bind] at checked
     case loop label body =>
+      rw [checkInstruction_unfold] at checked; dsimp only at checked
       cases innerChecked : checkInstructions
           { context with labels := { fvarId := label, stack? := none } :: context.labels }
           none body with
       | error err =>
-        simp [checkInstruction, innerChecked, bind, Except.bind] at checked
+        simp [innerChecked, bind, Except.bind] at checked
       | ok innerFlow =>
         cases innerFall : innerFlow.fallthrough with
         | none =>
-          simp [checkInstruction, innerChecked, innerFall, pure, Except.pure,
+          simp [innerChecked, innerFall, pure, Except.pure,
             bind, Except.bind] at checked
           cases checked
           rfl
         | some output =>
-          simp [checkInstruction, innerChecked, innerFall, pure, Except.pure,
+          simp [innerChecked, innerFall, pure, Except.pure,
             bind, Except.bind] at checked
     case ifElse thenBody elseBody =>
+      rw [checkInstruction_unfold] at checked; dsimp only at checked
       cases thenChecked : checkInstructions context none thenBody with
       | error err =>
-        simp [checkInstruction, thenChecked, pure, Except.pure, bind, Except.bind] at checked
+        simp [thenChecked, pure, Except.pure, bind, Except.bind] at checked
       | ok thenFlow =>
         cases elseChecked : checkInstructions context none elseBody with
         | error err =>
-          simp [checkInstruction, thenChecked, elseChecked, pure, Except.pure,
+          simp [thenChecked, elseChecked, pure, Except.pure,
             bind, Except.bind] at checked
         | ok elseFlow =>
           cases thenFall : thenFlow.fallthrough with
           | none =>
             cases elseFall : elseFlow.fallthrough with
             | none =>
-              simp [checkInstruction, thenChecked, elseChecked, thenFall, elseFall,
+              simp [thenChecked, elseChecked, thenFall, elseFall,
                 mergeFallthrough, pure, Except.pure, bind, Except.bind] at checked
               cases checked
               rfl
             | some output =>
-              simp [checkInstruction, thenChecked, elseChecked, thenFall, elseFall,
+              simp [thenChecked, elseChecked, thenFall, elseFall,
                 mergeFallthrough, pure, Except.pure, bind, Except.bind] at checked
           | some thenOutput =>
             cases elseFall : elseFlow.fallthrough with
             | none =>
-              simp [checkInstruction, thenChecked, elseChecked, thenFall, elseFall,
+              simp [thenChecked, elseChecked, thenFall, elseFall,
                 mergeFallthrough, pure, Except.pure, bind, Except.bind] at checked
             | some elseOutput =>
               cases equivalent : stackEquivalent thenOutput elseOutput with
               | false =>
-                simp [checkInstruction, thenChecked, elseChecked, thenFall, elseFall,
+                simp [thenChecked, elseChecked, thenFall, elseFall,
                   mergeFallthrough, equivalent, pure, Except.pure, bind, Except.bind] at checked
               | true =>
-                simp [checkInstruction, thenChecked, elseChecked, thenFall, elseFall,
+                simp [thenChecked, elseChecked, thenFall, elseFall,
                   mergeFallthrough, equivalent, pure, Except.pure, bind, Except.bind] at checked
     case br label =>
+      rw [checkInstruction_unfold] at checked; dsimp only at checked
       cases labelLookup : context.findLabel? label with
-      | none => simp [checkInstruction, labelLookup] at checked
+      | none => simp [labelLookup] at checked
       | some target =>
-        simp [checkInstruction, labelLookup, pure, Except.pure] at checked
+        simp [labelLookup, pure, Except.pure] at checked
         cases checked
         rfl
     case ret =>
-      simp [checkInstruction, pure, Except.pure] at checked
+      rw [checkInstruction_unfold] at checked; dsimp only at checked
+      simp [pure, Except.pure] at checked
       cases checked
       rfl
     case unreachable =>
-      simp [checkInstruction, pure, Except.pure] at checked
+      rw [checkInstruction_unfold] at checked; dsimp only at checked
+      simp [pure, Except.pure] at checked
       cases checked
       rfl
 
 /-- Checking an empty instruction list preserves the incoming fallthrough. -/
 theorem checkInstructions_nil (context : CheckContext) (stack? : Option OperandStack) :
     checkInstructions context stack? [] = .ok { fallthrough := stack? } := by
-  simp only [checkInstructions]
   rfl
 
 /-- Check the head before the tail and concatenate their outgoing branches in
@@ -1223,7 +1642,7 @@ theorem checkInstructions_cons (context : CheckContext) (stack? : Option Operand
       let first ← checkInstruction context stack? instruction
       let tail ← checkInstructions context first.fallthrough rest
       return { fallthrough := tail.fallthrough, branches := first.branches ++ tail.branches }) := by
-  simp only [checkInstructions]
+  rfl
 
 theorem checkInstructions_fallthrough_none_of_unreachable
     (context : CheckContext) (instructions : List Instruction) (flow : Flow)
@@ -1231,7 +1650,7 @@ theorem checkInstructions_fallthrough_none_of_unreachable
     flow.fallthrough = none := by
   induction instructions generalizing flow with
   | nil =>
-    simp only [checkInstructions] at checked
+    rw [checkInstructions_nil] at checked
     cases checked
     rfl
   | cons instruction rest ih =>
@@ -1525,18 +1944,22 @@ private theorem checkIndexed_eq (idx : CheckIndex) (f : Function) (updated : Lis
       cases op
       case block label body =>
         have nested := checkIndexed_eq idx f updated memory (⟨label,stack⟩ :: ls) stack body
-        simp only [checkInstruction, under] at nested ⊢
+        rw [checkInstruction_unfold, checkInstruction_unfold]
+        dsimp only [under] at nested ⊢
         rw [nested]
         rfl
       case loop label body =>
         have nested := checkIndexed_eq idx f updated memory (⟨label,stack⟩ :: ls) stack body
-        simp only [checkInstruction, under] at nested ⊢
+        rw [checkInstruction_unfold, checkInstruction_unfold]
+        dsimp only [under] at nested ⊢
         rw [nested]
         rfl
       case ifElse a b =>
         have thn := fun stk => checkIndexed_eq idx f updated memory ls stk a
         have els := fun stk => checkIndexed_eq idx f updated memory ls stk b
-        simp only [checkInstruction, thn, els]
+        rw [checkInstruction_unfold, checkInstruction_unfold]
+        dsimp only
+        simp only [thn, els]
         rfl
       all_goals
         first
@@ -1562,40 +1985,13 @@ end
 
 /-! ### Reachable branches in the validator flow -/
 
-private theorem branches_nil_of_except_map {α ε : Type} (map : α → Flow)
-    (action : Except ε α) (flow : Flow)
-    (mapNil : ∀ value, (map value).branches = [])
-    (checked : map <$> action = .ok flow) : flow.branches = [] := by
-  cases action with
-  | error err =>
-    change Except.error err = .ok flow at checked
-    cases checked
-  | ok value =>
-    change Except.ok (map value) = .ok flow at checked
-    cases checked
-    exact mapNil value
-
-set_option maxHeartbeats 2000000 in
 theorem checkInstruction_branches_nil_of_simple
     (context : CheckContext) (stack : Option OperandStack) (instruction : Instruction)
     (simple : instruction.hasSimpleFallthrough) (flow : Flow)
     (checked : checkInstruction context stack instruction = .ok flow) :
-    flow.branches = [] := by
-  cases instruction <;> simp only [Instruction.hasSimpleFallthrough] at simple
-  all_goals try contradiction
-  all_goals
-    simp only [checkInstruction] at checked
-    repeat' (first | split at checked | simp_all [checkUnaryPhysical,
-      checkBinaryPhysical, checkLoadPhysical, checkStorePhysical])
-    all_goals
-      try simp_all [checkUnaryPhysical, checkBinaryPhysical,
-        checkLoadPhysical, checkStorePhysical]
-      try cases checked
-      all_goals
-        try rfl
-        try exact branches_nil_of_except_map _ _ _ (by intro; rfl) checked
+    flow.branches = [] :=
+  (checkInstruction_simple_shape context stack instruction simple flow checked).2
 
-set_option maxHeartbeats 2000000 in
 mutual
 
 /-- Successful checks from an absent stack have no reachable branch entries,
@@ -1608,36 +2004,39 @@ theorem checkInstruction_branches_nil_of_unreachable
   · exact checkInstruction_branches_nil_of_simple context none instruction simple flow checked
   cases instruction
   case block label body =>
+    rw [checkInstruction_unfold] at checked; dsimp only at checked
     let nested := { context with labels := { fvarId := label, stack? := none } :: context.labels }
     cases inner : checkInstructions nested none body with
-    | error err => simp [checkInstruction, nested, inner,
+    | error err => simp [nested, inner,
         bind, Except.bind] at checked
     | ok innerFlow =>
       have innerFall := checkInstructions_fallthrough_none_of_unreachable
         nested body innerFlow inner
       have innerBranches := checkInstructions_branches_nil_of_unreachable
         nested body innerFlow inner
-      simp [checkInstruction, nested, inner, innerFall, innerBranches,
+      simp [nested, inner, innerFall, innerBranches,
         pure, Except.pure, bind, Except.bind] at checked
       cases checked
       rfl
   case loop label body =>
+    rw [checkInstruction_unfold] at checked; dsimp only at checked
     let nested := { context with labels := { fvarId := label, stack? := none } :: context.labels }
     cases inner : checkInstructions nested none body with
-    | error err => simp [checkInstruction, nested, inner,
+    | error err => simp [nested, inner,
         bind, Except.bind] at checked
     | ok innerFlow =>
       have innerFall := checkInstructions_fallthrough_none_of_unreachable
         nested body innerFlow inner
       have innerBranches := checkInstructions_branches_nil_of_unreachable
         nested body innerFlow inner
-      simp [checkInstruction, nested, inner, innerFall, innerBranches,
+      simp [nested, inner, innerFall, innerBranches,
         pure, Except.pure, bind, Except.bind] at checked
       cases checked
       rfl
   case ifElse thenBody elseBody =>
+    rw [checkInstruction_unfold] at checked; dsimp only at checked
     cases thenCheck : checkInstructions context none thenBody with
-    | error err => simp [checkInstruction, thenCheck, pure, Except.pure,
+    | error err => simp [thenCheck, pure, Except.pure,
         bind, Except.bind] at checked
     | ok thenFlow =>
       have thenFall := checkInstructions_fallthrough_none_of_unreachable
@@ -1645,31 +2044,34 @@ theorem checkInstruction_branches_nil_of_unreachable
       have thenBranches := checkInstructions_branches_nil_of_unreachable
         context thenBody thenFlow thenCheck
       cases elseCheck : checkInstructions context none elseBody with
-      | error err => simp [checkInstruction, thenCheck,
+      | error err => simp [thenCheck,
           elseCheck, pure, Except.pure, bind, Except.bind] at checked
       | ok elseFlow =>
         have elseFall := checkInstructions_fallthrough_none_of_unreachable
           context elseBody elseFlow elseCheck
         have elseBranches := checkInstructions_branches_nil_of_unreachable
           context elseBody elseFlow elseCheck
-        simp [checkInstruction, thenCheck, thenFall, thenBranches,
+        simp [thenCheck, thenFall, thenBranches,
           elseCheck, elseFall, elseBranches, mergeFallthrough, pure,
           Except.pure, bind, Except.bind] at checked
         cases checked
         rfl
   case br label =>
+    rw [checkInstruction_unfold] at checked; dsimp only at checked
     cases labelLookup : context.findLabel? label with
-    | none => simp [checkInstruction, labelLookup] at checked
+    | none => simp [labelLookup] at checked
     | some target =>
-      simp [checkInstruction, labelLookup, pure, Except.pure] at checked
+      simp [labelLookup, pure, Except.pure] at checked
       cases checked
       rfl
   case ret =>
-    simp [checkInstruction, pure, Except.pure] at checked
+    rw [checkInstruction_unfold] at checked; dsimp only at checked
+    simp [pure, Except.pure] at checked
     cases checked
     rfl
   case unreachable =>
-    simp [checkInstruction, pure, Except.pure] at checked
+    rw [checkInstruction_unfold] at checked; dsimp only at checked
+    simp [pure, Except.pure] at checked
     cases checked
     rfl
   all_goals exact False.elim (simple trivial)
@@ -1682,7 +2084,7 @@ theorem checkInstructions_branches_nil_of_unreachable
   intro context instructions flow checked
   cases instructions with
   | nil =>
-    simp only [checkInstructions] at checked
+    rw [checkInstructions_nil] at checked
     cases checked
     rfl
   | cons instruction rest =>
@@ -1737,17 +2139,20 @@ theorem checkInstructions_append_labels
         stack op = .ok f := by
       cases op
       case br x =>
+        rw [checkInstruction_unfold] at first ⊢
+        dsimp only at first ⊢
         cases found : context.findLabel? x with
-        | none => simp [checkInstruction,found] at first
+        | none => simp [found] at first
         | some target =>
           have kept : ({context with labels := context.labels ++ extra} : CheckContext).findLabel? x =
               some target := by
             unfold CheckContext.findLabel? at found ⊢
             simp [List.find?_append, found]
-          simp only [checkInstruction, found, kept] at first ⊢
+          simp only [found, kept] at first ⊢
           exact first
       case block label body | loop label body =>
-        rw [checkInstruction] at first ⊢
+        rw [checkInstruction_unfold] at first ⊢
+        dsimp only at first ⊢
         obtain ⟨inner,done,more⟩ := validator_bind_ok first
         have carried := checkInstructions_append_labels done extra
         change checkInstructions {context with
@@ -1756,7 +2161,8 @@ theorem checkInstructions_append_labels
         simp only [carried, bind, Except.bind]
         exact more
       case ifElse a b =>
-        rw [checkInstruction] at first ⊢
+        rw [checkInstruction_unfold] at first ⊢
+        dsimp only at first ⊢
         obtain ⟨stk,input,checked⟩ := validator_bind_ok first
         obtain ⟨lhs,hleft,checked⟩ := validator_bind_ok checked
         obtain ⟨rhs,hright,done⟩ := validator_bind_ok checked

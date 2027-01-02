@@ -63,23 +63,28 @@ theorem validatorTestBodyFlow (source : Fir.Wasm.Module) (function : Function)
     some ⟨#[.tobject, .tobject], #[.tobject]⟩ at signature
   have getLeft : checkInstruction c (some []) (.localGet leftId) =
       .ok { fallthrough := some [.tobject] } := by
-    simp only [checkInstruction, left]
+    rw [checkInstruction_unfold]; dsimp only
+    simp only [left]
     rfl
   have getRight : checkInstruction c (some [.tobject]) (.localGet rightId) =
       .ok { fallthrough := some [.tobject, .tobject] } := by
-    simp only [checkInstruction, right]
+    rw [checkInstruction_unfold]; dsimp only
+    simp only [right]
     rfl
   have call : checkInstruction c (some [.tobject, .tobject]) (.call (.declaration ``Nat.add)) =
       .ok { fallthrough := some [.tobject] } := by
-    simp only [checkInstruction, signature]
+    rw [checkInstruction_unfold]; dsimp only
+    simp only [signature]
     rfl
   have setResult : checkInstruction c (some [.tobject]) (.localSet resultId) =
       .ok { fallthrough := some [] } := by
-    simp only [checkInstruction, result]
+    rw [checkInstruction_unfold]; dsimp only
+    simp only [result]
     rfl
   have getResult : checkInstruction c (some []) (.localGet resultId) =
       .ok { fallthrough := some [.tobject] } := by
-    simp only [checkInstruction, result]
+    rw [checkInstruction_unfold]; dsimp only
+    simp only [result]
     rfl
   have ret : checkInstruction c (some [.tobject]) .ret = .ok { fallthrough := none } := by
     have matchReturn : stackMatches [.tobject] c.function.results.toList = true := by
@@ -88,7 +93,8 @@ theorem validatorTestBodyFlow (source : Fir.Wasm.Module) (function : Function)
       change (true && (AbiKind.tobject.leanCompatible returnKind && true)) = true
       rw [compatible]
       rfl
-    simp only [checkInstruction, matchReturn]
+    rw [checkInstruction_unfold]; dsimp only
+    simp only [matchReturn]
     rfl
   constructor
   · rw [body, collectLabels_eq_flatMap]

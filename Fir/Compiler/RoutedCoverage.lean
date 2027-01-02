@@ -1424,25 +1424,27 @@ private theorem checkInstruction_mono
     checkInstruction c2 stack? instr = .ok flow := by
   match instr with
   | .i32Const kind _ =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       by_cases hT : (kind.valueType == .i32) = true <;> simp [hT] at hOk ⊢
       exact hOk
   | .i64Const kind _ =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       by_cases hT : (kind.valueType == .i64) = true <;> simp [hT] at hOk ⊢
       exact hOk
   | .f32Const _ => exact hOk
   | .f64Const _ => exact hOk
   | .localGet fvarId =>
-      simp only [checkInstruction] at hOk ⊢
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
       rw [← hExt.localsEq fvarId]
       cases hK : c1.localKind? fvarId with
       | none => simp [hK, throw, throwThe, MonadExceptOf.throw] at hOk
       | some _ => simpa [hK] using hOk
   | .localGetObject fvarId =>
-      simp only [checkInstruction] at hOk ⊢
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
       rw [← hExt.localsEq fvarId]
       cases hK : c1.localKind? fvarId with
       | none => simp [hK, throw, throwThe, MonadExceptOf.throw] at hOk
@@ -1452,7 +1454,7 @@ private theorem checkInstruction_mono
           by_cases hT : (k == .tobject) = true <;> simp [hT] at hOk ⊢
           exact hOk
   | .localSet fvarId =>
-      simp only [checkInstruction] at hOk ⊢
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
       rw [← hExt.localsEq fvarId]
       cases hK : c1.localKind? fvarId with
       | none => simp [hK, throw, throwThe, MonadExceptOf.throw] at hOk
@@ -1464,7 +1466,7 @@ private theorem checkInstruction_mono
               rw [option_mapM_ok_mono (fun _ _ hp => popKinds_ok_rename hp) hM]
               simpa [hM] using hOk
   | .globalGet idx kind =>
-      simp only [checkInstruction] at hOk ⊢
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
       rw [← hExt.globalsEq]
       cases hG : c1.globalKinds[idx]? with
       | none => simp [hG, throw, throwThe, MonadExceptOf.throw] at hOk
@@ -1474,7 +1476,7 @@ private theorem checkInstruction_mono
           by_cases hT : (kind == exp) = true <;> simp [hT] at hOk ⊢
           exact hOk
   | .globalSet idx kind =>
-      simp only [checkInstruction] at hOk ⊢
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
       rw [← hExt.globalsEq]
       cases hG : c1.globalKinds[idx]? with
       | none => simp [hG, throw, throwThe, MonadExceptOf.throw] at hOk
@@ -1490,7 +1492,7 @@ private theorem checkInstruction_mono
                 simpa [hM] using hOk
           · simp [hT] at hOk
   | .call target =>
-      simp only [checkInstruction] at hOk ⊢
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
       cases hS : c1.callSignature? target with
       | none => simp [hS, throw, throwThe, MonadExceptOf.throw] at hOk
       | some sig =>
@@ -1510,7 +1512,8 @@ private theorem checkInstruction_mono
       cases stack? with
       | none => exact hOk
       | some s =>
-          simp only [checkInstruction, Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind,
+          rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+          simp only [Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind,
             pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hOk ⊢
           by_cases hL : s.length < 2
           · simp [hL] at hOk
@@ -1528,13 +1531,15 @@ private theorem checkInstruction_mono
                     · simpa [hT] using hOk
                     · simp [hT] at hOk
   | .memorySize =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       rw [← hExt.memoryEq]
       by_cases hM : c1.module.memory.isSome = true <;> simp [hM] at hOk ⊢
       exact hOk
   | .memoryGrow =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       rw [← hExt.memoryEq]
       by_cases hM : c1.module.memory.isSome = true
@@ -1552,12 +1557,14 @@ private theorem checkInstruction_mono
   | .i32ReinterpretF32 result =>
       cases stack? with
       | none =>
-          simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+          rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+          simp only [Bind.bind, Except.bind, pure, Except.pure,
             throw, throwThe, MonadExceptOf.throw] at hOk ⊢
           by_cases hT : (result.valueType == .i32) = true <;> simp [hT] at hOk ⊢
           exact hOk
       | some s =>
-          simp only [checkInstruction, Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind,
+          rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+          simp only [Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind,
             pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hOk ⊢
           by_cases hT : (result.valueType == .i32) = true
           · simp only [hT, ↓reduceIte] at hOk ⊢
@@ -1574,12 +1581,14 @@ private theorem checkInstruction_mono
   | .i64ReinterpretF64 result =>
       cases stack? with
       | none =>
-          simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+          rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+          simp only [Bind.bind, Except.bind, pure, Except.pure,
             throw, throwThe, MonadExceptOf.throw] at hOk ⊢
           by_cases hT : (result.valueType == .i64) = true <;> simp [hT] at hOk ⊢
           exact hOk
       | some s =>
-          simp only [checkInstruction, Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind,
+          rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+          simp only [Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind,
             pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hOk ⊢
           by_cases hT : (result.valueType == .i64) = true
           · simp only [hT, ↓reduceIte] at hOk ⊢
@@ -1596,12 +1605,14 @@ private theorem checkInstruction_mono
   | .f32ReinterpretI32 result =>
       cases stack? with
       | none =>
-          simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+          rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+          simp only [Bind.bind, Except.bind, pure, Except.pure,
             throw, throwThe, MonadExceptOf.throw] at hOk ⊢
           by_cases hT : (result.valueType == .f32) = true <;> simp [hT] at hOk ⊢
           exact hOk
       | some s =>
-          simp only [checkInstruction, Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind,
+          rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+          simp only [Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind,
             pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hOk ⊢
           by_cases hT : (result.valueType == .f32) = true
           · simp only [hT, ↓reduceIte] at hOk ⊢
@@ -1618,12 +1629,14 @@ private theorem checkInstruction_mono
   | .f64ReinterpretI64 result =>
       cases stack? with
       | none =>
-          simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+          rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+          simp only [Bind.bind, Except.bind, pure, Except.pure,
             throw, throwThe, MonadExceptOf.throw] at hOk ⊢
           by_cases hT : (result.valueType == .f64) = true <;> simp [hT] at hOk ⊢
           exact hOk
       | some s =>
-          simp only [checkInstruction, Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind,
+          rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+          simp only [Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind,
             pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hOk ⊢
           by_cases hT : (result.valueType == .f64) = true
           · simp only [hT, ↓reduceIte] at hOk ⊢
@@ -1638,7 +1651,8 @@ private theorem checkInstruction_mono
                   exact hOk
           · simp [hT] at hOk
   | .block label body =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       have hExt' : ContextExtends
           { c1 with labels := { fvarId := label, stack? } :: c1.labels }
@@ -1664,7 +1678,8 @@ private theorem checkInstruction_mono
                   by_cases hEq : stackEquivalent act exp = true <;> simp [hEq] at hOk ⊢
                   exact hOk
   | .loop label body =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       have hExt' : ContextExtends
           { c1 with labels := { fvarId := label, stack? } :: c1.labels }
@@ -1690,7 +1705,8 @@ private theorem checkInstruction_mono
                   by_cases hEq : stackEquivalent act exp = true <;> simp [hEq] at hOk ⊢
                   exact hOk
   | .ifElse thenBody elseBody =>
-      simp only [checkInstruction, Bind.bind, Except.bind, pure, Except.pure,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       cases hIn : stack?.mapM (fun s => popKinds c1.function.name s [.uint32]) with
       | error _ => simp [hIn] at hOk
@@ -1724,7 +1740,8 @@ private theorem checkInstruction_mono
                               by_cases hEq : stackEquivalent act exp = true <;> simp [hEq] at hOk ⊢
                               exact hOk
   | .br label =>
-      simp only [checkInstruction, CheckContext.findLabel?, hExt.labelsEq,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [CheckContext.findLabel?, hExt.labelsEq,
         Bind.bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       cases hL : c2.labels.find? (·.fvarId.name == label.name) with
       | none => simp [hL] at hOk
@@ -1740,7 +1757,8 @@ private theorem checkInstruction_mono
                   by_cases hEq : stackEquivalent act exp = true <;> simp [hEq] at hOk ⊢
                   exact hOk
   | .ret =>
-      simp only [checkInstruction, hExt.resultsEq, Bind.bind, Except.bind, pure, Except.pure,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [hExt.resultsEq, Bind.bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       cases stack? with
       | none => exact hOk
@@ -1749,14 +1767,16 @@ private theorem checkInstruction_mono
           exact hOk
   | .unreachable => exact hOk
   | .i32Store8 v _ | .i32Store16 v _ | .i32Store v _ =>
-      simp only [checkInstruction, Bind.bind, Except.bind,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       by_cases hT : (v.valueType == .i32) = true
       · simp only [hT, ↓reduceIte] at hOk ⊢
         exact checkStorePhysical_ok_irrel hExt.memoryEq hOk
       · simp [hT] at hOk
   | .i64Store8 v _ | .i64Store16 v _ | .i64Store32 v _ | .i64Store v _ =>
-      simp only [checkInstruction, Bind.bind, Except.bind,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       by_cases hT : (v.valueType == .i64) = true
       · simp only [hT, ↓reduceIte] at hOk ⊢
@@ -1765,7 +1785,8 @@ private theorem checkInstruction_mono
   | .f32Store _ | .f64Store _ =>
       exact checkStorePhysical_ok_irrel hExt.memoryEq hOk
   | .i32Load r _ | .i32Load8S r _ | .i32Load8U r _ | .i32Load16S r _ | .i32Load16U r _ =>
-      simp only [checkInstruction, Bind.bind, Except.bind,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       by_cases hT : (r.valueType == .i32) = true
       · simp only [hT, ↓reduceIte] at hOk ⊢
@@ -1773,7 +1794,8 @@ private theorem checkInstruction_mono
       · simp [hT] at hOk
   | .i64Load r _ | .i64Load8S r _ | .i64Load8U r _ | .i64Load16S r _ | .i64Load16U r _
   | .i64Load32S r _ | .i64Load32U r _ =>
-      simp only [checkInstruction, Bind.bind, Except.bind,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       by_cases hT : (r.valueType == .i64) = true
       · simp only [hT, ↓reduceIte] at hOk ⊢
@@ -1784,7 +1806,8 @@ private theorem checkInstruction_mono
   | .i32WrapI64 r | .i32Extend8S r | .i32Extend16S r
   | .i32TruncF32S r | .i32TruncF32U r | .i32TruncSatF32S r | .i32TruncSatF32U r
   | .i32TruncF64S r | .i32TruncF64U r | .i32TruncSatF64S r | .i32TruncSatF64U r =>
-      simp only [checkInstruction, Bind.bind, Except.bind,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       by_cases hT : (r.valueType == .i32) = true
       · simp only [hT, ↓reduceIte] at hOk ⊢
@@ -1793,7 +1816,8 @@ private theorem checkInstruction_mono
   | .i64ExtendI32S r | .i64ExtendI32U r | .i64Extend8S r | .i64Extend16S r | .i64Extend32S r
   | .i64TruncF32S r | .i64TruncF32U r | .i64TruncSatF32S r | .i64TruncSatF32U r
   | .i64TruncF64S r | .i64TruncF64U r | .i64TruncSatF64S r | .i64TruncSatF64U r =>
-      simp only [checkInstruction, Bind.bind, Except.bind,
+      rw [checkInstruction_unfold] at hOk; rw [checkInstruction_unfold]; dsimp only at hOk ⊢
+      simp only [Bind.bind, Except.bind,
         throw, throwThe, MonadExceptOf.throw] at hOk ⊢
       by_cases hT : (r.valueType == .i64) = true
       · simp only [hT, ↓reduceIte] at hOk ⊢
@@ -1944,7 +1968,7 @@ private theorem validateFunction_loadBody_ok
   have hChk : checkInstructions (validationContext out.checkIndex out load)
       (some []) load.body = .ok { fallthrough := none, branches := [] } := by
     simp [load, loadBody, checkInstructions_cons, checkInstructions_nil,
-      checkInstruction, CheckContext.globalKinds, CheckContext.callSignature?,
+      checkInstruction_unfold, CheckContext.globalKinds, CheckContext.callSignature?,
       validationContext, hFlag, hVal, hEvalCall, hCacheCall,
       popKinds, stackMatches, stackEquivalent, mergeFallthrough, hResults,
       AbiKind.valueType, hRefl, hU32Refl, hI32Eq,

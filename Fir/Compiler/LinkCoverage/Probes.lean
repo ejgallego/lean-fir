@@ -285,13 +285,13 @@ private theorem checkInstructions_mono
                   rw [hFn] at hB; exact hB
                 cases op with
                 | localGet x =>
-                    simp only [checkInstruction, hLocalEq x, hFn] at hFirst ⊢; exact hFirst
+                    simp only [checkInstruction_unfold, hLocalEq x, hFn] at hFirst ⊢; exact hFirst
                 | localGetObject x =>
-                    simp only [checkInstruction, hLocalEq x, hFn] at hFirst ⊢; exact hFirst
+                    simp only [checkInstruction_unfold, hLocalEq x, hFn] at hFirst ⊢; exact hFirst
                 | localSet x =>
-                    simp only [checkInstruction, hLocalEq x, hFn] at hFirst ⊢; exact hFirst
+                    simp only [checkInstruction_unfold, hLocalEq x, hFn] at hFirst ⊢; exact hFirst
                 | globalGet i k =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     cases hG : ctx1.globalKinds[i]? with
                     | none => simp [hG, throw, throwThe, MonadExceptOf.throw] at hFirst
                     | some ek =>
@@ -299,7 +299,7 @@ private theorem checkInstructions_mono
                         rw [hGlobs i ek hG]
                         exact hFirst
                 | globalSet i k =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     cases hG : ctx1.globalKinds[i]? with
                     | none => simp [hG, throw, throwThe, MonadExceptOf.throw] at hFirst
                     | some ek =>
@@ -307,7 +307,7 @@ private theorem checkInstructions_mono
                         rw [hGlobs i ek hG]
                         exact hFirst
                 | call t =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     cases hC : ctx1.callSignature? t with
                     | none => simp [hC, throw, throwThe, MonadExceptOf.throw] at hFirst
                     | some sig =>
@@ -317,30 +317,30 @@ private theorem checkInstructions_mono
                 | i32Load k _ | i32Load8U k _ | i32Load8S k _ | i32Load16U k _ | i32Load16S k _
                 | i64Load k _ | i64Load8S k _ | i64Load8U k _ | i64Load16S k _ | i64Load16U k _
                 | i64Load32S k _ | i64Load32U k _ =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     split at hFirst
                     · next hvt => rw [ite_eq_left hvt]; exact hLoadMono k hFirst
                     · simp [throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hFirst
                 | f32Load _ =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     exact hLoadMono .float32 hFirst
                 | f64Load _ =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     exact hLoadMono .float hFirst
                 | i32Store k _ | i32Store8 k _ | i32Store16 k _
                 | i64Store k _ | i64Store8 k _ | i64Store16 k _ | i64Store32 k _ =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     split at hFirst
                     · next hvt => rw [ite_eq_left hvt]; exact hStoreMono k hFirst
                     · simp [throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hFirst
                 | f32Store _ =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     exact hStoreMono .float32 hFirst
                 | f64Store _ =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     exact hStoreMono .float hFirst
                 | memorySize =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     cases hM1 : ctx1.module.memory.isSome with
                     | false => simp [hM1, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hFirst
                     | true =>
@@ -348,7 +348,7 @@ private theorem checkInstructions_mono
                         rw [hMem hM1]
                         exact hFirst
                 | memoryGrow =>
-                    simp only [checkInstruction] at hFirst ⊢
+                    rw [checkInstruction_unfold] at hFirst; rw [checkInstruction_unfold]; dsimp only at hFirst ⊢
                     cases hM1 : ctx1.module.memory.isSome with
                     | false => simp [hM1, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hFirst
                     | true =>
@@ -356,7 +356,7 @@ private theorem checkInstructions_mono
                         rw [hMem hM1]
                         exact hFirst
                 | block label body =>
-                    simp only [checkInstruction, Bind.bind, Except.bind] at hFirst ⊢
+                    simp only [checkInstruction_unfold, Bind.bind, Except.bind] at hFirst ⊢
                     cases hB : checkInstructions { ctx1 with labels := ⟨label, stack⟩ :: ctx1.labels } stack body with
                     | error e => simp [hB] at hFirst
                     | ok bf =>
@@ -369,7 +369,7 @@ private theorem checkInstructions_mono
                         rw [hB2]
                         exact hFirst
                 | loop label body =>
-                    simp only [checkInstruction, Bind.bind, Except.bind] at hFirst ⊢
+                    simp only [checkInstruction_unfold, Bind.bind, Except.bind] at hFirst ⊢
                     cases hB : checkInstructions { ctx1 with labels := ⟨label, stack⟩ :: ctx1.labels } stack body with
                     | error e => simp [hB] at hFirst
                     | ok bf =>
@@ -382,7 +382,7 @@ private theorem checkInstructions_mono
                         rw [hB2]
                         exact hFirst
                 | ifElse thenBody elseBody =>
-                    simp only [checkInstruction, Bind.bind, Except.bind] at hFirst ⊢
+                    simp only [checkInstruction_unfold, Bind.bind, Except.bind] at hFirst ⊢
                     cases hIn : stack.mapM (fun s => popKinds ctx1.function.name s [.uint32]) with
                     | error e => simp [hIn] at hFirst
                     | ok bIn =>
@@ -401,12 +401,12 @@ private theorem checkInstructions_mono
                                 simp only [hT2, hE2]
                                 exact hFirst
                 | br label =>
-                    simp only [checkInstruction, hLabelEq label, hFn] at hFirst ⊢; exact hFirst
+                    simp only [checkInstruction_unfold, hLabelEq label, hFn] at hFirst ⊢; exact hFirst
                 | ret =>
-                    simp only [checkInstruction, hFn] at hFirst ⊢; exact hFirst
+                    simp only [checkInstruction_unfold, hFn] at hFirst ⊢; exact hFirst
                 | unreachable => exact hFirst
                 | _ =>
-                    simp only [checkInstruction, valCheckUnaryPhysical, valCheckBinaryPhysical,
+                    simp only [checkInstruction_unfold, valCheckUnaryPhysical, valCheckBinaryPhysical,
                       hFn] at hFirst ⊢
                     exact hFirst
               have hRest2 := checkInstructions_mono hFn hLocs hLabels hMem hGlobs hCalls hTail
@@ -440,7 +440,7 @@ theorem validateFunction_resetFunction
     (by simp [ResidentPanicReport.resetFunction, collectLabels, collectLabelsInstruction])
     { fallthrough := none, branches := [] } ?_ rfl (fun _ h => by cases h)
   simp only [ResidentPanicReport.resetFunction, validationContext, checkInstructions_cons,
-    checkInstructions_nil, checkInstruction, valCheckStorePhysical, hMem,
+    checkInstructions_nil, checkInstruction_unfold, valCheckStorePhysical, hMem,
     Bind.bind, Except.bind, pure, Except.pure, Option.mapM, Option.map]
   rfl
 
@@ -507,14 +507,14 @@ theorem validateFunction_appendFunction
       checkInstructions ctx (some []) (rprRequireField off exp) = .ok { fallthrough := some [], branches := [] } := by
     intro off exp
     simp only [rprRequireField, ctx, checkInstructions_cons, checkInstructions_nil,
-      checkInstruction, valCheckLoadPhysical, valCheckBinaryPhysical, valRepKind,
+      checkInstruction_unfold, valCheckLoadPhysical, valCheckBinaryPhysical, valRepKind,
       mergeFallthrough, hCtxMem, hMsg, Bind.bind, Except.bind, pure, Except.pure,
       Option.mapM, Option.map]
     rfl
   have hStepLen : checkInstructions ctx (some [])
       [.localGet rprMessageParam, .i32Load .uint32 (rprU32 Concrete.headerAux1Offset),
        .localSet rprLengthLocal] = .ok { fallthrough := some [], branches := [] } := by
-    simp only [ctx, checkInstructions_cons, checkInstructions_nil, checkInstruction,
+    simp only [ctx, checkInstructions_cons, checkInstructions_nil, checkInstruction_unfold,
       valCheckLoadPhysical, hCtxMem, hMsg, hLen, Bind.bind, Except.bind, pure,
       Except.pure, Option.mapM, Option.map]
     rfl
@@ -530,7 +530,7 @@ theorem validateFunction_appendFunction
       .i32Sub,
       .localSet rprRemainingLocal] = .ok { fallthrough := some [], branches := [] } := by
     simp only [rprAppendHeader, ctx, checkInstructions_cons, checkInstructions_nil,
-      checkInstruction, valCheckLoadPhysical, valCheckBinaryPhysical, valRepKind,
+      checkInstruction_unfold, valCheckLoadPhysical, valCheckBinaryPhysical, valRepKind,
       mergeFallthrough, hCtxMem, hUsed, hRem, Bind.bind, Except.bind, pure,
       Except.pure, Option.mapM, Option.map]
     rfl
@@ -539,7 +539,7 @@ theorem validateFunction_appendFunction
       .i32Const .uint32 (rprU32 ResidentPanicReport.recordHeaderBytes),
       .i32LtU]) = .ok { fallthrough := some [], branches := [] } := by
     simp only [rprAppendOverflowWhen, rprAppendHeader, List.cons_append, List.nil_append,
-      ctx, checkInstructions_cons, checkInstructions_nil, checkInstruction,
+      ctx, checkInstructions_cons, checkInstructions_nil, checkInstruction_unfold,
       valCheckStorePhysical, valCheckBinaryPhysical, valRepKind, mergeFallthrough,
       hCtxMem, hRem, Bind.bind, Except.bind, pure, Except.pure, Option.mapM, Option.map]
     rfl
@@ -550,7 +550,7 @@ theorem validateFunction_appendFunction
       .localGet rprLengthLocal,
       .i32LtU]) = .ok { fallthrough := some [], branches := [] } := by
     simp only [rprAppendOverflowWhen, rprAppendHeader, List.cons_append, List.nil_append,
-      ctx, checkInstructions_cons, checkInstructions_nil, checkInstruction,
+      ctx, checkInstructions_cons, checkInstructions_nil, checkInstruction_unfold,
       valCheckStorePhysical, valCheckBinaryPhysical, valRepKind, mergeFallthrough,
       hCtxMem, hRem, hLen, Bind.bind, Except.bind, pure, Except.pure,
       Option.mapM, Option.map]
@@ -560,7 +560,7 @@ theorem validateFunction_appendFunction
       .i32Const .uint32 (rprU32 (floorReportDescriptor.start + ResidentPanicReport.reportHeaderBytes)),
       .i32Add,
       .localSet rprRecordLocal] = .ok { fallthrough := some [], branches := [] } := by
-    simp only [ctx, checkInstructions_cons, checkInstructions_nil, checkInstruction,
+    simp only [ctx, checkInstructions_cons, checkInstructions_nil, checkInstruction_unfold,
       valCheckBinaryPhysical, valRepKind, hUsed, hRec, Bind.bind, Except.bind, pure,
       Except.pure, Option.mapM, Option.map]
     rfl
@@ -585,7 +585,7 @@ theorem validateFunction_appendFunction
           .i32Add,
           .localSet rprIndexLocal,
           .br rprCopyLoop] []]] = .ok { fallthrough := some [], branches := [] } := by
-    simp only [ctx, checkInstructions_cons, checkInstructions_nil, checkInstruction,
+    simp only [ctx, checkInstructions_cons, checkInstructions_nil, checkInstruction_unfold,
       valCheckLoadPhysical, valCheckStorePhysical, valCheckBinaryPhysical, valRepKind,
       mergeFallthrough, CheckContext.findLabel?, hCtxMem, hMsg, hRec, hLen, hIdx,
       Bind.bind, Except.bind, pure, Except.pure, Option.mapM, Option.map]
@@ -603,7 +603,7 @@ theorem validateFunction_appendFunction
       .i32Store .uint32 (rprU32 ResidentPanicReport.usedOffset),
       .ret] = .ok { fallthrough := none, branches := [] } := by
     simp only [rprAppendHeader, ctx, checkInstructions_cons, checkInstructions_nil,
-      checkInstruction, valCheckStorePhysical, valCheckBinaryPhysical, valRepKind,
+      checkInstruction_unfold, valCheckStorePhysical, valCheckBinaryPhysical, valRepKind,
       hCtxMem, hUsed, hRec, hLen, Bind.bind, Except.bind, pure, Except.pure,
       Option.mapM, Option.map]
     rfl
