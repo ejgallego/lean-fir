@@ -21,6 +21,7 @@ open private CodeSlots CodeSlots.refl CodeSlots.trans CodeSlots.append CodeSlots
 open private natArith_present_nonempty natArith_required_names policy_has_natArithmetic
   from FirTalos.Binary.JointNatBitwise
 open private calls_of_declCalls from FirTalos.Binary.LinkerNatArith
+open private ResidentNatArithmetic_rewrites from FirTalos.Binary.HelperStays
 
 theorem public_mem (q : Bool) : publicFn q ∈ natMulDivHelpers := by
   cases q <;> simp [publicFn, natMulDivHelpers]
