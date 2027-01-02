@@ -15,7 +15,7 @@ public import Fir.Wasm.Emit.ResidentRelease
 public import Fir.Wasm.Emit.ResidentRuntime
 public import Fir.Wasm.Emit.ResidentString
 public import Fir.Wasm.Emit.ResidentLinker
-public import Fir.Wasm.Emit.TailCall
+public import Fir.Wasm.Emit.TailCallCore
 
 @[expose] public section
 

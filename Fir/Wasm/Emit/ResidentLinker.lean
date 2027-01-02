@@ -28,7 +28,7 @@ public import Fir.Wasm.Emit.ResidentString
 public import Fir.Wasm.Emit.ResidentUSize
 public import Fir.Wasm.Emit.Source
 public import Fir.Wasm.Emit.CachedExport
-public import Fir.Wasm.Emit.TailCall
+public import Fir.Wasm.Emit.TailCallCore
 meta import Fir.Wasm.Emit.ResidentArray
 meta import Fir.Wasm.Emit.ResidentBigNumeric
 meta import Fir.Wasm.Emit.ResidentByteArray
@@ -57,7 +57,7 @@ meta import Fir.Wasm.Emit.ResidentString
 meta import Fir.Wasm.Emit.ResidentUSize
 meta import Fir.Wasm.Emit.Source
 meta import Fir.Wasm.Emit.CachedExport
-meta import Fir.Wasm.Emit.TailCall
+meta import Fir.Wasm.Emit.TailCallCore
 
 @[expose] public section
 
