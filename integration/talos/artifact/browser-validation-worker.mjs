@@ -9,6 +9,7 @@ import {
 import {
   CONCRETE_VALIDATION_BLOCKED_CASES,
   concreteValidationBlockers,
+  isByteArrayBlocker,
   executeConcreteValidationCase,
 } from "./concrete-validation-case.mjs";
 
@@ -188,9 +189,7 @@ async function runValidationCorpus() {
     "browser concrete validation blocker inventory drifted",
   );
   assert.ok(concreteBlocked.every((item) =>
-    item.blockers.some((blocker) =>
-      blocker.kind === "initial-runtime-object" &&
-      blocker.objectKind === "byteArray")),
+    item.blockers.some(isByteArrayBlocker)),
   "every browser-blocked validation case must expose the ByteArray layout boundary");
   return `PASS browser Worker Fetch shared semantic Wasm corpus ` +
     `(${matrix.selectedCases.length} semantic, ` +

@@ -38,6 +38,11 @@ export const CONCRETE_VALIDATION_BLOCKED_CASES = Object.freeze([
   "byte-array-get-high-bit",
   "byte-array-get-max",
   "byte-array-get-zero",
+  "byte-array-mk-bounds",
+  "byte-array-mk-cached-copy-on-write",
+  "byte-array-mk-empty",
+  "byte-array-mk-shared",
+  "byte-array-mk-spare-capacity",
   "byte-array-roundtrip",
   "byte-array-set-shared",
   "byte-array-set-unique",
@@ -188,6 +193,15 @@ export function concreteValidationBlockers(manifest) {
     blockers.push({ kind: "external-declaration", declaration });
   }
   return blockers;
+}
+
+/** The concrete host has no ByteArray layout yet: neither the objects nor the
+ * operations that `concreteValidationExternalRegistry` leaves out. */
+export function isByteArrayBlocker(blocker) {
+  return (blocker.kind === "initial-runtime-object" &&
+      blocker.objectKind === "byteArray") ||
+    (blocker.kind === "external-declaration" &&
+      blocker.declaration.startsWith("ByteArray."));
 }
 
 /** Execute one validation product through the concrete wasm32 memory host. */

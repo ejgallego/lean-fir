@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import {
   CONCRETE_VALIDATION_BLOCKED_CASES,
   concreteValidationBlockers,
+  isByteArrayBlocker,
   executeConcreteValidationCase,
 } from "./concrete-validation-case.mjs";
 
@@ -102,9 +103,7 @@ export async function checkConcreteValidationProducts(validationDirectory) {
     "concrete validation blocker inventory drifted",
   );
   assert.ok(blocked.every((item) =>
-    item.blockers.some((blocker) =>
-      blocker.kind === "initial-runtime-object" &&
-      blocker.objectKind === "byteArray")),
+    item.blockers.some(isByteArrayBlocker)),
   "every blocked validation case must expose the ByteArray layout boundary");
   return {
     executed,
