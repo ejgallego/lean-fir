@@ -903,7 +903,7 @@ private def reportOwnership (label : String) (expected : Nat × Nat)
       "heap constructor","projection","unbox","sharing test","destructive update","import",
       "multi-declaration","constant call","neither RC nor heap constructor"] do
     report ("accepted with " ++ feature) (total (accepted.filter (·.2.2.contains feature)))
-  unless total accepted == expected && total results == (443,725) do
+  unless total accepted == expected && total results == (447,730) do
     throwError "review ownership coverage for {label}"
 
 -- Exercise both paths into the same reuse join in a real capture.
@@ -977,9 +977,9 @@ def audit : CoreM Unit := do
       let why := fun a ok => if ok then "ok" else rejection a art.program
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
-  reportOwnership "Strict" (326,560) strict.reverse
-  reportOwnership "Tier 1" (394,640) results.reverse
-  unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
+  reportOwnership "Strict" (329,564) strict.reverse
+  reportOwnership "Tier 1" (397,644) results.reverse
+  unless seen.length == 447 && (seen.map Prod.fst).eraseDups.length == 447 &&
       pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set and checker coverage"
 
