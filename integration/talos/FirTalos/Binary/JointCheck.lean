@@ -302,6 +302,8 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
       fun op => (row op.row).map fun ⟨h⟩ => ⟨op, h⟩
   let natDivMod := orElse (some' (p := NatDiv.Typed m) (named ``Nat.div fun _ => objects? e 2))
     fun _ => some' (p := NatMod.Typed m) (named ``Nat.mod fun _ => objects? e 2)
+  let natDivModPow := orElse natDivMod
+    fun _ => some' (p := NatPow.Pow.Typed m) (named ``Nat.pow fun _ => objects? e 2)
   let floatsAndMul := orElse (orElse (orElse (orElse (orElse (orElse
     (some' (p := Floats.Covers (fun _ => True) m) (float? e))
     fun _ => some' (p := NatMul.Mul.Typed m) (named ``Nat.mul fun _ => objects? e 2))
@@ -309,7 +311,7 @@ def covers? : Proof (All.entry.covers m (.declaration n)) := do
     fun _ => some' (p := SmallToNat.Typed m) smallToNat)
     fun _ => some' (p := NatShiftLeft.ShiftLeft.Typed m) (named ``Nat.shiftLeft fun _ => objects? e 2))
     fun _ => some' (p := IntMul.IntMul.Typed m) (named ``Int.mul fun _ => objects? e 2))
-    fun _ => natDivMod
+    fun _ => natDivModPow
   let erasedBorrow := e.d.params[0]?.any (·.borrow)
   let alloc (_ : Unit) : Proof (ArrayAlloc.ArrayAllocTyped m n) := do
     let ⟨yes⟩ ← check (isArrayAlloc n = true)
@@ -352,7 +354,7 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
 
 #guard checksSignature ``Nat.log2 [tobject] tobject
 #guard [``Nat.add, ``Nat.sub, ``Nat.mul, ``Nat.land, ``Nat.lor, ``Nat.shiftRight,
-    ``Nat.shiftLeft, ``Int.mul, ``Nat.div, ``Nat.mod].all fun n =>
+    ``Nat.shiftLeft, ``Int.mul, ``Nat.div, ``Nat.mod, ``Nat.pow].all fun n =>
   checksSignature n [tobject, tobject] tobject
 #guard [``String.Pos.Raw.next, ``String.Pos.Raw.prev].all fun n =>
   checksSignature n [object, tobject] tobject
@@ -401,6 +403,8 @@ private def checksSignature (n : Name) (types : List Expr) (result : Expr)
 #guard !(checksSignature ``Nat.div [tobject] tobject)
 #guard !(checksSignature ``Nat.mod [tobject, tobject] tobject false)
 #guard !(checksSignature ``Nat.mod [tobject] tobject)
+#guard !(checksSignature ``Nat.pow [tobject, tobject] tobject false)
+#guard !(checksSignature ``Nat.pow [tobject] tobject)
 #guard !(checksSignature ``Nat.land [tobject, tobject] tobject false)
 #guard !(checksSignature ``String.Pos.Raw.next [object, tobject] tobject false)
 #guard !(checksSignature ``String.Pos.Raw.extract [object, tobject] object)

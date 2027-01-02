@@ -7,6 +7,7 @@ import FirTalos.Binary.JointByteArraySize
 import FirTalos.Binary.JointByteArraySizeAndReads
 import FirTalos.Binary.JointNatBitwise
 import FirTalos.Binary.JointNatDiv
+import FirTalos.Binary.JointNatPow
 import FirTalos.Binary.JointStringPosRawExtract
 import FirTalos.Binary.JointUSizeRepr
 import FirTalos.Binary.JointPlatform
@@ -70,6 +71,7 @@ The borrowing operations are proved for `tablePrimitives` and `tableHostIn`.
     `ByteArray.emptyWithCapacity`, `ByteArray.push`, and `ByteArray.copySlice`.
 25. `Platform.entry` covers `System.Platform.getNumBits`.
 27. `NatDiv.entry` and `NatMod.entry` cover arbitrary-precision `Nat.div` and `Nat.mod`.
+28. `NatPow.entry` covers arbitrary-precision `Nat.pow`.
 -/
 
 set_option autoImplicit false
@@ -392,8 +394,12 @@ private noncomputable def natDivMod : HelperEntry tablePrimitives tableHostIn :=
     rintro t rfl eq
     exact absurd (CallTarget.declaration.inj eq) (by decide))
 
+private noncomputable def natDivModPow : HelperEntry tablePrimitives tableHostIn :=
+  natDivMod.union NatPow.entry (by
+    rintro t (rfl | rfl) eq <;> exact absurd (CallTarget.declaration.inj eq) (by decide))
+
 /-- All 16 IEEE-754 `Float` primitives, arbitrary-precision `Nat.mul`, `Nat.shiftLeft`, `Int.mul`,
-`Nat.div`, `Nat.mod`, `UInt32.decEq`, and `UInt8.toNat`, `UInt8.toBitVec`, `UInt16.toNat`. -/
+`Nat.div`, `Nat.mod`, `Nat.pow`, `UInt32.decEq`, and `UInt8.toNat`, `UInt8.toBitVec`, `UInt16.toNat`. -/
 private noncomputable def floatsAndMul : HelperEntry tablePrimitives tableHostIn :=
   (((((Floats.released.union NatMul.entry (by
     rintro t ⟨n, eq, hPure⟩ rfl
@@ -435,8 +441,8 @@ private noncomputable def floatsAndMul : HelperEntry tablePrimitives tableHostIn
     · exact absurd (CallTarget.declaration.inj eq) (by decide)
     · cases eq; cases op <;> simp [SmallToNat.Op.name, SmallToNat.Op.row] at hOp
     · exact absurd (CallTarget.declaration.inj eq) (by decide))).union
-  natDivMod (by
-    rintro t (((((⟨n, eq, hPure⟩ | eq) | eq) | ⟨m, eq, op, hOp⟩) | eq) | eq) (rfl | rfl)
+  natDivModPow (by
+    rintro t (((((⟨n, eq, hPure⟩ | eq) | eq) | ⟨m, eq, op, hOp⟩) | eq) | eq) ((rfl | rfl) | rfl)
     · cases eq
       have hF : LinkerFloat.pureFloatDecls.contains ``Nat.div = false := by decide +kernel
       have hT : LinkerFloat.pureFloatDecls.contains ``Nat.div = true := hPure
@@ -445,6 +451,10 @@ private noncomputable def floatsAndMul : HelperEntry tablePrimitives tableHostIn
       have hF : LinkerFloat.pureFloatDecls.contains ``Nat.mod = false := by decide +kernel
       have hT : LinkerFloat.pureFloatDecls.contains ``Nat.mod = true := hPure
       rw [hT] at hF; cases hF
+    · cases eq
+      have hF : LinkerFloat.pureFloatDecls.contains ``Nat.pow = false := by decide +kernel
+      have hT : LinkerFloat.pureFloatDecls.contains ``Nat.pow = true := hPure
+      rw [hT] at hF; cases hF
     all_goals first
       | exact absurd (CallTarget.declaration.inj eq) (by decide)
       | (cases eq; cases op <;> simp [SmallToNat.Op.name, SmallToNat.Op.row] at hOp))
@@ -452,11 +462,11 @@ private noncomputable def floatsAndMul : HelperEntry tablePrimitives tableHostIn
 private def floatsAndMulNames : List Name :=
   LinkerFloat.pureFloatDecls.toList ++
     [``Nat.mul, ``UInt32.decEq, ``UInt8.toNat, ``UInt8.toBitVec, ``UInt16.toNat,
-     ``Nat.shiftLeft, ``Int.mul, ``Nat.div, ``Nat.mod]
+     ``Nat.shiftLeft, ``Int.mul, ``Nat.div, ``Nat.mod, ``Nat.pow]
 
 private theorem floatsAndMul_mem {t : CallTarget} (h : floatsAndMul.owns t) :
     ∃ n, t = .declaration n ∧ n ∈ floatsAndMulNames := by
-  rcases h with (((((⟨n, rfl, hPure⟩ | rfl) | rfl) | ⟨n, rfl, op, rfl⟩) | rfl) | rfl) | (rfl | rfl)
+  rcases h with (((((⟨n, rfl, hPure⟩ | rfl) | rfl) | ⟨n, rfl, op, rfl⟩) | rfl) | rfl) | ((rfl | rfl) | rfl)
   · exact ⟨n, rfl, List.mem_append_left _ (Array.mem_toList_iff.mpr (Array.contains_iff_mem.mp hPure))⟩
   · exact ⟨``Nat.mul, rfl, List.mem_append_right _ (by simp)⟩
   · exact ⟨``UInt32.decEq, rfl, List.mem_append_right _ (by simp)⟩
@@ -466,6 +476,7 @@ private theorem floatsAndMul_mem {t : CallTarget} (h : floatsAndMul.owns t) :
   · exact ⟨``Int.mul, rfl, List.mem_append_right _ (by simp)⟩
   · exact ⟨``Nat.div, rfl, List.mem_append_right _ (by simp)⟩
   · exact ⟨``Nat.mod, rfl, List.mem_append_right _ (by simp)⟩
+  · exact ⟨``Nat.pow, rfl, List.mem_append_right _ (by simp)⟩
 
 private theorem outside_stage6 {n : Name}
     (hMem : n ∈ ownedNames ++ bitwiseAndStringNames ++ floatsAndMulNames) :

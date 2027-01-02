@@ -2847,5 +2847,3 @@ theorem wp_powComputeLimbBounds {n : Wasm.Module} {rest : Wasm.Program} {Q : Was
 end PeekAndInterval
 
 end FirTalos.Linking.Joint.NatPow
-
-

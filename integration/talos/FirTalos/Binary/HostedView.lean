@@ -15,9 +15,9 @@ import all FirTalos.HostedReads
 # Hosted memory and linked memory
 
 The linked module has data in memory that the hosted model does not have: the
-table of the free lists, the panic report, and one link word in each released
-block. All other bytes are equal. So each source heap that explains the hosted
-memory also explains the linked memory (`Mirrors.heapRel`).
+table of the free lists, the panic report, and the link word and dead payload of
+each released block. All other bytes are equal. So each source heap that explains
+the hosted memory also explains the linked memory (`Mirrors.heapRel`).
 
 A read of a live object therefore gives the same result in both memories. The
 guard of the hosts says that the object is live.
