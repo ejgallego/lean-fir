@@ -27,7 +27,7 @@ fi
 # and single-process audits stay outside this lock so they do not stall other
 # worktrees' Lake builds.
 case $label in
-  build|examples|scalar-surface-build|\
+  build|examples|validation-build|scalar-surface-build|\
   proof-trust|talos-check|blueprint-deps|blueprint|blueprint-test-deps|land-gate)
     if [[ ${FIR_BUILD_LOCK:-1} != 0 && ${FIR_BUILD_LOCK_HELD:-0} != 1 && -z ${CI:-} ]] \
         && command -v flock >/dev/null 2>&1; then

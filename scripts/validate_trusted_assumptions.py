@@ -67,51 +67,64 @@ AXIOM_RE = re.compile(r"^\s*axiom\s+([A-Za-z_][A-Za-z0-9_'.]*)", re.MULTILINE)
 PARTIAL_DEF_RE = re.compile(r"^\s*partial\s+def\s+", re.MULTILINE)
 
 
+_LEAN_OUTSIDE_RE = re.compile(r'--[^\n]*|/-|"(?:\\.|[^"\\])*"|"')
+_LEAN_INSIDE_COMMENT_RE = re.compile(r'/-|-/')
+_NON_NEWLINE_RE = re.compile(r'[^\n]')
+
+
+def _blank_preserve_newlines(fragment: str) -> str:
+    return _NON_NEWLINE_RE.sub(" ", fragment)
+
+
 def lean_code(text: str) -> str:
     """Replace Lean comments and string contents while preserving newlines."""
     output: list[str] = []
-    index = 0
-    block_depth = 0
-    in_string = False
-    while index < len(text):
-        if block_depth:
-            if text.startswith("/-", index):
-                output.extend("  ")
-                block_depth += 1
-                index += 2
-            elif text.startswith("-/", index):
-                output.extend("  ")
-                block_depth -= 1
-                index += 2
-            else:
-                output.append("\n" if text[index] == "\n" else " ")
-                index += 1
-        elif in_string:
-            if text[index] == "\\" and index + 1 < len(text):
-                output.extend("  ")
-                index += 2
-            elif text[index] == '"':
-                output.append(" ")
-                in_string = False
-                index += 1
-            else:
-                output.append("\n" if text[index] == "\n" else " ")
-                index += 1
-        elif text.startswith("--", index):
-            while index < len(text) and text[index] != "\n":
-                output.append(" ")
-                index += 1
-        elif text.startswith("/-", index):
-            output.extend("  ")
-            block_depth = 1
-            index += 2
-        elif text[index] == '"':
+    pos = 0
+    length = len(text)
+    while pos < length:
+        match = _LEAN_OUTSIDE_RE.search(text, pos)
+        if match is None:
+            output.append(text[pos:])
+            break
+        start, end = match.span()
+        if start > pos:
+            output.append(text[pos:start])
+        token = match.group(0)
+        if token == "/-":
+            output.append("  ")
+            pos = end
+            depth = 1
+            while depth > 0:
+                comment_match = _LEAN_INSIDE_COMMENT_RE.search(text, pos)
+                if comment_match is None:
+                    output.append(_blank_preserve_newlines(text[pos:]))
+                    pos = length
+                    break
+                _, comment_end = comment_match.span()
+                output.append(_blank_preserve_newlines(text[pos:comment_end]))
+                depth += 1 if comment_match.group(0) == "/-" else -1
+                pos = comment_end
+        elif token.startswith("--"):
+            output.append(" " * (end - start))
+            pos = end
+        elif token == '"':
             output.append(" ")
-            in_string = True
-            index += 1
+            index = end
+            while index < length:
+                if text[index] == "\\" and index + 1 < length:
+                    output.append("  ")
+                    index += 2
+                elif text[index] == '"':
+                    output.append(" ")
+                    index += 1
+                    break
+                else:
+                    output.append("\n" if text[index] == "\n" else " ")
+                    index += 1
+            pos = index
         else:
-            output.append(text[index])
-            index += 1
+            output.append(_blank_preserve_newlines(token))
+            pos = end
     return "".join(output)
 
 

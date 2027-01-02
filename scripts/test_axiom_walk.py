@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the axiom walk on small compiled files, including the case that Lean misses."""
 
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import shutil
@@ -31,16 +32,44 @@ class AxiomWalkTests(unittest.TestCase):
         ).strip()
         cls.env = {**os.environ, "LEAN_PATH": f"{cls.dir}{os.pathsep}{library}"}
         shutil.copy(REPRO / "Defs.lean", cls.dir / "Defs.lean")
-        cls.compile("Defs")
-        cls.compile("Uses", USES)
-        cls.compile("Clean", "theorem fine (p : Prop) (h : p) : p := h\n")
-        cls.compile("Choice", "theorem em (p : Prop) : p ∨ ¬p := Classical.em p\n")
-        cls.compile("Hole", "theorem hole : 0 = 1 := sorry\n")
-        cls.compile("Proof", "import Defs\ntheorem inner : 0 = 1 := bad\n"
-                    "theorem outer : 0 = 1 := inner\n")
-        cls.compile("Hidden", "module\npublic axiom hiddenBad : 0 = 1\n"
-                    "public theorem sealed : 0 = 1 := hiddenBad\n")
-        cls.compile("UsesHidden", "import Hidden\ntheorem user : 0 = 1 := sealed\n")
+        workers = min(8, os.cpu_count() or 4)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            wave1 = [
+                ("Defs", None),
+                ("Clean", "theorem fine (p : Prop) (h : p) : p := h\n"),
+                ("Choice", "theorem em (p : Prop) : p ∨ ¬p := Classical.em p\n"),
+                ("Hole", "theorem hole : 0 = 1 := sorry\n"),
+                ("Hidden", "module\npublic axiom hiddenBad : 0 = 1\n"
+                           "public theorem sealed : 0 = 1 := hiddenBad\n"),
+            ]
+            for future in [pool.submit(cls.compile, name, text) for name, text in wave1]:
+                future.result()
+            wave2 = [
+                ("Uses", USES),
+                ("Proof", "import Defs\ntheorem inner : 0 = 1 := bad\n"
+                          "theorem outer : 0 = 1 := inner\n"),
+                ("UsesHidden", "import Hidden\ntheorem user : 0 = 1 := sealed\n"),
+            ]
+            for future in [pool.submit(cls.compile, name, text) for name, text in wave2]:
+                future.result()
+            walk_cases = [
+                ("Uses",),
+                ("Proof",),
+                ("UsesHidden",),
+                ("Hole",),
+                ("Clean",),
+                ("Choice",),
+                ("--prefix", "Defs", "Clean", "Uses"),
+                ("--except", "inner=bad", "Proof"),
+                ("--except", "inner=bad", "--except", "outer=bad", "Proof"),
+                ("--except", "fine=bad", "Clean"),
+                ("--except", "missing=bad", "Clean"),
+                (),
+                ("--unknown", "Clean"),
+                ("--except", "fine", "Clean"),
+            ]
+            futures = {args: pool.submit(cls._run_walk, *args) for args in walk_cases}
+            cls._walk_cache = {args: future.result() for args, future in futures.items()}
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -57,11 +86,18 @@ class AxiomWalkTests(unittest.TestCase):
             cwd=ROOT, env=cls.env, check=True, capture_output=True,
         )
 
-    def walk(self, *args: str) -> subprocess.CompletedProcess:
+    @classmethod
+    def _run_walk(cls, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
             ["lean", "--run", str(WALK), *args],
-            cwd=ROOT, env=self.env, capture_output=True, text=True,
+            cwd=ROOT, env=cls.env, capture_output=True, text=True,
         )
+
+    def walk(self, *args: str) -> subprocess.CompletedProcess:
+        cached = self._walk_cache.get(args)
+        if cached is not None:
+            return cached
+        return self._run_walk(*args)
 
     def test_finds_axiom_in_the_type_of_a_structure_field(self) -> None:
         result = self.walk("Uses")

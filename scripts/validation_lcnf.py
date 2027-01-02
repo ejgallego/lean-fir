@@ -1527,7 +1527,10 @@ class LcnfAdapter:
         completed = run(
             command,
             context.root,
-            extra_env={"LEAN_PATH": self.lean_path},
+            extra_env={
+                "LEAN_PATH": self.lean_path,
+                "FIR_VALIDATION_LCNF_OUT_DIR": str(context.out_dir),
+            },
         )
         execution_artifacts = write_process_artifacts(
             context.out_dir / self.name, completed, self.name
