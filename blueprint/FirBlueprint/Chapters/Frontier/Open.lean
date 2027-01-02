@@ -50,9 +50,19 @@ bounded runs.
 
 :::theorem "open-part3-helper-wide-nat-div-mod-pow" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
 *Part 3 helper family (`count-3-helpers`):* Resolve tight-margin headroom for
-wide `Nat.div`, `Nat.mod`, and `Nat.pow` (production selection with private
-workspace vs. headroom charge) and prove linked `All.entry` membership with
-room and exhaustion bounds.
+wide `Nat.pow` (production selection with private workspace vs. headroom charge)
+and prove linked `All.entry` membership with room and exhaustion bounds.
+`Nat.div` and `Nat.mod` are done ({bpref "open-part3-helper-nat-div-mod"}[]).
+:::
+
+:::theorem "open-part3-helper-nat-div-mod" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (lean := "FirTalos.Linking.Joint.NatDiv.entry, FirTalos.Linking.Joint.NatMod.entry") (uses := "v2-joint-table-contract")
+*Part 3 helper family (`count-3-helpers`, closed):*
+`FirTalos.Linking.Joint.NatDiv.entry` and `FirTalos.Linking.Joint.NatMod.entry`
+prove `All.entry` membership of arbitrary-precision `Nat.div` and `Nat.mod`.
+The wide case scans the digits of the dividend in place, restores them, and
+allocates only the result, so it needs no workspace charge. Single-limb divisors
+and short quotients have their own loops, and all three cases share one proof of
+allocation and exhaustion.
 :::
 
 :::theorem "open-part3-helper-int-mul" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (lean := "FirTalos.Linking.Joint.IntMul.entry") (uses := "v2-joint-table-contract")

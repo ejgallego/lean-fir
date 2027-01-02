@@ -55,8 +55,9 @@ modifying the source semantics or top-level theorem.
 the first goal `Joint.tableCorrect` ({bpref "v2-table-correct"}[]),
 `FirTalos.Linking.warmUnchanged` ({bpref "open-part2-warm-unchanged"}[]), all
 five registered Lean `v4.37.1` signatures ({bpref "v2-signature-gaps"}[]),
-`Int.ofNat`, `Int.mul`, and `Nat.shiftLeft` ({bpref "open-part3-helper-int-of-nat"}[],
-{bpref "open-part3-helper-int-mul"}[], {bpref "open-part3-helper-float-and-nat-staged"}[]),
+`Int.ofNat`, `Int.mul`, `Nat.shiftLeft`, `Nat.div`, and `Nat.mod`
+({bpref "open-part3-helper-int-of-nat"}[], {bpref "open-part3-helper-int-mul"}[],
+{bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-nat-div-mod"}[]),
 and `Covers typedBinaryBackend` ({bpref "open-covers-stage4-link"}[]) are
 kernel-proved. The
 {ref "high-level-overview"}[overview] lists the conditions that are still open,
@@ -68,7 +69,7 @@ open obligations ({bpref "open-part1-unrefined-lowering"}[],
 {bpref "open-part3-public-io-and-privacy"}[]) completes the goal.
 :::
 
-:::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, v2-joint-table-contract, v2-table-correct, v2-main-theorem-facade, open-part1-unrefined-lowering, open-part1-public-report-boundary, open-part2-warm-unchanged, open-part3-helper-int-of-nat, open-part3-helper-wide-nat-div-mod-pow, open-part3-helper-int-mul, open-part3-helper-float-and-nat-staged, open-part3-helper-container-writes, open-part3-bridge-to-correct, open-part3-imports-covered, open-part3-public-io-and-privacy, open-covers-stage4-link, behavior-refines-trans")
+:::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, v2-joint-table-contract, v2-table-correct, v2-main-theorem-facade, open-part1-unrefined-lowering, open-part1-public-report-boundary, open-part2-warm-unchanged, open-part3-helper-int-of-nat, open-part3-helper-wide-nat-div-mod-pow, open-part3-helper-nat-div-mod, open-part3-helper-int-mul, open-part3-helper-float-and-nat-staged, open-part3-helper-container-writes, open-part3-bridge-to-correct, open-part3-imports-covered, open-part3-public-io-and-privacy, open-covers-stage4-link, behavior-refines-trans")
 Assemble source preservation, Pure Wasm32 lowering and sticky RC, Tier 1 hosted
 simulation ({bpref "tier1-core-refinement"}[]), the unified joint-table binary
 contract ({bpref "v2-joint-table-contract"}[]), and `Covers`
