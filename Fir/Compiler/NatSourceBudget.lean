@@ -1,6 +1,8 @@
-import Fir.Compiler.HeapHeadroom
-import Fir.Compiler.NatPowerAllocation
-import Fir.Compiler.PrimitiveTable
+module
+
+public import Fir.Compiler.HeapHeadroom
+public import Fir.Compiler.NatPowerAllocation
+public import Fir.Compiler.PrimitiveTable
 
 /-!
 # The charge paid by a successful source arithmetic call
@@ -9,6 +11,8 @@ The table determines the answer and `build` constructs its source object.
 Read the cost from that construction and from the state actually reached in
 a small run, including the trace budget. This works at any permissible base.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Compiler.NatAllocation

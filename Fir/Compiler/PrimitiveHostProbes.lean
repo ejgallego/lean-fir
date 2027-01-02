@@ -1,5 +1,9 @@
-import Fir.Compiler.PrimitiveHost
-import Fir.Compiler.PrimitiveTableProbes
+module
+
+public import Fir.Compiler.PrimitiveHost
+public import Fir.Compiler.PrimitiveTableProbes
+meta import Fir.Compiler.PrimitiveHost
+meta import Fir.Compiler.PrimitiveTableProbes
 
 /-!
 # The Wasm32 host answers at the compiled signatures
@@ -8,6 +12,8 @@ The proof in `PrimitiveHost` lets a host run out of memory or refuse together
 with the source. These runs show real answers: every entry is called on words in
 a small memory, and the word it returns decodes to the result in the source.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.PrimitiveHostProbes
 

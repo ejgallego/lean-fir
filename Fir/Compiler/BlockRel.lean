@@ -1,4 +1,6 @@
-import Fir.Compiler.HeapHeadroom
+module
+
+public import Fir.Compiler.HeapHeadroom
 
 /-!
 # Memory use of allocating helpers
@@ -11,6 +13,8 @@ its block. The two halves of `Contract.Frugal` then follow.
 This is a relation on new blocks and not an invariant of the heap: `Array.pop`
 shrinks the contents and keeps the block.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete.SpecHeap
 

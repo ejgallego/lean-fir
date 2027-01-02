@@ -1,6 +1,8 @@
-import Fir.Compiler.ByteArrayWriteHost
-import Fir.Compiler.OwnedArguments
-import Fir.Wasm.Emit.ResidentByteArray
+module
+
+public import Fir.Compiler.ByteArrayWriteHost
+public import Fir.Compiler.OwnedArguments
+public import Fir.Wasm.Emit.ResidentByteArray
 
 /-!
 # Capacity-preserving byte array push host
@@ -17,6 +19,8 @@ matching `ResidentByteArray.pushFunctionFor .trusted`:
 All proofs about result values, unchanged arguments, and memory growth are
 independent of program `Ownership` / `Owned` invariants.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

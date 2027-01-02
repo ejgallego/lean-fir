@@ -1,8 +1,13 @@
-import Fir.Compiler.PrimitiveTable
-import Fir.Compiler.PrimitiveString
-import Fir.Compiler.PrimitiveHost
-import Fir.Compiler.HeapHeadroom
-import Fir.Wasm.Concrete.NatShortDivision
+module
+
+public import Fir.Compiler.PrimitiveTable
+public import Fir.Compiler.PrimitiveString
+public import Fir.Compiler.PrimitiveHost
+public import Fir.Compiler.HeapHeadroom
+public import Fir.Wasm.Concrete.NatShortDivision
+import all Init.Prelude
+
+@[expose] public section
 
 set_option autoImplicit false
 

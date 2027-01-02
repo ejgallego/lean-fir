@@ -1,8 +1,14 @@
-import Fir.Compiler.InventoryProbes
-import Fir.Compiler.PrimitiveSignatures
+module
+
+public import Fir.Compiler.InventoryProbes
+public import Fir.Compiler.PrimitiveSignatures
+meta import Fir.Compiler.InventoryProbes
+meta import Fir.Compiler.PrimitiveSignatures
 
 /-! Compare the declared type and ownership to Lean's own impure signature.
 Changing one ownership flag must be observable even when the ABI is unchanged. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Compiler.PrimitiveSignatures

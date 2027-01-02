@@ -1,4 +1,6 @@
-import Fir.Compiler.ReleasedHost
+module
+
+public import Fir.Compiler.ReleasedHost
 
 /-!
 # Capacity-preserving byte array construction
@@ -9,6 +11,8 @@ Keep the capacity until the allocation, including when a released block is
 reused. The standard container extent charges oversized requests before
 any narrowing to a header word.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

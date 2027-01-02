@@ -1,6 +1,11 @@
-import Fir.Compiler.Contract
-import Fir.Compiler.LCNF
-import Lean.Elab.Command
+module
+
+public import Fir.Compiler.Contract
+public import Fir.Compiler.LCNF
+public import Lean.Elab.Command
+meta import Fir.Compiler.Contract
+meta import Fir.Compiler.LCNF
+meta import Lean.Elab.Command
 
 /-!
 # Every resident primitive compiles on its own
@@ -12,6 +17,8 @@ call to it. A helper that relies
 on another helper family is thus tested without a program that installs that
 family by accident.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.InventoryProbes
 

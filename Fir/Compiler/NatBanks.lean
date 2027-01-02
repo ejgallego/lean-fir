@@ -1,4 +1,6 @@
-import Fir.Compiler.NatSourceBudget
+module
+
+public import Fir.Compiler.NatSourceBudget
 
 /-!
 # Private workspace layouts for natural arithmetic
@@ -9,6 +11,8 @@ A selector word and padding keep both objects aligned. The experiment in
 `bugs/repro/NatPrivateWorkspace.lean` reserves this prefix at link time.
 The production compiler does not yet request it.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Compiler.NatBanks

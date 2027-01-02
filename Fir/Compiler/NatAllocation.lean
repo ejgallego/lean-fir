@@ -1,7 +1,9 @@
-import Fir.Compiler.HeapRepresents
-import Fir.Wasm.Concrete.NatShortDivision
-import Fir.Wasm.Concrete.NatWorkspace
-import Fir.Wasm.Concrete.SpecHeapReuse
+module
+
+public import Fir.Compiler.HeapRepresents
+public import Fir.Wasm.Concrete.NatShortDivision
+public import Fir.Wasm.Concrete.NatWorkspace
+public import Fir.Wasm.Concrete.SpecHeapReuse
 
 /-!
 # Result bytes and temporary bytes of resident natural arithmetic
@@ -11,6 +13,8 @@ the way there. We bound these requests separately from the space retained
 after the call. A bound on temporary bytes is useful only at a frontier
 that leaves those bytes available.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.NatAllocation
 

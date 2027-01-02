@@ -1,6 +1,11 @@
-import Fir.Compiler.FloatMeaning
-import Fir.Compiler.InventoryProbes
-import Fir.Compiler.PrimitiveHost
+module
+
+public import Fir.Compiler.FloatMeaning
+public import Fir.Compiler.InventoryProbes
+public import Fir.Compiler.PrimitiveHost
+meta import Fir.Compiler.FloatMeaning
+meta import Fir.Compiler.InventoryProbes
+meta import Fir.Compiler.PrimitiveHost
 
 /-!
 # Differential checks for private floating-point calls
@@ -9,6 +14,8 @@ Use Lean's real impure signatures to build the caller. Compare the return of
 the source interpreter with an independent native calculation. The binary
 checks reuse these same programs and operands.
 -/
+
+public section
 
 set_option autoImplicit false
 

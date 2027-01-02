@@ -1,3 +1,6 @@
+module
+
+
 /-!
 # Products in the generic square-and-multiply loop
 
@@ -5,6 +8,8 @@ The two evolving exponents satisfy `i < k`. The unprocessed bits contribute
 `k * w` to the final exponent. Track both facts in one induction so the
 product count, largest product and total size use the same schedule.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.NatPowerCost
 

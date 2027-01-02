@@ -1,4 +1,6 @@
-import Fir.Compiler.Target
+module
+
+public import Fir.Compiler.Target
 
 /-!
 # Permanent Meta-Checks for `Fir.Compiler.Target` and `Fir.LeanIR.Arch`
@@ -14,6 +16,8 @@ and Astra's review are provably IMPOSSIBLE under the hardened `Target.lean` and
 6. Existential start hiding is impossible: a bad related start refutes `ArtifactRefines` (`no_hidden_bad_start`).
 7. `ImpureType.ofExpr?` classifies all 12 canonical `LCNF.ImpureType.*` constants including `lcVoid` (`impureType_canonical_12`).
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.TargetProbes
 
@@ -166,7 +170,7 @@ theorem impureType_rejects_nonempty_univ :
 /-- Minimal backend whose `Artifact` and `Export` flags are directly executed by
 `TargetBehaves`, verifying that `ArtifactRefines` binds syntactically to BOTH
 `art.artifact` and `art.exportSymbol`. -/
-private def swapProbeBackend (artifactOk exportOk : Bool) : TargetBackend .bits32 where
+def swapProbeBackend (artifactOk exportOk : Bool) : TargetBackend .bits32 where
   Artifact := Bool
   Export := Bool
   EntryAbi := Unit
@@ -175,7 +179,7 @@ private def swapProbeBackend (artifactOk exportOk : Bool) : TargetBackend .bits3
   lookupExport := fun _ _ => some (exportOk, ())
   Supported := fun _ _ => True
 
-private def swapProbeArtifact (artifactOk exportOk : Bool) :
+def swapProbeArtifact (artifactOk exportOk : Bool) :
     CompiledArtifact (swapProbeBackend artifactOk exportOk) ⟨#[]⟩ #[] `entry where
   artifact := artifactOk
   exportSymbol := exportOk
@@ -183,7 +187,7 @@ private def swapProbeArtifact (artifactOk exportOk : Bool) :
   compiled := rfl
   exported := rfl
 
-private def swapProbeTargetBehaves (artVal expVal : Bool) (_ : Unit)
+def swapProbeTargetBehaves (artVal expVal : Bool) (_ : Unit)
     (b : Behavior Unit Unit Empty) : Prop :=
   b = .terminates #[] (if artVal && expVal then 0 else 1) ()
 

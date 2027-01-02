@@ -1,5 +1,9 @@
-import Fir.Compiler.NatBanks
-import Fir.Wasm.Emit.ResidentPanicReport
+module
+
+public import Fir.Compiler.NatBanks
+public import Fir.Wasm.Emit.ResidentPanicReport
+import all Init.Prelude
+import all Fir.Wasm.Emit.ResidentNatArithmetic
 
 /-!
 # Planning the private arithmetic prefix after pruning
@@ -12,6 +16,8 @@ link unchanged. The marker communicates the extent to the bytes-only loader.
 This plans space only. Reusing the same address for several operations also
 requires a lifetime argument before enabling the specialized helpers.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Compiler.NatBanks
@@ -81,7 +87,7 @@ theorem division (p : Plan) {f : Fir.Wasm.Function} (row : f ∈ p.linked.functi
   · exact ⟨.power, rfl, by decide⟩
   · exact ⟨.division, rfl, Nat.le_refl _⟩
 
-private def finish (linked : Fir.Wasm.Module) (desc : ResidentPanicReport.Descriptor)
+def finish (linked : Fir.Wasm.Module) (desc : ResidentPanicReport.Descriptor)
     (area : Option Area) (marked : linked.dataSegments = segments area) :
     Except String Plan := do
   if h : choose linked.functions = area ∧ desc.start = extent area ∧

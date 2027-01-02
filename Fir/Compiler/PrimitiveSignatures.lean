@@ -1,5 +1,8 @@
-import Fir.LeanIR.Spec.Ownership.Args
-import Fir.Wasm.ValidateLaws
+module
+
+public import Fir.LeanIR.Spec.Ownership.Args
+public import Fir.Wasm.ValidateLaws
+import all Init.Prelude
 
 /-!
 # Checked source signatures for private primitives
@@ -10,6 +13,8 @@ The registry describes Lean's actual signatures. Membership does not
 establish that a helper handles the corresponding ownership or value range.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 namespace Fir.Compiler.PrimitiveSignatures
 open Lean Fir.LeanIR Fir.Wasm
@@ -19,7 +24,7 @@ structure Row where
   params : List (ImpureType × Bool)
   result : ImpureType
 
-private def sizeOfBorrowed (name : Name) : Row :=
+def sizeOfBorrowed (name : Name) : Row :=
   ⟨name, [(.object, true)], .tagged⟩
 
 def stringBytes := sizeOfBorrowed `String.utf8ByteSize

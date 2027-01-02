@@ -1,4 +1,6 @@
-import Fir.Compiler.HeapReuse
+module
+
+public import Fir.Compiler.HeapReuse
 
 /-!
 # What the number helpers may assume
@@ -7,6 +9,8 @@ The emitted helpers validate a big number before they read it. `HeapRel` and `Fr
 give all that the validators check. Only the least address is left, which the layout of the
 linked module gives.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Wasm.Concrete.SpecHeap

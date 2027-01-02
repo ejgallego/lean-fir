@@ -1,7 +1,11 @@
-import Fir.Compiler.ArrayWrites
-import Fir.Compiler.ReleasedHost
-import Fir.Wasm.Concrete.SpecHeapArray
-import Fir.Wasm.Concrete.ArrayMutationCorrectness
+module
+
+public import Fir.Compiler.ArrayWrites
+public import Fir.Compiler.ReleasedHost
+public import Fir.Wasm.Concrete.SpecHeapArray
+public import Fir.Wasm.Concrete.ArrayMutationCorrectness
+
+@[expose] public section
 
 set_option autoImplicit false
 

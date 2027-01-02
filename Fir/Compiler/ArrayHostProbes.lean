@@ -1,5 +1,9 @@
-import Fir.Compiler.ArrayHost
-import Fir.Compiler.PrimitiveHostProbes
+module
+
+public import Fir.Compiler.ArrayHost
+public import Fir.Compiler.PrimitiveHostProbes
+meta import Fir.Compiler.ArrayHost
+meta import Fir.Compiler.PrimitiveHostProbes
 
 /-!
 # Array reads at the compiled signatures
@@ -8,6 +12,8 @@ Every array read runs on both sides, on the array `#["abc", 7]` in a small
 memory. Each must answer and return the same thing. The reads that check the
 index also run out of bounds: they return the default and report the message.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.ArrayHostProbes
 

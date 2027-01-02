@@ -1,4 +1,6 @@
-import Fir.Compiler.ByteArrayPushHost
+module
+
+public import Fir.Compiler.ByteArrayPushHost
 
 /-!
 # Capacity-preserving `ByteArray.copySlice` host
@@ -19,6 +21,8 @@ matching `ResidentByteArray.copySliceFunctionFor .trusted`:
 All proofs about result values, unchanged arguments, and memory growth are
 independent of program `Ownership` / `Owned` invariants.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

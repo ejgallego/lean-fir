@@ -1,5 +1,7 @@
-import Fir.Compiler.NatAllocation
-import Fir.Compiler.NatPowerCost
+module
+
+public import Fir.Compiler.NatAllocation
+public import Fir.Compiler.NatPowerCost
 
 /-!
 # Resource bounds for resident natural powers
@@ -8,6 +10,8 @@ For a single set bit we can compute the exact destination index before
 allocating. A generic power instead makes a sequence of products. The
 first calculation needs no heap workspace.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.NatAllocation
 

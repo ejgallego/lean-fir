@@ -1,5 +1,7 @@
-import Fir.Compiler.ArrayHost
-import Fir.Compiler.ReuseBoundary
+module
+
+public import Fir.Compiler.ArrayHost
+public import Fir.Compiler.ReuseBoundary
 
 /-!
 # The host that allocates from the released blocks
@@ -26,6 +28,8 @@ The primitives of `scalarTable` need not even prove that. `leaf_fresh` is `Fresh
 for all strings, naturals, integers, boxes and byte arrays, and
 `tableHostIn_related` is the refinement for the whole table.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Compiler.Primitives

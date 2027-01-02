@@ -1,5 +1,9 @@
-import Fir.Compiler.InventoryProbes
-import Fir.Compiler.OwnedArguments
+module
+
+public import Fir.Compiler.InventoryProbes
+public import Fir.Compiler.OwnedArguments
+meta import Fir.Compiler.InventoryProbes
+meta import Fir.Compiler.OwnedArguments
 
 /-!
 # The primitive table fits the compiled signatures
@@ -8,6 +12,8 @@ For every entry this module takes the signature from Lean's own pipeline and
 calls the primitive on sample arguments of that signature. A wrong number of
 arguments, a wrong width or a wrong result type gives a refusal.
 -/
+
+@[expose] public section
 
 namespace Fir.Compiler.PrimitiveTableProbes
 

@@ -1,4 +1,8 @@
-import Fir.Compiler.ArrayHost
+module
+
+public import Fir.Compiler.ArrayHost
+
+@[expose] public section
 
 set_option autoImplicit false
 

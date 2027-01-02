@@ -1,4 +1,6 @@
-import Fir.Compiler.PrimitiveTable
+module
+
+public import Fir.Compiler.PrimitiveTable
 
 /-!
 # Totality of scalar floating-point externals
@@ -6,6 +8,8 @@ import Fir.Compiler.PrimitiveTable
 The two words range over all bit patterns. A unary operation ignores the
 second word. The result uses the meaning stored in the shared declaration.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,8 +1,10 @@
-import Fir.Compiler.OwnedArguments
-import Fir.Compiler.ArrayWriteHost
-import Fir.Compiler.ByteArrayWriteHost
-import Fir.Compiler.ByteArrayPushHost
-import Fir.Compiler.ByteArrayCopySliceHost
+module
+
+public import Fir.Compiler.OwnedArguments
+public import Fir.Compiler.ArrayWriteHost
+public import Fir.Compiler.ByteArrayWriteHost
+public import Fir.Compiler.ByteArrayPushHost
+public import Fir.Compiler.ByteArrayCopySliceHost
 
 /-!
 # The host for primitives that consume arguments
@@ -12,6 +14,8 @@ push use the array host. Other borrowed calls use `tableHostIn`, and
 consuming scalar calls release their arguments after building the result.
 `callHost_related` proves refinement for all three cases.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace Fir.Compiler.Primitives
