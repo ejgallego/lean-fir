@@ -3147,11 +3147,16 @@ private def wordPowerLoop (makeIdx : Nat) : Wasm.Program := [
       .localGet 7, .constI64 32, .shrUI64, .wrapI64, .call makeIdx,
       .extendUI32, .wrapI64, .ret]]]
 
+private def wordPowerExtraLocals : List Value :=
+  List.replicate 20 (.i32 0) ++ List.replicate 19 (.i64 0)
+
+@[simp] private theorem wordPowerExtraLocals_length : wordPowerExtraLocals.length = 39 := rfl
+
 private def wordPowerLocals (a b : UInt32) (x w acc : Nat) : Wasm.Locals :=
   { params := [.i32 a, .i32 b]
-    locals := [.i32 1, .i32 0, .i32 (UInt32.ofNat w), .i64 (UInt64.ofNat x),
-      .i64 (0xffffffffffffffff / UInt64.ofNat x), .i64 (UInt64.ofNat acc),
-      .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0]
+    locals := .i32 1 :: .i32 0 :: .i32 (UInt32.ofNat w) :: .i64 (UInt64.ofNat x) ::
+      .i64 (0xffffffffffffffff / UInt64.ofNat x) :: .i64 (UInt64.ofNat acc) ::
+      wordPowerExtraLocals
     values := [] }
 
 private theorem wordPower_bounds {acc x w : Nat} (hx : 0 < x)
@@ -3190,12 +3195,12 @@ private theorem wp_wordPowerLoop
       exact UInt32.add_sub_cancel _ _
     apply wp_loop_round_unfold rfl (show wordPowerLoop makeIdx = _ from rfl)
     simp only [wordPowerLoop, wordPowerLocals, Wasm.wp_localGet_cons, Wasm.Locals.get,
-      List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
+      List.length_cons, List.length_nil, wordPowerExtraLocals_length, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
       ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_ltUI64_cons, le]
     apply Wasm.wp_iff_cons rfl
     rw [ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
     simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
-      List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
+      List.length_cons, List.length_nil, wordPowerExtraLocals_length, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
       ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
       List.set_cons_zero, List.set_cons_succ, Wasm.wp_mulI64_cons, prod, Wasm.wp_const_cons,
       Wasm.wp_sub_cons, sub]
@@ -3215,7 +3220,7 @@ private theorem wp_wordPowerLoop
         apply UInt32.toNat_inj.mp
         simp
       simp only [Wasm.wp_localGet_cons, Wasm.Locals.get,
-        List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
+        List.length_cons, List.length_nil, wordPowerExtraLocals_length, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
         ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
         Wasm.wp_constI64_cons, Wasm.wp_shrUI64_cons, Wasm.wp_wrapI64_cons, lo, hi]
       apply Wasm.wp_call_tw make
@@ -3388,8 +3393,7 @@ theorem terminatesWith_powFunction_word
   rw [hBody]
   have hP : core.powFn.params.length = 2 := by rw [paramsEq]; rfl
   have hL : core.powFn.locals.map Wasm.ValueType.zero =
-      [.i32 0, .i32 0, .i32 0, .i64 0, .i64 0, .i64 0,
-       .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0] := by
+      .i32 0 :: .i32 0 :: .i32 0 :: .i64 0 :: .i64 0 :: .i64 0 :: wordPowerExtraLocals := by
     rw [localsEq]; rfl
   have hR : core.powFn.results.length = 1 := by rw [resultsEq]; rfl
   let post : Wasm.Assertion host :=
@@ -3445,7 +3449,7 @@ theorem terminatesWith_powFunction_word
     core.naturalCountAdapted core.naturalCountNotImp core.naturalCountAt (encNat_odd hx))
   rintro _ _ ⟨rfl, rfl⟩
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
-    List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
+    List.length_cons, List.length_nil, wordPowerExtraLocals_length, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
     ↓reduceIte, List.getElem?_cons_zero,
     List.set_cons_zero, List.set_cons_succ, Wasm.wp_const_cons, Wasm.wp_sub_cons,
     Wasm.wp_and_cons, encNat_odd hx]
@@ -3458,7 +3462,7 @@ theorem terminatesWith_powFunction_word
     rw [UInt64.toNat_ofNat_of_lt' (by omega)] at this
     exact small (by change xv = 0 at this; omega)
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
-    List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
+    List.length_cons, List.length_nil, wordPowerExtraLocals_length, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
     ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero,
     List.set_cons_succ, Wasm.wp_const_cons, Wasm.wp_shrU_cons, encNat_shr1_mod32 hx,
     Wasm.wp_extendUI32_cons, UInt32.toNat_ofNat_of_lt' (by omega : xv < UInt32.size),
@@ -3467,7 +3471,7 @@ theorem terminatesWith_powFunction_word
   apply Wasm.wp_iff_cons rfl
   rw [ifTrue' (by decide : (1 : UInt32) ≠ 0)]
   simp only [wordPowerCode, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons,
-    Wasm.Locals.set?, List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT,
+    Wasm.Locals.set?, List.length_cons, List.length_nil, wordPowerExtraLocals_length, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT,
     Nat.reduceSub, ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero,
     List.set_cons_succ, Wasm.wp_const_cons, Wasm.wp_shrU_cons, encNat_shr1_mod32 hy,
     Wasm.wp_constI64_cons, Wasm.wp_divUI64_cons, xnz]
@@ -10113,7 +10117,7 @@ theorem mulGeneric_runs_storeView_reuse
         unfold linkAt
         exact UInt32.toNat_ofNat_of_lt' (by have := hYDead.limit; have := sv.lists.fits; omega)
       have hNotIn := hOwn.2 y hyMem
-      exact FirTalos.Linking.mem_write32_byte_outside (by rw [hLinkNat]; rw [hLeast] at hNotIn; omega)
+      exact FirTalos.Linking.mem_write32_byte_outside (by rw [hLinkNat]; omega)
   have hAddrNat : (UInt32.ofNat blk.address.value).toNat = blk.address.value :=
     UInt32.toNat_ofNat_of_lt' (by have := sv.lists.fits; omega)
   have hCurLePages : a.host.runtime.heap.heapCursor ≤ b.mem.pages * wasmPageBytes := by
@@ -11378,7 +11382,7 @@ theorem mulFunction_runs_storeView_reuse
         unfold linkAt
         exact UInt32.toNat_ofNat_of_lt' (by have := hYDead.limit; have := sv.lists.fits; omega)
       have hNotIn := hOwn.2 y hyMem
-      exact FirTalos.Linking.mem_write32_byte_outside (by rw [hLinkNat]; rw [hLeast] at hNotIn; omega)
+      exact FirTalos.Linking.mem_write32_byte_outside (by rw [hLinkNat]; omega)
   set out := UInt32.ofNat blk.address.value
   set b1 : Store Unit := { b with mem := b.mem.write32 place linkVal }
   have hAddrNat : out.toNat = blk.address.value :=

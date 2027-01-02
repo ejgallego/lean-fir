@@ -500,6 +500,8 @@ private theorem helperStore_pinned {V : Type} {n : Wasm.Module} {dispatch : Clos
     (exhausted : ∀ a, ends a → HostedExhausted a)
     (silent : ScalarStore tgt start g (Pinned (hostedServices.externals tgt) R) ends)
     (viewLow : ∀ {b b'}, b'.mem.pages = b.mem.pages →
+      (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) → view b' = view b)
+    (viewGrow : ∀ {a b b'}, R a b → b.mem.pages ≤ b'.mem.pages →
       (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) → view b' = view b) :
     HelperStore tgt n start g dispatch descriptors (Pinned (hostedServices.externals tgt) R) view full ends where
   pinned r := r.2
@@ -511,6 +513,7 @@ private theorem helperStore_pinned {V : Type} {n : Wasm.Module} {dispatch : Clos
   writing := Writing.pinned writing
   allocating := Allocating.pinned allocating
   viewLow := viewLow
+  viewGrow r := viewGrow r.1
 
 private theorem shows_observer_viewLow {n : Wasm.Module} {slots : List Name} {init : TargetInit}
     {start : Nat} (low : heapBase ≤ (reportDescriptor n).start)
@@ -522,6 +525,49 @@ private theorem shows_observer_viewLow {n : Wasm.Module} {slots : List Name} {in
     Binary.PanicReportProof.readPanicReports_congr pages (high.trans fits)
       fun i lo hi => same i (low.trans lo) (lt_of_lt_of_le hi high)
   simp [shows, observer, hEq]
+
+private theorem shows_observer_viewGrow {n : Wasm.Module} {slots : List Name} {init : TargetInit}
+    {start : Nat} {R : Store Host → Store Unit → Prop}
+    (low : heapBase ≤ (reportDescriptor n).start)
+    (high : (reportDescriptor n).finish ≤ start) (fits : start ≤ UInt32.size)
+    (hasPages : ∀ {a b}, R a b → start ≤ b.mem.pages * wasmPageBytes)
+    {a : Store Host} {b b' : Store Unit} (rel : R a b) (pages : b.mem.pages ≤ b'.mem.pages)
+    (same : ∀ i, heapBase ≤ i → i < start → b'.mem.bytes i = b.mem.bytes i) :
+    shows (observer n slots init) b' = shows (observer n slots init) b := by
+  have hInB : (reportDescriptor n).finish ≤ b.mem.pages * wasmPageBytes :=
+    Nat.le_trans high (hasPages rel)
+  have hInB' : (reportDescriptor n).finish ≤ b'.mem.pages * wasmPageBytes :=
+    Nat.le_trans hInB (Nat.mul_le_mul_right wasmPageBytes pages)
+  let mMid : Wasm.Mem := { b'.mem with pages := b.mem.pages }
+  have hStep1 : readPanicReports b'.mem (reportDescriptor n) =
+      readPanicReports mMid (reportDescriptor n) := by
+    unfold readPanicReports
+    have hMidPages : mMid.pages = b.mem.pages := rfl
+    simp only [hMidPages, hInB', hInB, ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure,
+      throw, throwThe, MonadExceptOf.throw]
+    have hRdEq : ∀ addr, mMid.read32 addr = b'.mem.read32 addr := fun _ => rfl
+    simp only [hRdEq]
+    by_cases hValid :
+        (decide (ResidentPanicReport.reportHeaderBytes +
+          (b'.mem.read32 (UInt32.ofNat (reportDescriptor n).start)).toNat ≤ (reportDescriptor n).byteLength) &&
+         decide ((b'.mem.read32 (UInt32.ofNat ((reportDescriptor n).start + ResidentPanicReport.overflowOffset))).toNat ≤ 1)) = true
+    · rw [ite_eq_left hValid, ite_eq_left hValid]
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hValid
+      have hDec := Binary.PanicReportProof.decodeReportRecords_congr (m₁ := b'.mem) (m₂ := mMid)
+        (rangeStart := (reportDescriptor n).start)
+        (endOffset := ResidentPanicReport.reportHeaderBytes +
+          (b'.mem.read32 (UInt32.ofNat (reportDescriptor n).start)).toNat)
+        (offset := ResidentPanicReport.reportHeaderBytes) (acc := #[])
+        (by omega)
+        (by have hF := high.trans fits; unfold ResidentPanicReport.Descriptor.finish at hF; omega)
+        (fun _ _ _ => rfl)
+      rw [hDec]
+    · rw [ite_eq_right hValid, ite_eq_right hValid]
+  have hStep2 : readPanicReports mMid (reportDescriptor n) =
+      readPanicReports b.mem (reportDescriptor n) :=
+    Binary.PanicReportProof.readPanicReports_congr rfl (high.trans fits)
+      fun i lo hi => same i (low.trans lo) (lt_of_lt_of_le hi high)
+  simp [shows, observer, hStep1.trans hStep2]
 
 /-- Where the report lies in a linked module. -/
 private structure Laid (n : Wasm.Module) (start : Nat) : Prop where
@@ -567,6 +613,10 @@ theorem runs_observing {program : ImpureProgram} (compiled : compileBinaryArtifa
     (hostedStoreRel_allocating_observer (slots := slots) at_.base at_.low at_.high at_.fits).sized
     (fun r => r.rel.noFailure) (fun r => ⟨r.rel.dispatchEq, r.rel.descriptorsEq⟩) (fun _ h => h)
     (.sized scalarStore_resident) (shows_observer_viewLow at_.low at_.high at_.fits)
+    (shows_observer_viewGrow at_.low at_.high at_.fits fun r => by
+      obtain ⟨t, hRel, hMir⟩ := r.rel.store.memory
+      rw [← hRel.size_eq]
+      exact Nat.le_trans r.rel.startLe (hMir.cursor ▸ hMir.frontier.cursorInBounds))
   exact {
     store
     mode := .observing store.allocating
@@ -607,6 +657,10 @@ theorem runs_bounded {program : ImpureProgram} (compiled : compileBinaryArtifact
     (roomAllocating_slots (init := init) (slots := slots) at_.base at_.low at_.header at_.high at_.fits).sized
     (fun r => r.rel.1.noFailure) (fun r => ⟨r.rel.1.dispatchEq, r.rel.1.descriptorsEq⟩) (fun _ h => h.elim)
     (.sized scalarStore_room) (shows_observer_viewLow at_.low at_.high at_.fits)
+    (shows_observer_viewGrow at_.low at_.high at_.fits fun r => by
+      obtain ⟨t, hRel, hMir⟩ := r.rel.1.store.memory
+      rw [← hRel.size_eq]
+      exact Nat.le_trans r.rel.1.startLe (hMir.cursor ▸ hMir.frontier.cursorInBounds))
   exact {
     store
     mode := .bounded fun r => r.1.rel.2

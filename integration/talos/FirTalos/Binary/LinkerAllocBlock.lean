@@ -465,7 +465,7 @@ theorem storeView_after_block_reuse {start g bytes : Nat} {a : Store Host} {b : 
       have hLinkNat : (linkAt y).toNat = y.address.value + headerAux3Offset := by
         unfold linkAt; exact UInt32.toNat_ofNat_of_lt' (by omega)
       have hNotInY := hOwn.2 y hy
-      rw [hLinkNat]; unfold leastReusable at hNotInY; omega
+      rw [hLinkNat]; omega
   have hPlaceBelowFrontier : place.toNat + 4 ≤ frontier := by
     rcases hPlace with rfl | ⟨y, hy, rfl⟩
     · have hSlotLt := slot_lt bytes

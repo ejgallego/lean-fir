@@ -1,6 +1,6 @@
-import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.NatSourceBudget
 import FirTalos.Binary.NatWordPower
+import FirTalos.Binary.JointNatPow
 
 /-!
 # Power at a linked call site
@@ -20,38 +20,13 @@ open FirTalos.Binary FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode
 open FirTalos.Binary.CompiledTransport FirTalos.Binary.HelperStays
 open FirTalos.Binary.LinkerNatArith FirTalos.Linking.NatMulDiv FirTalos.Linking.Headroom
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private requiredHelpers from Fir.Wasm.Emit.ResidentNatArithmetic
-open private calls_of_declCalls from FirTalos.Binary.LinkerNatArith
-open private natArith_required_names natArith_present_nonempty from FirTalos.Binary.JointNatBitwise
-
-/-- All direct calls in the power body must be checked by the arithmetic
-pass or installed by it along with the power helper. -/
-private theorem dependencies :
-    Calls (fun n => n ∈ requiredHelpers ∨ n = ResidentNatArithmetic.mulFunction.name)
-      ResidentNatArithmetic.powFunction.body := by
-  refine calls_of_declCalls _ (by decide +kernel) ?_
-  repeat' first
-    | exact List.forall_mem_nil _
-    | refine List.forall_mem_cons.mpr ⟨?_, ?_⟩
-    | exact Or.inr rfl
-    | exact Or.inl (by decide +kernel)
 
 def code : Make := fun _ _ p fs =>
   p = [.call (.declaration ResidentNatArithmetic.powFunction.name)] ∧
   fs = [ResidentNatArithmetic.powFunction]
 
 def installed : HelperInstalled (· = .declaration ``Nat.pow) code :=
-  NatBitwise.arithmeticDirectInstalled ``Nat.pow ResidentNatArithmetic.powFunction
-    (.inr (.inr rfl)) rfl (by
-      intro m out ok enabled
-      have nonempty := natArith_present_nonempty
-        (by simp [ResidentNatArithmetic.externalDeclarations]) enabled
-      obtain ⟨mem, _, _, _, _, mul⟩ := natArithmeticAvailable_installs_op .pow enabled ok
-      refine ⟨⟨_, mem, .refl _⟩, natPow_invariants.settled, ?_, natPow_invariants.helper, by decide⟩
-      exact dependencies.imp (fun nm h => by
-        rcases h with req | rfl
-        · exact natArith_required_names (CompiledAbi.mapError_ok ok) nonempty req
-        · exact ⟨_, (mul rfl).1, rfl⟩) _)
+  FirTalos.Linking.Joint.NatPow.powInstalled
 
 /-- Specialize the linker's call-site premises to the tagged operands
 of an actual source call with a one-word result. The reached source state

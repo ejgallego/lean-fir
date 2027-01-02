@@ -2216,14 +2216,15 @@ theorem storeView_alloc_reuse {start g bytes : Nat} {a : Store Host} {b : Store 
       have hOutPlace : x < place.toNat ∨ place.toNat + 4 ≤ x := by
         rcases hPlaceRange with hLo | ⟨y, hy, hLo, hHi⟩
         · have := hOwn.1; omega
-        · rcases hOwn.2 y hy with hL | hR <;> omega
+        · have hLeastY := hMir.least y (hRestSub y hy)
+          rcases hOwn.2 y hy with hL | hR <;> omega
       rw [bytes_write32_of_disjoint _ _ _ _ hOutPlace, hRel.byte_eq x hLtT]
       have hOwnOld : Own start s.released x := by
         refine ⟨hOwn.1, fun r hr => ?_⟩
         have hPerm := takeExact_perm (ReleasedBlockIndex.takeExact_sound hTake)
         rcases List.mem_cons.mp (hPerm.mem_iff.mp hr) with hEqR | hrRest
         · subst hEqR
-          have := hMir.least r hBlkMem; unfold leastReusable at this ⊢; omega
+          have := hMir.least r hBlkMem; unfold leastReusable at this; omega
         · exact hOwn.2 r hrRest
       have hMirOld := hMir.bytes x hOwnOld hLtS
       rw [Array.getElem?_eq_getElem hLtT] at hMirOld

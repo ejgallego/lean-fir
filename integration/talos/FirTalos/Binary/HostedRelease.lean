@@ -77,7 +77,10 @@ theorem StoreView.push (view : StoreView start g a b) {w : Word32} {hdr : Header
   exact {
     bytes := fun x own lt => by
       have here := own.2 _ (List.mem_cons_self ..)
-      rw [get here (Nat.le_trans base own.1)]
+      dsimp only at here
+      have here' : x < w.value + headerAux3Offset ∨ w.value + leastReusable ≤ x :=
+        here.imp id (by omega)
+      rw [get here' (Nat.le_trans base own.1)]
       exact mirrors.bytes x ⟨own.1, fun r mem => own.2 r (List.mem_cons_of_mem _ mem)⟩ lt
     size := by simp only [bytesOf, Array.size_ofFn]; exact mirrors.size
     cursor := mirrors.cursor

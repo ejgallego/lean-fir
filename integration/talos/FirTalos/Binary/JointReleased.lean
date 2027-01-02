@@ -118,7 +118,8 @@ theorem HelperStore.recast (store : HelperStore all n start g dispatch descripto
         ⟨p, size, tr, store.allocating.keep r ⟨v.memory, v.lists, v.frontier⟩ h₁ h₂ h₃ h₄ h₅ h₆ h₇ h₈ h₉ h₁₀, past⟩
       oom := fun ⟨_, _, _, r, _⟩ => (store.allocating.oom r :)
       endsIsOom := fun h => (store.allocating.endsIsOom h :) }
-    viewLow := store.viewLow }
+    viewLow := store.viewLow
+    viewGrow := fun ⟨_, _, _, r, _⟩ => store.viewGrow r }
 
 theorem Recast.here (store : HelperStore all n start g dispatch descriptors R view full ends) {a b} (rel : R a b) :
     Recast one all R a.host.runtime.trace.size (withTarget one a) b :=

@@ -29,9 +29,9 @@ set_option autoImplicit false
 namespace FirTalos.Linking
 open Fir.LeanIR Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 
-/-- Not in the private range below `start`, and not the link word of a released block. -/
+/-- Not in the private range below `start`, and not the link word or dead payload of a released block. -/
 def Own (start : Nat) (blocks : ReleasedBlockIndex) (x : Nat) : Prop :=
-  start ≤ x ∧ ∀ b ∈ blocks, x < b.address.value + headerAux3Offset ∨ b.address.value + leastReusable ≤ x
+  start ≤ x ∧ ∀ b ∈ blocks, x < b.address.value + headerAux3Offset ∨ b.address.value + b.bytes ≤ x
 
 /-- The hosted memory `s` and the linked memory `t`. -/
 structure Mirrors (start : Nat) (s t : MemoryState) : Prop where

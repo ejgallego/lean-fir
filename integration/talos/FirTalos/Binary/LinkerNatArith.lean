@@ -614,6 +614,10 @@ private theorem alloc_isHelper : isHelper ResidentAllocator.allocateName = true 
   isHelper_of_simple "fir_heap_alloc" (by decide) (by decide)
 private theorem oomTrap_isHelper : isHelper ResidentAllocator.oomTrapName = true :=
   isHelper_of_simple "fir_heap_oom" (by decide) (by decide)
+private theorem frontier_isHelper : isHelper ResidentAllocator.frontierName = true :=
+  isHelper_of_simple "fir_heap_frontier" (by decide) (by decide)
+private theorem setFrontier_isHelper : isHelper ResidentAllocator.setFrontierName = true :=
+  isHelper_of_simple "fir_heap_set_frontier" (by decide) (by decide)
 private theorem incOnce_isHelper : isHelper ResidentReferenceCount.incrementOnceName = true :=
   isHelper_of_simple "fir_inc_once" (by decide) (by decide)
 private theorem decOnce_isHelper : isHelper ResidentRelease.decrementOnceName = true :=
@@ -996,20 +1000,29 @@ theorem natPow_invariants :
   have hName : ResidentNatArithmetic.powFunction.name = Name.mkSimple "fir_ext_Nat_pow" := arithExt_Nat_pow_eq
   refine mkNatHelperInvariants _ (by rw [hName]; exact hf.1) (by rw [hName]; exact hf.2) (by decide +kernel) (by decide +kernel) ?_
     (notSelfTail_of_name_eq _ _ hName (by decide +kernel)) (by decide +kernel)
-  -- Traverse the computed calls by reduction. The name of Nat.mul need
-  -- only be definitionally equal to itself, without computing its UTF-8 bytes.
-  repeat' first
-    | exact List.forall_mem_nil _
-    | refine List.forall_mem_cons.mpr ⟨?_, ?_⟩
-    | exact bigValidateNatural_invariants.helper
-    | exact bigNaturalCount_invariants.helper
-    | exact makeNatural_invariants.helper
-    | exact bigAllocate_invariants.helper
-    | exact incOnce_isHelper
-    | exact decOnce_isHelper
-    | exact bigNaturalHigh_invariants.helper
-    | exact bigNaturalLow_invariants.helper
-    | exact arithMul_isHelper
+  have hD : (declCalls ResidentNatArithmetic.powFunction.body).all (fun n =>
+      n == ResidentBigNumeric.validateNaturalName ||
+      n == ResidentBigNumeric.naturalCountName ||
+      n == ResidentBigNumeric.naturalLowName ||
+      n == ResidentBigNumeric.naturalHighName ||
+      n == ResidentNumeric.makeNaturalName ||
+      n == ResidentBigNumeric.allocateName ||
+      n == ResidentAllocator.oomTrapName ||
+      n == ResidentAllocator.frontierName ||
+      n == ResidentAllocator.setFrontierName) = true := by decide +kernel
+  intro n hn
+  have hB := List.all_eq_true.mp hD n hn
+  simp only [Bool.or_eq_true, beq_iff_eq] at hB
+  rcases hB with (((((((rfl | rfl) | rfl) | rfl) | rfl) | rfl) | rfl) | rfl) | rfl
+  · exact bigValidateNatural_invariants.helper
+  · exact bigNaturalCount_invariants.helper
+  · exact bigNaturalLow_invariants.helper
+  · exact bigNaturalHigh_invariants.helper
+  · exact makeNatural_invariants.helper
+  · exact bigAllocate_invariants.helper
+  · exact oomTrap_isHelper
+  · exact frontier_isHelper
+  · exact setFrontier_isHelper
 
 theorem natMul_invariants :
     ReadHelperInvariants ResidentNatArithmetic.mulFunction := by

@@ -305,6 +305,8 @@ structure HelperStore {V : Type} (tgt : TargetOracle) (n : Wasm.Module)
   allocating : Allocating n R view full ends start g
   viewLow : ∀ {b b'}, b'.mem.pages = b.mem.pages →
     (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) → view b' = view b
+  viewGrow : ∀ {a b b'}, R a b → b.mem.pages ≤ b'.mem.pages →
+    (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) → view b' = view b
 
 /-- One proof of an operation serves both runs. In the run that observes, the
 linked code may exhaust memory and `cut` says how that looks. In the bounded
