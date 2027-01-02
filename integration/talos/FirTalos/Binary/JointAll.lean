@@ -6,6 +6,7 @@ import FirTalos.Binary.JointStringSize
 import FirTalos.Binary.JointByteArraySize
 import FirTalos.Binary.JointByteArraySizeAndReads
 import FirTalos.Binary.JointNatBitwise
+import FirTalos.Binary.JointNatDiv
 import FirTalos.Binary.JointStringPosRawExtract
 import FirTalos.Binary.JointUSizeRepr
 import FirTalos.Binary.JointPlatform
