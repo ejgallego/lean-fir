@@ -15,6 +15,12 @@ root_lake=(elan run "$root_toolchain" lake -d "$root")
 # scratch worktree-local under the repository-standard, shorter .deps path.
 mkdir -p "$root/.deps/tmp"
 export TMPDIR="$root/.deps/tmp"
+if [[ -z "${LAKE_CACHE_DIR:-}" ]]; then
+  LAKE_CACHE_DIR="$(bash "$root/scripts/fir-lake-cache-path.sh")"
+  export LAKE_CACHE_DIR
+fi
+export LAKE_ARTIFACT_CACHE="${LAKE_ARTIFACT_CACHE:-true}"
+export LAKE_RESTORE_ARTIFACTS="${LAKE_RESTORE_ARTIFACTS:-true}"
 source "$here/check-jobs.sh"
 exhaustive_pretty="${FIR_PRETTYM_EXHAUSTIVE_CHECKPOINTS:-0}"
 artifact_jobs="${FIR_CHECK_JOBS:-$(fir_default_check_jobs 8)}"
@@ -518,9 +524,16 @@ run_wave2_task() {
     talos-differential)
       # The migration candidate's Talos package is the authenticated 4.37 RC1 overlay.
       # Its setup checks pinned sources and toolchain before Lake consumes it.
-      bash "$root/tooling/talos-435/setup.sh"
-      ( cd "$root/.deps/talos-434/project"
-        lake build +FirTalos.Differential )
+      if [[ "${FIR_SKIP_TALOS_SETUP:-0}" != 1 ]]; then
+        bash "$root/tooling/talos-435/setup.sh"
+      fi
+      if [[ "${FIR_SKIP_TALOS_DIFFERENTIAL_BUILD:-0}" == 1 && \
+            -f "$root/.deps/talos-434/project/.lake/build/lib/lean/FirTalos/Differential.olean" ]]; then
+        :
+      else
+        ( cd "$root/.deps/talos-434/project"
+          lake build +FirTalos.Differential )
+      fi
       ;;
     libm-link-and-run)
       node "$libm_linker" _build/resident-libm-frontier.wasm \

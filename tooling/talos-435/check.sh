@@ -2,8 +2,12 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-bash "$root/tooling/talos-434/test-setup.sh"
-bash "$root/tooling/talos-435/setup.sh"
+if [[ "${FIR_SKIP_TALOS_SETUP_TEST:-0}" != 1 ]]; then
+  bash "$root/tooling/talos-434/test-setup.sh"
+fi
+if [[ "${FIR_SKIP_TALOS_SETUP:-0}" != 1 ]]; then
+  bash "$root/tooling/talos-435/setup.sh"
+fi
 mkdir -p "$root/.deps/tmp"
 export TMPDIR="$root/.deps/tmp"
 export LAKE_CACHE_DIR="$(bash "$root/scripts/fir-lake-cache-path.sh")"

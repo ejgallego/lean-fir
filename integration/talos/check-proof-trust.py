@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
@@ -112,12 +113,22 @@ def audit_compiled(root: Path, already_prepared: bool = False) -> int:
         subprocess.run(
             ["lake", "build", "FirTalos"], cwd=project, env=env, check=True
         )
-    inventory = subprocess.run(
-        ["lake", "env", "lean", "FirTalos/TrustAudit.lean"], cwd=project, env=env
-    ).returncode
-    if inventory != 0:
-        return inventory
-    return subprocess.run(walk_command(root), cwd=project, env=env).returncode
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        inventory_future = pool.submit(
+            subprocess.run,
+            ["lake", "env", "lean", "FirTalos/TrustAudit.lean"],
+            cwd=project,
+            env=env,
+        )
+        walk_future = pool.submit(
+            subprocess.run,
+            walk_command(root),
+            cwd=project,
+            env=env,
+        )
+        inventory = inventory_future.result().returncode
+        walk = walk_future.result().returncode
+    return inventory if inventory != 0 else walk
 
 
 def main() -> int:

@@ -85,9 +85,11 @@ function locked(script, env = {}) {
   const dir = mkdtempSync(resolve(scratch, 'quiet-lock-'));
   const childEnv = { ...process.env, TMPDIR: dir, FIR_TOOL_LOG_DIR: dir, FIR_VERBOSE: '1',
     FIR_BUILD_LOCK_FILE: resolve(dir, 'lock'), Q: resolve(root, 'scripts/quiet-run.sh'),
+    L: resolve(root, 'scripts/with-build-lock.sh'),
     ORDER: resolve(dir, 'order') };
   delete childEnv.CI;
   delete childEnv.FIR_BUILD_LOCK;
+  delete childEnv.FIR_BUILD_LOCK_HELD;
   const result = spawnSync('bash', ['-c', script], {
     cwd: root, encoding: 'utf8', timeout: 20000, env: { ...childEnv, ...env } });
   const order = existsSync(childEnv.ORDER) ? readFileSync(childEnv.ORDER, 'utf8') : '';
@@ -108,15 +110,35 @@ test('heavy commands do not overlap', () => {
   assert.match(r.stderr, /WAIT build/);
 });
 
-test('light commands and FIR_BUILD_LOCK=0 do not wait', () => {
+test('light commands, non-Lake validation, and lock bypasses do not wait', () => {
   assert.equal(locked(twoAtOnce('bug-cards')).order, 'start\nstart\nend\nend\n');
+  assert.equal(locked(twoAtOnce('validate-native-lcnf')).order, 'start\nstart\nend\nend\n');
   assert.equal(locked(twoAtOnce('build'), { FIR_BUILD_LOCK: '0' }).order,
+    'start\nstart\nend\nend\n');
+  assert.equal(locked(twoAtOnce('build'), { FIR_BUILD_LOCK_HELD: '1' }).order,
     'start\nstart\nend\nend\n');
 });
 
 test('a nested heavy command does not deadlock and keeps its exit status', () => {
   const r = locked('bash "$Q" talos-check -- bash "$Q" build -- bash -c "exit 7"');
   assert.equal(r.status, 7);
+});
+
+test('with-build-lock holds one outer lock and lets nested quiet-run stream PASS lines', () => {
+  const r = locked(
+    `bash "$L" land-gate -- bash -c '
+       echo start >>"$ORDER"
+       FIR_VERBOSE=0 bash "$Q" build -- true
+       sleep 0.5
+       echo end >>"$ORDER"
+     ' &
+     until [ -s "$ORDER" ]; do sleep 0.02; done
+     bash "$Q" build -- bash -c 'echo start >>"$ORDER"; echo end >>"$ORDER"'
+     wait`);
+  assert.equal(r.status, 0);
+  assert.equal(r.order, 'start\nend\nstart\nend\n');
+  assert.match(r.stdout, /PASS build\n/);
+  assert.match(r.stderr, /WAIT build/);
 });
 
 test('a process that outlives its command does not keep the lock', () => {

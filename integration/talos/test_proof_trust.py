@@ -76,18 +76,22 @@ class ProofTrustTests(unittest.TestCase):
              patch.object(AUDIT.subprocess, "run",
                           return_value=subprocess.CompletedProcess([], 0)) as run:
             self.assertEqual(AUDIT.audit_compiled(self.root), 0)
-        setup, identity, build, direct, walk = run.call_args_list
+        setup, identity, build = run.call_args_list[:3]
+        audits = run.call_args_list[3:]
+        self.assertEqual(len(audits), 2)
         self.assertEqual(setup.args[0],
                          ["bash", str(self.root / "tooling/talos-435/setup.sh")])
         self.assertEqual(identity.args[0][2:],
                          ["--profile", "lean-4.34.1", "--lean-project", str(project)])
         self.assertEqual(build.args[0], ["lake", "build", "FirTalos"])
-        self.assertEqual(direct.args[0],
-                         ["lake", "env", "lean", "FirTalos/TrustAudit.lean"])
-        self.assertEqual(walk.args[0], AUDIT.walk_command(self.root))
+        self.assertEqual(
+            {tuple(call.args[0]) for call in audits},
+            {("lake", "env", "lean", "FirTalos/TrustAudit.lean"),
+             tuple(AUDIT.walk_command(self.root))},
+        )
         for prerequisite in (setup, identity, build):
             self.assertTrue(prerequisite.kwargs["check"])
-        for command in (build, direct, walk):
+        for command in (build, *audits):
             self.assertEqual(command.kwargs["cwd"], project)
         for command in run.call_args_list:
             env = command.kwargs["env"]
@@ -119,19 +123,24 @@ class ProofTrustTests(unittest.TestCase):
                 self.assertEqual(run.call_count, failure_index + 1)
 
     def test_direct_audit_failure_propagates_after_successful_build(self):
+        def fake_run(cmd, **kwargs):
+            if cmd == ["lake", "env", "lean", "FirTalos/TrustAudit.lean"]:
+                return subprocess.CompletedProcess(cmd, 1)
+            return subprocess.CompletedProcess(cmd, 0)
         with patch.object(AUDIT.subprocess, "check_output", return_value="cache\n"), \
-             patch.object(AUDIT.subprocess, "run") as run:
-            run.side_effect = [subprocess.CompletedProcess([], 0)] * 3 + [
-                subprocess.CompletedProcess([], 1)]
+             patch.object(AUDIT.subprocess, "run", side_effect=fake_run) as run:
             self.assertEqual(AUDIT.audit_compiled(self.root), 1)
-            self.assertEqual(run.call_count, 4)
+            self.assertEqual(run.call_count, 5)
 
     def test_axiom_walk_failure_propagates(self):
+        def fake_run(cmd, **kwargs):
+            if cmd == AUDIT.walk_command(self.root):
+                return subprocess.CompletedProcess(cmd, 1)
+            return subprocess.CompletedProcess(cmd, 0)
         with patch.object(AUDIT.subprocess, "check_output", return_value="cache\n"), \
-             patch.object(AUDIT.subprocess, "run") as run:
-            run.side_effect = [subprocess.CompletedProcess([], 0)] * 4 + [
-                subprocess.CompletedProcess([], 1)]
+             patch.object(AUDIT.subprocess, "run", side_effect=fake_run) as run:
             self.assertEqual(AUDIT.audit_compiled(self.root), 1)
+            self.assertEqual(run.call_count, 5)
 
     def test_already_prepared_skips_setup_identity_and_build_but_forces_elaboration(self):
         project = self.root / ".deps/talos-434/project"
@@ -141,21 +150,26 @@ class ProofTrustTests(unittest.TestCase):
                           return_value=subprocess.CompletedProcess([], 0)) as run:
             self.assertEqual(AUDIT.audit_compiled(self.root, already_prepared=True), 0)
         self.assertEqual(run.call_count, 2)
-        direct, walk = run.call_args_list
-        self.assertEqual(walk.args[0], AUDIT.walk_command(self.root))
-        self.assertEqual(direct.args[0],
-                         ["lake", "env", "lean", "FirTalos/TrustAudit.lean"])
-        self.assertEqual(direct.kwargs["cwd"], project)
-        self.assertNotIn("ELAN_TOOLCHAIN", direct.kwargs["env"])
-        self.assertEqual(direct.kwargs["env"]["TMPDIR"],
-                         str(self.root / ".deps/proof-trust/tmp"))
+        self.assertEqual(
+            {tuple(call.args[0]) for call in run.call_args_list},
+            {("lake", "env", "lean", "FirTalos/TrustAudit.lean"),
+             tuple(AUDIT.walk_command(self.root))},
+        )
+        for command in run.call_args_list:
+            self.assertEqual(command.kwargs["cwd"], project)
+            self.assertNotIn("ELAN_TOOLCHAIN", command.kwargs["env"])
+            self.assertEqual(command.kwargs["env"]["TMPDIR"],
+                             str(self.root / ".deps/proof-trust/tmp"))
 
     def test_already_prepared_propagates_failure_and_checks_toolchain(self):
+        def fake_run(cmd, **kwargs):
+            if cmd == ["lake", "env", "lean", "FirTalos/TrustAudit.lean"]:
+                return subprocess.CompletedProcess(cmd, 1)
+            return subprocess.CompletedProcess(cmd, 0)
         with patch.object(AUDIT.subprocess, "check_output", return_value="cache\n"), \
-             patch.object(AUDIT.subprocess, "run",
-                          return_value=subprocess.CompletedProcess([], 1)) as run:
+             patch.object(AUDIT.subprocess, "run", side_effect=fake_run) as run:
             self.assertEqual(AUDIT.audit_compiled(self.root, already_prepared=True), 1)
-            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_count, 2)
         self.write(".deps/talos-434/project/lean-toolchain", "leanprover/lean4:v4.35.0-rc4\n")
         with patch.object(AUDIT.subprocess, "check_output", return_value="cache\n"), \
              patch.object(AUDIT.subprocess, "run",

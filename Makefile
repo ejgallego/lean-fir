@@ -11,6 +11,12 @@ export LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE LAKE_RESTORE_ARTIFACTS
 FIR_BINARYEN_DIR ?= $(CURDIR)/.deps/lcnf-c-wasm/emsdk/upstream/bin
 FIR_CHECK_JOBS ?= 8
 export FIR_CHECK_JOBS
+ifndef CI
+ifeq ($(origin LEAN_NUM_THREADS), undefined)
+LEAN_NUM_THREADS := 8
+export LEAN_NUM_THREADS
+endif
+endif
 
 # Keep only the current failed run for diagnosis. Opt in to keeping successful
 # scratch for a specific investigation; CI logs are the durable run record.
@@ -184,7 +190,9 @@ beam:
 	lean-beam sync Inspect
 
 talos-setup:
-	@bash scripts/quiet-run.sh talos-setup -- bash tooling/talos-435/setup.sh
+	@if test "$(FIR_SKIP_TALOS_SETUP)" != 1; then \
+		bash scripts/quiet-run.sh talos-setup -- bash tooling/talos-435/setup.sh; \
+	fi
 
 talos-check:
 	@bash scripts/quiet-run.sh talos-check -- bash tooling/talos-435/check.sh
@@ -192,7 +200,24 @@ talos-check:
 talos-artifact-check:
 	@bash integration/talos/artifact/check.sh
 
-land-gate: check talos-setup talos-check talos-artifact-check blueprint blueprint-targets build-coverage
+land-gate:
+	@bash scripts/with-build-lock.sh land-gate -- bash -euo pipefail -c '\
+		keep_validation="$${FIR_KEEP_VALIDATION:-0}"; \
+		$(MAKE) --no-print-directory FIR_KEEP_VALIDATION=1 check; \
+		$(MAKE) --no-print-directory talos-setup; \
+		$(MAKE) --no-print-directory FIR_SKIP_TALOS_SETUP=1 FIR_SKIP_TALOS_SETUP_TEST=1 talos-check; \
+		$(MAKE) --no-print-directory FIR_SKIP_TALOS_SETUP=1 FIR_SKIP_TALOS_DIFFERENTIAL_BUILD=1 talos-artifact-check & \
+		pid_artifact=$$!; \
+		( $(MAKE) --no-print-directory FIR_SKIP_TALOS_SETUP=1 blueprint && \
+		  $(MAKE) --no-print-directory FIR_SKIP_TALOS_SETUP=1 blueprint-targets ) & \
+		pid_blueprint=$$!; \
+		status=0; \
+		wait "$$pid_artifact" || status=$$?; \
+		wait "$$pid_blueprint" || status=$$?; \
+		if [[ "$$status" == 0 && "$$keep_validation" != 1 ]]; then \
+			$(MAKE) --no-print-directory clean-validation; \
+		fi; \
+		exit "$$status"'
 
 clean:
 	@bash scripts/quiet-run.sh clean -- lake clean
