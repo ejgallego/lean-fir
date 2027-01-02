@@ -1,8 +1,3 @@
-module
-
-
-@[expose] public section
-
 namespace Fir.Wasm.Emit.SourceOwnershipFixture
 
 /-- An exported reference parameter is owned by Lean's native entry ABI. -/

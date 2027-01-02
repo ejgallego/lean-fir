@@ -1,8 +1,3 @@
-module
-
-
-@[expose] public section
-
 namespace Fir.Wasm.Emit.SourceArrayAppendFixture
 
 /--

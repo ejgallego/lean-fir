@@ -1,11 +1,5 @@
-module
-
-public import Fir.Validation.WasmSource
-public import Lean.Elab.Command
-public meta import Fir.Validation.WasmSource
-public meta import Lean.Elab.Command
-
-@[expose] public section
+import Fir.Validation.WasmSource
+import Lean.Elab.Command
 
 namespace Fir.Wasm.Emit.Source
 
