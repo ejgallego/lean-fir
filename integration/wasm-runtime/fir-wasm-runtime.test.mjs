@@ -300,3 +300,55 @@ test("verifyFunctionSidecar rejects stale hash or byteLength", () => {
     /stale sidecar/,
   );
 });
+
+test("mixHash32, ByteArray.hash, ConLeche.natHash, and isExclusiveUnsafe match Lean v4.37.1", () => {
+  const exports = makeMockFirExports();
+  const ext = makeDiagnosticFrontierImports(() => exports)["lean.extern"];
+
+  // mixHash32 matches lean_uint32_mix_hash (lean.h:2425)
+  assert.equal(ext.mixHash32(0, 1), 1100147769);
+  assert.equal(ext.mixHash32(1, 2), 3704777237);
+  assert.equal(ext.mixHash32(0xdeadbeef, 0x12345678), 3082378798);
+
+  // ByteArray.hash matches lean_byte_array_hash (MurmurHash64A, seed 11)
+  const enc = new TextEncoder();
+  const baCases = [
+    [new Uint8Array([]), 9877294847684254529n],
+    [enc.encode("a"), 15917291556903334389n],
+    [enc.encode("abc"), 13471000911841882655n],
+    [Uint8Array.from({ length: 8 }, (_, i) => i), 2320168308104170324n],
+    [Uint8Array.from({ length: 9 }, (_, i) => i), 428617216563333302n],
+    [Uint8Array.from({ length: 16 }, (_, i) => i), 17462869372648015549n],
+    [Uint8Array.from({ length: 17 }, (_, i) => i), 17954650593578251281n],
+  ];
+  for (const [bytes, expected] of baCases) {
+    const addr = encodeByteArray(exports, bytes, { persistent: false });
+    assert.equal(ext["ByteArray.hash"](addr), expected, `ByteArray.hash len=${bytes.length}`);
+  }
+
+  // ConLeche.natHash matches lean_nat_hash / lean_nat_big_hash
+  const natCases = [
+    [0n, 0n],
+    [42n, 42n],
+    [(1n << 64n) - 1n, (1n << 64n) - 1n],
+    [(1n << 64n) + 7n, 15999763673903086694n],
+    [(1n << 128n) + (3n << 64n) + 7n, 588949212164515059n],
+  ];
+  for (const [n, expected] of natCases) {
+    const word = encodeNat(exports, n);
+    assert.equal(ext["ConLeche.natHash"](word), expected, `ConLeche.natHash(${n})`);
+  }
+
+  // isExclusiveUnsafe matches lean_is_exclusive_obj (lean.h:791):
+  // scalars (tagged immediates) return 1; live non-persistent rc=1 returns 1;
+  // shared (rc > 1) and persistent objects return 0.
+  assert.equal(ext.isExclusiveUnsafe(0, encodeImmediateNat(0)), 1);
+  assert.equal(ext.isExclusiveUnsafe(0, encodeImmediateNat(42)), 1);
+  const exclAddr = encodeString(exports, "uniq", { persistent: false });
+  assert.equal(ext.isExclusiveUnsafe(0, exclAddr), 1);
+  const view = new DataView(exports.memory.buffer);
+  view.setUint32(exclAddr + 8, 2, true);
+  assert.equal(ext.isExclusiveUnsafe(0, exclAddr), 0);
+  const persAddr = encodeString(exports, "pers", { persistent: true });
+  assert.equal(ext.isExclusiveUnsafe(0, persAddr), 0);
+});

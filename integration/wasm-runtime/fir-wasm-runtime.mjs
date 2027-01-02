@@ -274,16 +274,51 @@ export function verifyFunctionSidecar(wasmBytes, sidecarDoc) {
 function mixHash64(h, k) {
   let kk = (k * MIX64_M) & MASK64;
   kk ^= kk >> 47n;
-  kk = (kk * MIX64_M) & MASK64;
+  kk ^= MIX64_M;
   let hh = (h ^ kk) & MASK64;
   hh = (hh * MIX64_M) & MASK64;
   return hh;
 }
 
+function hashBytes64(bytes) {
+  const len = bytes.byteLength;
+  let h = (11n ^ ((BigInt(len) * MIX64_M) & MASK64)) & MASK64;
+  let i = 0;
+  while (len - i >= 8) {
+    let k =
+      BigInt(bytes[i]) |
+      (BigInt(bytes[i + 1]) << 8n) |
+      (BigInt(bytes[i + 2]) << 16n) |
+      (BigInt(bytes[i + 3]) << 24n) |
+      (BigInt(bytes[i + 4]) << 32n) |
+      (BigInt(bytes[i + 5]) << 40n) |
+      (BigInt(bytes[i + 6]) << 48n) |
+      (BigInt(bytes[i + 7]) << 56n);
+    k = (k * MIX64_M) & MASK64;
+    k ^= k >> 47n;
+    k = (k * MIX64_M) & MASK64;
+    h = ((h ^ k) * MIX64_M) & MASK64;
+    i += 8;
+  }
+  if (i < len) {
+    let shift = 0n;
+    while (i < len) {
+      h ^= BigInt(bytes[i]) << shift;
+      shift += 8n;
+      i += 1;
+    }
+    h = (h * MIX64_M) & MASK64;
+  }
+  h ^= h >> 47n;
+  h = (h * MIX64_M) & MASK64;
+  h ^= h >> 47n;
+  return h;
+}
+
 function natHash64(n) {
   if (n <= MASK64) return n;
-  let h = 11n;
-  let x = n;
+  let h = n & MASK64;
+  let x = n >> 64n;
   while (x > 0n) {
     h = mixHash64(h, x & MASK64);
     x >>= 64n;
@@ -346,7 +381,8 @@ export function makeDiagnosticFrontierImports(getExports, { rtOps = [] } = {}) {
       "unsafePtrEq": (a, b) => ((a >>> 0) === (b >>> 0) ? 1 : 0),
       "isExclusiveUnsafe": (_alpha, obj) => {
         const u = obj >>> 0;
-        if ((u & 1) === 1 || u === 0) return 0;
+        if ((u & 1) === 1) return 1;
+        if (u === 0) return 0;
         const view = new DataView(getExports().memory.buffer);
         const flags = view.getUint32(u + 4, true);
         const rc = view.getUint32(u + 8, true);
@@ -355,7 +391,7 @@ export function makeDiagnosticFrontierImports(getExports, { rtOps = [] } = {}) {
       "Array.propagateMark": (_alpha, _beta, _xs, ys) => ys >>> 0,
       "mixHash32": (a, b) => {
         let k = Math.imul(b >>> 0, 0xcc9e2d51) >>> 0;
-        k = ((k << 15) | (k >>> 17)) >>> 0;
+        k = (k ^ (k >>> 15)) >>> 0;
         k = Math.imul(k, 0x1b873593) >>> 0;
         let h = ((a >>> 0) ^ k) >>> 0;
         h = ((h << 13) | (h >>> 19)) >>> 0;
@@ -499,11 +535,7 @@ export function makeDiagnosticFrontierImports(getExports, { rtOps = [] } = {}) {
         const u = ba >>> 0;
         const len = view.getUint32(u + 20, true);
         const bytes = new Uint8Array(buf, u + HEADER_BYTES, len);
-        let h = 11n;
-        for (let i = 0; i < len; i += 1) {
-          h = mixHash64(h, BigInt(bytes[i]));
-        }
-        return h;
+        return hashBytes64(bytes);
       },
       "ByteArray.usize": (ba) => {
         const view = new DataView(getExports().memory.buffer);
