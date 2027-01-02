@@ -64,6 +64,10 @@ theorem plan2_ok_of_ext_suite
       ((rfRuntimeName? op).isSome = true ∧ ∀ w o k, op ≠ .scalarProj w o k) ∨
       (ResidentLiteral.isStringLiteral op = true ∧
         ((ResidentLiteral.literalFunction 0 op).isOk = true ∨ StringChecks m3)))
+    (hFrontIn : ∃ ff ∈ m3.functions.toList, ff.name = ResidentAllocator.frontierName ∧
+      ff.signature = (ResidentAllocator.frontierFunction 0).signature)
+    (hSetFrontIn : ∃ sf ∈ m3.functions.toList, sf.name = ResidentAllocator.setFrontierName ∧
+      sf.signature = (ResidentAllocator.setFrontierFunction 0).signature)
     (hAllocIn : ∃ af ∈ m3.functions.toList, af.name = ResidentAllocator.allocateName ∧
       af.signature = (ResidentAllocator.allocateFunction 0).signature)
     (hRecIn : ∃ rf ∈ m3.functions.toList, rf.name = ResidentAllocator.recycleName ∧
@@ -403,6 +407,7 @@ theorem plan2_ok_of_ext_suite
       intro nm sig ⟨f, hf, hNm, hSig⟩
       have hD := hM4DeclOfM3Fn f hf; rw [hNm, hSig] at hD; exact hD
     refine ⟨hPmEndMem,
+      hFnSig _ _ hFrontIn, hFnSig _ _ hSetFrontIn,
       hFnSig _ _ hAllocIn, hFnSig _ _ hRecIn, hFnSig _ _ hOomIn, hFnSig _ _ hIncIn,
       hFnSig _ _ (let ⟨df, h1, h2, h3⟩ := hDecIn; ⟨df, h1, h2, h3.trans (by simp [decOnceStub, Function.signature])⟩),
       fun f hf => hM4DeclOfMem f (by simp only [m4, Array.toList_append, List.mem_append]; exact Or.inr (hBigInNew f hf))⟩

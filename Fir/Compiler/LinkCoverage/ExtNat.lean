@@ -29,9 +29,13 @@ local elab "arithmetic_private " decl:ident " as " aliasName:ident : command => 
 arithmetic_private requiredHelpers as required
 arithmetic_private powGeneric as genericPow
 arithmetic_private powDispatch as dispatchPow
-arithmetic_private powPartBody as partPow
-arithmetic_private powBitBody as bitPow
-arithmetic_private replaceWithProduct as replaceProduct
+arithmetic_private powSingleBit as singleBitPow
+arithmetic_private powTryWord as tryWordPow
+arithmetic_private powComputeLimbBounds as computeLimbBoundsPow
+arithmetic_private powInitBounds as initBoundsPow
+arithmetic_private powSelectBuffer as selectBufferPow
+arithmetic_private powCombaRun as combaRunPow
+arithmetic_private powFinalize as finalizePow
 
 def needsMul (ds : Array Name) : Bool :=
   ds.contains `Nat.pow || ds.contains `Nat.shiftLeft || ds.contains `Int.mul
@@ -309,7 +313,8 @@ private theorem external_checked {f : Function} (h : f ∈ externalFunctions.toL
   simp only [List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [mulFunction, mulName]; decide +kernel
-  · simp only [powFunction, powName, dispatchPow, genericPow, partPow, bitPow, replaceProduct, mulName]
+  · simp only [powFunction, powName, dispatchPow, tryWordPow, singleBitPow, genericPow,
+      computeLimbBoundsPow, initBoundsPow, selectBufferPow, combaRunPow, finalizePow]
     decide +kernel
   · have eq : externalName `Nat.land = `fir_ext_Nat_land :=
       checks.extName (d := `Nat.land) (by decide +kernel)

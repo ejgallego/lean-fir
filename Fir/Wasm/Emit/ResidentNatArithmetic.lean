@@ -576,98 +576,556 @@ private def computePartCount (value count : FVarId) : List Instruction := [
     .i32Sub,
     .localSet partCountLocal] []]
 
-private def replaceWithProduct (target other : FVarId) : List Instruction := [
-  .localGet target,
-  .localGet other,
-  .call (.declaration (externalName `Nat.mul)),
-  .localSet temporaryLocal] ++ releaseLocal target ++ [
-  .localGet temporaryLocal,
-  .localSet target]
-
-/-- The factor starts as the caller's borrowed base. Later factors are fresh
-products, whose addresses differ from the live base. Release only those.
-Retaining the base instead would freeze a count that is at the maximum. -/
-private def powReleaseFactor : List Instruction := [
-  .localGet factorLocal, .localGet leftParam, .i32Ne,
-  .ifElse (releaseLocal factorLocal) []]
-
-private def powFinish : List Instruction :=
-  powReleaseFactor ++ [.localGet resultLocal, .ret]
-
-private def powBitBody : List Instruction := [
-  .localGet partIndexLocal,
-  .i32Const .uint32 1,
-  .i32Add,
-  .localGet partCountLocal,
-  .i32Eq,
-  .localGet wordLocal,
-  .i32Const .uint32 0,
-  .i32Eq,
-  .i32And,
-  .ifElse powFinish [],
-  .localGet bitIndexLocal,
-  .i32Const .uint32 32,
-  .i32Eq,
-  .ifElse [
-    .localGet partIndexLocal,
-    .i32Const .uint32 1,
-    .i32Add,
-    .localSet partIndexLocal,
-    .br powPartLoop] [],
-  .localGet wordLocal,
-  .i32Const .uint32 1,
-  .i32And,
-  .ifElse (replaceWithProduct resultLocal factorLocal) [],
-  .localGet wordLocal,
-  .i32Const .uint32 1,
-  .i32ShrU,
-  .localSet wordLocal,
-  .localGet partIndexLocal,
-  .i32Const .uint32 1,
-  .i32Add,
-  .localGet partCountLocal,
-  .i32Eq,
-  .localGet wordLocal,
-  .i32Const .uint32 0,
-  .i32Eq,
-  .i32And,
-  .ifElse powFinish [],
-  .localGet factorLocal,
-  .localGet factorLocal,
-  .call (.declaration (externalName `Nat.mul)),
-  .localSet temporaryLocal] ++ powReleaseFactor ++ [
-  .localGet temporaryLocal,
-  .localSet factorLocal,
-  .localGet bitIndexLocal,
-  .i32Const .uint32 1,
-  .i32Add,
-  .localSet bitIndexLocal,
-  .br powBitLoop]
-
-private def powPartBody : List Instruction := [
-  .localGet partIndexLocal,
-  .localGet partCountLocal,
-  .i32Eq,
-  .ifElse powFinish []] ++ naturalPart rightParam partIndexLocal wordLocal ++ [
-  .i32Const .uint32 0,
-  .localSet bitIndexLocal,
-  .loop powBitLoop powBitBody]
-
-private def powGeneric : List Instruction :=
-  naturalCount rightParam rightCountLocal ++ [
-    .i32Const .tobject 3,
-    .localSet resultLocal,
-    .localGet leftParam,
-    .localSet factorLocal] ++
-    computePartCount rightParam rightCountLocal ++ [
-    .i32Const .uint32 0,
-    .localSet partIndexLocal,
-    .loop powPartLoop powPartBody]
-
 private def powBase64Local : FVarId := ⟨`powBase64⟩
 private def powLimit64Local : FVarId := ⟨`powLimit64⟩
 private def powValue64Local : FVarId := ⟨`powValue64⟩
 private def powWordLoop : FVarId := ⟨`natPowWordLoop⟩
+
+private def powBaseWordsLocal : FVarId := ⟨`powBaseWords⟩
+private def powLoLimbsLocal : FVarId := ⟨`powLoLimbs⟩
+private def powHiLimbsLocal : FVarId := ⟨`powHiLimbs⟩
+private def powCapLimbsLocal : FVarId := ⟨`powCapLimbs⟩
+private def powCapWordsLocal : FVarId := ⟨`powCapWords⟩
+private def powCurWordsLocal : FVarId := ⟨`powCurWords⟩
+private def powModeLocal : FVarId := ⟨`powMode⟩
+private def powBufLocal : FVarId := ⟨`powBuf⟩
+private def powShiftLocal : FVarId := ⟨`powShift⟩
+private def powColLocal : FVarId := ⟨`powCol⟩
+private def powColLimitLocal : FVarId := ⟨`powColLimit⟩
+private def powInnerLocal : FVarId := ⟨`powInner⟩
+private def powInnerEndLocal : FVarId := ⟨`powInnerEnd⟩
+private def powAuxLocal : FVarId := ⟨`powAux⟩
+private def powAux2Local : FVarId := ⟨`powAux2⟩
+private def powExp64Local : FVarId := ⟨`powExp64⟩
+private def powBaseLoMLocal : FVarId := ⟨`powBaseLoM⟩
+private def powBaseLoBLocal : FVarId := ⟨`powBaseLoB⟩
+private def powBaseHiMLocal : FVarId := ⟨`powBaseHiM⟩
+private def powBaseHiBLocal : FVarId := ⟨`powBaseHiB⟩
+private def powAccLoMLocal : FVarId := ⟨`powAccLoM⟩
+private def powAccLoBLocal : FVarId := ⟨`powAccLoB⟩
+private def powAccHiMLocal : FVarId := ⟨`powAccHiM⟩
+private def powAccHiBLocal : FVarId := ⟨`powAccHiB⟩
+private def powU0Local : FVarId := ⟨`powU0⟩
+private def powU1Local : FVarId := ⟨`powU1⟩
+private def powV0Local : FVarId := ⟨`powV0⟩
+private def powV1Local : FVarId := ⟨`powV1⟩
+private def powP00Local : FVarId := ⟨`powP00⟩
+private def powP01Local : FVarId := ⟨`powP01⟩
+private def powP10Local : FVarId := ⟨`powP10⟩
+private def powMidLocal : FVarId := ⟨`powMid⟩
+private def powLo64Local : FVarId := ⟨`powLo64⟩
+private def powHi64Local : FVarId := ⟨`powHi64⟩
+
+/-- Address of 32-bit word `idx` inside heap natural block `base`. -/
+private def powWordAddr (base idx : FVarId) : List Instruction := [
+  .localGet base,
+  .i32Const .uint32 (u32 headerBytes),
+  .i32Add,
+  .localGet idx,
+  .i32Const .uint32 2,
+  .i32Shl,
+  .i32Add]
+
+/-- Address of 64-bit limb `idx` inside heap natural block `base`. -/
+private def powLimbAddr (base idx : FVarId) : List Instruction := [
+  .localGet base,
+  .i32Const .uint32 (u32 headerBytes),
+  .i32Add,
+  .localGet idx,
+  .i32Const .uint32 3,
+  .i32Shl,
+  .i32Add]
+
+/-- Multiply normalized dyadic bounds `(m1, b1)` and `(m2, b2)`, where `(m, b)`
+represents `m * 2^(b - 64)` with `2^63 ≤ m < 2^64`. Rounds down when
+`roundUp = false` and up when `roundUp = true`. Safe when `mDst`/`bDst` alias
+inputs. -/
+private def powIntervalMul (m1 b1 m2 b2 mDst bDst : FVarId) (roundUp : Bool) :
+    List Instruction :=
+  [ .localGet m1, .i64Const .uint64 0xffffffff, .i64And, .localSet powU0Local,
+    .localGet m1, .i64Const .uint64 32, .i64ShrU, .localSet powU1Local,
+    .localGet m2, .i64Const .uint64 0xffffffff, .i64And, .localSet powV0Local,
+    .localGet m2, .i64Const .uint64 32, .i64ShrU, .localSet powV1Local,
+    .localGet powU0Local, .localGet powV0Local, .i64Mul, .localSet powP00Local,
+    .localGet powU0Local, .localGet powV1Local, .i64Mul, .localSet powP01Local,
+    .localGet powU1Local, .localGet powV0Local, .i64Mul, .localSet powP10Local,
+    .localGet powP00Local, .i64Const .uint64 32, .i64ShrU,
+    .localGet powP01Local, .i64Const .uint64 0xffffffff, .i64And, .i64Add,
+    .localGet powP10Local, .i64Const .uint64 0xffffffff, .i64And, .i64Add,
+    .localSet powMidLocal,
+    .localGet powP00Local, .i64Const .uint64 0xffffffff, .i64And,
+    .localGet powMidLocal, .i64Const .uint64 32, .i64Shl, .i64Or,
+    .localSet powLo64Local,
+    .localGet powU1Local, .localGet powV1Local, .i64Mul,
+    .localGet powP01Local, .i64Const .uint64 32, .i64ShrU, .i64Add,
+    .localGet powP10Local, .i64Const .uint64 32, .i64ShrU, .i64Add,
+    .localGet powMidLocal, .i64Const .uint64 32, .i64ShrU, .i64Add,
+    .localSet powHi64Local,
+    .localGet b1, .localGet b2, .i64Add, .localSet bDst ] ++
+  if !roundUp then [
+    .localGet powHi64Local, .i64Const .uint64 0x8000000000000000, .i64GeU,
+    .ifElse
+      [.localGet powHi64Local, .localSet mDst]
+      [ .localGet powHi64Local, .i64Const .uint64 1, .i64Shl,
+        .localGet powLo64Local, .i64Const .uint64 63, .i64ShrU, .i64Or,
+        .localSet mDst,
+        .localGet bDst, .i64Const .uint64 1, .i64Sub, .localSet bDst ] ]
+  else [
+    .localGet powHi64Local, .i64Const .uint64 0x8000000000000000, .i64GeU,
+    .ifElse
+      [ .localGet powHi64Local, .localSet mDst,
+        .localGet powLo64Local, .localSet powP00Local ]
+      [ .localGet powHi64Local, .i64Const .uint64 1, .i64Shl,
+        .localGet powLo64Local, .i64Const .uint64 63, .i64ShrU, .i64Or,
+        .localSet mDst,
+        .localGet bDst, .i64Const .uint64 1, .i64Sub, .localSet bDst,
+        .localGet powLo64Local, .i64Const .uint64 1, .i64Shl, .localSet powP00Local ],
+    .localGet powP00Local, .i64Const .uint64 0, .i64Ne,
+    .ifElse [
+      .localGet mDst, .i64Const .uint64 0xffffffffffffffff, .i64Eq,
+      .ifElse
+        [ .i64Const .uint64 0x8000000000000000, .localSet mDst,
+          .localGet bDst, .i64Const .uint64 1, .i64Add, .localSet bDst ]
+        [ .localGet mDst, .i64Const .uint64 1, .i64Add, .localSet mDst ] ] [] ]
+
+/-- Initialize normalized 64-bit lower/upper bounds `(baseLoM, baseLoB)` and
+`(baseHiM, baseHiB)` for `leftParam` (`≥ 2`). -/
+private def powInitBounds : List Instruction :=
+  let tailLoop : FVarId := ⟨`natPowTailLoop⟩
+  [ .localGet powBase64Local, .i64Clz, .localSet powU0Local,
+    .localGet leftCountLocal, .i64ExtendI32U .uint64, .i64Const .uint64 6, .i64Shl,
+    .localGet powU0Local, .i64Sub, .localSet powBaseLoBLocal,
+    .i32Const .uint32 0, .localSet powAux2Local,
+    .localGet leftCountLocal, .i32Const .uint32 1, .i32Eq,
+    .ifElse
+      [ .localGet powBase64Local, .localGet powU0Local, .i64Shl,
+        .localSet powBaseLoMLocal ]
+      ([ .localGet leftCountLocal, .i32Const .uint32 2, .i32Sub,
+          .localSet partIndexLocal ] ++
+        powLimbAddr leftParam partIndexLocal ++ [
+          .i64Load .uint64 0, .localSet powV0Local,
+          .localGet powU0Local, .i64Eqz,
+          .ifElse
+            [ .localGet powBase64Local, .localSet powBaseLoMLocal,
+              .localGet powV0Local, .i64Const .uint64 0, .i64Ne,
+              .ifElse [.i32Const .uint32 1, .localSet powAux2Local] [] ]
+            [ .localGet powBase64Local, .localGet powU0Local, .i64Shl,
+              .localGet powV0Local, .i64Const .uint64 64, .localGet powU0Local,
+              .i64Sub, .i64ShrU, .i64Or, .localSet powBaseLoMLocal,
+              .localGet powV0Local, .localGet powU0Local, .i64Shl,
+              .i64Const .uint64 0, .i64Ne,
+              .ifElse [.i32Const .uint32 1, .localSet powAux2Local] [] ],
+          .i32Const .uint32 0, .localSet powAuxLocal,
+          .loop tailLoop [
+            .localGet powAuxLocal, .localGet partIndexLocal, .i32LtU,
+            .ifElse [
+              .localGet powAux2Local, .i32Eqz,
+              .ifElse (powLimbAddr leftParam powAuxLocal ++ [
+                .i64Load .uint64 0, .i64Const .uint64 0, .i64Ne,
+                .ifElse [.i32Const .uint32 1, .localSet powAux2Local] [],
+                .localGet powAuxLocal, .i32Const .uint32 1, .i32Add,
+                .localSet powAuxLocal,
+                .br tailLoop]) []] []]]),
+    .localGet powAux2Local, .i32Eqz,
+    .ifElse
+      [ .localGet powBaseLoMLocal, .localSet powBaseHiMLocal,
+        .localGet powBaseLoBLocal, .localSet powBaseHiBLocal ]
+      [ .localGet powBaseLoMLocal, .i64Const .uint64 0xffffffffffffffff, .i64Eq,
+        .ifElse
+          [ .i64Const .uint64 0x8000000000000000, .localSet powBaseHiMLocal,
+            .localGet powBaseLoBLocal, .i64Const .uint64 1, .i64Add,
+            .localSet powBaseHiBLocal ]
+          [ .localGet powBaseLoMLocal, .i64Const .uint64 1, .i64Add,
+            .localSet powBaseHiMLocal,
+            .localGet powBaseLoBLocal, .localSet powBaseHiBLocal ] ] ]
+
+/-- Compute tight 64-bit interval limb bounds `L_lo ≤ limbs(left^exp64) ≤ L_hi ≤ L_lo + 1`
+in registers for `2 ≤ exp64 < 2^35`, trapping with the OOM marker if the lower
+bound already exceeds Wasm32 natural capacity. -/
+private def powComputeLimbBounds : List Instruction :=
+  let boundsLoop : FVarId := ⟨`natPowBoundsLoop⟩
+  powInitBounds ++ [
+    .localGet powBaseLoMLocal, .localSet powAccLoMLocal,
+    .localGet powBaseLoBLocal, .localSet powAccLoBLocal,
+    .localGet powBaseHiMLocal, .localSet powAccHiMLocal,
+    .localGet powBaseHiBLocal, .localSet powAccHiBLocal,
+    .i32Const .uint32 63,
+    .localGet powExp64Local, .i64Clz, .i32WrapI64 .uint32,
+    .i32Sub, .localSet bitIndexLocal,
+    .loop boundsLoop [
+      .localGet bitIndexLocal,
+      .ifElse ([
+        .localGet bitIndexLocal, .i32Const .uint32 1, .i32Sub,
+        .localSet bitIndexLocal] ++
+        powIntervalMul powAccLoMLocal powAccLoBLocal powAccLoMLocal powAccLoBLocal
+          powAccLoMLocal powAccLoBLocal false ++
+        powIntervalMul powAccHiMLocal powAccHiBLocal powAccHiMLocal powAccHiBLocal
+          powAccHiMLocal powAccHiBLocal true ++ [
+        .localGet powExp64Local, .localGet bitIndexLocal, .i64ExtendI32U .uint64,
+        .i64ShrU, .i64Const .uint64 1, .i64And, .i32WrapI64 .uint32,
+        .ifElse
+          (powIntervalMul powAccLoMLocal powAccLoBLocal powBaseLoMLocal powBaseLoBLocal
+            powAccLoMLocal powAccLoBLocal false ++
+           powIntervalMul powAccHiMLocal powAccHiBLocal powBaseHiMLocal powBaseHiBLocal
+            powAccHiMLocal powAccHiBLocal true) [] ,
+        .localGet powAccLoBLocal, .i64Const .uint64 34359738368, .i64GtU,
+        .ifElse [.call (.declaration ResidentAllocator.oomTrapName)] [],
+        .br boundsLoop]) []],
+    .localGet powAccLoBLocal, .i64Const .uint64 1, .i64Sub,
+    .i64Const .uint64 6, .i64ShrU, .i64Const .uint64 1, .i64Add,
+    .localSet powAccLoBLocal,
+    .localGet powAccHiBLocal, .i64Const .uint64 1, .i64Sub,
+    .i64Const .uint64 6, .i64ShrU, .i64Const .uint64 1, .i64Add,
+    .localSet powAccHiBLocal,
+    .localGet powAccLoBLocal, .i64Const .uint64 536870907, .i64GeU,
+    .ifElse [.call (.declaration ResidentAllocator.oomTrapName)] [],
+    .localGet powAccLoBLocal, .i32WrapI64 .uint32, .localSet powLoLimbsLocal,
+    .localGet powAccHiBLocal, .i32WrapI64 .uint32, .localSet powHiLimbsLocal]
+
+/-- Read-only peek of the allocator's exact-size free list for `reqBytesLocal`.
+Sets `destLocal` to the first matching dead block address, or `0` if none. -/
+private def powPeekFreeList (reqBytesLocal destLocal : FVarId) (tag : String) :
+    List Instruction :=
+  let doneLbl : FVarId := ⟨Name.mkSimple s!"natPowPeekDone_{tag}"⟩
+  let loopLbl : FVarId := ⟨Name.mkSimple s!"natPowPeekLoop_{tag}"⟩
+  ResidentAllocator.bucketAddressBody reqBytesLocal powAuxLocal ++ [
+    .localGet powAuxLocal, .i32Load .uint32 0, .localSet destLocal,
+    .block doneLbl [
+      .loop loopLbl [
+        .localGet destLocal,
+        .ifElse [
+          .localGet destLocal,
+          .i32Load .uint32 (u32 headerAllocationBytesOffset),
+          .localGet reqBytesLocal, .i32Eq,
+          .ifElse [.br doneLbl] [
+            .localGet destLocal,
+            .i32Load .uint32 (u32 ResidentAllocator.freeListLinkOffset),
+            .localSet destLocal,
+            .br loopLbl]] []]]]
+
+/-- Choose the single exact working buffer (`mode 0..3`) with zero transient
+public allocations. -/
+private def powSelectBuffer : List Instruction := [
+  .localGet powLoLimbsLocal, .localGet powHiLimbsLocal, .i32Eq,
+  .ifElse
+    (allocateNaturalLimbs powLoLimbsLocal powBufLocal ++ [
+      .localGet powLoLimbsLocal, .localSet powCapLimbsLocal,
+      .i32Const .uint32 0, .localSet powModeLocal])
+    ([ .i32Const .uint32 (u32 headerBytes),
+        .localGet powHiLimbsLocal, .i32Const .uint32 3, .i32Shl, .i32Add,
+        .localSet powAux2Local ] ++
+      powPeekFreeList powAux2Local powBufLocal "hi" ++ [
+      .localGet powBufLocal,
+      .ifElse [
+        .localGet powHiLimbsLocal, .localSet powCapLimbsLocal,
+        .i32Const .uint32 1, .localSet powModeLocal]
+        ([ .i32Const .uint32 (u32 headerBytes),
+            .localGet powLoLimbsLocal, .i32Const .uint32 3, .i32Shl, .i32Add,
+            .localSet powAux2Local ] ++
+          powPeekFreeList powAux2Local powBufLocal "lo" ++ [
+          .localGet powBufLocal,
+          .ifElse [
+            .localGet powLoLimbsLocal, .localSet powCapLimbsLocal,
+            .i32Const .uint32 2, .localSet powModeLocal]
+            (allocateNaturalLimbs powLoLimbsLocal powBufLocal ++ [
+              .localGet powLoLimbsLocal, .localSet powCapLimbsLocal,
+              .i32Const .uint32 3, .localSet powModeLocal])])]),
+  .localGet powCapLimbsLocal, .i32Const .uint32 1, .i32Shl,
+  .localSet powCapWordsLocal]
+
+/-- Promote a straddling `k`-limb working buffer (`mode = 2` or `3`) to the
+confirmed final `k + 1` limbs (`mode = 0`), either allocating `k + 1` limbs and
+copying `powCurWordsLocal` words (mode 2) or extending the bump block in place
+by 8 bytes (mode 3). Preserves `powAccLoMLocal` and all loop indices. -/
+private def powPromote (tag : String) : List Instruction :=
+  let copyLoop : FVarId := ⟨Name.mkSimple s!"natPowPromCopy_{tag}"⟩
+  [ .localGet powModeLocal, .i32Const .uint32 2, .i32Eq,
+    .ifElse
+      (allocateNaturalLimbs powHiLimbsLocal powAux2Local ++ [
+        .i32Const .uint32 0, .localSet powAuxLocal,
+        .loop copyLoop [
+          .localGet powAuxLocal, .localGet powCurWordsLocal, .i32LtU,
+          .ifElse
+            (powWordAddr powAux2Local powAuxLocal ++
+              powWordAddr powBufLocal powAuxLocal ++ [
+              .i32Load .uint32 0, .i32Store .uint32 0,
+              .localGet powAuxLocal, .i32Const .uint32 1, .i32Add,
+              .localSet powAuxLocal,
+              .br copyLoop]) []],
+        .localGet powAux2Local, .localSet powBufLocal])
+      [ .call (.declaration ResidentAllocator.frontierName),
+        .localSet powAuxLocal,
+        .localGet powAuxLocal, .i32Const .uint32 8, .i32Add,
+        .localSet powAux2Local,
+        .localGet powAux2Local, .localGet powAuxLocal, .i32LtU,
+        .ifElse [.call (.declaration ResidentAllocator.oomTrapName)] [],
+        .localGet powAux2Local, .i32Const .uint32 1, .i32Sub,
+        .i32Const .uint32 16, .i32ShrU, .i32Const .uint32 1, .i32Add,
+        .localSet powAuxLocal,
+        .memorySize, .localGet powAuxLocal, .i32LtU,
+        .ifElse [
+          .localGet powAuxLocal, .memorySize, .i32Sub, .memoryGrow,
+          .i32Const .uint32 4294967295, .i32Eq,
+          .ifElse [.call (.declaration ResidentAllocator.oomTrapName)] []] [],
+        .localGet powAux2Local,
+        .call (.declaration ResidentAllocator.setFrontierName),
+        .localGet powBufLocal,
+        .i32Const .uint32 (u32 headerBytes),
+        .localGet powHiLimbsLocal, .i32Const .uint32 3, .i32Shl, .i32Add,
+        .i32Store .uint32 (u32 headerAllocationBytesOffset),
+        .localGet powBufLocal, .localGet powHiLimbsLocal,
+        .i32Store .uint32 (u32 headerAux1Offset) ],
+    .localGet powHiLimbsLocal, .localSet powCapLimbsLocal,
+    .localGet powHiLimbsLocal, .i32Const .uint32 1, .i32Shl,
+    .localSet powCapWordsLocal,
+    .i32Const .uint32 0, .localSet powModeLocal ]
+
+/-- In-place MSB-first Comba binary exponentiation inside `powBufLocal`. -/
+private def powCombaRun : List Instruction :=
+  let initCopy : FVarId := ⟨`natPowInitCopy⟩
+  let combaLoop : FVarId := ⟨`natPowCombaLoop⟩
+  let sqShift : FVarId := ⟨`natPowSqShift⟩
+  let sqCol : FVarId := ⟨`natPowSqCol⟩
+  let sqInner : FVarId := ⟨`natPowSqInner⟩
+  let mulShift : FVarId := ⟨`natPowMulShift⟩
+  let mulCol : FVarId := ⟨`natPowMulCol⟩
+  let mulInner : FVarId := ⟨`natPowMulInner⟩
+  computePartCount leftParam leftCountLocal ++ [
+    .localGet partCountLocal, .localSet powBaseWordsLocal,
+    .i32Const .uint32 0, .localSet powAuxLocal,
+    .loop initCopy [
+      .localGet powAuxLocal, .localGet powBaseWordsLocal, .i32LtU,
+      .ifElse
+        (naturalPart leftParam powAuxLocal wordLocal ++
+          powWordAddr powBufLocal powAuxLocal ++ [
+          .localGet wordLocal, .i32Store .uint32 0,
+          .localGet powAuxLocal, .i32Const .uint32 1, .i32Add,
+          .localSet powAuxLocal,
+          .br initCopy]) []],
+    .localGet powBaseWordsLocal, .localSet powCurWordsLocal,
+    .i32Const .uint32 63,
+    .localGet powExp64Local, .i64Clz, .i32WrapI64 .uint32,
+    .i32Sub, .localSet bitIndexLocal,
+    .loop combaLoop [
+      .localGet bitIndexLocal,
+      .ifElse ([
+        .localGet bitIndexLocal, .i32Const .uint32 1, .i32Sub,
+        .localSet bitIndexLocal,
+        -- 1. In-place Comba squaring: x ← x * x
+        .localGet powCurWordsLocal, .localGet powCapLimbsLocal, .i32GtU,
+        .ifElse (powPromote "sq") [],
+        .localGet powCapWordsLocal, .localGet powCurWordsLocal, .i32Sub,
+        .localSet powShiftLocal,
+        .localGet powCurWordsLocal, .localSet powInnerLocal,
+        .loop sqShift [
+          .localGet powInnerLocal,
+          .ifElse ([
+            .localGet powInnerLocal, .i32Const .uint32 1, .i32Sub,
+            .localSet powInnerLocal,
+            .localGet powShiftLocal, .localGet powInnerLocal, .i32Add,
+            .localSet powAuxLocal] ++
+            powWordAddr powBufLocal powAuxLocal ++
+            powWordAddr powBufLocal powInnerLocal ++ [
+            .i32Load .uint32 0, .i32Store .uint32 0,
+            .br sqShift]) []],
+        .i64Const .uint64 0, .localSet powAccLoMLocal,
+        .i64Const .uint64 0, .localSet powAccLoBLocal,
+        .localGet powCurWordsLocal, .i32Const .uint32 1, .i32Shl,
+        .i32Const .uint32 1, .i32Sub, .localSet powColLimitLocal,
+        .i32Const .uint32 0, .localSet powColLocal,
+        .loop sqCol [
+          .localGet powColLocal, .localGet powColLimitLocal, .i32LtU,
+          .ifElse ([
+            .localGet powColLocal, .localGet powCurWordsLocal, .i32LtU,
+            .ifElse
+              [ .i32Const .uint32 0, .localSet powInnerLocal,
+                .localGet powColLocal, .localSet powInnerEndLocal ]
+              [ .localGet powColLocal, .localGet powCurWordsLocal, .i32Sub,
+                .i32Const .uint32 1, .i32Add, .localSet powInnerLocal,
+                .localGet powCurWordsLocal, .i32Const .uint32 1, .i32Sub,
+                .localSet powInnerEndLocal ],
+            .loop sqInner [
+              .localGet powInnerLocal, .localGet powInnerEndLocal, .i32LeU,
+              .ifElse ([
+                .localGet powShiftLocal, .localGet powInnerLocal, .i32Add,
+                .localSet powAuxLocal,
+                .localGet powShiftLocal,
+                .localGet powColLocal, .localGet powInnerLocal, .i32Sub, .i32Add,
+                .localSet powAux2Local] ++
+                powWordAddr powBufLocal powAuxLocal ++ [
+                .i32Load .uint32 0, .i64ExtendI32U .uint64] ++
+                powWordAddr powBufLocal powAux2Local ++ [
+                .i32Load .uint32 0, .i64ExtendI32U .uint64,
+                .i64Mul, .localSet powAccHiMLocal,
+                .localGet powAccLoMLocal, .localGet powAccHiMLocal, .i64Add,
+                .localSet powAccHiBLocal,
+                .localGet powAccHiBLocal, .localGet powAccLoMLocal, .i64LtU,
+                .ifElse [
+                  .localGet powAccLoBLocal, .i64Const .uint64 1, .i64Add,
+                  .localSet powAccLoBLocal] [],
+                .localGet powAccHiBLocal, .localSet powAccLoMLocal,
+                .localGet powInnerLocal, .i32Const .uint32 1, .i32Add,
+                .localSet powInnerLocal,
+                .br sqInner]) []]] ++
+            powWordAddr powBufLocal powColLocal ++ [
+            .localGet powAccLoMLocal, .i32WrapI64 .uint32, .i32Store .uint32 0,
+            .localGet powAccLoMLocal, .i64Const .uint64 32, .i64ShrU,
+            .localGet powAccLoBLocal, .i64Const .uint64 32, .i64Shl, .i64Or,
+            .localSet powAccLoMLocal,
+            .localGet powAccLoBLocal, .i64Const .uint64 32, .i64ShrU,
+            .localSet powAccLoBLocal,
+            .localGet powColLocal, .i32Const .uint32 1, .i32Add,
+            .localSet powColLocal,
+            .br sqCol]) []],
+        .localGet powAccLoMLocal, .i32WrapI64 .uint32, .localSet powAuxLocal,
+        .localGet powAuxLocal,
+        .ifElse
+          (powWordAddr powBufLocal powColLimitLocal ++ [
+            .localGet powAuxLocal, .i32Store .uint32 0,
+            .localGet powColLimitLocal, .i32Const .uint32 1, .i32Add,
+            .localSet powCurWordsLocal])
+          [.localGet powColLimitLocal, .localSet powCurWordsLocal],
+        -- 2. If exponent bit is set: in-place Comba multiply-by-base x ← x * left
+        .localGet powExp64Local, .localGet bitIndexLocal, .i64ExtendI32U .uint64,
+        .i64ShrU, .i64Const .uint64 1, .i64And, .i32WrapI64 .uint32,
+        .ifElse [
+          .localGet powCurWordsLocal, .localGet powBaseWordsLocal, .i32Add,
+          .i32Const .uint32 1, .i32Sub, .localSet powColLimitLocal,
+          .localGet powColLimitLocal, .localGet powCapWordsLocal, .i32GtU,
+          .ifElse (powPromote "mul") [],
+          .localGet powCapWordsLocal, .localGet powCurWordsLocal, .i32Sub,
+          .localSet powShiftLocal,
+          .localGet powCurWordsLocal, .localSet powInnerLocal,
+          .loop mulShift [
+            .localGet powInnerLocal,
+            .ifElse ([
+              .localGet powInnerLocal, .i32Const .uint32 1, .i32Sub,
+              .localSet powInnerLocal,
+              .localGet powShiftLocal, .localGet powInnerLocal, .i32Add,
+              .localSet powAuxLocal] ++
+              powWordAddr powBufLocal powAuxLocal ++
+              powWordAddr powBufLocal powInnerLocal ++ [
+              .i32Load .uint32 0, .i32Store .uint32 0,
+              .br mulShift]) []],
+          .i64Const .uint64 0, .localSet powAccLoMLocal,
+          .i64Const .uint64 0, .localSet powAccLoBLocal,
+          .i32Const .uint32 0, .localSet powColLocal,
+          .loop mulCol [
+            .localGet powColLocal, .localGet powColLimitLocal, .i32LtU,
+            .ifElse ([
+              .localGet powColLocal, .localGet powBaseWordsLocal, .i32LtU,
+              .ifElse
+                [.i32Const .uint32 0, .localSet powInnerLocal]
+                [ .localGet powColLocal, .localGet powBaseWordsLocal, .i32Sub,
+                  .i32Const .uint32 1, .i32Add, .localSet powInnerLocal ],
+              .localGet powColLocal, .localGet powCurWordsLocal, .i32LtU,
+              .ifElse
+                [.localGet powColLocal, .localSet powInnerEndLocal]
+                [ .localGet powCurWordsLocal, .i32Const .uint32 1, .i32Sub,
+                  .localSet powInnerEndLocal ],
+              .loop mulInner [
+                .localGet powInnerLocal, .localGet powInnerEndLocal, .i32LeU,
+                .ifElse ([
+                  .localGet powShiftLocal, .localGet powInnerLocal, .i32Add,
+                  .localSet powAuxLocal,
+                  .localGet powColLocal, .localGet powInnerLocal, .i32Sub,
+                  .localSet powAux2Local] ++
+                  naturalPart leftParam powAux2Local wordLocal ++
+                  powWordAddr powBufLocal powAuxLocal ++ [
+                  .i32Load .uint32 0, .i64ExtendI32U .uint64,
+                  .localGet wordLocal, .i64ExtendI32U .uint64,
+                  .i64Mul, .localSet powAccHiMLocal,
+                  .localGet powAccLoMLocal, .localGet powAccHiMLocal, .i64Add,
+                  .localSet powAccHiBLocal,
+                  .localGet powAccHiBLocal, .localGet powAccLoMLocal, .i64LtU,
+                  .ifElse [
+                    .localGet powAccLoBLocal, .i64Const .uint64 1, .i64Add,
+                    .localSet powAccLoBLocal] [],
+                  .localGet powAccHiBLocal, .localSet powAccLoMLocal,
+                  .localGet powInnerLocal, .i32Const .uint32 1, .i32Add,
+                  .localSet powInnerLocal,
+                  .br mulInner]) []]] ++
+              powWordAddr powBufLocal powColLocal ++ [
+              .localGet powAccLoMLocal, .i32WrapI64 .uint32, .i32Store .uint32 0,
+              .localGet powAccLoMLocal, .i64Const .uint64 32, .i64ShrU,
+              .localGet powAccLoBLocal, .i64Const .uint64 32, .i64Shl, .i64Or,
+              .localSet powAccLoMLocal,
+              .localGet powAccLoBLocal, .i64Const .uint64 32, .i64ShrU,
+              .localSet powAccLoBLocal,
+              .localGet powColLocal, .i32Const .uint32 1, .i32Add,
+              .localSet powColLocal,
+              .br mulCol]) []],
+          .localGet powAccLoMLocal, .i32WrapI64 .uint32, .localSet powAuxLocal,
+          .localGet powAuxLocal,
+          .ifElse ([
+            .localGet powColLimitLocal, .localGet powCapWordsLocal, .i32Eq,
+            .ifElse ([
+              .localGet powCapWordsLocal, .localSet powCurWordsLocal] ++
+              powPromote "carry" ++ [
+              .localGet powAccLoMLocal, .i32WrapI64 .uint32,
+              .localSet powAuxLocal]) []] ++
+            powWordAddr powBufLocal powColLimitLocal ++ [
+            .localGet powAuxLocal, .i32Store .uint32 0,
+            .localGet powColLimitLocal, .i32Const .uint32 1, .i32Add,
+            .localSet powCurWordsLocal])
+            [.localGet powColLimitLocal, .localSet powCurWordsLocal] ] [],
+        .br combaLoop]) []]]
+
+/-- Finalize the working buffer (`mode 0..3`) and return the canonical heap
+natural object. -/
+private def powFinalize : List Instruction :=
+  let finishCopy : FVarId := ⟨`natPowFinishCopy⟩
+  [ .localGet powCurWordsLocal, .i32Const .uint32 1, .i32And,
+    .ifElse (powWordAddr powBufLocal powCurWordsLocal ++ [
+      .i32Const .uint32 0, .i32Store .uint32 0]) [],
+    .localGet powModeLocal, .i32Const .uint32 1, .i32Eq,
+    .ifElse [
+      .localGet powCurWordsLocal, .i32Const .uint32 1, .i32Add,
+      .i32Const .uint32 1, .i32ShrU, .localSet powAuxLocal,
+      .localGet powAuxLocal, .localGet powHiLimbsLocal, .i32Eq,
+      .ifElse
+        (allocateNaturalLimbs powHiLimbsLocal rawLocal)
+        (allocateNaturalLimbs powLoLimbsLocal rawLocal ++ [
+          .i32Const .uint32 0, .localSet powAuxLocal,
+          .loop finishCopy [
+            .localGet powAuxLocal, .localGet powLoLimbsLocal, .i32LtU,
+            .ifElse
+              (powLimbAddr rawLocal powAuxLocal ++
+                powLimbAddr powBufLocal powAuxLocal ++ [
+                .i64Load .uint64 0, .i64Store .uint64 0,
+                .localGet powAuxLocal, .i32Const .uint32 1, .i32Add,
+                .localSet powAuxLocal,
+                .br finishCopy]) []]])] [
+      .localGet powModeLocal, .i32Const .uint32 2, .i32Eq,
+      .ifElse
+        (allocateNaturalLimbs powLoLimbsLocal rawLocal)
+        [.localGet powBufLocal, .localSet rawLocal]],
+    .localGet rawLocal] ++ asNaturalObject ++ [.ret]
+
+private def powGeneric : List Instruction :=
+  let exp1Copy : FVarId := ⟨`natPowExp1Copy⟩
+  naturalCount rightParam rightCountLocal ++ [
+    .localGet rightCountLocal, .i32Const .uint32 1, .i32GtU,
+    .ifElse [.call (.declaration ResidentAllocator.oomTrapName)] [],
+    .i32Const .uint32 0, .localSet powAuxLocal] ++
+  loadNaturalLimb rightParam powAuxLocal powExp64Local ++ [
+    .localGet powExp64Local, .i64Const .uint64 34359738368, .i64GeU,
+    .ifElse [.call (.declaration ResidentAllocator.oomTrapName)] [],
+    .localGet powExp64Local, .i64Const .uint64 1, .i64Eq,
+    .ifElse
+      (allocateNaturalLimbs leftCountLocal rawLocal ++ [
+        .i32Const .uint32 0, .localSet powAuxLocal,
+        .loop exp1Copy [
+          .localGet powAuxLocal, .localGet leftCountLocal, .i32LtU,
+          .ifElse
+            (powLimbAddr rawLocal powAuxLocal ++
+              powLimbAddr leftParam powAuxLocal ++ [
+              .i64Load .uint64 0, .i64Store .uint64 0,
+              .localGet powAuxLocal, .i32Const .uint32 1, .i32Add,
+              .localSet powAuxLocal,
+              .br exp1Copy]) []],
+        .localGet rawLocal] ++ asNaturalObject ++ [.ret]) []] ++
+  powComputeLimbBounds ++ powSelectBuffer ++ powCombaRun ++ powFinalize
 
 /-- Try a single-limb base and a positive tagged exponent. For a base of
 at least two the loop succeeds or detects overflow within 64 iterations.
@@ -761,7 +1219,23 @@ private def powDispatch : List Instruction :=
     (powLimit64Local, .uint64), (powValue64Local, .uint64),
     (partCountLocal, .uint32), (partIndexLocal, .uint32), (rawLocal, .uint32),
     (rightCountLocal, .uint32), (bitIndexLocal, .uint32),
-    (resultLocal, .tobject), (factorLocal, .tobject), (temporaryLocal, .tobject)]
+    (powBaseWordsLocal, .uint32), (powLoLimbsLocal, .uint32),
+    (powHiLimbsLocal, .uint32), (powCapLimbsLocal, .uint32),
+    (powCapWordsLocal, .uint32), (powCurWordsLocal, .uint32),
+    (powModeLocal, .uint32), (powBufLocal, .uint32),
+    (powShiftLocal, .uint32), (powColLocal, .uint32),
+    (powColLimitLocal, .uint32), (powInnerLocal, .uint32),
+    (powInnerEndLocal, .uint32), (powAuxLocal, .uint32),
+    (powAux2Local, .uint32), (powExp64Local, .uint64),
+    (powBaseLoMLocal, .uint64), (powBaseLoBLocal, .uint64),
+    (powBaseHiMLocal, .uint64), (powBaseHiBLocal, .uint64),
+    (powAccLoMLocal, .uint64), (powAccLoBLocal, .uint64),
+    (powAccHiMLocal, .uint64), (powAccHiBLocal, .uint64),
+    (powU0Local, .uint64), (powU1Local, .uint64),
+    (powV0Local, .uint64), (powV1Local, .uint64),
+    (powP00Local, .uint64), (powP01Local, .uint64),
+    (powP10Local, .uint64), (powMidLocal, .uint64),
+    (powLo64Local, .uint64), (powHi64Local, .uint64)]
   body := powDispatch ++ (powSingleBit ++ powGeneric) }
 
 private def shiftBits : FVarId := ⟨`shiftBits⟩
@@ -1569,6 +2043,13 @@ private def callSiteContains (needle : Instruction) :
 -- (`FIR-BUG-wasm-none-nat-pow-borrowed-base-retain`).
 #guard !powFunction.body.any (callSiteContains
   (.call (.declaration ResidentReferenceCount.incrementOnceName)))
+
+-- `Nat.pow` computes wide results in place with zero transient public heap
+-- allocations (`FIR-BUG-wasm-none-nat-mul-div-mod-pow-headroom-storeview-mismatch`).
+#guard !powFunction.body.any (callSiteContains
+  (.call (.declaration (externalName `Nat.mul))))
+#guard !powFunction.body.any (callSiteContains
+  (.call (.declaration ResidentRelease.decrementOnceName)))
 
 -- Regression check (`FIR-BUG-wasm-none-nat-shiftleft-zero-oom`): `Nat.shiftLeft`
 -- must validate both operands and short-circuit `left == 0` (tagged word 1)

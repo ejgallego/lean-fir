@@ -172,6 +172,10 @@ theorem list_findSome?_eq_some_mem {α β : Type} {f : α → Option β} {xs : L
 with their canonical signatures by Plan 1 + `.numericAvailable` + `.bigNumeric`. -/
 structure CoreHelpersInModule (m : Fir.Wasm.Module) : Prop where
   mem : m.memory = some ResidentRuntime.residentMemory
+  frontier : m.checkIndex.callSignature? (.declaration ResidentAllocator.frontierName) =
+    some (ResidentAllocator.frontierFunction 0).signature
+  setFrontier : m.checkIndex.callSignature? (.declaration ResidentAllocator.setFrontierName) =
+    some (ResidentAllocator.setFrontierFunction 0).signature
   alloc : m.checkIndex.callSignature? (.declaration ResidentAllocator.allocateName) =
     some (ResidentAllocator.allocateFunction 0).signature
   recycle : m.checkIndex.callSignature? (.declaration ResidentAllocator.recycleName) =

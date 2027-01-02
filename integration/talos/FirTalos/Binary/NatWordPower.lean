@@ -24,7 +24,7 @@ open FirTalos.Binary.LinkerNatAddSubAlloc FirTalos.Linking.Headroom
 open FirTalos.Linking.Joint.NatBitwise (Log2CoreInstalled)
 open private log2CoreInstalled_of_mem callee_mem_of_valid from FirTalos.Binary.JointNatBitwise
 
-open private powDispatch powTryWord powSingleBit powGeneric powPartBody powBitBody
+open private powDispatch powTryWord powSingleBit powGeneric powCombaRun
   naturalPart naturalCount computePartCount validateInputs loadNaturalLimb limbAddress
   returnImmediate returnNatural64 asNaturalObject
   from Fir.Wasm.Emit.ResidentNatArithmetic
@@ -40,7 +40,7 @@ private theorem power_callees (name : Name)
     (needed : name ∈ [ResidentBigNumeric.validateNaturalName, ResidentBigNumeric.naturalCountName,
       ResidentBigNumeric.naturalLowName, ResidentBigNumeric.naturalHighName, ResidentNumeric.makeNaturalName]) :
     .declaration name ∈ Renaming.callees ResidentNatArithmetic.powFunction.body := by
-  simp only [ResidentNatArithmetic.powFunction, powDispatch, powTryWord, powGeneric, powPartBody,
+  simp only [ResidentNatArithmetic.powFunction, powDispatch, powTryWord, powGeneric, powCombaRun,
     naturalPart, naturalCount, computePartCount, validateInputs, loadNaturalLimb, limbAddress,
     returnImmediate, returnNatural64, asNaturalObject, callees_append,
     Renaming.callees, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,

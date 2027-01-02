@@ -1014,7 +1014,6 @@ open private immediateMulBody checkedMulBody callGenericMul immediateMod checked
   returnImmediate makeNaturalResult
   genericDivBody divSingleLimbBody divMultiLimbBody divReturnFreshLeft returnNatural64
   loadNaturalLimb divLoadDigit32 asNaturalObject divLocal
-  powFinish replaceWithProduct powBitBody powPartBody
   from Fir.Wasm.Emit.ResidentNatArithmetic
 open private a b na nb na32 nb32 count capacity nOut32 out i iEnd j k x y
   topA topB a0 a1 b0 b1 p00 p01 p10 p11 mid lo64 hi64 s1 s2 accLo accHi prod newLo topNonzero
@@ -1958,7 +1957,6 @@ open private leftParam rightParam resultParam leftCountLocal rightCountLocal
   callGenericDiv rightIsCanonicalZero genericDivBody divSingleLimbBody divMultiLimbBody
   divReturnFreshLeft returnNatural64 loadNaturalLimb divLoadDigit32 asNaturalObject divLocal
   allocateNaturalLimbs limbAddress
-  powFinish replaceWithProduct powBitBody powPartBody
   from Fir.Wasm.Emit.ResidentNatArithmetic
 
 /-! ### 3d. `Nat.div` (`divFunction` + `divGenericFunction`) -/

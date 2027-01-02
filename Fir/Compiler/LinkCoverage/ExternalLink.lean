@@ -1310,6 +1310,8 @@ theorem linkModule_and_finalize_ok_of_ext_suite
         have hCS : rlApplyStep false .cacheSets m2 = .ok m3 := by
           unfold rlApplyStep rlTransform; dsimp only; rw [hCacheOk]; rfl
         rw [hCS]; dsimp only; rw [bad])
+      ⟨ResidentAllocator.frontierFunction _, hFrontFn3, rfl, rfl⟩
+      ⟨ResidentAllocator.setFrontierFunction _, hSetFrontFn3, rfl, rfl⟩
       ⟨ResidentAllocator.allocateFunction _, hAllocFn3, rfl, rfl⟩
       ⟨ResidentAllocator.recycleFunction _, hRecFn3, rfl, rfl⟩
       ⟨ResidentAllocator.oomTrapFunction _, hOomFn3, rfl, rfl⟩

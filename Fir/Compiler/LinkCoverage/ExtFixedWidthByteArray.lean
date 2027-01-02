@@ -72,6 +72,8 @@ end ExtPrivAliases
 def coreExtRefMod : Fir.Wasm.Module := {
   coreMemRefModule with
   functions := #[
+    { name := ResidentAllocator.frontierName, params := #[], results := #[.uint32], locals := #[], body := [] },
+    { name := ResidentAllocator.setFrontierName, params := #[(⟨`address⟩, .uint32)], results := #[], locals := #[], body := [] },
     { name := ResidentAllocator.allocateName, params := #[(⟨`bytes⟩, .uint32)], results := #[.uint32], locals := #[], body := [] },
     { name := ResidentAllocator.recycleName, params := #[(⟨`address⟩, .uint32)], results := #[], locals := #[], body := [] },
     { name := ResidentAllocator.oomTrapName, params := #[], results := #[], locals := #[], body := [] },
@@ -84,7 +86,9 @@ theorem coreExtRefMod_calls (res : Fir.Wasm.Module) (hCore : CoreHelpersInModule
   intro g hg
   simp only [coreExtRefMod, Array.toList_append, List.mem_append,
     List.mem_cons, List.not_mem_nil, or_false] at hg
-  rcases hg with (rfl | rfl | rfl | rfl | rfl) | hIn
+  rcases hg with (rfl | rfl | rfl | rfl | rfl | rfl | rfl) | hIn
+  · simpa [Function.signature, ResidentAllocator.frontierFunction] using hCore.frontier
+  · simpa [Function.signature, ResidentAllocator.setFrontierFunction] using hCore.setFrontier
   · simpa [Function.signature, ResidentAllocator.allocateFunction] using hCore.alloc
   · simpa [Function.signature, ResidentAllocator.recycleFunction] using hCore.recycle
   · simpa [Function.signature, ResidentAllocator.oomTrapFunction] using hCore.oom
