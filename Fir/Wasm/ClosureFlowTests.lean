@@ -1,15 +1,11 @@
-module
-
-public import Fir.Wasm.WellFormed
-public import Fir.LeanIR.InterpreterExamples
-public import Fir.Compiler.LCNF.Reify
-public import Fir.Validation.Corpus
+import Fir.Wasm.WellFormed
+import Fir.LeanIR.InterpreterExamples
+import Fir.Compiler.LCNF.Reify
+import Fir.Validation.Corpus
 
 /-! Regression proofs for the total production closure-flow traversal.
 These are kernel checks, not native decisions or a semantic soundness theorem
 for closure analysis. The actual capture test uses the production reifier. -/
-
-@[expose] public section
 
 namespace Fir.Wasm.ClosureFlowTests
 
