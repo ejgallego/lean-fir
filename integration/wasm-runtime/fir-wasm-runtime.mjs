@@ -161,7 +161,10 @@ export function encodeString(exports, str, { persistent = false } = {}) {
   view.setUint32(addr + 20, bytes.byteLength, true);
   view.setUint32(addr + 24, 0, true);
   view.setUint32(addr + 28, 0, true);
-  new Uint8Array(exports.memory.buffer, addr + HEADER_BYTES, bytes.byteLength).set(bytes);
+  const u8 = new Uint8Array(exports.memory.buffer);
+  u8.set(bytes, addr + HEADER_BYTES);
+  const padStart = HEADER_BYTES + bytes.byteLength;
+  if (padStart < alloc) u8.fill(0, addr + padStart, addr + alloc);
   return addr;
 }
 
@@ -185,7 +188,10 @@ export function encodeByteArray(exports, bytes, { persistent = true } = {}) {
   view.setUint32(addr + 20, u8.byteLength, true);
   view.setUint32(addr + 24, u8.byteLength, true);
   view.setUint32(addr + 28, 0, true);
-  new Uint8Array(exports.memory.buffer, addr + HEADER_BYTES, u8.byteLength).set(u8);
+  const mem = new Uint8Array(exports.memory.buffer);
+  mem.set(u8, addr + HEADER_BYTES);
+  const padStart = HEADER_BYTES + u8.byteLength;
+  if (padStart < alloc) mem.fill(0, addr + padStart, addr + alloc);
   return addr;
 }
 
@@ -211,6 +217,10 @@ export function encodeArray(exports, words, { persistent = false } = {}) {
   view.setUint32(addr + 28, 0, true);
   for (let i = 0; i < size; i += 1) {
     view.setUint32(addr + HEADER_BYTES + 4 * i, words[i] >>> 0, true);
+  }
+  const padStart = HEADER_BYTES + 4 * size;
+  if (padStart < alloc) {
+    new Uint8Array(exports.memory.buffer).fill(0, addr + padStart, addr + alloc);
   }
   return addr;
 }
@@ -337,12 +347,35 @@ function gcdBigInt(a, b) {
   return x;
 }
 
+// Matches Lean 4 `lean_float_to_string`: "NaN", "inf", "-inf", or exact C `%f`
+// (fixed-point decimal, 6 fractional digits, IEEE-754 round-half-to-even).
 function leanFloatToString(x) {
   if (Number.isNaN(x)) return "NaN";
   if (x === Infinity) return "inf";
   if (x === -Infinity) return "-inf";
-  if (Object.is(x, -0)) return "-0.000000";
-  return x.toFixed(6);
+  scratchF64View.setFloat64(0, x, true);
+  const bits = scratchF64View.getBigUint64(0, true);
+  const neg = (bits >> 63n) !== 0n;
+  const expBits = Number((bits >> 52n) & 0x7ffn);
+  const frac = bits & ((1n << 52n) - 1n);
+  if (expBits === 0 && frac === 0n) return neg ? "-0.000000" : "0.000000";
+  const sig = expBits === 0 ? frac : (1n << 52n) | frac;
+  const e2 = expBits === 0 ? -1074 : expBits - 1075;
+  let scaled;
+  if (e2 >= 0) {
+    scaled = (sig << BigInt(e2)) * 1000000n;
+  } else {
+    const num = sig * 1000000n;
+    const shift = BigInt(-e2);
+    let q = num >> shift;
+    const rem = num & ((1n << shift) - 1n);
+    const half = 1n << (shift - 1n);
+    if (rem > half || (rem === half && (q & 1n) === 1n)) q += 1n;
+    scaled = q;
+  }
+  const intPart = scaled / 1000000n;
+  const fracPart = String(scaled % 1000000n).padStart(6, "0");
+  return `${neg ? "-" : ""}${intPart}.${fracPart}`;
 }
 
 /**
@@ -450,39 +483,54 @@ export function makeDiagnosticFrontierImports(getExports, { rtOps = [] } = {}) {
         return decodeNat(view, pos) >= strLen ? 1 : 0;
       },
       "String.Pos.Raw.next": (s, pos) => {
-        const view = new DataView(getExports().memory.buffer);
+        const exports = getExports();
+        const view = new DataView(exports.memory.buffer);
         const u = s >>> 0;
         const len = view.getUint32(u + 20, true);
-        const p = Number(decodeNat(view, pos));
-        if (p >= len) return encodeImmediateNat(p + 1);
+        const pBig = decodeNat(view, pos);
+        if (pBig >= BigInt(len)) return encodeNat(exports, pBig + 1n);
+        const p = Number(pBig);
         const b = view.getUint8(u + HEADER_BYTES + p);
-        const step = b < 0x80 ? 1 : (b & 0xe0) === 0xc0 ? 2 : (b & 0xf0) === 0xe0 ? 3 : 4;
-        return encodeImmediateNat(p + step);
+        const step =
+          (b & 0x80) === 0
+            ? 1
+            : (b & 0xe0) === 0xc0
+              ? 2
+              : (b & 0xf0) === 0xe0
+                ? 3
+                : (b & 0xf8) === 0xf0
+                  ? 4
+                  : 1;
+        return encodeNat(exports, pBig + BigInt(step));
       },
       "String.Pos.Raw.get": (s, pos) => {
         const view = new DataView(getExports().memory.buffer);
         const u = s >>> 0;
         const len = view.getUint32(u + 20, true);
-        const p = Number(decodeNat(view, pos));
-        if (p >= len) return 0;
+        const pBig = decodeNat(view, pos);
+        if (pBig >= BigInt(len)) return 65; // Char.default ('A')
+        const p = Number(pBig);
         const b0 = view.getUint8(u + HEADER_BYTES + p);
-        if (b0 < 0x80) return b0;
-        if ((b0 & 0xe0) === 0xc0) {
+        if ((b0 & 0x80) === 0) return b0;
+        if ((b0 & 0xe0) === 0xc0 && p + 1 < len) {
           return ((b0 & 0x1f) << 6) | (view.getUint8(u + HEADER_BYTES + p + 1) & 0x3f);
         }
-        if ((b0 & 0xf0) === 0xe0) {
+        if ((b0 & 0xf0) === 0xe0 && p + 2 < len) {
           return (
             ((b0 & 0x0f) << 12) |
             ((view.getUint8(u + HEADER_BYTES + p + 1) & 0x3f) << 6) |
             (view.getUint8(u + HEADER_BYTES + p + 2) & 0x3f)
           );
         }
-        return (
-          ((b0 & 0x07) << 18) |
-          ((view.getUint8(u + HEADER_BYTES + p + 1) & 0x3f) << 12) |
-          ((view.getUint8(u + HEADER_BYTES + p + 2) & 0x3f) << 6) |
-          (view.getUint8(u + HEADER_BYTES + p + 3) & 0x3f)
-        );
+        if ((b0 & 0xf8) === 0xf0 && p + 3 < len) {
+          return (
+            ((b0 & 0x07) << 18) |
+            ((view.getUint8(u + HEADER_BYTES + p + 1) & 0x3f) << 12) |
+            ((view.getUint8(u + HEADER_BYTES + p + 2) & 0x3f) << 6) |
+            (view.getUint8(u + HEADER_BYTES + p + 3) & 0x3f)
+          );
+        }
+        return 65; // Char.default ('A') on continuation/invalid UTF-8 boundary
       },
       "String.toByteArray": (s) => {
         const exports = getExports();
@@ -510,7 +558,10 @@ export function makeDiagnosticFrontierImports(getExports, { rtOps = [] } = {}) {
         view.setUint32(addr + 20, len, true);
         view.setUint32(addr + 24, 0, true);
         view.setUint32(addr + 28, 0, true);
-        new Uint8Array(exports.memory.buffer, addr + HEADER_BYTES, len).set(copy);
+        const mem = new Uint8Array(exports.memory.buffer);
+        mem.set(copy, addr + HEADER_BYTES);
+        const padStart = HEADER_BYTES + len;
+        if (padStart < alloc) mem.fill(0, addr + padStart, addr + alloc);
         return addr;
       },
       "ByteArray.decEq": (a, b) => {
@@ -704,9 +755,19 @@ export async function instantiateFirModule(
         "FIR heap frontier already marked OOM (0xFFFFFFFF) before call",
       );
       const t0 = performance.now();
+      let cachedView = new DataView(exportsRef.memory.buffer);
+      const liveView = new Proxy(cachedView, {
+        get(_target, prop) {
+          if (cachedView.buffer !== exportsRef.memory.buffer) {
+            cachedView = new DataView(exportsRef.memory.buffer);
+          }
+          const val = Reflect.get(cachedView, prop, cachedView);
+          return typeof val === "function" ? val.bind(cachedView) : val;
+        },
+      });
       let result;
       try {
-        result = fn(exportsRef, new DataView(exportsRef.memory.buffer));
+        result = fn(exportsRef, liveView);
       } finally {
         const during = exportsRef.fir_heap_frontier() >>> 0;
         if (during !== OOM_FRONTIER_MARK) {

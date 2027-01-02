@@ -352,3 +352,126 @@ test("mixHash32, ByteArray.hash, ConLeche.natHash, and isExclusiveUnsafe match L
   const persAddr = encodeString(exports, "pers", { persistent: true });
   assert.equal(ext.isExclusiveUnsafe(0, persAddr), 0);
 });
+
+test("String.Pos.Raw.get and String.Pos.Raw.next match Lean v4.37.1 on OOB, continuation bytes, and large Nat positions", () => {
+  const exports = makeMockFirExports();
+  const ext = makeDiagnosticFrontierImports(() => exports)["lean.extern"];
+  const sEmpty = encodeString(exports, "");
+  const sA = encodeString(exports, "a");
+  const sE = encodeString(exports, "é");
+  const sRocket = encodeString(exports, "🚀");
+
+  // String.Pos.Raw.get
+  assert.equal(ext["String.Pos.Raw.get"](sEmpty, encodeNat(exports, 0n)), 65);
+  assert.equal(ext["String.Pos.Raw.get"](sA, encodeNat(exports, 1n)), 65);
+  assert.equal(ext["String.Pos.Raw.get"](sA, encodeNat(exports, 1n << 64n)), 65);
+  assert.equal(ext["String.Pos.Raw.get"](sE, encodeNat(exports, 0n)), 233);
+  assert.equal(ext["String.Pos.Raw.get"](sE, encodeNat(exports, 1n)), 65);
+  assert.equal(ext["String.Pos.Raw.get"](sRocket, encodeNat(exports, 0n)), 128640);
+  assert.equal(ext["String.Pos.Raw.get"](sRocket, encodeNat(exports, 2n)), 65);
+
+  // String.Pos.Raw.next
+  const nextVal = (s, pos) => {
+    const res = ext["String.Pos.Raw.next"](s, encodeNat(exports, pos)) >>> 0;
+    return decodeNat(new DataView(exports.memory.buffer), res);
+  };
+  assert.equal(nextVal(sEmpty, 0n), 1n);
+  assert.equal(nextVal(sE, 0n), 2n);
+  assert.equal(nextVal(sE, 1n), 2n);
+  assert.equal(nextVal(sRocket, 0n), 4n);
+  assert.equal(nextVal(sRocket, 1n), 2n);
+  assert.equal(nextVal(sA, 0x7fffffffn), 0x80000000n);
+  assert.equal(nextVal(sA, 1n << 64n), (1n << 64n) + 1n);
+});
+
+test("Float.toString matches Lean v4.37.1 on ties, >=1e21, signed zero, infinities, and NaN", () => {
+  const exports = makeMockFirExports();
+  const ext = makeDiagnosticFrontierImports(() => exports)["lean.extern"];
+  const cases = [
+    [0.0, "0.000000"],
+    [-0.0, "-0.000000"],
+    [0.0078125, "0.007812"],
+    [0.0000015, "0.000002"],
+    [1e21, "1000000000000000000000.000000"],
+    [-1e21, "-1000000000000000000000.000000"],
+    [Infinity, "inf"],
+    [-Infinity, "-inf"],
+    [NaN, "NaN"],
+  ];
+  for (const [val, expected] of cases) {
+    const ptr = ext["Float.toString"](val) >>> 0;
+    assert.equal(decodeString(new DataView(exports.memory.buffer), ptr), expected, `Float.toString(${val})`);
+  }
+});
+
+test("encodeString, encodeByteArray, encodeArray, and String.ofByteArray zero trailing alignment padding on dirty memory", () => {
+  const exports = makeMockFirExports();
+  const ext = makeDiagnosticFrontierImports(() => exports)["lean.extern"];
+  // Fill unused linear memory with 0xAA to simulate dirty recycled blocks
+  new Uint8Array(exports.memory.buffer).fill(0xaa, HEAP_BASE);
+
+  const checkPadZero = (addr, payloadBytes) => {
+    const view = new DataView(exports.memory.buffer);
+    const alloc = view.getUint32(addr + 12, true);
+    const u8 = new Uint8Array(exports.memory.buffer);
+    assert(HEADER_BYTES + payloadBytes < alloc, "test input must have non-empty alignment padding");
+    for (let i = addr + HEADER_BYTES + payloadBytes; i < addr + alloc; i += 1) {
+      assert.equal(u8[i], 0, `dirty padding byte at offset ${i - addr}`);
+    }
+  };
+
+  checkPadZero(encodeString(exports, "abc"), 3);
+  const ba = encodeByteArray(exports, Uint8Array.of(97, 98, 99), { persistent: false });
+  checkPadZero(ba, 3);
+  checkPadZero(encodeArray(exports, [encodeImmediateNat(1)]), 4);
+  checkPadZero(ext["String.ofByteArray"](ba) >>> 0, 3);
+});
+
+test("callRewound live DataView survives memory.grow without detaching", async () => {
+  // Minimal zero-import module with 1 page, fir_heap_frontier, fir_heap_rewind, and grow(pages)
+  const sec = (id, payload) => [id, payload.length, ...payload];
+  const str = (s) => {
+    const b = Array.from(new TextEncoder().encode(s));
+    return [b.length, ...b];
+  };
+  const typeSec = sec(1, [
+    3,
+    0x60, 0, 1, 0x7f, // () -> i32
+    0x60, 1, 0x7f, 0, // (i32) -> ()
+    0x60, 1, 0x7f, 1, 0x7f, // (i32) -> i32
+  ]);
+  const funcSec = sec(3, [3, 0, 1, 2]);
+  const memSec = sec(5, [1, 0x00, 1]);
+  const exportSec = sec(7, [
+    4,
+    ...str("fir_heap_frontier"), 0x00, 0,
+    ...str("fir_heap_rewind"), 0x00, 1,
+    ...str("grow"), 0x00, 2,
+    ...str("memory"), 0x02, 0,
+  ]);
+  const body = (bytes) => [bytes.length, ...bytes];
+  // fn0: i32.const 1024; end  (1024 = 0x80 0x08 in LEB128)
+  const body0 = body([0, 0x41, 0x80, 0x08, 0x0b]);
+  // fn1: nop; end
+  const body1 = body([0, 0x0b]);
+  // fn2: local.get 0; memory.grow 0; end
+  const body2 = body([0, 0x20, 0, 0x40, 0x00, 0x0b]);
+  const codeSec = sec(10, [3, ...body0, ...body1, ...body2]);
+  const wasm = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    ...typeSec, ...funcSec, ...memSec, ...exportSec, ...codeSec,
+  ]);
+
+  const fir = await instantiateFirModule(wasm);
+  const run = fir.callRewound((exports, view) => {
+    assert.equal(view.byteLength, 65536);
+    const prevPages = exports.grow(2);
+    assert.equal(prevPages, 1);
+    // Live view must automatically track the grown ArrayBuffer without throwing
+    assert.equal(view.byteLength, 3 * 65536);
+    view.setUint32(131072, 0x12345678, true);
+    return view.getUint32(131072, true);
+  });
+  assert.equal(run.result, 0x12345678);
+  assert.equal(run.pages, 3);
+});
