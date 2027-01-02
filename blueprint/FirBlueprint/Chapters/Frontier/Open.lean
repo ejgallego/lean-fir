@@ -48,11 +48,14 @@ with free-list reuse, bump allocation, and marked OOM in both observing and
 bounded runs.
 :::
 
-:::theorem "open-part3-helper-wide-nat-div-mod-pow" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (uses := "v2-joint-table-contract")
-*Part 3 helper family (`count-3-helpers`):* Resolve tight-margin headroom for
-wide `Nat.pow` (production selection with private workspace vs. headroom charge)
-and prove linked `All.entry` membership with room and exhaustion bounds.
-`Nat.div` and `Nat.mod` are done ({bpref "open-part3-helper-nat-div-mod"}[]).
+:::theorem "open-part3-helper-wide-nat-div-mod-pow" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (lean := "FirTalos.Linking.Joint.NatPow.entry") (uses := "v2-joint-table-contract")
+*Part 3 helper family (`count-3-helpers`, closed):*
+`FirTalos.Linking.Joint.NatPow.entry` proves `All.entry` membership of
+arbitrary-precision `Nat.pow`. The general case squares and multiplies in place
+in a single buffer with no temporary allocation on the public heap. A result
+that is too large for the address space ends in marked OOM before any allocation.
+With `Nat.div` and `Nat.mod` ({bpref "open-part3-helper-nat-div-mod"}[]) this
+closes the wide arithmetic helpers.
 :::
 
 :::theorem "open-part3-helper-nat-div-mod" (parent := "frontier") (owner := "wasm32") (tags := "count-3-helpers") (lean := "FirTalos.Linking.Joint.NatDiv.entry, FirTalos.Linking.Joint.NatMod.entry") (uses := "v2-joint-table-contract")

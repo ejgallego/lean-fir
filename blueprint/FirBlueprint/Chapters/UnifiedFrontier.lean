@@ -55,16 +55,16 @@ modifying the source semantics or top-level theorem.
 the first goal `Joint.tableCorrect` ({bpref "v2-table-correct"}[]),
 `FirTalos.Linking.warmUnchanged` ({bpref "open-part2-warm-unchanged"}[]), all
 five registered Lean `v4.37.1` signatures ({bpref "v2-signature-gaps"}[]),
-`Int.ofNat`, `Int.mul`, `Nat.shiftLeft`, `Nat.div`, and `Nat.mod`
+`Int.ofNat`, `Int.mul`, `Nat.shiftLeft`, `Nat.div`, `Nat.mod`, and `Nat.pow`
 ({bpref "open-part3-helper-int-of-nat"}[], {bpref "open-part3-helper-int-mul"}[],
-{bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-nat-div-mod"}[]),
+{bpref "open-part3-helper-float-and-nat-staged"}[], {bpref "open-part3-helper-nat-div-mod"}[],
+{bpref "open-part3-helper-wide-nat-div-mod-pow"}[]),
 and `Covers typedBinaryBackend` ({bpref "open-covers-stage4-link"}[]) are
 kernel-proved. The
 {ref "high-level-overview"}[overview] lists the conditions that are still open,
 computed from `Joint.goal_of_gaps_covered`. Closing the remaining
 open obligations ({bpref "open-part1-unrefined-lowering"}[],
 {bpref "open-part1-public-report-boundary"}[],
-{bpref "open-part3-helper-wide-nat-div-mod-pow"}[],
 {bpref "open-part3-helper-container-writes"}[], and
 {bpref "open-part3-public-io-and-privacy"}[]) completes the goal.
 :::
