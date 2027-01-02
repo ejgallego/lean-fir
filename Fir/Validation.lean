@@ -1,4 +1,6 @@
-import Fir.Validation.Protocol
-import Fir.Validation.Corpus
-import Fir.Validation.LCNF
-import Fir.Validation.DirectLCNF
+module
+
+public import Fir.Validation.Protocol
+public import Fir.Validation.Corpus
+public import Fir.Validation.LCNF
+public import Fir.Validation.DirectLCNF

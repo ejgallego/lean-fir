@@ -1,9 +1,18 @@
-import Fir.Compiler.LCNF.Reify
-import Lean.Elab.Command
+module
+
+public import Fir.Compiler.LCNF.Reify
+public import Lean.Elab.Command
+meta import Fir.Compiler.LCNF.Reify
+meta import Lean.Elab.Command
+import all Lean.Compiler.LCNF.Basic
+import all Init.Prelude
 
 /-! Kernel-checked regression corpus for the retained-program source boundary.
 These are structural AST tests, not claims that arbitrary synthetic LCNF is
 well formed as executable code. The real retained source is checked separately. -/
+
+public section
+
 namespace Fir.Compiler.Lcnf.ReifyExamples
 open Lean Lean.Compiler Fir.LeanIR Elab Command Reify Structural
 

@@ -1,7 +1,12 @@
-import Lean.Meta
+module
+
+public import Lean.Meta
 
 /-! Constructor-only quotation and readback. These routines never evaluate generated code.
 The public LCNF boundary kernel-checks definitions and requires canonical round trips. -/
+
+public section
+
 namespace Fir.Compiler.Lcnf.Structural
 open Lean
 
@@ -55,7 +60,7 @@ private partial def readName (e : Expr) : Result Name := do
   let xs ← fields e ``Name.num 2
   return .num (← readName xs[0]!) (← r xs[1]!)
 
-instance : Codec Name := ⟨mkConst ``Name, quoteName, readName⟩
+@[no_expose] instance : Codec Name := ⟨mkConst ``Name, quoteName, readName⟩
 
 private partial def readList [Codec α] (e : Expr) : Result (List α) := do
   if e.getAppFn.isConstOf ``List.nil then
@@ -64,7 +69,7 @@ private partial def readList [Codec α] (e : Expr) : Result (List α) := do
   let xs ← fields e ``List.cons 3
   return (← r xs[1]!) :: (← readList xs[2]!)
 
-instance [Codec α] : Codec (List α) where
+@[no_expose] instance [Codec α] : Codec (List α) where
   type := mkApp (mkConst ``List [.zero]) (ty α)
   quote xs := xs.foldrM (fun x tail => do
     return mkAppN (mkConst ``List.cons [.zero]) #[ty α, ← q x, tail])
@@ -118,7 +123,7 @@ private partial def readLevel (e : Expr) : Result Level := do
   let xs ← fields e ``Level.mvar 1
   return .mvar ⟨← r (← fields xs[0]! ``LevelMVarId.mk 1)[0]!⟩
 
-instance : Codec Level := ⟨mkConst ``Level, quoteLevel, readLevel⟩
+@[no_expose] instance : Codec Level := ⟨mkConst ``Level, quoteLevel, readLevel⟩
 
 private def quoteBinder : BinderInfo → Expr
   | .default => app ``BinderInfo.default
@@ -183,6 +188,6 @@ partial def readExpr (e : Expr) : Result Expr := do
     return .proj (← r xs[0]!) (← r xs[1]!) (← readExpr xs[2]!)
   throw "structural quotation: unsupported Expr constructor"
 
-instance : Codec Expr := ⟨mkConst ``Expr, quoteExpr, readExpr⟩
+@[no_expose] instance : Codec Expr := ⟨mkConst ``Expr, quoteExpr, readExpr⟩
 
 end Fir.Compiler.Lcnf.Structural

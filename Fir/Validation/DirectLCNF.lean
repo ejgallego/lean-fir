@@ -1,4 +1,9 @@
-import Fir.Validation.LCNF
+module
+
+public import Fir.Validation.LCNF
+meta import Fir.Validation.LCNF
+
+public section
 
 namespace Fir.Validation.DirectLcnf
 

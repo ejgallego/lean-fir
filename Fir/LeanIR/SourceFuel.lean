@@ -1,7 +1,11 @@
-import Fir.LeanIR.Interpreter
+module
+
+public import Fir.LeanIR.Interpreter
 
 /-! Exact fuel accounting for the executable LCNF interpreter.
 Backend-independent infrastructure shared across 32-bit and 64-bit targets. -/
+
+@[expose] public section
 
 open Fir.LeanIR.Impure
 

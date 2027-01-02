@@ -1,6 +1,13 @@
-import Fir.Wasm.Emit.Binary
-import Fir.Wasm.Emit.Manifest
-import Fir.Wasm.Examples
+module
+
+public import Fir.Wasm.Emit.Binary
+public import Fir.Wasm.Emit.Manifest
+public import Fir.Wasm.Examples
+meta import Fir.Wasm.Emit.Binary
+meta import Fir.Wasm.Emit.Manifest
+meta import Fir.Wasm.Examples
+
+public section
 
 namespace Fir.Wasm.Emit.Examples
 

@@ -1,5 +1,9 @@
-import Fir.Compiler.LCNF.Checkpoint
-import Fir.Compiler.LCNF.Reify
+module
+
+public import Fir.Compiler.LCNF.Checkpoint
+public import Fir.Compiler.LCNF.Reify
+
+public section
 
 namespace Fir.Compiler.Lcnf.CheckpointReadback
 

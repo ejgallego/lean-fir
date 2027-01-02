@@ -1,6 +1,11 @@
-import Fir.Compiler.LCNF
-import Fir.Wasm.Validate
-import Lean.Compiler.ExportAttr
+module
+
+public import Fir.Compiler.LCNF
+public import Fir.Wasm.Validate
+public import Lean.Compiler.ExportAttr
+meta import Fir.Compiler.LCNF
+meta import Fir.Wasm.Validate
+meta import Lean.Compiler.ExportAttr
 
 /-!
 Native-symbol links between compiler products. Externs are not Lean fallback
@@ -8,6 +13,9 @@ bodies: a source provider must advertise the exact symbol through upstream's
 export metadata. Capture stays module-owned; linking adds explicit ABI-exact
 forwarders without changing captured LCNF or closure target identities.
 -/
+
+@[expose] public section
+
 namespace Fir.Wasm.Emit.NativeSymbol
 
 open Lean Lean.Compiler.LCNF

@@ -1,6 +1,13 @@
-import Fir.Wasm.Emit.ResidentLinker
-import Fir.Wasm.Emit.Source
-import Lean.Elab.Command
+module
+
+public import Fir.Wasm.Emit.ResidentLinker
+public import Fir.Wasm.Emit.Source
+public import Lean.Elab.Command
+meta import Fir.Wasm.Emit.ResidentLinker
+meta import Fir.Wasm.Emit.Source
+meta import Lean.Elab.Command
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.ScalarBoxingExamples
 

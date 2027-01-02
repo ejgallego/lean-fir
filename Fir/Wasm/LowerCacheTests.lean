@@ -1,5 +1,11 @@
-import Fir.Wasm.LowerErasureTests
-import Fir.Validation.Corpus
+module
+
+public import Fir.Wasm.LowerErasureTests
+public import Fir.Validation.Corpus
+meta import Fir.Wasm.LowerErasureTests
+meta import Fir.Validation.Corpus
+
+@[expose] public section
 
 open Lean Lean.Compiler Elab Command
 open Fir.Wasm Fir.Wasm.LowerErasureTests

@@ -1,11 +1,15 @@
-import Fir.Compiler.LCNF
-import Lean.Elab.Frontend
+module
+
+public import Fir.Compiler.LCNF
+public import Lean.Elab.Frontend
 
 /-!
 Final-LCNF capture in the owning ordinary module's real frontend environment.
 This provider does not import the target into itself, reset compiler mappings,
 reconstruct source roots, or combine source declarations into a new SCC.
 -/
+
+public section
 
 namespace Fir.Wasm.Emit.ModuleSource
 

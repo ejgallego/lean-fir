@@ -1,6 +1,10 @@
-import Fir.Validation.Corpus.Basic
+module
+
+public import Fir.Validation.Corpus.Basic
 
 /-! Validation cases for reset and reuse. -/
+
+public section
 
 namespace Fir.Validation.Corpus
 

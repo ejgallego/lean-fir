@@ -1,4 +1,10 @@
-import Fir.LeanIR.Hygiene
+module
+
+public import Fir.LeanIR.Hygiene
+meta import Fir.LeanIR.Hygiene
+import all Fir.LeanIR.Hygiene
+
+@[expose] public section
 
 namespace Fir.LeanIR.ImpureHygiene.Tests
 

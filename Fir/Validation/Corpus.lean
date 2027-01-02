@@ -1,15 +1,31 @@
-import Fir.Validation.Protocol
-import Fir.Validation.Corpus.PreConversion1
-import Fir.Validation.Corpus.PreConversion2
-import Fir.Validation.Corpus.PreConversion3
-import Fir.Validation.Corpus.Conversion
-import Fir.Validation.Corpus.PostConversion1
-import Fir.Validation.Corpus.PostConversion2
-import Fir.Validation.Corpus.PostConversion3
-import Fir.Validation.Corpus.PostConversion4
-import Fir.Validation.Corpus.FixedWidth
-import Fir.Validation.Corpus.ResetReuse
-import Fir.Validation.Corpus.ByteArrayMk
+module
+
+public import Fir.Validation.Protocol
+public import Fir.Validation.Corpus.PreConversion1
+public import Fir.Validation.Corpus.PreConversion2
+public import Fir.Validation.Corpus.PreConversion3
+public import Fir.Validation.Corpus.Conversion
+public import Fir.Validation.Corpus.PostConversion1
+public import Fir.Validation.Corpus.PostConversion2
+public import Fir.Validation.Corpus.PostConversion3
+public import Fir.Validation.Corpus.PostConversion4
+public import Fir.Validation.Corpus.FixedWidth
+public import Fir.Validation.Corpus.ResetReuse
+public import Fir.Validation.Corpus.ByteArrayMk
+meta import Fir.Validation.Protocol
+meta import Fir.Validation.Corpus.PreConversion1
+meta import Fir.Validation.Corpus.PreConversion2
+meta import Fir.Validation.Corpus.PreConversion3
+meta import Fir.Validation.Corpus.Conversion
+meta import Fir.Validation.Corpus.PostConversion1
+meta import Fir.Validation.Corpus.PostConversion2
+meta import Fir.Validation.Corpus.PostConversion3
+meta import Fir.Validation.Corpus.PostConversion4
+meta import Fir.Validation.Corpus.FixedWidth
+meta import Fir.Validation.Corpus.ResetReuse
+meta import Fir.Validation.Corpus.ByteArrayMk
+
+public section
 
 namespace Fir.Validation.Corpus
 

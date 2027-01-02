@@ -1,4 +1,9 @@
-import Lean.Data.Json
+module
+
+public import Lean.Data.Json
+meta import Lean.Data.Json
+
+public section
 
 namespace Fir.Validation
 
@@ -82,10 +87,10 @@ private partial def ValidationDatumWire.decode : ValidationDatumWire → Except 
   | .ctor name tag fields =>
       return .ctor name tag (← fields.mapM ValidationDatumWire.decode)
 
-instance : ToJson ValidationDatum where
+@[no_expose] instance : ToJson ValidationDatum where
   toJson value := toJson value.toWire
 
-instance : FromJson ValidationDatum where
+@[no_expose] instance : FromJson ValidationDatum where
   fromJson? json := do
     let wire : ValidationDatumWire ← fromJson? json
     wire.decode

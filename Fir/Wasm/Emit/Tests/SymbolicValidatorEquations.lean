@@ -1,7 +1,18 @@
-import Fir.Compiler.LCNF.Reify
-import Fir.Wasm.Validate
-import Fir.Wasm.WellFormed
-import Lean.Elab.Command
+module
+
+public import Fir.Compiler.LCNF.Reify
+public import Fir.Wasm.Validate
+public import Fir.Wasm.WellFormed
+public import Lean.Elab.Command
+meta import Fir.Compiler.LCNF.Reify
+meta import Fir.Compiler.LCNF
+meta import Fir.Wasm.Validate
+meta import Fir.Wasm.WellFormed
+meta import Lean.Elab.Command
+import all Lean.Compiler.LCNF.Basic
+import all Init.Prelude
+
+public section
 
 open Lean Lean.Compiler Elab Command Fir.Wasm
 
@@ -20,18 +31,18 @@ run_cmd do
     `FirBlueprint.Targets.validatorTestProgram ``sourceNatAdd
     `FirBlueprint.Targets.validatorTestEntry
 
-private noncomputable def leftId : FVarId := validatorTestEntry.params[0]!.fvarId
-private noncomputable def rightId : FVarId := validatorTestEntry.params[1]!.fvarId
-private noncomputable def resultId : FVarId :=
+noncomputable def leftId : FVarId := validatorTestEntry.params[0]!.fvarId
+noncomputable def rightId : FVarId := validatorTestEntry.params[1]!.fvarId
+noncomputable def resultId : FVarId :=
   match validatorTestEntry.value with
   | .code (.let call _) => call.fvarId
   | _ => default
 
-private def addBody (left right result : FVarId) : List Instruction :=
+def addBody (left right result : FVarId) : List Instruction :=
   [.localGet left, .localGet right, .call (.declaration ``Nat.add),
     .localSet result, .localGet result, .ret]
 
-private def indexedContext (source : Fir.Wasm.Module) (function : Function) : CheckContext :=
+def indexedContext (source : Fir.Wasm.Module) (function : Function) : CheckContext :=
   let locals := function.params ++ function.locals
   { module := source
     function

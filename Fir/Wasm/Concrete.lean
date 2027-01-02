@@ -1,17 +1,19 @@
-import Fir.Wasm.Concrete.ImpureProofs
-import Fir.Wasm.Concrete.SpecBridge
-import Fir.Wasm.Concrete.SpecHeap
-import Fir.Wasm.Concrete.SpecHeapFrame
-import Fir.Wasm.Concrete.SpecHeapAlloc
-import Fir.Wasm.Concrete.SpecHeapOwned
-import Fir.Wasm.Concrete.SpecHeapRC
-import Fir.Wasm.Concrete.SpecHeapNumbers
-import Fir.Wasm.Concrete.SpecHeapCanonical
-import Fir.Wasm.Concrete.SpecHeapArray
-import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
-import Fir.Wasm.Concrete.SpecHeapUpdate
-import Fir.Wasm.Concrete.SpecHeapPersist
-import Fir.Wasm.Concrete.SpecHeapMarks
-import Fir.Wasm.Concrete.SpecHeapRead
-import Fir.Wasm.Concrete.SpecHeapCapacity
-import Fir.Wasm.Concrete.SpecHeapCtor
+module
+
+public import Fir.Wasm.Concrete.ImpureProofs
+public import Fir.Wasm.Concrete.SpecBridge
+public import Fir.Wasm.Concrete.SpecHeap
+public import Fir.Wasm.Concrete.SpecHeapFrame
+public import Fir.Wasm.Concrete.SpecHeapAlloc
+public import Fir.Wasm.Concrete.SpecHeapOwned
+public import Fir.Wasm.Concrete.SpecHeapRC
+public import Fir.Wasm.Concrete.SpecHeapNumbers
+public import Fir.Wasm.Concrete.SpecHeapCanonical
+public import Fir.Wasm.Concrete.SpecHeapArray
+public import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
+public import Fir.Wasm.Concrete.SpecHeapUpdate
+public import Fir.Wasm.Concrete.SpecHeapPersist
+public import Fir.Wasm.Concrete.SpecHeapMarks
+public import Fir.Wasm.Concrete.SpecHeapRead
+public import Fir.Wasm.Concrete.SpecHeapCapacity
+public import Fir.Wasm.Concrete.SpecHeapCtor

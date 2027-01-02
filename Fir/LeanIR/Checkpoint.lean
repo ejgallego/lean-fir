@@ -1,4 +1,10 @@
-import Fir.LeanIR.Pipeline
+module
+
+public import Fir.LeanIR.Pipeline
+import all Lean.Compiler.LCNF.SimpCase
+import all Lean.Compiler.LCNF.PassManager
+
+public section
 
 namespace Fir.LeanIR
 

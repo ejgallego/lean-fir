@@ -1,5 +1,11 @@
-import Fir.LeanIR.Hygiene
-import Fir.LeanIR.InterpreterExamples
+module
+
+public import Fir.LeanIR.Hygiene
+public import Fir.LeanIR.InterpreterExamples
+meta import Fir.LeanIR.Hygiene
+meta import Fir.LeanIR.InterpreterExamples
+
+@[expose] public section
 
 namespace Fir.LeanIR.HygieneExamples
 

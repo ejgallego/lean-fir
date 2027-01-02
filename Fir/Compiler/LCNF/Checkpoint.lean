@@ -1,4 +1,8 @@
-import Fir.Compiler.LCNF
+module
+
+public import Fir.Compiler.LCNF
+
+public section
 
 namespace Fir.Compiler.Lcnf.Checkpoint
 

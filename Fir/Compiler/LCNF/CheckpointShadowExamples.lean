@@ -1,5 +1,11 @@
-import Fir.Compiler.LCNF.CheckpointExamples
-import Lean.Elab.Command
+module
+
+public import Fir.Compiler.LCNF.CheckpointExamples
+public import Lean.Elab.Command
+meta import Fir.Compiler.LCNF.CheckpointExamples
+meta import Lean.Elab.Command
+
+public section
 
 open Lean Elab Command
 

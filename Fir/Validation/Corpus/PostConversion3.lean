@@ -1,6 +1,10 @@
-import Fir.Validation.Corpus.Basic
+module
+
+public import Fir.Validation.Corpus.Basic
 
 /-! Validation cases: part 3 of 4 of `postConversionCases`, in corpus order. -/
+
+public section
 
 namespace Fir.Validation.Corpus
 

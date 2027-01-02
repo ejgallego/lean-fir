@@ -1,7 +1,12 @@
-import Fir.Wasm.Emit.ResidentNatArithmetic
+module
+
+public import Fir.Wasm.Emit.ResidentNatArithmetic
 
 /-! Diagnostic exports expose the unchanged production generic helper directly,
 including cases normally handled by its immediate caller fast path. -/
+
+@[expose] public section
+
 open Fir.Wasm Fir.Wasm.Emit
 
 def main (args : List String) : IO Unit := do

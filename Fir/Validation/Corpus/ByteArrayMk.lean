@@ -1,6 +1,10 @@
-import Fir.Validation.Corpus.Basic
+module
+
+public import Fir.Validation.Corpus.Basic
 
 /-! Validation cases for `ByteArray.mk`, which packs an `Array UInt8`. -/
+
+public section
 
 namespace Fir.Validation.Corpus
 

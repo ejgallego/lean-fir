@@ -1,8 +1,13 @@
+module
+
+
 /-!
 Functions that panic and continue. The same definitions run as native code
 and, through captured final LCNF, in Wasm modules with and without reports.
 The message text contains this module's name and the source positions.
 -/
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.SourcePanicFixture
 

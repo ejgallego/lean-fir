@@ -1,9 +1,11 @@
-import Fir.Validation.LCNF
-import Fir.LeanIR.Spec.Check
-import Fir.LeanIR.Spec.Execution
-import Lean.Compiler.ClosedTermCache
-import Lean.Compiler.LCNF.SimpleGroundExpr
-import Lean.Compiler.InitAttr
+module
+
+public import Fir.Validation.LCNF
+public import Fir.LeanIR.Spec.Check
+public import Fir.LeanIR.Spec.Execution
+public import Lean.Compiler.ClosedTermCache
+public import Lean.Compiler.LCNF.SimpleGroundExpr
+public import Lean.Compiler.InitAttr
 
 /-!
 # Running the validation corpus on the specification machine
@@ -18,6 +20,8 @@ call. A cell that the call leaves alone keeps its specification contents, so
 the translation of initialized bytes to typed scalar fields is never needed.
 The machine itself is `Spec.step`, unchanged.
 -/
+
+public section
 
 namespace Fir.Validation.SpecLcnf
 

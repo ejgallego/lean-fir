@@ -1,7 +1,15 @@
-import Fir.Compiler.LCNF
-import Fir.Validation.Corpus
-import Fir.LeanIR.Checkpoint
-import Fir.LeanIR.Interpreter
+module
+
+public import Fir.Compiler.LCNF
+public import Fir.Validation.Corpus
+public import Fir.LeanIR.Checkpoint
+public import Fir.LeanIR.Interpreter
+meta import Fir.Compiler.LCNF
+meta import Fir.Validation.Corpus
+meta import Fir.LeanIR.Checkpoint
+meta import Fir.LeanIR.Interpreter
+
+public section
 
 namespace Fir.Compiler.Lcnf.Artifact
 

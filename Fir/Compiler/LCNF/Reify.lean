@@ -1,8 +1,13 @@
-import Fir.Compiler.LCNF
-import Fir.Compiler.LCNF.Structural
+module
+
+public import Fir.Compiler.LCNF
+public import Fir.Compiler.LCNF.Structural
 
 /-! Structural quotation for final impure LCNF. A checked definition is the
 single source for proof equations and subsequent production lowering. -/
+
+public section
+
 namespace Fir.Compiler.Lcnf.Reify
 open Lean Lean.Compiler Fir.LeanIR Structural
 
@@ -299,7 +304,9 @@ private def liftResult (result : Result α) : CoreM α :=
 body in module-system exports as well as legacy modules. -/
 private def addChecked (decl : Declaration) : CoreM Unit := do
   withOptions (fun o => (o.setBool `Elab.async false).setBool `debug.skipKernelTC false) <|
-    addDecl decl (forceExpose := true)
+    match decl with
+    | .thmDecl _ => withoutExporting <| addDecl decl
+    | _ => withExporting (isExporting := true) <| addDecl decl (forceExpose := true)
 
 /-- Read the body of an existing checked safe definition, with no evaluation or deserialization. -/
 def readDefinition (name : Name) : CoreM ImpureProgram := do

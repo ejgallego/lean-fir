@@ -1,9 +1,13 @@
-import Fir.LeanIR.SourceSafety
+module
+
+public import Fir.LeanIR.SourceSafety
 
 /-! A single executable pass over source steps computes the allocation
 charge and checks the local policy. The returned state on exhaustion can be
 used to resume the computation without re-running earlier inspections.
 Backend-independent infrastructure shared across 32-bit and 64-bit targets. -/
+
+@[expose] public section
 
 open Fir.LeanIR.Impure
 open Fir.LeanIR.Impure.SourceSafety

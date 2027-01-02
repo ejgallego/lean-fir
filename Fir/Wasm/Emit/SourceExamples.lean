@@ -1,13 +1,27 @@
-import Fir.Validation.WasmSource
-import Fir.Wasm.Emit.PrettyFormat
-import Fir.Wasm.Emit.ScalarBoxingExamples
-import Fir.Wasm.Emit.Source
-import Fir.Wasm.Emit.SourceArrayAppendFixture
-import Fir.Wasm.Emit.SourceClosedFixture
-import Fir.Wasm.Emit.SourceDependencyExamples
-import Fir.Wasm.Emit.SourceOwnershipFixture
-import Fir.Wasm.PrettyFormat
-import Lean.Elab.Command
+module
+
+public import Fir.Validation.WasmSource
+public import Fir.Wasm.Emit.PrettyFormat
+public import Fir.Wasm.Emit.ScalarBoxingExamples
+public import Fir.Wasm.Emit.Source
+public import Fir.Wasm.Emit.SourceArrayAppendFixture
+public import Fir.Wasm.Emit.SourceClosedFixture
+public import Fir.Wasm.Emit.SourceDependencyExamples
+public import Fir.Wasm.Emit.SourceOwnershipFixture
+public import Fir.Wasm.PrettyFormat
+public import Lean.Elab.Command
+meta import Fir.Validation.WasmSource
+meta import Fir.Wasm.Emit.PrettyFormat
+meta import Fir.Wasm.Emit.ScalarBoxingExamples
+meta import Fir.Wasm.Emit.Source
+meta import Fir.Wasm.Emit.SourceArrayAppendFixture
+meta import Fir.Wasm.Emit.SourceClosedFixture
+meta import Fir.Wasm.Emit.SourceDependencyExamples
+meta import Fir.Wasm.Emit.SourceOwnershipFixture
+meta import Fir.Wasm.PrettyFormat
+meta import Lean.Elab.Command
+
+@[expose] public section
 
 namespace Fir.Wasm.Emit.SourceExamples
 

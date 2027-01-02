@@ -1,5 +1,9 @@
-import Fir.Validation.Protocol
-import Init.Data.Ord.String
+module
+
+public import Fir.Validation.Protocol
+public import Init.Data.Ord.String
+
+@[expose] public section
 
 namespace Fir.Validation.Corpus
 
@@ -19,13 +23,13 @@ private initialize effectLog : IO.Ref (Array EffectEvent) ← IO.mkRef #[]
 private def byteArrayDatum (value : ByteArray) : ValidationDatum :=
   .bytes (value.data.map (UInt8.toNat ·))
 
-def reset : IO Unit :=
+@[no_expose] def reset : IO Unit :=
   effectLog.set #[]
 
-def take : IO (Array EffectEvent) :=
+@[no_expose] def take : IO (Array EffectEvent) :=
   effectLog.modifyGet fun effects => (effects, #[])
 
-unsafe def recordImpl (value : Nat) : Nat :=
+@[no_expose] unsafe def recordImpl (value : Nat) : Nat :=
   unsafeBaseIO do
     let result := value + 1
     effectLog.modify (·.push {
@@ -34,7 +38,7 @@ unsafe def recordImpl (value : Nat) : Nat :=
       result := some (.nat result) })
     return result
 
-unsafe def recordByteArrayImpl (value : ByteArray) (byte : UInt8) : ByteArray :=
+@[no_expose] unsafe def recordByteArrayImpl (value : ByteArray) (byte : UInt8) : ByteArray :=
   unsafeBaseIO do
     let argument := byteArrayDatum value
     let result := value.set! 0 byte

@@ -1,6 +1,16 @@
-import Fir.Compiler.LCNF.Reify
-import Fir.Wasm.Examples
-import Lean.Elab.Command
+module
+
+public import Fir.Compiler.LCNF.Reify
+public import Fir.Wasm.Examples
+public import Lean.Elab.Command
+meta import Fir.Compiler.LCNF.Reify
+meta import Fir.Compiler.LCNF
+meta import Fir.Wasm.Examples
+meta import Lean.Elab.Command
+import all Lean.Compiler.LCNF.Basic
+import all Init.Prelude
+
+@[expose] public section
 
 open Lean Lean.Compiler Elab Command
 open Fir.Wasm

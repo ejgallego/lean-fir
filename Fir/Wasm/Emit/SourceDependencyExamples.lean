@@ -1,13 +1,19 @@
-import Fir.Wasm.Emit.Source
-import Fir.Wasm.Emit.SourceEvictionExamples
-import Fir.Wasm.Emit.SourceEvictionFixture
-import Lean.Elab.Command
+module
+
+public import Fir.Wasm.Emit.Source
+meta import Fir.Wasm.Emit.Source
+public import Fir.Wasm.Emit.SourceEvictionExamples
+public import Fir.Wasm.Emit.SourceEvictionFixture
+public import Lean.Elab.Command
+meta import Lean.Elab.Command
 
 /-!
 Keep this module's imports production-only. A test in SourceExamples itself
 cannot detect a dependency regression because that module deliberately loads
 the validation harness.
 -/
+
+public section
 
 open Lean Elab Command
 

@@ -1,6 +1,13 @@
-import Fir.Compiler.LCNF.Checkpoint
-import Fir.Compiler.LCNF.Reify
-import Lean.Elab.Command
+module
+
+public import Fir.Compiler.LCNF.Checkpoint
+public import Fir.Compiler.LCNF.Reify
+public import Lean.Elab.Command
+meta import Fir.Compiler.LCNF.Checkpoint
+meta import Fir.Compiler.LCNF.Reify
+meta import Lean.Elab.Command
+
+public section
 
 namespace Fir.Compiler.Lcnf.CheckpointExamples
 

@@ -1,3 +1,8 @@
+module
+
+
+public section
+
 namespace Fir.Wasm.Emit.SourceClosedFixture
 
 private def pushUInt32LE (bytes : ByteArray) (word : UInt32) : ByteArray :=

@@ -1,9 +1,13 @@
-import Fir.LeanIR.SourceFuel
+module
+
+public import Fir.LeanIR.SourceFuel
 
 /-! Local safety and resource invariants on executable interpreter prefixes.
 A predicate on the current state specifies which advances are safe and how
 much they cost. No termination, exit, or body derivation is assumed.
 Backend-independent infrastructure shared across 32-bit and 64-bit targets. -/
+
+@[expose] public section
 
 open Fir.LeanIR.Impure
 

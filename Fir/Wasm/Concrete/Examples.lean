@@ -1,5 +1,11 @@
-import Fir.Wasm.Concrete.ExternalCorrectness
-import Fir.Wasm.Concrete.ClosureRuntime
+module
+
+public import Fir.Wasm.Concrete.ExternalCorrectness
+public import Fir.Wasm.Concrete.ClosureRuntime
+meta import Fir.Wasm.Concrete.ExternalCorrectness
+meta import Fir.Wasm.Concrete.ClosureRuntime
+
+@[expose] public section
 
 namespace Fir.Wasm.Concrete
 

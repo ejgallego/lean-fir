@@ -1,6 +1,12 @@
-import Fir.Validation.SpecLCNF
-import Fir.LeanIR.Spec.Ownership.Check
-import Lean.Elab.Command
+module
+
+public import Fir.Validation.SpecLCNF
+public import Fir.LeanIR.Spec.Ownership.Check
+public import Lean.Elab.Command
+meta import Fir.Validation.SpecLCNF
+meta import Fir.LeanIR.Spec.Ownership.Check
+meta import Lean.Elab.Command
+import all Fir.Validation.Corpus.Source
 
 /-!
 # The validation corpus agrees with the specification machine
@@ -16,6 +22,8 @@ not fail would accept those programs too.
 The last lines count the programs that the two safety checks accept. The numbers
 are in `docs/lcnf-semantics.md`; change both together.
 -/
+
+public section
 
 namespace Fir.Validation.SpecCorpus
 

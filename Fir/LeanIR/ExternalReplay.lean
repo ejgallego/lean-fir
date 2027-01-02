@@ -1,9 +1,13 @@
-import Fir.LeanIR.SourceMeter
+module
+
+public import Fir.LeanIR.SourceMeter
 
 /-! Inclusion of successful external responses preserves a returned
 computation at every fuel bound. Rejected requests may have different
 errors, and the larger handler may accept more requests.
 Backend-independent infrastructure shared across 32-bit and 64-bit targets. -/
+
+@[expose] public section
 
 open Fir.LeanIR.Impure
 

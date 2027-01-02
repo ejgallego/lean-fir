@@ -1,4 +1,8 @@
-import Fir.Wasm.Concrete.SpecBridge
+module
+
+public import Fir.Wasm.Concrete.SpecBridge
+meta import Fir.Wasm.Concrete.SpecBridge
+import all Lean.Compiler.LCNF.Basic
 
 /-!
 # Track B5 Tests: Spec-to-Concrete Pure Wasm32 Bridge (`bits32-vertical-slice`)
@@ -12,6 +16,8 @@ Executable `#guard` checks and theorem-level witnesses exercising:
 6. Bounded heap-capacity exhaustion (`ExhaustionWitness` for `.heapMemory` & `SpecAllocExhaustedCut` / `Behavior.Refines`)
 -/
 
+public section
+
 namespace Fir.Wasm.Concrete.SpecBridgeTests
 
 open Lean.Compiler
@@ -23,10 +29,10 @@ private def isOkEq {α : Type} [BEq α] (x : Except ConcreteError α) (expected 
   | .ok v => v == expected
   | .error _ => false
 
-private def nullaryInfo (tag : Nat) : LCNF.CtorInfo :=
+@[expose] def nullaryInfo (tag : Nat) : LCNF.CtorInfo :=
   { name := `Test.Nullary, cidx := tag, size := 0, usize := 0, ssize := 0 }
 
-private def pairInfo (tag : Nat) : LCNF.CtorInfo :=
+@[expose] def pairInfo (tag : Nat) : LCNF.CtorInfo :=
   { name := `Test.Pair, cidx := tag, size := 2, usize := 0, ssize := 0 }
 
 private def mixedInfo (tag : Nat) : LCNF.CtorInfo :=

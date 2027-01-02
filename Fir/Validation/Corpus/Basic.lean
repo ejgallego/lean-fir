@@ -1,6 +1,11 @@
-import Fir.Validation.Corpus.Source
+module
+
+public import Fir.Validation.Corpus.Source
+meta import Fir.Validation.Corpus.Source
 
 /-! Shared case descriptions, codecs and expected traces of the validation corpus. -/
+
+public section
 
 namespace Fir.Validation.Corpus
 

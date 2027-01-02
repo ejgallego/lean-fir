@@ -1,7 +1,11 @@
-import Fir.Validation.LCNF
-import Fir.Wasm.Emit.Source
+module
+
+public import Fir.Validation.LCNF
+public import Fir.Wasm.Emit.Source
 
 /-! Validation protocol adapters layered above production source compilation. -/
+
+public section
 
 namespace Fir.Wasm.Emit.Source
 
