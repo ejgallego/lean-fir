@@ -234,7 +234,8 @@ attribute [local cbv_opaque] decodeInstr
 
 open Fir.Wasm.Emit (findLabelIndex? encodeF32 encodeF64)
 open Fir.Wasm.Emit (Context Context.mk Context.module Context.function Context.labels
-  Context.index Context.localIndices EncodeIndex.callTargets encodeInstruction encodeInstructions)
+  Context.index Context.localIndices EncodeIndex.callTargets encodeInstruction encodeInstructions
+  encodeInstruction_unfold encodeInstructions_unfold)
 open private Delimiter Delimiter.endBlock Delimiter.elseBranch
   readInstructions readBlockResults readMemArg readLittleEndian decodeSaturatingConversion
   from FirTalos.Binary.Decoder
@@ -388,7 +389,7 @@ private theorem readPlain_production (context : Context) (agrees : IndexAgreemen
       .ok instruction) :
     ReadsInstruction bytes instruction := by
   cases source <;>
-    simp only [encodeInstruction.eq_def, FirTalos.instruction.eq_def, InstructionFits.eq_def,
+    simp only [encodeInstruction_unfold, FirTalos.instruction.eq_def, InstructionFits.eq_def,
       FirTalos.instructionLabelIndependent, agrees.locals, agrees.calls, findLabelIndex_eq,
       Bind.bind, Pure.pure, Except.bind, Except.pure, Except.ok.injEq] at encoded adapted fits plain
   all_goals try solve | rcases plain with h | ⟨_, h⟩ <;> contradiction
@@ -466,10 +467,10 @@ private theorem encodeInstructions_acc (context : Context) (left right : Fir.Was
     encodeInstructions context (left ++ right) source =
       (encodeInstructions context right source).map (left ++ ·) := by
   induction source generalizing right with
-  | nil => simp [encodeInstructions.eq_def, Pure.pure, Except.pure, Except.map]
+  | nil => simp [encodeInstructions_unfold, Pure.pure, Except.pure, Except.map]
   | cons instruction rest ih =>
-    rw [encodeInstructions.eq_def context (left ++ right) (instruction :: rest),
-      encodeInstructions.eq_def context right (instruction :: rest)]
+    rw [encodeInstructions_unfold context (left ++ right) (instruction :: rest),
+      encodeInstructions_unfold context right (instruction :: rest)]
     cases encoded : encodeInstruction context instruction with
     | error => simp [encoded, Bind.bind, Except.bind, Except.map]
     | ok bytes => simpa [encoded, Bind.bind, Except.bind, Array.append_assoc] using ih (right ++ bytes)
@@ -480,7 +481,7 @@ private theorem encodeInstructions_cons (context : Context) (instruction : Fir.W
       let head ← encodeInstruction context instruction
       let tail ← encodeInstructions context #[] rest
       return head ++ tail) := by
-  rw [encodeInstructions.eq_def]
+  rw [encodeInstructions_unfold]
   cases encoded : encodeInstruction context instruction with
   | error => simp [encoded, Bind.bind, Except.bind]
   | ok bytes =>
@@ -589,7 +590,7 @@ private theorem readInstruction_production (context : Context) (agrees : IndexAg
     let nested := (pushLabel context (some label))
     rw [InstructionFits.eq_def] at fits
     dsimp only at fits
-    rw [encodeInstruction.eq_def] at encoded
+    rw [encodeInstruction_unfold] at encoded
     rw [FirTalos.instruction.eq_def] at adapted
     change (encodeInstructions nested #[] body >>= _) = _ at encoded
     change (FirTalos.instructions (Context.module nested) (Context.function nested) (Context.labels nested) body >>= _) = _ at adapted
@@ -610,7 +611,7 @@ private theorem readInstruction_production (context : Context) (agrees : IndexAg
     let nested := (pushLabel context none)
     rw [InstructionFits.eq_def] at fits
     dsimp only at fits
-    rw [encodeInstruction.eq_def] at encoded
+    rw [encodeInstruction_unfold] at encoded
     rw [FirTalos.instruction.eq_def] at adapted
     change (do
       let thenBytes ← encodeInstructions nested #[] thn
@@ -651,7 +652,7 @@ private theorem readProgram_production (context : Context) (agrees : IndexAgreem
     ReadsProgram bytes program := by
   cases source with
   | nil =>
-    simp [encodeInstructions.eq_def, Pure.pure, Except.pure] at encoded
+    simp [encodeInstructions_unfold, Pure.pure, Except.pure] at encoded
     simp [FirTalos.instructions.eq_def, Pure.pure, Except.pure] at adapted
     subst bytes
     subst program
@@ -745,7 +746,7 @@ private theorem encodePlain_exists (ctx : Context) (agrees : IndexAgreement ctx)
       .ok op) :
     ∃ bytes, encodeInstruction ctx i = .ok bytes ∧ bytes.size ≤ instructionByteBound i := by
   cases i <;>
-    simp only [encodeInstruction.eq_def, FirTalos.instruction.eq_def, InstructionFits.eq_def,
+    simp only [encodeInstruction_unfold, FirTalos.instruction.eq_def, InstructionFits.eq_def,
       instructionByteBound.eq_def, FirTalos.instructionLabelIndependent, agrees.locals, agrees.calls,
       findLabelIndex_eq, Bind.bind, Pure.pure, Except.bind, Except.pure] at *
   all_goals try solve | rcases plain with h | ⟨_, h⟩ <;> contradiction
@@ -785,7 +786,7 @@ private theorem encodeInstruction_exists (ctx : Context) (agrees : IndexAgreemen
     | ok prog =>
       obtain ⟨bytes, encoded, bound⟩ := encodeInstructions_exists nested ⟨agrees.locals, agrees.calls⟩
         body (by simpa only [InstructionFits.eq_def] using fits) prog sub
-      rw [encodeInstruction.eq_def]
+      rw [encodeInstruction_unfold]
       change ∃ bytes, (encodeInstructions nested #[] body >>= _) = .ok bytes ∧ _
       rw [encoded]
       refine ⟨_, rfl, ?_⟩
@@ -807,7 +808,7 @@ private theorem encodeInstruction_exists (ctx : Context) (agrees : IndexAgreemen
     have ag : IndexAgreement nested := ⟨agrees.locals, agrees.calls⟩
     obtain ⟨bt, et, st⟩ := encodeInstructions_exists nested ag thn fits.1 _ ht
     obtain ⟨be, ee, se⟩ := encodeInstructions_exists nested ag els fits.2 _ he
-    rw [encodeInstruction.eq_def]
+    rw [encodeInstruction_unfold]
     change ∃ bytes, (do
       let t ← encodeInstructions nested #[] thn
       let e ← encodeInstructions nested #[] els
@@ -827,7 +828,7 @@ private theorem encodeInstructions_exists (ctx : Context) (agrees : IndexAgreeme
       .ok prog) :
     ∃ bytes, encodeInstructions ctx #[] is = .ok bytes ∧ bytes.size ≤ instructionsByteBound is := by
   cases is with
-  | nil => exact ⟨#[], by rw [encodeInstructions.eq_def]; rfl, by rw [instructionsByteBound.eq_def]; rfl⟩
+  | nil => exact ⟨#[], by rw [encodeInstructions_unfold]; rfl, by rw [instructionsByteBound.eq_def]; rfl⟩
   | cons i rest =>
     rw [InstructionsFit.eq_def] at fits
     rw [FirTalos.instructions.eq_def] at adapted

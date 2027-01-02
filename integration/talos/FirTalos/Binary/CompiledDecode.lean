@@ -34,7 +34,7 @@ open Fir.Wasm.Emit (concat encodeName)
 open Fir.Wasm.Emit (encodeVector encodeExport encodeMemoryExport zeroGlobal)
 open Fir.Wasm.Emit (encodeF32 encodeF64)
 open Fir.Wasm.Emit (Context Context.mk encodeU32 encodeInstruction encodeInstructions
-  encodeFunctionBody buildEncodeIndex encodeI32 encodeI64)
+  encodeInstruction_unfold encodeFunctionBody buildEncodeIndex encodeI32 encodeI64)
 open private concat_size encodeInstructions_cons frameSections encodeValidated_sections costs_mono
   constantCosts cost_le_sum
   from FirTalos.Binary.RoundTrip
@@ -70,7 +70,7 @@ private theorem plain_ge {ctx : Context} {i : Fir.Wasm.Instruction} {bytes : Byt
       | rw [instructionByteBound.eq_def]
   rw [bound]
   suffices 1 ≤ bytes.size by omega
-  cases i <;> rw [encodeInstruction.eq_def] at ok <;>
+  cases i <;> rw [encodeInstruction_unfold] at ok <;>
     try (rcases plain with h | ⟨_, h⟩ <;> contradiction)
   all_goals
     simp only [Pure.pure, Except.pure] at ok
@@ -87,7 +87,7 @@ private theorem instruction_ge {ctx : Context} {i : Fir.Wasm.Instruction} {bytes
     instructionByteBound i ≤ 11 * bytes.size := by
   cases i with
   | block label body | loop label body =>
-    rw [encodeInstruction.eq_def] at ok
+    rw [encodeInstruction_unfold] at ok
     obtain ⟨inner, emitted, eq⟩ := boundOk ok
     cases eq
     have := instructions_ge emitted
@@ -95,7 +95,7 @@ private theorem instruction_ge {ctx : Context} {i : Fir.Wasm.Instruction} {bytes
       List.length_cons, List.length_nil]
     omega
   | ifElse yes no =>
-    rw [encodeInstruction.eq_def] at ok
+    rw [encodeInstruction_unfold] at ok
     obtain ⟨a, ha, next⟩ := boundOk ok
     obtain ⟨b, hb, eq⟩ := boundOk next
     cases eq
