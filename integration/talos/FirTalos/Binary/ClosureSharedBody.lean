@@ -1,6 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.ClosureRetainCode
-import FirTalos.Binary.HostedClosureMatches
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.ClosureRetainCode
+public import FirTalos.Binary.HostedClosureMatches
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.HostedClosureMatches
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -9,8 +15,9 @@ namespace FirTalos.Linking
 open Lean Wasm Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Concrete
 open Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Binary.HelperStays (Rewriter)
-open private clearClosureApplication projectedCaptureCount retainClosureCaptures
-  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
+open Fir.Wasm.Emit.ResidentRuntime (retainClosureCaptures)
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
 open private rewriter_noncall_fixed instructions_append_eq
@@ -22,7 +29,7 @@ def closureSharedCountStore (b : Store Unit) (bits count : UInt32) : Store Unit 
   if stickyRefCountThresholdU32 < count then b
   else { b with mem := b.mem.write32 (bits + UInt32.ofNat headerRefCountOffset) (count - 1) }
 
-private def closureSharedCountSource : List Fir.Wasm.Instruction :=
+def closureSharedCountSource : List Fir.Wasm.Instruction :=
   [.i32Const .uint32 stickyRefCountThresholdU32,
     .localGet closureRefCountLocal,
     .i32LtU,
@@ -35,14 +42,14 @@ private def closureSharedCountSource : List Fir.Wasm.Instruction :=
         .i32Sub,
         .i32Store .uint32 (offset headerRefCountOffset)]]
 
-private def closureSharedClearSource
+def closureSharedClearSource
     (objectGlobal remainingGlobal : Nat) (projectionCount : UInt32) :
     List Fir.Wasm.Instruction :=
   if projectionCount == 0 then
     clearClosureApplication (ClosureApplicationGlobals.mk objectGlobal remainingGlobal)
   else []
 
-private def closureSharedTailSource
+def closureSharedTailSource
     (objectGlobal remainingGlobal : Nat) (descriptor : Array AbiKind)
     (projectionCount : UInt32) : List Fir.Wasm.Instruction :=
   retainClosureCaptures descriptor ++
@@ -51,7 +58,7 @@ private def closureSharedTailSource
 /-- The exact shared closure branch emitted by `beginClosureApplication`:
 threshold check and optional parent decrement, capture retains in descriptor
 order, then clear the application globals when no projected captures remain. -/
-private def closureSharedBodySource
+def closureSharedBodySource
     (objectGlobal remainingGlobal : Nat) (descriptor : Array AbiKind)
     (projectionCount : UInt32) : List Fir.Wasm.Instruction :=
   closureSharedCountSource ++

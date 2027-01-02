@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalPlan
+module
+
+public import FirTalos.Binary.ExternalPlan
 
 /-!
 # One code map for runtime and external calls
@@ -8,6 +10,8 @@ Tail conversion keeps the code, and cache publication keeps every
 declaration call. The stages compose even if the policy contains several
 batches or more than one cache step.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalSlots

@@ -55,9 +55,8 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Binary.LinkerStringRead (ReadHelperInvariants)
 open Fir.Wasm.Emit.ResidentReferenceCount (incrementOnceName)
 
-open private usizeFunctionFor ugetBorrowedFunctionFor getBorrowedFunctionFor ugetFunctionFor
-  getFunctionFor sizeFunctionFor
-  from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (usizeFunctionFor ugetBorrowedFunctionFor getBorrowedFunctionFor
+  ugetFunctionFor getFunctionFor sizeFunctionFor)
 open Fir.Wasm.Emit.ResidentArray (ProofIndexValidation.trusted)
 open Fir.Wasm.Emit.ResidentArray (functionsFor InputValidation.trusted)
 

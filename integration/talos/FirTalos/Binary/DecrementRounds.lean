@@ -1,4 +1,7 @@
-import FirTalos.Binary.DecrementGood
+module
+
+public import FirTalos.Binary.DecrementGood
+import all Fir.Wasm.Emit.ResidentCallSite
 
 /-!
 # The rounds of the analysis
@@ -7,6 +10,8 @@ The analysis repeats `refineFunctionLocalsOnce`. A fact that is new in a round
 comes from a rule that matches all assignments of the local (`fact_once`). No fact
 is lost, so all rules are justified by the last state.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -28,13 +33,13 @@ theorem has_iff {F : LocalFacts} {x : FVarId} {e : ValueFact} : hasFact F x e = 
   constructor
   · rintro ⟨⟨y, e'⟩, mem, h⟩
     simp only [Bool.and_eq_true] at h
-    obtain rfl := var_eq (x := y) (y := x) h.1
+    obtain rfl := fvar_eq (x := y) (y := x) h.1
     cases fact_beq h.2
     exact mem
   · intro mem
     refine ⟨_, mem, ?_⟩
     simp only [Bool.and_eq_true]
-    exact ⟨var_refl x, by cases e <;> rfl⟩
+    exact ⟨beq_self_eq_true x.name, by cases e <;> rfl⟩
 
 theorem add_iff {F : LocalFacts} {x y : FVarId} {e e' : ValueFact} :
     (x, e) ∈ addFact F y e' ↔ (x, e) ∈ F ∨ (x = y ∧ e = e') := by

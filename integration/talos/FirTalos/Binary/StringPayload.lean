@@ -1,6 +1,11 @@
-import FirTalos.Binary.LinkerLiteral
-import FirTalos.Binary.ContainerTail
-import FirTalos.Binary.ContainerAlloc
+module
+
+public import FirTalos.Binary.LinkerLiteral
+public import FirTalos.Binary.ContainerTail
+public import FirTalos.Binary.ContainerAlloc
+import all FirTalos.Binary.LinkerLiteral
+
+@[expose] public section
 
 set_option autoImplicit false
 

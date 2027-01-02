@@ -1,6 +1,8 @@
-import FirTalos.Binary.RegionHeader
-import Fir.Compiler.ReuseBoundary
-import Fir.Wasm.Concrete.SpecHeapMarks
+module
+
+public import FirTalos.Binary.RegionHeader
+public import Fir.Compiler.ReuseBoundary
+public import Fir.Wasm.Concrete.SpecHeapMarks
 
 /-!
 # Reading a live array through a linked store
@@ -9,6 +11,8 @@ A store view can differ from the host heap at free-list links. Mirroring
 the heap relation places the live object in the Wasm memory, so a successful
 read refers to the same word even when two slots alias one another.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

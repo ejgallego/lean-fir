@@ -1,4 +1,8 @@
-import FirTalos.Binary.HostedAgrees
+module
+
+public import FirTalos.Binary.HostedAgrees
+
+@[expose] public section
 
 set_option autoImplicit false
 

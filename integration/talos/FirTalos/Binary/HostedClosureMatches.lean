@@ -1,7 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.LinkerClosureRead
-import FirTalos.Binary.HelperStays
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.LinkerClosureRead
+public import FirTalos.Binary.HelperStays
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.LinkerClosureRead
 
 /-!
 # `closureMatches` on `HostedStoreRel` under `CallGuard.strict`
@@ -78,6 +82,8 @@ Analyzes `.closureMatches fn arity fixed` on `HostedStoreRel` under
      live mismatch).
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 
 namespace FirTalos.Linking
@@ -90,10 +96,12 @@ open FirTalos.Binary.HelperStays (Rewriter)
 open Fir.Wasm.Concrete.SpecHeap hiding offset
 open Fir.Wasm.Emit.ResidentRuntime
 
-open private equalsConst loadFlags requireFlag liveClosureBody clearClosureApplication
-  projectedCaptureCount checkedClosureWord beginClosureApplication retainClosureCaptures
-  closureDescriptorApplicationBody
+open private equalsConst loadFlags requireFlag liveClosureBody checkedClosureWord
+  beginClosureApplication closureDescriptorApplicationBody
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
+open Fir.Wasm.Emit.ResidentRuntime (retainClosureCaptures)
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
   ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining closureHeapBody
   takeClosureApplicationName takeClosureApplicationFunction closureMatchFunction)
@@ -481,11 +489,23 @@ private theorem writeLiveHeader_not_exhausted {s : MemoryState} {w : Word32} {hd
       subst h; exact notExhaustedErr_ofMemory (writeUInt32s_not_exhausted hW)
   | ok _ => simp [hW, liftMemory, pure, Except.pure] at h
 
+private theorem nat_repr_zero : Nat.repr 0 = "0" := by
+  rw [← String.toList_inj, Nat.toList_repr, Nat.toDigits_of_lt_base (by decide),
+    Nat.digitChar_eq_zero.mpr rfl]; rfl
+
+private theorem nat_repr_one : Nat.repr 1 = "1" := by
+  rw [← String.toList_inj, Nat.toList_repr, Nat.toDigits_of_lt_base (by decide),
+    Nat.digitChar_eq_one.mpr rfl]; rfl
+
+private theorem nat_repr_two : Nat.repr 2 = "2" := by
+  rw [← String.toList_inj, Nat.toList_repr, Nat.toDigits_of_lt_base (by decide),
+    Nat.digitChar_eq_two.mpr rfl]; rfl
+
 private theorem ofFnM_not_exhausted {α : Type} {n : Nat} (f : Fin n → Except ConcreteError α)
     (hf : ∀ i e, f i = .error e → NotExhaustedErr e)
     {e : ConcreteError} (h : List.ofFnM f = .error e) : NotExhaustedErr e := by
   induction n with
-  | zero => simp [List.ofFnM, pure, Except.pure] at h
+  | zero => rw [List.ofFnM_zero] at h; cases h
   | succ n ih =>
       rw [List.ofFnM_succ] at h
       simp only [Bind.bind, Except.bind] at h
@@ -580,7 +600,7 @@ private theorem readClosureOwnedReferences_not_exhausted {s : MemoryState} {w : 
 
 private theorem retainClosureCapture_not_exhausted {s : MemoryState} {w : Word32}
     {e : ConcreteError} (h : retainClosureCapture s w = .error e) : NotExhaustedErr e := by
-  unfold retainClosureCapture at h
+  unfold Fir.Wasm.Concrete.retainClosureCapture at h
   split at h
   · cases h
   · unfold incrementReference at h
@@ -990,7 +1010,7 @@ private theorem wp_closureDescriptorBody_persistent
       Wasm.wp n rest Q b' ⟨[.i32 a], [.i32 0], []⟩ {}) :
     Wasm.wp n (prog ++ rest) Q b ⟨[.i32 a], [.i32 0], []⟩ {} := by
   have hObj : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) objectParam = some 0 := by
-    rw [hParams, hLocals]; decide
+    rw [hParams, hLocals]; simp [FirTalos.findFVar?]
   have hLtSz : hdr.aux3.toNat < descriptors.size := (Array.getElem?_eq_some_iff.mp hAt).1
   have hIndexLt : index < descriptors.size := Nat.lt_of_le_of_lt hLe hLtSz
   unfold closureDescriptorApplicationBody at hDescBody
@@ -1288,7 +1308,7 @@ theorem takeClosureApplication_persistent_runs_rewritten
       subst hRetEq
       have hObjFVar : FirTalos.findFVar? (tfDef.params.toList ++ tfDef.locals.toList)
           objectParam = some 0 := by
-        simp only [tfDef]; decide
+        simp [tfDef, FirTalos.findFVar?]
       have hObjFVarRewritten : FirTalos.findFVar?
           (tfDefRewritten.params.toList ++ tfDefRewritten.locals.toList)
           objectParam = some 0 := by
@@ -2404,7 +2424,7 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
       unfold Fir.Wasm.Concrete.closureMatches readClosureMetadata
       simp only [hHdr66600, Bind.bind, Except.bind, pure, Except.pure, dispatch, descriptors,
         ClosureDispatchTable.lookup?, ClosureDescriptorTable.lookup?]
-      rfl
+      simp [captureSlotBytes]
     unfold closureMatchesStep
     dsimp only [clearFailure]
     have hStepEq : Fir.Wasm.Concrete.closureMatches a.host.runtime.heap a.host.closureDispatch
@@ -2600,7 +2620,7 @@ theorem hostedStoreRel_closureMatches_dirtyGlobal_traps :
     have hMatch66568 : Fir.Wasm.Concrete.closureMatches heap dispatch descriptors
         (Word32.ofUInt32 66568) `f 1 0 = .ok 1 := by
       unfold Fir.Wasm.Concrete.closureMatches
-      simp only [hMeta66568, Bind.bind, Except.bind, pure, Except.pure]; rfl
+      simp [hMeta66568, Bind.bind, Except.bind, pure, Except.pure]
     have hTake66568 : takeClosureApplication heap dispatch descriptors
         (Word32.ofUInt32 66568) = .ok (heap, app) := by
       unfold takeClosureApplication readClosureCaptures
@@ -2835,8 +2855,8 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
     unfold closureMatchFunction checkedClosureWord
     simp [dispatch, Fir.Wasm.Emit.ResidentRuntime.closureMatchCoordinate?,
       Fir.Wasm.Emit.ResidentRuntime.closureMatchName?, UInt32.size,
-      Bind.bind, Except.bind, pure, Except.pure]
-    decide
+      Bind.bind, Except.bind, pure, Except.pure, nat_repr_zero, nat_repr_one, nat_repr_two]
+    rfl
   have h2 : ∃ tfSym, takeClosureApplicationFunction descriptors
       (ClosureApplicationGlobals.mk 1 2) false = .ok tfSym ∧
       tfSym.name = takeClosureApplicationName := by
@@ -2849,8 +2869,8 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
     unfold closureMatchFunction checkedClosureWord
     simp [dispatch, Fir.Wasm.Emit.ResidentRuntime.closureMatchCoordinate?,
       Fir.Wasm.Emit.ResidentRuntime.closureMatchName?, UInt32.size,
-      Bind.bind, Except.bind, pure, Except.pure]
-    decide
+      Bind.bind, Except.bind, pure, Except.pure, nat_repr_zero, nat_repr_one, nat_repr_two]
+    rfl
   obtain ⟨fMatch, hEmitMatch, hMName⟩ := h1
   obtain ⟨tfSym, hEmitTake, hTName⟩ := h2
   obtain ⟨fMis, hEmitMis, _⟩ := h3
@@ -2865,7 +2885,7 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
       unfold FirTalos.findFunctionTarget?
       rw [Array.findIdx?, Array.findIdx?.loop]
       have hNe0 : (fMatch.name == takeClosureApplicationName) = false := by
-        rw [hMName]; decide
+        rw [hMName]; decide_names
       simp only [sm, List.size_toArray, List.length_cons, List.length_nil,
         show (0 : Nat) < 3 from by decide, ↓reduceDIte, List.getElem_toArray,
         List.getElem_cons_zero, hNe0, Bool.false_eq_true, ↓reduceIte]
@@ -3271,7 +3291,7 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
     have hM1 : Fir.Wasm.Concrete.closureMatches heap dispatch descriptors
         (Word32.ofUInt32 66568) `f 1 0 = .ok 1 := by
       unfold Fir.Wasm.Concrete.closureMatches
-      simp only [hMeta66568, Bind.bind, Except.bind, pure, Except.pure]; rfl
+      simp [hMeta66568, Bind.bind, Except.bind, pure, Except.pure]
     have hT1 : takeClosureApplication heap dispatch descriptors
         (Word32.ofUInt32 66568) = .ok (heap, app) := by
       unfold takeClosureApplication readClosureCaptures
@@ -3289,7 +3309,7 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
     have hM0 : Fir.Wasm.Concrete.closureMatches heap dispatch descriptors
         (Word32.ofUInt32 66568) `f 2 0 = .ok 0 := by
       unfold Fir.Wasm.Concrete.closureMatches
-      simp only [hMeta66568, Bind.bind, Except.bind, pure, Except.pure]; rfl
+      simp [hMeta66568, Bind.bind, Except.bind, pure, Except.pure]
     unfold closureMatchesStep; dsimp only [clearFailure]
     have hM' : Fir.Wasm.Concrete.closureMatches a.host.runtime.heap a.host.closureDispatch
         a.host.closureDescriptors (Word32.ofUInt32 66568) `f 2 0 = .ok 0 := hM0

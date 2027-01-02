@@ -1,5 +1,7 @@
-import FirTalos.HostedPanicCall
-import FirTalos.HostedExternalAdvance
+module
+
+public import FirTalos.HostedPanicCall
+public import FirTalos.HostedExternalAdvance
 
 /-!
 # A returning hosted panicCore call
@@ -8,6 +10,8 @@ The reporter operates on the borrowed default and the consumed message.
 Its law concerns a particular request and runtime. A raw event carries
 addresses, so the same event in two heaps need not denote the same string.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

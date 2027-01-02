@@ -1,4 +1,6 @@
-import FirTalos.Binary.ContainerTail
+module
+
+public import FirTalos.Binary.ContainerTail
 
 /-!
 # Array allocation tail memory
@@ -7,6 +9,8 @@ This module specializes the shared container-tail relation to the Array
 header boundary. The interval beginning after the 32-byte header includes
 both spare capacity and trailing alignment bytes.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

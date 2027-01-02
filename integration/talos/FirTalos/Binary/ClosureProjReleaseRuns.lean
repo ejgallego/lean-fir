@@ -1,6 +1,12 @@
-import FirTalos.Binary.LinkerClosureRead
-import FirTalos.Binary.ClosureReleaseCode
-import FirTalos.ConcreteResidentRelease
+module
+
+public import FirTalos.Binary.LinkerClosureRead
+public import FirTalos.Binary.ClosureReleaseCode
+public import FirTalos.ConcreteResidentRelease
+import all FirTalos.Binary.LinkerClosureRead
+import all Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -12,9 +18,10 @@ open Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Concrete.ResidentRelease
 open private closureHeader_facts from FirTalos.Binary.LinkerClosureRead
 open FirTalos.Linking (closureHeapProgram)
-open private equalsConst loadFlags requireFlag liveClosureBody clearClosureApplication
-  checkedProjectionOffset checkedClosureWord
+open private equalsConst loadFlags requireFlag liveClosureBody checkedProjectionOffset
+  checkedClosureWord
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
   ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining closureHeapBody
   requireActiveClosureApplication finishClosureProjection closureProjectionSuffix?
@@ -70,7 +77,7 @@ theorem closureProj_linked_releasing_runs
   have results : g.results.length = 1 := by rw [resultsEq, hR]; rfl
   have obj : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) objectParam = some 0 := by
     rw [hP, hL]
-    cases result <;> decide
+    cases result <;> simp [FirTalos.findFVar?]
   have releaseAdapted := closureRelease_adapted (labels := [none, none, none]) obj target
   have hReleaseProg : releaseProg = closureReleaseProgram recycler :=
     Except.ok.inj (hReleaseInst.symm.trans releaseAdapted)

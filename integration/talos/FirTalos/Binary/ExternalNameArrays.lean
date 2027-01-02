@@ -37,11 +37,12 @@ section ArrayImpl
 open Fir.Wasm.Emit.ResidentArray (allocateEmptyFunction allocateListConsFunction
   allocateEmptyName allocateListConsName swapElementsName emptyWithCapacityFunction
   mkEmptyFunction replicateFunction mkFunction externalName)
-open private trustedCalls rewriteInstruction swapDecodedElementsFunction sizeFunctionFor
-  usizeFunctionFor getBorrowedFunctionFor getFunctionFor ugetBorrowedFunctionFor ugetFunctionFor
-  pushFunctionFor popFunctionFor usetFunctionFor setFunctionFor setBangFunctionFor swapFunctionFor
+open private trustedCalls rewriteInstruction usetFunctionFor setFunctionFor setBangFunctionFor
   toListFunctionFor emptyWrapper
   from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (swapDecodedElementsFunction sizeFunctionFor usizeFunctionFor
+  getBorrowedFunctionFor getFunctionFor ugetBorrowedFunctionFor ugetFunctionFor pushFunctionFor
+  popFunctionFor swapFunctionFor)
 open Fir.Wasm.Emit.ResidentArray (internalizeSelected functionsFor getBangFunction)
 
 private theorem array_function_names_flat :
@@ -209,9 +210,9 @@ open Fir.Wasm.Emit.ResidentByteArray (validateName expectedAllocationName alloca
   retypeObjectName decodeNatural32Name copyBytesName releaseConsumedName
   validateFunction expectedAllocationFunction allocateFunction retypeObjectFunction
   decodeNatural32Function copyBytesFunction mkFunction emptyWithCapacityFunction externalName)
-open private rewriteInstruction releaseConsumedFunctionFor getFunctionFor ugetFunctionFor
-  wideSetFunctionFor pushFunctionFor pushUInt64LEFunctionFor copySliceFunctionFor sizeFunctionFor
-  from Fir.Wasm.Emit.ResidentByteArray
+open private rewriteInstruction getFunctionFor sizeFunctionFor from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (releaseConsumedFunctionFor ugetFunctionFor
+  wideSetFunctionFor pushFunctionFor pushUInt64LEFunctionFor copySliceFunctionFor)
 open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected functionsFor trustedCalls)
 
 private theorem byteArray_function_names_flat :

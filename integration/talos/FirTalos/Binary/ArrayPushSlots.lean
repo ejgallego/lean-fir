@@ -1,9 +1,13 @@
-import FirTalos.Binary.LinkerAllocBlock
+module
+
+public import FirTalos.Binary.LinkerAllocBlock
 
 /-! The shared loop and the exclusive copy both finish the same array of
 four-byte slots. Compare their partially filled memory with the host image
 one slot at a time, retaining the final slot until after the old array has
 been consumed. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

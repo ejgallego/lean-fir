@@ -1,12 +1,17 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.IncrementPlaced
-import FirTalos.HostedBackend
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.IncrementPlaced
+public import FirTalos.HostedBackend
+import all FirTalos.HostedBackend
 
 /-!
 The binding table may contain repeated operations. An insertion preserves
 the presence of an existing key. This lets a caller use the name from the
 actual lookup, even when a later insertion replaced an earlier name.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,5 +1,7 @@
-import FirTalos.HostedCacheAdvance
-import FirTalos.HostedCacheSourceGeneral
+module
+
+public import FirTalos.HostedCacheAdvance
+public import FirTalos.HostedCacheSourceGeneral
 
 /-!
 # Re-entering a caller after an effectful result
@@ -8,6 +10,8 @@ An evaluator or host call can extend the address map and change the
 runtime. Keep the caller's bindings at the old map until the returned
 value has been placed in its destination by the actual local set.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

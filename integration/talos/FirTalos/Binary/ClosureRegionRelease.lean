@@ -1,8 +1,12 @@
-import FirTalos.Binary.ClosureRegion
-import FirTalos.Binary.HeldBlocks
+module
+
+public import FirTalos.Binary.ClosureRegion
+public import FirTalos.Binary.HeldBlocks
 
 /-! Release a closure after its last projection. The closure need not belong
 to the source heap relation: its live header is carried by `ClosureRegion`. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking

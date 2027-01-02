@@ -1,5 +1,9 @@
-import FirTalos.Binary.HostedIncrement
-import FirTalos.Binary.HostedStoreRel
+module
+
+public import FirTalos.Binary.HostedIncrement
+public import FirTalos.Binary.HostedStoreRel
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,10 @@
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.LinkerTable
-import FirTalos.Binary.CompiledAbi
+module
+
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.LinkerTable
+public import FirTalos.Binary.CompiledAbi
+import all FirTalos.Binary.CompiledAbi
+import all FirTalos.HostedBackend
 
 /-!
 # Transferring hosted runs to decoded bytes
@@ -9,6 +13,8 @@ The linker's layout and the decoded rows determine the function and global
 maps. Operation proofs use one store relation for the whole run. A trap or
 report overflow has to be a valid cut of the binary that was decoded.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

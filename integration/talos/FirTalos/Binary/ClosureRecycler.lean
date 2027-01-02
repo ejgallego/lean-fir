@@ -1,8 +1,13 @@
-import FirTalos.Binary.ReleaseInstalled
-import FirTalos.Binary.ClosureRegion
+module
+
+public import FirTalos.Binary.ReleaseInstalled
+public import FirTalos.Binary.ClosureRegion
+import all Fir.Wasm.Emit.ResidentAllocator
 
 /-! The recycler used by closure application is the compiled allocator's
 recycler, including when a program never calls the ordinary decrement helper. -/
+
+@[expose] public section
 set_option autoImplicit false
 namespace FirTalos.Linking
 open Lean Wasm Fir.Compiler.Contract

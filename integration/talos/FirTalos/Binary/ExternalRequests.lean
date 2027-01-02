@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedBackend
-import FirTalos.HostedGeneralExternalCall
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedBackend
+public import FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedGeneralExternalCall
 
 /-!
 # Well-formed requests at accepted external dispatches
@@ -9,6 +12,8 @@ Tier 1 gives parameter-name uniqueness. A successful initial bind followed by
 loading those bindings therefore produces arguments that can be rebound as a
 well-formed external request.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

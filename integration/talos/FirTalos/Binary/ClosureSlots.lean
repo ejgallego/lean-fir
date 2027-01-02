@@ -1,4 +1,8 @@
-import FirTalos.Binary.FrontierSlots
+module
+
+public import FirTalos.Binary.FrontierSlots
+import all FirTalos.Binary.BinaryPureBridge
+import all FirTalos.Binary.HostedClosureStart
 
 /-!
 The projection pass assigns the next two globals to the active object and
@@ -7,6 +11,8 @@ the cache slots and is the only earlier runtime global. The invariant tracks thi
 through the policy suffix and the probes used by persistent plans.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 namespace FirTalos.Binary.HelperStays
 open Fir.Wasm Fir.Wasm.Emit
@@ -14,11 +20,11 @@ open FirTalos.Linker (persistentPlan probeModule bind_ok)
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps isTailCallStep)
 open private step_preserves_data_and_init persistent_preserves_data_and_init
   from FirTalos.Binary.BinaryPureBridge
-open private availableClosedApp_split midPreCacheSteps postCacheSteps
-  from FirTalos.Binary.HostedClosureStart
+open private availableClosedApp_split postCacheSteps from FirTalos.Binary.HostedClosureStart
+open FirTalos.Linking (midPreCacheSteps)
 
 /-- Only the allocator adds a global before closure projections. -/
-private def SlotStage : List ResidentLinker.Step → Nat → Prop
+def SlotStage : List ResidentLinker.Step → Nat → Prop
   | [], _ => True
   | .closureProjections :: ss, k => k = 1 ∧ .closureProjections ∉ ss
   | .allocator :: ss, k => SlotStage ss 1 ∧ k = 0

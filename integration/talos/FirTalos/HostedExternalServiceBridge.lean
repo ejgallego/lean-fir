@@ -1,6 +1,8 @@
-import FirTalos.HostedGeneralExternalCall
-import Fir.Wasm.Concrete.SpecHeapRC
-import Fir.Wasm.Concrete.Released
+module
+
+public import FirTalos.HostedGeneralExternalCall
+public import Fir.Wasm.Concrete.SpecHeapRC
+public import Fir.Wasm.Concrete.Released
 
 /-!
 # Canonical hosted services
@@ -11,6 +13,8 @@ the original exhaustion evidence through the trap. A panic reporter
 retains the default result, releases the message, and observes the
 original string. The checker excludes a reached panic reporter at Tier 1.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

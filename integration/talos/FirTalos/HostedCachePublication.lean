@@ -1,5 +1,7 @@
-import FirTalos.HostedCachePersist
-import FirTalos.HostedCacheResume
+module
+
+public import FirTalos.HostedCachePersist
+public import FirTalos.HostedCacheResume
 
 /-!
 # Publishing and binding an arbitrary lazy initializer result
@@ -9,6 +11,8 @@ invoke hosts and evaluate other constants. Its induction result ends at
 the cache frame. Persistence, publication and resuming the caller below
 that frame are established here.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

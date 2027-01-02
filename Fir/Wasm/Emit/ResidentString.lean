@@ -989,7 +989,7 @@ private def naturalResultLocals : Array (FVarId × AbiKind) := #[
   (savedScratchLocal, .uint32),
   (tobjectResultLocal, .tobject)]
 
-private def validateNatural (value : FVarId) : List Instruction := [
+@[no_expose] def validateNatural (value : FVarId) : List Instruction := [
   .localGet value,
   .call (.declaration ResidentNumeric.validateNaturalName)]
 

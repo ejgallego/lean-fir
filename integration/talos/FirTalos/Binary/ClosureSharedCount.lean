@@ -1,5 +1,9 @@
-import FirTalos.Binary.ClosureCount
-import FirTalos.Binary.ClosureSharedBody
+module
+
+public import FirTalos.Binary.ClosureCount
+public import FirTalos.Binary.ClosureSharedBody
+
+@[expose] public section
 
 set_option autoImplicit false
 

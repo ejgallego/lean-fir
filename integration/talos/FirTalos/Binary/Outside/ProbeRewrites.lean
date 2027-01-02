@@ -22,8 +22,10 @@ set_option maxHeartbeats 850000
 set_option maxRecDepth 4096
 
 section
-open private natAddCallSiteRewriteFor natSubCallSiteRewriteFor natDecisionCallSiteRewriteFor
-  natAddCallSiteBody natSubCallSiteBody boxImmediatePayload from Fir.Wasm.Emit.ResidentBigNumeric
+open private natDecisionCallSiteRewriteFor natAddCallSiteBody natSubCallSiteBody
+  boxImmediatePayload
+  from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (natAddCallSiteRewriteFor natSubCallSiteRewriteFor)
 open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites natDecisionCallSiteBody)
 
 theorem valid_big :
@@ -61,8 +63,8 @@ theorem valid_arith :
 end
 
 section
-open private trustedSetCallSiteRewrite trustedSetBangCallSiteRewrite decodeTrustedNaturalIndex
-  elementAddressFor from Fir.Wasm.Emit.ResidentArray
+open private decodeTrustedNaturalIndex elementAddressFor from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (trustedSetCallSiteRewrite trustedSetBangCallSiteRewrite)
 open private checkedDecrementLocalCalls from Fir.Wasm.Emit.ResidentRelease
 
 theorem valid_array :

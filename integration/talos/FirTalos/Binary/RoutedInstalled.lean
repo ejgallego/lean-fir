@@ -1,10 +1,14 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.RuntimeOpLaws
-import Fir.Wasm.ValidateLaws
-import Fir.Wasm.Emit.ResidentPanicReport
-import FirTalos.Binary.CompiledAbi
-import FirTalos.Binary.LinkerPlan
-import FirTalos.Binary.CoreHelperStays
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.RuntimeOpLaws
+public import Fir.Wasm.ValidateLaws
+public import Fir.Wasm.Emit.ResidentPanicReport
+public import FirTalos.Binary.CompiledAbi
+public import FirTalos.Binary.LinkerPlan
+public import FirTalos.Binary.CoreHelperStays
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all FirTalos.Binary.CoreHelperStays
 
 /-!
 # Shape and operation preservation for panic-report installation
@@ -14,6 +18,8 @@ initializers. If panicCore is imported, its replacement only recollects
 operations from source functions and the panic body, which contains no cache
 setter.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

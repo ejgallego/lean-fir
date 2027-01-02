@@ -1,6 +1,10 @@
-import Fir.Wasm.Concrete.NatWorkspace
-import FirTalos.Binary.BinaryModel
-import FirTalos.Binary.LinkerLiteral
+module
+
+public import Fir.Wasm.Concrete.NatWorkspace
+public import FirTalos.Binary.BinaryModel
+public import FirTalos.Binary.LinkerLiteral
+import all FirTalos.Binary.LinkerLiteral
+import all Fir.Wasm.Concrete.NatWorkspace
 
 /-!
 # Closing a natural arithmetic workspace
@@ -10,6 +14,8 @@ the existing store relation, including allocator metadata, even if opening
 the range added pages. This is a memory lemma for a proposed implementation.
 It does not assume that a helper already uses this storage discipline.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

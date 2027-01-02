@@ -1,6 +1,17 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedClosureUnder
-import FirTalos.HostedGeneralClosureCall
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedClosureUnder
+public import FirTalos.HostedGeneralClosureCall
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedEntry
+import all FirTalos.HostedClosureTransfer
+import all FirTalos.HostedClosureUnder
+import all FirTalos.HostedClosureCreate
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedDirectCallContract
+import all FirTalos.HostedGeneralSimulation
+import all FirTalos.HostedGeneralClosureCall
 
 /-!
 # Calling a closure with too few arguments in the general simulation
@@ -16,6 +27,8 @@ The new closure has the kinds of the parameters. At an erased parameter the row
 passes the word 0. The value there is not a reference, because the source has
 checked it against the type of the parameter.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

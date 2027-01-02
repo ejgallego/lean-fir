@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalSlots
+module
+
+public import FirTalos.Binary.ExternalSlots
 
 /-!
 # Declaration calls through persistent rewrite plans
@@ -7,6 +9,8 @@ Track the probe block until a step installs a helper. The helper and calls
 to it then survive by the ordinary helper preservation theorem. Transfer
 that evidence through the precise plan used for the runtime operations.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalSlots
@@ -96,7 +100,7 @@ theorem decl_plan {xs : Array ResidentLinker.Step} {m out p : Fir.Wasm.Module}
     have at_ : (probeModule m).functions[m.functions.size]? = some probe := by
       simp only [probeModule]
       rw [Array.getElem?_push, ite_eq_left (by simp)]
-    have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide +kernel, fun i mem => by
+    have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide_names, fun i mem => by
       obtain ⟨x, _, rfl⟩ := List.mem_map.mp mem; exact ⟨_, _, rfl⟩⟩
     have here : probe.body[i]? = some (.block (rewriteProbeLabel i) [.call (.declaration n)]) := by
       show (List.map _ _)[i]? = _

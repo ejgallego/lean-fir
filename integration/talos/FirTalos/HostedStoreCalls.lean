@@ -1,6 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedStoreAlloc
-import FirTalos.HostedGeneralLiteral
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedStoreAlloc
+public import FirTalos.HostedGeneralLiteral
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedGeneralLiteral
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedConstructors
 
 /-!
 # Simulation steps that allocate, with reuse
@@ -11,6 +17,8 @@ treats both once: the local gets the new object, or the run ends at the call
 because the address space has no room. The three cases of the simulation
 differ only in the operands.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedReuse

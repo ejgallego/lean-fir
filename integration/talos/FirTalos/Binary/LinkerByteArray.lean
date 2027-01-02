@@ -62,10 +62,11 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Binary.LinkerStringPosRaw
 open FirTalos.Linker (Free)
 
-open private checkedCalls releaseConsumedFunctionFor sizeFunctionFor getFunctionFor
-  ugetFunctionFor wideSetFunctionFor pushFunctionFor pushUInt64LEFunctionFor copySliceFunctionFor
-  newSizeLocal newCapacityLocal decodeSaturatingNatural32 requireLiveNatural selectDoubledCapacity
+open private checkedCalls sizeFunctionFor getFunctionFor newSizeLocal newCapacityLocal
+  decodeSaturatingNatural32 requireLiveNatural selectDoubledCapacity
   from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (releaseConsumedFunctionFor ugetFunctionFor
+  wideSetFunctionFor pushFunctionFor pushUInt64LEFunctionFor copySliceFunctionFor)
 open Fir.Wasm.Emit.ResidentByteArray (InputValidation.trusted ProofIndexValidation.trusted)
 open Fir.Wasm.Emit.ResidentByteArray (trustedCalls functionsFor selectedInternalHelperNames
   internalizeSelected)

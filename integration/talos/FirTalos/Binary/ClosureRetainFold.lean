@@ -1,11 +1,15 @@
-import FirTalos.Binary.ClosureRetain
-import FirTalos.Binary.ClosureRetainLoad
-import FirTalos.Binary.ClosureRetainPlan
-import FirTalos.Binary.ClosureRetainState
+module
+
+public import FirTalos.Binary.ClosureRetain
+public import FirTalos.Binary.ClosureRetainLoad
+public import FirTalos.Binary.ClosureRetainPlan
+public import FirTalos.Binary.ClosureRetainState
 
 /-! A shared take visits the original slots in descriptor order. Capture words
 are read from the immutable snapshot on the host. The helper loads them
 after all earlier count updates, from the current memory. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking

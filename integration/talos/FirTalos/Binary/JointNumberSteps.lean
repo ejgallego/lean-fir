@@ -268,8 +268,8 @@ theorem policy_ordered (art : BinaryArtifact) (entries : Array Name) :
 /-! ## What the two steps do -/
 
 section Two
-open private natAddCallSiteRewriteFor natSubCallSiteRewriteFor natDecisionCallSiteRewriteFor
-  from Fir.Wasm.Emit.ResidentBigNumeric
+open private natDecisionCallSiteRewriteFor from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (natAddCallSiteRewriteFor natSubCallSiteRewriteFor)
 open Fir.Wasm.Emit.ResidentBigNumeric (internalCallSiteRewrites replacementNames)
 open private CodeSlots.of_callSite_rewrite numExtName_2 escapePart_Int escapePart_of_toList numExtName_intNatAbs
   numExtName_intSub numExtName_intAdd numExtName_natAdd numExtName_natSub numExtName_natDecEq numExtName_natDecLt

@@ -66,9 +66,10 @@ namespace FirTalos.Linking
 open Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
   FirTalos.ExecSteps FirTalos.ResidentUnbox
 open Fir.Wasm.Emit.ResidentRuntime
-open private equalsConst loadFlags requireFlag liveClosureBody clearClosureApplication
-  checkedProjectionOffset checkedClosureWord
+open private equalsConst loadFlags requireFlag liveClosureBody checkedProjectionOffset
+  checkedClosureWord
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
   ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining closureHeapBody
   requireActiveClosureApplication finishClosureProjection closureProjectionSuffix?

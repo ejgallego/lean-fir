@@ -1,3 +1,4 @@
+import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.GroundContract
 import FirTalos.Binary.DecrementHeadroom
 import FirTalos.Binary.DecrementHeadroomOperations
@@ -570,7 +571,8 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (bind_ok)
 open FirTalos.Binary.CoreHelperStays
 open Fir.Wasm.Emit.ResidentLinker (applyStep)
-open private rewriteInstruction naturalFunction stringFunction from Fir.Wasm.Emit.ResidentLiteral
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (naturalFunction stringFunction)
 open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching operationName rewriteFunction
   installBinding Binding Binding.operation Binding.name Binding.function)
 
@@ -697,6 +699,7 @@ private theorem box_rooted {a : Array Function} {kind : BoxedScalarKind} {result
 end FirTalos.Binary.HelperStays
 
 namespace FirTalos.Binary.HelperStays
+open private box_rewrites floatExternal_rewrites from FirTalos.Binary.HelperStays
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit FirTalos.Linking
 open FirTalos.Binary.HelperExports (Post)
@@ -823,6 +826,7 @@ end FirTalos.Binary.HelperStays
 
 namespace FirTalos.Binary.HelperStays
 
+open private box_rewrites floatExternal_rewrites from FirTalos.Binary.HelperStays
 open Lean Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Concrete FirTalos.Concrete
 open FirTalos.Linking
 open Fir.Wasm.Emit.ResidentAllocator (allocateName)

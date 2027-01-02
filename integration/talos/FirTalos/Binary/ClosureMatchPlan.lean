@@ -1,5 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.HostedClosureStart
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.HostedClosureStart
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.HostedClosureStart
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -11,17 +18,18 @@ open Fir.Wasm.Emit.ResidentRuntime (isClosureMatch)
 open FirTalos.Linker (bind_ok probeModule)
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps)
 open private heapStartGlobal from Fir.Wasm.Emit.ResidentPanicReport
-open private existingClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (existingClosureApplicationGlobals)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk)
-open private isClosureApplicationOperation from Fir.Wasm.Emit.ResidentRuntime
-open private availableClosedApp_split applySteps_append_ok midPreCacheSteps
-  applySteps_preAlloc probe_runtime_fragment allocator_step_globals
-  closureProjections_step_globals projection_step_preserves_match match_is_application
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
+open private availableClosedApp_split applySteps_append_ok applySteps_preAlloc
+  probe_runtime_fragment allocator_step_globals closureProjections_step_globals
+  projection_step_preserves_match match_is_application
   from FirTalos.Binary.HostedClosureStart
+open FirTalos.Linking (midPreCacheSteps)
 open private internalizeOperationsUnchecked_stay from FirTalos.Binary.HostedClosureStart
 open Fir.Wasm.Emit.ResidentRuntime (internalizeClosureProjections)
-open private isClosureApplicationOperation installClosureApplicationGlobals
-  from Fir.Wasm.Emit.ResidentRuntime
+open private installClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
 open Fir.Wasm.Emit.ResidentRuntime (validateOutput)
 
 private theorem allocator_step_recycler {m out : Fir.Wasm.Module}

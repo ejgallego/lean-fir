@@ -1,6 +1,9 @@
-import FirTalos.HostedCacheSource
-import FirTalos.HostedModel
-import Fir.Compiler.HeapResult
+module
+
+public import FirTalos.HostedCacheSource
+public import FirTalos.HostedModel
+public import Fir.Compiler.HeapResult
+import all FirTalos.HostedCacheSource
 
 /-!
 # Relating the source global list to the hosted cache projection
@@ -12,6 +15,8 @@ a witness for every physical value. When returning to the caller we
 use those same witnesses to construct the exact ordered `CachesRel`
 required by the contract.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

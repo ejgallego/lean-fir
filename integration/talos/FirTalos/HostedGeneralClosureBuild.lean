@@ -1,7 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedClosurePap
-import FirTalos.HostedGeneralSimulation
-import FirTalos.HostedResetReuseExec
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedClosurePap
+public import FirTalos.HostedGeneralSimulation
+public import FirTalos.HostedResetReuseExec
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedEntry
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedDirectCallContract
+import all FirTalos.HostedResetReuseExec
+import all FirTalos.HostedGeneralSimulation
 
 /-!
 # Building a closure in the general simulation
@@ -10,6 +18,8 @@ One step of `SimStateRel` at `let d := f raw` with too few arguments for `f`.
 The step works for every compiled module, with both kinds of hosts, at any
 call depth and after any trace.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

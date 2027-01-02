@@ -16,9 +16,9 @@ open private reserveRange_preserves_non_heapStart from FirTalos.Binary.HostedClo
 open private closureMatches_step_globals internalizeOperationsUnchecked_preserves_globals_init
   from FirTalos.Binary.HostedClosureStart
 open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationsUnchecked)
-open private installClosureApplicationGlobals isClosureApplicationOperation
-  closureApplicationGlobalDecls
+open private installClosureApplicationGlobals closureApplicationGlobalDecls
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
 open Fir.Wasm.Emit.ResidentRuntime (validateOutput)
 open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind)
 open private step_preserves_data_and_init from FirTalos.Binary.BinaryPureBridge

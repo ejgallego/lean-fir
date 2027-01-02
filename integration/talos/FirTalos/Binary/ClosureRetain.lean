@@ -1,6 +1,10 @@
-import FirTalos.Binary.HostedIncrement
-import FirTalos.ResidentIncrement
-import Fir.Compiler.ReuseBoundary
+module
+
+public import FirTalos.Binary.HostedIncrement
+public import FirTalos.ResidentIncrement
+public import Fir.Compiler.ReuseBoundary
+
+@[expose] public section
 
 set_option autoImplicit false
 

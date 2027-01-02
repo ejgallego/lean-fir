@@ -1,5 +1,9 @@
-import FirTalos.Binary.PanicReportImage
-import FirTalos.Binary.HostedStoreRel
+module
+
+public import FirTalos.Binary.PanicReportImage
+public import FirTalos.Binary.HostedStoreRel
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,8 @@
-import FirTalos.Binary.HostedAgrees
-import FirTalos.Binary.HostedWrite
-import FirTalos.Binary.LinkerAllocBlock
+module
+
+public import FirTalos.Binary.HostedAgrees
+public import FirTalos.Binary.HostedWrite
+public import FirTalos.Binary.LinkerAllocBlock
 
 /-!
 # Store relation for hosted and linked runs
@@ -11,6 +13,8 @@ below establish the read, write, allocation and observer rules on the same
 relation. Index separation and injectivity concern only source slots that
 exist in the current store.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

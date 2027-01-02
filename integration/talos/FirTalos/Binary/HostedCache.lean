@@ -1,6 +1,10 @@
-import FirTalos.Binary.HostedMark
-import FirTalos.Binary.HostedAgrees
-import FirTalos.Binary.CacheInstalled
+module
+
+public import FirTalos.Binary.HostedMark
+public import FirTalos.Binary.HostedAgrees
+public import FirTalos.Binary.CacheInstalled
+import all FirTalos.Binary.LinkerCacheSet
+import all FirTalos.Binary.HostedAgrees
 
 /-!
 # The cache operation for objects
@@ -9,6 +13,8 @@ The host marks the graph of the constant and records its value. The helper marks
 move the floor, a global of the linked module that no part of the program reads. `Floating` says that the relation leaves this
 global free.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

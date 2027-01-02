@@ -1,11 +1,26 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.OwnedArguments
-import FirTalos.HostedGeneralSimulation
-import FirTalos.HostedInitialStore
-import FirTalos.HostedExternalAdvance
-import FirTalos.HostedPanicAdvance
-import FirTalos.HostedPanicEvidence
-import Fir.Wasm.Concrete.SpecHeapRead
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.OwnedArguments
+public import FirTalos.HostedGeneralSimulation
+public import FirTalos.HostedInitialStore
+public import FirTalos.HostedExternalAdvance
+public import FirTalos.HostedPanicAdvance
+public import FirTalos.HostedPanicEvidence
+public import Fir.Wasm.Concrete.SpecHeapRead
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedEntry
+import all FirTalos.HostedReadResolver
+import all FirTalos.HostedOracleRelated
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedDirectCallContract
+import all FirTalos.HostedTrace
+import all FirTalos.HostedGeneralSimulation
+import all FirTalos.HostedBackend
+import all Fir.Wasm.Emit.CachedExport
+import all Fir.Wasm.Validate
+import all FirTalos.HostedExternalAdvance
+import all FirTalos.HostedExternalReplies
 
 /-!
 # Reached external calls in the general simulation
@@ -21,6 +36,8 @@ and closed argument graphs at every ordinary call. This is what the law
 of related hosts asks for. Objects elsewhere may have open fields. See
 FIR-BUG-contract-open-field-at-external-call.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -762,13 +779,13 @@ private theorem validateModule_importKeys_nodup {source : Fir.Wasm.Module}
     (hValid : Fir.Wasm.validateModule source = .ok ()) :
     (source.imports.toList.map (·.key)).Nodup := by
   unfold Fir.Wasm.validateModule at hValid
-  obtain ⟨_, shape, _⟩ := validator_bind_ok hValid
+  obtain ⟨_, shape, _⟩ := FirTalos.Concrete.validator_bind_ok hValid
   cases hDup : firstDuplicateIndexed? (source.imports.map (·.key)) with
   | some dup =>
-      simp only [validateModuleShapeWithIndex, hDup, shape_throw] at shape
+      simp only [validateModuleShapeWithIndex, hDup, FirTalos.Concrete.shape_throw] at shape
       repeat' first
         | contradiction
-        | (obtain ⟨_, _, shape⟩ := validator_bind_ok shape)
+        | (obtain ⟨_, _, shape⟩ := FirTalos.Concrete.validator_bind_ok shape)
         | (split at shape)
   | none =>
       have hNd := firstDuplicateIndexed?_none_nodup _ hDup
@@ -2034,8 +2051,7 @@ private theorem boundVals_eq_extArgs
                               rcases hq : q.fvarId with ⟨n1⟩
                               rcases hk : k1 with ⟨n2⟩
                               rw [hq, hk] at hB
-                              have hN : (n1 == n2) = true := hB
-                              exact congrArg FVarId.mk (beq_iff_eq.mp hN)
+                              exact Fir.LeanIR.CoreBodies.fvarId_lawfulBEq.eq_of_beq hB
                             subst hEqF; exact List.mem_cons_self
                         | false =>
                             rw [hB] at h
@@ -2073,8 +2089,7 @@ private theorem boundVals_eq_extArgs
                     rcases hp : p.fvarId with ⟨n1⟩
                     rcases hq : q.fvarId with ⟨n2⟩
                     rw [hp, hq] at h
-                    have hN : (n1 == n2) = true := h
-                    exact congrArg FVarId.mk (beq_iff_eq.mp hN)
+                    exact Fir.LeanIR.CoreBodies.fvarId_lawfulBEq.eq_of_beq h
               have goT : ∀ (l : List (FVarId × Spec.Value .bits32)),
                   (l ++ [(q.fvarId, v)]).lookup p.fvarId = l.lookup p.fvarId := by
                 intro l; induction l with

@@ -7,7 +7,7 @@ namespace FirTalos.Linking.Joint
 
 open Lean Wasm Fir.LeanIR Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open Fir.Compiler.Primitives FirTalos.Concrete FirTalos.Binary.BinaryModel
-open private projectedCaptureCount from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open private closureMetadata_facts from FirTalos.Binary.LinkerClosureRead
 
 /-- Finish a successful shared closure match. The application returned by

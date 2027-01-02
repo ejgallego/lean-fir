@@ -1,6 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedApplyStep
-import FirTalos.HostedLocalKinds
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedApplyStep
+public import FirTalos.HostedLocalKinds
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedEntry
+import all FirTalos.HostedDirectCallContract
+import all FirTalos.HostedGeneralSimulation
+import all FirTalos.HostedGeneralClosureCall
 
 /-!
 # The apply functions in the general simulation
@@ -15,6 +22,8 @@ Two steps of `SimStateRel` that go through the functions `apply_n`.
   closure. The site calls `apply_n`. The closure can take too few arguments,
   enough or too many, so this is also the step for too many arguments.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

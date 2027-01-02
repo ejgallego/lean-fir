@@ -1,6 +1,11 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.ExternalNameStrings
-import Fir.Wasm.Emit.ResidentHash
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.ExternalNameStrings
+public import Fir.Wasm.Emit.ResidentHash
+import all Fir.Wasm.Emit.ResidentHash
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames

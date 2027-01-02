@@ -1,5 +1,7 @@
-import FirTalos.Binary.DecrementRegistry
-import Fir.Wasm.Concrete.SpecBridge
+module
+
+public import FirTalos.Binary.DecrementRegistry
+public import Fir.Wasm.Concrete.SpecBridge
 
 /-!
 # Declared types
@@ -7,6 +9,8 @@ import Fir.Wasm.Concrete.SpecBridge
 A value that the source checks against the type `tagged` is a small word in the
 target. This is how the simulation of a compiler gives `SmallRun`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

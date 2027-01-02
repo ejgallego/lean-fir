@@ -1,7 +1,11 @@
-import FirTalos.HostedGeneralResultType
-import FirTalos.HostedInitializerRows
-import FirTalos.HostedCacheKind
-import FirTalos.HostedInstanceStart
+module
+
+public import FirTalos.HostedGeneralResultType
+public import FirTalos.HostedInitializerRows
+public import FirTalos.HostedCacheKind
+public import FirTalos.HostedInstanceStart
+import all FirTalos.HostedGeneralResultType
+import all FirTalos.HostedBalancedRC
 
 /-!
 # Types of genuine cache values
@@ -12,6 +16,8 @@ the initializer calls an external. This proof uses only the source oracle
 that witnesses genuineness. The resulting instance image is independent
 of the oracle chosen for a later simulation.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

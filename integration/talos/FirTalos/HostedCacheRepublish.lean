@@ -1,4 +1,8 @@
-import FirTalos.HostedCachePublication
+module
+
+public import FirTalos.HostedCachePublication
+import all FirTalos.HostedCachePersist
+import all FirTalos.HostedCacheImage
 
 /-!
 # General cache publication for a previously initialized slot
@@ -7,6 +11,8 @@ The cache import may publish into a typed host slot which already contains a
 value. Persistence is determined by the source value, while the concrete
 global write replaces only the selected optional value.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

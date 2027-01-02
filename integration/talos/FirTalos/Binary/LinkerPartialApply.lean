@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkerAllocBlock
-import Fir.Wasm.Emit.ResidentClosureAllocation
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkerAllocBlock
+public import Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentClosureAllocation
 
 /-!
 # Resident closure allocation (`partialApply`) over `StoreView`
@@ -28,6 +31,8 @@ call-site constant prefix `[.const targetId, .const arity, .call i]`) matches
   `CallGuard.strict.wrap (.partialApply ..)` over any `Allocating` store relation `R`.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 
 namespace FirTalos.Linking
@@ -51,8 +56,8 @@ private theorem pDigitsVal_append (xs ys : List Char) :
   simp [pDigitsVal, List.foldl_append]
 
 private theorem pDigitChar_val (d : Nat) (hd : d < 10) :
-    (Nat.digitChar d).toNat - '0'.toNat = d := by
-  interval_cases d <;> decide
+    (Nat.digitChar d).toNat - '0'.toNat = d :=
+  Nat.toNat_digitChar_sub_48_of_lt_ten hd
 
 private theorem pDigitsVal_toDigits (n : Nat) : pDigitsVal (Nat.toDigits 10 n) = n := by
   induction n using Nat.strongRecOn with

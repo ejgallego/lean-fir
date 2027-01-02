@@ -1,5 +1,9 @@
-import FirTalos.ResidentArrayReads
-import FirTalos.Binary.ReleaseInstalled
+module
+
+public import FirTalos.Binary.DecideLocals
+public import FirTalos.ResidentArrayReads
+public import FirTalos.Binary.ReleaseInstalled
+import all Fir.Wasm.Emit.ResidentArray
 
 /-!
 # Checked and trusted resident array size
@@ -8,6 +12,8 @@ Transport both helper bodies across local-kind adaptation. The trusted
 implementation only needs a readable header. A caller that requires an
 array must justify its kind separately.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -40,7 +46,9 @@ namespace FirTalos.ResidentArrayReads
 open Lean (FVarId)
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete
 open Fir.Wasm.Emit (ResidentArray.usizeFunction)
-open private sizeFunctionFor from Fir.Wasm.Emit.ResidentArray
+open Fir.Wasm.Emit.ResidentArray (sizeFunctionFor)
+open private erasedParam arrayParam sizeLocal rawLocal savedScratchLocal taggedResultLocal
+  from Fir.Wasm.Emit.ResidentArray
 open Fir.Wasm.Emit.ResidentArray (InputValidation.trusted)
 
 variable {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
@@ -71,15 +79,25 @@ theorem trusted_size_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     tf.body = trustedSizeProgram ++ FirTalos.functionTerminal sm trustedSizer := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have array : FirTalos.findFVar? (trustedSizer.params.toList ++
-      trustedSizer.locals.toList) trustedSizer.params[1]!.1 = some 1 := by decide
+      trustedSizer.locals.toList) trustedSizer.params[1]!.1 = some 1 := by
+    simp [trustedSizer, sizeFunctionFor, FirTalos.findFVar?, erasedParam, arrayParam, sizeLocal,
+      rawLocal, savedScratchLocal, taggedResultLocal]
   have size : FirTalos.findFVar? (trustedSizer.params.toList ++
-      trustedSizer.locals.toList) trustedSizer.locals[0]!.1 = some 2 := by decide
+      trustedSizer.locals.toList) trustedSizer.locals[0]!.1 = some 2 := by
+    simp [trustedSizer, sizeFunctionFor, FirTalos.findFVar?, erasedParam, arrayParam, sizeLocal,
+      rawLocal, savedScratchLocal, taggedResultLocal]
   have raw : FirTalos.findFVar? (trustedSizer.params.toList ++
-      trustedSizer.locals.toList) trustedSizer.locals[1]!.1 = some 3 := by decide
+      trustedSizer.locals.toList) trustedSizer.locals[1]!.1 = some 3 := by
+    simp [trustedSizer, sizeFunctionFor, FirTalos.findFVar?, erasedParam, arrayParam, sizeLocal,
+      rawLocal, savedScratchLocal, taggedResultLocal]
   have saved : FirTalos.findFVar? (trustedSizer.params.toList ++
-      trustedSizer.locals.toList) trustedSizer.locals[2]!.1 = some 4 := by decide
+      trustedSizer.locals.toList) trustedSizer.locals[2]!.1 = some 4 := by
+    simp [trustedSizer, sizeFunctionFor, FirTalos.findFVar?, erasedParam, arrayParam, sizeLocal,
+      rawLocal, savedScratchLocal, taggedResultLocal]
   have result : FirTalos.findFVar? (trustedSizer.params.toList ++
-      trustedSizer.locals.toList) trustedSizer.locals[3]!.1 = some 5 := by decide
+      trustedSizer.locals.toList) trustedSizer.locals[3]!.1 = some 5 := by
+    simp [trustedSizer, sizeFunctionFor, FirTalos.findFVar?, erasedParam, arrayParam, sizeLocal,
+      rawLocal, savedScratchLocal, taggedResultLocal]
   rw [trusted_size_shape]
   simp [trustedSizeProgram, ResidentArray.loadArraySizeSourceProgram,
     ResidentArray.loadArraySizeProgram, ResidentNat.retypeRawObjectResultProgram,

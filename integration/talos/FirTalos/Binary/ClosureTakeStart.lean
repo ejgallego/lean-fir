@@ -1,6 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.HostedClosureStart
-import FirTalos.Binary.ReadWriteOpsPlaced
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.HostedClosureStart
+public import FirTalos.Binary.ReadWriteOpsPlaced
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.ReadWriteOpsPlaced
+import all FirTalos.Binary.HostedClosureStart
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -14,10 +21,13 @@ open FirTalos.Linker (bind_ok)
 
 open Fir.Wasm.Emit.ResidentLinker (applyStep)
 open private closureDescriptorApplicationBody beginClosureApplication checkedClosureWord
-  projectedCaptureCount retainClosureCaptures clearClosureApplication retainClosureCapture
-  existingClosureApplicationGlobals liveClosureBody requireFlag loadFlags equalsConst
+  retainClosureCapture liveClosureBody requireFlag loadFlags equalsConst
   rewriteRuntimeInstructionBatch validateInput
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (existingClosureApplicationGlobals)
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
+open Fir.Wasm.Emit.ResidentRuntime (retainClosureCaptures)
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open Fir.Wasm.Emit.ResidentRuntime (takeClosureApplicationFunction takeClosureApplicationName
   ClosureApplicationGlobals ClosureApplicationGlobals.mk closureHeapBody RuntimeBinding
   RuntimeBinding.operation RuntimeBinding.name RuntimeBinding.function

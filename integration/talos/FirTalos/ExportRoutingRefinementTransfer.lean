@@ -1,9 +1,12 @@
-import FirTalos.ExportRoutingRefinementRuns
-import FirTalos.ExportRoutingRefinementInitializer
-import FirTalos.HostedExternalServiceBridge
-import FirTalos.HostedGeneralSimulation
-import FirTalos.HostedModel
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.ExportRoutingRefinementRuns
+public import FirTalos.ExportRoutingRefinementInitializer
+public import FirTalos.HostedExternalServiceBridge
+public import FirTalos.HostedGeneralSimulation
+public import FirTalos.HostedModel
+public import Batteries.Tactic.OpenPrivate
+import all FirTalos.HostedGeneralSimulation
 
 /-!
 # Reached cuts for arbitrary hosted exports
@@ -12,6 +15,8 @@ When a run exhausts a resource, invert initialization and the event
 projection to recover the concrete import and its precise step. No
 assumption about the source program is needed.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

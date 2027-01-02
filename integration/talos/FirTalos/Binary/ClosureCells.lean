@@ -10,10 +10,12 @@ open FirTalos.Linker FirTalos.Binary.HelperStays FirTalos.Binary.CompiledAbi
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan)
 open FirTalos.Binary.LowerStorage (lowerWithTailCalls_empty_storage)
-open private isClosureApplicationOperation from Fir.Wasm.Emit.ResidentRuntime
-open private availableClosedApp_split closure_plans applySteps_append_ok midPreCacheSteps
-  postCacheSteps applySteps_preAlloc probe_runtime_fragment allocator_step_globals
-  closureProjections_step_globals from FirTalos.Binary.HostedClosureStart
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
+open private availableClosedApp_split closure_plans applySteps_append_ok postCacheSteps
+  applySteps_preAlloc probe_runtime_fragment allocator_step_globals
+  closureProjections_step_globals
+  from FirTalos.Binary.HostedClosureStart
+open FirTalos.Linking (midPreCacheSteps)
 
 /-- The nonempty plan probes every live operation, so the projection pass
 installs the pair even when the only application operation is a matcher. -/

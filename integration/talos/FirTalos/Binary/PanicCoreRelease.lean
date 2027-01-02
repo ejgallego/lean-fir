@@ -1,7 +1,11 @@
-import FirTalos.Binary.HostedDecrement
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.PanicReportImage
-import Batteries.Tactic.OpenPrivate
+module
+
+public import FirTalos.Binary.HostedDecrement
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.PanicReportImage
+public import Batteries.Tactic.OpenPrivate
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option maxHeartbeats 600000

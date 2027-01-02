@@ -1,4 +1,7 @@
-import FirTalos.HostedInstanceImage
+module
+
+public import FirTalos.HostedInstanceImage
+import all FirTalos.HostedCacheSource
 
 /-!
 # Initializing arbitrary hosted caches
@@ -7,6 +10,8 @@ Initialize each physical slot from the related input list. The fold preserves
 previous writes, so a later declaration sees the untouched cold slot and a
 previously initialized declaration keeps its exact value.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

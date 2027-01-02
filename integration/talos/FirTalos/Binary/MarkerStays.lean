@@ -1,5 +1,9 @@
-import FirTalos.Binary.HelperStays
-import FirTalos.Binary.TailStable
+module
+
+public import FirTalos.Binary.HelperStays
+public import FirTalos.Binary.TailStable
+import all FirTalos.Binary.TailStable
+import all Fir.Wasm.Emit.ResidentCache
 
 /-!
 # A helper that calls itself at its end
@@ -9,6 +13,8 @@ marks a graph has such a call when a closure captures an object. Until the linke
 (`Firm`). The last pass turns the call into a loop, and after that the function is `Settled`. `Ship` relates the installed
 function to what is in the module at any point of the run.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.HelperStays
@@ -411,8 +417,8 @@ theorem marker_still {ds : Array (Array AbiKind)} {f : Function} (made : markPer
   marker_through still_through (fun i h ρ => by cases i <;> first | exact h.elim | (rw [reglOne] <;> simp)) made
 
 theorem marker_firm {ds : Array (Array AbiKind)} {f : Function} (made : markPersistentFunction ds = .ok f) : Firm f where
-  name := by rw [marker_name made]; decide +kernel
-  calls := (marker_calls made).imp (fun n h => by rcases h with rfl | rfl <;> decide +kernel) _
+  name := by rw [marker_name made]; decide_names
+  calls := (marker_calls made).imp (fun n h => by rcases h with rfl | rfl <;> decide_names) _
 
 theorem marker_closes {ds : Array (Array AbiKind)} {f : Function} (made : markPersistentFunction ds = .ok f) : Closes f.body := by
   unfold markPersistentFunction at made

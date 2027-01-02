@@ -1,9 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedExternalFailures
-import FirTalos.HostedExternalReplies
-import FirTalos.HostedExternalVisibility
-import FirTalos.HostedExternalSite
-import FirTalos.HostedCacheSite
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedExternalFailures
+public import FirTalos.HostedExternalReplies
+public import FirTalos.HostedExternalVisibility
+public import FirTalos.HostedExternalSite
+public import FirTalos.HostedCacheSite
+import all FirTalos.HostedOracleRelated
 
 /-!
 # Silent, public and reporting primitives at nonempty named calls
@@ -12,6 +15,8 @@ The actual dispatch consumes the arguments of the code image. The source
 and target oracles may allocate or change the world. The observer law
 identifies the returned event, and frugality recovers the budget including requested capacity.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

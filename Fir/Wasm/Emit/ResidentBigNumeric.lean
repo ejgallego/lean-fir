@@ -1110,14 +1110,14 @@ private def loadFirstMagnitude (object flavor low high : FVarId) :
   .call (.declaration magnitudeHighName),
   .localSet high]
 
-private def allocateNatural (count : FVarId) : List Instruction := [
+@[no_expose] def allocateNatural (count : FVarId) : List Instruction := [
   .i32Const .uint32 ObjectKind.natural.code,
   .i32Const .uint32 bigNaturalMarker,
   .i32Const .uint32 0,
   .localGet count,
   .call (.declaration allocateName)]
 
-private def allocateInteger (sign count : FVarId) : List Instruction := [
+@[no_expose] def allocateInteger (sign count : FVarId) : List Instruction := [
   .i32Const .uint32 ObjectKind.integer.code,
   .i32Const .uint32 integerSignMagnitudeMarker,
   .localGet sign,
@@ -1374,7 +1374,7 @@ private def natAddCallSiteBody (fallback : Name) : List Instruction := [
       .localSet inlineAddResultLocal],
   .localGet inlineAddResultLocal]
 
-private def natAddCallSiteRewriteFor (target fallback : Name) :
+@[no_expose] def natAddCallSiteRewriteFor (target fallback : Name) :
     ResidentCallSite.Rewrite := {
   target := .declaration target
   signature := { params := #[.tobject, .tobject], results := #[.tobject] }
@@ -1415,7 +1415,7 @@ private def natSubCallSiteBody (fallback : Name) : List Instruction := [
     .localSet inlineSubResultLocal],
   .localGet inlineSubResultLocal]
 
-private def natSubCallSiteRewriteFor (target fallback : Name) :
+@[no_expose] def natSubCallSiteRewriteFor (target fallback : Name) :
     ResidentCallSite.Rewrite := {
   target := .declaration target
   signature := { params := #[.tobject, .tobject], results := #[.tobject] }

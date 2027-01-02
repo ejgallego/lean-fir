@@ -1,6 +1,9 @@
-import FirTalos.HostedClosureShapes
-import FirTalos.ExportRoutingRefinementTransfer
-import FirTalos.Binary.MarkerLoopCode
+module
+
+public import FirTalos.HostedClosureShapes
+public import FirTalos.ExportRoutingRefinementTransfer
+public import FirTalos.Binary.MarkerLoopCode
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # The closure rows in the code of a hosted module
@@ -9,6 +12,8 @@ The rows of the lowered module reach the Wasm code: neither the routing of expor
 changes them, and the adapter keeps their form. So a call of a closure test is followed directly by its branch, and the
 branch begins with one projection for each parameter that is not erased.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

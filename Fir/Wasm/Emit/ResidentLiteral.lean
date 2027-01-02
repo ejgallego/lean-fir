@@ -138,7 +138,7 @@ private def retagAddress (result : AbiKind) : List Instruction := [
   .localGet resultLocal,
   .ret]
 
-private def naturalFunction (name : Name) (value : Nat)
+@[no_expose] def naturalFunction (name : Name) (value : Nat)
     (result : AbiKind) : Except LinkError Function := do
   unless isNaturalLiteral (.literal (.nat value) result) do
     throw .unsupportedOperation
@@ -185,7 +185,7 @@ private def naturalFunction (name : Name) (value : Nat)
           .i64Store .uint64 (u32 (headerBytes + naturalLimbBytes * index))]) ++
         retagAddress result }
 
-private def stringFunction (name : Name) (value : String)
+@[no_expose] def stringFunction (name : Name) (value : String)
     (result : AbiKind) : Except LinkError Function := do
   unless result == .object || result == .tobject do
     throw .unsupportedOperation

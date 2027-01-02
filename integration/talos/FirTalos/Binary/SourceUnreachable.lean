@@ -1,8 +1,13 @@
-import FirTalos.Binary.TailUnreachable
-import FirTalos.HostedGeneralSimulation
+module
+
+public import FirTalos.Binary.TailUnreachable
+public import FirTalos.HostedGeneralSimulation
+import all FirTalos.HostedBalancedRC
 
 /-! A source unreach is matched at the same simulated code point. A target
 cut may come first. Other source shape guards do not satisfy the premise. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

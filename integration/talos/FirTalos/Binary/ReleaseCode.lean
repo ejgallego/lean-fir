@@ -1,4 +1,7 @@
-import FirTalos.Binary.HostedDelete
+module
+
+public import FirTalos.Binary.HostedDelete
+import all Fir.Wasm.Emit.ResidentRelease
 
 /-!
 # The code of the recursive decrement
@@ -7,6 +10,8 @@ import FirTalos.Binary.HostedDelete
 present: after the children, every branch gives the block to the recycler. The
 code for closures stays a parameter, because it depends on the descriptor table.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedSimpArgs false
@@ -65,7 +70,7 @@ theorem localsAt {descriptors : Array (Array Fir.Wasm.AbiKind)} {f : Fir.Wasm.Fu
     simp only [Bind.bind, Except.bind] at made
     split at made <;> cases made
     rfl
-  constructor <;> rw [vars] <;> rfl
+  constructor <;> rw [vars] <;> simp [FirTalos.findFVar?, objectParam, checkParam, addressLocal, kindLocal, countLocal, captureCountLocal, descriptorLocal, refCountLocal, flagsLocal, markerLocal, arrayCursorLocal, arrayIndexLocal]
 
 variable {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {self release recycle : Nat}
 

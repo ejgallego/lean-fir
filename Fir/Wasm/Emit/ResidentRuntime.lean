@@ -799,7 +799,7 @@ private def closureApplicationGlobalDecls : Array GlobalDecl := #[
   { kind := .tobject, init := .i32 0 },
   { kind := .uint32, init := .i32 0 }]
 
-private def isClosureApplicationOperation : RuntimeOp → Bool
+@[no_expose] def isClosureApplicationOperation : RuntimeOp → Bool
   | .closureProj .. | .closureMatches .. => true
   | _ => false
 
@@ -809,7 +809,7 @@ private def installClosureApplicationGlobals (module : Module) :
   ({ module with globals := module.globals ++ closureApplicationGlobalDecls },
     { object := base, remaining := base + 1 })
 
-private def existingClosureApplicationGlobals (module : Module) :
+@[no_expose] def existingClosureApplicationGlobals (module : Module) :
     Except LinkError ClosureApplicationGlobals := do
   if module.globals.size < closureApplicationGlobalDecls.size then
     throw .missingClosureApplicationGlobals
@@ -872,7 +872,7 @@ private def liveClosureBody
   equalsConst .uint32 0 ++
   [.ifElse [.unreachable] []]
 
-private def clearClosureApplication
+@[no_expose] def clearClosureApplication
     (globals : ClosureApplicationGlobals) : List Instruction :=
   [.i32Const .tobject 0,
     .globalSet globals.object .tobject,
@@ -1072,7 +1072,7 @@ private def checkedClosureWord (field : Field) (value : Nat) : Except LinkError 
   else
     throw (.closureMetadataOverflow field value)
 
-private def projectedCaptureCount (descriptor : Array AbiKind) : Nat :=
+@[no_expose] def projectedCaptureCount (descriptor : Array AbiKind) : Nat :=
   descriptor.foldl (init := 0) fun count kind =>
     if kind == .erased then count else count + 1
 
@@ -1090,7 +1090,7 @@ private def retainClosureCapture (index : Nat) : List Instruction :=
 /-- Match the owned words read by `readClosureOwnedReferences`. An erased
 slot still has a physical word. The per-slot sequence guards the zero sentinel
 and the projection count continues to exclude erased arguments. -/
-private def retainClosureCaptures (descriptor : Array AbiKind) :
+@[no_expose] def retainClosureCaptures (descriptor : Array AbiKind) :
     List Instruction :=
   descriptor.toList.zipIdx.flatMap fun (kind, index) =>
     if kind.isObjectField then retainClosureCapture index else []

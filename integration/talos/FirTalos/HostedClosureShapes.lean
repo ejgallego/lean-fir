@@ -1,8 +1,12 @@
-import Fir.Compiler.HeapPartialApply
-import Fir.Wasm.LoweredCalls
-import FirTalos.Binary.RoutedOperationSet
-import FirTalos.HostedLocalKinds
-import FirTalos.Hosting
+module
+
+public import Fir.LeanIR.CoreBodies
+public import Fir.Compiler.HeapPartialApply
+public import Fir.Wasm.LoweredCalls
+public import FirTalos.Binary.RoutedOperationSet
+public import FirTalos.HostedLocalKinds
+public import FirTalos.Hosting
+import all Fir.LeanIR.Spec.HeapWF
 
 /-!
 # The descriptor of a related closure fits its function
@@ -11,6 +15,8 @@ The heap relation says that a closure has a descriptor which the module packs fo
 code that lowering emits. A source partial application packs the kinds of its arguments, and a row of a closure
 application or of an apply function packs a prefix of the parameter kinds. Both fit the parameters of a declaration of the program.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -720,12 +726,12 @@ private theorem alt_sizeOf {cs : LCNF.Cases .impure} {a : LCNF.Alt .impure}
     (h : a ∈ cs.alts.toList) : sizeOf a < sizeOf (LCNF.Code.cases cs) := by
   have := Array.sizeOf_lt_of_mem (Array.mem_toList_iff.mp h)
   rcases cs with ⟨n, t, x, as⟩
-  simp only [LCNF.Cases.alts] at this
+  rw [Fir.LeanIR.CoreBodies.cases_alts_mk] at this
   simp_wf; omega
 
 private theorem fun_sizeOf (d : LCNF.FunDecl .impure) (k : LCNF.Code .impure) :
     sizeOf d.value < sizeOf (LCNF.Code.jp d k) := by
-  cases d; simp only [LCNF.FunDecl.value]; simp_wf; omega
+  cases d; rw [Fir.LeanIR.CoreBodies.funDecl_value_mk]; simp_wf; omega
 
 private theorem caseTagTest_packs (mode : CaseDiscriminatorMode) (x : FVarId) (i : LCNF.CtorInfo) :
     Packs program (caseTagTest mode x i) := by

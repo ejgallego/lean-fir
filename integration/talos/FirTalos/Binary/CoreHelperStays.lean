@@ -1,6 +1,41 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.ReadWriteOpsPlaced
-import FirTalos.Binary.LinkerStart
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.ReadWriteOpsPlaced
+public import FirTalos.Binary.LinkerStart
+import all FirTalos.Binary.HelperStays
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Emit.BinaryNames
+import all Fir.Wasm.Emit.CachedExport
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentFallback
+import all Fir.Wasm.Emit.ResidentFixedWidth
+import all Fir.Wasm.Emit.ResidentHash
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentName
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentNatMod
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentNumeric
+import all Fir.Wasm.Emit.ResidentPlatform
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentString
+import all Fir.Wasm.Emit.ResidentUSize
+import all Fir.Wasm.Validate
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Core resident helpers stay as they are installed
@@ -48,6 +83,8 @@ helper installed by any of these steps stays unchanged (up to `HelperStays.Same`
 every core runtime operation present in `art.source.runtimeOperations` reaches its
 owning step and ships its exact generated helper in `art.linked.functions`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -133,7 +170,7 @@ termination_by i => sizeOf i
 end
 
 theorem isHelper_allocateName : isHelper ResidentAllocator.allocateName = true := by
-  show isHelper `fir_heap_alloc = true; decide +kernel
+  show isHelper `fir_heap_alloc = true; decide_names
 
 theorem PureCoreHelper.settled {f : Function} (h : PureCoreHelper f) : Settled f where
   name := h.free.1
@@ -172,7 +209,7 @@ theorem allocateFunction_silent (g : Nat) :
     | simp [CallsOne]
 
 theorem allocateFunction_settled (g : Nat) : Settled (ResidentAllocator.allocateFunction g) where
-  name := by show ResidentAllocator.allocateName ≠ _; decide +kernel
+  name := by show ResidentAllocator.allocateName ≠ _; decide_names
   calls := Calls.imp (fun _ => False.elim) _ (allocateFunction_silent g)
   tail := noSelfTail_of_callsNe _ (Calls.imp (fun _ => False.elim) _ (allocateFunction_silent g))
 
@@ -285,12 +322,12 @@ local macro "core_still" : tactic => `(tactic| repeat' first
 private theorem numericExternals_fourth_char :
     ((ResidentNumeric.externalDeclarations.map ResidentNumeric.externalName).all fun n =>
       match n with | .str .anonymous s => s.toList[4]? == some 'e' | _ => false) = true := by
-  decide +kernel
+  decide_names
 
 private theorem arrayBounds_fourth_char :
     (ResidentArray.boundsFunctions.all fun f =>
       match f.name with | .str .anonymous s => s.toList[4]? == some 'e' | _ => false) = true := by
-  decide +kernel
+  decide_names
 
 /-- Any simple name `pref ++ rest` starting with `"fir_"` whose 5th character (index 4) is
 neither `'e'`, `'h'`, nor `'p'` automatically satisfies `isHelper`, `Free`, and
@@ -801,18 +838,18 @@ theorem scalarBox_runtimeFunction_core {op : RuntimeOp} {f : Function}
     (ok : runtimeFunction op = .ok f) : CoreHelper f := by
   unfold runtimeFunction at ok
   split at ok <;> cases ok
-  · exact boxUInt8Function_pure.toCoreHelper (by decide)
-  · exact boxUInt16Function_pure.toCoreHelper (by decide)
-  · exact boxUInt16TaggedFunction_pure.toCoreHelper (by decide)
+  · exact boxUInt8Function_pure.toCoreHelper (by decide_names)
+  · exact boxUInt16Function_pure.toCoreHelper (by decide_names)
+  · exact boxUInt16TaggedFunction_pure.toCoreHelper (by decide_names)
   · exact boxUInt32Function_core
   · exact boxUInt64Function_core
   · exact boxUInt64ObjectFunction_core
   · exact boxUSizeFunction_core
-  · exact unboxUInt8Function_pure.toCoreHelper (by decide)
-  · exact unboxUInt16Function_pure.toCoreHelper (by decide)
-  · exact unboxUInt32Function_pure.toCoreHelper (by decide)
-  · exact unboxUInt64Function_pure.toCoreHelper (by decide)
-  · exact unboxUSizeFunction_pure.toCoreHelper (by decide)
+  · exact unboxUInt8Function_pure.toCoreHelper (by decide_names)
+  · exact unboxUInt16Function_pure.toCoreHelper (by decide_names)
+  · exact unboxUInt32Function_pure.toCoreHelper (by decide_names)
+  · exact unboxUInt64Function_pure.toCoreHelper (by decide_names)
+  · exact unboxUSizeFunction_pure.toCoreHelper (by decide_names)
 
 end BoxUnboxHelpers
 
@@ -877,9 +914,9 @@ theorem float_runtimeFunction_core {op : RuntimeOp} {f : Function}
   unfold runtimeFunction at ok
   split at ok
   · cases ok; exact float32BoxFunction_core
-  · cases ok; exact float32UnboxFunction_pure.toCoreHelper (by decide)
+  · cases ok; exact float32UnboxFunction_pure.toCoreHelper (by decide_names)
   · cases ok; exact floatBoxFunction_core
-  · cases ok; exact floatUnboxFunction_pure.toCoreHelper (by decide)
+  · cases ok; exact floatUnboxFunction_pure.toCoreHelper (by decide_names)
   · next width byteOffset =>
     exact (floatScalarProjectionFunction_pure ok).toCoreHelper (by
       unfold ResidentFloat.scalarProjectionFunction at ok
@@ -900,9 +937,9 @@ end FloatBoxHelpers
 
 section LiteralHelpers
 open ResidentLiteral
-open private naturalFunction stringFunction zeroAllocation store32 stringHeaderStores
-  stringByteStores retagAddress
+open private zeroAllocation store32 stringHeaderStores stringByteStores retagAddress
   from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (naturalFunction stringFunction)
 open Fir.Wasm.Emit.ResidentLiteral (operationName)
 
 theorem literalFunction_core {ordinal : Nat} {op : RuntimeOp} {f : Function}
@@ -1851,7 +1888,7 @@ private theorem probeModule_probeOp {op : RuntimeOp} {m : Fir.Wasm.Module} {i : 
     unfold probeModule
     dsimp only
     rw [← Array.size_map (f := fun f : Function => { f with body := [] }), Array.getElem?_push_size]
-  have hCells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide +kernel, fun x hx => by
+  have hCells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide_names, fun x hx => by
     obtain ⟨⟨t, j⟩, _, rfl⟩ := List.mem_map.mp hx
     exact ⟨rewriteProbeLabel j, [.call t], rfl⟩⟩
   have hBAt : probe.body[i]? = some (.block (rewriteProbeLabel i) [.call (.runtime op)]) := by
@@ -1879,8 +1916,9 @@ section StepRuntimeOps
 
 section
 open private internalizeOperation internalizeOperationWithCallSiteRewrites
-  isClosureApplicationOperation installClosureApplicationGlobals validateInput
+  installClosureApplicationGlobals validateInput
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
 open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
   validateOutput RuntimeBinding RuntimeBinding.operation)
 
@@ -2977,8 +3015,8 @@ private theorem installFunctions_preserves_ops {config : ResidentPanicReport.Con
   · exact hPanFacts.2 hNo f hOld
   · simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hAdded
     rcases hAdded with rfl | rfl
-    · show ResidentPanicReport.appendName ≠ ResidentAllocator.rewindName; decide
-    · show ResidentPanicReport.resetName ≠ ResidentAllocator.rewindName; decide
+    · show ResidentPanicReport.appendName ≠ ResidentAllocator.rewindName; decide_names
+    · show ResidentPanicReport.resetName ≠ ResidentAllocator.rewindName; decide_names
 
 private theorem foldl_mkNum_ne_str (xs : List Nat) :
     ∀ (base p : Name) (k : Nat) (s : String),
@@ -2998,16 +3036,19 @@ private theorem evaluateName_ne_rewind (n : Name) :
     injection h with _ hStr
     exact absurd hStr (by decide)
   | true =>
-    simp only [hm, hEval, Lean.MacroScopesView.review] at h
+    simp only [hm, hEval] at h
     generalize Lean.extractMacroScopes n = v at h
     cases hs : v.scopes with
     | nil =>
-      simp only [hs, ResidentAllocator.rewindName, Name.appendCore] at h
+      simp only [hs, Fir.LeanIR.CoreBodies.macroScopesView_review_nil,
+        ResidentAllocator.rewindName, Name.appendCore] at h
       injection h with _ hStr
       exact absurd hStr (by decide)
     | cons head tail =>
       simp only [hs, ResidentAllocator.rewindName] at h
-      exact foldl_mkNum_ne_str tail _ .anonymous head "fir_heap_rewind" h
+      obtain ⟨base, e⟩ := Fir.LeanIR.CoreBodies.macroScopesView_review_cons _ _ _ head tail
+      rw [e] at h
+      exact foldl_mkNum_ne_str tail base .anonymous head "fir_heap_rewind" h
 
 private theorem route_preserves_ops_and_noRewind {m out : Fir.Wasm.Module} {exports : Array Name}
     (ok : CachedExport.route m exports = .ok out) :

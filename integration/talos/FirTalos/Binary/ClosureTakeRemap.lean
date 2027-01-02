@@ -9,9 +9,11 @@ open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Linker (regl reglOne bind_ok)
 
 open private closureDescriptorApplicationBody beginClosureApplication checkedClosureWord
-  projectedCaptureCount liveClosureBody requireFlag loadFlags equalsConst clearClosureApplication
-  retainClosureCaptures retainClosureCapture
+  liveClosureBody requireFlag loadFlags equalsConst retainClosureCapture
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
+open Fir.Wasm.Emit.ResidentRuntime (retainClosureCaptures)
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open Fir.Wasm.Emit.ResidentRuntime (takeClosureApplicationFunction closureHeapBody
   ClosureApplicationGlobals ClosureApplicationGlobals.mk ClosureApplicationGlobals.object
   ClosureApplicationGlobals.remaining)

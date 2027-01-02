@@ -1,9 +1,19 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedClosureFrame
-import FirTalos.HostedClosureMachine
-import FirTalos.HostedClosureTransfer
-import FirTalos.HostedGeneralInternalFallback
-import FirTalos.HostedGeneralExternalCall
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedClosureFrame
+public import FirTalos.HostedClosureMachine
+public import FirTalos.HostedClosureTransfer
+public import FirTalos.HostedGeneralInternalFallback
+public import FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedEntry
+import all FirTalos.HostedClosureTransfer
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedResetReuseExec
+import all FirTalos.HostedDirectCallContract
+import all FirTalos.HostedGeneralSimulation
 
 /-!
 # Calling a closure with all its arguments in the general simulation
@@ -23,6 +33,8 @@ local of the kind `erased` holds the erased value, and `unrefined`, the second
 half of `Accepted`, that the function has no parameter that the compiler erases
 although its type is an object type.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

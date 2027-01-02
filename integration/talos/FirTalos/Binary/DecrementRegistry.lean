@@ -1,7 +1,17 @@
-import FirTalos.Binary.DecrementTagged
-import FirTalos.HostedOracleBridge
-import Fir.Compiler.ArrayHost
-import Fir.Wasm.Emit.ResidentLinker
+module
+
+public import FirTalos.Binary.DecrementTagged
+public import FirTalos.HostedOracleBridge
+public import Fir.Compiler.ArrayHost
+public import Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentLinker
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentBigNumeric
+import all Fir.Wasm.Emit.ResidentNatArithmetic
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentNatShift
+import all Fir.Wasm.Emit.ResidentUSize
 
 /-!
 # The rules of the registry are sound
@@ -10,6 +20,8 @@ The five rules of the linker that refine a kind are sound (`registry_sound`) if 
 host computes Lean's own functions on these five names (`Follows`), as the host for
 the table of primitives does (`table_follows`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

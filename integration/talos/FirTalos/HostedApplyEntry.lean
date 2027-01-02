@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedApplyRows
-import FirTalos.HostedGeneralClosureUnder
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedApplyRows
+public import FirTalos.HostedGeneralClosureUnder
+import all FirTalos.HostedContinuation
 
 /-!
 # The apply functions in the target
@@ -13,6 +16,8 @@ An apply function has no source code. Its locals are described as the locals of
 a declaration with the parameters `applyDecl n`, so the lemmas for closure sites
 hold for its rows as well.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

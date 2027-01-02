@@ -1,6 +1,9 @@
-import Fir.Compiler.EmptyStart
-import FirTalos.HostedCacheProgress
-import FirTalos.HostedScalarNullary
+module
+
+public import Fir.Compiler.EmptyStart
+public import FirTalos.HostedCacheProgress
+public import FirTalos.HostedScalarNullary
+import all FirTalos.HostedScalarNullary
 
 /-!
 # Source behavior and result relation for one cached scalar export
@@ -9,6 +12,8 @@ The source cache is authoritative on both first evaluation and later calls.
 This module records the corresponding source termination and represents its
 cache contents in the order used by the hosted instance projection.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

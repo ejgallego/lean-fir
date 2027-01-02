@@ -1,7 +1,9 @@
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.LinkerStart
-import FirTalos.HostedEntry
-import FirTalos.HostedMemRel
+module
+
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.LinkerStart
+public import FirTalos.HostedEntry
+public import FirTalos.HostedMemRel
 
 /-!
 # Initial `HostedStoreRel` on `binaryInitialStore`
@@ -13,6 +15,8 @@ as well as the initial relation between stores.
 
 Only existing hosted globals need distinct slots away from the frontier.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

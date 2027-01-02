@@ -1,5 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedApplyRun
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedApplyRun
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedClosureTransfer
+import all FirTalos.HostedClosureCreate
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralClosureCall
+import all FirTalos.HostedGeneralClosureUnder
 
 /-!
 # Calling an apply function in the general simulation
@@ -14,6 +22,8 @@ with its own frames. There are three cases:
 - enough arguments: the row calls the function, below a forwarding frame;
 - too many: the row calls the function, below a pending frame.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

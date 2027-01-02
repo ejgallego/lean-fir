@@ -1,7 +1,13 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.OperationCode
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.OperationCode
+import all Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.ResidentAllocator
 
 /-! # Cache installation preserves hierarchical function names -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

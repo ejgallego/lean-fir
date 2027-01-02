@@ -1,5 +1,7 @@
-import FirTalos.Binary.OperationCode
-import FirTalos.Binary.LinkerTable
+module
+
+public import FirTalos.Binary.OperationCode
+public import FirTalos.Binary.LinkerTable
 
 /-!
 # The helper that a row of the linking table calls
@@ -7,6 +9,8 @@ import FirTalos.Binary.LinkerTable
 The linking theorem asks for the code of a runtime operation by its row in `Linker.table`. When the linker puts the call of a
 helper there (`Resolved`), the row is the call of that helper, at its place in the output.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

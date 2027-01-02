@@ -1,10 +1,17 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedMemRel
-import FirTalos.HostedStoreCalls
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedMemRel
+public import FirTalos.HostedStoreCalls
+import all FirTalos.HostedGeneralLiteral
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedInline
 
 /-!
 # Allocating steps with one statement for the hosts with and without reuse
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedReuse

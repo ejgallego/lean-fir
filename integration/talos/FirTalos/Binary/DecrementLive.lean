@@ -1,5 +1,8 @@
-import FirTalos.Binary.DecrementLiteral
-import FirTalos.TailCallRefinementSim
+module
+
+public import FirTalos.Binary.DecrementLiteral
+public import FirTalos.TailCallRefinementSim
+import all Fir.Wasm.Validate
 
 /-!
 # Code that the validator reaches
@@ -8,6 +11,8 @@ import FirTalos.TailCallRefinementSim
 nothing about types in code that cannot be reached. `Jumps` compares the jumps that
 it finds with the labels of the adapter.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

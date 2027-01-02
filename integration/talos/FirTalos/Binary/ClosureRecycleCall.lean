@@ -1,7 +1,11 @@
-import FirTalos.Binary.ClosureRegion
+module
+
+public import FirTalos.Binary.ClosureRegion
 
 /-! The recycler reads the heap frontier. An application may change the object
 and remaining-count globals before it calls the recycler. -/
+
+@[expose] public section
 set_option autoImplicit false
 namespace FirTalos.Linking
 open Wasm FirTalos.Concrete.ResidentRelease

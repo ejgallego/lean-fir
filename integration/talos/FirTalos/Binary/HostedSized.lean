@@ -1,6 +1,8 @@
-import FirTalos.Binary.HostedCache
-import FirTalos.Binary.HostedStoreRuns
-import FirTalos.Binary.HostedStoreRel
+module
+
+public import FirTalos.Binary.HostedCache
+public import FirTalos.Binary.HostedStoreRuns
+public import FirTalos.Binary.HostedStoreRel
 
 /-!
 # A relation that also fixes the number of globals
@@ -8,6 +10,8 @@ import FirTalos.Binary.HostedStoreRel
 No instruction adds or removes a global. With this fact, a global of the linked module that is neither the frontier nor the image of a
 global of the program is `Floating`: the cache operations may move it. The floor of the persistent objects is such a global.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

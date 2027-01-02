@@ -1,9 +1,14 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentScalarBox
-import Fir.Wasm.Emit.ResidentFloat
-import Fir.Wasm.Concrete.BoxingCorrectness
-import FirTalos.ConcreteResidentFloat
-import FirTalos.Binary.LinkerAllocBlock
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentScalarBox
+public import Fir.Wasm.Emit.ResidentFloat
+public import Fir.Wasm.Concrete.BoxingCorrectness
+public import FirTalos.ConcreteResidentFloat
+public import FirTalos.Binary.LinkerAllocBlock
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentAllocator
+import all Fir.Wasm.Emit.ResidentFloat
 
 /-!
 # Boxing operations for the linking theorem (`.box scalar result`)
@@ -43,6 +48,8 @@ resident box functions** (`ResidentScalarBox.boxUInt8Function`,
      interface. The range of the narrow cases comes from the strict guard.
      See `bugs/FIR-BUG-wasm-none-narrow-box-justification.md`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -621,9 +628,9 @@ private theorem boxUInt8_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
     tf.body = boxUInt8Program ++ FirTalos.functionTerminal sm ResidentScalarBox.boxUInt8Function := by
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have h0 : FirTalos.findFVar? [(valueParam, AbiKind.uint8), (rawLocal, AbiKind.uint32)]
-      valueParam = some 0 := by decide
+      valueParam = some 0 := by simp [FirTalos.findFVar?]
   have h1 : FirTalos.findFVar? [(valueParam, AbiKind.uint8), (rawLocal, AbiKind.uint32)]
-      rawLocal = some 1 := by decide
+      rawLocal = some 1 := by simp [FirTalos.findFVar?, valueParam, rawLocal]
   simp [ResidentScalarBox.boxUInt8Function, returnRetypedUInt8Raw, boxUInt8Program,
     FirTalos.instructions, FirTalos.instruction, h0, h1,
     Bind.bind, Except.bind, pure, Except.pure]
@@ -634,16 +641,16 @@ private theorem boxUInt16_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have h0 : FirTalos.findFVar? [(valueParam, AbiKind.uint16), (rawLocal, AbiKind.uint32),
       (savedScratchLocal, AbiKind.uint32), (objectResultLocal, AbiKind.tobject)]
-      valueParam = some 0 := by decide
+      valueParam = some 0 := by simp [FirTalos.findFVar?]
   have h1 : FirTalos.findFVar? [(valueParam, AbiKind.uint16), (rawLocal, AbiKind.uint32),
       (savedScratchLocal, AbiKind.uint32), (objectResultLocal, AbiKind.tobject)]
-      rawLocal = some 1 := by decide
+      rawLocal = some 1 := by simp [FirTalos.findFVar?, valueParam, rawLocal]
   have h2 : FirTalos.findFVar? [(valueParam, AbiKind.uint16), (rawLocal, AbiKind.uint32),
       (savedScratchLocal, AbiKind.uint32), (objectResultLocal, AbiKind.tobject)]
-      savedScratchLocal = some 2 := by decide
+      savedScratchLocal = some 2 := by simp [FirTalos.findFVar?, valueParam, rawLocal, savedScratchLocal]
   have h3 : FirTalos.findFVar? [(valueParam, AbiKind.uint16), (rawLocal, AbiKind.uint32),
       (savedScratchLocal, AbiKind.uint32), (objectResultLocal, AbiKind.tobject)]
-      objectResultLocal = some 3 := by decide
+      objectResultLocal = some 3 := by simp [FirTalos.findFVar?, valueParam, rawLocal, savedScratchLocal, objectResultLocal]
   simp [ResidentScalarBox.boxUInt16Function, retypeRaw, boxUInt16Program,
     FirTalos.instructions, FirTalos.instruction, h0, h1, h2, h3,
     Bind.bind, Except.bind, pure, Except.pure]
@@ -658,22 +665,22 @@ private theorem boxUInt16Tagged_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Functi
       (ResidentScalarBox.boxUInt16TaggedFunction.params.toList ++
         ResidentScalarBox.boxUInt16TaggedFunction.locals.toList)
       ResidentScalarBox.boxUInt16TaggedFunction.params[0]!.1 = some 0 := by
-    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt16Function]; decide
+    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt16Function]; simp [FirTalos.findFVar?]
   have hRaw : FirTalos.findFVar?
       (ResidentScalarBox.boxUInt16TaggedFunction.params.toList ++
         ResidentScalarBox.boxUInt16TaggedFunction.locals.toList)
       ResidentScalarBox.boxUInt16TaggedFunction.locals[0]!.1 = some 1 := by
-    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt16Function]; decide
+    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt16Function]; simp [FirTalos.findFVar?, valueParam, rawLocal]
   have hSav : FirTalos.findFVar?
       (ResidentScalarBox.boxUInt16TaggedFunction.params.toList ++
         ResidentScalarBox.boxUInt16TaggedFunction.locals.toList)
       ResidentScalarBox.boxUInt16TaggedFunction.locals[1]!.1 = some 2 := by
-    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt16Function]; decide
+    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt16Function]; simp [FirTalos.findFVar?, valueParam, rawLocal, savedScratchLocal]
   have hRes : FirTalos.findFVar?
       (ResidentScalarBox.boxUInt16TaggedFunction.params.toList ++
         ResidentScalarBox.boxUInt16TaggedFunction.locals.toList)
       ResidentScalarBox.boxUInt16TaggedFunction.locals[2]!.1 = some 3 := by
-    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt16Function]; decide
+    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt16Function]; simp [FirTalos.findFVar?, valueParam, rawLocal, savedScratchLocal, objectResultLocal]
   rw [hBody]
   simp [boxUInt16Program, FirTalos.instructions, FirTalos.instruction,
     hVal, hRaw, hSav, hRes, Bind.bind, Except.bind, pure, Except.pure]
@@ -964,19 +971,19 @@ private theorem boxUInt32_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function} {a
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have h0 : FirTalos.findFVar? [(valueParam, AbiKind.uint32), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] valueParam = some 0 := by decide
+      (objectResultLocal, AbiKind.tobject)] valueParam = some 0 := by simp [FirTalos.findFVar?]
   have h1 : FirTalos.findFVar? [(valueParam, AbiKind.uint32), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] rawLocal = some 1 := by decide
+      (objectResultLocal, AbiKind.tobject)] rawLocal = some 1 := by simp [FirTalos.findFVar?, valueParam, rawLocal]
   have h2 : FirTalos.findFVar? [(valueParam, AbiKind.uint32), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] addressLocal = some 2 := by decide
+      (objectResultLocal, AbiKind.tobject)] addressLocal = some 2 := by simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal]
   have h3 : FirTalos.findFVar? [(valueParam, AbiKind.uint32), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] savedScratchLocal = some 3 := by decide
+      (objectResultLocal, AbiKind.tobject)] savedScratchLocal = some 3 := by simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal, savedScratchLocal]
   have h4 : FirTalos.findFVar? [(valueParam, AbiKind.uint32), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] objectResultLocal = some 4 := by decide
+      (objectResultLocal, AbiKind.tobject)] objectResultLocal = some 4 := by simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal, savedScratchLocal, objectResultLocal]
   simp [ResidentScalarBox.boxUInt32Function, heapUInt32BoxBody, storeAddress32, retypeRaw, u32,
     boxUInt32Program, boxHeaderProgram, retypeLocal1To4Program,
     FirTalos.instructions, FirTalos.instruction, hAllocIdx, h0, h1, h2, h3, h4,
@@ -990,19 +997,19 @@ private theorem boxUInt64_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function} {a
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have h0 : FirTalos.findFVar? [(valueParam, AbiKind.uint64), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] valueParam = some 0 := by decide
+      (objectResultLocal, AbiKind.tobject)] valueParam = some 0 := by simp [FirTalos.findFVar?]
   have h1 : FirTalos.findFVar? [(valueParam, AbiKind.uint64), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] rawLocal = some 1 := by decide
+      (objectResultLocal, AbiKind.tobject)] rawLocal = some 1 := by simp [FirTalos.findFVar?, valueParam, rawLocal]
   have h2 : FirTalos.findFVar? [(valueParam, AbiKind.uint64), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] addressLocal = some 2 := by decide
+      (objectResultLocal, AbiKind.tobject)] addressLocal = some 2 := by simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal]
   have h3 : FirTalos.findFVar? [(valueParam, AbiKind.uint64), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] savedScratchLocal = some 3 := by decide
+      (objectResultLocal, AbiKind.tobject)] savedScratchLocal = some 3 := by simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal, savedScratchLocal]
   have h4 : FirTalos.findFVar? [(valueParam, AbiKind.uint64), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] objectResultLocal = some 4 := by decide
+      (objectResultLocal, AbiKind.tobject)] objectResultLocal = some 4 := by simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal, savedScratchLocal, objectResultLocal]
   simp [ResidentScalarBox.boxUInt64Function, heapUInt64BoxBody, storeAddress32, storeAddress64,
     retypeRaw, u32, boxUInt64Program, boxHeaderProgram, retypeLocal1To4Program,
     FirTalos.instructions, FirTalos.instruction, hAllocIdx, h0, h1, h2, h3, h4,
@@ -1020,27 +1027,27 @@ private theorem boxUInt64Object_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Functi
       (ResidentScalarBox.boxUInt64ObjectFunction.params.toList ++
         ResidentScalarBox.boxUInt64ObjectFunction.locals.toList)
       ResidentScalarBox.boxUInt64ObjectFunction.params[0]!.1 = some 0 := by
-    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt64Function]; decide
+    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt64Function]; simp [FirTalos.findFVar?]
   have h1 : FirTalos.findFVar?
       (ResidentScalarBox.boxUInt64ObjectFunction.params.toList ++
         ResidentScalarBox.boxUInt64ObjectFunction.locals.toList)
       ResidentScalarBox.boxUInt64ObjectFunction.locals[0]!.1 = some 1 := by
-    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt64Function]; decide
+    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt64Function]; simp [FirTalos.findFVar?, valueParam, rawLocal]
   have h2 : FirTalos.findFVar?
       (ResidentScalarBox.boxUInt64ObjectFunction.params.toList ++
         ResidentScalarBox.boxUInt64ObjectFunction.locals.toList)
       ResidentScalarBox.boxUInt64ObjectFunction.locals[1]!.1 = some 2 := by
-    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt64Function]; decide
+    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt64Function]; simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal]
   have h3 : FirTalos.findFVar?
       (ResidentScalarBox.boxUInt64ObjectFunction.params.toList ++
         ResidentScalarBox.boxUInt64ObjectFunction.locals.toList)
       ResidentScalarBox.boxUInt64ObjectFunction.locals[2]!.1 = some 3 := by
-    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt64Function]; decide
+    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt64Function]; simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal, savedScratchLocal]
   have h4 : FirTalos.findFVar?
       (ResidentScalarBox.boxUInt64ObjectFunction.params.toList ++
         ResidentScalarBox.boxUInt64ObjectFunction.locals.toList)
       ResidentScalarBox.boxUInt64ObjectFunction.locals[3]!.1 = some 4 := by
-    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt64Function]; decide
+    simp [hShape.1, hShape.2.2.1, ResidentScalarBox.boxUInt64Function]; simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal, savedScratchLocal, objectResultLocal]
   rw [hBody]
   simp [boxUInt64Program, boxHeaderProgram, retypeLocal1To4Program,
     FirTalos.instructions, FirTalos.instruction, hAllocIdx, h0, h1, h2, h3, h4,
@@ -1054,19 +1061,19 @@ private theorem boxUSize_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function} {al
   refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
   have h0 : FirTalos.findFVar? [(valueParam, AbiKind.usize), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] valueParam = some 0 := by decide
+      (objectResultLocal, AbiKind.tobject)] valueParam = some 0 := by simp [FirTalos.findFVar?]
   have h1 : FirTalos.findFVar? [(valueParam, AbiKind.usize), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] rawLocal = some 1 := by decide
+      (objectResultLocal, AbiKind.tobject)] rawLocal = some 1 := by simp [FirTalos.findFVar?, valueParam, rawLocal]
   have h2 : FirTalos.findFVar? [(valueParam, AbiKind.usize), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] addressLocal = some 2 := by decide
+      (objectResultLocal, AbiKind.tobject)] addressLocal = some 2 := by simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal]
   have h3 : FirTalos.findFVar? [(valueParam, AbiKind.usize), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] savedScratchLocal = some 3 := by decide
+      (objectResultLocal, AbiKind.tobject)] savedScratchLocal = some 3 := by simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal, savedScratchLocal]
   have h4 : FirTalos.findFVar? [(valueParam, AbiKind.usize), (rawLocal, AbiKind.uint32),
       (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32),
-      (objectResultLocal, AbiKind.tobject)] objectResultLocal = some 4 := by decide
+      (objectResultLocal, AbiKind.tobject)] objectResultLocal = some 4 := by simp [FirTalos.findFVar?, valueParam, rawLocal, addressLocal, savedScratchLocal, objectResultLocal]
   simp [ResidentScalarBox.boxUSizeFunction, heapUSizeBoxBody, storeAddress32, retypeRaw, u32,
     boxUSizeProgram, boxHeaderProgram, retypeLocal1To4Program,
     FirTalos.instructions, FirTalos.instruction, hAllocIdx, h0, h1, h2, h3, h4,

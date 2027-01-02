@@ -1,9 +1,18 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.HostedClosureMatches
-import FirTalos.Binary.ClosureOrdinaryBody
-import FirTalos.Binary.ClosureSharedBody
-import FirTalos.Binary.ClosureRecycleCall
-import FirTalos.Binary.LinkerClosureRead
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.DecideLocals
+public import FirTalos.Binary.HostedClosureMatches
+public import FirTalos.Binary.ClosureOrdinaryBody
+public import FirTalos.Binary.ClosureSharedBody
+public import FirTalos.Binary.ClosureRecycleCall
+public import FirTalos.Binary.LinkerClosureRead
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.HostedClosureMatches
+import all FirTalos.Binary.LinkerClosureRead
+import all FirTalos.Binary.ClosureOrdinaryBody
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -15,13 +24,16 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.Binary.Endless
 open FirTalos.ResidentUnbox
 open FirTalos.Binary.HelperStays (Rewriter)
 open Fir.Wasm.Emit.ResidentRuntime
-open private equalsConst loadFlags requireFlag liveClosureBody clearClosureApplication
-  projectedCaptureCount checkedClosureWord beginClosureApplication retainClosureCaptures
-  closureDescriptorApplicationBody
+open private equalsConst loadFlags requireFlag liveClosureBody checkedClosureWord
+  beginClosureApplication closureDescriptorApplicationBody
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
+open Fir.Wasm.Emit.ResidentRuntime (retainClosureCaptures)
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
   closureHeapBody takeClosureApplicationName takeClosureApplicationFunction closureMatchFunction)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
+open private wp_closureDescriptorBody_ordinary from FirTalos.Binary.ClosureOrdinaryBody
 open private instructions_append_eq rewriter_noncall_fixed from FirTalos.Binary.HostedClosureMatches
 open private closureHeader_facts closureMetadata_facts wp_closureHeapBody
   closureMatchFunction_fields closureMatchLinked_adapted closureMatch_eq_bool
@@ -128,7 +140,7 @@ theorem takeClosureApplication_ordinary_runs_rewritten
       subst hRetEq
       have hObjFVar : FirTalos.findFVar? (tfDef.params.toList ++ tfDef.locals.toList)
           objectParam = some 0 := by
-        simp only [tfDef]; decide
+        simp only [tfDef]; decide_locals
       have hObjFVarRewritten : FirTalos.findFVar?
           (tfDefRewritten.params.toList ++ tfDefRewritten.locals.toList)
           objectParam = some 0 := by

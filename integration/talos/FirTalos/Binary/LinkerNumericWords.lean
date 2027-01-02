@@ -1,21 +1,26 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.PrimitiveHost
-import Fir.Compiler.PrimitiveTable
-import Fir.Wasm.Concrete.IntegerAllocationCorrectness
-import Fir.Wasm.Emit.ResidentBigNumeric
-import Fir.Wasm.Emit.ResidentNatArithmetic
-import FirTalos.Binary.HelperStays
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.LinkerAllocBlock
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.ConcreteResidentBigNumeric
-import FirTalos.ConcreteResidentBigNumericAllocator
-import FirTalos.ConcreteResidentNat
-import FirTalos.ConcreteResidentNatDecision
-import FirTalos.ConcreteResidentNatMul
-import FirTalos.HostedExternalServiceBridge
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.PrimitiveHost
+public import Fir.Compiler.PrimitiveTable
+public import Fir.Wasm.Concrete.IntegerAllocationCorrectness
+public import Fir.Wasm.Emit.ResidentBigNumeric
+public import Fir.Wasm.Emit.ResidentNatArithmetic
+public import FirTalos.Binary.HelperStays
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.LinkerAllocBlock
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.ConcreteResidentBigNumeric
+public import FirTalos.ConcreteResidentBigNumericAllocator
+public import FirTalos.ConcreteResidentNat
+public import FirTalos.ConcreteResidentNatDecision
+public import FirTalos.ConcreteResidentNatMul
+public import FirTalos.HostedExternalServiceBridge
+import all Fir.Wasm.Emit.ResidentBigNumeric
 
 /-! Shared physical `Nat` / `Int` word representations and comparison proof. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -128,7 +133,7 @@ theorem limb_lt_iff_parts (u v : UInt64) :
   have hv := limb_toNat_decomp v
   have hlu : (limbLow u).toNat < 2 ^ 32 := (limbLow u).toBitVec.isLt
   have hlv : (limbLow v).toNat < 2 ^ 32 := (limbLow v).toBitVec.isLt
-  simp only [UInt32.lt_iff_toNat_lt, UInt32.ext_iff]
+  simp only [UInt32.lt_iff_toNat_lt, ← UInt32.toNat_inj]
   omega
 
 theorem limb_eq_iff_parts (u v : UInt64) :
@@ -975,7 +980,7 @@ private def integerCountProgram : Wasm.Program := [
 private theorem instructions_integerCount {sm : Fir.Wasm.Module} :
     FirTalos.instructions sm ResidentBigNumeric.integerCountFunction []
       ResidentBigNumeric.integerCountFunction.body = .ok integerCountProgram := by
-  have hVal : FirTalos.findFVar? [(valueParam, AbiKind.tobject)] valueParam = some 0 := by decide
+  have hVal : FirTalos.findFVar? [(valueParam, AbiKind.tobject)] valueParam = some 0 := by simp [FirTalos.findFVar?]
   simp [ResidentBigNumeric.integerCountFunction, load32, u32, integerCountProgram,
     FirTalos.instructions, FirTalos.instruction, hVal, Bind.bind, Except.bind, pure, Except.pure]
 
@@ -1039,7 +1044,7 @@ private def integerSignProgram : Wasm.Program := [
 private theorem instructions_integerSign {sm : Fir.Wasm.Module} :
     FirTalos.instructions sm ResidentBigNumeric.integerSignFunction []
       ResidentBigNumeric.integerSignFunction.body = .ok integerSignProgram := by
-  have hVal : FirTalos.findFVar? [(valueParam, AbiKind.tobject)] valueParam = some 0 := by decide
+  have hVal : FirTalos.findFVar? [(valueParam, AbiKind.tobject)] valueParam = some 0 := by simp [FirTalos.findFVar?]
   simp [ResidentBigNumeric.integerSignFunction, ResidentNumeric.immediateIntegerSign, load32, u32,
     integerSignProgram, FirTalos.instructions, FirTalos.instruction, hVal,
     Bind.bind, Except.bind, pure, Except.pure]
@@ -1115,13 +1120,13 @@ private theorem instructions_integerLimb {sm : Fir.Wasm.Module}
       .ok (integerLimbProgram part) := by
   have hV : FirTalos.findFVar?
       [(valueParam, AbiKind.tobject), (indexParam, AbiKind.uint32), (scaledLocal, AbiKind.uint32)]
-      valueParam = some 0 := by decide
+      valueParam = some 0 := by simp [FirTalos.findFVar?]
   have hI : FirTalos.findFVar?
       [(valueParam, AbiKind.tobject), (indexParam, AbiKind.uint32), (scaledLocal, AbiKind.uint32)]
-      indexParam = some 1 := by decide
+      indexParam = some 1 := by simp [FirTalos.findFVar?, valueParam, indexParam]
   have hS : FirTalos.findFVar?
       [(valueParam, AbiKind.tobject), (indexParam, AbiKind.uint32), (scaledLocal, AbiKind.uint32)]
-      scaledLocal = some 2 := by decide
+      scaledLocal = some 2 := by simp [FirTalos.findFVar?, valueParam, indexParam, scaledLocal]
   cases part with
   | low =>
     simp [integerLimbSourceFn, ResidentBigNumeric.integerLowFunction, integerLimbFunction,
@@ -1357,9 +1362,9 @@ theorem instructions_validateInteger {sm : Fir.Wasm.Module}
       ResidentBigNumeric.validateIntegerFunction.body =
       .ok (validateIntegerProgram validateCommonIdx naturalLowIdx naturalHighIdx) := by
   have hV : FirTalos.findFVar?
-      [(valueParam, AbiKind.tobject), (countLocal, AbiKind.uint32)] valueParam = some 0 := by decide
+      [(valueParam, AbiKind.tobject), (countLocal, AbiKind.uint32)] valueParam = some 0 := by simp [FirTalos.findFVar?]
   have hC : FirTalos.findFVar?
-      [(valueParam, AbiKind.tobject), (countLocal, AbiKind.uint32)] countLocal = some 1 := by decide
+      [(valueParam, AbiKind.tobject), (countLocal, AbiKind.uint32)] countLocal = some 1 := by simp [FirTalos.findFVar?, valueParam, countLocal]
   simp [ResidentBigNumeric.validateIntegerFunction, integerHeapValidation,
     requireOrdinaryOrPersistent, requireTopNonzero, requireCanonicalIntegerOneLimb,
     loadTopLow, loadTopHigh, trapWhenTrue, trapUnlessTrue, load32, u32, equalsConst,
@@ -1804,15 +1809,15 @@ private theorem instructions_compareAt {sm : Fir.Wasm.Module} {magLowIdx magHigh
     FirTalos.instructions sm ResidentBigNumeric.compareAtFunction []
       ResidentBigNumeric.compareAtFunction.body =
       .ok (compareAtProgram magLowIdx magHighIdx) := by
-  have h0 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] leftParam = some 0 := by decide
-  have h1 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] leftFlavorParam = some 1 := by decide
-  have h2 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] rightParam = some 2 := by decide
-  have h3 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] rightFlavorParam = some 3 := by decide
-  have h4 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] indexParam = some 4 := by decide
-  have h5 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] leftLowLocal = some 5 := by decide
-  have h6 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] leftHighLocal = some 6 := by decide
-  have h7 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] rightLowLocal = some 7 := by decide
-  have h8 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] rightHighLocal = some 8 := by decide
+  have h0 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] leftParam = some 0 := by simp [FirTalos.findFVar?]
+  have h1 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] leftFlavorParam = some 1 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam]
+  have h2 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] rightParam = some 2 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam]
+  have h3 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] rightFlavorParam = some 3 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam, rightFlavorParam]
+  have h4 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] indexParam = some 4 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam, rightFlavorParam, indexParam]
+  have h5 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] leftLowLocal = some 5 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam, rightFlavorParam, indexParam, leftLowLocal]
+  have h6 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] leftHighLocal = some 6 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam, rightFlavorParam, indexParam, leftLowLocal, leftHighLocal]
+  have h7 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] rightLowLocal = some 7 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam, rightFlavorParam, indexParam, leftLowLocal, leftHighLocal, rightLowLocal]
+  have h8 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (indexParam, AbiKind.uint32), (leftLowLocal, AbiKind.uint32), (leftHighLocal, AbiKind.uint32), (rightLowLocal, AbiKind.uint32), (rightHighLocal, AbiKind.uint32)] rightHighLocal = some 8 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam, rightFlavorParam, indexParam, leftLowLocal, leftHighLocal, rightLowLocal, rightHighLocal]
   simp [ResidentBigNumeric.compareAtFunction, loadMagnitude, compareAtProgram, compareAtLoopBody,
     FirTalos.instructions, FirTalos.instruction, FirTalos.findLabel?,
     h0, h1, h2, h3, h4, h5, h6, h7, h8, hML, hMH, Bind.bind, Except.bind, pure, Except.pure]
@@ -2005,12 +2010,12 @@ private theorem instructions_compare {sm : Fir.Wasm.Module} {magCountIdx compare
     FirTalos.instructions sm ResidentBigNumeric.compareFunction []
       ResidentBigNumeric.compareFunction.body =
       .ok (compareProgram magCountIdx compareAtIdx) := by
-  have h0 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] leftParam = some 0 := by decide
-  have h1 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] leftFlavorParam = some 1 := by decide
-  have h2 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] rightParam = some 2 := by decide
-  have h3 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] rightFlavorParam = some 3 := by decide
-  have h4 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] leftCountLocal = some 4 := by decide
-  have h5 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] rightCountLocal = some 5 := by decide
+  have h0 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] leftParam = some 0 := by simp [FirTalos.findFVar?]
+  have h1 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] leftFlavorParam = some 1 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam]
+  have h2 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] rightParam = some 2 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam]
+  have h3 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] rightFlavorParam = some 3 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam, rightFlavorParam]
+  have h4 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] leftCountLocal = some 4 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam, rightFlavorParam, leftCountLocal]
+  have h5 : FirTalos.findFVar? [(leftParam, AbiKind.tobject), (leftFlavorParam, AbiKind.uint32), (rightParam, AbiKind.tobject), (rightFlavorParam, AbiKind.uint32), (leftCountLocal, AbiKind.uint32), (rightCountLocal, AbiKind.uint32)] rightCountLocal = some 5 := by simp [FirTalos.findFVar?, leftParam, leftFlavorParam, rightParam, rightFlavorParam, leftCountLocal, rightCountLocal]
   simp [ResidentBigNumeric.compareFunction, compareProgram,
     FirTalos.instructions, FirTalos.instruction, h0, h1, h2, h3, h4, h5, hMC, hCA,
     Bind.bind, Except.bind, pure, Except.pure]

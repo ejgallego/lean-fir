@@ -1,9 +1,13 @@
-import FirTalos.HostedCacheProgress
-import FirTalos.HostedInstanceImage
+module
+
+public import FirTalos.HostedCacheProgress
+public import FirTalos.HostedInstanceImage
 
 /-! Source-side decomposition of nullary calls at an arbitrary reached let.
 The receiver type and the callee's declared result type are deliberately
 separate: a cache hit bypasses the latter and is checked only at the bind. -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

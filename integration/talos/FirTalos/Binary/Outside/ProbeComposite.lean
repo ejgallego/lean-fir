@@ -1,3 +1,4 @@
+import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.Outside.ProbeRename
 
 /-!
@@ -10,6 +11,8 @@ small scalar conversion needed by its implementation.
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow
+open private ResidentByteArray_rewrites ResidentString_rewrites floatExternal_rewrites
+  from FirTalos.Binary.HelperStays
 
 open Lean Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots

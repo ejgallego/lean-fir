@@ -1,4 +1,7 @@
-import FirTalos.Binary.IncrementPlaced
+module
+
+public import FirTalos.Binary.IncrementPlaced
+import all Fir.Wasm.Emit.ResidentRuntime
 
 /-!
 # The code for a cache operation
@@ -6,6 +9,8 @@ import FirTalos.Binary.IncrementPlaced
 The linker puts the call of a generated helper in the place of an operation that stores the value of a constant. The step
 that does this runs on the whole module, between two plans.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.HelperStays

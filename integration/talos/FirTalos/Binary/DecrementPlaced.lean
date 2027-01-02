@@ -1,5 +1,10 @@
-import FirTalos.Binary.OperationCode
-import FirTalos.Binary.LinkerFlow
+module
+
+public import FirTalos.Binary.OperationCode
+public import FirTalos.Binary.LinkerFlow
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentRuntime
 
 /-!
 # The code for a decrement
@@ -7,6 +12,8 @@ import FirTalos.Binary.LinkerFlow
 The linker puts the call of a generated wrapper in the place of a decrement. The
 wrapper is in every output that calls it, with the code that the emitter makes.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.HelperStays
@@ -41,7 +48,7 @@ theorem release_wrapper (k : Nat) : isWrapper (releaseName k) = true := by
 
 theorem release_helper (k : Nat) : isHelper (releaseName k) = true := by
   have wrapper : isWrapper (.str .anonymous s!"fir_release_{k}") = true := release_wrapper k
-  have none : (ResidentNumeric.externalDeclarations.map ResidentNumeric.externalName).all (fun n => !isWrapper n) = true := by decide +kernel
+  have none : (ResidentNumeric.externalDeclarations.map ResidentNumeric.externalName).all (fun n => !isWrapper n) = true := by decide_names
   show isHelper (.str .anonymous s!"fir_release_{k}") = true
   generalize s!"fir_release_{k}" = name at wrapper ⊢
   unfold isHelper
@@ -58,9 +65,9 @@ theorem release_helper (k : Nat) : isHelper (releaseName k) = true := by
 theorem release_free (k : Nat) : Free (releaseName k) := by
   have wrapper := release_wrapper k
   refine ⟨fun e => ?_, fun e => ?_, fun h mem e => ?_⟩
+  · rw [e] at wrapper; revert wrapper; decide_names
   · rw [e] at wrapper; revert wrapper; decide +kernel
-  · rw [e] at wrapper; revert wrapper; decide +kernel
-  · have none : (ResidentArray.boundsFunctions.all fun h => !isWrapper h.name) = true := by decide +kernel
+  · have none : (ResidentArray.boundsFunctions.all fun h => !isWrapper h.name) = true := by decide_names
     have := Array.all_eq_true_iff_forall_mem.mp none h mem
     rw [e, wrapper] at this; cases this
 
@@ -73,7 +80,7 @@ theorem wrapper_calls {k : Nat} {check : Bool} {f : Function} (made : decrementW
 
 theorem wrapper_settled {k : Nat} {check : Bool} {f : Function} (made : decrementWrapper k 1 check = .ok f) : Settled f where
   name := by rw [wrapper_name made]; exact (release_free k).1
-  calls := (wrapper_calls made).imp (fun n e => by rw [e]; decide +kernel) _
+  calls := (wrapper_calls made).imp (fun n e => by rw [e]; decide_names) _
   tail := by
     have other : decrementOnceName ≠ f.name := by
       rw [wrapper_name made]; intro e

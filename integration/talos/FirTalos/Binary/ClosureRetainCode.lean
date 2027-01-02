@@ -1,6 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.HostedClosureMatches
-import FirTalos.Binary.ClosureRetainPlan
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.HostedClosureMatches
+public import FirTalos.Binary.ClosureRetainPlan
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.HostedClosureMatches
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -10,8 +16,8 @@ open Lean Wasm Fir.Wasm Fir.Wasm.Emit
 open Fir.Wasm.Concrete.SpecHeap hiding offset
 open Fir.Wasm.Emit.ResidentRuntime
 open FirTalos.Binary.HelperStays (Rewriter)
-open private retainClosureCapture retainClosureCaptures equalsConst
-  from Fir.Wasm.Emit.ResidentRuntime
+open private retainClosureCapture equalsConst from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (retainClosureCaptures)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
 open private rewriter_noncall_fixed from FirTalos.Binary.HostedClosureMatches
 open private instructions_append_eq from FirTalos.Binary.HostedClosureMatches

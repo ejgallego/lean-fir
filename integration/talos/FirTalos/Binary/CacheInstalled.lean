@@ -1,7 +1,9 @@
-import FirTalos.Binary.CachePlaced
-import FirTalos.Binary.LinkerCacheSet
-import FirTalos.Binary.HostedStoreRel
-import FirTalos.Binary.ReleaseInstalled
+module
+
+public import FirTalos.Binary.CachePlaced
+public import FirTalos.Binary.LinkerCacheSet
+public import FirTalos.Binary.HostedStoreRel
+public import FirTalos.Binary.ReleaseInstalled
 
 /-!
 # The cache operation in every compiled binary
@@ -10,6 +12,8 @@ Besides the heap, the host of a cache operation records the value of the constan
 record: it keeps the value in a global of its own, which the code after the operation sets. `Recording` says that the relation
 between the stores leaves the record free.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

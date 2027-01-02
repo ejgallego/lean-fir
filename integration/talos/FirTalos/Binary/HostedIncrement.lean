@@ -1,6 +1,8 @@
-import FirTalos.Binary.HelperStays
-import FirTalos.Binary.HostedWrite
-import FirTalos.Binary.LinkerIncrement
+module
+
+public import FirTalos.Binary.HelperStays
+public import FirTalos.Binary.HostedWrite
+public import FirTalos.Binary.LinkerIncrement
 
 /-!
 # Tag writes and increments as operations of the linked module
@@ -9,6 +11,8 @@ Their helpers compare or keep whole header words. The hosted relation says
 that the headers of live objects are canonical, and the linked memory has the
 same header bytes.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

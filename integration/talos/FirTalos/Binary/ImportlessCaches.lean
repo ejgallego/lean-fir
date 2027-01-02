@@ -1,6 +1,10 @@
-import FirTalos.Binary.TailStable
-import Fir.Compiler.CacheArity
-import FirTalos.HostedDirectCallContract
+module
+
+public import FirTalos.Binary.TailStable
+public import Fir.Compiler.CacheArity
+public import FirTalos.HostedDirectCallContract
+import all Fir.Compiler.CacheArity
+import all FirTalos.HostedDirectCallContract
 
 /-!
 # No lazy cache slots in an import-free lowering
@@ -10,6 +14,8 @@ position. Therefore compilation visits every alternative inspected
 by cache discovery. A nullary named call would introduce a cacheSet
 operation, which cannot be resolved without an import.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linker
@@ -89,7 +95,7 @@ private theorem alternatives_covered
       cases made
       intro alt mem
       cases List.mem_singleton.mp mem
-      exact ⟨fb, fallback, pure⟩
+      exact ⟨fb, by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact fallback, pure⟩
     | ctorAlt info b =>
       dsimp only at made
       split at made
@@ -103,7 +109,7 @@ private theorem alternatives_covered
           split at last <;> simpa [operations, callees, List.filterMap_append] using last
         intro alt mem
         rcases List.mem_cons.mp mem with rfl | tail
-        · exact ⟨a, first, both.1⟩
+        · exact ⟨a, by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact first, both.1⟩
         · exact ih (normalized_cons_ctor normal) fallback rest both.2 alt tail
       · cases made
 
@@ -145,9 +151,11 @@ private theorem no_nullary (name : Name) (c : Spec.Code) {g : Spec.Check.Context
     cases a with
     | alt _ _ _ h => contradiction
     | default b =>
+      rw [Fir.LeanIR.CoreBodies.alt_getCode_default] at ok compiled
       have size : sizeOf b < sizeOf (LCNF.Code.cases cs) := Nat.lt_trans (by simp_wf) lt
       exact NoNullaryCallAlt.defaultCode (no_nullary name b ok compiled valid)
     | ctorAlt i b =>
+      rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt] at ok compiled
       have size : sizeOf b < sizeOf (LCNF.Code.cases cs) := Nat.lt_trans (by simp_wf) lt
       exact NoNullaryCallAlt.ctorAltCode (no_nullary name b ok compiled valid)
   | jmp _ _ => exact NoNullaryCall.jmpCode
@@ -269,10 +277,10 @@ theorem no_slots_of_lower {mod : Spec.Module} {m : Mod}
                   · rename_i actual _
                     by_cases hR : actual.refines .tobject = true
                     · refine ⟨actual, by simp [hR], ?_⟩
-                      cases actual <;> simp [AbiKind.refines] at hR <;> decide
-                    · exact ⟨.tobject, by simp [hR], by decide⟩
-                  · exact ⟨.tobject, rfl, by decide⟩
-                · exact ⟨.tobject, rfl, by decide⟩
+                      cases actual <;> simp [AbiKind.refines] at hR <;> nofun
+                    · exact ⟨.tobject, by simp [hR], nofun⟩
+                  · exact ⟨.tobject, rfl, nofun⟩
+                · exact ⟨.tobject, rfl, nofun⟩
             obtain ⟨kind, hEffEq, hKindNe⟩ := hEff
             rw [hEffEq] at made
             obtain ⟨f0, hF0Eq, hF0Name, hF0Res⟩ :

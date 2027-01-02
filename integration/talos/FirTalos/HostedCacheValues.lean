@@ -1,6 +1,9 @@
-import FirTalos.HostedCachePublication
-import FirTalos.HostedDirectCall
-import FirTalos.HostedCacheSource
+module
+
+public import FirTalos.HostedCachePublication
+public import FirTalos.HostedDirectCall
+public import FirTalos.HostedCacheSource
+import all FirTalos.HostedCacheSource
 
 /-!
 # Source values and the physical types of initial cache slots
@@ -8,6 +11,8 @@ import FirTalos.HostedCacheSource
 The runtime tag for a reuse token does not prescribe a source value. Source
 declaration results exclude that kind before applying compatibility.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

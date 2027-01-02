@@ -1,8 +1,12 @@
-import FirTalos.Binary.HostedRelease
+module
+
+public import FirTalos.Binary.HostedRelease
 
 /-! The match may leave a zero-count closure live while projections read it.
 The region tracks the bytes needed for these reads and for the final release.
 Its bounds and separation survive the count change. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking

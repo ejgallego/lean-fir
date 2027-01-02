@@ -1,7 +1,11 @@
-import FirTalos.Binary.ClosureRegion
-import FirTalos.ResidentArrayReads
+module
+
+public import FirTalos.Binary.ClosureRegion
+public import FirTalos.ResidentArrayReads
 
 /-! Reading a live header through a store view and a partially copied payload. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1540,11 +1540,12 @@ open private u32 valueParam leftParam rightParam flavorParam leftFlavorParam rig
   highLocal carryLocal carryExtraLocal borrowLocal borrowExtraLocal nextLastLocal resultCountLocal
   resultSignLocal minuendLocal subtrahendLocal copyFromLoop sumCarryFromLoop writeSumFromLoop
   differenceScanFromLoop writeDifferenceFromLoop dynamicLimbStore sumStep differenceStep
-  arithmeticLocals differenceLocals loadCount loadFirstMagnitude allocateNatural allocateInteger
-  allocateIntegerConst storeConstantLimbPart copyInto maxCounts callSumCarry writeSum
-  callOneLimbNaturalSum callOneLimbIntegerSum callDifferencePart scanDifference writeDifference
-  integerCombineLocals finishIntegerSum finishIntegerDifference finishIntegerOppositeSigns
+  arithmeticLocals differenceLocals loadCount loadFirstMagnitude allocateIntegerConst
+  storeConstantLimbPart copyInto maxCounts callSumCarry writeSum callOneLimbNaturalSum
+  callOneLimbIntegerSum callDifferencePart scanDifference writeDifference integerCombineLocals
+  finishIntegerSum finishIntegerDifference finishIntegerOppositeSigns
   from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (allocateNatural allocateInteger)
 open Fir.Wasm.Emit.ResidentBigNumeric (load32)
 
 open FirTalos.Concrete.ResidentBigNumeric (equalsConstProgram loadHeaderProgram)
@@ -7571,8 +7572,8 @@ section JointTableInterface
 
 open Fir.Wasm.Concrete.SpecHeap (cellBytes)
 open FirTalos.Binary.HelperStays (Still)
-open private natAddCallSiteRewriteFor natSubCallSiteRewriteFor natDecisionCallSiteRewriteFor
-  from Fir.Wasm.Emit.ResidentBigNumeric
+open private natDecisionCallSiteRewriteFor from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (natAddCallSiteRewriteFor natSubCallSiteRewriteFor)
 
 /-- All six clean `Int` arithmetic primitives whose emitted Wasm satisfies the
 contract's memory bound and non-mutating frame discipline (`Int.ofNat`, `Int.negSucc`,

@@ -10,7 +10,7 @@ set_option autoImplicit false
 namespace FirTalos.Linking.Joint
 open Lean Wasm Fir.LeanIR Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open Fir.Compiler.Primitives FirTalos.Concrete FirTalos.Binary.BinaryModel
-open private projectedCaptureCount from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open private closureHeader_facts closureMetadata_facts from FirTalos.Binary.LinkerClosureRead
 open private count_cases transfer_order release_shared from Fir.Compiler.HeapClosureCall
 

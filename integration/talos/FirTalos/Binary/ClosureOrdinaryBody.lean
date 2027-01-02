@@ -1,12 +1,21 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkerSameMemory
-import FirTalos.Binary.HostedClosureMatches
-import FirTalos.Binary.LinkerClosureRead
-import FirTalos.ResidentUnbox
-import FirTalos.ConcreteResidentMemory
-import FirTalos.Binary.ClosureRecycleCall
-import FirTalos.Binary.ClosureReleaseCode
-import FirTalos.Binary.ClosureSharedBody
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkerSameMemory
+public import FirTalos.Binary.HostedClosureMatches
+public import FirTalos.Binary.LinkerClosureRead
+public import FirTalos.ResidentUnbox
+public import FirTalos.ConcreteResidentMemory
+public import FirTalos.Binary.ClosureRecycleCall
+public import FirTalos.Binary.ClosureReleaseCode
+public import FirTalos.Binary.ClosureSharedBody
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.HostedClosureMatches
+import all FirTalos.Binary.LinkerClosureRead
+import all FirTalos.Binary.ClosureReleaseCode
+import all FirTalos.Binary.ClosureSharedBody
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -20,10 +29,12 @@ open FirTalos.Concrete.ResidentRelease
 open Fir.Wasm.Concrete.SpecHeap hiding offset
 open Fir.Wasm.Emit.ResidentRuntime
 
-open private equalsConst loadFlags requireFlag liveClosureBody clearClosureApplication
-  projectedCaptureCount checkedClosureWord beginClosureApplication retainClosureCaptures
-  closureDescriptorApplicationBody
+open private equalsConst loadFlags requireFlag liveClosureBody checkedClosureWord
+  beginClosureApplication closureDescriptorApplicationBody
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
+open Fir.Wasm.Emit.ResidentRuntime (retainClosureCaptures)
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
   closureHeapBody)
 open Fir.Wasm.Emit.ResidentRuntime (offset)
@@ -33,8 +44,9 @@ open private instructions_append_eq instructions_ifElse_eq rewriter_noncall_fixe
 open private wp_weaken from FirTalos.Binary.LinkerClosureRead
 open private wp_closureReleaseStore releaseLocals_withValues_eq_self
   u32_wrap_extend_release from FirTalos.Binary.ClosureReleaseCode
-open private closureSharedBodySource closureSharedCountSource closureSharedTailSource
-  closureSharedClearSource from FirTalos.Binary.ClosureSharedBody
+open FirTalos.Linking (closureSharedClearSource)
+open FirTalos.Linking (closureSharedCountSource closureSharedTailSource)
+open FirTalos.Linking (closureSharedBodySource)
 
 private theorem wp_closureRelease_then
     {n : Wasm.Module} {b : Wasm.Store Unit} {mem : Wasm.Mem}
@@ -101,7 +113,7 @@ private theorem wp_closureRelease_then
                 omega
               · simpa [s1, s2, s3, s4, s5, s6, s7] using tail'
 
-theorem wp_closureDescriptorBody_ordinary
+private theorem wp_closureDescriptorBody_ordinary
     {φ : Fir.Wasm.Instruction → Fir.Wasm.Instruction}
     (rewrite : Rewriter φ)
     {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function}
@@ -148,10 +160,10 @@ theorem wp_closureDescriptorBody_ordinary
       Wasm.wp n rest Q b' ⟨[.i32 a], [.i32 hdr.refCount], []⟩ {}) :
     Wasm.wp n (prog ++ rest) Q b ⟨[.i32 a], [.i32 0], []⟩ {} := by
   have hObj : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) objectParam = some 0 := by
-    rw [hParams, hLocals]; decide
+    simp [hParams, hLocals, FirTalos.findFVar?, objectParam, closureRefCountLocal]
   have hRefLocal : FirTalos.findFVar? (f.params.toList ++ f.locals.toList)
       closureRefCountLocal = some 1 := by
-    rw [hParams, hLocals]; decide
+    simp [hParams, hLocals, FirTalos.findFVar?, objectParam, closureRefCountLocal]
   have hLtSz : hdr.aux3.toNat < descriptors.size := (Array.getElem?_eq_some_iff.mp hAt).1
   have hIndexLt : index < descriptors.size := Nat.lt_of_le_of_lt hLe hLtSz
   unfold closureDescriptorApplicationBody at hDescBody

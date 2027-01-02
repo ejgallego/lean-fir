@@ -6,7 +6,7 @@ the store obtained after accounting for the heap effects. -/
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint
 open Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Binary.BinaryModel
-open private projectedCaptureCount from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open private nextClosureGlobals_getElem?_ne from FirTalos.Binary.ClosureAppState
 open private projectedCaptures_eq_projectedCaptureCount projectedCaptures_le_size
   from FirTalos.Binary.ClosureMatchWalk

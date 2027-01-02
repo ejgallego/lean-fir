@@ -1,4 +1,6 @@
-import FirTalos.Binary.HostedRelease
+module
+
+public import FirTalos.Binary.HostedRelease
 
 /-!
 # Blocks that wait for the end of their release
@@ -9,6 +11,8 @@ step leaves such blocks as they are. Here it is proved for the three steps of th
 recursive decrement that write: the release of a header, the recycler, and the
 smaller count of an object that has other references.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

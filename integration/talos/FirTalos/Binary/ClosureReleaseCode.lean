@@ -1,7 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkerTable
-import FirTalos.ConcreteResidentRelease
-import Fir.Wasm.Emit.ResidentRuntime
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkerTable
+public import FirTalos.ConcreteResidentRelease
+public import Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentRuntime
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -15,7 +20,7 @@ open Fir.Wasm.Emit.ResidentRuntime (offset)
 
 /-- Physical code for the seven header-word stores followed by the recycler
 call in the exclusive closure-application branch. -/
-private def closureReleaseStore (value offset : UInt32) : Wasm.Program :=
+def closureReleaseStore (value offset : UInt32) : Wasm.Program :=
   [.localGet 0, .const 0, .add, .const value, .store32 offset]
 
 def closureReleaseProgram (idx : Nat) : Wasm.Program :=

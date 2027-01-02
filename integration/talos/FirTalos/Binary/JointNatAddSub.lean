@@ -74,10 +74,11 @@ open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan
   isTailCallStep requiresMaterializedBodies helperTailCalls callSiteRewritesForStep)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
-open private natAddCallSiteBody natAddCallSiteRewriteFor natSubCallSiteBody natSubCallSiteRewriteFor
-  boxImmediatePayload inlineAddLeftLocal inlineAddRightLocal inlineAddPayloadLocal
-  inlineAddResultLocal inlineSubLeftLocal inlineSubRightLocal inlineSubResultLocal
+open private natAddCallSiteBody natSubCallSiteBody boxImmediatePayload inlineAddLeftLocal
+  inlineAddRightLocal inlineAddPayloadLocal inlineAddResultLocal inlineSubLeftLocal
+  inlineSubRightLocal inlineSubResultLocal
   from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (natAddCallSiteRewriteFor natSubCallSiteRewriteFor)
 open private trapWhenTrue requireAligned pagesForEnd from Fir.Wasm.Emit.ResidentAllocator
 open Fir.Wasm.Emit.ResidentAllocator (reuseSearchBody oomWhenTrue validateCandidateBody bucketAddressBody)
 open private array_to_two allLent_of_all_borrow findFVar_ne_of_ne

@@ -1,5 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedApplyFrame
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedApplyFrame
+import all FirTalos.HostedEntry
+import all FirTalos.HostedReturn
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralSimulation
 
 /-!
 # The result of an application reaches the site
@@ -10,6 +16,8 @@ application and the target has returned it into the frames `ResultFrame`. The
 rows of the apply functions forward the result, and the let of the site binds
 it.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

@@ -1,5 +1,8 @@
-import FirTalos.Binary.DecrementResolve
-import Fir.Wasm.Emit.ResidentCallSite
+module
+
+public import FirTalos.Binary.DecrementResolve
+public import Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentCallSite
 
 /-!
 # Leaving out decrements: the passes of the linker
@@ -7,6 +10,8 @@ import Fir.Wasm.Emit.ResidentCallSite
 `rawAt_linker` is the result for the first two passes of `linkModule`. The first
 pass only makes kinds of locals more precise (`refined_locals`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -64,11 +64,12 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (Code Free Falls flows flowsOne bind_ok regl reglOne)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-open private checkedCalls sizeFunctionFor ugetFunctionFor getFunctionFor decodeUSizeOffset
-  decodeProofNaturalIndex dataAddress validateByteArrayInput retypeRaw sourceParam indexParam
-  proofParam sizeLocal indexLocal rawLocal savedScratchLocal taggedResultLocal equalsConst
-  trapWhenTrue trapUnlessTrue u32
+open private checkedCalls sizeFunctionFor getFunctionFor decodeUSizeOffset decodeProofNaturalIndex
+  dataAddress validateByteArrayInput retypeRaw sourceParam indexParam proofParam sizeLocal
+  indexLocal rawLocal savedScratchLocal taggedResultLocal equalsConst trapWhenTrue trapUnlessTrue
+  u32
   from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (ugetFunctionFor)
 open Fir.Wasm.Emit.ResidentByteArray (trustedCalls functionsFor selectedInternalHelperNames)
 
 open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)

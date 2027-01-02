@@ -1,5 +1,17 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedGeneralSimulation
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedGeneralSimulation
+import all FirTalos.HostedEntry
+import all Fir.Wasm.Validate
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralSimulation
+import all FirTalos.HostedDirectCallContract
+import all FirTalos.HostedDirectCall
+import all FirTalos.HostedBackend
+import all Fir.Wasm.Lower
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
 
 /-!
 # General Hosted Simulation: Internal Call Fallback
@@ -8,6 +20,8 @@ This module supplies internal-function lookup and erased-return call push and
 return lemmas for the pre-tail simulation. Its obligation bridge leaves only
 cache and external call cases to its caller.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

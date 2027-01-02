@@ -190,7 +190,8 @@ namespace ArrayCoverage
 open Lean Elab Command in
 local elab "array_private " decl:ident " as " aliasName:ident : command => do
   let base := `Fir.Wasm.Emit.ResidentArray
-  let nm := mkPrivateNameCore base (base ++ decl.getId)
+  let hidden := mkPrivateNameCore base (base ++ decl.getId)
+  let nm := if (← getEnv).contains hidden then hidden else base ++ decl.getId
   unless (← getEnv).contains nm do throwError "missing declaration {nm}"
   let ns ← getCurrNamespace
   modifyEnv fun e => addAlias e (ns ++ aliasName.getId) nm

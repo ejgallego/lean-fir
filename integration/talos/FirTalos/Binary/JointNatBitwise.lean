@@ -46,6 +46,8 @@ match `tableHostIn`'s single-result allocation model. `Nat.shiftLeft` therefore 
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint.NatBitwise
+open private ResidentNatArithmetic_rewrites shift_rewrites
+  from FirTalos.Binary.HelperStays
 
 open Lean Wasm Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap

@@ -1,6 +1,8 @@
-import FirTalos.HostedCallFrames
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedClosureRows
+module
+
+public import FirTalos.HostedCallFrames
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedClosureRows
 
 /-!
 # The rows of the apply functions
@@ -14,6 +16,8 @@ leaves a parameter open.
   this function.
 - `apply_row_mem`: every boxed closure target has its rows.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

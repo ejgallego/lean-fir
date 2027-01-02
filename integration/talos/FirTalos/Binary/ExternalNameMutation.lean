@@ -1,10 +1,17 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.HelperExports
-import FirTalos.Binary.DecrementPlaced
-import Fir.Wasm.Emit.ResidentMutation
-import Fir.Wasm.Emit.ResidentReferenceCount
-import Fir.Wasm.Emit.ResidentRelease
-import Fir.Wasm.Emit.ResidentCache
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.HelperExports
+public import FirTalos.Binary.DecrementPlaced
+public import Fir.Wasm.Emit.ResidentMutation
+public import Fir.Wasm.Emit.ResidentReferenceCount
+public import Fir.Wasm.Emit.ResidentRelease
+public import Fir.Wasm.Emit.ResidentCache
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentRelease
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option maxHeartbeats 1000000
@@ -171,7 +178,7 @@ private theorem start_grows (module : Module) (bindings : Array Binding) :
   exact FirTalos.Binary.ExternalNames.Growth.push
     (FirTalos.Binary.ExternalNames.Growth.refl module.functions) incrementOnce_flat
 
-theorem loop_grows {module : Module} {bindings : Array Binding} {output : Array Function}
+private theorem loop_grows {module : Module} {bindings : Array Binding} {output : Array Function}
     (fresh : ∀ binding ∈ bindings,
       FirTalos.Binary.ExternalNames.Flat (bindingFunction binding).name)
     (run : forIn bindings (start module bindings) (fun binding functions =>

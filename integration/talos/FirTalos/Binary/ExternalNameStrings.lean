@@ -1,6 +1,15 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.ExternalNameMutation
-import FirTalos.Binary.HelperStays
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.ExternalNameMutation
+public import FirTalos.Binary.HelperStays
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentFallback
+import all Fir.Wasm.Emit.ResidentName
+import all Fir.Wasm.Emit.ResidentString
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames
@@ -12,7 +21,7 @@ open FirTalos.Binary.HelperStays (mapM_every)
 open FirTalos.Linker (bind_ok)
 open Fir.Wasm.Emit.ResidentLinker (applyStep transform)
 section LiteralWork
-open private naturalFunction stringFunction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (naturalFunction stringFunction)
 open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching operationName rewriteFunction
   installBinding Binding Binding.operation Binding.name Binding.function)
 

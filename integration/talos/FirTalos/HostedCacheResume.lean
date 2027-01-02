@@ -1,5 +1,7 @@
-import FirTalos.HostedCacheEffect
-import FirTalos.HostedCacheSite
+module
+
+public import FirTalos.HostedCacheEffect
+public import FirTalos.HostedCacheSite
 
 /-!
 # The two sides of an allocating lazy initializer
@@ -9,6 +11,8 @@ has returned, the call to cacheSet writes its result and persists any
 reachable heap graph. The last two globals and the caller's local are
 then written by the compiled instruction stream.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

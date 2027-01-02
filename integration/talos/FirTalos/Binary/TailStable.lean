@@ -1,6 +1,9 @@
-import FirTalos.Binary.HelperStays
-import FirTalos.Binary.LinkerTable
-import FirTalos.Binary.BinaryNamesProgram
+module
+
+public import FirTalos.Binary.HelperStays
+public import FirTalos.Binary.LinkerTable
+public import FirTalos.Binary.BinaryNamesProgram
+import all Fir.Wasm.Emit.TailCall
 
 /-!
 # Stability of the second self-tail pass
@@ -10,6 +13,8 @@ return explicit. Lowered bodies end in an explicit terminator or a
 structured conditional. Replacing a tail call ends the list with a branch.
 Neither change can expose a call just before the optional extra return.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 open Fir.Wasm.Emit.TailCall (zeroValue)

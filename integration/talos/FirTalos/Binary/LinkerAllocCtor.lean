@@ -1,6 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.LinkerCall
-import FirTalos.Binary.LinkerAllocBlock
+module
+
+public import Fir.LeanIR.CoreBodies
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.LinkerCall
+public import FirTalos.Binary.LinkerAllocBlock
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Compiler.PrimitiveHost
 
 /-!
 # Resident constructor allocation (`allocCtor`) over `StoreView`
@@ -23,6 +28,8 @@ matches `allocCtorReuse` over `StoreView start g a b`:
 - **`operation_allocCtor_reuse`**: `Linking.Operation m n env R view full ends z k [.call i]`
   for `allocCtorReuse`, over any store relation `R` maintaining `StoreView start g`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -47,8 +54,8 @@ private theorem digitsVal_append (xs ys : List Char) :
   simp [digitsVal, List.foldl_append]
 
 private theorem digitChar_val (d : Nat) (hd : d < 10) :
-    (Nat.digitChar d).toNat - '0'.toNat = d := by
-  interval_cases d <;> decide
+    (Nat.digitChar d).toNat - '0'.toNat = d :=
+  Nat.toNat_digitChar_sub_48_of_lt_ten hd
 
 private theorem digitsVal_toDigits (n : Nat) : digitsVal (Nat.toDigits 10 n) = n := by
   induction n using Nat.strongRecOn with
@@ -1434,7 +1441,8 @@ theorem allocCtor_storeView_runs_with_oom_guard {sm : Fir.Wasm.Module} {n : Wasm
             have hCidxLt : info.cidx < UInt32.size := by
               unfold maxImmediatePayload UInt32.size at *; omega
             have hFits : Fir.LeanIR.Spec.layoutFits .bits32 .leanC info = true := by
-              unfold Fir.LeanIR.Spec.layoutFits Lean.Compiler.LCNF.CtorInfo.isRef
+              unfold Fir.LeanIR.Spec.layoutFits
+              simp only [Fir.LeanIR.CoreBodies.ctorInfo_isRef]
               simp only [hEmpty.1, hEmpty.2.1, hEmpty.2.2, Nat.lt_irrefl, decide_false,
                 Bool.or_self, Bool.false_eq_true, ↓reduceIte, decide_eq_true_eq]
               unfold Fir.LeanIR.WordSize.maxTaggedPayload
@@ -1824,7 +1832,8 @@ theorem allocCtor_storeView_oom {sm : Fir.Wasm.Module} {n : Wasm.Module}
           have hCidxLt : info.cidx < UInt32.size := by
             unfold maxImmediatePayload UInt32.size at *; omega
           have hFits : Fir.LeanIR.Spec.layoutFits .bits32 .leanC info = true := by
-            unfold Fir.LeanIR.Spec.layoutFits Lean.Compiler.LCNF.CtorInfo.isRef
+            unfold Fir.LeanIR.Spec.layoutFits
+            simp only [Fir.LeanIR.CoreBodies.ctorInfo_isRef]
             simp only [hEmpty.1, hEmpty.2.1, hEmpty.2.2, Nat.lt_irrefl, decide_false,
               Bool.or_self, Bool.false_eq_true, ↓reduceIte, decide_eq_true_eq]
             unfold Fir.LeanIR.WordSize.maxTaggedPayload

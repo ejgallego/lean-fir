@@ -1,10 +1,15 @@
-import FirTalos.Binary.ClosureRecycleCall
-import FirTalos.Binary.ClosureRegionRelease
-import FirTalos.Binary.LinkerAllocBlock
-import FirTalos.Binary.LinkerClosureRead
+module
+
+public import FirTalos.Binary.ClosureRecycleCall
+public import FirTalos.Binary.ClosureRegionRelease
+public import FirTalos.Binary.LinkerAllocBlock
+public import FirTalos.Binary.LinkerClosureRead
+import all FirTalos.Binary.LinkerClosureRead
 
 /-! The exclusive match with no projections and the last projection with a
 zero count run the same deletion and the same allocator. -/
+
+@[expose] public section
 set_option autoImplicit false
 
 namespace FirTalos.Linking

@@ -1,9 +1,14 @@
-import FirTalos.Binary.HostedDecrement
-import FirTalos.Binary.DecrementPlaced
-import FirTalos.Binary.OperationHit
-import FirTalos.Binary.LinkerStart
-import FirTalos.Binary.LinkerTable
-import FirTalos.Binary.BinaryModel
+module
+
+public import FirTalos.Binary.HostedDecrement
+public import FirTalos.Binary.DecrementPlaced
+public import FirTalos.Binary.OperationHit
+public import FirTalos.Binary.LinkerStart
+public import FirTalos.Binary.LinkerTable
+public import FirTalos.Binary.BinaryModel
+import all FirTalos.HostedBackend
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentAllocator
 
 /-!
 # The release helpers in every compiled binary
@@ -13,6 +18,8 @@ import FirTalos.Binary.BinaryModel
 closure table of the lowered program, and recycles through the global that holds the heap frontier.
 Nothing is assumed of the program.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

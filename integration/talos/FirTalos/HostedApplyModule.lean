@@ -1,7 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedCallFrames
-import FirTalos.HostedGeneralInternalFallback
-import FirTalos.HostedClosureShapes
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedCallFrames
+public import FirTalos.HostedGeneralInternalFallback
+public import FirTalos.HostedClosureShapes
+import all FirTalos.HostedEntry
+import all FirTalos.HostedBackend
 
 /-!
 # The facts about the apply functions of a lowered module
@@ -9,6 +13,8 @@ import FirTalos.HostedClosureShapes
 `applyFacts_of_lower` gives `ApplyFacts` for every checked program that `lower`
 accepts.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

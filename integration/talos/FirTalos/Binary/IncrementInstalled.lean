@@ -1,6 +1,9 @@
-import FirTalos.Binary.IncrementPlaced
-import FirTalos.Binary.HostedIncrement
-import FirTalos.Binary.ReleaseInstalled
+module
+
+public import FirTalos.Binary.IncrementPlaced
+public import FirTalos.Binary.HostedIncrement
+public import FirTalos.Binary.ReleaseInstalled
+import all Fir.Wasm.Emit.ResidentReferenceCount
 
 /-!
 # The increment in every compiled binary
@@ -8,6 +11,8 @@ import FirTalos.Binary.ReleaseInstalled
 `operation_increment_placed` gives the increment in the form in which the linking theorem asks for it, for every program that
 compiles to a module without imports.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

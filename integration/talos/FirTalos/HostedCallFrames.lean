@@ -1,6 +1,8 @@
-import FirTalos.HostedClosureShapes
-import FirTalos.HostedClosureTables
-import FirTalos.HostedGeneralSimulation
+module
+
+public import FirTalos.HostedClosureShapes
+public import FirTalos.HostedClosureTables
+public import FirTalos.HostedGeneralSimulation
 
 /-!
 # Frames of the calls of closures
@@ -26,6 +28,8 @@ A frame `.apply` of the source stands directly on the frame of a let. So below
 If the function of a pending row returns an erased value, the source goes wrong
 when it applies this value. So nothing is needed after such a return.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

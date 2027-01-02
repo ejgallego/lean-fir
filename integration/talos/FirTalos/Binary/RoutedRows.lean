@@ -1,8 +1,14 @@
-import FirTalos.Binary.BinaryNamesPass
-import FirTalos.Binary.LinkerTable
-import FirTalos.ExportRoutingRefinementCommute
-import Fir.Wasm.InstructionLaws
-import FirTalos.Binary.LowerStorage
+module
+
+public import FirTalos.Binary.BinaryNamesPass
+public import FirTalos.Binary.LinkerTable
+public import FirTalos.ExportRoutingRefinementCommute
+public import Fir.Wasm.InstructionLaws
+public import FirTalos.Binary.LowerStorage
+import all Fir.Wasm.Emit.CachedExport
+import all FirTalos.ExportRoutingRefinementRoute
+import all FirTalos.ExportRoutingRefinementCommute
+import all FirTalos.HostedBackend
 
 /-!
 # Export routing and the renaming of definitions commute
@@ -17,6 +23,8 @@ each is chosen fresh in its own module.
 The linking theorem uses indices only, so the routed prepared module is the table that the
 adapter of the hosted module gives (`Linker.Rows`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

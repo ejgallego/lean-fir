@@ -1,5 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.HelperStays
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.HelperStays
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentMutation
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedApplyEntry
-import FirTalos.HostedClosureFrame
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedApplyEntry
+public import FirTalos.HostedClosureFrame
+import all FirTalos.HostedClosureUnder
 
 /-!
 # Running the rows of the apply functions
@@ -8,6 +11,8 @@ import FirTalos.HostedClosureFrame
 The target steps from the end of a row to the call frame below it, for the
 frames of `HostedCallFrames`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

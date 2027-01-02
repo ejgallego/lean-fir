@@ -1,5 +1,8 @@
-import FirTalos.Binary.ReleaseCode
-import FirTalos.Binary.HeldBlocks
+module
+
+public import FirTalos.Binary.ReleaseCode
+public import FirTalos.Binary.HeldBlocks
+import all Fir.Wasm.Concrete.SpecHeapRC
 
 /-!
 # The recursive decrement does what the model does
@@ -13,6 +16,8 @@ Two assumptions stay open here. `Installed` says what the surrounding functions
 do. `ClosureCode` says that the code for closures releases the captured values in
 order; it is about the descriptor table of the linked module.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

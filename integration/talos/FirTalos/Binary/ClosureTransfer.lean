@@ -11,9 +11,9 @@ open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperStays
 open FirTalos.Linker (PlanResult persistentPlan)
 
-open private midPreCacheSteps postCacheSteps free_takeClosureApplicationName
-  isHelper_takeClosureApplicationName
+open private postCacheSteps free_takeClosureApplicationName isHelper_takeClosureApplicationName
   from FirTalos.Binary.HostedClosureStart
+open FirTalos.Linking (midPreCacheSteps)
 open Fir.Wasm.Emit.ResidentRuntime (takeClosureApplicationName)
 open Fir.Wasm.Emit.ResidentLinker (applyStep applyPersistentPlan helperTailCalls RewritePlan)
 

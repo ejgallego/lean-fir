@@ -1,7 +1,14 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedCallFrames
-import FirTalos.HostedClosureUnder
-import FirTalos.HostedGeneralClosureBuild
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedCallFrames
+public import FirTalos.HostedClosureUnder
+public import FirTalos.HostedGeneralClosureBuild
+import all FirTalos.HostedClosureUnder
+import all FirTalos.HostedReturn
+import all FirTalos.HostedEntry
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralSimulation
 
 /-!
 # Returning from a closure call in the general simulation
@@ -15,6 +22,8 @@ after a direct call.
 any number of enclosing tests. `general_step_closure_return` is the step of
 the simulation at a return into such a frame.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

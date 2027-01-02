@@ -578,7 +578,8 @@ def numericSites : List ResidentCallSite.Rewrite :=
 open Lean Elab Command in
 local elab "site_private " mod:ident decl:ident " as " aliasName:ident : command => do
   let base := mod.getId
-  let nm := mkPrivateNameCore base (base ++ decl.getId)
+  let hidden := mkPrivateNameCore base (base ++ decl.getId)
+  let nm := if (← getEnv).contains hidden then hidden else base ++ decl.getId
   unless (← getEnv).contains nm do throwError "missing declaration {nm}"
   let ns ← getCurrNamespace
   modifyEnv fun e => addAlias e (ns ++ aliasName.getId) nm

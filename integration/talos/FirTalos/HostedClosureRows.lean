@@ -1,5 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedGeneralSimulationHelpers
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedGeneralSimulationHelpers
+import all FirTalos.HostedEntry
+import all Fir.Wasm.Validate
 
 /-!
 # The rows of an application site
@@ -14,6 +18,8 @@ what the simulation needs to know about them.
 - `rows_checked`: the validator has checked every row on the empty stack, and
   the code after the rows starts with the empty stack.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

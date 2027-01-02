@@ -1,5 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedGeneralClosureApply
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedGeneralClosureApply
+import all FirTalos.HostedEntry
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedGeneralClosureCall
 
 /-!
 # The steps of a program with closures
@@ -9,6 +14,8 @@ closure. The source goes wrong unless the applied value is a closure. The site
 has a row for the closure or calls the apply function. A row passes too few
 arguments or all of them, and never too many.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

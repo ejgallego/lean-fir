@@ -1,6 +1,10 @@
-import FirTalos.Binary.HostedInstanceRuns
-import FirTalos.Binary.LinkerClosureTables
-import FirTalos.Binary.HostedClosureMatches
+module
+
+public import FirTalos.Binary.HostedInstanceRuns
+public import FirTalos.Binary.LinkerClosureTables
+public import FirTalos.Binary.HostedClosureMatches
+import all FirTalos.Binary.HostedInstanceRuns
+import all Fir.Wasm.Emit.ResidentRuntime
 
 /-!
 # Closure dispatch at the unrenamed hosted entry
@@ -9,6 +13,8 @@ The emitter selects the helper by dispatch index, arity and capture count.
 Only the linked table contains renamed targets. The hosted state and the
 successful host call keep the original names throughout.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

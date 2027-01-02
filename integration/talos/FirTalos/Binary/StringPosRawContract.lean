@@ -3862,12 +3862,12 @@ private theorem callSignature?_of_closed_same {linked : Fir.Wasm.Module} {f k : 
 
 open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 open private u32 requireHeapAddress load32 dynamicByteLoad equalsConst trapWhenTrue trapUnlessTrue
-  validateNatural loadNaturalParts loadDecodeByte doubleDecodedCodePoint
-  scaleDecodedCodePointBy64 appendContinuationByte
-  decodeWidthBranch decodeTwoBytes decodeThreeBytes decodeFourBytes
-  sourceParam positionParam proofParam sourceLengthLocal lowLocal highLocal
-  decodeIndexLocal widthLocal byte0Local byte1Local byte2Local byte3Local decodedCodePointLocal
+  loadNaturalParts loadDecodeByte doubleDecodedCodePoint scaleDecodedCodePointBy64
+  appendContinuationByte decodeWidthBranch decodeTwoBytes decodeThreeBytes decodeFourBytes
+  sourceParam positionParam proofParam sourceLengthLocal lowLocal highLocal decodeIndexLocal
+  widthLocal byte0Local byte1Local byte2Local byte3Local decodedCodePointLocal
   from Fir.Wasm.Emit.ResidentString
+open Fir.Wasm.Emit.ResidentString (validateNatural)
 
 private theorem checkInstructions_append {ctx : Fir.Wasm.CheckContext}
     {s : Option Fir.Wasm.OperandStack}

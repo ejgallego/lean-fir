@@ -1,5 +1,8 @@
-import FirTalos.Binary.HostedEntryRuns
-import FirTalos.HostedExternalServiceBridge
+module
+
+public import FirTalos.Binary.HostedEntryRuns
+public import FirTalos.HostedExternalServiceBridge
+import all FirTalos.HostedTrace
 
 /-!
 # Observations of programs with only internal calls
@@ -8,6 +11,8 @@ Calls enter a Wasm frame and never use the import environment. Even on
 the fault paths the machine cannot update the external world, record
 an event or create a resource failure.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

@@ -1,7 +1,9 @@
-import FirTalos.Binary.ArrayPushSlots
-import FirTalos.Binary.HelperStays
-import FirTalos.ResidentIncrement
-import FirTalos.Binary.RegionHeader
+module
+
+public import FirTalos.Binary.ArrayPushSlots
+public import FirTalos.Binary.HelperStays
+public import FirTalos.ResidentIncrement
+public import FirTalos.Binary.RegionHeader
 
 /-!
 # Incrementing a copied reference with unfinished destination slots
@@ -10,6 +12,8 @@ Compare two runs of the installed increment function. It reads only the
 referenced object's header. Both stores have this header, even though only
 one of them has received the whole array payload.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

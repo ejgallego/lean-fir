@@ -60,15 +60,15 @@ open FirTalos.DecrementPass (check_cons ifElse_flow)
 open private copySliceTrusted_body wp_copySlice_prefix wp_selectReusable_false
   adaptedSelectDoubledCapacity adaptedSelectDoubledCapacity_copySlice
   from FirTalos.Binary.LinkerByteArray
-open private copySliceFunctionFor releaseConsumedFunctionFor decodeSaturatingNatural32
-  requireLiveNatural requireHeapAddress selectReusableDestination selectDoubledCapacity
-  equalsConst trapWhenTrue trapUnlessTrue oomWhenTrue load32 validateByteArrayInput u32
-  sourceParam sourceOffsetParam destinationParam destinationOffsetParam lengthParam exactParam
-  addressLocal sourceSizeLocal destinationSizeLocal capacityLocal
-  sourceOffsetLocal destinationOffsetLocal requestedLengthLocal copyLengthLocal
-  availableLocal endLocal newSizeLocal newCapacityLocal reuseLocal
-  rawLocal savedScratchLocal objectResultLocal
+open private decodeSaturatingNatural32 requireLiveNatural requireHeapAddress
+  selectReusableDestination selectDoubledCapacity equalsConst trapWhenTrue trapUnlessTrue
+  oomWhenTrue load32 validateByteArrayInput u32 sourceParam sourceOffsetParam destinationParam
+  destinationOffsetParam lengthParam exactParam addressLocal sourceSizeLocal destinationSizeLocal
+  capacityLocal sourceOffsetLocal destinationOffsetLocal requestedLengthLocal copyLengthLocal
+  availableLocal endLocal newSizeLocal newCapacityLocal reuseLocal rawLocal savedScratchLocal
+  objectResultLocal
   from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (copySliceFunctionFor releaseConsumedFunctionFor)
 open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 
 /-! ## 0. Adapting `HelperStays.Same` for `copyBytesFunction` and `copySliceTrusted` -/

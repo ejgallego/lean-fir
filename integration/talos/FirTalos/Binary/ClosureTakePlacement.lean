@@ -27,16 +27,15 @@ open FirTalos.Binary.HelperStays FirTalos.Binary.BinaryModel
 open FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
 open FirTalos.Binary.CoreHelperStays (CallsRuntime CallsRuntimeOne)
 
-open private existingClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (existingClosureApplicationGlobals)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
   takeClosureApplicationFunction takeClosureApplicationName closureMatchFunction)
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan helperTailCalls
   RewritePlan)
-open private midPreCacheSteps
-  postCacheSteps
-  applySteps_append_ok applySteps_stay noSelfTail_of_callsNe
-  isHelper_releasedBlockRecyclerName
-  callIndex_of_mem_valid_closed from FirTalos.Binary.HostedClosureStart
+open private postCacheSteps applySteps_append_ok applySteps_stay noSelfTail_of_callsNe
+  isHelper_releasedBlockRecyclerName callIndex_of_mem_valid_closed
+  from FirTalos.Binary.HostedClosureStart
+open FirTalos.Linking (midPreCacheSteps)
 open private closureMatchLinked_adapted from FirTalos.Binary.LinkerClosureRead
 
 private theorem rewritten_take_shape {ds : Array (Array AbiKind)}

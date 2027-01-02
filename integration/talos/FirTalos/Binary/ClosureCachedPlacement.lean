@@ -13,8 +13,8 @@ open private projection_known_at from FirTalos.Binary.ClosurePlacement
 open private HasAllocator HasAllocator.keep Installed Installed.probe Installed.named
   allocator_installed allocator_planned from FirTalos.Binary.AllocOpsPlaced
 open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep helperTailCalls)
-open private availableClosedApp_split midPreCacheSteps postCacheSteps
-  from FirTalos.Binary.HostedClosureStart
+open private availableClosedApp_split postCacheSteps from FirTalos.Binary.HostedClosureStart
+open FirTalos.Linking (midPreCacheSteps)
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact compileBinaryArtifact_source floorReportBytes)
 
 /-- The linker inserts the pair after the input cache slots and allocator. -/

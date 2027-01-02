@@ -108,6 +108,7 @@ import FirTalos.HostedNullaryContract
 import FirTalos.HostedReadResolver
 import FirTalos.HostedReadModule
 import FirTalos.HostedImportSequence
+import FirTalos.HostedImportSequenceCheck
 import FirTalos.HostedAllocateStep
 import FirTalos.HostedIncrement
 import FirTalos.HostedDecrement

@@ -1,4 +1,6 @@
-import FirTalos.Binary.ExternalStages
+module
+
+public import FirTalos.Binary.ExternalStages
 
 /-!
 # Runtime and declaration helpers after pruning
@@ -6,6 +8,8 @@ import FirTalos.Binary.ExternalStages
 Both families share the same renumbering of globals. A helper needs to
 have the promised image only if a definition with its name survives.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalSlots

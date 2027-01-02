@@ -11,9 +11,10 @@ open FirTalos.Linker (Code Free Front Placed Falls Layout bind_ok regl reglOne s
 open FirTalos.Binary.NonAllocatingCoreContract
 
 open Fir.Wasm.Emit.ResidentLinker (applyStep)
-open private isClosureApplicationOperation installClosureApplicationGlobals
-  clearClosureApplication equalsConst loadFlags validateInput
+open private installClosureApplicationGlobals equalsConst loadFlags validateInput
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
   ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining closureProjectionSuffix?
   closureHeapBody requireActiveClosureApplication finishClosureProjection
@@ -348,7 +349,7 @@ theorem closureProj_does_with {P : Nat → Nat → Bool → Prop} {op : RuntimeO
         change op' = .closureProj fn arity fixed index result at hbOp
         subst hbOp
         have hCoordEq : coord = (index, result) := by
-          unfold closureProjectionCoordinate? at hC
+          simp only [closureProjectionCoordinate?] at hC
           split at hC
           · exact (Option.some.inj hC).symm
           · cases hC; rfl

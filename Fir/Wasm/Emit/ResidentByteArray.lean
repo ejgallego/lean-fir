@@ -461,7 +461,7 @@ private def validateByteArrayInput (validation : InputValidation)
         .br copyLoopLabel]]] }
 
 /-- Consume one ByteArray reference after copying it to a fresh destination. -/
-private def releaseConsumedFunctionFor (validation : InputValidation) : Function := {
+@[no_expose] def releaseConsumedFunctionFor (validation : InputValidation) : Function := {
   name := releaseConsumedName
   params := #[(destinationParam, .object)]
   results := #[]
@@ -775,7 +775,7 @@ private def getFunctionFor (inputValidation : InputValidation)
 
 @[no_expose] def getFunction : Function := getFunctionFor .checked .checked
 
-private def ugetFunctionFor (inputValidation : InputValidation)
+@[no_expose] def ugetFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation)
     (declaration : Name) (width : Nat)
     (result : AbiKind) (load : Instruction) : Function := {
@@ -795,7 +795,7 @@ private def ugetFunctionFor (inputValidation : InputValidation)
     dataAddress sourceParam indexLocal ++
     [load, .ret] }
 
-private def wideSetFunctionFor (inputValidation : InputValidation)
+@[no_expose] def wideSetFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation)
     (declaration : Name) (width : Nat)
     (valueKind : AbiKind) (store : Instruction) : Function := {
@@ -899,7 +899,7 @@ private def appendByteAddress (object : FVarId) : List Instruction := [
   .localGet sizeLocal,
   .i32Add]
 
-private def pushFunctionFor (validation : InputValidation) : Function := {
+@[no_expose] def pushFunctionFor (validation : InputValidation) : Function := {
   name := externalName `ByteArray.push
   params := #[(destinationParam, .object), (valueParam, .uint8)]
   results := #[.object]
@@ -1003,7 +1003,7 @@ private def decodeAppendCount (validation : ProofIndexValidation) :
       .i32LtU]
   | .trusted => [])
 
-private def pushUInt64LEFunctionFor (inputValidation : InputValidation)
+@[no_expose] def pushUInt64LEFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) : Function := {
   name := externalName `ByteArray.pushUInt64LE
   params := #[(destinationParam, .object), (valueParam, .uint64),
@@ -1076,7 +1076,7 @@ private def decodeSaturatingNatural32 (value dest : FVarId) : List Instruction :
             [.i32Const .uint32 0xffffffff, .localSet dest]])
         [.i32Const .uint32 0xffffffff, .localSet dest]])]
 
-private def copySliceFunctionFor (validation : InputValidation) : Function := {
+@[no_expose] def copySliceFunctionFor (validation : InputValidation) : Function := {
   name := externalName `ByteArray.copySlice
   params := #[(sourceParam, .object), (sourceOffsetParam, .tobject),
     (destinationParam, .object), (destinationOffsetParam, .tobject),

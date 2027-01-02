@@ -1,4 +1,11 @@
-import FirTalos.HostedGeneralSimulationHelpers
+module
+
+public import FirTalos.HostedGeneralSimulationHelpers
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedAllocation
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedSteps
 
 /-!
 # Runtime literal execution with arbitrary source and target frames
@@ -6,6 +13,8 @@ import FirTalos.HostedGeneralSimulationHelpers
 Both allocators report the exact aligned request on a shortage. Successful
 execution extends the address map and preserves every caller frame.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

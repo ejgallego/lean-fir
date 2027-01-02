@@ -1,4 +1,8 @@
-import FirTalos.Binary.RoutedRows
+module
+
+public import FirTalos.Binary.RoutedRows
+
+@[expose] public section
 
 set_option autoImplicit false
 

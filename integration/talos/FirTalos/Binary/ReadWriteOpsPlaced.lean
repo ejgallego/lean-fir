@@ -1,6 +1,19 @@
-import FirTalos.Binary.IncrementPlaced
-import FirTalos.ResidentUnbox
-import Fir.Wasm.InstructionLaws
+module
+
+public import FirTalos.Binary.IncrementPlaced
+public import FirTalos.ResidentUnbox
+public import Fir.Wasm.InstructionLaws
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentCallSite
+import all Fir.Wasm.Emit.ResidentFloat
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentMutation
+import all Fir.Wasm.Emit.ResidentRelease
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentByteArray
+import all Fir.Wasm.Emit.ResidentString
+import all Fir.Wasm.Emit.ResidentArray
+import all FirTalos.Binary.HelperStays
 
 /-!
 # The code for read, mutation, tag-setter, unbox, and delete runtime operations
@@ -30,6 +43,8 @@ so all **13** non-allocating core operations share ONE `(c, ρ)`:
 (+ 12. `.inc` from `IncrementPlaced`, 13. `.dec 1` from `DecrementPlaced`)
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
@@ -50,10 +65,8 @@ open Fir.Wasm.Emit.TailCall (containsDirectSelfTailCall instructionContainsDirec
 section SharedHelpers
 
 private theorem fvarId_eq_of_beq {a b : FVarId} (h : (a == b) = true) : a = b := by
-  cases a with
-  | mk x =>
-    cases b with
-    | mk y => exact congrArg FVarId.mk (beq_iff_eq.mp h)
+  haveI := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
+  exact eq_of_beq h
 
 private theorem pair_fvar_abi_eq_of_beq {a b : FVarId × AbiKind} (h : (a == b) = true) : a = b := by
   cases a; cases b
@@ -228,11 +241,11 @@ def getTagInlineCode : List Instruction :=
 def GetTags : Maker := fun op p f =>
   op = .getTag ∧ f = getTagFunction ∧ p = getTagInlineCode
 
-theorem getTag_helper : isHelper getTagName = true := by decide +kernel
+theorem getTag_helper : isHelper getTagName = true := by decide_names
 
 theorem getTag_free : Free getTagName :=
   Under.free (pre := "fir_getTag") (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide_names)
 
 theorem getTag_no_calls : Calls (fun _ => False) getTagFunction.body := by
   unfold getTagFunction
@@ -436,11 +449,11 @@ def IsShared (op : RuntimeOp) : Prop := op = .isShared
 def IsShareds : Maker := fun op p f =>
   op = .isShared ∧ f = isSharedFunction ∧ p = [.call (.declaration f.name)]
 
-theorem isShared_helper : isHelper isSharedName = true := by decide +kernel
+theorem isShared_helper : isHelper isSharedName = true := by decide_names
 
 theorem isShared_free : Free isSharedName :=
   Under.free (pre := "fir_isShared") (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide_names)
 
 theorem isShared_no_calls : Calls (fun _ => False) isSharedFunction.body := by
   unfold isSharedFunction
@@ -677,8 +690,8 @@ theorem floatScalarProj_facts {width off : Nat} {f : Function}
   · simp only [hLt, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at h
     subst f
     have hU := floatScalarProj_under width off
-    have hHelp := Under.helper hU (by decide +kernel) (by decide +kernel)
-    have hFree := Under.free hU (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    have hHelp := Under.helper hU (by decide +kernel) (by decide_names)
+    have hFree := Under.free hU (by decide +kernel) (by decide +kernel) (by decide_names)
     refine ⟨hHelp, hFree, ?_, settled_of_silent hFree.1 ?_, ?_, by simp⟩
     · simp [requireHeader, requireHeapAddress, equalsConst, Calls, CallsOne]
     · simp [requireHeader, requireHeapAddress, equalsConst, Calls, CallsOne]
@@ -788,8 +801,8 @@ theorem objectProj_facts {index : Nat} {result : AbiKind} {f : Function}
     cases hEq
     have hU := objectProj_under hN
     exact wordProjection_facts
-      (Under.helper hU (by decide +kernel) (by decide +kernel))
-      (Under.free hU (by decide +kernel) (by decide +kernel) (by decide +kernel))
+      (Under.helper hU (by decide +kernel) (by decide_names))
+      (Under.free hU (by decide +kernel) (by decide +kernel) (by decide_names))
 
 theorem usizeProj_facts {index : Nat} {f : Function}
     (h : usizeProjectionFunction index = .ok f) :
@@ -804,8 +817,8 @@ theorem usizeProj_facts {index : Nat} {f : Function}
     cases hEq
     have hU := usizeProj_under hN
     exact wordProjection_facts
-      (Under.helper hU (by decide +kernel) (by decide +kernel))
-      (Under.free hU (by decide +kernel) (by decide +kernel) (by decide +kernel))
+      (Under.helper hU (by decide +kernel) (by decide_names))
+      (Under.free hU (by decide +kernel) (by decide +kernel) (by decide_names))
 
 theorem scalarProj_facts {width off : Nat} {kind : AbiKind} {f : Function}
     (h : scalarProjectionFunction width off kind = .ok f) :
@@ -819,8 +832,8 @@ theorem scalarProj_facts {width off : Nat} {kind : AbiKind} {f : Function}
     obtain ⟨fieldOff, _, hEq⟩ := bind_ok h
     cases hEq
     have hU := scalarProj_under hN
-    have hHelp := Under.helper hU (by decide +kernel) (by decide +kernel)
-    have hFree := Under.free hU (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    have hHelp := Under.helper hU (by decide +kernel) (by decide_names)
+    have hFree := Under.free hU (by decide +kernel) (by decide +kernel) (by decide_names)
     refine ⟨hHelp, hFree, ?_, settled_of_silent hFree.1 ?_, ?_, by simp⟩
     · simp [projectionHeapBody, liveConstructorProjectionBody,
         requireFlag, loadFlags, equalsConst, Calls, CallsOne, Calls.append]
@@ -1240,18 +1253,18 @@ def Unboxes : Maker := fun op p f =>
 
 theorem unbox_helper (kind : BoxedScalarKind) :
     isHelper (emittedFunction kind).name = true := by
-  cases kind <;> decide +kernel
+  cases kind <;> decide_names
 
 theorem unbox_free (kind : BoxedScalarKind) :
     Free (emittedFunction kind).name := by
   cases kind with
-  | uint8 => exact Under.free (pre := "fir_unbox_uint8") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  | uint16 => exact Under.free (pre := "fir_unbox_uint16") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  | uint32 => exact Under.free (pre := "fir_unbox_uint32") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  | uint64 => exact Under.free (pre := "fir_unbox_uint64") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  | usize => exact Under.free (pre := "fir_unbox_usize") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  | float32 => exact Under.free (pre := "fir_float32_unbox") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  | float => exact Under.free (pre := "fir_float_unbox") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  | uint8 => exact Under.free (pre := "fir_unbox_uint8") (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+  | uint16 => exact Under.free (pre := "fir_unbox_uint16") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide_names)
+  | uint32 => exact Under.free (pre := "fir_unbox_uint32") (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+  | uint64 => exact Under.free (pre := "fir_unbox_uint64") (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+  | usize => exact Under.free (pre := "fir_unbox_usize") (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+  | float32 => exact Under.free (pre := "fir_float32_unbox") (by decide_names) (by decide_names) (by decide_names) (by decide_names)
+  | float => exact Under.free (pre := "fir_float_unbox") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide_names)
 
 theorem unbox_no_calls (kind : BoxedScalarKind) :
     Calls (fun _ => False) (emittedFunction kind).body := by
@@ -1611,16 +1624,16 @@ theorem tagSetter_under (ordinal : Nat) : Under "fir_set_tag_" (tagSetterName or
   under_numbered "fir_set_tag_" ordinal
 
 theorem setter_helper (ordinal : Nat) : isHelper (setterName ordinal) = true :=
-  Under.helper (setter_under ordinal) (by decide +kernel) (by decide +kernel)
+  Under.helper (setter_under ordinal) (by decide +kernel) (by decide_names)
 
 theorem setter_free (ordinal : Nat) : Free (setterName ordinal) :=
-  Under.free (setter_under ordinal) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  Under.free (setter_under ordinal) (by decide +kernel) (by decide +kernel) (by decide_names)
 
 theorem tagSetter_helper (ordinal : Nat) : isHelper (tagSetterName ordinal) = true :=
-  Under.helper (tagSetter_under ordinal) (by decide +kernel) (by decide +kernel)
+  Under.helper (tagSetter_under ordinal) (by decide +kernel) (by decide_names)
 
 theorem tagSetter_free (ordinal : Nat) : Free (tagSetterName ordinal) :=
-  Under.free (tagSetter_under ordinal) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  Under.free (tagSetter_under ordinal) (by decide +kernel) (by decide +kernel) (by decide_names)
 
 theorem objectSet_facts {ordinal index : Nat} {field : AbiKind} {f : Function}
     (h : setterFunction ordinal (.objectSet index field) = .ok f) :
@@ -1939,13 +1952,17 @@ private theorem toDigitsCore_ne_h (fuel n : Nat) (ds : List Char)
     (hDs : ∀ c ∈ ds, c ≠ 'h') :
     ∀ c ∈ Nat.toDigitsCore 10 fuel n ds, c ≠ 'h' := by
   induction fuel generalizing n ds with
-  | zero => exact hDs
+  | zero => rw [Fir.LeanIR.CoreBodies.nat_toDigitsCore_zero]; exact hDs
   | succ f ih =>
-    unfold Nat.toDigitsCore
-    dsimp only
+    rw [Fir.LeanIR.CoreBodies.nat_toDigitsCore_succ]
     have hDig : Nat.digitChar (n % 10) ≠ 'h' := by
       have hLt : n % 10 < 10 := Nat.mod_lt n (by omega)
-      have : ∀ k < 10, Nat.digitChar k ≠ 'h' := by decide +kernel
+      have : ∀ k < 10, Nat.digitChar k ≠ 'h' := by
+        intro k small same
+        have code := Nat.toNat_digitChar_of_lt_ten small
+        rw [same] at code
+        have : 'h'.toNat = 104 := by decide
+        omega
       exact this _ hLt
     split
     · intro c hc; rcases List.mem_cons.mp hc with rfl | hc
@@ -1967,15 +1984,16 @@ private theorem releaseHeader_ne_releaseName (ordinal : Nat) :
     simpa [String.toList_append] using this
   have hIn : 'h' ∈ (toString ordinal).toList := by
     rw [← hChars]; simp
-  have hDig : ∀ c ∈ Nat.toDigits 10 ordinal, c ≠ 'h' :=
-    toDigitsCore_ne_h (ordinal + 1) ordinal [] (fun _ h => nomatch h)
-  exact hDig 'h' (by simpa [toString, Nat.repr] using hIn) rfl
+  have hDig : ∀ c ∈ Nat.toDigits 10 ordinal, c ≠ 'h' := by
+    rw [Fir.LeanIR.CoreBodies.nat_toDigits_eq]
+    exact toDigitsCore_ne_h (ordinal + 1) ordinal [] (fun _ h => nomatch h)
+  exact hDig 'h' (by simpa [toString, Nat.toList_repr] using hIn) rfl
 
 theorem delete_settled (ordinal : Nat) (recycle : Bool) :
     Settled (deleteWrapper ordinal recycle) where
   name := (release_free ordinal).1
   calls := (delete_calls ordinal recycle).imp (fun n h => by
-    rcases h with rfl | ⟨_, rfl⟩ <;> decide +kernel) _
+    rcases h with rfl | ⟨_, rfl⟩ <;> decide_names) _
   tail := by
     cases recycle with
     | false =>

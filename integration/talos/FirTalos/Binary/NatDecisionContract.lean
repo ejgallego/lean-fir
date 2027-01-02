@@ -2152,8 +2152,8 @@ open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan appl
   isTailCallStep requiresMaterializedBodies rewriteProbeName rewriteProbeLabel RewritePlan
   helperTailCalls availableCallSiteRewrites rewriteFunctionBatch callSiteRewritesForStep)
 open Fir.Wasm.Emit.ResidentLinker (sourceTailCalls)
-open private natDecisionCallSiteRewriteFor natAddCallSiteRewriteFor natSubCallSiteRewriteFor
-  from Fir.Wasm.Emit.ResidentBigNumeric
+open private natDecisionCallSiteRewriteFor from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (natAddCallSiteRewriteFor natSubCallSiteRewriteFor)
 open Fir.Wasm.Emit.ResidentBigNumeric (natDecisionCallSiteBody internalCallSiteRewrites
   inlineDecisionLeftLocal inlineDecisionRightLocal inlineDecisionResultLocal replacementNames)
 open Fir.Wasm.Emit.ResidentCache (markPersistentName)

@@ -9,7 +9,7 @@ set_option autoImplicit false
 namespace FirTalos.Linking
 open Fir.Wasm Fir.Wasm.Emit Fir.Compiler.Contract Fir.Compiler.Coverage
 open FirTalos.Linker FirTalos.Binary.HelperStays
-open private isClosureApplicationOperation from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
 open Fir.Wasm.Emit.BinaryNames (rewrite operation)
 open Fir.Wasm.Emit.ResidentLinker (availableCallSiteRewrites)
 open private installFunctions_init_globals refineFunctionLocals_body

@@ -1,6 +1,9 @@
-import FirTalos.HostedClosureCode
-import FirTalos.HostedClosureMachine
-import FirTalos.HostedGeneralExternalCall
+module
+
+public import FirTalos.HostedClosureCode
+public import FirTalos.HostedClosureMachine
+public import FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedTrace
 
 /-!
 # No other call during a closure application
@@ -17,6 +20,8 @@ The guard `strict` is not enough. A run can go on after the source has stopped, 
 does not have the type that the program declares. A host may then return any object, also a closure with
 a descriptor that does not fit its function. `HostedClosureIdleCheck` runs such a program.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

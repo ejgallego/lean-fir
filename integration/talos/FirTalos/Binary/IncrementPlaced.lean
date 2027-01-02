@@ -1,5 +1,11 @@
-import FirTalos.Binary.DecrementPlaced
-import FirTalos.Binary.LinkerFlow
+module
+
+public import FirTalos.Binary.DecrementPlaced
+public import FirTalos.Binary.LinkerFlow
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.HelperStays
 
 /-!
 # The code for an increment
@@ -7,6 +13,8 @@ import FirTalos.Binary.LinkerFlow
 The linker puts the call of a generated helper in the place of an increment. Its own step
 does this, and so do the two steps for strings, which run that step first when they need it.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedTactic false
@@ -41,14 +49,14 @@ theorem increment_under {k amount : Nat} {check : Bool} {f : Function} (made : i
     Under "fir_inc_" f.name = true := by cases made; exact under_numbered _ _
 
 theorem increment_free {k amount : Nat} {check : Bool} {f : Function} (made : incrementFunction k amount check = .ok f) : Free f.name :=
-  Under.free (increment_under made) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  Under.free (increment_under made) (by decide +kernel) (by decide +kernel) (by decide_names)
 
 theorem increment_rooted {a : Array Function} {k amount : Nat} {check : Bool} {f : Function} (made : incrementFunction k amount check = .ok f)
     (mem : f ∈ a) : Rooted a f where
   here := ⟨f, mem, .refl f⟩
   settled := ⟨(increment_free made).1, (increment_silent made).imp (fun _ h => h.elim) _, silent_open (increment_silent made)⟩
   calls := (increment_silent made).imp (fun _ h => h.elim) _
-  helper := Under.helper (increment_under made) (by decide +kernel) (by decide +kernel)
+  helper := Under.helper (increment_under made) (by decide +kernel) (by decide_names)
   real := by cases made; simp
 
 theorem increments_puts {op : RuntimeOp} (one : IsIncrement op) (m : Fir.Wasm.Module) :

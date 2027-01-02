@@ -1,6 +1,9 @@
-import FirTalos.Binary.DecrementCount
-import FirTalos.Binary.DecrementHeld
-import FirTalos.Binary.DecrementLinker
+module
+
+public import Fir.LeanIR.CoreBodies
+public import FirTalos.Binary.DecrementCount
+public import FirTalos.Binary.DecrementHeld
+public import FirTalos.Binary.DecrementLinker
 
 /-!
 # Positions in a straight list of instructions
@@ -9,6 +12,8 @@ What the analysis of `ResidentCallSite` says about positions: a matching call
 follows reads of its arguments (`match_gets`), and a literal is known until its
 local is written (`lit_succ`).
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -40,12 +45,13 @@ theorem Good.mono {σ : Type} {m : Wasm.Module} {env : Wasm.HostEnv σ} {I : Was
   | loop s a b _ _ => exact .loop (s.trans sub) a b
   | iff s a b c _ _ _ => exact .iff (s.trans sub) a b c
 
-theorem var_eq {x y : FVarId} (h : (x == y) = true) : x = y := by
-  obtain ⟨x⟩ := x
-  obtain ⟨y⟩ := y
-  exact congrArg _ (eq_of_beq (α := Lean.Name) h)
+theorem var_eq {x y : FVarId} (h : (x == y) = true) : x = y :=
+  haveI := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
+  eq_of_beq h
 
-theorem var_refl (x : FVarId) : (x == x) = true := beq_self_eq_true x.name
+theorem var_refl (x : FVarId) : (x == x) = true :=
+  haveI := Fir.LeanIR.CoreBodies.fvarId_lawfulBEq
+  beq_self_eq_true x
 
 /-- At this position, the local holds a positive literal. -/
 def lit (p : List Instruction) (n : Nat) (a : FVarId) : Bool := literalFactAt p.toArray n a .positiveTaggedNat

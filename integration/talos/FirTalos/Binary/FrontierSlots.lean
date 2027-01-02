@@ -1,7 +1,12 @@
-import FirTalos.Binary.OperationCode
-import FirTalos.Binary.BinaryPureBridge
-import FirTalos.Binary.HostedClosureStart
-import FirTalos.Binary.CoreHelperStays
+module
+
+public import FirTalos.Binary.OperationCode
+public import FirTalos.Binary.BinaryPureBridge
+public import FirTalos.Binary.HostedClosureStart
+public import FirTalos.Binary.CoreHelperStays
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.BinaryPureBridge
+import all FirTalos.Binary.HostedClosureStart
 
 /-!
 # The slots and the frontier through the linker
@@ -10,6 +15,8 @@ The linker counts two globals for each initializer and numbers its own globals f
 initializers, so the count of the source is the count at every step. The allocator comes before every other step that adds
 a global, so its frontier is the first global behind the slots, and every later global is above it.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedTactic false
@@ -23,8 +30,8 @@ open FirTalos.Linker (Code PlanResult persistentPlan probeModule bind_ok Front F
 open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan applyStepsPlanned
   helperTailCalls isTailCallStep requiresMaterializedBodies rewriteProbeName)
 open Fir.Wasm.Emit.ResidentCache (cacheSetFunction installCacheAwareRewind)
-open private installClosureApplicationGlobals isClosureApplicationOperation
-  from Fir.Wasm.Emit.ResidentRuntime
+open private installClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
 open Fir.Wasm.Emit.ResidentRuntime (validateOutput)
 open private step_preserves_data_and_init persistent_preserves_data_and_init persistent_preserves_globals
   from FirTalos.Binary.BinaryPureBridge

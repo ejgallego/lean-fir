@@ -1,4 +1,9 @@
-import FirTalos.Binary.TailStable
+module
+
+public import FirTalos.Binary.TailStable
+import all Fir.Wasm.Emit.TailCall
+
+@[expose] public section
 
 set_option autoImplicit false
 open Fir.Wasm.Emit

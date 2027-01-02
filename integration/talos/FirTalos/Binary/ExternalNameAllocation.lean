@@ -1,7 +1,14 @@
-import FirTalos.Binary.ExternalNameGrowth
-import FirTalos.Binary.LinkerPlan
-import FirTalos.Binary.CoreHelperStays
-import Fir.Wasm.Emit.ResidentScalarBox
+module
+
+public import FirTalos.Binary.ExternalNameGrowth
+public import FirTalos.Binary.LinkerPlan
+public import FirTalos.Binary.CoreHelperStays
+public import Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentConstructor
+import all Fir.Wasm.Emit.ResidentClosureAllocation
+import all Fir.Wasm.Emit.ResidentLiteral
+import all Fir.Wasm.Emit.ResidentScalarBox
+import all Fir.Wasm.Emit.ResidentAllocator
 
 /-!
 # Function-name growth for allocation-oriented linker steps
@@ -9,6 +16,8 @@ import Fir.Wasm.Emit.ResidentScalarBox
 These installers preserve incoming function names and add only local helper
 names.  The result is quantified over every module accepted by each installer.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalNames
@@ -229,7 +238,8 @@ section Literals
 open Fir.Wasm.Emit.ResidentLiteral
 open Fir.Wasm.Concrete
 open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
-open private rewriteInstruction naturalFunction stringFunction from Fir.Wasm.Emit.ResidentLiteral
+open private rewriteInstruction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (naturalFunction stringFunction)
 open Fir.Wasm.Emit.ResidentLiteral (Binding Binding.operation Binding.name Binding.function
   Binding.mk installBinding rewriteFunction operationName internalizeMatching)
 

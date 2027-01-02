@@ -1,7 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedCallFrames
-import FirTalos.HostedGeneralInternalFallback
-import FirTalos.HostedGeneralErasure
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedCallFrames
+public import FirTalos.HostedGeneralInternalFallback
+public import FirTalos.HostedGeneralErasure
+import all FirTalos.HostedEntry
+import all FirTalos.HostedBackend
+import all FirTalos.HostedGeneralInternalFallback
+import all Fir.Wasm.Lower
 
 /-!
 # Erased calls and cache continuations in the general hosted simulation
@@ -19,6 +25,8 @@ unreachable under `Accepted`. The remaining callbacks in
 publication. Its lowering premise describes the module before routing
 and tail-call elimination.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

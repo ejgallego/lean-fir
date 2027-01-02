@@ -1,4 +1,7 @@
-import FirTalos.Binary.OperationCode
+module
+
+public import FirTalos.Binary.OperationCode
+import all FirTalos.HostedBackend
 
 /-!
 # Declaration calls in the linker probe
@@ -6,6 +9,8 @@ import FirTalos.Binary.OperationCode
 Each imported declaration has a block in the probe. Record the change to
 that block only. Other blocks can be rewritten to unrelated sequences.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Binary.ExternalSlots

@@ -1,4 +1,6 @@
-import FirTalos.Binary.HostedIncrement
+module
+
+public import FirTalos.Binary.HostedIncrement
 
 /-!
 # Marking a value permanent in both memories
@@ -7,6 +9,8 @@ Marking a value changes headers all over the heap. `Marked` says which: the head
 old header with the mark, and every other byte stays. The source heap after the marking says for each object whether it is marked.
 So the marking has the same effect in the hosted and in the linked memory.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

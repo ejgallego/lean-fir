@@ -1,4 +1,6 @@
-import FirTalos.Adapter
+module
+
+public import FirTalos.Adapter
 
 /-!
 # Computing instruction bodies for resident helper proofs
@@ -9,6 +11,8 @@ body by reflexivity with those indices as variables. The soundness proof
 checks the supplied indices against the actual module. It needs no
 assumption about the order, completeness or uniqueness of the call list.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -22,7 +26,7 @@ inductive Fragment where
   | string | bigNat | array | byteArray | bitwise | intMul | shiftLeft
   deriving BEq
 
-private def Fragment.accepts (k : Fragment) : Fir.Wasm.Instruction → Bool
+def Fragment.accepts (k : Fragment) : Fir.Wasm.Instruction → Bool
   | .globalGet .. | .globalSet .. | .i32Load8U .. | .i32Store8 .. | .unreachable =>
       k != .intMul && k != .shiftLeft
   | .i32Ne | .i32GtU | .i32Load .. | .i32Store .. => k != .shiftLeft

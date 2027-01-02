@@ -1,6 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedStoreSteps
-import FirTalos.HostedGeneralSimulationHelpers
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedStoreSteps
+public import FirTalos.HostedGeneralSimulationHelpers
+import all FirTalos.HostedAllocation
 
 /-!
 # Allocating calls of the hosts with reuse
@@ -10,6 +13,8 @@ Otherwise the address space has no room at the frontier, and the run ends with
 exactly that report. The caller learns the change of the frontier in terms of
 the bytes that the source counts.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedReuse

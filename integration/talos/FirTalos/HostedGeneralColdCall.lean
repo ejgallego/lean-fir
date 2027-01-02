@@ -1,4 +1,7 @@
-import FirTalos.HostedGeneralFrameRelV2
+module
+
+public import FirTalos.HostedGeneralFrameRelV2
+import all FirTalos.HostedDirectCallContract
 
 /-!
 # Entering the evaluator on a cold cache access
@@ -8,6 +11,8 @@ call and the target guard, derive the evaluator's result kind from lowering,
 and save the actual publication and binding code on the caller stack.
 No allocation or external service is needed on this part of the path.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,5 +1,8 @@
-import FirTalos.Binary.HeldBlocks
-import FirTalos.ResidentIncrement
+module
+
+public import FirTalos.Binary.HeldBlocks
+public import FirTalos.ResidentIncrement
+import all Fir.Wasm.Emit.ResidentRelease
 
 /-!
 # `delete` in the linked module
@@ -9,6 +12,8 @@ recycler. On every call that the guard of the hosted model accepts, it has the
 same effect as the hosted `delete`: the object is dead and its block is in the
 free lists. `delete` of an erased reference changes nothing.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking
@@ -41,8 +46,8 @@ theorem deleteWrapper_adapted {sm : Fir.Wasm.Module} {ordinal release recycle : 
     (one : FirTalos.callIndex? sm (.declaration releaseHeaderName) = some release)
     (two : FirTalos.callIndex? sm (.declaration recycleName) = some recycle) :
     FirTalos.instructions sm (deleteWrapper ordinal true) [] (deleteWrapper ordinal true).body = .ok (deleteProgram release recycle) := by
-  have o : FirTalos.findFVar? [(objectParam, Fir.Wasm.AbiKind.object), (addressLocal, .uint32)] objectParam = some 0 := by decide
-  have a : FirTalos.findFVar? [(objectParam, Fir.Wasm.AbiKind.object), (addressLocal, .uint32)] addressLocal = some 1 := by decide
+  have o : FirTalos.findFVar? [(objectParam, Fir.Wasm.AbiKind.object), (addressLocal, .uint32)] objectParam = some 0 := by simp [FirTalos.findFVar?]
+  have a : FirTalos.findFVar? [(objectParam, Fir.Wasm.AbiKind.object), (addressLocal, .uint32)] addressLocal = some 1 := by simp [FirTalos.findFVar?, objectParam, addressLocal]
   simp [deleteWrapper, deleteAlignedBody, deleteLiveBody, deleteReleasedBody, finishReleaseBody, equalsConst, Fir.Wasm.Emit.ResidentRelease.u32,
     FirTalos.instructions, FirTalos.instruction, o, a, one, two, Bind.bind, Except.bind, pure, Except.pure, deleteProgram, finishProgram]
   decide

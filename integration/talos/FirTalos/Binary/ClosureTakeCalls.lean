@@ -1,6 +1,12 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.ClosureTakeStart
-import FirTalos.Binary.ClosureIncrement
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.ClosureTakeStart
+public import FirTalos.Binary.ClosureIncrement
+import all Fir.Wasm.Emit.ResidentRuntime
+import all FirTalos.Binary.CoreHelperStays
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -11,9 +17,11 @@ open FirTalos.Binary.HelperStays
 open FirTalos.Binary.CoreHelperStays (CallsRuntime CallsRuntimeOne)
 
 open private closureDescriptorApplicationBody beginClosureApplication checkedClosureWord
-  projectedCaptureCount retainClosureCaptures retainClosureCapture clearClosureApplication
-  liveClosureBody requireFlag loadFlags equalsConst
+  retainClosureCapture liveClosureBody requireFlag loadFlags equalsConst
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
+open Fir.Wasm.Emit.ResidentRuntime (retainClosureCaptures)
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open Fir.Wasm.Emit.ResidentRuntime (takeClosureApplicationFunction ClosureApplicationGlobals
   ClosureApplicationGlobals.mk closureHeapBody)
 open Fir.Wasm.Emit.ResidentRuntime (offset)

@@ -1322,7 +1322,8 @@ section LastRetHelpers
 
 open private typedAddressResult from Fir.Wasm.Emit.ResidentConstructor
 open private partialApplicationFunctionForKey from Fir.Wasm.Emit.ResidentClosureAllocation
-open private naturalFunction stringFunction retagAddress from Fir.Wasm.Emit.ResidentLiteral
+open private retagAddress from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (naturalFunction stringFunction)
 
 private theorem getLast?_append_of_getLast?_eq {α : Type} {xs ys : List α} {a : α}
     (h : ys.getLast? = some a) : (xs ++ ys).getLast? = some a := by

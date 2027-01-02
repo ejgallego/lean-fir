@@ -1,8 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.ClosureReuseHeap
-import FirTalos.HostedClosureFields
-import FirTalos.HostedClosureRows
-import FirTalos.HostedClosureShapes
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.ClosureReuseHeap
+public import FirTalos.HostedClosureFields
+public import FirTalos.HostedClosureRows
+public import FirTalos.HostedClosureShapes
+import all FirTalos.HostedContinuation
 
 /-!
 # The row of a closure application on both hosts
@@ -19,6 +22,8 @@ transfer, and the projections that the row emits are the ones the host expects.
 
 The lemmas hold with and without reuse.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

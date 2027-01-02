@@ -14,9 +14,10 @@ open Fir.Wasm Fir.Wasm.Emit
 open HelperExports (Post)
 open private internalizeOperation internalizeOperationWithCallSiteRewrites rewriteRuntimeFunction
   validateInput getObjTagNatFunction installClosureApplicationGlobals
-  isClosureApplicationOperation closureDescriptorApplicationBody checkedClosureWord
-  checkedProjectionOffset rewriteRuntimeInstructionBatch
+  closureDescriptorApplicationBody checkedClosureWord checkedProjectionOffset
+  rewriteRuntimeInstructionBatch
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
 open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked validateOutput
   objectProjectionFunction usizeProjectionFunction scalarProjectionFunction
   closureProjectionFunction ClosureApplicationGlobals closureMatchFunction

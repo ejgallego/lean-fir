@@ -9,7 +9,7 @@ set_option autoImplicit false
 namespace FirTalos.Linking.Joint
 open Lean Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.HostedSteps FirTalos.Binary.BinaryModel
-open private projectedCaptureCount from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open private closureHeader_facts closureMetadata_facts from FirTalos.Binary.LinkerClosureRead
 
 /-- The selected metadata row and the successful take are determined by a

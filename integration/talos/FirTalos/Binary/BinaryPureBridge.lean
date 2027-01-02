@@ -1265,8 +1265,9 @@ end
 
 section
 open private internalizeOperation internalizeOperationWithCallSiteRewrites
-  installClosureApplicationGlobals isClosureApplicationOperation
+  installClosureApplicationGlobals
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation)
 open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
   validateOutput)
 private theorem meta_rt_out {a : Fir.Wasm.Module} (m : Fir.Wasm.Module)

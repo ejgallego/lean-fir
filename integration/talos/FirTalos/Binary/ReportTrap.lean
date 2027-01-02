@@ -1,9 +1,13 @@
-import FirTalos.Binary.HostedAgrees
-import FirTalos.Binary.LinkedFault
+module
+
+public import FirTalos.Binary.HostedAgrees
+public import FirTalos.Binary.LinkedFault
 
 /-! A trap can expose a sequence of reports. The trapping store determines
 whether the decoder returns the entire sequence or a prefix with an
 exhaustion witness. Every such witness is checked on the actual binary run. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,7 +1,10 @@
-import FirTalos.Binary.HostedStoreRuns
-import FirTalos.Binary.HostedStoreStart
-import FirTalos.Binary.HostedSized
-import FirTalos.Binary.Supplied
+module
+
+public import FirTalos.Binary.HostedStoreRuns
+public import FirTalos.Binary.HostedStoreStart
+public import FirTalos.Binary.HostedSized
+public import FirTalos.Binary.Supplied
+import all FirTalos.Binary.BinaryPureBridge
 
 /-!
 # The extra call made by the binary observer
@@ -11,6 +14,8 @@ step earlier with a call instruction. Insert that call in the hosted machine
 and carry its return frame below the existing frames. Calls may return,
 trap for lack of resources, or keep running forever.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

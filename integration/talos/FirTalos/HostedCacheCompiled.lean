@@ -1,8 +1,13 @@
-import FirTalos.HostedCacheGuard
-import FirTalos.HostedDirectCall
-import FirTalos.HostedGeneralSimulationHelpers
+module
+
+public import FirTalos.HostedCacheGuard
+public import FirTalos.HostedDirectCall
+public import FirTalos.HostedGeneralSimulationHelpers
+import all Fir.Wasm.Validate
 
 /-! # Recovering the guard and its continuation from a compiled nullary call -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

@@ -1,10 +1,20 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedGeneralClosureSteps
-import FirTalos.HostedGeneralFrameRelV2
-import FirTalos.HostedMemRel
-import FirTalos.HostedInstanceImage
-import FirTalos.HostedCacheRepublish
-import FirTalos.HostedCacheStep
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedGeneralClosureSteps
+public import FirTalos.HostedGeneralFrameRelV2
+public import FirTalos.HostedMemRel
+public import FirTalos.HostedInstanceImage
+public import FirTalos.HostedCacheRepublish
+public import FirTalos.HostedCacheStep
+import all FirTalos.HostedEntry
+import all FirTalos.HostedReturn
+import all FirTalos.HostedGeneralSimulation
+import all FirTalos.HostedCacheRepublish
+import all FirTalos.HostedCacheValues
+import all FirTalos.HostedCacheStep
+import all FirTalos.HostedCachePersist
+import all Fir.Wasm.Lower
 
 /-!
 # General Hosted Simulation: Lazy Cache Return Obligations (`HostedGeneralCacheReturn.lean`)
@@ -36,6 +46,8 @@ Proves pure source-level `GenuineCaches` preservation along `Spec.atTime`
    - `generalFrameV2_cacheFrame_return`: unified 3-way dispatcher discharging
      `OpenStepObligations.customFrameReturn` on all non-`erasedBind` `GeneralFrameV2` frames.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -1879,38 +1891,38 @@ private theorem lowerDecl_retKind_facts
       | void => simp [Fir.Wasm.impureTypeToAbiKind?, Bind.bind, Option.bind] at hEff
       | erased =>
           simp [Fir.Wasm.impureTypeToAbiKind?, Bind.bind, Option.bind] at hEff
-          subst k; exact ⟨by decide, fun _ => rfl, by decide⟩
+          subst k; exact ⟨nofun, fun _ => rfl, nofun⟩
       | object =>
           simp [Fir.Wasm.impureTypeToAbiKind?, Bind.bind, Option.bind] at hEff
-          subst k; exact ⟨by decide, (fun h => by cases h), by decide⟩
+          subst k; exact ⟨nofun, (fun h => by cases h), nofun⟩
       | tagged =>
           simp [Fir.Wasm.impureTypeToAbiKind?, Bind.bind, Option.bind] at hEff
-          subst k; exact ⟨by decide, (fun h => by cases h), by decide⟩
+          subst k; exact ⟨nofun, (fun h => by cases h), nofun⟩
       | scalar s =>
           cases s <;> simp [Fir.Wasm.impureTypeToAbiKind?, Bind.bind, Option.bind] at hEff
-          all_goals (subst k; exact ⟨by decide, (fun h => by cases h), by decide⟩)
+          all_goals (subst k; exact ⟨nofun, (fun h => by cases h), nofun⟩)
       | tobject =>
           simp only [Fir.Wasm.impureTypeToAbiKind?, Bind.bind, Option.bind, pure,
             bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hCode] at hEff
           cases hLocs : declaredParameterKinds? decl with
           | none =>
               simp only [hLocs, Option.some.injEq] at hEff
-              cases hEff; exact ⟨by decide, (fun h => by cases h), by decide⟩
+              cases hEff; exact ⟨nofun, (fun h => by cases h), nofun⟩
           | some locals =>
               simp only [hLocs] at hEff
               cases hAct : straightLineResultKind? locals body with
               | none =>
                   simp only [hAct, Option.some.injEq] at hEff
-                  cases hEff; exact ⟨by decide, (fun h => by cases h), by decide⟩
+                  cases hEff; exact ⟨nofun, (fun h => by cases h), nofun⟩
               | some actual =>
                   simp only [hAct] at hEff
                   by_cases hRef : actual.refines .tobject = true
                   · simp only [hRef, ↓reduceIte, Option.some.injEq] at hEff
                     subst k
                     cases actual <;> simp [AbiKind.refines] at hRef
-                    all_goals exact ⟨by decide, (fun h => by cases h), by decide⟩
+                    all_goals exact ⟨nofun, (fun h => by cases h), nofun⟩
                   · simp only [hRef, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hEff
-                    cases hEff; exact ⟨by decide, (fun h => by cases h), by decide⟩
+                    cases hEff; exact ⟨nofun, (fun h => by cases h), nofun⟩
 
 private theorem matchesType_erased_eq {v : Spec.Value .bits32}
     (h : v.matchesType .erased = true) : v = .erased := by

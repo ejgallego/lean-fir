@@ -14,7 +14,7 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.ExecSteps FirTalos.HostedSt
 open FirTalos.Binary.BinaryModel FirTalos.Binary.HelperStays FirTalos.Resident.Reuse
 open FirTalos.Binary.CoreHelperStays (CallsRuntime)
 open Fir.Wasm.Emit.ResidentRuntime
-open private projectedCaptureCount from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
   closureMatchFunction takeClosureApplicationName takeClosureApplicationFunction)
 open private closureMetadata_facts from FirTalos.Binary.LinkerClosureRead

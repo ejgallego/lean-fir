@@ -1,5 +1,8 @@
-import FirTalos.HostedCacheABI
-import FirTalos.HostedInstanceImage
+module
+
+public import FirTalos.HostedCacheABI
+public import FirTalos.HostedInstanceImage
+import all FirTalos.HostedBackend
 
 /-!
 # Cache rows of a compiled module
@@ -7,6 +10,8 @@ import FirTalos.HostedInstanceImage
 Compilation fixes both the order and the representation of the slots.
 Whether the source program may use these slots is a separate condition.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

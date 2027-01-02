@@ -1,15 +1,22 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.Coverage
-import Fir.Wasm.Emit.ResidentPanicReport
-import FirTalos.Binary.ExternalWordFresh
-import FirTalos.HostedCacheABI
-import FirTalos.HostedGeneralExternalCall
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.Coverage
+public import Fir.Wasm.Emit.ResidentPanicReport
+public import FirTalos.Binary.ExternalWordFresh
+public import FirTalos.HostedCacheABI
+public import FirTalos.HostedGeneralExternalCall
+import all FirTalos.HostedCacheABI
+import all FirTalos.HostedBackend
+import all Fir.Wasm.Emit.ResidentPanicReport
 
 /-!
 # Source origin of external import keys
 
 Successful compilation preserves the imports of the original module.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

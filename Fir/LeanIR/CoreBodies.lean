@@ -375,4 +375,15 @@ theorem splitOn_dot_single {s p : String} {c : Char} {cs : List Char}
   rw [ite_eq_right (by decide)] at one
   exact split_first text 0 0 one
 
+/-! ## Names with macro scopes -/
+
+/-- A view without macro scopes stands for its plain name. -/
+theorem macroScopesView_review_nil (name imported ctx : Name) :
+    (Lean.MacroScopesView.mk name imported ctx []).review = name := by rfl
+
+/-- A view with macro scopes stands for a name that ends in its numbers. -/
+theorem macroScopesView_review_cons (name imported ctx : Name) (x : Nat) (xs : List Nat) :
+    ∃ base, (Lean.MacroScopesView.mk name imported ctx (x :: xs)).review =
+      xs.foldl Name.mkNum (Name.mkNum base x) := ⟨_, rfl⟩
+
 end Fir.LeanIR.CoreBodies

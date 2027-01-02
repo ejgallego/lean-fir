@@ -1,7 +1,9 @@
-import Fir.Wasm.Emit.ResidentContainerLayout
-import FirTalos.Correctness.Adapter
-import FirTalos.ResidentArrayReads
-import FirTalos.Binary.LinkerAllocBlock
+module
+
+public import Fir.Wasm.Emit.ResidentContainerLayout
+public import FirTalos.Correctness.Adapter
+public import FirTalos.ResidentArrayReads
+public import FirTalos.Binary.LinkerAllocBlock
 
 /-!
 # Adaptation of shared resident-container tail clearing
@@ -13,6 +15,8 @@ half-open tail, preserves all other bytes and leaves the caller cursor at the
 end offset. Only cursor and end offsets need the indicated alignment.
 The models of the Wasm stores allow any in-bounds base address.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

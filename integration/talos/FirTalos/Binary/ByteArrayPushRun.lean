@@ -50,12 +50,12 @@ open FirTalos.DecrementPass (check_cons ifElse_flow keep_flow)
 
 open private pushTrusted_body wp_selectReusable_false adaptedSelectDoubledCapacity
   adaptedSelectDoubledCapacity_push from FirTalos.Binary.LinkerByteArray
-open private pushFunctionFor releaseConsumedFunctionFor prepareAppend appendByteAddress
-  selectReusableDestination selectDoubledCapacity equalsConst oomWhenTrue load32
-  validateByteArrayInput u32
-  destinationParam valueParam addressLocal sizeLocal capacityLocal newSizeLocal
-  newCapacityLocal appendCountLocal reuseLocal rawLocal savedScratchLocal objectResultLocal
+open private prepareAppend appendByteAddress selectReusableDestination selectDoubledCapacity
+  equalsConst oomWhenTrue load32 validateByteArrayInput u32 destinationParam valueParam
+  addressLocal sizeLocal capacityLocal newSizeLocal newCapacityLocal appendCountLocal reuseLocal
+  rawLocal savedScratchLocal objectResultLocal
   from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (pushFunctionFor releaseConsumedFunctionFor)
 open private representativeKind from Fir.Wasm.Validate
 open Fir.Wasm (checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical)
 

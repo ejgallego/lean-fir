@@ -1,8 +1,14 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.HostedClosureStart
-import FirTalos.Binary.IncrementPlaced
-import FirTalos.Binary.ClosureIncrementEntry
-import FirTalos.Binary.CoreHelperStays
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.Binary.HostedClosureStart
+public import FirTalos.Binary.IncrementPlaced
+public import FirTalos.Binary.ClosureIncrementEntry
+public import FirTalos.Binary.CoreHelperStays
+import all Fir.Wasm.Emit.ResidentReferenceCount
+import all FirTalos.Binary.CoreHelperStays
+
+@[expose] public section
 
 set_option autoImplicit false
 

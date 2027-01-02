@@ -1,11 +1,15 @@
-import FirTalos.Binary.ClosureRegion
-import FirTalos.Binary.HostedClosureMatches
-import FirTalos.Binary.HostedIncrement
-import FirTalos.Binary.HeldBlocks
-import FirTalos.Binary.ClosureRegionRelease
-import FirTalos.ClosureReuseHeap
+module
+
+public import FirTalos.Binary.ClosureRegion
+public import FirTalos.Binary.HostedClosureMatches
+public import FirTalos.Binary.HostedIncrement
+public import FirTalos.Binary.HeldBlocks
+public import FirTalos.Binary.ClosureRegionRelease
+public import FirTalos.ClosureReuseHeap
 
 /-! Closure-match count updates have a one-word linked-memory effect. -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

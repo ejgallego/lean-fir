@@ -1,3 +1,4 @@
+import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.Outside.ProbeRewrites
 import FirTalos.Binary.Outside.ProbeStep
 
@@ -11,6 +12,9 @@ the remaining direct calls.
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow
+open private ResidentNatArithmetic_rewrites ResidentArray_rewrites ResidentUSize_rewrites
+  shift_rewrites
+  from FirTalos.Binary.HelperStays
 
 open Lean Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots

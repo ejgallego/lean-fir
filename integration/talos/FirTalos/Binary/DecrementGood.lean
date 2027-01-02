@@ -1,4 +1,7 @@
-import FirTalos.Binary.DecrementLive
+module
+
+public import FirTalos.Binary.DecrementLive
+import all Fir.Wasm.Validate
 
 /-!
 # The analysis gives good code
@@ -6,6 +9,8 @@ import FirTalos.Binary.DecrementLive
 `good_code`: if each local without a declared shape was refined by a rule that
 matches all its assignments, then the adapted code is `Good`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -34,6 +39,9 @@ theorem adapt_plain {m : Module} {f : Function} {labels : LabelContext} {i : Ins
     | (simp only [FirTalos.instruction, pure, Except.pure] at h
        cases h; first | exact .inl ⟨trivial, fun _ h => nomatch h⟩ | exact .inr (.inr rfl))
 
+theorem fvar_eq {x y : FVarId} (h : (x.name == y.name) = true) : x = y := by
+  cases x; cases y; exact congrArg FVarId.mk (beq_iff_eq.mp h)
+
 theorem index_inj {α : Type} {l : List (FVarId × α)} {x y : FVarId} {i : Nat} (a : findFVar? l x = some i)
     (b : findFVar? l y = some i) : x = y := by
   induction l generalizing i with
@@ -41,7 +49,7 @@ theorem index_inj {α : Type} {l : List (FVarId × α)} {x y : FVarId} {i : Nat}
   | cons z l ih =>
     simp only [findFVar?] at a b
     split at a <;> split at b
-    · next p q => exact (var_eq p).symm.trans (var_eq q)
+    · next p q => exact (fvar_eq p).symm.trans (fvar_eq q)
     · cases a; cases h : findFVar? l y <;> rw [h] at b <;> cases b
     · cases b; cases h : findFVar? l x <;> rw [h] at a <;> cases a
     · cases p : findFVar? l x <;> rw [p] at a <;> cases a
@@ -55,7 +63,7 @@ theorem index_mem {α : Type} {l : List (FVarId × α)} {x : FVarId} {i : Nat} (
   | cons z l ih =>
     simp only [findFVar?] at a
     split at a
-    · next p => rw [← var_eq p]; exact List.mem_cons_self
+    · next p => rw [← fvar_eq p]; exact List.mem_cons_self
     · cases h : findFVar? l x <;> rw [h] at a <;> cases a
       exact List.mem_cons_of_mem _ (ih h)
 

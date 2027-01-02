@@ -1,17 +1,32 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.WideCheck
-import FirTalos.HostedCompileResolves
-import FirTalos.HostedHeadroom
-import FirTalos.HostedMemSteps
-import FirTalos.HostedGeneralErasure
-import FirTalos.HostedGeneralLiteral
-import FirTalos.HostedGeneralSimulationHelpers
-import FirTalos.HostedGeneralResultType
-import FirTalos.HostedCacheGenuine
-import FirTalos.HostedCacheCompiled
-import FirTalos.HostedCacheSourceStep
-import FirTalos.HostedReadControl
-import FirTalos.HostedResetReuseContract
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.WideCheck
+public import FirTalos.HostedCompileResolves
+public import FirTalos.HostedHeadroom
+public import FirTalos.HostedMemSteps
+public import FirTalos.HostedGeneralErasure
+public import FirTalos.HostedGeneralLiteral
+public import FirTalos.HostedGeneralSimulationHelpers
+public import FirTalos.HostedGeneralResultType
+public import FirTalos.HostedCacheGenuine
+public import FirTalos.HostedCacheCompiled
+public import FirTalos.HostedCacheSourceStep
+public import FirTalos.HostedReadControl
+public import FirTalos.HostedResetReuseContract
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedReturn
+import all Fir.Compiler.HeapLiterals
+import all FirTalos.HostedReads
+import all FirTalos.HostedConstants
+import all FirTalos.HostedEntry
+import all FirTalos.HostedDecrement
+import all FirTalos.HostedReadResolver
+import all FirTalos.HostedBalancedRC
+import all FirTalos.HostedDirectCallContract
+import all FirTalos.HostedInline
+import all FirTalos.HostedTrace
+import all FirTalos.HostedGeneralResultType
 
 /-!
 # Hosted Wave 5: General Hosted Simulation Skeleton (`HostedGeneralSimulation.lean`)
@@ -89,6 +104,8 @@ structured hosted machine (`hostedModel services`).
 6. `general_meetsContract` (two-run) & `general_meetsContract_of_checkOwnership`: universally
    quantified `MeetsContract (hostedModel services) art oracle tgt`.
 -/
+
+@[expose] public section
 
 namespace FirTalos.HostedSteps
 

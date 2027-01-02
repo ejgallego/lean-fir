@@ -1,5 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedGeneralSimulationHelpers
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedGeneralSimulationHelpers
+import all Fir.Wasm.ABI
+import all FirTalos.HostedEntry
+import all FirTalos.HostedDirectCallContract
 
 /-!
 # No local of a checked function holds a reuse token
@@ -7,6 +12,8 @@ import FirTalos.HostedGeneralSimulationHelpers
 The checker of the source refuses `reset` and `reuse`. All other lets, and all
 parameters, get a kind from their type, and no type has the kind `reuseToken`.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps
@@ -141,11 +148,11 @@ theorem check_alternatives {g : Spec.Check.Context} {x : FVarId} {fallback : Opt
   | ctorAlt i b =>
     unfold Spec.Check.alternatives at ok
     obtain ⟨_, first, ok⟩ := bind_success ok
-    exact ⟨⟨_, first⟩, _, ok⟩
+    exact ⟨⟨_, by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact first⟩, _, ok⟩
   | default b =>
     unfold Spec.Check.alternatives at ok
     obtain ⟨_, first, ok⟩ := bind_success ok
-    exact ⟨⟨_, first⟩, _, ok⟩
+    exact ⟨⟨_, by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact first⟩, _, ok⟩
 
 /-! ## The rows of a function -/
 

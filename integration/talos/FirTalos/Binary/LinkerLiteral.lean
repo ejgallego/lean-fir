@@ -1,7 +1,10 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Wasm.Emit.ResidentLiteral
-import FirTalos.Binary.LinkerAllocBlock
-import FirTalos.ConcreteResidentMemory
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Wasm.Emit.ResidentLiteral
+public import FirTalos.Binary.LinkerAllocBlock
+public import FirTalos.ConcreteResidentMemory
+import all Fir.Wasm.Emit.ResidentLiteral
 
 /-!
 # Linked natural and string literals
@@ -17,6 +20,8 @@ bounds on the payload and allocation. The proof covers released blocks,
 frontier growth and exhaustion.
 -/
 
+@[expose] public section
+
 set_option autoImplicit false
 namespace FirTalos.Linking
 
@@ -28,8 +33,9 @@ open FirTalos.Correctness FirTalos.ExecSteps FirTalos.Resident.Reuse
 open Wasm
 
 open private addressLocal savedScratchLocal resultLocal u32 checkedWord checkedByteCount store32
-  zeroAllocation stringHeaderStores stringByteStores retagAddress naturalFunction stringFunction
+  zeroAllocation stringHeaderStores stringByteStores retagAddress
   from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (naturalFunction stringFunction)
 open Fir.Wasm.Emit.ResidentLiteral (operationName)
 
 /-! ## 1. Low-level memory writers and byte equations -/

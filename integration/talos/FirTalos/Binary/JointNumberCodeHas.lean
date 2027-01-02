@@ -33,11 +33,11 @@ open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
 open FirTalos.Linking.Joint
 open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
 open Fir.Wasm.Emit.ResidentLinker (applyStep callSiteRewritesForStep)
-open private natAddCallSiteBody natAddCallSiteRewriteFor natSubCallSiteBody natSubCallSiteRewriteFor
-  inlineAddLeftLocal inlineAddRightLocal inlineAddPayloadLocal inlineAddResultLocal
-  inlineSubLeftLocal inlineSubRightLocal inlineSubResultLocal
-  boxImmediatePayload
+open private natAddCallSiteBody natSubCallSiteBody inlineAddLeftLocal inlineAddRightLocal
+  inlineAddPayloadLocal inlineAddResultLocal inlineSubLeftLocal inlineSubRightLocal
+  inlineSubResultLocal boxImmediatePayload
   from Fir.Wasm.Emit.ResidentBigNumeric
+open Fir.Wasm.Emit.ResidentBigNumeric (natAddCallSiteRewriteFor natSubCallSiteRewriteFor)
 open private residentBigNumeric_extName_eq isHelper_of_simple free_of_simple
   declCalls hasRuntimeCall calls_of_declCalls
   from FirTalos.Binary.LinkerNatArith

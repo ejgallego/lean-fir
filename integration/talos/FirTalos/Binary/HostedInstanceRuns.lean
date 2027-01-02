@@ -1,7 +1,13 @@
-import FirTalos.Binary.InternalRuns
-import FirTalos.Binary.BinaryNamesPass
-import FirTalos.HostedCompileResolves
-import FirTalos.HostedScalarModule
+module
+
+public import FirTalos.Binary.InternalRuns
+public import FirTalos.Binary.BinaryNamesPass
+public import FirTalos.HostedCompileResolves
+public import FirTalos.HostedScalarModule
+import all FirTalos.HostedBackend
+import all FirTalos.HostedScalarModule
+import all FirTalos.Binary.CompiledAbi
+import all FirTalos.Binary.HostedStoreStart
 
 /-!
 # Resident runs at a requested export
@@ -12,6 +18,8 @@ original compiled artifact with its original closure tables.
 With no lazy declarations the host has no global slots, and the
 existing caller caches pass through.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

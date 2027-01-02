@@ -49,15 +49,16 @@ open private runtimeOpWithRewrites_keeps_import runtimeOp_keeps_import
   transform_ok mapError_ok from FirTalos.Binary.JointStringRead
 open private installClosureApplicationGlobals validateInput internalizeOperation
   internalizeOperationWithCallSiteRewrites getObjTagNatFunction rewriteRuntimeInstructionBatch
-  rewriteRuntimeFunction wordProjection isClosureApplicationOperation
-  existingClosureApplicationGlobals
+  rewriteRuntimeFunction wordProjection
   from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation
+  existingClosureApplicationGlobals)
 open Fir.Wasm.Emit.ResidentRuntime (validateOutput internalizeOperationUnchecked
   internalizeOperationsUnchecked RuntimeBinding RuntimeBinding.operation RuntimeBinding.name
   RuntimeBinding.function readProjectionFunction objectProjectionFunction usizeProjectionFunction
   scalarProjectionFunction closureProjectionFunction takeClosureApplicationFunction
   closureMatchFunction)
-open private naturalFunction stringFunction from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentLiteral (naturalFunction stringFunction)
 open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching operationName)
 open Fir.Wasm.Emit.ResidentCache (installCacheAwareRewind markPersistentFunction cacheSetFunction
   retainedObjectCache)

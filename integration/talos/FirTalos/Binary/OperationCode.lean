@@ -1,6 +1,11 @@
-import FirTalos.Binary.HelperStays
-import FirTalos.Binary.LinkerPlaces
-import FirTalos.Binary.MarkerStays
+module
+
+public import FirTalos.Binary.HelperStays
+public import FirTalos.Binary.LinkerPlaces
+public import FirTalos.Binary.MarkerStays
+import all Fir.Wasm.Emit.ResidentArray
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentCache
 
 /-!
 # The code for a runtime operation
@@ -10,6 +15,8 @@ it is said which code: it calls the helper that the linker's own step for the op
 makes, and that helper comes out as it was made. To use this for an operation one shows what its
 own step does (`Does`). All other steps leave the operation alone, which `step_track` gives.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedTactic false
@@ -257,7 +264,7 @@ theorem plan_stage_of {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop
     have at_ : (probeModule m).functions[m.functions.size]? = some probe := by
       simp only [probeModule]
       rw [Array.getElem?_push, ite_eq_left (by simp)]
-    have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide +kernel, fun i mem => by
+    have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide_names, fun i mem => by
       obtain ⟨x, _, rfl⟩ := List.mem_map.mp mem; exact ⟨_, _, rfl⟩⟩
     obtain ⟨g, there, put⟩ := blocks _ _ at_ cells
     have here : probe.body[i]? = some (.block (rewriteProbeLabel i) [.call (.runtime op)]) := by
@@ -386,7 +393,7 @@ theorem MarkerStage.trans {ds : Array (Array AbiKind)} {x y z : Array Function} 
 theorem object_spared {s : ResidentLinker.Step} {op : RuntimeOp} (object : keepsObject op = true) (other : s ≠ .cacheSets) :
     touches s op = false := by
   cases op <;> first | (cases object; done) | skip
-  cases s <;> first | rfl | exact absurd rfl other
+  cases s <;> first | rfl | exact (other rfl).elim
 
 /-- A plan without the step for the caches carries the marker on and leaves the cache operations. -/
 theorem plan_marked {xs : Array ResidentLinker.Step} (plain : ∀ s ∈ xs, isTailCallStep s = false ∧ s ≠ .cacheSets)
@@ -428,7 +435,7 @@ theorem cache_helper {k : Nat} {op : RuntimeOp} {floor : Option Nat} {f : Functi
 theorem cache_under (k : Nat) : Under "fir_cache_set_" (ResidentCache.cacheSetName k) = true := under_numbered _ _
 
 theorem cache_free (k : Nat) : Free (ResidentCache.cacheSetName k) :=
-  Under.free (cache_under k) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  Under.free (cache_under k) (by decide +kernel) (by decide +kernel) (by decide_names)
 
 theorem cache_rooted {a : Array Function} {k : Nat} {op : RuntimeOp} {floor : Option Nat} {f : Function} (made : cacheSetFunction k op floor = .ok f)
     (here : ∃ g ∈ a, Same f g) (mark : keepsObject op = true → ∃ g ∈ a, g.name = markPersistentName)
@@ -438,7 +445,7 @@ theorem cache_rooted {a : Array Function} {k : Nat} {op : RuntimeOp} {floor : Op
     intro n either
     have under := cache_under k
     rw [← name] at under
-    refine ⟨by rcases either with rfl | rfl <;> decide +kernel, fun e => ?_⟩
+    refine ⟨by rcases either with rfl | rfl <;> decide_names, fun e => ?_⟩
     rw [← e] at under
     rcases either with rfl | rfl <;> revert under <;> decide +kernel
   have which : ∀ n, keepsObject op = true ∧ (n = markPersistentName ∨ n = ResidentAllocator.frontierName) ∨ n = ResidentAllocator.frontierName ∧ floor ≠ none →
@@ -447,7 +454,7 @@ theorem cache_rooted {a : Array Function} {k : Nat} {op : RuntimeOp} {floor : Op
     · exact h
     · exact .inr h
   refine ⟨here, ⟨by rw [name]; exact (cache_free k).1, calls.imp (fun n h => (other n (which n h)).1) _, calls_open (calls.imp (fun n h => (other n (which n h)).2) _)⟩,
-    calls.imp ?_ _, by rw [name]; exact Under.helper (cache_under k) (by decide +kernel) (by decide +kernel), real⟩
+    calls.imp ?_ _, by rw [name]; exact Under.helper (cache_under k) (by decide +kernel) (by decide_names), real⟩
   rintro n (⟨object, rfl | rfl⟩ | ⟨rfl, retained⟩)
   · exact mark object
   · exact frontier (.inl object)
@@ -861,7 +868,7 @@ def MarkerResolved (out : Fir.Wasm.Module) (c : Code) : Prop := ∀ op, keepsObj
     ((∃ g ∈ out.functions, g.name = markPersistentName) → MarkerShips out out.closureDescriptors)
 
 theorem marker_free : Free markPersistentName :=
-  Under.free (pre := "fir_mark_persistent") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  Under.free (pre := "fir_mark_persistent") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide_names)
 
 /-- `link_code_marked` with a second invariant, which only the modules that the linker really makes have to keep. -/
 theorem link_code_run {I R : List ResidentLinker.Step → Fir.Wasm.Module → Prop}

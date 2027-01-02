@@ -1,9 +1,15 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.HeapPartialApply
-import FirTalos.HostedClosureAllocation
-import FirTalos.HostedClosureCreate
-import FirTalos.HostedClosureTables
-import FirTalos.HostedMemSteps
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.HeapPartialApply
+public import FirTalos.HostedClosureAllocation
+public import FirTalos.HostedClosureCreate
+public import FirTalos.HostedClosureTables
+public import FirTalos.HostedMemSteps
+import all FirTalos.HostedStoreAlloc
+import all FirTalos.HostedMemSteps
+import all FirTalos.HostedBalancedRC
+import all Fir.Compiler.HeapPartialApply
 
 /-!
 # Partial applications from any state, with both kinds of hosts
@@ -14,6 +20,8 @@ the call because the address space has no room. The statement is the one of the
 other allocating lets (`LetEnds`). The trace may already have events, and the
 frontier may lie anywhere.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedReuse

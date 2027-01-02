@@ -1,8 +1,18 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.RuntimeOps
-import FirTalos.Binary.HostedStoreStart
-import FirTalos.Binary.ClosureDispatchStart
-import FirTalos.Binary.HelperStays
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.RuntimeOps
+public import FirTalos.Binary.HostedStoreStart
+public import FirTalos.Binary.ClosureDispatchStart
+public import FirTalos.Binary.HelperStays
+import all FirTalos.HostedBackend
+import all FirTalos.Binary.HelperStays
+import all FirTalos.Binary.HostedStoreStart
+import all FirTalos.Binary.BinaryPureBridge
+import all Fir.Wasm.Emit.ResidentPanicReport
+import all Fir.Wasm.Validate
+import all Fir.Wasm.Emit.ResidentRuntime
+import all Fir.Wasm.Emit.ResidentCallSite
 
 /-!
 # Closure match helpers at a cache-free binary entry
@@ -17,6 +27,8 @@ The linker also records how the take function reaches the final module.
 `ClosureTakePlacement` uses that evidence to identify the decoded helper
 and to prove the first-call results.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -51,13 +63,17 @@ open Fir.Wasm.Emit.ResidentPanicReport (installPanic allocatorGlobals? Allocator
   AllocatorGlobals.frontier)
 open private firstDuplicateIndexed?_none_nodup from Fir.Wasm.Validate
 open Fir.Wasm (validateModuleShapeWithIndex firstDuplicateIndexed?)
-open private closureApplicationGlobalDecls isClosureApplicationOperation
-  installClosureApplicationGlobals existingClosureApplicationGlobals
-  closureDescriptorApplicationBody beginClosureApplication retainClosureCaptures
-  retainClosureCapture projectedCaptureCount checkedClosureWord clearClosureApplication
+open private closureApplicationGlobalDecls installClosureApplicationGlobals
+  closureDescriptorApplicationBody beginClosureApplication retainClosureCapture checkedClosureWord
   liveClosureBody equalsConst loadFlags requireFlag internalizeOperation
   internalizeOperationWithCallSiteRewrites validateInput rewriteRuntimeFunction
-  rewriteRuntimeInstructionBatch from Fir.Wasm.Emit.ResidentRuntime
+  rewriteRuntimeInstructionBatch
+  from Fir.Wasm.Emit.ResidentRuntime
+open Fir.Wasm.Emit.ResidentRuntime (isClosureApplicationOperation
+  existingClosureApplicationGlobals)
+open Fir.Wasm.Emit.ResidentRuntime (clearClosureApplication)
+open Fir.Wasm.Emit.ResidentRuntime (retainClosureCaptures)
+open Fir.Wasm.Emit.ResidentRuntime (projectedCaptureCount)
 open Fir.Wasm.Emit.ResidentRuntime (ClosureApplicationGlobals ClosureApplicationGlobals.mk
   ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining takeClosureApplicationName
   takeClosureApplicationFunction closureMatchFunction closureHeapBody
@@ -1600,12 +1616,12 @@ private theorem takeClosure_settled
         rw [hDB] at hTf
         simp only [pure, Except.pure, Except.ok.injEq] at hTf
         rw [← hTf]
-  exact ⟨⟨by rw [hTfName]; decide,
+  exact ⟨⟨by rw [hTfName]; decide_names,
     hCallsGen (fun n => FirTalos.Binary.HelperStays.isHelper n = true)
       (fun _ => isHelper_releasedBlockRecyclerName),
     noSelfTail_of_callsNe tf tf.body (by
       rw [hTfName]
-      exact hCallsGen (fun n => n ≠ takeClosureApplicationName) (fun _ => by decide))⟩,
+      exact hCallsGen (fun n => n ≠ takeClosureApplicationName) (fun _ => by decide_names))⟩,
     hCallsGen (fun n => n = ResidentRuntime.releasedBlockRecyclerName) (fun _ => rfl)⟩
 
 private theorem takeClosure_globals_inj
@@ -1686,7 +1702,7 @@ private theorem takeClosure_empty_indep {g₁ g₂ : ClosureApplicationGlobals} 
 
 /-! ## 5. End-to-end cache-free `compileBinaryArtifact` global & helper placement -/
 
-private def midPreCacheSteps : List ResidentLinker.Step :=
+def midPreCacheSteps : List ResidentLinker.Step :=
   [.constructors, .immediateNaturals, .partialApplications, .setters, .increments,
     .releases, .tagSetters]
 
@@ -1884,7 +1900,7 @@ private theorem arrayExternalName_ne_takeClosure (d : Name) :
   cases hL
 
 private theorem free_takeClosureApplicationName : Linker.Free takeClosureApplicationName := by
-  refine ⟨by decide, by decide, fun h hm => ?_⟩
+  refine ⟨by decide_names, by decide_names, fun h hm => ?_⟩
   have hMem : h.name ∈ (ResidentArray.boundsFunctions none).toList.map (·.name) :=
     List.mem_map.mpr ⟨h, Array.mem_toList_iff.mpr hm, rfl⟩
   rw [boundsFunctions_names_list] at hMem
@@ -2337,7 +2353,7 @@ private theorem compileBinaryArtifact_cacheFree_core
       have hLiveTake : live takeClosureApplicationName = true := by
         rcases Linker.installBounds_names hGBndMem with hApp | ⟨gPr, hGPrMem, hGPrName⟩
         · rw [hGBndName, hGSurvName] at hApp
-          exact absurd hApp (by decide)
+          exact absurd hApp (by decide_names)
         · rw [← Array.mem_toList_iff, hPrunedFns] at hGPrMem
           have hLiveOrig := (List.mem_filter.mp hGPrMem).2
           rw [hGPrName, hGBndName, hGSurvName] at hLiveOrig

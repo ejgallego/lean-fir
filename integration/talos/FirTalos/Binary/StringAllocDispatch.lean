@@ -1,5 +1,7 @@
-import FirTalos.Binary.LinkerLiteral
-import FirTalos.Binary.ContainerAlloc
+module
+
+public import FirTalos.Binary.LinkerLiteral
+public import FirTalos.Binary.ContainerAlloc
 
 /-!
 # String allocation for resident writers
@@ -9,6 +11,8 @@ their result. One dispatch accounts for the free-list update, bump, and
 marked exhaustion. It also proves preservation of any live source, which
 the extraction loop needs before reading its bytes.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

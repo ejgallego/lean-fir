@@ -1,4 +1,7 @@
-import FirTalos.Binary.DecrementTyped
+module
+
+public import FirTalos.Binary.DecrementTyped
+import all Fir.Wasm.Emit.ResidentCallSite
 
 /-!
 # The premise for `tagged`
@@ -10,6 +13,8 @@ that the linker finds. Its premises are:
 - `SmallRun`: locals and parameters that the compiler declared as `tagged` get
   small numbers. The simulation of the source program gives this one.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -71,7 +76,7 @@ theorem index_at {α : Type} {l : List (FVarId × α)} {x : FVarId} {i : Nat} (h
   | cons y l ih =>
     simp only [findFVar?] at h
     split at h
-    · next e => cases h; exact ⟨y.2, by rw [← var_eq e]; rfl⟩
+    · next e => cases h; exact ⟨y.2, by rw [← fvar_eq e]; rfl⟩
     · cases found : findFVar? l x with
       | none => rw [found] at h; cases h
       | some j => rw [found] at h; cases h; exact ih found
@@ -86,10 +91,10 @@ theorem at_index {l : LocalKinds} (distinct : (l.map Prod.fst).Nodup) {x : FVarI
     | zero =>
       cases h
       simp only [findFVar?, findLocalKind?]
-      exact ⟨ite_eq_left (var_refl x), ite_eq_left (var_refl x)⟩
+      exact ⟨ite_eq_left (beq_self_eq_true x.name), ite_eq_left (beq_self_eq_true x.name)⟩
     | succ i =>
       have mem := List.mem_of_getElem? (show l[i]? = some (x, k) from h)
-      have ne : ¬ (y.1.name == x.name) = true := fun e => distinct.1 (var_eq (x := y.1) (y := x) e ▸ List.mem_map_of_mem mem)
+      have ne : ¬ (y.1.name == x.name) = true := fun e => distinct.1 (fvar_eq (x := y.1) (y := x) e ▸ List.mem_map_of_mem mem)
       obtain ⟨a, b⟩ := ih distinct.2 h
       simp only [findFVar?, findLocalKind?]
       exact ⟨by rw [ite_eq_right ne, a]; rfl, by rw [ite_eq_right ne, b]⟩
@@ -184,7 +189,7 @@ theorem tagged_not_usize (distinct : Distinct f) {T : RefinementState} (h : Roun
         simp only [findLocalKind?] at kind
         split at kind
         · next e =>
-          have e : y.1 = x := var_eq e
+          have e : y.1 = x := fvar_eq e
           have k : y.2 = .usize := Option.some.inj kind
           exact ⟨0, by rw [← e, ← k]; rfl⟩
         · obtain ⟨i, h⟩ := ih kind; exact ⟨i + 1, h⟩

@@ -1,4 +1,6 @@
-import FirTalos.Binary.DecrementRules
+module
+
+public import FirTalos.Binary.DecrementRules
 
 /-!
 # Leaving out decrements: from declared kinds
@@ -7,6 +9,8 @@ import FirTalos.Binary.DecrementRules
 What remains about the run is `SmallRun`: a local that the compiler declared as
 `tagged` gets a small number at each write, and so does a parameter at each call.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

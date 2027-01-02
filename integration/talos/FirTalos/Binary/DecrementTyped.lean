@@ -1,4 +1,7 @@
-import FirTalos.Binary.DecrementRounds
+module
+
+public import FirTalos.Binary.DecrementRounds
+import all Fir.Wasm.Validate
 
 /-!
 # Types of the calls that the analysis reads
@@ -6,6 +9,8 @@ import FirTalos.Binary.DecrementRounds
 `call_typed`: at a call that the validator reaches, the arguments and the result
 have the types that the rule declares. For dead code this can be false.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
@@ -37,7 +42,7 @@ theorem kind_mem {l : LocalKinds} {x : FVarId} {k : AbiKind} (h : findLocalKind?
     simp only [findLocalKind?] at h
     split at h
     · next e =>
-      have e : y.1 = x := var_eq e
+      have e : y.1 = x := fvar_eq e
       have k' : y.2 = k := Option.some.inj h
       rw [← e, ← k']; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (ih h)

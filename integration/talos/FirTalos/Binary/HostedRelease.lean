@@ -1,6 +1,8 @@
-import FirTalos.Binary.HostedIncrement
-import FirTalos.ConcreteResidentRelease
-import FirTalos.Resident.FreeListsCode
+module
+
+public import FirTalos.Binary.HostedIncrement
+public import FirTalos.ConcreteResidentRelease
+public import FirTalos.Resident.FreeListsCode
 
 /-!
 # The release of a block
@@ -11,6 +13,8 @@ the block into the free lists of the linked module, and the hosted model adds it
 to its list. Both steps keep `StoreView`. `delete` and the recursive decrement
 use them.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking

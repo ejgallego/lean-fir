@@ -1,5 +1,10 @@
-import FirTalos.Binary.HostedClosureStart
-import FirTalos.Binary.RoutedValidate
+module
+
+public import FirTalos.Binary.HostedClosureStart
+public import FirTalos.Binary.RoutedValidate
+import all FirTalos.Binary.HostedClosureStart
+
+@[expose] public section
 
 set_option autoImplicit false
 

@@ -1,7 +1,13 @@
-import Batteries.Tactic.OpenPrivate
-import Fir.Compiler.CacheArity
-import Fir.Compiler.GeneralCoverage
-import FirTalos.HostedClosureShapes
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import Fir.Compiler.CacheArity
+public import Fir.Compiler.GeneralCoverage
+public import FirTalos.HostedClosureShapes
+import all FirTalos.HostedClosureShapes
+import all Fir.Compiler.GeneralCoverage
+import all Fir.Wasm.LoweredCalls
+import all Fir.Compiler.CacheArity
 
 /-!
 # Runtime operations of checked code
@@ -11,6 +17,8 @@ decrements. Follow those checks through lowering, including branches, join
 points and the generated apply functions. The collector runs before the
 tail-call pass and records operations from all bodies, even unused ones.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.Linking.CheckedRuntime
@@ -417,12 +425,12 @@ private theorem checked_alt {g : Spec.Check.Context} {x : FVarId} {fallback : Op
     | ctorAlt info body =>
       obtain ⟨first, rest⟩ := alternativesCtor_parts checked
       rcases List.mem_cons.mp mem with rfl | mem
-      · exact ⟨_, first⟩
+      · exact ⟨_, by rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt]; exact first⟩
       · exact ih rest mem
     | default body =>
       obtain ⟨first, rest⟩ := alternativesDefault_parts checked
       rcases List.mem_cons.mp mem with rfl | mem
-      · exact ⟨_, first⟩
+      · exact ⟨_, by rw [Fir.LeanIR.CoreBodies.alt_getCode_default]; exact first⟩
       · exact ih rest mem
 
 private theorem dec_one {g : Spec.Check.Context} {x : FVarId} {n : Nat}
@@ -468,6 +476,7 @@ private theorem compileCodeCore_ok (code : LCNF.Code .impure) {ctx : Context}
     refine chainWith_ok (fun i c o mem h => ?_) ?_ ok
     · have : sizeOf c < sizeOf (LCNF.Code.cases cs) := Nat.lt_trans (by simp_wf) (alt_sizeOf mem)
       obtain ⟨_, valid⟩ := checked_alt (codeCases_alts check) mem
+      rw [Fir.LeanIR.CoreBodies.alt_getCode_ctorAlt] at valid
       exact compileCodeCore_ok c valid h
     · unfold compileCaseFallbackWithM at hf
       split at hf
@@ -475,6 +484,7 @@ private theorem compileCodeCore_ok (code : LCNF.Code .impure) {ctx : Context}
         have mem := List.mem_of_find?_eq_some found
         have : sizeOf d < sizeOf (LCNF.Code.cases cs) := Nat.lt_trans (by simp_wf) (alt_sizeOf mem)
         obtain ⟨_, valid⟩ := checked_alt (codeCases_alts check) mem
+        rw [Fir.LeanIR.CoreBodies.alt_getCode_default] at valid
         exact compileCodeCore_ok d valid hf
       · contradiction
       · cases hf; exact .single True.intro

@@ -1,4 +1,8 @@
-import FirTalos.Binary.HelperStays
+module
+
+public import FirTalos.Binary.HelperStays
+
+@[expose] public section
 
 set_option autoImplicit false
 

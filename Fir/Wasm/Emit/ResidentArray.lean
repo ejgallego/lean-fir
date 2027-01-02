@@ -116,25 +116,25 @@ private def savedScratchLocal : FVarId := ⟨`savedScratch⟩
 private def objectResultLocal : FVarId := ⟨`objectResult⟩
 private def taggedResultLocal : FVarId := ⟨`taggedResult⟩
 private def tobjectResultLocal : FVarId := ⟨`tobjectResult⟩
-private def inlineSetErasedLocal : FVarId := ⟨`_fir_inline_Array_set_erased⟩
-private def inlineSetArrayLocal : FVarId := ⟨`_fir_inline_Array_set_array⟩
-private def inlineSetIndexParamLocal : FVarId :=
+@[no_expose] def inlineSetErasedLocal : FVarId := ⟨`_fir_inline_Array_set_erased⟩
+@[no_expose] def inlineSetArrayLocal : FVarId := ⟨`_fir_inline_Array_set_array⟩
+@[no_expose] def inlineSetIndexParamLocal : FVarId :=
   ⟨`_fir_inline_Array_set_index_param⟩
-private def inlineSetValueLocal : FVarId := ⟨`_fir_inline_Array_set_value⟩
-private def inlineSetIndexLocal : FVarId := ⟨`_fir_inline_Array_set_index⟩
-private def inlineSetCursorLocal : FVarId := ⟨`_fir_inline_Array_set_cursor⟩
-private def inlineSetElementLocal : FVarId := ⟨`_fir_inline_Array_set_element⟩
-private def inlineSetResultLocal : FVarId := ⟨`_fir_inline_Array_set_result⟩
-private def inlineSetBangErasedLocal : FVarId := ⟨`_fir_inline_Array_setBang_erased⟩
-private def inlineSetBangArrayLocal : FVarId := ⟨`_fir_inline_Array_setBang_array⟩
-private def inlineSetBangIndexParamLocal : FVarId :=
+@[no_expose] def inlineSetValueLocal : FVarId := ⟨`_fir_inline_Array_set_value⟩
+@[no_expose] def inlineSetIndexLocal : FVarId := ⟨`_fir_inline_Array_set_index⟩
+@[no_expose] def inlineSetCursorLocal : FVarId := ⟨`_fir_inline_Array_set_cursor⟩
+@[no_expose] def inlineSetElementLocal : FVarId := ⟨`_fir_inline_Array_set_element⟩
+@[no_expose] def inlineSetResultLocal : FVarId := ⟨`_fir_inline_Array_set_result⟩
+@[no_expose] def inlineSetBangErasedLocal : FVarId := ⟨`_fir_inline_Array_setBang_erased⟩
+@[no_expose] def inlineSetBangArrayLocal : FVarId := ⟨`_fir_inline_Array_setBang_array⟩
+@[no_expose] def inlineSetBangIndexParamLocal : FVarId :=
   ⟨`_fir_inline_Array_setBang_index_param⟩
-private def inlineSetBangValueLocal : FVarId := ⟨`_fir_inline_Array_setBang_value⟩
-private def inlineSetBangIndexLocal : FVarId := ⟨`_fir_inline_Array_setBang_index⟩
-private def inlineSetBangCursorLocal : FVarId := ⟨`_fir_inline_Array_setBang_cursor⟩
-private def inlineSetBangElementLocal : FVarId := ⟨`_fir_inline_Array_setBang_element⟩
-private def inlineSetBangEligibleLocal : FVarId := ⟨`_fir_inline_Array_setBang_eligible⟩
-private def inlineSetBangResultLocal : FVarId := ⟨`_fir_inline_Array_setBang_result⟩
+@[no_expose] def inlineSetBangValueLocal : FVarId := ⟨`_fir_inline_Array_setBang_value⟩
+@[no_expose] def inlineSetBangIndexLocal : FVarId := ⟨`_fir_inline_Array_setBang_index⟩
+@[no_expose] def inlineSetBangCursorLocal : FVarId := ⟨`_fir_inline_Array_setBang_cursor⟩
+@[no_expose] def inlineSetBangElementLocal : FVarId := ⟨`_fir_inline_Array_setBang_element⟩
+@[no_expose] def inlineSetBangEligibleLocal : FVarId := ⟨`_fir_inline_Array_setBang_eligible⟩
+@[no_expose] def inlineSetBangResultLocal : FVarId := ⟨`_fir_inline_Array_setBang_result⟩
 
 private def copyLoopLabel : FVarId := ⟨`copyLoop⟩
 private def retainedCopyLoopLabel : FVarId := ⟨`retainedCopyLoop⟩
@@ -599,7 +599,7 @@ consumes the owned head and tail references supplied by its caller. -/
       (headerBytes + objectSlotBytes) ++
     retypeAddressTObject }
 
-private def sizeFunctionFor (validation : InputValidation) : Function := {
+@[no_expose] def sizeFunctionFor (validation : InputValidation) : Function := {
   name := externalName `Array.size
   params := #[(erasedParam, .erased), (arrayParam, .object)]
   results := #[.tagged]
@@ -615,7 +615,7 @@ private def sizeFunctionFor (validation : InputValidation) : Function := {
 
 @[no_expose] def sizeFunction : Function := sizeFunctionFor .checked
 
-private def usizeFunctionFor (validation : InputValidation) : Function := {
+@[no_expose] def usizeFunctionFor (validation : InputValidation) : Function := {
   name := externalName `Array.usize
   params := #[(erasedParam, .erased), (arrayParam, .object)]
   results := #[.usize]
@@ -938,7 +938,7 @@ private def proofGetBody (inputValidation : InputValidation)
 @[no_expose] def getBangOwnedFunction : Function :=
   getBangFunction .checked `Array.get!Internal true
 
-private def getBorrowedFunctionFor (inputValidation : InputValidation)
+@[no_expose] def getBorrowedFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) : Function := {
   name := externalName `Array.getInternalBorrowed
   params := #[(erasedParam, .erased), (arrayParam, .object),
@@ -952,7 +952,7 @@ private def getBorrowedFunctionFor (inputValidation : InputValidation)
 @[no_expose] def getBorrowedFunction : Function :=
   getBorrowedFunctionFor .checked .checked
 
-private def getFunctionFor (inputValidation : InputValidation)
+@[no_expose] def getFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) : Function := {
   name := externalName `Array.getInternal
   params := #[(erasedParam, .erased), (arrayParam, .object),
@@ -965,7 +965,7 @@ private def getFunctionFor (inputValidation : InputValidation)
 
 @[no_expose] def getFunction : Function := getFunctionFor .checked .checked
 
-private def ugetBorrowedFunctionFor (inputValidation : InputValidation)
+@[no_expose] def ugetBorrowedFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) : Function := {
   name := externalName `Array.ugetBorrowed
   params := #[(erasedParam, .erased), (arrayParam, .object),
@@ -986,7 +986,7 @@ private def ugetBorrowedFunctionFor (inputValidation : InputValidation)
 @[no_expose] def ugetBorrowedFunction : Function :=
   ugetBorrowedFunctionFor .checked .checked
 
-private def ugetFunctionFor (inputValidation : InputValidation)
+@[no_expose] def ugetFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) : Function := {
   name := externalName `Array.uget
   params := #[(erasedParam, .erased), (arrayParam, .object),
@@ -1231,7 +1231,7 @@ private def pushAllocatedValue : List Instruction := [
   storeObjectWord targetCursorLocal valueParam ++
   retypeAddressValue ++ [.localSet objectResultLocal]
 
-private def pushFunctionFor (validation : InputValidation) : Function := {
+@[no_expose] def pushFunctionFor (validation : InputValidation) : Function := {
   name := externalName `Array.push
   params := #[(erasedParam, .erased), (arrayParam, .object),
     (valueParam, .tobject)]
@@ -1257,7 +1257,7 @@ private def pushFunctionFor (validation : InputValidation) : Function := {
     .ret] }
 
 /-- Reference-counted implementation of upstream `Array.pop`. -/
-private def popFunctionFor (validation : InputValidation) : Function := {
+@[no_expose] def popFunctionFor (validation : InputValidation) : Function := {
   name := externalName `Array.pop
   params := #[(erasedParam, .erased), (arrayParam, .object)]
   results := #[.object]
@@ -1444,7 +1444,7 @@ private def setFunctionFor (inputValidation : InputValidation)
     decodeProofNaturalIndex proofIndexValidation indexParam indexLocal ++
     replaceAtDecodedIndexBody inputValidation }
 
-private def trustedSetCallSiteRewrite : ResidentCallSite.Rewrite := {
+@[no_expose] def trustedSetCallSiteRewrite : ResidentCallSite.Rewrite := {
   target := .declaration `Array.set
   signature := {
     params := #[.erased, .object, .tobject, .tobject, .erased]
@@ -1487,7 +1487,7 @@ private def trustedSetCallSiteRewrite : ResidentCallSite.Rewrite := {
 /- `Array.set!` also permits an out-of-bounds index. The fast path is taken
 only for an exclusive array and an in-bounds immediate Nat; all other cases
 retain the complete resident helper, including its value-release behavior. -/
-private def trustedSetBangCallSiteRewrite : ResidentCallSite.Rewrite := {
+@[no_expose] def trustedSetBangCallSiteRewrite : ResidentCallSite.Rewrite := {
   target := .declaration `Array.set!
   signature := {
     params := #[.erased, .object, .tobject, .tobject]
@@ -1683,7 +1683,7 @@ report range link: the same body, calling `report` on a failed bounds check. -/
 @[no_expose] def trustedReportingSetBangFunction (report : Name) : Function :=
   setBangFunctionFor .trusted (some report)
 
-private def swapDecodedElementsFunction : Function := {
+@[no_expose] def swapDecodedElementsFunction : Function := {
   name := swapElementsName
   params := #[(arrayParam, .uint32), (indexParam, .uint32),
     (index2Param, .uint32)]
@@ -1710,7 +1710,7 @@ private def callSwapDecodedElements (array : FVarId) : List Instruction := [
   .localGet index2Local,
   .call (.declaration swapElementsName)]
 
-private def swapFunctionFor (inputValidation : InputValidation)
+@[no_expose] def swapFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) : Function := {
   name := externalName `Array.swap
   params := #[(erasedParam, .erased), (arrayParam, .object),

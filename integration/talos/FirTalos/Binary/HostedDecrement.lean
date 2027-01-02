@@ -1,5 +1,8 @@
-import FirTalos.Binary.ReleaseRecursion
-import FirTalos.Binary.HelperStays
+module
+
+public import FirTalos.Binary.ReleaseRecursion
+public import FirTalos.Binary.HelperStays
+import all Fir.Wasm.Emit.ResidentRelease
 
 /-!
 # The decrement in the linked module
@@ -13,6 +16,8 @@ effect as the hosted decrement, for every kind of object.
 One fact about linking stays a premise, `table`: the module was built with the
 descriptor table that the hosts use. The checker allows only decrements by 1.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedSimpArgs false
@@ -250,7 +255,7 @@ theorem wrapper_adapted {ordinal : Nat} {check : Bool} (made : decrementWrapper 
     (own : FirTalos.callIndex? sm (.declaration decrementOnceName) = some self) :
     f.params.toList = [(objectParam, .tobject)] ∧ f.locals = #[] ∧ f.results = #[] ∧
       FirTalos.instructions sm f [] f.body = .ok (wrapperProgram self check) := by
-  have x : FirTalos.findFVar? [(objectParam, Fir.Wasm.AbiKind.tobject)] objectParam = some 0 := by decide
+  have x : FirTalos.findFVar? [(objectParam, Fir.Wasm.AbiKind.tobject)] objectParam = some 0 := by simp [FirTalos.findFVar?]
   unfold decrementWrapper at made
   simp only [checkedWord, show 1 < UInt32.size from by decide, ite_true, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at made
   subst made

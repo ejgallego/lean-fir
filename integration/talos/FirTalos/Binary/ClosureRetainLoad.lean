@@ -1,7 +1,12 @@
-import FirTalos.Binary.ClosureRegion
-import FirTalos.Binary.HostedView
-import FirTalos.Binary.LinkerClosureRead
-import FirTalos.ClosureReuseHeap
+module
+
+public import FirTalos.Binary.ClosureRegion
+public import FirTalos.Binary.HostedView
+public import FirTalos.Binary.LinkerClosureRead
+public import FirTalos.ClosureReuseHeap
+import all FirTalos.Binary.LinkerClosureRead
+
+@[expose] public section
 
 set_option autoImplicit false
 

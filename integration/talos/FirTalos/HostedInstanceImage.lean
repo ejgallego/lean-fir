@@ -1,8 +1,11 @@
-import FirTalos.HostedCacheView
-import FirTalos.HostedCacheValues
-import FirTalos.HostedCacheAdvance
-import FirTalos.HostedReturn
-import FirTalos.ConcreteReuseCapacityCacheCorrectness
+module
+
+public import FirTalos.HostedCacheView
+public import FirTalos.HostedCacheValues
+public import FirTalos.HostedCacheAdvance
+public import FirTalos.HostedReturn
+public import FirTalos.ConcreteReuseCapacityCacheCorrectness
+import all FirTalos.ConcreteReuseCapacityCacheCorrectness
 
 /-!
 # Physical cache slots and the hosted instance
@@ -11,6 +14,8 @@ Each initializer has two Wasm globals and a corresponding typed host slot.
 The slots account for the declared part of a returned instance. Input entries
 outside the module survive in their original order, including duplicates.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 

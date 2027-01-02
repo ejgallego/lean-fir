@@ -1,5 +1,11 @@
-import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedApplyReturn
+module
+
+public import Batteries.Tactic.OpenPrivate
+public import FirTalos.HostedApplyReturn
+import all FirTalos.HostedContinuation
+import all FirTalos.HostedEntry
+import all FirTalos.HostedGeneralSimulation
+import all FirTalos.HostedGeneralClosureCall
 
 /-!
 # Running a row of an apply function
@@ -10,6 +16,8 @@ import FirTalos.HostedApplyReturn
 - `store_emitted` and `excess_emitted`: the emitted code after the call.
 - `enter_function`: the step into the function of the closure.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 namespace FirTalos.HostedSteps

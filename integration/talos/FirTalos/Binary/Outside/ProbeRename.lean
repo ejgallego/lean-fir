@@ -1,3 +1,4 @@
+import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.Outside.ProbeInline
 
 /-!
@@ -10,6 +11,10 @@ run first, before installing their own functions.
 
 set_option autoImplicit false
 namespace FirTalos.Linking.Joint.ProbeFlow
+open private ResidentNumeric_rewrites ResidentFallback_rewrites ResidentHash_rewrites
+  ResidentFixedWidth_rewrites ResidentNatMod_rewrites ResidentPlatform_rewrites
+  ResidentName_rewrites box_rewrites
+  from FirTalos.Binary.HelperStays
 
 open Lean Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots

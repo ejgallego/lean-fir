@@ -1,4 +1,6 @@
-import FirTalos.Binary.DecrementFacts
+module
+
+public import FirTalos.Binary.DecrementFacts
 
 /-!
 # The facts are kept by each step
@@ -6,6 +8,8 @@ import FirTalos.Binary.DecrementFacts
 `held`: if each body is `Good`, and declared locals and parameters get values of
 their shapes, then all locals have their shapes at each time of a run.
 -/
+
+@[expose] public section
 
 set_option autoImplicit false
 
