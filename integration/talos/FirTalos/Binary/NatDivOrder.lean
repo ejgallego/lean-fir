@@ -12,15 +12,14 @@ open Lean Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperStays FirTalos.Binary.HelperExports
 open FirTalos.Linking.Joint FirTalos.Linking.NatMulDiv
 open FirTalos.Linker (bind_ok probeModule)
-open private applyStep applySteps applyPersistentPlan isTailCallStep helperTailCalls
-  from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyPersistentPlan isTailCallStep helperTailCalls)
 open private HasExtImport hasExtImport_of_runtime_filter from FirTalos.Binary.NatDecisionContract
 open private hasExtImport_of_filter_back hasExtImport_of_runtime_filter_back
   hasExtImport_of_runtime_u32_filter hasExtImport_of_notContains_filter
   byteArray_selected_imports_iff array_trustedAvailable_imports_iff fixedWidth_selected_imports_iff
   from FirTalos.Binary.JointStringPosRaw
-open private internalizeRuntime internalizeRuntimeOne from Fir.Wasm.Emit.ResidentFloat
-open private trustedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentFloat (internalizeRuntime internalizeRuntimeOne)
+open Fir.Wasm.Emit.ResidentByteArray (trustedCalls)
 
 abbrev Step := ResidentLinker.Step
 

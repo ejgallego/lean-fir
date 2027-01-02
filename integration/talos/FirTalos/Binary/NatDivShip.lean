@@ -17,16 +17,17 @@ open FirTalos.Linker (PlanResult persistentPlan probeModule bind_ok
   reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps
   prune_shape place)
 
-open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCallStep
-  requiresMaterializedBodies helperTailCalls callSiteRewritesForStep callSitePolicyForStep
-  from Fir.Wasm.Emit.ResidentLinker
-open private internalizeOperationUnchecked internalizeOperationsUnchecked
-  internalizeOperation internalizeOperationWithCallSiteRewrites validateInput validateOutput
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep applySteps applyStepsPlanned applyPersistentPlan
+  isTailCallStep requiresMaterializedBodies helperTailCalls callSiteRewritesForStep)
+open private internalizeOperation internalizeOperationWithCallSiteRewrites validateInput
   installClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
-open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
+open Fir.Wasm.Emit.ResidentRuntime (internalizeOperationUnchecked internalizeOperationsUnchecked
+  validateOutput)
+open Fir.Wasm.Emit.ResidentLiteral (internalizeMatching)
 open private HasExtImport hasExtImport_of_runtime_filter hasExtImport_of_decl_filter
   from FirTalos.Binary.NatDecisionContract
-open private rewrite from Fir.Wasm.Emit.BinaryNames
+open Fir.Wasm.Emit.BinaryNames (rewrite)
 open FirTalos.Linking.Joint.StringPosRaw (HasNonPanicExtImport)
 open private applyPersistentPlan_extImport_iff hasExtImport_of_installFunctions
   hasExtImport_of_front hasExtImport_of_runtime_filter_back

@@ -10,7 +10,8 @@ open FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots FirTalos.Binary.H
 open FirTalos.Binary.LinkerNatArith FirTalos.Linking.Joint FirTalos.Linking.NatMulDiv
 open FirTalos.Binary.NatDivTransfer (worker)
 open FirTalos.Linker (bind_ok)
-open private applyStep callSiteRewritesForStep callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep callSiteRewritesForStep)
 open private requiredHelpers landCallSiteRewrite modCallSiteRewrite mulCallSiteRewrite
   inlineLeftLocal inlineRightLocal inlineLeftPayloadLocal inlineRightPayloadLocal boxImmediatePayload
   inlineResultLocal binaryImmediateTest binaryFallback binaryPrefix rewriteInstruction

@@ -22,7 +22,8 @@ open FirTalos.Linking.NatMulDiv
 open private modCallSiteRewrite inlineLeftLocal inlineRightLocal inlineResultLocal
   inlineLeftPayloadLocal inlineRightPayloadLocal boxImmediatePayload binaryImmediateTest
   binaryFallback binaryPrefix from Fir.Wasm.Emit.ResidentNatArithmetic
-open private callSiteRewritesForStep callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open private callSitePolicyForStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (callSiteRewritesForStep)
 open private policy_has_natArithmetic findFVar_inj_of_ne
   from FirTalos.Binary.JointNatBitwise
 

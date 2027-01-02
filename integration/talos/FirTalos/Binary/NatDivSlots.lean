@@ -12,7 +12,7 @@ open Lean Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots FirTalos.Binary.HelperExports
 open FirTalos.Binary.LinkerNatArith FirTalos.Linking.Joint
 open FirTalos.Linker (bind_ok)
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open Fir.Wasm.Emit.ResidentLinker (applyStep isTailCallStep)
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatArithmetic
 open private callSite_slots callTarget_ne_of_beq_false from FirTalos.Binary.LinkerNatArith
 open private getTag_slots_id isShared_slots_id
@@ -26,7 +26,8 @@ open private getTag_slots_id isShared_slots_id
   natShift_slots_id platform_slots_id
   usize_slots_id string_selected_slots byteArray_selected_slots not_contains_filter
   from FirTalos.Binary.LinkerStringRead
-open private internalizeSelected checkedCalls trustedCalls from Fir.Wasm.Emit.ResidentByteArray
+open private checkedCalls from Fir.Wasm.Emit.ResidentByteArray
+open Fir.Wasm.Emit.ResidentByteArray (internalizeSelected trustedCalls)
 
 set_option maxHeartbeats 1300000 in
 theorem other_slots (q : Bool) {s : ResidentLinker.Step}
